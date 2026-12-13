@@ -41,6 +41,14 @@ const PEOPLE_SHOTS = ["p01-people", "p02-person-hover", "p03-people-search", "p0
 export const COUNCIL_SMALL = ["c01-replied", "c04-file-offer", "c05-send-later"];
 const COUNCIL_SHOTS = ["c01-replied", "c02-quote", "c03-attachment", "c04-file-offer", "c05-send-later", "c06-scheduled", "c07-scheduled-menu"];
 
+/**
+ * Plan 446: Ask doing a task, on the local stand-in: a task's step while it runs, the three kinds of question back (a
+ * person, from a typo; which account; which email), the draft landed with its Send later time, the reminder's snack with
+ * Undo, a draft that came ready while Ask was closed, and a task Ask declines. ◆ also at 1100x700 (ASKTASK_SMALL).
+ */
+export const ASKTASK_SMALL = ["t01-progress", "t02-choice-person", "t05-draft-landed"];
+const ASKTASK_SHOTS = ["t01-progress", "t02-choice-person", "t03-choice-from", "t04-choice-source", "t05-draft-landed", "t06-reminder-undo", "t07-ready-row", "t08-declined"];
+
 export const SETS = {
   everyday: {
     brief: "brief.md",
@@ -72,10 +80,15 @@ export const SETS = {
     screens: ["before_send", "file_offer", "send_unless_reply"],
     shots: COUNCIL_SHOTS.flatMap((s) => (COUNCIL_SMALL.includes(s) ? [s, `${s}-small`] : [s])),
   },
+  asktask: {
+    brief: "brief-asktask.md",
+    screens: ["task_progress", "task_choice", "task_landing", "task_declined"],
+    shots: ASKTASK_SHOTS.flatMap((s) => (ASKTASK_SMALL.includes(s) ? [s, `${s}-small`] : [s])),
+  },
 };
 
-/** Whether a set's app runs AI (the AI set and What matters): its capture and its raters launch with `ai`. */
-export const usesAi = (set) => set === "ai" || set === "whatmatters" || set === "people";
+/** Whether a set's app runs AI (the AI set, What matters, People and Ask's tasks): its capture and its raters launch with `ai`. */
+export const usesAi = (set) => set === "ai" || set === "whatmatters" || set === "people" || set === "asktask";
 
 /** Every file a set's capture writes for one style. */
 export const shotFiles = (set) => SETS[set].shots.flatMap((s) => [`${s}-light.png`, `${s}-dark.png`]);
@@ -88,11 +101,15 @@ export function screensFlag(argv) {
   return set;
 }
 
-/** `--ai real|stub` from argv (plan 161): the AI set runs Pro's real models unless told to use the local stand-in. */
-export function aiFlag(argv) {
+/**
+ * `--ai real|stub` from argv (plan 161): the AI set runs Pro's real models unless told to use the local stand-in. Plan
+ * 446's set runs only on the stand-in: its states hold a step and pick from the demo's ties, which a real model can't promise.
+ */
+export function aiFlag(argv, set = null) {
   const i = argv.indexOf("--ai");
-  const ai = i < 0 ? "real" : argv[i + 1];
+  const ai = i < 0 ? (set === "asktask" ? "stub" : "real") : argv[i + 1];
   if (ai !== "real" && ai !== "stub") throw new Error(`--ai takes real or stub, not ${ai}`);
+  if (set === "asktask" && ai !== "stub") throw new Error("--screens asktask runs on the local stand-in only (--ai stub)");
   return ai;
 }
 

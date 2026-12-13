@@ -4,14 +4,15 @@
 // `--screens whatmatters` shoots What matters alone (plan 214), on the same real models; `--screens putaway`, Put away
 // (plan 282) on its seed.
 // `--screens people` shoots People (plan 281), on the local stand-in unless `--ai real`; `--screens council`, plans
-// 433–435's composer lines and Send later switch, on their seed.
-//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council] [--ai real|stub]
+// 433–435's composer lines and Send later switch, on their seed; `--screens asktask`, Ask doing tasks
+// (plan 446), on the stand-in only.
+//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask] [--ai real|stub]
 import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { launch, resize, runRecord, setLayout, shot } from "./harness.mjs";
 import { redact } from "./keys.mjs";
-import { AI_SMALL, aiFlag, screensFlag, shotFiles } from "./sets.mjs";
+import { AI_SMALL, ASKTASK_SMALL, aiFlag, screensFlag, shotFiles } from "./sets.mjs";
 
 /** What matters' rows and its feed's scroller (plan 210) */
 const WM_ITEM = "[data-testid=wm-feed] [data-testid=wm-item]";
@@ -773,14 +774,169 @@ async function councilPass(design, mode, dir) {
   } finally { await close(); }
 }
 
+/**
+ * Plan 446: what Ask is given to do, fixed, so every round asks the same. Each reaches its state on the demo mailbox as
+ * it is: Ricardo Flores writes from two addresses (the typo offers both), Isla Shah is two people and is written to from
+ * three accounts, she sent two sprint plannings, Henry Haddad is written to from three accounts, "Tickets for the game"
+ * is many conversations, and Caleb Reed is one person written to from one account (nothing to ask: a draft, ready).
+ */
+const TASKS = {
+  progress: "reply to Isla's email about sprint planning saying I'll be there",
+  person: "write to Ricardo Flroes saying the proposal is ready",
+  from: "write to Isla Shah saying the deck is ready",
+  source: "reply to Isla's email about sprint planning saying I'll be there",
+  sendLater: "send a note to Henry Haddad saying thanks for the tour tomorrow at 10",
+  remind: "remind me tomorrow at 9 about the game tickets",
+  ready: "write to Caleb Reed saying the invoice is paid",
+  declined: "write to Henry and Isla saying the flat is booked",
+};
+
+/**
+ * Plan 446: Ask doing tasks, on the local stand-in. Each state waits for its real ready signal, and one the app can't
+ * reach fails the capture: the step while the loop's second turn is held at the stand-in (the search done, the model
+ * not yet back), the three questions back, the composer with Send later's time once writing ends, the reminder's snack,
+ * a draft that came ready while Ask was closed, and a task declined.
+ */
+async function askTaskPass(design, mode, dir) {
+  const { app, page, close, stub, network } = await launch({ design, dark: mode === "dark", ai: "stub" });
+  const still = async ({ idle = true } = {}) => {
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || !(Number(a.effect?.getComputedTiming().endTime) <= 1000)));
+    for (let i = 0; idle && stub.active > 0; i++) {
+      if (i > 600) throw new Error("the model stub is still answering");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await page.waitForTimeout(200);
+  };
+  const s = async (name, opts) => {
+    await still(opts);
+    await shot(page, `${name}-${mode}`, dir);
+    if (!ASKTASK_SMALL.includes(name)) return;
+    await resize(app, 1100, 700);
+    await page.waitForFunction(() => innerWidth === 1100);
+    await still(opts);
+    await shot(page, `${name}-small-${mode}`, dir);
+    await resize(app, 1440, 900);
+    await page.waitForFunction(() => innerWidth === 1440);
+  };
+  /** ⇧⌘K from the list, as a keyboard user opens Ask; a sentence typed and asked */
+  const ask = async (sentence) => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Meta+Shift+k");
+    await page.getByTestId("palette-input").waitFor();
+    if (sentence === undefined) return;
+    await page.keyboard.type(sentence);
+    await page.keyboard.press("Enter");
+  };
+  const choice = async (kind, count) => {
+    await page.locator(`[data-testid=ask-choice][data-kind=${kind}]`).waitFor();
+    await page.getByTestId("ask-choice-option").nth(count - 1).waitFor();
+  };
+  /** Ask, a composer or a snack left by a step goes before the next */
+  const leave = async () => {
+    if (await page.getByTestId("composer").count()) {
+      await page.getByTestId("compose-discard").first().click();
+      await page.getByTestId("composer").waitFor({ state: "detached" });
+    }
+    for (let i = 0; i < 3 && (await page.getByRole("dialog").count()); i++) await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    // a discard's snack comes a moment after the composer goes: closed whenever it shows, until none is left
+    for (const end = Date.now() + 10_000; await page.getByTestId("snack").count(); ) {
+      if (Date.now() > end) throw new Error("a snack stayed open");
+      for (const x of await page.getByTestId("snack-close").all()) if (await x.isVisible()) await x.click({ timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(150);
+    }
+  };
+  try {
+    // --- a task's step while it runs: the search done, the model's next turn held ---
+    const first = stub.hold("ask_task_turn");
+    const second = stub.hold("ask_task_turn");
+    void first.reached.then(first.release);
+    await ask(TASKS.progress);
+    await second.reached;
+    await page.getByTestId("ask-looking").filter({ hasText: /Searching your mail for sprint planning/ }).waitFor();
+    await s("t01-progress", { idle: false });
+    second.release();
+    // --- which email: her two sprint plannings ---
+    await choice("source", 2);
+    await s("t04-choice-source");
+    await leave();
+
+    // --- a typo: both of Ricardo Flores's addresses offered, never picked ---
+    await ask(TASKS.person);
+    await choice("person", 2);
+    await page.getByTestId("ask-choice-lead").filter({ hasText: /Did you mean/ }).waitFor();
+    await s("t02-choice-person");
+    await leave();
+
+    // --- which account: Isla Shah at Acme, written to from three accounts ---
+    await ask(TASKS.from);
+    await choice("person", 2);
+    await page.getByTestId("ask-choice-option").filter({ hasText: "isla.shah@acme.studio" }).click();
+    await choice("from", 3);
+    await s("t03-choice-from");
+    await leave();
+
+    // --- the draft landed: Ask closed, the composer filled, Send later's time once writing ends ---
+    await ask(TASKS.sendLater);
+    await choice("from", 3);
+    await page.getByTestId("ask-choice-option").filter({ hasText: "luis@acme.studio" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.getByTestId("compose-send-asked").waitFor({ timeout: 30_000 });
+    await page.waitForFunction(() => (document.querySelector("[data-testid=compose-body]")?.textContent ?? "").toLowerCase().includes("thanks for the tour"));
+    await s("t05-draft-landed");
+    await leave();
+
+    // --- a reminder: the email picked, set at once, the snack with Undo ---
+    await ask(TASKS.remind);
+    await choice("source", 2);
+    await page.getByTestId("ask-choice-option").first().click();
+    const snack = page.getByTestId("snack").filter({ hasText: /remind you/ });
+    await snack.waitFor();
+    await snack.getByTestId("snack-action").waitFor();
+    await s("t06-reminder-undo");
+    if (!(await snack.isVisible())) throw new Error("t06-reminder-undo: its snack was gone before the shot");
+    await snack.getByTestId("snack-action").click();
+    await snack.waitFor({ state: "detached" });
+    await leave();
+
+    // --- a draft that came ready while Ask was closed: a row when Ask opens again ---
+    const planned = stub.hold("ask_task");
+    await ask(TASKS.ready);
+    await planned.reached;
+    await page.getByTestId("ask-close").click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    planned.release();
+    await page.waitForFunction(() => document.querySelectorAll("[data-testid=composer]").length === 0);
+    for (let i = 0; stub.active > 0; i++) { if (i > 600) throw new Error("the model stub is still answering"); await page.waitForTimeout(50); }
+    await ask();
+    await page.getByTestId("ask-open-draft").filter({ hasText: "Caleb Reed" }).waitFor();
+    await s("t07-ready-row");
+    await leave();
+
+    // --- a task Ask declines, in its words ---
+    await ask(TASKS.declined);
+    await page.getByTestId("ask-command-notice").filter({ hasText: /one person at a time/ }).waitFor();
+    await s("t08-declined");
+
+    const net = network();
+    if (net.problems.length) throw new Error(`requests outside the stub: ${net.problems.join("; ")}`);
+    if (stub.unknown.length) throw new Error(`the stub was asked tasks it doesn't know: ${stub.unknown.join("; ")}`);
+    console.log(`${design} ${mode}: ${net.ai} AI requests, all to the stub (${[...new Set(stub.tasks)].join(", ")})`);
+  } catch (error) {
+    await page.screenshot({ path: join(dir, `FAILED-${mode}.png`) }).catch(() => {});
+    throw error;
+  } finally { await close(); }
+}
+
 const args = process.argv.slice(2);
 const set = screensFlag(args);
-const ai = aiFlag(args);
+const ai = aiFlag(args, set);
 const [design, dir, only] = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--screens" && args[i - 1] !== "--ai");
 if (!design || !dir) throw new Error("usage: capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway] [--ai real|stub]");
 try {
   mkdirSync(dir, { recursive: true });
-  for (const mode of only ? [only] : ["light", "dark"]) await (set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : pass(design, mode, dir));
+  for (const mode of only ? [only] : ["light", "dark"]) await (set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : set === "asktask" ? askTaskPass(design, mode, dir) : pass(design, mode, dir));
   // every file of the set, or the capture failed
   const missing = shotFiles(set).filter((f) => (!only || f.endsWith(`-${only}.png`)) && !existsSync(join(dir, f)));
   if (missing.length) throw new Error(`capture ${set} is missing ${missing.join(", ")}`);

@@ -26,6 +26,8 @@ export interface ModelStub {
   last: Record<string, { messages: { role: string; content: string }[] }>;
   /** chat requests not yet answered */
   readonly active: number;
+  /** the next request of `task` waits until `release()`; `reached` settles once it has come */
+  hold(task: string): { reached: Promise<void>; release(): void };
   close(): Promise<void>;
 }
 
@@ -38,3 +40,5 @@ export function chunksOf(content: string): string[];
 export function longDate(ms: number, es?: boolean): string;
 export function person(from: string | undefined): { name: string; first: string };
 export function anchor(text: string, date: number): string;
+export function planTask(prompt: string): unknown;
+export function taskTurn(prompt: string): unknown;

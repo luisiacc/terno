@@ -30,6 +30,8 @@ export const PRO_ROUTING = {
   replyCheck: "openai/gpt-6-luna",
   ask: "anthropic/claude-sonnet-5-5",
   askPlan: "anthropic/claude-haiku-5-5",
+  // plan 446: Ask's tasks, as Dev mode's overlay routes them (Pro's managed Sol override isn't in it)
+  askTask: "anthropic/claude-sonnet-5-5",
   followup: "openai/gpt-6-luna",
   dated: "openai/gpt-6-luna",
   digest: "openai/gpt-6-luna",

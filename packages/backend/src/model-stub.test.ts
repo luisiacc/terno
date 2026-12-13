@@ -107,6 +107,38 @@ describe("the model stub (plan 161)", () => {
     expect(commanded.kind).toBe("command");
   });
 
+  it("plan 446: plans a task with the user's words as typed, two names as two people, and runs the loop to an answer", async () => {
+    const accounts = [{ name: "Luis", address: "luis@acme.studio" }];
+    const draft = await ai.planTask({ sentence: "write to Henry Haddad saying the flat is booked", today: "2026-10-22", timezone: "UTC", accounts }, signal());
+    expect(draft).toMatchObject({ exit: "task", mode: "new", sendLater: false });
+    expect(draft.people.map((p) => p.role)).toEqual(["to"]);
+    const later = await ai.planTask({ sentence: "send a note to Henry saying thanks for the tour tomorrow at 10", today: "2026-10-22", timezone: "UTC", accounts }, signal());
+    expect(later).toMatchObject({ mode: "new", sendLater: true });
+    const two = await ai.planTask({ sentence: "write to Henry and Isla saying the flat is booked", today: "2026-10-22", timezone: "UTC", accounts }, signal());
+    // two people to write to: code says it writes to one at a time
+    expect(two).toMatchObject({ exit: "unsupported", refusal: "several" });
+    const remind = await ai.planTask({ sentence: "remind me tomorrow at 9 about the long weekend", today: "2026-10-22", timezone: "UTC", accounts }, signal());
+    expect(remind).toMatchObject({ mode: "remind" });
+    const handles = { spans: new Set(["s1"]), people: new Set<string>(), threads: new Set(["t1"]) };
+    const search = await ai.taskTurn({ today: "2026-10-22", timezone: "UTC", task: 'mode: remind\nthe email it\'s about: "the long weekend"', found: "", handles, turnsLeft: 5 }, { budget: { left: 8 }, signal: signal() });
+    expect(search).toMatchObject({ kind: "calls", searchThreads: [{ anyOf: [["long", "weekend"]] }] });
+    const found = await ai.taskTurn({ today: "2026-10-22", timezone: "UTC", task: "mode: remind", found: 'searchThreads [{"anyOf":[["long","weekend"]]}]\nt1: "Plans for the long weekend"', handles, turnsLeft: 4 }, { budget: { left: 8 }, signal: signal() });
+    expect(found).toEqual({ kind: "answer", result: "ready", source: ["t1"], to: [], sourceSender: [] });
+    const threeWay = await ai.planAsk({ question: "write to Henry saying the flat is booked", today: "2026-10-22", timezone: "UTC", accounts, categories: [], threeWay: true }, signal());
+    expect(threeWay.kind).toBe("task");
+    const sendLater = await ai.planAsk({ question: "send a note to Henry saying thanks for the tour tomorrow at 10", today: "2026-10-22", timezone: "UTC", accounts, categories: [], threeWay: true }, signal());
+    expect(sendLater.kind).toBe("task");
+  });
+
+  it("plan 446: a held task waits, unanswered and counted, until it's released", async () => {
+    const hold = stub.hold("ask_task");
+    const asking = ai.planTask({ sentence: "write to Henry saying hi", today: "2026-10-22", timezone: "UTC", accounts: [] }, signal());
+    await hold.reached;
+    expect(stub.active).toBe(1);
+    hold.release();
+    expect((await asking).mode).toBe("new");
+  });
+
   it("actions in plain English: a rule the converter accepts, and a check that drops only what doesn't fit", async () => {
     const plan = await ai.planAction({ sentence: "Archive shipping notices older than a month", today: "2026-10-22", timezone: "UTC", accounts: [{ id: 1, email: "luis@acme.studio", displayName: "Work" }], categories: [{ id: 3, name: "Lecturas" }], folders: [], now: Date.UTC(2026, 9, 22) }, signal());
     expect(plan).toMatchObject({ action: { type: "archive" }, lookIn: "inbox", future: false, meaning: true });

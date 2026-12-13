@@ -72,6 +72,25 @@ pnpm ui:rate --screens council --out /tmp/terno-scratch/rating/council-r01
 pnpm ui:gate /tmp/terno-scratch/rating/council-r01
 ```
 
+## The Ask tasks set (plan 446)
+
+Ask doing a task from a sentence gets a set of its own, `--screens asktask`, on the local stand-in only (`--ai stub`, its default: the states hold a step at the stand-in and pick from the demo's ties, which a real model can't promise). Four screens, eight states, with `brief-asktask.md`:
+
+| Screen | Shots | Rated region |
+|---|---|---|
+| `task_progress` | `t01-progress` ◆ | Ask while a reply runs: "Searching your mail for sprint planning…" and Stop |
+| `task_choice` | `t02-choice-person` ◆, `t03-choice-from`, `t04-choice-source` | the question back and its rows: a misspelled name (Ricardo Flroes: both of Ricardo Flores's addresses), which account (Isla Shah at Acme, written to from three), which email (Isla's two sprint plannings) |
+| `task_landing` | `t05-draft-landed` ◆, `t06-reminder-undo`, `t07-ready-row` | the composer a task opened, its Send later time on Send's clock half; the reminder's snack with Undo; a draft that came ready while Ask was closed, as a row |
+| `task_declined` | `t08-declined` | a task Ask declines (two people to write to) |
+
+◆ also at 1100x700 (`-small`). `scripts/ui-rating/capture.mjs` (`askTaskPass`) holds the sentences and states. Each waits for its real ready signal and a state the app can't reach fails the capture. The demo mailbox is unchanged: every state is reached on its own people and mail. The progress step is the loop's second turn held at the stand-in (`stub.hold`), the search done; the ready row is the plan's request held while Ask's close button is pressed. The stand-in plans a task the way the offline model does (`packages/ai` `fakePlanTask`, `fakeTaskTurn`), and two names as two people. The network rules are the AI set's on the stub.
+
+```sh
+pnpm ui:rate --screens asktask --ai stub --out /tmp/terno-scratch/rating/asktask-r01
+pnpm ui:gate /tmp/terno-scratch/rating/asktask-r01
+node scripts/ui-rating/capture.mjs lumen /tmp/shots --screens asktask   # the shots alone
+```
+
 ## What's scored
 
 Each screen gets an overall and eleven facets. Each facet has a score and `improve`, the specific change that would raise it, so a low number always says what to do.

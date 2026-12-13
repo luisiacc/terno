@@ -217,10 +217,16 @@ const namedIn = (q) => q.replace(/^[¿¡\s]*\S+/, "").match(/\b[A-ZÁÉÍÓÚÑ]
 const EMPTY_QUERY = { terms: [], anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null };
 const COMMAND = /^\s*(?:(?:from now on|de ahora en adelante|a partir de ahora),?\s+)?(archive|delete|trash|mark|star|move|send|file|archiva|borra|elimina|marca|mueve|manda)\b/i;
 
-/** Plan 141: a question into searches; a command is a command. */
-export function askPlan(prompt) {
+/** Plan 446: what the three-way planner calls a task (one email written, replied to or forwarded, a reminder) */
+const TASK = /^\s*(?:please\s+)?(write|draft|compose|email|reply|respond|forward|remind me|escr[ií]bele|redacta|responde|reenv[ií]a|recu[ée]rdame)\b/i;
+/** "send Henry a note saying…", "send a note to Henry that…": one email to write, not mail to file */
+const SEND_TASK = /^\s*(?:please\s+)?send\b.*\b(?:saying|that|telling)\b/i;
+
+/** Plan 141: a question into searches; a command is a command; plan 446's three-way prompt also knows a task. */
+export function askPlan(prompt, system = "") {
   const question = /<question>([\s\S]*?)<\/question>/.exec(prompt)?.[1] ?? "";
   if (/These searches found nothing/.test(prompt)) return { kind: "question", queries: [] };
+  if (/"task" when they want one email written/.test(system) && (TASK.test(question) || SEND_TASK.test(question))) return { kind: "task", queries: [] };
   if (COMMAND.test(question)) return { kind: "command", queries: [] };
   const name = namedIn(question);
   const words = questionWords(question).filter((w) => w !== name?.toLowerCase());
@@ -593,6 +599,49 @@ export function classify(prompt) {
   }) };
 }
 
+// ─── Ask's tasks (plan 446) ──────────────────────────────────────────────────
+
+const TASK_STOP = new Set(["the", "a", "an", "my", "his", "her", "their", "email", "mail", "message", "about", "on", "of", "from", "el", "la", "lo", "de", "del", "correo"]);
+/** "tomorrow at 10", "on Friday", "today at 9:30", at the sentence's end: what a send later or a reminder says */
+const TASK_WHEN = /\s+((?:tomorrow|today|tonight|later|next week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))(?:\s+at\s+\d{1,2}(?::\d{2})?(?:\s*[ap]m)?)?)$/i;
+/** "Ana and Henry", "Ana y Henry": two people, each as typed (code then says it writes to one at a time) */
+const peopleIn = (words, role) => words.split(/\s+(?:and|y)\s+|\s*,\s*/i).filter(Boolean).map((w) => ({ words: w, role }));
+
+/**
+ * Plan 446: a sentence into a task's plan, its words copied as typed, as the offline model does (packages/ai
+ * fakePlanTask), plus what a capable model does with two names: two people. Anything else is unsupported.
+ */
+export function planTask(prompt) {
+  const sentence = (/<sentence>([\s\S]*?)<\/sentence>/.exec(prompt)?.[1] ?? "").trim();
+  const base = { exit: "task", mode: null, people: [], indirect: null, from: null, source: null, summarize: false, say: null, when: null, sendLater: false };
+  let m;
+  if (/\bfrom now on\b|^forward\s+(?:all|every|everything|any)\b|^forward\s+[\p{L}]+s\s+to\b/iu.test(sentence)) return { ...base, exit: "filing" };
+  if ((m = /^(?:please\s+)?remind me\s+(.+?)\s+(?:about|of)\s+(.+)$/i.exec(sentence))) return { ...base, mode: "remind", when: m[1], source: { topic: m[2], latest: false, cited: null } };
+  if ((m = /^reply to\s+([\p{L}]+)(?:['’]s)?(?:\s+(?:email|message|mail))?(?:\s+about\s+(.+?))?\s+(?:saying|that)\s+(.+)$/iu.exec(sentence)))
+    return { ...base, mode: "reply", people: [{ words: m[1], role: "sourceSender" }], source: m[2] ? { topic: m[2], latest: false, cited: null } : null, say: m[3] };
+  if ((m = /^forward\s+(.+?)\s+to\s+(.+?)(?:\s+(?:saying|that)\s+(.+))?$/i.exec(sentence))) return { ...base, mode: "forward", people: peopleIn(m[2], "to"), source: { topic: m[1], latest: false, cited: null }, say: m[3] ?? null };
+  if ((m = /^escr[ií]bele a\s+(.+?)\s+que\s+(.+)$/iu.exec(sentence))) return { ...base, mode: "new", people: peopleIn(m[1], "to"), say: m[2] };
+  if ((m = /\b(?:write|draft|email|compose|send)\b.*\b(?:to|for)\s+(.+?)\s+(?:saying|that|telling (?:him|her|them))\s+(.+)$/i.exec(sentence))) {
+    const when = /\bsend\b/i.test(sentence) ? TASK_WHEN.exec(m[2])?.[1] : undefined;
+    const say = when ? m[2].slice(0, -when.length).trim() : m[2];
+    // "from my work account", "from luis@…", at the end of who it's to
+    const from = /\s+from\s+(my\s+\S+(?:\s+account)?|\S+@\S+)$/i.exec(m[1]);
+    const to = from ? m[1].slice(0, -from[0].length) : m[1];
+    return { ...base, mode: "new", people: peopleIn(to, "to"), ...(from ? { from: from[1] } : {}), say, ...(when ? { when, sendLater: true } : {}) };
+  }
+  return { ...base, exit: "unsupported" };
+}
+
+/** The loop's turn (plan 446): search the email's words (else the person's), then answer with the first thread shown, or nothing. */
+export function taskTurn(prompt) {
+  const none = { findPeople: [], searchThreads: [], readThread: [] };
+  if (/searchThreads \[/.test(prompt)) return { ...none, answer: /\bt1: "/.test(prompt) ? { result: "ready", source: ["t1"], to: [], sourceSender: [] } : { result: "notFound", source: [], to: [], sourceSender: [] } };
+  const about = /the email it's about: "([^"]*)"/.exec(prompt)?.[1] ?? /s1: "([^"]*)"/.exec(prompt)?.[1] ?? "";
+  const words = about.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !TASK_STOP.has(w));
+  const empty = { anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null };
+  return { ...none, searchThreads: words.length ? [{ terms: [], ...empty, anyOf: [words.slice(0, 4)] }] : [], answer: words.length ? null : { result: "notFound", source: [], to: [], sourceSender: [] } };
+}
+
 // ─── which task a request is ──────────────────────────────────────────────────
 
 /** First words of each system prompt, for a server that fell back from json_schema (the ladder adds the schema below). */
@@ -617,6 +666,8 @@ const SYSTEM_STARTS = [
   ["draft_read", "Someone typed in the body of an email they are writing"],
   ["answer", "You answer one person's question about their own email"],
   ["filter", "You turn a user's description of an email filter"],
+  ["ask_task", "You turn one sentence someone typed into their email app into a plan for one task"],
+  ["ask_task_turn", "You help someone's email app finish one task they asked for in a sentence"],
 ];
 
 export function taskOf(body) {
@@ -636,7 +687,7 @@ export function answerFor(body) {
   switch (task) {
     case "probe": return json({ ok: true });
     case "thread_summary": return json(summarize(system, prompt));
-    case "ask_plan": return json(askPlan(prompt));
+    case "ask_plan": return json(askPlan(prompt, system));
     case "action_plan": return json(actionPlan(prompt, system));
     case "action_check": return json(actionCheck(prompt));
     case "sent_mail": return json(sentMail(`${system}\n${prompt}`));
@@ -654,6 +705,8 @@ export function answerFor(body) {
     case "fill": return { task, content: fillGaps(system, prompt) };
     case "draft_read": return json(readDraft(prompt));
     case "answer": return { task, content: answer(prompt) };
+    case "ask_task": return json(planTask(prompt));
+    case "ask_task_turn": return json(taskTurn(prompt));
     default: return null;
   }
 }
@@ -679,6 +732,8 @@ export async function startModelStub(options = {}) {
   const last = {};
   /** chat requests not yet answered: a capture waits for none before a shot */
   let active = 0;
+  /** `hold(task)`: the next request of that task waits, unanswered, until released (a step shown while it runs) */
+  const holds = [];
   const server = createServer((req, res) => {
     let data = "";
     let gone = false;
@@ -707,6 +762,17 @@ export async function startModelStub(options = {}) {
       tasks.push(task ?? "unknown");
       last[task ?? "unknown"] = body;
       if (task === "thread_summary") summaries.push(JSON.stringify(body.messages));
+      const held = holds.findIndex((h) => h.task === task);
+      if (held >= 0) {
+        const [h] = holds.splice(held, 1);
+        h.reach();
+        return void h.released.then(answer);
+      }
+      answer();
+    }
+    function answer() {
+      const body = JSON.parse(data);
+      const task = taskOf(body);
       // what was asked is recorded either way; nobody is left to answer, nor to fail
       if (gone) return;
       if (task === "thread_summary") {
@@ -753,6 +819,15 @@ export async function startModelStub(options = {}) {
     last,
     get active() {
       return active;
+    },
+    /** The next request of `task` waits until `release()`; `reached` settles once it has come. */
+    hold(task) {
+      let reach;
+      let release;
+      const reached = new Promise((r) => (reach = r));
+      const released = new Promise((r) => (release = r));
+      holds.push({ task, reach, released });
+      return { reached, release };
     },
     close: () => new Promise((resolve) => (server.closeAllConnections(), server.close(() => resolve()))),
   };

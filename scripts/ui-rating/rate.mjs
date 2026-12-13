@@ -20,7 +20,7 @@ const flag = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); 
 const out = flag("out");
 if (!out) throw new Error("usage: rate.mjs --out <dir> [--screens everyday|ai] [--ai real|stub] [--designs a,b] [--raters claude,codex] [--parallel n] [--allow-dirty]");
 const set = screensFlag(process.argv);
-const ai = usesAi(set) ? aiFlag(process.argv) : null;
+const ai = usesAi(set) ? aiFlag(process.argv, set) : null;
 /**
  * Real models: the keys are read here only to fail early and to redact. This process never passes them on: each
  * capture's harness reads the same file and hands them to its Electron alone. Every log, report and probe this round
@@ -98,7 +98,7 @@ function freeze() {
   const pnpmDir = join(repo, "node_modules/.pnpm");
   const core = readdirSync(pnpmDir).find((d) => d.startsWith("playwright-core@"));
   cpSync(join(pnpmDir, core, "node_modules/playwright-core"), join(app, "node_modules/playwright-core"), { recursive: true, dereference: true });
-  for (const f of ["harness.mjs", "capture.mjs", "sets.mjs", "model-stub.mjs", "keys.mjs", "brief.md", "brief-ai.md", "brief-wm.md", "brief-pa.md", "brief-people.md", "brief-council.md"]) cpSync(join(here, f), join(runtime, f));
+  for (const f of ["harness.mjs", "capture.mjs", "sets.mjs", "model-stub.mjs", "keys.mjs", "brief.md", "brief-ai.md", "brief-wm.md", "brief-pa.md", "brief-people.md", "brief-council.md", "brief-asktask.md"]) cpSync(join(here, f), join(runtime, f));
   if (seed) cpSync(seed, join(runtime, "seed"), { recursive: true, filter: (f) => !/-(wal|shm)$/.test(f) });
   return runtime;
 }
@@ -157,6 +157,9 @@ const HANDS_ON = {
   people: (full) => full
     ? "Try at least, with `ai: \"stub\"`: open People from the sidebar; move through the people with j and k; type in its search (a name's start, a company's domain) and leave it with Esc; open a person, hover an item and use Done, then Undo; use Later; open an item's conversation and come back with Esc; scroll to Everyone; in a conversation with several people, hover a person's chip under the subject and open it (its card), then Open in People; switch Settings → Appearance → Layout to List and open a person there, then come back; and a smaller window (about 1100x700)."
     : "Try at least, with `ai: \"stub\"`, People as this style draws it: the list and a person's page, an item hovered, the search, Everyone, a person's card in a conversation's chip, in light and dark, plus any other flow you need to score a cell honestly. Judge contrast with particular care, in both modes.",
+  asktask: (full) => full
+    ? "Try at least, with `ai: \"stub\"`: press ⇧⌘K and give Ask a task in a sentence: write to someone (\"write to Ricardo Flroes saying the proposal is ready\", typo and all), pick one of the people it offers or type an address instead, then pick the account it asks for; reply to someone's email about something (\"reply to Isla's email about sprint planning saying I'll be there\") and pick the email; send someone a note at a time (\"send a note to Henry Haddad saying thanks for the tour tomorrow at 10\") and look at Send in the composer that opens; set a reminder (\"remind me tomorrow at 9 about the game tickets\") and Undo it; ask for something it declines (\"write to Henry and Isla saying the flat is booked\"); Stop a task, and Esc out of a choice; close Ask while a task runs and come back to it; do it all by keyboard; and a smaller window (about 1100x700)."
+    : "Try at least, with `ai: \"stub\"`, Ask's tasks as this style draws them: a task's step while it runs, a choice of person, account and email, the composer a task opens with its Send later time, the reminder's snack and Undo, a task Ask declines, in light and dark, plus any other flow you need to score a cell honestly. Judge contrast with particular care, in both modes.",
 };
 
 function brief(design, runtime) {
