@@ -248,3 +248,9 @@ The council set's second rating (`/tmp/terno-scratch/rating/council-r02`). Each 
 - **The reader's "Reply scheduled" line has a quiet chevron** (muted `ChevronDown`, 12 px) after its parts, so it reads as a menu that opens.
 
 Not changed and outside this plan: plan 433's "elsewhere" popover (a reply sent from another device) focuses "Don't send" first.
+
+### What Codex's code review of round 2's fixes changed (round 1)
+
+- **⌫ or a letter could trash or archive the conversation** behind a scheduled send's menu, since the menu didn't hold the mail's keys. That was already so with Send now focused, and it stayed so with the picker focused. Both scheduled menus (`ScheduledPopover`, `ElsewherePopover`) now set `menuOpen` while open, as the app's other menus do. The e2e presses ⌫ and e with the menu open.
+- **The on track's lit gradient** (white at 16% from the top, plan 118) paled its top under 3:1 on a lit row in Relief's light, and the e2e read only the fill. The gradient goes, and the 1 px inner highlight stays. The source test and the e2e check that no gradient is drawn (BOARDUI.md).
+- **A custom palette's import listed one pair twice** ("primary / card" at 4.5 as text and at 3 as a switch's track). Each pair is now said once, at its stricter bar (`theme-file.test.tsx`).
