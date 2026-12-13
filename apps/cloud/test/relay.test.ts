@@ -1,5 +1,5 @@
 import { AI_GUARD_MICROS, RELAY_MAX_BODY_BYTES, priceOf } from "@terno/cloud-protocol";
-import { anthropicTransport, openaiChatTransport, relayConfig } from "@terno/ai";
+import { anthropicTransport, FILE_ASK_FILES_MAX, FILE_ASK_NAME_CHARS, FILE_ASK_TEXT_CHARS, jevFileAskRequest, openaiChatTransport, relayConfig } from "@terno/ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { SANDBOX_GUARD_MICROS } from "../src/apple/state";
@@ -182,6 +182,13 @@ describe("plan 298: one wire contract per adapter (revision 9)", () => {
       ["https://api.openai.com/v1/chat/completions", "Bearer sk-openai-upstream-key"],
       ["https://api.typesafe.ai/v1/systemone", "Bearer jev-upstream-key"],
     ]);
+  });
+
+  it("plan 434 (revision): the app's own question for a reply's asked-for file passes, at its largest (Codex critique 4)", async () => {
+    h.setUpstream(() => Response.json({ model: "jev-latest", answers: {}, usage: { input_tokens: 500, output_tokens: 1 } }));
+    const files = Array.from({ length: FILE_ASK_FILES_MAX }, (_, i) => ({ name: `${"n".repeat(FILE_ASK_NAME_CHARS)}${i}.pdf`, date: Date.UTC(2026, 11, 1), here: i % 2 === 0, inText: i === 3 }));
+    const body = jevFileAskRequest("jev-latest", { text: "é".repeat(FILE_ASK_TEXT_CHARS + 50), now: Date.UTC(2026, 11, 13), files });
+    expect((await asBearer(pro, JEV, body)).status).toBe(200);
   });
 
   it("refuses what the app's adapters never send, before anything reaches a provider", async () => {

@@ -232,6 +232,8 @@ export interface AiTasks {
   planAsk(input: PlanAskInput, signal?: AbortSignal): Promise<AskPlanResult>;
   /** plan 141: an answer from the given mail, streamed; a refusal throws */
   answerFromMail(input: AnswerFromMailInput, options: AnswerFromMailOptions): Promise<AnswerFromMailResult>;
+  /** plan 434 (revision): which of the files the user sent someone their email asks for, if any (at most two requests) */
+  pickAskedFile(input: import("./file-ask").FileAskInput, signal?: AbortSignal): Promise<import("./file-ask").FileAskResult>;
   /** One result per input, in input order; malformed responses are repaired or rejected as a whole. */
   classify<L extends string>(input: ClassifyInput<L>, signal?: AbortSignal): Promise<{ id: string; label: L | null; confidence: number }[]>;
   /** declared only; built with the categorization agent */

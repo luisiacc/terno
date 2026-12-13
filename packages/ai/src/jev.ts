@@ -3,6 +3,7 @@ import { resolveBaseURL } from "./providers";
 import { retryAfterMs } from "./retry-after";
 import { AiError, type AiTasks, type ClassifyInput, type ModelInfo, type ModelTransport, type ProviderConfig, type Usage, wellFormed } from "./types";
 import type { AiOptions } from "./tasks";
+import { jevFileAskAnswer, jevFileAskRequest } from "./file-ask";
 
 /** The choice meaning none of the offered labels fits: JEV must be able to abstain. */
 const NONE_LABEL = "none_of_these";
@@ -173,6 +174,21 @@ export function jevTasks(config: ProviderConfig, options: AiOptions = {}): AiTas
     fill() {
       // i18n-ignore: a caller's bug: the settings row never offers JEV for drafting
       throw new AiError("JEV writes no text", "unsupported");
+    },
+    async pickAskedFile(input, signal) {
+      const request = jevFileAskRequest(config.model, input);
+      const n = Object.keys(request.questions.file.criteria).length - 1;
+      // one question, one request: the wire body travels as the request's system text, as classify's does
+      const completion = await wrapped.complete({ system: JSON.stringify(request), messages: [], output: "json_schema", maxTokens: 1, signal: signal ?? new AbortController().signal });
+      let response: unknown;
+      try {
+        response = JSON.parse(completion.text);
+      } catch {
+        response = null;
+      }
+      const answer = jevFileAskAnswer(response, n);
+      if (!answer) throw new AiError(L("errors.ai.emptyAnswer", { provider: INFO.label }), "invalid_output");
+      return answer;
     },
     async classify<K extends string>(input: ClassifyInput<K>, signal?: AbortSignal) {
       if (input.labels.length === 0 || input.labels.length > 254) {
