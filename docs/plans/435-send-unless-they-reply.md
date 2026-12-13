@@ -217,3 +217,13 @@ The owner saw the mock-ups (branch `t3/council-mockups`, a reference only) and t
 - **No store change, no migration.**
 
 Tests: backend (`scheduled-unless-reply.test.ts`): on for a plain scheduled reply keeps the line as of now, a reply after it cancels; off for a conditional one sends at its time without a check; the refusals; a new message refused. send-later.spec: the scheduled reply's menu shows the switch on, turning it off changes the header, the reader's line and the strip, and back on; a new message's scheduled menu has none; axe.
+
+### What Codex's code review of B1 changed (round 1)
+
+- **A shared send turned off or on could go twice.** Changing kind (`schedIf` ↔ `sched`) left the old record live until the cancel flushed, so another device could claim it while the new one was shared. Now `setUnlessReply` first withdraws the shared record (`ScheduledShare.withdraw`: cancels it on the object, inside the sync's `serial`); if the object can't be reached, or another device has claimed or sent it, the switch refuses ("Can't reach…", "Sending…", "Sent elsewhere") and the row is unchanged.
+- **An edit or a reschedule during the turn won.** The row is read again before and after the withdraw (time, moment, sync id, condition, not cancelling); if it moved, the turn answers "stale" and leaves the newer row alone.
+- **Turned on, a reply just before the next look was missed.** The row keeps its old `setAt`, and the reply check fences on it; now `setAt` is the moment of the turn, the same as the line it draws, and the conversation joins the watched threads at once.
+- **A draft whose conversation is unknown** (`threadId` null) could be turned on with no line to draw. The backend refuses it (`errors.scheduledUnlessReplyNoConversation`) and the menu doesn't offer the switch.
+- **Quick presses overlapped.** The window sends one turn at a time per draft, so on-then-off ends off, and a refused turn puts back only the state it changed.
+- The e2e checks that focus stays on the switch after Space, and that the strip follows each change and its own menu turns it back on.
+- Not taken: the retry fields `put` clears (a reschedule clears them too, the same way), and a turn while the send goes out (the send's claim already wins; the turn answers "gone").

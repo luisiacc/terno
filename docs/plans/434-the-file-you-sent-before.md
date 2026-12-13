@@ -326,3 +326,8 @@ The owner saw the mock-ups (branch `t3/council-mockups`, a reference only) and t
 - The reader's resize keeper (plan 433, `keepComposerOnResize`) already keeps the reply's end in view whatever its rows; 1100×700 and a live resize are checked with the new row.
 
 Tests: compose.spec's plan 434 test: the row's text, the chip under the body and above the quote row, left on the body's line, Cc alone on the quote's line at Discard's edge; at 900 px in Spanish the row wraps inside the card with nothing cut; the resize keeps the row and Send in view; the chip opens the file; the 24 px targets and tooltips; axe light and dark. The hairline and beside assertions go.
+
+### What Codex's code review of C1 changed (round 1)
+
+- A long address could push the day out of the row: "Sent to …" and " · Oct 15" are now two spans, the name truncates and the day never does.
+- The unit test's expected day is computed as the app writes it (the calendar day in the test's zone), not a fixed string that broke near midnight.
