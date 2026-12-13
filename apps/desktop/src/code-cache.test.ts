@@ -3,7 +3,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { EngineCache } from "./code-cache";
+import { createHash } from "node:crypto";
+import { EngineCache, loadCacheKey } from "./code-cache";
 
 // Each load in a process of its own: in one, V8's compilation cache answers and a bad cache looks accepted.
 const LOADER = join(import.meta.dirname, "code-cache.ts");
@@ -20,12 +21,14 @@ const write = (code: string) => writeFileSync(bundle, `${code}\n`);
 const inFolder = () => (existsSync(cacheDir) ? readdirSync(cacheDir) : []);
 const only = (version: string) => [expect.stringMatching(new RegExp(`^${version.replaceAll(".", "\\.")}-[0-9a-f]{64}\\.v8cache$`))];
 const own = () => join(cacheDir, inFolder()[0]!);
-type Load = { version?: string; at?: string | null; writeAfterMs?: number };
-function load({ version = "1.0.0", at = cacheDir, writeAfterMs = 5 }: Load = {}) {
+const KEY = "11".repeat(32);
+type Load = { version?: string; at?: string | null; writeAfterMs?: number; key?: string };
+function load({ version = "1.0.0", at = cacheDir, writeAfterMs = 5, key = KEY }: Load = {}) {
   const cache = at === null ? undefined : { dir: at, version };
   const script = `
     import { runBundle } from ${JSON.stringify(LOADER)};
-    console.log("outcome:" + runBundle(${JSON.stringify(bundle)}, ${JSON.stringify(cache)}, ${writeAfterMs}));
+    const cache = ${JSON.stringify(cache)};
+    console.log("outcome:" + runBundle(${JSON.stringify(bundle)}, cache && { ...cache, key: Buffer.from(${JSON.stringify(key)}, "hex") }, ${writeAfterMs}));
     setTimeout(() => {}, 200);`;
   const r = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", script], { encoding: "utf8" });
   return { out: r.stdout, err: r.stderr, status: r.status, outcome: /outcome:(\w+)/.exec(r.stdout)?.[1] };
@@ -184,10 +187,59 @@ it("a stack trace has the file's own lines and columns, with and without the cac
   }
 });
 
+it("plan 426: a cache written without the key, or under another, is never run: refused, compiled, and written again", () => {
+  write("module.exports = 1; console.log('ran');");
+  expect(load().outcome).toBe("none");
+  expect(load().outcome).toBe("accepted");
+  // bytes another program wrote, with a valid plain SHA-256 as before plan 426, or under another key
+  const file = readFileSync(own());
+  const data = file.subarray(32);
+  writeFileSync(own(), Buffer.concat([createHash("sha256").update(data).digest(), data]));
+  expect(load().outcome).toBe("rejected");
+  expect(load().outcome).toBe("accepted");
+  expect(load({ key: "22".repeat(32) }).outcome).toBe("rejected");
+  // a key that isn't whole: no cache at all, nothing read or written
+  rmSync(cacheDir, { recursive: true, force: true });
+  expect(load({ key: "11" }).outcome).toBe("none");
+  expect(inFolder()).toEqual([]);
+});
+
+it("plan 426: the key is sealed in the keychain beside the folder, made once, and made again when it doesn't open", async () => {
+  const sealed: string[] = [];
+  const storage = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (plain: string) => (sealed.push(plain), Buffer.from(`sealed:${plain}`)),
+    decryptStringAsync: async (blob: Buffer) => {
+      const text = blob.toString();
+      if (!text.startsWith("sealed:")) throw new Error("bad");
+      return { result: text.slice(7) };
+    },
+  };
+  const path = join(dir, "engine-cache.key");
+  const first = await loadCacheKey(path, storage);
+  expect(first).toHaveLength(32);
+  expect(await loadCacheKey(path, storage)).toEqual(first);
+  expect(sealed).toHaveLength(1);
+  writeFileSync(path, "damaged");
+  const again = await loadCacheKey(path, storage);
+  expect(again).toHaveLength(32);
+  expect(again).not.toEqual(first);
+  // one that opened only through a fallback key (anyone's to seal with) is made again too
+  const legacy = await loadCacheKey(path, { ...storage, decryptStringAsync: async (blob) => ({ ...(await storage.decryptStringAsync(blob)), shouldReEncrypt: true }) });
+  expect(legacy).toHaveLength(32);
+  expect(legacy).not.toEqual(again);
+  expect(await loadCacheKey(path, { ...storage, isAsyncEncryptionAvailable: async () => false })).toBeNull();
+});
+
 it("main: a backend gets the folder and the version, one that crashed gets none for the rest of the session, and the folder goes", () => {
   mkdirSync(cacheDir);
   writeFileSync(join(cacheDir, "1.0.0-x.v8cache"), "x");
   const engine = new EngineCache(cacheDir, "1.0.0");
+  // plan 426: no key yet, no cache
+  expect(engine.args()).toEqual([]);
+  expect(engine.message()).toBeNull();
+  engine.key = Buffer.alloc(32, 1);
+  expect(engine.message()).toEqual({ type: "code-cache-key", key: Buffer.alloc(32, 1).toString("base64") });
   expect(engine.args()).toEqual([cacheDir, "1.0.0"]);
   engine.crashed();
   expect(existsSync(cacheDir)).toBe(false);
@@ -198,6 +250,7 @@ it("main: a backend gets the folder and the version, one that crashed gets none 
 it("main: failing to delete it still leaves it off, and doesn't throw", () => {
   writeFileSync(join(dir, "a-file"), "");
   const engine = new EngineCache(join(dir, "a-file", "engine-cache"), "1.0.0");
+  engine.key = Buffer.alloc(32, 1);
   expect(() => engine.crashed()).not.toThrow();
   expect(engine.args()).toEqual([]);
 });

@@ -5,6 +5,8 @@ import type { ContactsAccess } from "@terno/core/rpc";
 export type MainToBackend =
   | { type: "init"; dbPath: string; demo: boolean; dev: boolean; /** plan 146: a local build, whose environment Dev mode may read */ devMode: boolean; /** plan 345: an unpackaged dev run, not a test build: with no Pro server set, a local stand-in is its Pro server */ proStandIn: boolean; socketPath: string; tokenPath: string; version: string; diag: { session: string; build: string; channel: "production" | "dev" | "test" | "demo" }; testSmtpPort?: number; testImapInsecure?: boolean; /** plan 161, the demo mailbox only (test-hooks.ts) */ testNow?: number; testNetLog?: string; /** plan 292: the written demo mailbox's folder (a dev build's demo only, demo-corpus.ts) */ demoCorpus?: string; /** plan 328: main can run the Mac's Contacts reader (never for the demo mailbox) */ contacts: boolean; /** plan 328: the written demo's faces' folder (a dev build's demo only; used when the profile's edition is the written one) */ demoFaces?: string; /** plan 366: the demo's conversation of real files (test-hooks.ts `demoFilesWanted`) */ demoFiles?: boolean; online: boolean; /** plan 176: a Terno window has focus now */ focused: boolean }
   | { type: "port"; clientId: string }
+  /** plan 426: the code cache's key, first, to an engine forked with a cache (backend-boot.ts reads it) */
+  | { type: "code-cache-key"; key: string }
   /** plan 20: the network changed (network-watch.ts), or the Mac woke up */
   | { type: "network"; online: boolean; reason: "network" | "wake" | "online" | "offline" }
   /** plan 176: a Terno window has focus, or none has any more (the OS's word: a mail frame's focus is still the window's) */

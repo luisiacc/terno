@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -18,14 +18,18 @@ import { constants, Script } from "node:vm";
  * The version is what makes an update start clean. The hash is for two builds of one version (a local rebuild): V8
  * checks only its own version and flags and the source's length, never its content.
  *
- * The file starts with a SHA-256 of what follows, checked before V8 sees it: a release V8 doesn't check its data, and one
- * flipped byte on disk would take the whole process down rather than be refused.
+ * The file starts with an HMAC-SHA-256 of its name and what follows, checked before V8 sees it: a release V8 doesn't
+ * check its data, so one flipped byte would take the whole process down rather than be refused, and bytecode written by
+ * anything but this app would run as Terno's own code, around the signature and the asar's integrity (plan 426). The key
+ * is sealed in the keychain (`loadCacheKey`) and reaches the engine only as main's first message, never in its
+ * arguments or environment, which other processes can read.
  */
 
 /** More than V8 makes of any bundle here: a bigger file isn't ours. */
 const MAX_BYTES = 64 * 1024 * 1024;
 const CHECKSUM_BYTES = 32;
-const checksum = (data: Buffer): Buffer => createHash("sha256").update(data).digest();
+const KEY_BYTES = 32;
+const checksum = (key: Buffer, name: string, data: Buffer): Buffer => createHmac("sha256", key).update(name).update("\0").update(data).digest();
 
 const PREFIX = "(function (exports, require, module, __filename, __dirname) { ";
 const SUFFIX = "\n})";
@@ -52,23 +56,24 @@ function deleteAllBut(dir: string, name: string): void {
   }
 }
 
-function readCache(path: string): Buffer | "damaged" | undefined {
+function readCache(path: string, name: string, key: Buffer): Buffer | "damaged" | undefined {
   try {
     if (statSync(path).size > MAX_BYTES) return "damaged";
     const file = readFileSync(path);
+    if (file.length < CHECKSUM_BYTES) return "damaged";
     const data = file.subarray(CHECKSUM_BYTES);
-    return file.subarray(0, CHECKSUM_BYTES).equals(checksum(data)) ? data : "damaged";
+    return timingSafeEqual(file.subarray(0, CHECKSUM_BYTES), checksum(key, name, data)) ? data : "damaged";
   } catch {
     return undefined;
   }
 }
 
 /** One whole file or none: a window can't read half of it, and two writers can't mix. */
-function writeCache(path: string, data: Buffer): void {
+function writeCache(path: string, name: string, key: Buffer, data: Buffer): void {
   const temp = `${path}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(temp, Buffer.concat([checksum(data), data]), { flag: "wx", mode: 0o600 });
+    writeFileSync(temp, Buffer.concat([checksum(key, name, data), data]), { flag: "wx", mode: 0o600 });
     renameSync(temp, path);
   } catch {
     rmSync(temp, { force: true });
@@ -82,13 +87,15 @@ export type CacheOutcome = "accepted" | "rejected" | "none";
  * the cache's own steps may fail quietly; the bundle runs once, outside them, so its errors stay its own. Written
  * `writeAfterMs` later, once what the first screen needs is compiled too, and only when no valid cache was used.
  */
-export function runBundle(file: string, cache?: { dir: string; version: string }, writeAfterMs = 2000): CacheOutcome {
+export function runBundle(file: string, cache?: { dir: string; version: string; key: Buffer }, writeAfterMs = 2000): CacheOutcome {
   // one read: what's compiled and what names it can't come from two builds, even if an update replaces the file
   const code = PREFIX + readFileSync(file, "utf8") + SUFFIX;
-  const name = cache && `${cache.version}-${createHash("sha256").update(code).digest("hex")}.v8cache`;
-  const path = cache && name ? join(cache.dir, name) : undefined;
-  if (cache && name) deleteAllBut(cache.dir, name);
-  const read = path ? readCache(path) : undefined;
+  // without a whole key there's no cache: nothing is read or written
+  const keyed = cache && cache.key.length === KEY_BYTES ? cache : undefined;
+  const name = keyed && `${keyed.version}-${createHash("sha256").update(code).digest("hex")}.v8cache`;
+  const path = keyed && name ? join(keyed.dir, name) : undefined;
+  if (keyed && name) deleteAllBut(keyed.dir, name);
+  const read = path && name ? readCache(path, name, keyed!.key) : undefined;
   const cachedData = read === "damaged" ? undefined : read;
   const script = new Script(code, {
     filename: file,
@@ -98,10 +105,10 @@ export function runBundle(file: string, cache?: { dir: string; version: string }
     importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
   });
   const outcome: CacheOutcome = read === "damaged" ? "rejected" : !cachedData ? "none" : script.cachedDataRejected === false ? "accepted" : "rejected";
-  if (outcome !== "accepted" && path) {
+  if (outcome !== "accepted" && path && name) {
     setTimeout(() => {
       try {
-        writeCache(path, script.createCachedData());
+        writeCache(path, name, keyed!.key, script.createCachedData());
       } catch {
         // the next launch compiles, as this one did
       }
@@ -122,12 +129,18 @@ export class EngineCache {
   private off = false;
   private readonly dir: string;
   private readonly version: string;
+  /** plan 426: the cache's key, once main has it (none: no cache, the engine compiles) */
+  key: Buffer | null = null;
   constructor(dir: string, version: string) {
     this.dir = dir;
     this.version = version;
   }
   args(): string[] {
-    return this.off ? [] : [this.dir, this.version];
+    return this.off || !this.key ? [] : [this.dir, this.version];
+  }
+  /** main's first message to an engine forked with `args()`: the key, which only it may know */
+  message(): { type: "code-cache-key"; key: string } | null {
+    return this.off || !this.key ? null : { type: "code-cache-key", key: this.key.toString("base64") };
   }
   crashed(): void {
     this.off = true;
@@ -136,5 +149,44 @@ export class EngineCache {
     } catch {
       // off for this session anyway; a new launch that fails on it ends up here again
     }
+  }
+}
+
+/** What main uses of Electron's safeStorage for the cache's key (the async API). */
+export interface CacheKeyStorage {
+  isAsyncEncryptionAvailable(): Promise<boolean>;
+  encryptStringAsync(plain: string): Promise<Buffer>;
+  /** `shouldReEncrypt`: it opened only through a fallback (an older or a public key), so anyone could have sealed it */
+  decryptStringAsync(blob: Buffer): Promise<{ result: string; shouldReEncrypt?: boolean }>;
+}
+
+/**
+ * Plan 426: the code cache's key, sealed in the keychain at `path` (beside the cache's folder, which keeps only its one
+ * file). One that's missing or doesn't open is made again: the old cache then fails its check and is compiled anew, as a
+ * first launch's. Null without a keychain: no cache at all.
+ */
+export async function loadCacheKey(path: string, storage: CacheKeyStorage): Promise<Buffer | null> {
+  try {
+    if (!(await storage.isAsyncEncryptionAvailable())) return null;
+  } catch {
+    return null;
+  }
+  try {
+    const opened = await storage.decryptStringAsync(readFileSync(path));
+    const key = Buffer.from(opened.result, "hex");
+    // plan 426 (Codex's critique): one that didn't open with this keychain's own key isn't proof Terno made it
+    if (key.length === KEY_BYTES && !opened.shouldReEncrypt) return key;
+  } catch {
+    // none yet, or it doesn't open: a new one
+  }
+  try {
+    const key = randomBytes(KEY_BYTES);
+    const temp = `${path}.${process.pid}.tmp`;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(temp, await storage.encryptStringAsync(key.toString("hex")), { mode: 0o600 });
+    renameSync(temp, path);
+    return key;
+  } catch {
+    return null;
   }
 }

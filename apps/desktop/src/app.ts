@@ -78,7 +78,7 @@ import { LoginItem, StoreLoginItem, atLogin } from "./login-item";
 import { bridgeAliasPath, HELPER_FILE, helperRunner, isStorePackage, StorePackage, storeAumid } from "./store-package";
 import { AGENT_APP_IDS, AGENT_APP_STATUSES, AgentApps, canConnectAgents, readLoginShell, type AgentAppId, type AgentAppStatus } from "./agent-apps";
 import { TEST_BUILD } from "./test-build";
-import { EngineCache } from "./code-cache";
+import { EngineCache, loadCacheKey } from "./code-cache";
 import type { MailboxGate } from "@terno/core/mailbox";
 import { closeAction, closesToTray, dotBitmap, quitRequest, TrayHost, WINDOWS_APP_ID, windowsNotice, withDot } from "./tray";
 
@@ -229,6 +229,12 @@ let backendInstance = 0;
 const restarts = new RestartPolicy();
 const ENGINE_CACHE_DIR = "engine-cache";
 let engineCache: EngineCache | undefined;
+/** plan 426: the code cache's key from the keychain (null: none, the engine compiles) */
+let engineCacheKey: Buffer | null = null;
+const ENGINE_CACHE_KEY = "engine-cache.key";
+/** how long the first engine waits for the keychain's answer before it starts without the cache */
+const ENGINE_CACHE_KEY_WAIT_MS = 500;
+const within = <T>(ms: number, p: Promise<T>): Promise<T | null> => Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms).unref())]);
 const windows = new Set<BrowserWindow>();
 
 /** Plan 20: VPNs, Wi-Fi changes and wakes, told to the backend so mail resumes in seconds (network-watch.ts). */
@@ -335,7 +341,11 @@ function startBackend() {
   const startedAt = Date.now();
   engineCache ??= new EngineCache(join(userData, ENGINE_CACHE_DIR), BUILD_VERSION);
   const cache = engineCache;
+  cache.key = engineCacheKey;
   const child = utilityProcess.fork(join(__dirname, "backend-boot.cjs"), cache.args(), { serviceName: "Terno Mail Engine", stdio: "inherit", env: backendEnv(process.env, devAiEnv, devMode) });
+  // plan 426: the cache's key, before anything else (backend-boot.ts runs the bundle once it's here)
+  const key = cache.message();
+  if (key) child.postMessage(key satisfies MainToBackend);
   const retirement = new BackendRetirement(child);
   backend = child;
   backendRetirement = retirement;
@@ -1220,6 +1230,8 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   app.whenReady().then(async () => {
+    // plan 426: the code cache's key from the keychain, while the rest starts
+    const cacheKey = loadCacheKey(join(app.getPath("userData"), ENGINE_CACHE_KEY), safeStorage);
     // a dev run is Electron.app: show Terno's icon, badged DEV so it reads apart from an installed Terno, in the Dock and the About panel (a packaged app has its own)
     if (!app.isPackaged) app.dock?.setIcon(join(resourcesDir(), "icon-dev.png"));
     registerAppProtocol();
@@ -1240,6 +1252,10 @@ if (!app.requestSingleInstanceLock()) {
     if (await offerInstall({ demo, background, linkWaiting: () => links.holding, quitting: (on) => void (quitState = on ? "stopped" : "running") })) return;
     buildMenu();
     if (closesToTray(process.platform)) startTray();
+    // plan 426: read while the rest started; a keychain slower than that only costs this launch its cache
+    engineCacheKey = await within(ENGINE_CACHE_KEY_WAIT_MS, cacheKey).catch(() => null);
+    // (later than that, an engine started again has it)
+    void cacheKey.then((k) => void (engineCacheKey ??= k), () => {});
     startBackend();
     // plan 335: code notices a last run left behind have no Copy handler now: they go (macOS only, and only once a code
     // notice was ever shown here, so a first launch never asks for permission before Terno has anything to say)
