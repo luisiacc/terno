@@ -5,9 +5,10 @@ import type { AskSourceRef, AskSourceView } from "@terno/core";
 import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
 import { askItems, followUpAt, refill, tapSource, type AskItem } from "../../../lib/ask";
@@ -107,6 +108,8 @@ function AskPage() {
     return asked ? [{ key: "new", label: t("mobile.ask.new"), icon: "compose" as const, onPress: fresh }, history] : [history];
   }, [asked, session, router]);
   const { bottom } = useSafeAreaInsets();
+  // the page starts under the tab root's opaque bar: the keyboard's overlap is measured from there
+  const header = useHeaderHeight();
   // where it is now is asked as it's tapped; one now in Spam or Trash opens on the second tap (Astra's review, 5)
   const navigation = useNavigation();
   const openSource = (source: AskSourceRef, view: AskSourceView | undefined) => {
@@ -160,18 +163,27 @@ function AskPage() {
   return (
     <>
       <HeaderActions settings more={more} />
-      <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
         <FlashList
           ref={list}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
+          // a tab root has no Back to put the keyboard away: a drag on the answer does
+          keyboardDismissMode="interactive"
           onScrollBeginDrag={leave}
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
           data={items}
           keyExtractor={(i) => i.key}
           getItemType={(i) => i.kind}
-          ListEmptyComponent={empty ? <Text style={[type.callout, styles.empty, { color: p.ink2 }]}>{t("mobile.ask.empty")}</Text> : null}
+          ListEmptyComponent={
+            empty ? (
+              // the empty page, all of it, puts the keyboard away when tapped (nothing on it scrolls to drag it down)
+              <Pressable accessible={false} onPress={Keyboard.dismiss} style={styles.emptyPage}>
+                <Text style={[type.callout, styles.empty, { color: p.ink2 }]}>{t("mobile.ask.empty")}</Text>
+              </Pressable>
+            ) : null
+          }
           renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
         />
         <FollowUp field={field} bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
@@ -308,7 +320,8 @@ function FollowUp({ field, bottom, first, disabled, full, notice, onSend }: { fi
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  content: { paddingBottom: 24 },
+  content: { flexGrow: 1, paddingBottom: 24 },
+  emptyPage: { flex: 1 },
   empty: { paddingHorizontal: metrics.gutter, paddingTop: 24 },
   title: { paddingHorizontal: metrics.gutter, paddingTop: 6, paddingBottom: 14, fontSize: 26, lineHeight: 31, fontWeight: "700" },
   followUp: { paddingHorizontal: metrics.gutter, paddingTop: 24, paddingBottom: 10, fontSize: 20, lineHeight: 25, fontWeight: "600" },
