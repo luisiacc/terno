@@ -213,6 +213,7 @@ test.describe("send later", () => {
       await expect(own).toBeFocused();
       await page.keyboard.press("Space");
       await expect(own).toHaveAttribute("aria-checked", "false");
+      await expect(own).toBeFocused();
       await expect(menu).toBeVisible();
       await expect(menu.getByTestId("send-later-current")).toHaveText("Sends tomorrow at 8:00 AM");
       await expect(page.getByTestId("reader-scheduled")).toContainText("Reply scheduled·Tomorrow at 8:00 AM");
@@ -223,14 +224,24 @@ test.describe("send later", () => {
         expect((await wcag(page, "[data-testid=scheduled-popover]").analyze()).violations).toEqual([]);
       }
       await page.emulateMedia({ colorScheme: "light" });
-      await own.click();
-      await expect(own).toHaveAttribute("aria-checked", "true");
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(page.getByTestId("reader-scheduled")).toBeFocused();
+      // the strip followed; its own row's menu turns it back on, and the strip and the reader follow again
+      if (await page.getByTestId("strip-summary").count()) await page.getByTestId("strip-summary").click();
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM");
+      await scheduled(page).click();
+      await menu.getByTestId("send-later-unless-reply-switch").click();
+      await expect(menu.getByTestId("send-later-unless-reply-switch")).toHaveAttribute("aria-checked", "true");
       await expect(menu.getByTestId("send-later-current")).toHaveText("Sends tomorrow at 8:00 AM unless they reply");
       await expect(page.getByTestId("reader-scheduled")).toContainText("Reply scheduled·Tomorrow at 8:00 AM·unless they reply");
       await expect.poll(async () => (await server.backend.store.scheduled.list()).map((x) => x.unlessAfter === null)).toEqual([false]);
+      await page.keyboard.press("Escape");
+      if (await page.getByTestId("strip-summary").count()) await page.getByTestId("strip-summary").click();
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM · unless they reply");
+      await page.keyboard.press("Escape");
       // the remembered choice for the next reply is the composer's own: the switch here left it as it was
       expect(await page.evaluate(() => localStorage.getItem("terno:send-unless-reply"))).toBe("1");
-      await page.keyboard.press("Escape");
 
       // remembered on this device for the next reply; a new message never offers it
       await newMessage(page, "Budget");
