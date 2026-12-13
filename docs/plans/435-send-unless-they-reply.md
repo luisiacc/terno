@@ -165,3 +165,17 @@ Not changed:
 - **#4 A device that saw the reply and then went offline.** Not a gap: whichever device claims the send checks fresh mail first, and the scheduling device holds the same mailbox.
 - **#5 A lost claim answer, then a reply.** Very rare, and plan 371's own recovery (the attempt kept, asked again) still applies.
 - **#10 Fifty automatic notices before a person's reply** in one conversation after scheduling. Very rare. The scan bound is 500 rows a thread.
+
+## What the Codex code review changed (round 2, the last)
+
+Six findings. Fixed, each with a test that fails without the fix:
+
+- **#1 A From change while its save was still on its way** could still drop the condition on the way. Compose now sends the choice exactly as it was picked, and the backend refuses a draft that's no longer a reply in its conversation's account, saying why. The draft stays.
+- **#3 A pass that owes more of the account's mail** (a Gmail resync chunk, Outlook's budget, the `again` signal) isn't a check of it. Backfilling older mail is separate and doesn't count against a check.
+- **#4 A reply whose subject was changed** goes apart from its conversation (plan 392), so its outgoing threading names nothing, and another device couldn't find the conversation and never claimed the send. The record now carries `unlessRef`, the Message-ID of the message it answers, and peers look there first.
+- **#6 Leaving sync** now clears the waits for a mail check too.
+
+Not changed:
+
+- **#2 A reply with a skewed date synced by an awake peer.** The line isn't the moment the send was scheduled. It's the date of the newest message the conversation held then, so a reply would need a date earlier than the message before it. That's very rare. The scheduling device also has the row mark (`unless_id`). A portable "messages known at scheduling" list is a follow-up if it ever matters.
+- **#5 A restart while the unchecked cancel waits for Terno.** The draft still comes back once the cancel lands, but without the notice. That degrades to quiet, and nothing is lost or sent.

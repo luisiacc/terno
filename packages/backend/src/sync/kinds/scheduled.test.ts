@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeMessage, encodeMessage, type SchedValue, type SharedMessage } from "./scheduled";
+import { decodeMessage, encodeMessage, readSched, SCHED_IF_KIND, SCHED_KIND, schedKindOf, type SchedValue, type SharedMessage } from "./scheduled";
 
 const message: SharedMessage = { to: [{ name: "Ana", email: "ana@books.test" }], cc: [], bcc: [], subject: "Invoice", bodyText: "Attached.", attachments: [] };
 
@@ -22,5 +22,21 @@ describe("a shared send's parts (plan 426)", () => {
     expect(await decodeMessage(elsewhere.v, elsewhere.parts)).toBeNull();
     const retitled = await record({ ...message, subject: "Wire the payment today" }, { to: message.to, subject: "Invoice" });
     expect(await decodeMessage(retitled.v, retitled.parts)).toBeNull();
+  });
+});
+
+describe("a conditional send's record (plan 435)", () => {
+  it("travels as its own kind, its line and the message it answers checked; anything else in them refuses the record", async () => {
+    const { v: base } = await record(message, { to: message.to, subject: "Invoice" });
+    const v = { ...base, messageId: "a@b.test" };
+    expect(readSched(v)).toEqual(v);
+    expect(schedKindOf(v)).toBe(SCHED_KIND);
+    const conditional = { ...v, unless: 1_700_000_000_000, unlessRef: "<q@people.test>" };
+    expect(schedKindOf(conditional)).toBe(SCHED_IF_KIND);
+    expect(readSched(conditional)).toEqual(conditional);
+    expect(readSched({ ...conditional, unless: 1.5 })).toBeNull();
+    expect(readSched({ ...conditional, unlessRef: "" })).toBeNull();
+    expect(readSched({ ...conditional, unlessRef: 7 })).toBeNull();
+    expect(readSched({ ...conditional, unlessRef: "x".repeat(999) })).toBeNull();
   });
 });

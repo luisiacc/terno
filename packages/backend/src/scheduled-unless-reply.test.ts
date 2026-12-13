@@ -211,6 +211,26 @@ describe("only if they haven't replied: after the Codex code review (plan 435)",
   });
 });
 
+it("Codex code review round 2 #3: a pass that leaves more of the mail for the next (a chunk, a resync) isn't a check of it", async () => {
+  let owes = true;
+  const registry = {
+    create: () => ({ async verify() {}, async sync(sink: { again?: () => void }) { if (owes) sink.again?.(); }, async execute() {}, async close() {} }),
+    async verifyImap() {}, async connectGmail() { throw new Error("unused"); },
+  } as unknown as ConstructorParameters<typeof Backend>[0]["providers"];
+  const dir = mkdtempSync(join(tmpdir(), "terno-unless-owes-"));
+  const backend = new Backend({ dbPath: join(dir, "t.db"), version: "t", cipher: plaintextCipher, providers: registry, autoSync: false });
+  cleanups.push(async () => { await backend.stop().catch(() => {}); rmSync(dir, { recursive: true, force: true }); });
+  await backend.store.ready;
+  const id = createAccount(sqlDb(backend.store), { kind: "gmail", email: ME.email, displayName: "Me", color: "brown", providerConfig: {} }).id;
+  const checked = vi.spyOn(backend, "mailChecked");
+  vi.spyOn(backend as unknown as { continueBackfill(id: number): void }, "continueBackfill").mockImplementation(() => {});
+  await backend.syncAccount(id);
+  expect(checked).not.toHaveBeenCalled();
+  owes = false;
+  await backend.syncAccount(id);
+  expect(checked).toHaveBeenCalledWith(id, expect.any(Number));
+});
+
 describe("realReply (plan 435)", () => {
   const m = (subject: string, email = "ana@friends.com", bulk = false) => ({ subject, email, bulk });
   it("is a person's answer, not an out-of-office, a bounce or bulk mail", () => {

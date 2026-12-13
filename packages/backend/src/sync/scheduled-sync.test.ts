@@ -736,14 +736,14 @@ describe("plan 435: only if they haven't replied, across devices", () => {
     return r.inserted[0]!;
   };
   /** both Macs hold Bob's question; A schedules a reply that goes only if he doesn't answer first */
-  async function conditional(question: Partial<IncomingMessage> = bobsQuestion) {
+  async function conditional(question: Partial<IncomingMessage> = bobsQuestion, subject = "Re: Lunch") {
     const p = await pair();
     const { clock, A, B } = p;
     for (const m of [A, B]) vi.spyOn(m.backend as unknown as { syncInBackground(id: number): void }, "syncInBackground").mockImplementation(() => {});
     const source = await arrive(A, clock, question);
     await arrive(B, clock, question);
-    const d = (await A.store.drafts.save({ accountId: A.gmail.id, threadId: await threadOf(A.store, "q"), mode: "reply", inReplyToMessageId: source, to: [bob], cc: [], subject: "Re: Lunch", bodyText: "Still on?" }, clock.now))!;
-    const params = { accountId: A.gmail.id, to: [bob], cc: [], bcc: [], subject: "Re: Lunch", bodyText: "Still on?", inReplyToMessageId: source, draftId: d.id, draftGeneration: d.generation ?? "", draftRevision: d.revision } as ComposeSendParams & { draftId: number; draftGeneration: string; draftRevision: number };
+    const d = (await A.store.drafts.save({ accountId: A.gmail.id, threadId: await threadOf(A.store, "q"), mode: "reply", inReplyToMessageId: source, to: [bob], cc: [], subject, bodyText: "Still on?", replyContext: { subject: "Lunch", sourceId: source, sourceAccountId: A.gmail.id } }, clock.now))!;
+    const params = { accountId: A.gmail.id, to: [bob], cc: [], bcc: [], subject, bodyText: "Still on?", inReplyToMessageId: source, draftId: d.id, draftGeneration: d.generation ?? "", draftRevision: d.revision } as ComposeSendParams & { draftId: number; draftGeneration: string; draftRevision: number };
     expect(await A.backend.scheduled.schedule(params, NOW + HOUR, false, true)).toBe("ok");
     const sendId = await published(p.share, A, B);
     return { ...p, draftId: d.id, sendId };
@@ -859,6 +859,27 @@ describe("plan 435: only if they haven't replied, across devices", () => {
     const reason = String((failed.mock.calls[0]![1] as Error).message);
     expect(reason).not.toContain("Bob");
     expect(reason).toBe("They replied, so your follow-up wasn’t sent. It’s in Drafts.");
+  });
+
+  it("Codex code review round 2 #4: with its subject changed (the outgoing threading names nothing), another Mac still finds the conversation it answers", async () => {
+    const { share, clock, B, sendId } = await conditional(bobsQuestion, "A new plan");
+    // (plan 392: a new subject sends it apart from the conversation, so its threading names nothing)
+    expect(share.ofKind(SCHED_IF_KIND)).toHaveLength(1);
+    clock.now = NOW + HOUR;
+    await B.backend.scheduledSync.wake();
+    B.backend.mailChecked(B.gmail.id, clock.now);
+    await vi.waitFor(async () => expect(await B.sends()).toHaveLength(1));
+    expect(share.sends.get(sendId)?.state).not.toBe("cancelled");
+  });
+
+  it("Codex code review round 2 #6: leaving sync leaves nothing waiting for a mail check", async () => {
+    const { clock, B } = await conditional();
+    clock.now = NOW + HOUR;
+    await B.backend.scheduledSync.wake();
+    const waiting = (B.backend.scheduledSync as unknown as { awaitingCheck: Map<string, number> }).awaitingCheck;
+    expect(waiting.size).toBe(1);
+    await B.backend.scheduledSync.leaveSync();
+    expect(waiting.size).toBe(0);
   });
 
   it("Don't send on a conditional one never says someone replied", async () => {

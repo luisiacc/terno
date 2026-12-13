@@ -67,6 +67,11 @@ export interface SchedValue {
    * dated after this; absent: unconditional
    */
   unless?: number;
+  /**
+   * plan 435: the Message-ID of the message it answers, where to look for the reply (the outgoing threading leaves it out
+   * when the subject was changed: Codex code review round 2 #4)
+   */
+  unlessRef?: string;
 }
 
 /** a `schedPart` record's value: its characters, and how long the server keeps it */
@@ -104,7 +109,7 @@ export function readSched(value: unknown): SchedValue | null {
     isInt(v.revision, 1) && isInt(v.sendAt) && isInt(v.at) && typeof v.from === "string" && typeof v.messageId === "string" && MESSAGE_ID_RE.test(v.messageId) && threadingOk &&
     Array.isArray(v.to) && v.to.every(isAddress) && typeof v.subject === "string" && (MODES as readonly string[]).includes(v.mode as string) && typeof v.body === "string" && BODY_RE.test(v.body) &&
     Array.isArray(v.parts) && v.parts.length >= 1 && v.parts.length <= PARTS_MAX && v.parts.every((h) => typeof h === "string" && HEX64.test(h)) && isInt(v.size) && v.size <= SHARED_SEND_BYTES_MAX &&
-    (v.kept === undefined || isInt(v.kept)) && (v.unless === undefined || isInt(v.unless));
+    (v.kept === undefined || isInt(v.kept)) && (v.unless === undefined || isInt(v.unless)) && (v.unlessRef === undefined || (typeof v.unlessRef === "string" && v.unlessRef.length > 0 && v.unlessRef.length <= 998));
   return ok ? (v as SchedValue) : null;
 }
 

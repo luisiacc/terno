@@ -3440,6 +3440,8 @@ export class BackendCore {
       const backfill = before?.backfillSince != null ? (await this.store.accounts.config<AccountPrefs>(accountId))?.config.backfill : undefined;
       // plan 101/102: more of this account's sync remains (older mail, or a first sync's next chunk)
       let more = false;
+      // plan 435: the provider owes this account more of its mail (a chunk, a resync): not yet a check of it (Codex code review round 2 #3)
+      let caughtUp = true;
       // plan 321 §5: when this pass began, and whether it took in new mail (the home's sent-through time follows it)
       const passStartedAt = this.now();
       let newMail = false;
@@ -3476,7 +3478,7 @@ export class BackendCore {
         // the account's own window, else the general one
         windowDays,
         windowStart: this.now() - windowDays * 86_400_000,
-        again: () => { more = true; },
+        again: () => { more = true; caughtUp = false; },
         progress: (p) => {
           // a change of phase (downloading → finishing) is written at once, never held back (Codex review)
           const phase = Boolean(p.finishing) !== Boolean(progress?.finishing);
@@ -3612,7 +3614,7 @@ export class BackendCore {
         void this.forwardHomes.passDone(accountId, passStartedAt, newMail).catch(() => {});
         // plan 435: what came before this pass began is here now (a quick pass, or one cut by going offline, isn't counted,
         // nor one stopped early (a background check out of time, plan 381: Codex code review #2)
-        if (!o.quick && !o.signal?.aborted && (this.connectivity.online || startedOffline)) this.mailChecked(accountId, passStartedAt);
+        if (!o.quick && caughtUp && !o.signal?.aborted && (this.connectivity.online || startedOffline)) this.mailChecked(accountId, passStartedAt);
         this.evictions.passDone(accountId, pass);
         this.attention.prime(accountId);
         this.connectivity.succeeded(accountId);

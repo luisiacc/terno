@@ -280,6 +280,8 @@ export class ScheduledSync implements ScheduledShare {
       await this.flushReports();
       await this.flushCancels();
       for (const row of await this.host.store.sharedSends.list()) await this.host.store.sharedSends.delete(row.sendId);
+      // (plan 435) and nothing of theirs waits for a mail check (Codex code review round 2 #6)
+      this.awaitingCheck.clear();
     });
     this.host.changed();
   }
@@ -325,7 +327,11 @@ export class ScheduledSync implements ScheduledShare {
 
   private async look(): Promise<void> {
     const engine = this.host.engine();
-    if (!engine) return this.arm(null);
+    if (!engine) {
+      // sync left: the other devices' sends went with it, and nothing waits for a check (Codex code review round 2 #6)
+      this.awaitingCheck.clear();
+      return this.arm(null);
+    }
     const store = this.host.store.sharedSends;
     const now = engine.serverNow();
     const rows: SharedSendRow[] = [];
@@ -387,7 +393,8 @@ export class ScheduledSync implements ScheduledShare {
       const look = (refs: readonly string[]) => replyAtTime(store, this.host.mailCheckedAt(row.accountId), row.sendAt - this.skew(), { accountId: row.accountId, threadId: null, refs, after: v.unless! });
       // the conversation of the message it answers; only without that, its ancestors' (a split thread's other branch
       // never stops it while its own is here: Codex code review #9)
-      let verdict = v.threading.inReplyTo ? await look([v.threading.inReplyTo]) : undefined;
+      const answered = v.unlessRef ?? v.threading.inReplyTo;
+      let verdict = answered ? await look([answered]) : undefined;
       if (verdict === undefined && v.threading.references.length) verdict = await look(v.threading.references);
       if (verdict === "stale") {
         this.awaitingCheck.set(row.sendId, row.accountId);
@@ -629,6 +636,8 @@ export class ScheduledSync implements ScheduledShare {
     const at = this.host.now();
     const x = schedTtl(shared.sendAt, at);
     const kind = schedKindOf({ unless: shared.unlessAfter ?? undefined });
+    // plan 435: where another device looks for the reply, whatever the outgoing threading says
+    const unlessRef = shared.unlessAfter !== null && params.inReplyToMessageId !== undefined ? await store.drafts.messageRef(params.inReplyToMessageId) : null;
     const before = await engine.current(kind, syncId);
     const prev = before && !before.deleted ? readSched(before.value) : null;
     // parts first (a new time sends none again, unless the server would drop them before it: Astra's review 13), then
@@ -639,7 +648,7 @@ export class ScheduledSync implements ScheduledShare {
       if (prev && prev.body !== encoded.body) for (let i = 0; i < prev.parts.length; i++) await engine.writeLocal(SCHED_PART_KIND, partKey(syncId, prev.body, i), { deleted: true });
       kept = at + x;
     }
-    const value: SchedValue = { revision, sendAt: shared.sendAt, at, from: engine.installId, messageId: shared.messageId!, threading, to: message!.to, subject: message!.subject, mode: (await this.modeOf(params)) ?? "new", body: encoded.body, parts: encoded.hashes, size: encoded.size, kept, ...(shared.unlessAfter !== null && { unless: shared.unlessAfter }) };
+    const value: SchedValue = { revision, sendAt: shared.sendAt, at, from: engine.installId, messageId: shared.messageId!, threading, to: message!.to, subject: message!.subject, mode: (await this.modeOf(params)) ?? "new", body: encoded.body, parts: encoded.hashes, size: encoded.size, kept, ...(shared.unlessAfter !== null && { unless: shared.unlessAfter }), ...(unlessRef && { unlessRef }) };
     await engine.writeLocal(kind, syncId, { value }, { holds });
     if (await this.put(engine, shared)) await store.scheduled.published(draftId, syncId, revision);
   }

@@ -58,7 +58,7 @@ describe("sending a draft", () => {
     expect(await again).toBe(true);
   });
 
-  it("Don't send if they reply goes with a reply's time, kept through the question Send asks; never with a new message's (plan 435)", async () => {
+  it("Don't send if they reply goes with a reply's time, kept through the question Send asks, and is never dropped on the way (plan 435)", async () => {
     const reply = createDraft({ ...newFields(1), mode: "reply", inReplyToMessageId: 9, threadId: 3, toText: "ana@example.com", bodyText: "  " });
     expect(await sendDraft(reply, { at: 123, unlessReply: true })).toBe(false);
     // ⌘↵ answers the empty-message question: the condition picked with the time stands
@@ -68,13 +68,23 @@ describe("sending a draft", () => {
     scheduled.resolve({ id: 7, sendAt: 123 });
     expect(await answered).toBe(true);
     rpc.calls.length = 0;
-    // a new message has nobody to wait for: it goes at its time, plainly
-    const fresh = sendDraft(createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Hola" }), { at: 456, unlessReply: true }); await tick();
+    // without it, nothing of it goes
+    const fresh = sendDraft(createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Hola" }), { at: 456 }); await tick();
     const plain = rpc.calls.find((c) => c.method === "compose.schedule")!;
     expect(plain.params).toMatchObject({ sendAt: 456 });
     expect(plain.params).not.toHaveProperty("unlessReply");
     plain.resolve({ id: 8, sendAt: 456 });
     expect(await fresh).toBe(true);
+    rpc.calls.length = 0;
+    // picked on a reply that has since lost its conversation (another From): never dropped on the way; the backend
+    // says why, and the draft stays (Codex code review round 2 #1)
+    const moved = createDraft({ ...newFields(1), mode: "reply", inReplyToMessageId: 9, threadId: null, toText: "ana@example.com", bodyText: "Hola" });
+    const refused = sendDraft(moved, { at: 789, unlessReply: true }); await tick();
+    const asked = rpc.calls.find((c) => c.method === "compose.schedule")!;
+    expect(asked.params).toMatchObject({ sendAt: 789, unlessReply: true });
+    asked.reject(Object.assign(new Error("Only a reply from the account its conversation is in can wait for an answer."), { code: "BAD_REQUEST" }));
+    expect(await refused).toBe(false);
+    expect(useDrafts.getState().drafts[moved]).toBeDefined();
   });
 
   it("a forward, a file or a picture is a message: no question", async () => {
