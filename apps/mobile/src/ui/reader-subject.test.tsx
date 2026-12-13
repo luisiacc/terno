@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type P = { children?: ReactNode; onPress?: () => void; selectable?: boolean; accessibilityLabel?: string; accessibilityRole?: string; accessibilityActions?: unknown[] };
 type T = P & { importantForAccessibility?: string; accessibilityElementsHidden?: boolean; style?: unknown };
 // `outer`: the heading VoiceOver meets; `words`: the text shown, pressed and selected
-const h = vi.hoisted(() => ({ outer: null as (P & { accessible?: boolean }) | null, words: null as T | null }));
+const h = vi.hoisted(() => ({ outer: null as (P & { accessible?: boolean }) | null, words: null as T | null, reference: null as unknown }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   StyleSheet: { create: <S,>(s: S) => s },
@@ -22,6 +22,7 @@ vi.mock("react-native", () => ({
   },
   Text: (p: T) => {
     if (p.importantForAccessibility) h.words = p;
+    else h.reference = p.style;
     return createElement("span", null, p.children);
   },
 }));
@@ -95,12 +96,22 @@ describe("plan 436: the reader's subject", () => {
     expect(h.words!.selectable).toBe(false);
   });
 
-  it("plan 440: a newsletter's title is the serif, a step under the drawn 28 pt, and folds and reads as the row's does", async () => {
+  it("plan 440: a newsletter's title is the serif (plan 441: Newsreader, its weight in the file), and folds and reads as the row's does", async () => {
     await render(ORDER, false, true);
-    expect(h.words!.style).toEqual([expect.objectContaining({ fontFamily: "ui-serif", fontSize: 24 }), expect.anything()]);
+    expect(h.words!.style).toEqual([{ fontFamily: "NewsreaderTitle", fontSize: 25, lineHeight: 31, letterSpacing: -0.25 }, expect.anything()]);
+    // its references ask no weight of the one face (Codex's plan critique, 3), their figures still tabular
+    expect(JSON.stringify(h.reference)).not.toContain("fontWeight");
+    expect(JSON.stringify(h.reference)).toContain("tabular-nums");
     expect(host.textContent).toContain("…0331");
     expect(h.outer!.accessibilityLabel).toBe(ORDER);
     await act(async () => h.words!.onPress!());
     expect(h.words!.selectable).toBe(true);
+  });
+
+  it("plan 441: a title with letters Newsreader lacks keeps the system serif, whole", async () => {
+    await render("Εβδομαδιαίο δελτίο", false, true);
+    expect(h.words!.style).toEqual([expect.objectContaining({ fontFamily: "ui-serif", fontSize: 24, fontWeight: "500" }), expect.anything()]);
+    await render("Δελτίο (#PO-211-16227922289270331)", false, true);
+    expect(JSON.stringify(h.reference)).toContain('"fontWeight":"400"');
   });
 });

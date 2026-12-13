@@ -4671,6 +4671,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.held.sentToMore": { one: "Sent to {name} and # more", other: "Sent to {name} and # more" },
   "mobile.settings.app": "App",
   "mobile.settings.about": "About Terno",
+  "mobile.settings.fonts": "Fonts",
+  "mobile.settings.fontsNewsreader": "Newsletter titles are set in Newsreader, under the license above.",
   "mobile.sounds.title": "Sounds & Haptics",
   "mobile.sounds.haptics": "Haptics",
   "mobile.sounds.sounds": "Sounds",

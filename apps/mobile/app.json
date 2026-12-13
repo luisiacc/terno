@@ -31,6 +31,7 @@
     "plugins": [
       "./plugins/android-auth",
       "./plugins/android-backup",
+      "./plugins/fonts",
       [
         "expo-router",
         {

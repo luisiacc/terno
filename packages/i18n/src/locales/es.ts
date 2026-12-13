@@ -4603,6 +4603,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.held.sentToMore": { one: "Enviado a {name} y # más", other: "Enviado a {name} y # más" },
   "mobile.settings.app": "App",
   "mobile.settings.about": "Acerca de Terno",
+  "mobile.settings.fonts": "Tipos de letra",
+  "mobile.settings.fontsNewsreader": "Los títulos de los boletines usan Newsreader, con la licencia de arriba.",
   "mobile.sounds.title": "Sonidos y vibraciones",
   "mobile.sounds.haptics": "Vibraciones",
   "mobile.sounds.sounds": "Sonidos",

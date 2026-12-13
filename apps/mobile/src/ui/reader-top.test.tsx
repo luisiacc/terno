@@ -19,10 +19,12 @@ vi.mock("react-native", () => ({
   },
   Text: (p: P) => {
     if (p.importantForAccessibility) h.words = p;
-    return createElement("span", { "data-serif": JSON.stringify(p.style ?? null).includes("ui-serif") ? "true" : undefined }, p.children);
+    return createElement("span", { "data-serif": JSON.stringify(p.style ?? null).includes("TITLE_TYPE") ? "true" : undefined }, p.children);
   },
 }));
 vi.mock("../theme", () => ({ usePalette: () => ({}) }));
+// the title's type is the Subject tests' to check; here only where it shows
+vi.mock("../lib/title-font", () => ({ titleFont: () => ({ style: { fontFamily: "TITLE_TYPE" }, bundled: true }) }));
 vi.mock("./message-header", () => ({ MessageHeader: () => createElement("header", null, "HEADER") }));
 vi.mock("./reader-byline", () => ({ Byline: () => createElement("address", null, "BYLINE") }));
 
