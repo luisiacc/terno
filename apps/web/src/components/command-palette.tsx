@@ -9,7 +9,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Chip } from "@terno/ui/components/chip";
 import { Command, CommandDescription, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
-import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
+import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Route, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fitWholeRows, markMore } from "@terno/ui/lib/whole-rows";
 import { act, openCompose, targetRows, toggleStar, undoLast } from "~/lib/actions";
@@ -699,6 +699,8 @@ export function CommandPalette() {
       add({ id: "ask.open", group: "actions", label: t("palette.ask"), icon: <Sparkles />, shortcut: keysOf("ask.open"), testId: "palette-ask", ...synonyms("palette.alias.ask", english("palette.ask")), page: "ask" });
       add({ id: "ask.history", group: "actions", label: t("palette.askHistory"), icon: <Clock />, testId: "palette-ask-history", keywords: english("palette.askHistory"), page: "askHistory" });
     }
+    // plan 432: Rules left the sidebar's footer (Ask took its place): here it's one search away, AI or not
+    add({ id: "filters.open", group: "actions", label: t("settings.tab.filters"), icon: <Route />, testId: "palette-rules", ...synonyms("palette.alias.rules", english("settings.tab.filters")), run: () => setApp({ dialog: "filters" }) });
     if (canAi) add({ id: "filters.ai", group: "actions", label: t("palette.aiFilter"), icon: <Sparkles />, ...synonyms("palette.alias.aiFilter"), keywords: [...english("palette.aiFilter"), ...english("palette.alias.aiFilter").flatMap(words)], run: () => setApp({ dialog: "filters" }) });
     add({
       id: "appearance.theme",

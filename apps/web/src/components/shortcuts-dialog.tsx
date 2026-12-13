@@ -2,7 +2,7 @@ import { shortcutsFor, type Command } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { Shortcut } from "@terno/ui/components/shortcut";
-import { askOffered } from "~/lib/ai";
+import { aiAllowed } from "~/lib/ai";
 import { useCanDraft } from "~/lib/ai-draft-state";
 import { isMac } from "~/lib/select";
 import { FORMATTING, SECTIONS, SIDEBAR } from "~/lib/shortcut-sections";
@@ -12,7 +12,8 @@ export function ShortcutsDialog() {
   const open = useApp((s) => s.dialog === "shortcuts");
   // plan 147: no row with nothing behind it
   const canDraft = useCanDraft();
-  const canAsk = useApp(askOffered);
+  // plan 432: ⇧⌘K always answers where AI may run (Ask, Pro's offer on Ask, or why not), as the sidebar's row shows it
+  const canAsk = useApp((s) => aiAllowed(s));
   const spaces = useApp((s) => s.settings?.useSpaces === true);
   const hidden = (command: Command) => (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk) || (command.startsWith("space.") && !spaces);
   return (

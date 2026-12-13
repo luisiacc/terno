@@ -1,12 +1,12 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { COUNTED_VIEWS, FOLDER_VIEWS, folderRef, inAllInbox, leadScreen, separatesTabs, tabRef, tabsOf, viewRef, type Account, type FirstScreen, type Category, type CategoryColor, type CountedView, type Folder, type FolderView, type Tab, type View } from "@terno/core";
+import { shortcutsFor, COUNTED_VIEWS, FOLDER_VIEWS, folderRef, inAllInbox, leadScreen, separatesTabs, tabRef, tabsOf, viewRef, type Account, type FirstScreen, type Category, type CategoryColor, type CountedView, type Folder, type FolderView, type Tab, type View } from "@terno/core";
 import { Button } from "@terno/ui/components/button";
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Route, Send, Settings2, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
+import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Send, Settings2, Sparkles, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
 import { openCompose } from "~/lib/actions";
 import { useDesign, variant } from "~/lib/design";
 import { formatNumber, t } from "@terno/i18n";
@@ -14,7 +14,9 @@ import { viewLabel } from "~/lib/format";
 import { getApp, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { useReminders } from "~/lib/reminders";
-import { aiFeaturesOffered, followupsOffered, todayOffered } from "~/lib/ai";
+import { aiAllowed, aiFeaturesOffered, followupsOffered, todayOffered } from "~/lib/ai";
+import { toggleAsk } from "~/lib/palette-open";
+import { isMac } from "~/lib/select";
 import { openPeople } from "~/lib/people";
 import { useFollowups } from "~/state/followups";
 import { createCategory as createNamedCategory } from "~/lib/new-category";
@@ -383,6 +385,42 @@ function ComposePill() {
       </Tooltip>
     </div>
   );
+}
+
+/**
+ * Plan 432: Ask's row in the footer (Rules' place until then), its key beside it: the way to find Ask without knowing
+ * ⇧⌘K. It runs what the key runs, so the two never answer differently (Ask, Pro's offer on Ask, or the snack). Shown
+ * wherever AI may run at all; a local build with Dev mode's AI off has no Ask to reach.
+ */
+function AskRow() {
+  const shown = useApp((s) => aiAllowed(s));
+  if (!shown) return <span className="flex-1" />;
+  const keys = shortcutsFor("ask.open", undefined, isMac)[0];
+  return (
+    <Button
+      data-testid="open-ask"
+      variant="ghost"
+      size="sm"
+      aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
+      className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground"
+      onClick={(e) => toggleAsk(e.currentTarget)}
+    >
+      <Sparkles className="text-sidebar-glyph" />
+      <span className="min-w-0 flex-1 truncate text-left">{t("sidebar.ask")}</span>
+      {/* the key is said by aria-keyshortcuts, not read into the name */}
+      {keys && (
+        <span aria-hidden className="shrink-0">
+          <Shortcut keys={keys} />
+        </span>
+      )}
+    </Button>
+  );
+}
+
+/** a binding as `aria-keyshortcuts` writes it ("mod+shift+k" → "Meta+Shift+K", "Control+Shift+K" off the Mac) */
+function ariaKeys(keys: string): string {
+  const names: Record<string, string> = { mod: isMac ? "Meta" : "Control", meta: "Meta", ctrl: "Control", alt: "Alt", shift: "Shift" };
+  return keys.split("+").map((k) => names[k] ?? (k.length === 1 ? k.toUpperCase() : k)).join("+");
 }
 
 /** A category row's tooltip: "11 unread, 4 suggested for this category"; null with neither. */
@@ -1738,16 +1776,14 @@ export function Sidebar() {
         <ConnectionPill />
         <FirstSyncPill />
         <UpdatePill />
-        {/* plan 297: last, so it sits right above Rules; plan 308: a subscriber's upgrade prompt in its place (one or the other) */}
+        {/* plan 297: last, so it sits right above the footer; plan 308: a subscriber's upgrade prompt in its place (one or the other) */}
         <ProOfferCard />
         <ProUpgradePrompt />
       </div>
       {/* no line above it: on the shell's ground the footer is part of the sidebar. The left stays put: a ghost button's own
-          padding puts Rules' icon on the rows' icon line in the wider inset */}
+          padding puts Ask's icon on the rows' icon line in the wider inset */}
       <div className="flex shrink-0 items-center gap-1 py-2 pr-(--sidebar-pad) pl-2">
-        <Button data-testid="open-filters" variant="ghost" size="sm" className="flex-1 justify-start gap-2 text-sidebar-foreground" onClick={() => setApp({ dialog: "filters" })}>
-          <Route className="text-sidebar-glyph" /> {t("sidebar.filters")}
-        </Button>
+        <AskRow />
         <Tooltip>
           <TooltipTrigger
             render={

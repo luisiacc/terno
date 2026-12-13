@@ -337,7 +337,10 @@ async function aiPass(design, mode, dir, ai) {
     await s("a09-followup");
 
     // --- Create a filter with AI: the rule it wrote, before saving ---
-    await page.getByTestId("open-filters").click();
+    // plan 432: Rules is in ⌘K (Ask took its place in the sidebar)
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByTestId("palette-input").fill("Rules");
+    await page.getByTestId("palette-rules").click();
     await page.getByTestId("ai-prompt").fill(AI_INPUTS.filter);
     await retry("the filter the AI wrote", async () => {
       await page.getByTestId("ai-generate").click();

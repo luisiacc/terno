@@ -14,7 +14,7 @@ import type { Page } from "@playwright/test";
 import { msg } from "@terno/store/conformance";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { addRecipients, expect, focusList, imapForm, navTo, openRow, rows, search, selectedRow, test, type DevServerFixture, openReview } from "./fixtures";
+import { addRecipients, expect, focusList, imapForm, navTo, openRow, rows, search, selectedRow, test, type DevServerFixture, openReview, openRules } from "./fixtures";
 import { base, failed, fakeMain, gate, release, upd } from "./helpers/fake-main";
 import { digestRow } from "./helpers/today";
 
@@ -490,7 +490,7 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
         await page.getByTestId("digest-done").waitFor();
         await clean(page, "the digest, archived", "[data-testid=digest-page]");
       }
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com y ponlos en Facturas");
       await page.getByTestId("ai-generate").click();
       await page.locator("[data-testid=filter-preview][data-ready]").waitFor();

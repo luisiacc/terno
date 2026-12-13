@@ -5,7 +5,7 @@
  */
 import type { Locator } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, focusList, forgetOffer, fresh, freshNoDrafts, pickFilter, rows, scenario, searchBox, test, expectFilter } from "./fixtures";
+import { expect, focusList, forgetOffer, fresh, freshNoDrafts, pickFilter, rows, scenario, searchBox, test, expectFilter, openRules } from "./fixtures";
 
 /** Whole rows at 1440x900 with a suggestion and no drafts, the plan's bar. */
 // Lumen and Atelier trade a row for more air in each (the owner's call): 76 px rows; Graphite too, at 84 (plan 174)
@@ -314,7 +314,7 @@ test.describe("the filters and the suggestions", () => {
     await page.waitForTimeout(300);
     await expect(banner).toHaveCount(0);
     // Rules still has it, the condition whole in the same words
-    await page.getByTestId("open-filters").click();
+    await openRules(page);
     await expect(page.getByTestId("proposal-rule").first()).toHaveText("Archive mail from the list daily.morningbrew.com");
   });
 

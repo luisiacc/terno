@@ -1,12 +1,12 @@
 import { inEveryLook, wheelsTo } from "./helpers/looks";
 import { unclipped } from "./helpers/unclipped";
-import { expect, rows, search, test, scenario, freshStart } from "./fixtures";
+import { expect, rows, search, test, scenario, freshStart, openRules } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
 test.describe("AI filters and learned filters", () => {
   test("plan 162: the AI rule's provenance is whole, and the form's end reaches the wheel, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page }) => {
     await freshStart(page);
-    await page.getByTestId("open-filters").click();
+    await openRules(page);
     await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com y ponlos en Facturas");
     await page.getByTestId("ai-generate").click();
     await expect(page.getByTestId("ai-explanation")).toBeVisible();
@@ -29,7 +29,7 @@ test.describe("AI filters and learned filters", () => {
       const inboxUber = () => db.get<{ c: number }>("SELECT count(*) c FROM threads WHERE in_inbox = 1 AND last_from_email = 'uber.receipts@uber.com'")!.c;
       expect(inboxUber()).toBeGreaterThan(0);
 
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com y ponlos en Facturas");
       await page.getByTestId("ai-generate").click();
       await expect(page.getByTestId("ai-explanation")).toBeVisible();
@@ -99,7 +99,7 @@ test.describe("AI filters and learned filters", () => {
     });
     await scenario("plan 161: a rule that misses its request says so; the operator holds the not; closing keeps an unsaved AI rule", async () => {
       await freshStart(page);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("ai-prompt").fill("make my inbox nicer");
       await page.getByTestId("ai-generate").click();
       await expect(page.getByTestId("ai-explanation")).toHaveText("Subject contains “nicer” → archive.");
@@ -148,7 +148,7 @@ test.describe("AI filters and learned filters", () => {
       // Esc doesn't lose it: Rules opens on it again, shown as an unsaved row, with its request
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("filters-dialog")).toHaveCount(0);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("filter-unsaved")).toContainText("Not saved · written with AI");
       await expect(page.getByTestId("filter-unsaved")).toHaveAttribute("data-open", "true");
       await expect(page.getByTestId("ai-explanation")).toContainText("doesn’t contain “nicer”");
@@ -167,7 +167,7 @@ test.describe("AI filters and learned filters", () => {
       await expect(page.getByTestId("ai-explanation")).toContainText("uber.com");
       await expect(page.getByTestId("filter-unsaved")).toHaveCount(2);
       await page.keyboard.press("Escape");
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("filter-unsaved")).toHaveCount(2);
       await expect(page.getByTestId("filter-unsaved").nth(1)).toHaveAttribute("data-open", "true");
       // discarding is a choice of its own, a row at a time; then closing keeps nothing
@@ -177,7 +177,7 @@ test.describe("AI filters and learned filters", () => {
       await expect(page.getByTestId("filter-unsaved")).toHaveCount(0);
       await expect(page.getByTestId("ai-explanation")).toHaveCount(0);
       await page.keyboard.press("Escape");
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("ai-prompt")).toHaveValue("");
       await expect(page.getByTestId("filter-unsaved")).toHaveCount(0);
       await page.keyboard.press("Escape");
@@ -192,7 +192,7 @@ test.describe("AI filters and learned filters", () => {
       const gate = new Promise<void>((r) => (release = r));
       handlers["filters.generate"] = async (...args: unknown[]) => (await gate, original(...args));
       try {
-        await page.getByTestId("open-filters").click();
+        await openRules(page);
         await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com");
         await page.getByTestId("ai-generate").click();
         const fields = page.getByTestId("filter-fields");
@@ -221,7 +221,7 @@ test.describe("AI filters and learned filters", () => {
       await server.backend.server.invoke("settings.update", { ai: { provider: "none" } }, { clientId: "setup", origin: "dev" });
       await page.reload();
       await page.locator("[data-ready]").waitFor();
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("condition-value")).toBeVisible();
       await expect(page.getByTestId("ai-prompt")).toHaveCount(0);
       await expect(page.getByTestId("ai-generate")).toHaveCount(0);
@@ -242,7 +242,7 @@ test.describe("AI filters and learned filters", () => {
       await page.reload();
       await page.locator("[data-ready]").waitFor();
       await aiCommand(0);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("condition-value")).toBeVisible();
       await expect(page.getByTestId("ai-prompt")).toHaveCount(0);
       await page.keyboard.press("Escape");
@@ -252,12 +252,12 @@ test.describe("AI filters and learned filters", () => {
       await page.reload();
       await page.locator("[data-ready]").waitFor();
       await aiCommand(1);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("ai-prompt")).toBeVisible();
     });
     await scenario("an invalid rule can't be saved, and says why only once you try: a new one is simply not written yet", async () => {
       await freshStart(page);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("condition-value")).toHaveValue("");
       await expect(page.getByTestId("filter-invalid")).toHaveCount(0);
       const saved = await page.getByTestId("filter-item").count();
@@ -274,7 +274,7 @@ test.describe("AI filters and learned filters", () => {
     });
     await scenario("plan 154: a rule on the start of mail is a pattern, with no \"not\"", async () => {
       await freshStart(page);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("condition-field").click();
       await page.getByRole("option", { name: "Subject and first lines" }).click();
       // its whole name shows in the closed field (plan 161, pass 2: the name says what it covers)
@@ -296,7 +296,7 @@ test.describe("AI filters and learned filters", () => {
       await freshStart(page);
       const db = sqlDb(server.backend.store);
       const read = () => db.get<{ c: number }>("SELECT count(*) c FROM threads WHERE unread_count = 0 AND last_from_email = 'uber.receipts@uber.com'")!.c;
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("condition-field").click();
       await page.getByRole("option", { name: "Sender", exact: true }).click();
       await page.getByTestId("condition-op").click();
@@ -330,7 +330,7 @@ test.describe("AI filters and learned filters", () => {
       await expect(banner).toContainText("daily.morningbrew.com");
       await page.getByTestId("learned-accept").click();
       await expect(banner).toHaveCount(0);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("filter-item").filter({ hasText: "Learned" })).toContainText("daily.morningbrew.com");
       await expect(rows(page).first()).toBeVisible();
     });

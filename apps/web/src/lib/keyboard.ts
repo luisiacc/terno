@@ -37,6 +37,7 @@ import { popupOpen } from "~/components/composer/controller";
 import { feedPlace, feedScroller, focusFeed, openFeedKeyRow } from "~/lib/feed-focus";
 import { snackbarControls } from "~/components/category-snackbar";
 import { setListFilter, toggleUnreadFilter } from "~/lib/unread";
+import { openProOffer } from "~/lib/pro-offer";
 import { closePage, currentPage, goBack, goForward, listLayout, openThread, readerShown, uncoverList } from "~/lib/page";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -341,7 +342,7 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "search.focus": focusSearchField,
   "palette.open": togglePalette,
   "snippets.open": toggleSnippets,
-  "ask.open": toggleAsk,
+  "ask.open": () => toggleAsk(),
   "go.inbox": () => goToFolder("inbox"),
   "go.starred": () => goToFolder("starred"),
   "go.sent": () => goToFolder("sent"),
@@ -499,7 +500,7 @@ export function installKeyboard(): () => void {
     // plan 345: Dev Stuff → Simulate a Pro Purchase (a local build only)
     if (command === "dev.simulatePurchase") return void simulatePurchase();
     // plan 348: Dev Stuff → Show Pro Offer (a local build only): in place of whatever dialog is open
-    if (command === "dev.showProOffer") return void setApp({ dialog: "proOffer" });
+    if (command === "dev.showProOffer") return void openProOffer();
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)

@@ -7,7 +7,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { msg } from "@terno/store/conformance";
 import { sqlDb, type DevServer } from "../../backend-dev/src/server";
-import { expect, test, scenario, freshStart } from "./fixtures";
+import { expect, test, scenario, freshStart, openRules } from "./fixtures";
 
 test.use({ reducedMotion: "no-preference" });
 
@@ -135,7 +135,7 @@ test.describe("dragging mail onto a folder", () => {
     });
     await scenario("the builder moves mail to a folder, and says when it only moves one account's", async () => {
       await freshStart(page);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("condition-value").fill("someone@example.test");
       await page.getByTestId("action-folder-select").click();
       await page.getByRole("option").filter({ hasText: FOLDER_NAME }).first().click();

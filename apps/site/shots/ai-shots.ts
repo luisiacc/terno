@@ -344,7 +344,10 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   let ruleGood = false;
   for (let n = 0; n < 3 && !ruleGood; n++) {
     if (n) await closeRules();
-    await page.getByTestId("open-filters").click();
+    // plan 432: Rules is in ⌘K (Ask took its place in the sidebar)
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByTestId("palette-input").fill("Rules");
+    await page.getByTestId("palette-rules").click();
     await page.getByTestId("ai-prompt").fill(AI_INPUTS.rule);
     await page.getByTestId("ai-generate").click();
     // written: the request folds into its card, and the rule's matches are counted

@@ -4,7 +4,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, focusList, imapForm, test, scenario, freshStart } from "./fixtures";
+import { expect, focusList, imapForm, test, scenario, freshStart, openRules } from "./fixtures";
 
 const settings = (page: Page) => page.getByTestId("settings-dialog");
 /** The popup's own entrance is over (a tab may hold a spinner that never ends: not its subtree). */
@@ -234,7 +234,7 @@ test.describe("config dialogs move (plan 129)", () => {
   });
 
   test("Filters drags by the strip above its form and its sidebar's title", async ({ app: page }) => {
-    await page.getByTestId("open-filters").click();
+    await openRules(page);
     const dialog = page.getByTestId("filters-dialog");
     await expect(dialog).toBeVisible();
     const start = await box(dialog);

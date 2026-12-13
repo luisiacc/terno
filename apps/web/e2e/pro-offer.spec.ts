@@ -1,15 +1,15 @@
-/** Plans 297 and 298: where Pro is offered after setup: the sidebar box above Rules, and Settings → My Account. */
+/** Plans 297 and 298: where Pro is offered after setup: the sidebar box above the footer, and Settings → My Account; plan 432: Ask's row. */
 import { E2E_CHECKOUT } from "./constants";
-import { axeBothModes, expect, test } from "./fixtures";
+import { axeBothModes, expect, fresh, test } from "./fixtures";
 
 test.describe("Pro's offer", () => {
   test.use({ backendOptions: { pro: true, ownerClaims: true } });
 
-  test("offers Pro above Rules and in My Account, opens the checkout, and once dismissed stays gone", async ({ app: page, server }) => {
+  test("offers Pro above the footer, on Ask's row and in My Account, opens the checkout, and once dismissed stays gone", async ({ app: page, server }) => {
     const box = page.getByTestId("pro-offer");
     await expect(page.getByTestId("sidebar")).toBeVisible();
 
-    // the box sits last in the stack, right above Rules
+    // the box sits last in the stack, right above the footer (plan 432: Ask, Rules' place)
     // plan 334: the messages share one cell, the ones not shown invisible
     // the sample mailbox has 100 unread in its Inbox: the user's own count leads (from 20 unread)
     await expect(page.getByTestId("pro-offer-message")).toHaveAttribute("data-message", "unread");
@@ -17,8 +17,8 @@ test.describe("Pro's offer", () => {
     // the others are there, invisible, holding the card's height (Codex: toBeHidden alone passes with none)
     await expect(box.getByText("Only see what matters.")).toHaveCount(1);
     await expect(box.getByText("Only see what matters.")).toBeHidden();
-    const [boxBottom, rulesTop] = await Promise.all([box.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("open-filters").boundingBox().then((b) => b!.y)]);
-    expect(rulesTop).toBeGreaterThanOrEqual(boxBottom);
+    const [boxBottom, askTop] = await Promise.all([box.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("open-ask").boundingBox().then((b) => b!.y)]);
+    expect(askTop).toBeGreaterThanOrEqual(boxBottom);
     // before Get Pro, My Account offers it too (plan 308: Terno's plans read as it opens, with no credential; nothing else asked)
     await page.getByTestId("open-settings").click();
     // plan 334: Settings covers the card, so its hour of being seen stops counting (useCovered)
@@ -66,6 +66,27 @@ test.describe("Pro's offer", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("pro-offer-get")).toBeFocused();
+    // plan 432: with an AI, Ask's row in the footer opens Ask, its key beside it
+    const askRow = page.getByTestId("open-ask");
+    await expect(askRow).toHaveAccessibleName("Ask your mail");
+    await expect(askRow).toContainText("⇧⌘K");
+    await askRow.click();
+    await expect(page.getByTestId("palette-input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    // with none, the row and ⇧⌘K open Pro's offer on Ask: Ask chosen, drawn, its own title and line
+    // (a dev-origin change isn't pushed to this window: it reads it on a reload)
+    await server.backend.server.invoke("settings.update", { ai: { provider: "none" } }, { clientId: "e2e", origin: "dev" });
+    await fresh(page);
+    await askRow.click();
+    await expect(dialog.getByRole("heading", { name: "Ask your mail with Pro" })).toBeVisible();
+    await expect(dialog).toContainText("Ask anything about your email and get the answer, with the messages it came from.");
+    await expect(preview).toHaveAttribute("data-feature", "ask");
+    await page.keyboard.press("Escape");
+    await expect(askRow).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await expect(dialog.getByRole("heading", { name: "Ask your mail with Pro" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
     // plan 307: monthly first, yearly chosen in it; Get Pro opens that checkout and the dialog closes
     await page.getByTestId("pro-offer-get").click();
     await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
@@ -78,6 +99,11 @@ test.describe("Pro's offer", () => {
     await expect(dialog).toHaveCount(0);
     // with a checkout open, the box's Get Pro goes to My Account, which carries the purchase on (the Codex critique #1)
     await page.getByTestId("pro-offer-get").click();
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    // plan 432 (the Codex critique #1): and so does Ask's row
+    await page.keyboard.press("Escape");
+    await askRow.click();
     await expect(page.getByTestId("settings-dialog")).toBeVisible();
     await expect(dialog).toHaveCount(0);
 

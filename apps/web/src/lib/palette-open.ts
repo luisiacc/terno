@@ -1,7 +1,9 @@
 import { t } from "@terno/i18n";
 import { create } from "zustand";
-import { getApp, setApp } from "~/state/app";
+import { getApp, setApp, type AppState } from "~/state/app";
 import { aiAllowed, askOffered, askReady } from "./ai";
+import { useSetup } from "./first-run";
+import { offerEligible, openProOffer, purchaseUnderway } from "./pro-offer";
 import { openSettings } from "./settings-place";
 import { snack } from "./snack";
 import { draftKeyOf } from "./draft-commands";
@@ -104,9 +106,29 @@ export function toggleSnippets(): void {
   open("snippets");
 }
 
+/**
+ * Plan 432: where Ask's way in (⌘⇧K, the sidebar's row) leads. No AI is said first, as the snack says it: a purchase
+ * under way is My Account's to carry on, Pro on offer is the offer on Ask (never during the setup, which makes its own,
+ * nor in a demo, as the box), anything else the snack (Ask off, or nothing sold).
+ */
+export type AskWayIn = "ask" | "account" | "offer" | "snack";
+export function askWayIn(s: Pick<AppState, "devAi" | "settings" | "accounts" | "plan" | "demo">, setupOpen: boolean): AskWayIn {
+  if (askOffered(s)) return "ask";
+  // a local build with Dev mode's AI off: nothing to reach (the snack stays quiet there)
+  if (!aiAllowed(s) || askReady(s.settings?.ai)) return "snack";
+  if (purchaseUnderway(s)) return "account";
+  return offerEligible(s) && !setupOpen && !s.demo ? "offer" : "snack";
+}
+
 /** Plan 141, ⌘⇧K: the palette on Ask: the last conversation for 30 minutes, else empty. On that page it closes. */
-export function toggleAsk(): void {
-  if (!askOffered(getApp())) return askUnavailable();
+export function toggleAsk(opener?: HTMLElement | null): void {
+  const way = askWayIn(getApp(), useSetup.getState().open);
+  if (way !== "ask") {
+    if (!getApp().settings || getApp().dialog !== null) return;
+    if (way === "account") return openSettings("account");
+    if (way === "offer") return openProOffer("ask", opener);
+    return askUnavailable();
+  }
   if (getApp().dialog === "palette") {
     if (usePalettePage.getState().page === "ask") return void (paletteKeys.toggle?.() || setApp({ dialog: null }));
     return setPalettePage("ask");

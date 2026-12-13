@@ -37,6 +37,17 @@ export async function respond(page: Page, mode: "reply" | "reply-all" | "forward
   await page.getByRole("option", { name: /^Reply all/ }).first().click();
 }
 
+/**
+ * Plan 432: Rules from ⌘K (it left the sidebar's footer, Ask took its place). Enter on "Rules" opens it, AI or not: the
+ * plain command ranks before "Create rule with AI".
+ */
+export async function openRules(page: Page): Promise<void> {
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("palette-input").fill("Rules");
+  await expect(page.getByTestId("palette-rules")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+}
+
 /** The same with the keyboard alone. */
 export async function respondByKeys(page: Page, mode: "reply-all" | "forward"): Promise<void> {
   await page.getByTestId(mode === "reply-all" ? "quick-reply-all" : `action-${mode}`).focus();

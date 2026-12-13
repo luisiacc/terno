@@ -474,7 +474,10 @@ const STEPS = {
     const { page } = d;
     if (progress.has(d.targets.ruleRequest)) return d.log("  saved on an earlier launch");
     await d.go("inbox");
-    await page.getByTestId("open-filters").click();
+    // plan 432: Rules is in ⌘K (Ask took its place in the sidebar)
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByTestId("palette-input").fill("Rules");
+    await page.getByTestId("palette-rules").click();
     // the demo mailbox has no rule made with AI: one there is ours, saved by a launch that stopped before recording
     // it, and kept rather than made twice
     const before = aiRules(d.profile);

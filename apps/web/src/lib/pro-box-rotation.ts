@@ -9,7 +9,8 @@ import { unreachable } from "./covered";
  * change happens while it's seen (when the user comes back with the hour banked, or when the hour ends in view), so
  * it's noticed. Progress is shared by every window through localStorage; only the focused window adds time.
  */
-export const PRO_BOX_MESSAGES = ["unread", "whatMatters", "waiting", "replies", "followups", "ask", "digest"] as const;
+// plan 432: no "ask": Ask has its own row in the footer, right under the box
+export const PRO_BOX_MESSAGES = ["unread", "whatMatters", "waiting", "replies", "followups", "digest"] as const;
 export type ProBoxMessage = (typeof PRO_BOX_MESSAGES)[number];
 /** which messages can show now ("unread" only with enough unread mail to be a pain); the rest always can */
 export type Shows = (id: ProBoxMessage) => boolean;

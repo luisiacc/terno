@@ -3,7 +3,7 @@ import { localeTag } from "@terno/i18n";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
-import { useApp, type AppState } from "~/state/app";
+import { setApp, useApp, type AppState } from "~/state/app";
 
 /** Plan 297: the sidebar box, once dismissed, never comes back (My Account stays the way in). */
 export const PRO_BOX_KEY = "terno:pro-offer";
@@ -52,7 +52,20 @@ export function useProOffered(): boolean {
  * Plan 348: a purchase under way (a checkout open, paid and starting, or a sign-in asked again), which My Account carries
  * on: the sidebar box sends Get Pro there, and Pro's offer dialog closes when one starts.
  */
-export const purchaseUnderway = (s: AppState): boolean => (s.plan.purchase?.claim ?? "none") !== "none" || s.plan.purchase?.signInAgain === true;
+export const purchaseUnderway = (s: Pick<AppState, "plan">): boolean => (s.plan.purchase?.claim ?? "none") !== "none" || s.plan.purchase?.signInAgain === true;
+
+/** Plan 432: what opened Pro's offer, for the keys to go back to (an object property: the React Compiler note on module lets) */
+export const proOfferFrom: { focus: HTMLElement | null } = { focus: null };
+
+/**
+ * Plan 432: the one way to open Pro's offer dialog: on a feature (Ask's way in where no AI runs) or the general offer
+ * (the sidebar box, Dev Stuff). `opener` is what the keys go back to; none given, what has them now.
+ */
+export function openProOffer(on: AppState["proOfferOn"] = null, opener?: HTMLElement | null): void {
+  const at = opener ?? document.activeElement;
+  proOfferFrom.focus = at instanceof HTMLElement && at !== document.body ? at : null;
+  setApp({ dialog: "proOffer", proOfferOn: on });
+}
 
 /** Pro's price as the user's language writes it ("$15", "15 US$"). */
 export function proPrice(monthly: { amount: number; currency: string } | null): string {

@@ -19,9 +19,10 @@ const { PRO_BOX_MESSAGE_KEY, ROTATE_AFTER_MS, resetProBoxRotation } = await impo
 
 const host = document.createElement("div");
 document.body.append(host);
-const rules = document.createElement("button");
-rules.dataset.testid = "open-filters";
-document.body.append(rules);
+// plan 432: the footer's first control, where focus falls when a card goes
+const footer = document.createElement("button");
+footer.dataset.testid = "open-ask";
+document.body.append(footer);
 const root = createRoot(host);
 const card = () => host.querySelector<HTMLElement>("[data-testid=pro-offer]");
 const OWNER = { email: "ana@example.com" } as never;
@@ -118,14 +119,14 @@ describe("ProOfferCard", () => {
     }
   });
 
-  it("dismissed, it goes at once and stays gone; focus that was in it moves to Rules", async () => {
+  it("dismissed, it goes at once and stays gone; focus that was in it moves to the footer (plan 432: Ask)", async () => {
     await show();
     const close = host.querySelector<HTMLButtonElement>("[data-testid=pro-offer-dismiss]")!;
     close.focus();
     await act(async () => close.click());
     expect(card()).toBeNull();
     expect(localStorage.getItem(PRO_BOX_KEY)).toBe("dismissed");
-    expect(document.activeElement).toBe(rules);
+    expect(document.activeElement).toBe(footer);
   });
 
   it("plan 308, 348: with more than one plan sold, the dialog is where the plan is chosen, never a checkout", async () => {
@@ -193,7 +194,7 @@ describe("ProUpgradePrompt (plan 308)", () => {
     close.focus();
     await act(async () => close.click());
     expect(call).toHaveBeenCalledWith("plan.dismissHint", {});
-    expect(document.activeElement).toBe(rules);
+    expect(document.activeElement).toBe(footer);
   });
 
   it("the owner (2026-11-29): at the allowance it says AI is paused until the date, with or without a plan up, and hides until that pause ends", async () => {
@@ -302,15 +303,15 @@ describe("ProOfferCard's rotation (plan 334)", () => {
     await show();
     await advance(20 * MIN);
     await act(async () => {
-      localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "ask", seen: 0 }));
+      localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "followups", seen: 0 }));
       window.dispatchEvent(new StorageEvent("storage", { key: PRO_BOX_MESSAGE_KEY }));
     });
-    expect(shown()!.textContent).toContain("Ask your mail.");
+    expect(shown()!.textContent).toContain("Did they ever reply?");
     expect(animated()).toBe(false);
     // the 20 minutes were for the message no longer shown: they don't count for this one
-    expect(stored()).toEqual({ id: "ask", seen: 0 });
+    expect(stored()).toEqual({ id: "followups", seen: 0 });
     await advance(ROTATE_AFTER_MS - 1);
-    expect(shown()!.textContent).toContain("Ask your mail.");
+    expect(shown()!.textContent).toContain("Did they ever reply?");
     await advance(1);
     expect(shown()!.textContent).toContain("Newsletters, in brief.");
   });
@@ -361,11 +362,11 @@ describe("ProOfferCard's rotation (plan 334)", () => {
   });
 
   it("Codex review #4: a card mounted under a page with the hour banked waits for the page to close", async () => {
-    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "ask", seen: ROTATE_AFTER_MS }));
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "followups", seen: ROTATE_AFTER_MS }));
     resetProBoxRotation();
     host.setAttribute("aria-hidden", "true");
     await show();
-    expect(shown()!.textContent).toContain("Ask your mail.");
+    expect(shown()!.textContent).toContain("Did they ever reply?");
     expect(vi.getTimerCount()).toBe(0);
     await act(async () => host.removeAttribute("aria-hidden"));
     expect(shown()!.textContent).toContain("Newsletters, in brief.");
@@ -392,7 +393,7 @@ describe("ProOfferCard's rotation (plan 334)", () => {
   });
 
   it("Codex review #7: a good read stays the fallback when storage fails later", async () => {
-    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "ask", seen: 40 * MIN }));
+    localStorage.setItem(PRO_BOX_MESSAGE_KEY, JSON.stringify({ id: "followups", seen: 40 * MIN }));
     resetProBoxRotation();
     await show();
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {

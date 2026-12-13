@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 import type { IncomingMessage } from "@terno/store";
 import { E2E_NOW } from "./constants";
-import { chipsOf, expect, rows, test, scenario, freshStart } from "./fixtures";
+import { chipsOf, expect, rows, test, scenario, freshStart, openRules } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
 test.use({ backendOptions: { network: true } });
@@ -130,7 +130,7 @@ test.describe("forwarding what lands in a category (plan 116)", () => {
     await scenario("Codex code review round 2 #5: reselecting a filter brings back its saved addresses, never the ones typed meanwhile", async () => {
       await freshStart(page);
       await server.backend.server.invoke("filters.save", { name: "Recibos a Ana", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "Recibo" }], actions: [{ type: "forward", to: [{ name: "Ana", email: "ana@books.test" }] }] } }, SETUP);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       const item = page.getByTestId("filter-item").filter({ hasText: "Recibos a Ana" }).getByRole("button").first();
       await item.click();
       await expect(chipsOf(page, "filter-forward-to")).toHaveCount(1);

@@ -2,7 +2,7 @@
  * Visual regression of the key screens (light + dark). Baselines live in
  * e2e/__screenshots__; regenerate with `pnpm test:e2e --update-snapshots`.
  */
-import { expect, focusList, forgetOffer, imapForm, openRow, search, stabilize, test, freshStart, scenario } from "./fixtures";
+import { expect, focusList, forgetOffer, imapForm, openRow, search, stabilize, test, freshStart, scenario, openRules } from "./fixtures";
 import { startOllamaStub } from "./ollama-stub";
 import type { Page } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
@@ -116,7 +116,7 @@ test.describe("light", () => {
     await scenario("AI filter builder with live preview", async () => {
       await forgetOffer(page);
       await ready(page);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com y ponlos en Facturas");
       await page.getByTestId("ai-generate").click();
       await expect(page.getByTestId("preview-count")).toHaveText(/^\d+$/);
@@ -304,7 +304,7 @@ test.describe("dark", () => {
     await scenario("AI filter builder", async () => {
       await forgetOffer(page);
       await ready(page);
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com y ponlos en Facturas");
       await page.getByTestId("ai-generate").click();
       await expect(page.getByTestId("preview-count")).toHaveText(/^\d+$/);

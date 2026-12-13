@@ -4,7 +4,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@terno/ui
 import { designById, withFont } from "@terno/ui/designs/index";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { baseId, resolveTheme, useAppearance } from "~/lib/appearance";
-import { checkout, purchaseUnderway, type ProInterval } from "~/lib/pro-offer";
+import { checkout, proOfferFrom, purchaseUnderway, type ProInterval } from "~/lib/pro-offer";
+import { focusFooter } from "~/lib/sidebar-footer";
 import { useWide } from "~/lib/wide";
 import { getApp, setApp, useApp } from "~/state/app";
 import { ProBuy, ProChoices, type ProFeature } from "./first-run-pro";
@@ -17,6 +18,7 @@ import { ProPreview } from "./first-run-pro-preview";
  * the app's cap (the setup's 240 ms is the setup's alone): the tab slides at --motion-base and the example swaps at once.
  * A fresh offer only: a purchase under way (a checkout open, paid, or a sign-in asked again) is My Account's, so the box
  * goes there instead, and one starting while this is open (from here, or another window) closes it, as Pro starting does.
+ * Plan 432: opened on Ask (its way in where no AI runs), Ask is the row chosen and the title and line are Ask's own.
  */
 export function ProOfferDialog() {
   const settings = useApp((s) => s.settings);
@@ -24,7 +26,9 @@ export function ProOfferDialog() {
   const underway = useApp(purchaseUnderway);
   const mode = useAppearance((s) => s.mode);
   const wide = useWide();
-  const [feature, setFeature] = useState<ProFeature>("whatMatters");
+  // plan 432: app.tsx keys the dialog by it, so it's read once per opening
+  const on = useApp((s) => s.proOfferOn);
+  const [feature, setFeature] = useState<ProFeature>(on ?? "whatMatters");
   /** this opening, while it's mounted: a late answer closes only it, never Settings nor a later opening (Codex #2, #4) */
   const live = useRef(true);
   /** a checkout asked from here is in flight: its own "pending" (published before the browser opens) isn't a reason to
@@ -39,14 +43,15 @@ export function ProOfferDialog() {
     if ((before.tier !== "pro" && tier === "pro") || (!before.underway && underway && !asking.current)) close();
     was.current = { tier, underway };
   }, [tier, underway]);
-  // the opener gone meanwhile (the box dismissed in another window): focus lands on Rules, as the box's own × does
-  const opener = useRef(document.activeElement as HTMLElement | null);
+  // the opener gone meanwhile (the box dismissed in another window): focus lands on the footer, as the box's own × does
+  const opener = useRef(proOfferFrom.focus);
   useEffect(
     () => () => {
       live.current = false;
       requestAnimationFrame(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
-        (opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>("[data-testid=open-filters]"))?.focus();
+        if (opener.current?.isConnected) opener.current.focus();
+        else focusFooter();
       });
     },
     [],
@@ -70,8 +75,8 @@ export function ProOfferDialog() {
       >
         {/* the column scrolls as the setup's does (ProChoices' joined tab reaches across its px-6 to the preview) */}
         <div className="flex min-h-0 flex-col overflow-y-auto px-6 pt-6 pb-5">
-          <DialogTitle className="text-lg font-semibold tracking-tight">{t("firstRun.pro.title")}</DialogTitle>
-          <DialogDescription className="mt-1.5">{t("firstRun.pro.description")}</DialogDescription>
+          <DialogTitle className="text-lg font-semibold tracking-tight">{on === "ask" ? t("pro.dialog.ask.title") : t("firstRun.pro.title")}</DialogTitle>
+          <DialogDescription className="mt-1.5">{on === "ask" ? t("pro.dialog.ask.description") : t("firstRun.pro.description")}</DialogDescription>
           <div className="mt-4 flex flex-1 flex-col">
             {/* narrow, the preview hides: each row keeps what it does (the Codex critique #8) */}
             <ProChoices compact={wide} joined={wide} motion="base" value={feature} onValueChange={setFeature} />

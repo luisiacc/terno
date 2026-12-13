@@ -8,7 +8,7 @@
  */
 import type { Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
-import { addRecipients, expect, focusList, fresh, ingestConversation, rows, scenario, test } from "./fixtures";
+import { addRecipients, expect, focusList, fresh, ingestConversation, rows, scenario, test, openRules } from "./fixtures";
 import { item } from "./helpers/today";
 import { E2E_NOW } from "./constants";
 import { sqlDb } from "../../backend-dev/src/server";
@@ -187,7 +187,7 @@ async function exercise(page: Page) {
 /** Loading states that loop: the AI filter builder's spinner and the snackbar's count skeleton, held on screen. */
 async function exerciseLoading(page: Page, server: DevServer) {
   const releaseAi = hold(server, "filters.generate");
-  await page.getByTestId("open-filters").click();
+  await openRules(page);
   await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com");
   await page.getByTestId("ai-generate").click();
   await expect(page.getByTestId("ai-generate").locator(".animate-spin")).toBeVisible();

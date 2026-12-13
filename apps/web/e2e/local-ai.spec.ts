@@ -1,5 +1,5 @@
 import { E2E_NOW } from "./constants";
-import { expect, openRow, selectThread, test, fresh, scenario } from "./fixtures";
+import { expect, openRow, selectThread, test, fresh, scenario, openRules } from "./fixtures";
 import { startOllamaStub } from "./ollama-stub";
 import type { Route } from "@playwright/test";
 
@@ -42,7 +42,7 @@ test.describe("local mode and AI providers", () => {
 
       // the filter builder now uses the local model and says nothing leaves the Mac
       await page.keyboard.press("Escape");
-      await page.getByTestId("open-filters").click();
+      await openRules(page);
       await expect(page.getByTestId("ai-privacy-notice")).toHaveText("Nothing leaves this Mac.");
       await page.getByTestId("ai-prompt").fill("archiva los recibos de uber.com");
       await page.getByTestId("ai-generate").click();

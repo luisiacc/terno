@@ -7,7 +7,8 @@ import { cn } from "@terno/ui/lib/utils";
 import { useRef } from "react";
 import { create } from "zustand";
 import { dismissUpgradePrompt } from "~/lib/pro-account";
-import { dismissProBox, purchaseUnderway, useProBox, useProOffered } from "~/lib/pro-offer";
+import { dismissProBox, openProOffer, purchaseUnderway, useProBox, useProOffered } from "~/lib/pro-offer";
+import { focusFooter } from "~/lib/sidebar-footer";
 import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
 
 /** plan 334: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
@@ -15,10 +16,10 @@ export const UNREAD_ENOUGH = 20;
 import { tierName } from "./pro-plan-choice";
 import { useSetup } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
-import { setApp, useApp } from "~/state/app";
+import { useApp } from "~/state/app";
 
 /**
- * Plan 297: the sidebar's offer, last in the pill stack so it sits right above Rules. The owner's pick (box B): a title
+ * Plan 297: the sidebar's offer, last in the pill stack so it sits right above the footer (Ask since plan 432). The owner's pick (box B): a title
  * and one line on what Pro does, and Get Pro, with no price (the owner, 2026-12-01: "only say 'Get Pro'"; the price is
  * on the next screen). The × hides it for good; Settings → My Account stays the way in. Plan 348: Get Pro opens Pro's
  * offer in its own dialog (the plans, monthly or yearly, and the checkout are chosen there). Plan 334: the title and
@@ -46,10 +47,10 @@ function ProOfferBox() {
   // again) is My Account's, which carries it on; else Pro's offer in its own dialog
   const underway = useApp(purchaseUnderway);
   const dismiss = () => {
-    // focus that was in the card goes to Rules, the next thing down; anywhere else it stays
+    // focus that was in the card goes to the footer, the next thing down; anywhere else it stays
     const had = card.current?.contains(document.activeElement);
     dismissProBox();
-    if (had) document.querySelector<HTMLElement>("[data-testid=open-filters]")?.focus();
+    if (had) focusFooter();
   };
   return (
     <div ref={card} data-testid="pro-offer" className="relative flex shrink-0 flex-col rounded-2xl border border-sidebar-border px-3 py-2.5 text-xs">
@@ -66,7 +67,7 @@ function ProOfferBox() {
           </div>
         ))}
       </div>
-      <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={() => (underway ? openSettings("account") : setApp({ dialog: "proOffer" }))}>
+      <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={(e) => (underway ? openSettings("account") : openProOffer(null, e.currentTarget))}>
         {t("pro.box.get")}
         <ArrowRight data-icon="inline-end" aria-hidden />
       </Button>
@@ -119,11 +120,11 @@ export function ProUpgradePrompt() {
   if (setup || (!paused && !(suggest && upgrade))) return null;
   const name = upgrade ? tierName(upgrade) : null;
   const dismiss = () => {
-    // focus that was in the card goes to Rules, the next thing down
+    // focus that was in the card goes to the footer, the next thing down
     const had = card.current?.contains(document.activeElement);
     if (paused) hidePause(pausedUntil);
     else void dismissUpgradePrompt();
-    if (had) document.querySelector<HTMLElement>("[data-testid=open-filters]")?.focus();
+    if (had) focusFooter();
   };
   const [title, body] = paused
     ? [t("pro.paused.title", { date: dayMonth(pausedUntil) }), name ? t("pro.paused.bodyMore", { name }) : t("pro.paused.body")]

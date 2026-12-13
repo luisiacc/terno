@@ -35,19 +35,20 @@ describe("the Pro box's rotation (plan 334)", () => {
   });
 
   it("reads anything malformed, unknown or out of range as the first message with nothing banked", () => {
-    for (const raw of ["", "{", "null", "[]", '{"id":"gone","seen":5}', '{"i":2,"seen":5}', '{"id":"ask","seen":-1}', '{"id":"ask","seen":"9"}', '{"id":"ask"}']) {
+    // plan 432: "ask" was a message until Ask got its own row in the footer: stored, it starts over
+    for (const raw of ["", "{", "null", "[]", '{"id":"gone","seen":5}', '{"id":"ask","seen":5}', '{"i":2,"seen":5}', '{"id":"replies","seen":-1}', '{"id":"replies","seen":"9"}', '{"id":"replies"}']) {
       expect(parseRotation(raw), raw).toEqual({ id: "unread", seen: 0 });
     }
     // a stored id survives a reorder; too much banked is the hour
-    expect(parseRotation('{"id":"ask","seen":120}')).toEqual({ id: "ask", seen: 120 });
-    expect(parseRotation(`{"id":"ask","seen":${10 * HOUR}}`)).toEqual({ id: "ask", seen: HOUR });
-    expect(parseRotation('{"id":"ask","seen":1e999}')).toEqual({ id: "unread", seen: 0 });
+    expect(parseRotation('{"id":"replies","seen":120}')).toEqual({ id: "replies", seen: 120 });
+    expect(parseRotation(`{"id":"replies","seen":${10 * HOUR}}`)).toEqual({ id: "replies", seen: HOUR });
+    expect(parseRotation('{"id":"replies","seen":1e999}')).toEqual({ id: "unread", seen: 0 });
   });
 
   it("skips a message that can't show now: the unread count without enough unread mail", () => {
     const fewUnread = (id: string) => id !== "unread";
     expect(shownMessage("unread", fewUnread)).toBe("whatMatters");
-    expect(shownMessage("ask", fewUnread)).toBe("ask");
+    expect(shownMessage("replies", fewUnread)).toBe("replies");
     expect(nextShown("digest", fewUnread)).toBe("whatMatters");
     expect(nextShown("digest")).toBe("unread");
     expect(rotate({ id: "digest", seen: HOUR }, fewUnread)).toEqual({ id: "whatMatters", seen: 0 });

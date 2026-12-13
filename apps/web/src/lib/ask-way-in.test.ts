@@ -1,0 +1,46 @@
+// @vitest-environment jsdom
+/** Plan 432: where Ask's way in (⇧⌘K, the sidebar's row) leads, on every combination the Codex critique named. */
+import { describe, expect, it, vi } from "vitest";
+
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {}, connectionVersion: 1 } }));
+const { askWayIn } = await import("./palette-open");
+
+const PRO = { id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: { amount: 15, currency: "USD" }, yearly: null };
+const free = (over: Record<string, unknown> = {}) => ({ plan: { tier: "free" }, offer: { available: true, tiers: [PRO], revision: 1 }, ...over });
+const noAi = { provider: "none", model: "", keys: {}, profiles: {} };
+const localAi = { provider: "ollama", model: "m", keys: {}, profiles: {} };
+type S = Parameters<typeof askWayIn>[0];
+const state = ({ ai = noAi, ask = true, plan = free(), demo = false, devAi = null as unknown }: { ai?: object; ask?: boolean; plan?: object; demo?: boolean; devAi?: unknown } = {}): S =>
+  ({ devAi, demo, accounts: [], plan, settings: { devAi: false, ai, ask: { enabled: ask } } }) as unknown as S;
+
+describe("askWayIn", () => {
+  it("Ask that can run opens Ask", () => {
+    expect(askWayIn(state({ ai: localAi }), false)).toBe("ask");
+  });
+
+  it("no AI, Pro on offer: the offer on Ask, whether or not Ask's own switch is on (Codex #2)", () => {
+    expect(askWayIn(state(), false)).toBe("offer");
+    expect(askWayIn(state({ ask: false }), false)).toBe("offer");
+  });
+
+  it("AI there but Ask off: the snack, never an offer", () => {
+    expect(askWayIn(state({ ai: localAi, ask: false }), false)).toBe("snack");
+  });
+
+  it("a purchase under way goes to My Account: pending, paid and starting, a sign-in asked again (Codex #1)", () => {
+    expect(askWayIn(state({ plan: free({ purchase: { claim: "pending" } }) }), false)).toBe("account");
+    expect(askWayIn(state({ plan: free({ purchase: { claim: "paid" } }) }), false)).toBe("account");
+    expect(askWayIn(state({ plan: free({ purchase: { claim: "none", signInAgain: true } }) }), false)).toBe("account");
+  });
+
+  it("nothing sold, the setup open, or a demo: the snack (Codex #3)", () => {
+    expect(askWayIn(state({ plan: free({ offer: { available: false, tiers: [], revision: 1 } }) }), false)).toBe("snack");
+    expect(askWayIn(state(), true)).toBe("snack");
+    expect(askWayIn(state({ demo: true, plan: free({ offer: { available: true, tiers: [PRO], revision: 1, standIn: true } }) }), false)).toBe("snack");
+  });
+
+  it("a local build with Dev mode's AI off reaches nothing", () => {
+    expect(askWayIn(state({ devAi: { on: false } }), false)).toBe("snack");
+  });
+});

@@ -95,9 +95,9 @@ test.describe("Graphite (plan 137)", () => {
       await expect(row(/^Starred/)).toHaveCSS("font-size", "13px");
       await expect(page.getByTestId("compose-button")).toHaveCSS("font-size", "13px");
       await expect(label).toHaveCSS("font-size", "12px");
-      // Filters sits on the rows' icon line, though its fill starts wider
-      const filters = await box(page.getByTestId("open-filters").locator("svg"));
-      expect(Math.abs(filters.x - (await box(row(/^Inbox/).locator("svg").first())).x)).toBeLessThan(2.01);
+      // plan 432: Ask (Rules' place) sits on the rows' icon line, though its fill starts wider
+      const ask = await box(page.getByTestId("open-ask").locator("svg").first());
+      expect(Math.abs(ask.x - (await box(row(/^Inbox/).locator("svg").first())).x)).toBeLessThan(2.01);
     });
     await scenario("a button with words is a pill and a toolbar's is not; nav rows are 8 px", async () => {
       await fresh(page);
