@@ -5,7 +5,7 @@ import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { contrastFailures, SWITCH_OFF } from "@terno/ui/themes/contrast";
+import { contrastFailures, SWITCH } from "@terno/ui/themes/contrast";
 import { builtinTheme, resolveCustomTheme, themeName, themesFor } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Copy, Pencil, Play, Trash2, Upload } from "@terno/ui/icons";
@@ -105,7 +105,7 @@ export function parseThemeFile(text: string, existing: readonly CustomTheme[], e
   if (editing === undefined && existing.length >= MAX_CUSTOM_THEMES) return { error: t("settings.appearance.tooMany", { max: MAX_CUSTOM_THEMES }) };
   // an off switch's track as well, a token of its own a file can set (Codex's code review)
   const resolved = resolveCustomTheme(r.data);
-  const warnings = [...contrastFailures(resolved), ...contrastFailures(resolved, SWITCH_OFF)].map((f) => t("settings.appearance.contrastWarning", { pair: f.pair, ratio: f.ratio, min: f.min }));
+  const warnings = [...contrastFailures(resolved), ...contrastFailures(resolved, SWITCH)].map((f) => t("settings.appearance.contrastWarning", { pair: f.pair, ratio: f.ratio, min: f.min }));
   return { theme: r.data, warnings };
 }
 

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contrast, parseColor, withAlpha } from "./color";
-import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep, SWITCH_OFF } from "./contrast";
+import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep, SWITCH_OFF, SWITCH_ON } from "./contrast";
 import { DESIGNS } from "../designs/index";
 import { AI_MIN_CHROMA, resolveCustomTheme, THEMES } from "./registry";
 
@@ -25,6 +25,19 @@ describe("WCAG AA in every built-in theme", () => {
     expect(contrastFailures(theme, SWITCH_OFF)).toEqual([]);
     // where the control edge already holds it (Graphite's dark), the track is that edge, unchanged
     if (contrastFailures(theme, ["background", "card", "popover", "accent", "menu-highlight"].map((bg) => ({ fg: "control-edge" as const, bg: bg as "card", min: 3 }))).length === 0) expect(theme.tokens["switch-off"]).toBe(theme.tokens["control-edge"]);
+  });
+
+  it.each(THEMES.map((t) => [t.id, t] as const))("%s draws an on switch at 3:1, its knob on its track and its track on where it sits (plan 435, rating round 2)", (_id, theme) => {
+    expect(contrastFailures(theme, SWITCH_ON)).toEqual([]);
+  });
+
+  it("an off switch's knob is the card, which its track holds 3:1 on (rating round 2)", () => {
+    expect(SWITCH_OFF).toContainEqual(expect.objectContaining({ fg: "switch-off", bg: "card" }));
+    const src = readFileSync(join(import.meta.dirname, "../components/switch.tsx"), "utf8");
+    // the knob's fills: the card off, the primary's text on; no other fill (a design's own knob colour) in either mode
+    expect(src).toMatch(/className="[^"]*\bbg-card\b[^"]*data-checked:bg-primary-foreground/);
+    expect(src).not.toMatch(/depth-thumb-dark|depth-track/);
+    expect(src).toMatch(/data-unchecked:bg-\(--switch-off\)/);
   });
 
   it("a custom palette's off switch holds 3:1 too", () => {

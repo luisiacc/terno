@@ -31,15 +31,11 @@ export const DEPTH_VARS = [
   /** a checkbox or radio, off and on */
   "--depth-box",
   "--depth-box-on",
-  /** the switch: its thumb and the thumb's chip (an opacity), its track's fill when off (light, dark) and its track's
-   * shadow off and on; in dark, the thumb's fill from its top to its foot. Relief's off track is the picture's pale one,
-   * its rim in the 3:1 control edge, and its dark thumb a soft grey rather than the brightest thing on screen */
+  /** the switch: its thumb's shadow and the thumb's chip (an opacity), and its track's shadow off and on. Its fills are
+   * the palette's, the same in every design (plan 435, rating round 2: each state at 3:1, knob on track and track on
+   * its surface): off, the card's knob on the `switch-off` track; on, the primary's text on the primary */
   "--depth-thumb",
-  "--depth-thumb-dark",
-  "--depth-thumb-dark-shade",
   "--depth-thumb-chip",
-  "--depth-track",
-  "--depth-track-dark",
   "--depth-switch-off",
   "--depth-switch-on",
   /** a recessed track: the switch's (off), the segmented control's, a progress bar's */
@@ -86,12 +82,7 @@ export const DEPTHS: Record<DepthId, Record<DepthVar, string>> = {
     "--depth-box": XS,
     "--depth-box-on": "inset 0 1px var(--highlight)",
     "--depth-thumb": `0 3px 3px 0 ${mix("--shadow-color", 30)}, 0 0.75px 0 0 ${mix("--shadow-color", 50)}`,
-    "--depth-thumb-dark": "var(--foreground)",
-    "--depth-thumb-dark-shade": "color-mix(in oklab, var(--foreground) 88%, var(--background))",
     "--depth-thumb-chip": "1",
-    // plan 435 (after the UI rating): the off track at 3:1 in every palette, both modes (the token is each mode's)
-    "--depth-track": "var(--switch-off)",
-    "--depth-track-dark": "var(--switch-off)",
     "--depth-switch-off": NONE,
     "--depth-switch-on": "inset 0 1px var(--highlight)",
     "--depth-well": NONE,
@@ -114,12 +105,8 @@ export const DEPTHS: Record<DepthId, Record<DepthVar, string>> = {
     "--depth-box-on": `0 0 0 0.5px var(--depth-rim), inset 0 1px ${mix("--highlight", 40)}, 0 1px 2px var(--shadow-color), 0 2px 5px -2px var(--shadow-color)`,
     "--depth-thumb": `0 0 0 1px var(--depth-rim), inset 0 0 0 1.5px var(--highlight), 0 1px 2px var(--shadow-color), 0 3px 6px -2px var(--shadow-color)`,
     // the picture's plain disc: no chip
-    "--depth-thumb-dark": "color-mix(in oklab, var(--foreground) 68%, var(--background))",
-    "--depth-thumb-dark-shade": "color-mix(in oklab, var(--foreground) 52%, var(--background))",
     "--depth-thumb-chip": "0",
-    "--depth-track": "color-mix(in oklab, var(--control-edge) 50%, var(--background))",
-    "--depth-track-dark": "color-mix(in oklab, var(--control-edge) 40%, var(--background))",
-    // its rim is the 3:1 edge (plan 435: the switch's own token, so it holds whatever palette Relief wears)
+    // sunk into the surface, its fill the 3:1 track as everywhere (rating round 2: Relief's pale fill was 1.2:1 on the menu)
     "--depth-switch-off": `inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px var(--switch-off), 0 1px var(--highlight)`,
     "--depth-switch-on": `inset 0 1px 2px ${mix("--shadow-color", 80)}, inset 0 0 0 1px var(--depth-rim), 0 1px var(--highlight)`,
     "--depth-well": WELL,

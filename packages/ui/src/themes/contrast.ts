@@ -148,6 +148,13 @@ export const CONTROL_EDGES: readonly ContrastPair[] = (["control-edge", "control
 
 /** Plan 435 (after the UI rating): an off switch's track, at 3:1 on the surfaces a switch sits on, in every palette. */
 export const SWITCH_OFF: readonly ContrastPair[] = ui("switch-off", ["background", "card", "popover", "accent", "menu-highlight"]);
+/**
+ * …and on (rating round 2): the primary track at 3:1 on the same surfaces, and its knob, the primary's own text, at 3:1
+ * on it (a white knob on a dark palette's pale primary was 1:1). Off, the knob is the card, which SWITCH_OFF holds.
+ */
+export const SWITCH_ON: readonly ContrastPair[] = [...ui("primary", ["background", "card", "popover", "accent", "menu-highlight"]), { fg: "primary-foreground", bg: "primary", min: 3 }];
+/** both states, as a custom palette's file is checked */
+export const SWITCH: readonly ContrastPair[] = [...SWITCH_OFF, ...SWITCH_ON];
 
 /**
  * Plan 158: states that have to be told apart at a glance, in the palettes the UI rating covers. WCAG has no number for
