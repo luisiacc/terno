@@ -82,14 +82,21 @@ const STOP = new Set(
 const ES_VERB = /^(?:re)?(?:envi|mand|pas|compart)(?:a|ar|as|e|i|ame|anos|ia|ias|arme|arnos|irme|irnos|ime)?(?:l[oa]s?)?$/;
 /** words that end what an ask names ("the agenda *for* the offsite", "la factura *de* marzo"): what follows describes it */
 const ENDS_NAME = new Set("for from about with on in of to that which when by at since before after so because if as and or but you we i para de del sobre con en que a al desde por cuando porque si y o pero".split(" "));
-const FIRST_PERSON = /\b(?:i|we|i'll|we'll|i'm|we're|i've|we've|i'd|we'd|let me|let us|let's)\b/;
 /** "Don't resend it", "no need to send it again", "no me lo reenvíes": a verb under these is no ask */
 const NEGATED = /\b(?:don't|dont|do not|doesn't|does not|never|not|no need to|no)\b/;
 /** where the clause holding a verb starts: a stop, a conjunction or a subordinator ("let you know *before* we send it again") */
 const CLAUSE_BREAK = /[,;:]|\b(?:and|but|or|before|after|when|once|until|unless|while|because|since|so that|that|y|pero|o|antes|despues|cuando|hasta|mientras|porque|que)\b/;
+/** where what an ask names gives way to when it's wanted */
+const TIMING = /\b(?:before|after|by|until|till|when|once|asap|antes|despues|hasta|cuando)\b/;
 /** Words that pin which copy is meant ("v2", "the final", "March's"): a file must carry each the ask names. */
 const MONTHS = new Set("january february march april may june july august september october november december sept enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre".split(" "));
-const YOU = /\b(?:you|u)\b/;
+const SUBJECT = /\b(?:(?:i|we|i'll|we'll|i'm|we're|i've|we've|i'd|we'd|let me|let us|let's)|(?:you|u))\b/g;
+/** Who the last subject before a verb is: the writer ("me"), the reader ("you"), or nobody named. */
+function nearestSubject(clause: string): "me" | "you" | null {
+  let last: string | null = null;
+  for (const [m] of clause.matchAll(SUBJECT)) last = m;
+  return last === null ? null : /^(?:you|u)$/.test(last) ? "you" : "me";
+}
 const GREETING = /^\s*(?:hi|hey|hello|hiya|dear|good (?:morning|afternoon|evening)|hola|buenas|buenos dias|buenas tardes|buenas noches|estimad[oa]s?|querid[oa]s?)\b[^,]*,/;
 
 const EN_VERB = String.raw`(?:re-?send|send|share|forward|e-?mail)`;
@@ -137,10 +144,14 @@ function tokens(text: string): string[] {
   return joinCodes(raw).filter((w) => !/^\d+$/.test(w) && (w.length >= 2 || /\d/.test(w)));
 }
 
+/** "version 2" is `v2`; "Q 3" is `q3` (a short letter group and its number, read as one word) */
+const joinSpaced = (text: string) =>
+  text.replace(/\b(?:version|versio|ver)\s+(\d+)\b/g, "v$1").replace(/\b(\p{L}{1,2})\s+(\d+)\b/gu, (all, letters: string, n: string) => (STOP.has(letters) ? all : letters + n));
+
 function naming(text: string, stopAtName: boolean): FileAsk {
   const words: string[] = [];
   const kinds: FileKind[] = [];
-  for (const w of text.match(/[\p{L}\p{N}'\-_.]+|[,;:]/gu) ?? []) {
+  for (const w of joinSpaced(text).match(/[\p{L}\p{N}'\-_.]+|[,;:]/gu) ?? []) {
     if (/^[,;:]$/.test(w)) { if (stopAtName) break; continue; }
     if (stopAtName && ENDS_NAME.has(w) && (words.length || kinds.length)) break;
     for (const t of tokens(w)) {
@@ -164,20 +175,22 @@ function sentenceAsk(raw: string): FileAsk | null {
     const m = re.exec(text);
     const at = m?.indices?.groups?.v;
     if (!m || !at) continue;
-    // the clause the verb is in: a negation in it is a refusal; with `guard`, first person and no "you" is the writer's own sending
-    const clause = text.slice(0, at[0]).split(CLAUSE_BREAK).pop() ?? "";
-    if (NEGATED.test(clause)) continue;
-    if (guard && FIRST_PERSON.test(clause) && !YOU.test(clause)) continue;
+    // a negation up to the last stop is a refusal ("I don't think that you need to resend it"); with `guard`, the subject
+    // nearest the verb in its own clause decides whose sending it is ("I told you I would resend it": mine)
+    const before = text.slice(0, at[0]);
+    if (NEGATED.test(before.split(/[,;:]|\bbut\b|\bpero\b/).pop() ?? "")) continue;
+    if (guard && nearestSubject(before.split(CLAUSE_BREAK).pop() ?? "") === "me") continue;
     if (!best || m.index < best.start || (text === sentence && best.text !== sentence && m.index <= best.start)) best = { start: text === sentence ? m.index : m.index + (sentence.length - lead.length), end: at[1] + (text === sentence ? 0 : sentence.length - lead.length), text };
   }
   if (!best) return null;
   const after = naming(sentence.slice(best.end), true);
-  if (after.words.length) {
-    // "the invoice for March": what describes it past the name still pins the copy
-    for (const t of tokens(sentence.slice(best.end))) if ((VERSION.test(t) || MONTHS.has(t)) && !STOP.has(t) && !after.words.includes(t)) after.words.push(t);
+  if (after.words.length || after.kinds.length) {
+    // "the invoice for March", "the PDF for March": what describes it past the name still pins the copy, up to when
+    // it's wanted ("before the final deadline" pins nothing)
+    const describing = sentence.slice(best.end).split(TIMING)[0]!;
+    for (const t of tokens(describing)) if ((VERSION.test(t) || MONTHS.has(t)) && !STOP.has(t) && !after.words.includes(t)) after.words.push(t);
     return after;
   }
-  if (after.kinds.length) return after;
   // "The W-9 you sent, could you resend it?": the name comes first; a greeting's name is nobody's file
   return naming(sentence.slice(0, best.start).replace(GREETING, ""), false);
 }
@@ -258,6 +271,8 @@ export function pickSentFile(ask: FileAsk, sent: readonly SentFiles[], threadId:
   const needed = Math.max(1, Math.ceil(ask.words.length / 2));
   const pinned = ask.words.filter(pins);
   const carries = (g: Named, w: string) => g.words.some((fw) => same(w, fw)) || (meansSomething(w) && g.compact.includes(w));
+  // a pin is a whole word of the name: "v2" is never "v20", "march" never "marching"
+  const carriesPin = (g: Named, w: string) => g.words.some((fw) => fw === w);
   const scored = [...groups.values()]
     .map((g) => {
       const score = ask.words.filter((w) => carries(g.names, w)).length;
@@ -265,7 +280,7 @@ export function pickSentFile(ask: FileAsk, sent: readonly SentFiles[], threadId:
       return { g, score, coverage };
     })
     // "Proposal v2" never offers Proposal_v3, "the invoice for March" never April's
-    .filter((s) => s.score >= needed && pinned.every((w) => carries(s.g.names, w)))
+    .filter((s) => s.score >= needed && pinned.every((w) => carriesPin(s.g.names, w)))
     .sort((a, b) => b.score - a.score || b.coverage - a.coverage);
   const [top, next] = scored;
   if (!top || (next && next.score === top.score && next.coverage === top.coverage)) return null;

@@ -30,7 +30,12 @@ describe("readFileAsk (plan 434): what is never an ask", () => {
       "We will let you know before we send the proposal again.",
       "Thanks, I'll tell you once we resend the invoice.",
       "No me reenvíes el contrato, ya lo tengo.",
+      // round 2
+      "I told you I would resend the proposal.",
+      "I don't think that you need to resend the proposal.",
     ]) expect(ask(text), text).toBeNull();
+    // a negation before an earlier stop doesn't refuse what follows
+    expect(ask("Don't worry, could you resend the proposal?")).toEqual({ words: ["proposal"], kinds: [] });
   });
   it("reads only what's written: an ask in the quoted history or under the signature doesn't count", () => {
     expect(askedFileText("Thanks, got it.\n\nOn Tue, 3 Mar 2026, Ana <ana@x.test> wrote:\n> Could you send me the proposal again?")).toBe("Thanks, got it.");
@@ -95,6 +100,15 @@ describe("pickSentFile (plan 434)", () => {
     expect(pick(ask("Could you resend the invoice for March?")!, [sent(2, 1, 2, part("Invoice April.pdf")), sent(1, 1, 1, part("Invoice March.pdf"))])).toBe("Invoice March.pdf");
     // what follows the name that isn't a version or a month pins nothing
     expect(ask("Could you resend the proposal before the 3pm call?")).toEqual({ words: ["proposal"], kinds: [] });
+    // round 2: a version is a whole word ("v2" is never v20), "version 2" is v2, "Q 3" is q3
+    expect(pick(named("proposal", "v2"), [sent(3, 20, 3000, part("Proposal_v20.pdf"))])).toBeNull();
+    expect(ask("Could you resend proposal version 2?")).toEqual({ words: ["proposal", "v2"], kinds: [] });
+    expect(pick(ask("Could you resend proposal version 2?")!, [sent(3, 20, 3000, part("Proposal_v3.pdf")), sent(2, 20, 2000, part("Proposal_v2.pdf"))])).toBe("Proposal_v2.pdf");
+    expect(ask("Can you resend the Q 3 numbers?")).toEqual({ words: ["q3", "numbers"], kinds: [] });
+    expect(pick(ask("Can you resend the Q 3 numbers?")!, [sent(1, 1, 1, part("Q4Numbers.xlsx"))])).toBeNull();
+    // a kind with a month pins it; when it's wanted pins nothing
+    expect(pick(ask("Could you resend the PDF for March?")!, [sent(2, 7, 2, part("April report.pdf")), sent(1, 7, 1, part("March report.pdf"))])).toBe("March report.pdf");
+    expect(ask("Could you resend the proposal before the final deadline?")).toEqual({ words: ["proposal"], kinds: [] });
   });
   it("offers nothing on a tie between two different files", () => {
     expect(pick(named("proposal"), [sent(1, 1, 2, part("Proposal.pdf")), sent(2, 1, 1, part("Proposal.docx"))])).toBeNull();
