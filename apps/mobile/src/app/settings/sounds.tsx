@@ -7,7 +7,7 @@ import { uiSounds } from "../../host/ui-sounds";
 import { BACK_SOUNDS, OPEN_SOUNDS, type BackSound, type OpenSound } from "../../lib/feedback";
 import { Row, Section } from "../../ui/grouped";
 
-const OPEN_WORD = { bubble: "mobile.sound.bubble", marimba: "mobile.sound.marimba", glass: "mobile.sound.glass", felt: "mobile.sound.felt", air: "mobile.sound.air" } as const satisfies Record<OpenSound, string>;
+const OPEN_WORD = { tap: "mobile.sound.tap", rise: "mobile.sound.rise", warm: "mobile.sound.warm", hollow: "mobile.sound.hollow", pad: "mobile.sound.pad" } as const satisfies Record<OpenSound, string>;
 const BACK_WORD = { bubble: "mobile.sound.bubble", marimba: "mobile.sound.marimba", wood: "mobile.sound.wood", felt: "mobile.sound.felt", air: "mobile.sound.air" } as const satisfies Record<BackSound, string>;
 
 /**

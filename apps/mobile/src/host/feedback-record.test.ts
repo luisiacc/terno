@@ -38,11 +38,11 @@ beforeEach(() => {
 describe("plan 437: this phone's feedback record (Documents/feedback.json)", () => {
   it("all on until changed; a change shows at once, tells who listens, and a later launch reads it", async () => {
     const record = await launch();
-    expect(record.get()).toEqual({ haptics: true, sounds: true, open: "felt", back: "wood" });
+    expect(record.get()).toEqual({ haptics: true, sounds: true, open: "hollow", back: "wood" });
     const heard = vi.fn();
     const stop = record.subscribe(heard);
-    record.change({ sounds: false, open: "glass", back: "air" });
-    expect(record.get()).toEqual({ haptics: true, sounds: false, open: "glass", back: "air" });
+    record.change({ sounds: false, open: "warm", back: "air" });
+    expect(record.get()).toEqual({ haptics: true, sounds: false, open: "warm", back: "air" });
     expect(heard).toHaveBeenCalledTimes(1);
     expect([...disk.keys()]).toEqual(["file:///phone/Documents/feedback.json"]);
     // nothing new: nothing written or told
@@ -54,7 +54,7 @@ describe("plan 437: this phone's feedback record (Documents/feedback.json)", () 
     record.change({ haptics: false });
     expect(heard).toHaveBeenCalledTimes(1);
     // a Back sound other than the default survives a launch (Codex's code review of §11, 7)
-    expect((await launch()).get()).toEqual({ haptics: false, sounds: false, open: "glass", back: "air" });
+    expect((await launch()).get()).toEqual({ haptics: false, sounds: false, open: "warm", back: "air" });
   });
 
   it("a disk that can't be read or written: the defaults, and a change still counts for this launch", async () => {

@@ -12,7 +12,7 @@ export type BackStart = "now" | "swipe" | "cancelled" | "taken" | "none";
  * expo-haptics there.
  */
 declare class TernoFeedbackModule extends NativeModule {
-  /** the chosen pair (`open-felt`, `back-wood`) loaded and readied, off JS's thread; any other let go once quiet */
+  /** the chosen pair (`open-hollow`, `back-wood`) loaded and readied, off JS's thread; any other let go once quiet */
   keep(names: string[]): void;
   /** plays it from its start at `volume` (0–1); returns at once */
   play(name: string, volume: number): void;

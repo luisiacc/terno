@@ -10,7 +10,7 @@ public class TernoFeedbackModule: Module {
 
     OnDestroy { FeedbackSounds.shared.forget() }
 
-    /** the chosen pair of bundled sounds (`open-felt`, `back-wood`) loaded and readied; any other let go once quiet */
+    /** the chosen pair of bundled sounds (`open-hollow`, `back-wood`) loaded and readied; any other let go once quiet */
     Function("keep") { (names: [String]) in FeedbackSounds.shared.keep(names) }
 
     /** plays it from its start at `volume` (0–1); returns at once, the sound's own queue plays it */

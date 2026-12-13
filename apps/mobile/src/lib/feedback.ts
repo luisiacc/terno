@@ -2,9 +2,9 @@
  * Plan 437: this phone's sounds and haptics, a record of its own (`host/feedback-record.ts`, Documents/feedback.json): the
  * sample mail and your own mail feel the same, and the desktop has neither. Haptics off silences every haptic Terno makes;
  * sounds off, every sound (the reel's too). Opening and leaving an email each have five sounds to choose from (the owner
- * asked for five proposals of each; all ten ship as choices).
+ * asked for five proposals of each; all ten ship as choices). The openings are wooden keys (§14), in place of the first five.
  */
-export const OPEN_SOUNDS = ["bubble", "marimba", "glass", "felt", "air"] as const;
+export const OPEN_SOUNDS = ["tap", "rise", "warm", "hollow", "pad"] as const;
 export const BACK_SOUNDS = ["bubble", "marimba", "wood", "felt", "air"] as const;
 export type OpenSound = (typeof OPEN_SOUNDS)[number];
 export type BackSound = (typeof BACK_SOUNDS)[number];
@@ -16,10 +16,10 @@ export interface Feedback {
   back: BackSound;
 }
 
-/** all on; Felt opening and Wood going back, the owner's picks of the five each (2026-12-12) */
-export const DEFAULT_FEEDBACK: Feedback = { haptics: true, sounds: true, open: "felt", back: "wood" };
+/** all on; Hollow opening (2026-12-13) and Wood going back (2026-12-12), the owner's picks of the five each */
+export const DEFAULT_FEEDBACK: Feedback = { haptics: true, sounds: true, open: "hollow", back: "wood" };
 
-/** The record as written; anything missing, unreadable or unknown (a sound a later build dropped) reads as its default. */
+/** The record as written; anything missing, unreadable or unknown (a sound a later build dropped, as the first five openings) reads as its default. */
 export function feedbackOf(text: string | null): Feedback {
   let raw: Record<string, unknown> = {};
   try {

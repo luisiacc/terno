@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BACK_SOUNDS, OPEN_SOUNDS } from "../lib/feedback";
 
 /** plan 437 §8: the sounds for opening an email and going back, over a stand-in expo-audio */
 interface FakePlayer {
@@ -24,7 +25,7 @@ const h = vi.hoisted(() => ({
   modeArgs: [] as unknown[],
   session: null as Promise<void> | null,
   // the iOS module, where it's built: what it was asked
-  open: "glass",
+  open: "warm",
   native: null as { keep: (names: string[]) => void; play: (name: string, volume: number) => void; stop: () => void; forget: () => void } | null,
   asked: [] as string[],
 }));
@@ -81,11 +82,11 @@ vi.mock("./feedback-record", () => ({
   },
 }));
 // Metro gives a bundled file its asset id; here, its name
-vi.mock("../../modules/terno-feedback/sounds/open-bubble.wav", () => ({ default: "open-bubble" }));
-vi.mock("../../modules/terno-feedback/sounds/open-marimba.wav", () => ({ default: "open-marimba" }));
-vi.mock("../../modules/terno-feedback/sounds/open-glass.wav", () => ({ default: "open-glass" }));
-vi.mock("../../modules/terno-feedback/sounds/open-felt.wav", () => ({ default: "open-felt" }));
-vi.mock("../../modules/terno-feedback/sounds/open-air.wav", () => ({ default: "open-air" }));
+vi.mock("../../modules/terno-feedback/sounds/open-tap.wav", () => ({ default: "open-tap" }));
+vi.mock("../../modules/terno-feedback/sounds/open-rise.wav", () => ({ default: "open-rise" }));
+vi.mock("../../modules/terno-feedback/sounds/open-warm.wav", () => ({ default: "open-warm" }));
+vi.mock("../../modules/terno-feedback/sounds/open-hollow.wav", () => ({ default: "open-hollow" }));
+vi.mock("../../modules/terno-feedback/sounds/open-pad.wav", () => ({ default: "open-pad" }));
 vi.mock("../../modules/terno-feedback/sounds/back-bubble.wav", () => ({ default: "back-bubble" }));
 vi.mock("../../modules/terno-feedback/sounds/back-marimba.wav", () => ({ default: "back-marimba" }));
 vi.mock("../../modules/terno-feedback/sounds/back-wood.wav", () => ({ default: "back-wood" }));
@@ -105,7 +106,7 @@ async function sounds() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(h, { made: [], modes: 0, state: "active", sounds: true, appState: [], record: [], failPlay: false, failRemove: false, modeArgs: [], session: null, open: "glass", native: null, asked: [] });
+  Object.assign(h, { made: [], modes: 0, state: "active", sounds: true, appState: [], record: [], failPlay: false, failRemove: false, modeArgs: [], session: null, open: "warm", native: null, asked: [] });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -114,12 +115,12 @@ describe("plan 437 §8: the sounds for opening an email and going back, through 
     const ui = await sounds();
     ui.open();
     ui.back();
-    ui.open("bubble");
+    ui.open("tap");
     await flush();
     expect(h.modes).toBe(1);
     // the reel's session: mixes with what's playing, a phone on silent stays silent
     expect(h.modeArgs).toEqual([{ playsInSilentMode: false, interruptionMode: "mixWithOthers", shouldPlayInBackground: false, allowsRecording: false }]);
-    expect(h.made.map((p) => p.source)).toEqual(["open-glass", "back-wood", "open-bubble"]);
+    expect(h.made.map((p) => p.source)).toEqual(["open-warm", "back-wood", "open-tap"]);
     expect(h.made.every((p) => p.play.mock.calls.length === 1 && p.volume === 0.6)).toBe(true);
     // nothing reads its status: its timer as rare as it goes
     expect(h.made[0]!.options).toEqual({ updateInterval: 60_000 });
@@ -133,6 +134,16 @@ describe("plan 437 §8: the sounds for opening an email and going back, through 
     // freed once only
     h.made[0]!.status!({ didJustFinish: true });
     expect(h.made[0]!.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("§14: every choice plays its own file, the wooden openings and Hollow, the default, among them (Codex's code review of §14, 4)", async () => {
+    const ui = await sounds();
+    for (const s of OPEN_SOUNDS) ui.open(s);
+    for (const s of BACK_SOUNDS) ui.back(s);
+    h.open = "hollow";
+    ui.open();
+    await flush();
+    expect(h.made.map((p) => p.source)).toEqual([...OPEN_SOUNDS.map((s) => `open-${s}`), ...BACK_SOUNDS.map((s) => `back-${s}`), "open-hollow"]);
   });
 
   it("Sounds off, or the app not in front: no session and no player", async () => {
@@ -205,10 +216,10 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     const ui = await sounds();
     ui.open();
     ui.back();
-    ui.open("bubble");
+    ui.open("tap");
     ui.back("air");
     // synchronously, in the same turn
-    expect(h.asked).toEqual(["play:open-glass@0.6", "play:back-wood@0.6", "play:open-bubble@0.6", "play:back-air@0.6"]);
+    expect(h.asked).toEqual(["play:open-warm@0.6", "play:back-wood@0.6", "play:open-tap@0.6", "play:back-air@0.6"]);
     await flush();
     expect([h.modes, h.made.length, vi.getTimerCount()]).toEqual([0, 0, 0]);
   });
@@ -234,14 +245,14 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     const ui = await sounds();
     ui.open();
     h.appState.forEach((l) => l("background"));
-    expect(h.asked).toEqual(["play:open-glass@0.6", "stop"]);
+    expect(h.asked).toEqual(["play:open-warm@0.6", "stop"]);
     h.asked.length = 0;
     ui.warm();
     h.sounds = false;
     h.record.forEach((l) => l());
     h.sounds = true;
     h.record.forEach((l) => l());
-    expect(h.asked).toEqual(["keep:open-glass,back-wood", "stop", "forget", "keep:open-glass,back-wood"]);
+    expect(h.asked).toEqual(["keep:open-warm,back-wood", "stop", "forget", "keep:open-warm,back-wood"]);
   });
 
   it("warms the chosen pair once, and again only when a choice changes; nothing to warm without the module", async () => {
@@ -250,9 +261,9 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     h.native = native();
     ui.warm();
     ui.warm();
-    h.open = "felt";
+    h.open = "pad";
     h.record.forEach((l) => l());
-    expect(h.asked).toEqual(["keep:open-glass,back-wood", "keep:open-felt,back-wood"]);
+    expect(h.asked).toEqual(["keep:open-warm,back-wood", "keep:open-pad,back-wood"]);
   });
 
   it("plan 437 §12: the chosen back sound's name for the module to play as a pop starts, only when it may sound now; nothing played here", async () => {
@@ -276,6 +287,6 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     expect(h.asked).toEqual([]);
     h.sounds = true;
     h.record.forEach((l) => l());
-    expect(h.asked).toEqual(["keep:open-glass,back-wood"]);
+    expect(h.asked).toEqual(["keep:open-warm,back-wood"]);
   });
 });

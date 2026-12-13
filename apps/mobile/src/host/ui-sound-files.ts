@@ -1,9 +1,9 @@
 import type { BackSound, OpenSound } from "../lib/feedback";
-import openBubble from "../../modules/terno-feedback/sounds/open-bubble.wav";
-import openMarimba from "../../modules/terno-feedback/sounds/open-marimba.wav";
-import openGlass from "../../modules/terno-feedback/sounds/open-glass.wav";
-import openFelt from "../../modules/terno-feedback/sounds/open-felt.wav";
-import openAir from "../../modules/terno-feedback/sounds/open-air.wav";
+import openTap from "../../modules/terno-feedback/sounds/open-tap.wav";
+import openRise from "../../modules/terno-feedback/sounds/open-rise.wav";
+import openWarm from "../../modules/terno-feedback/sounds/open-warm.wav";
+import openHollow from "../../modules/terno-feedback/sounds/open-hollow.wav";
+import openPad from "../../modules/terno-feedback/sounds/open-pad.wav";
 import backBubble from "../../modules/terno-feedback/sounds/back-bubble.wav";
 import backMarimba from "../../modules/terno-feedback/sounds/back-marimba.wav";
 import backWood from "../../modules/terno-feedback/sounds/back-wood.wav";
@@ -15,5 +15,6 @@ import backAir from "../../modules/terno-feedback/sounds/back-air.wav";
  * all code is (no lazy loading); Metro bundles each file and gives its asset id. iOS plays them from the module's own
  * bundle (`ui-sound-files.ios.ts`), so Metro doesn't ship them twice there.
  */
-export const OPEN_FILES: Partial<Record<OpenSound, number>> = { bubble: openBubble, marimba: openMarimba, glass: openGlass, felt: openFelt, air: openAir };
-export const BACK_FILES: Partial<Record<BackSound, number>> = { bubble: backBubble, marimba: backMarimba, wood: backWood, felt: backFelt, air: backAir };
+// every choice has its file (a missing one would be silence, the default too: Codex's code review of §14, 4)
+export const OPEN_FILES: Partial<Record<OpenSound, number>> = { tap: openTap, rise: openRise, warm: openWarm, hollow: openHollow, pad: openPad } satisfies Record<OpenSound, number>;
+export const BACK_FILES: Partial<Record<BackSound, number>> = { bubble: backBubble, marimba: backMarimba, wood: backWood, felt: backFelt, air: backAir } satisfies Record<BackSound, number>;

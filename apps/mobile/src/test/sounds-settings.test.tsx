@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Plan 437 §10: Settings → Sounds & Haptics (`app/settings/sounds.tsx`; a test can't sit in `app`, where every file is a
  * route), rendered by hand as the elements it returns, its record and sounds stood in.
  */
-const h = vi.hoisted(() => ({ record: { haptics: true, sounds: true, open: "felt", back: "wood" } as Record<string, unknown>, changes: [] as unknown[], heard: [] as string[] }));
+const h = vi.hoisted(() => ({ record: { haptics: true, sounds: true, open: "hollow", back: "wood" } as Record<string, unknown>, changes: [] as unknown[], heard: [] as string[] }));
 vi.mock("react-native", () => ({ ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s } }));
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useSyncExternalStore: (_: unknown, get: () => unknown) => get() }));
 vi.mock("expo-router", () => ({ Stack: { Screen: "Screen" } }));
@@ -29,7 +29,7 @@ const sections = () => [...elements(Sounds())].filter((e) => e.type === "Section
 const rows = (section: ReactElement<Record<string, unknown>>) => [...elements(section.props.children as ReactNode)].filter((e) => e.type === "Row").map((e) => e.props as unknown as RowProps);
 
 beforeEach(() => {
-  h.record = { haptics: true, sounds: true, open: "felt", back: "wood" };
+  h.record = { haptics: true, sounds: true, open: "hollow", back: "wood" };
   h.changes.length = 0;
   h.heard.length = 0;
 });
@@ -48,11 +48,11 @@ describe("plan 437 §10: Settings → Sounds & Haptics", () => {
     const [, open, back] = sections();
     expect(open!.props.title).toBe(t("mobile.sounds.open"));
     expect(rows(open!).map((r) => [r.label, r.accessory.on])).toEqual([
-      [t("mobile.sound.bubble"), false],
-      [t("mobile.sound.marimba"), false],
-      [t("mobile.sound.glass"), false],
-      [t("mobile.sound.felt"), true],
-      [t("mobile.sound.air"), false],
+      [t("mobile.sound.tap"), false],
+      [t("mobile.sound.rise"), false],
+      [t("mobile.sound.warm"), false],
+      [t("mobile.sound.hollow"), true],
+      [t("mobile.sound.pad"), false],
     ]);
     expect(rows(back!).map((r) => r.label)).toEqual([t("mobile.sound.bubble"), t("mobile.sound.marimba"), t("mobile.sound.wood"), t("mobile.sound.felt"), t("mobile.sound.air")]);
     expect(rows(back!).map((r) => r.accessory.on)).toEqual([false, false, true, false, false]);
@@ -60,8 +60,8 @@ describe("plan 437 §10: Settings → Sounds & Haptics", () => {
     rows(back!)[2]!.onPress!();
     rows(open!)[2]!.onPress!();
     rows(back!)[1]!.onPress!();
-    expect(h.changes).toEqual([{ back: "wood" }, { open: "glass" }, { back: "marimba" }]);
-    expect(h.heard).toEqual(["back:wood", "open:glass", "back:marimba"]);
+    expect(h.changes).toEqual([{ back: "wood" }, { open: "warm" }, { back: "marimba" }]);
+    expect(h.heard).toEqual(["back:wood", "open:warm", "back:marimba"]);
   });
 
   it("with Sounds off, no choices", () => {
