@@ -157,23 +157,26 @@ describe("ai.fileAsk", () => {
   });
 
   it("Codex code review, round 2: the deadline passing while it gets ready is no answer (timeout: the rules run), never a none", async () => {
-    const { backend, renderer, request } = await setup();
-    const deadline = new AbortController();
-    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    const read = backend.store.attachments.sentFiles.bind(backend.store.attachments);
-    let reads = 0;
-    vi.spyOn(backend.store.attachments, "sentFiles").mockImplementation(async (q) => (reads++, await held, read(q)));
-    const seen = spyOnPick(backend);
-    const call = renderer.call("ai.fileAsk", request);
-    await vi.waitFor(() => expect(reads).toBe(1));
-    deadline.abort();
-    release();
-    await expect(call).rejects.toMatchObject({ details: { aiErrorKind: "timeout" } });
-    // it stopped reading, and nothing reached the model
-    expect(reads).toBe(1);
-    expect(seen).toEqual([]);
+    // during the first of the two messages' reads (the rest aren't read), and during the last
+    for (const blockAt of [1, 2]) {
+      const { backend, renderer, request } = await setup();
+      const deadline = new AbortController();
+      vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      const read = backend.store.attachments.sentFiles.bind(backend.store.attachments);
+      let reads = 0;
+      vi.spyOn(backend.store.attachments, "sentFiles").mockImplementation(async (q) => (++reads === blockAt && (await held), read(q)));
+      const seen = spyOnPick(backend);
+      const call = renderer.call("ai.fileAsk", request);
+      await vi.waitFor(() => expect(reads).toBe(blockAt));
+      deadline.abort();
+      release();
+      await expect(call, `at ${blockAt}`).rejects.toMatchObject({ details: { aiErrorKind: "timeout" } });
+      expect(reads).toBe(blockAt);
+      expect(seen).toEqual([]);
+      vi.restoreAllMocks();
+    }
   });
 
   it("JEV's pick under its floor is no pick", async () => {
