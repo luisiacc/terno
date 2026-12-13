@@ -2206,6 +2206,13 @@ CREATE INDEX sync_local_acts_waiting ON sync_local(acct, hlc) WHERE kind = 'act'
   { version: 99, name: "A draft's dismissed checks (plan 433)", sql: `
 ALTER TABLE drafts ADD COLUMN checks_json TEXT;
 ` },
+  // plan 435: a scheduled send that goes only if nobody replies keeps the lines a reply must pass: its conversation's newest
+  // date when it was scheduled (what other devices compare), and the newest message row then (here, anything that came in
+  // since counts, whatever its date says); NULL: unconditional. Shape only.
+  { version: 100, name: "Send later only if they haven't replied (plan 435)", sql: `
+ALTER TABLE scheduled_sends ADD COLUMN unless_after INTEGER;
+ALTER TABLE scheduled_sends ADD COLUMN unless_id INTEGER;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

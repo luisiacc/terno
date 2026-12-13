@@ -214,7 +214,7 @@ import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThroug
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
-import { assertScheduledShare, cancelLaterScheduled, deleteScheduled, failScheduled, getScheduled, keepCancel, listScheduled, publishedScheduled, putScheduled, rescheduleScheduled, settleScheduled, shareScheduled, stillScheduled } from "./scheduled";
+import { assertScheduledShare, cancelLaterScheduled, deleteScheduled, failScheduled, getScheduled, keepCancel, listScheduled, publishedScheduled, putScheduled, rescheduleScheduled, scheduledReplies, settleScheduled, shareScheduled, stillScheduled } from "./scheduled";
 import { assertSharedOpen, beginSendReport, deleteSendCancel, deleteSendReport, deleteSharedSend, getSendReport, getSharedSend, linkSharedSend, listSendCancels, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleOpReport, settleSendReport } from "./shared-sends";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
@@ -2712,7 +2712,8 @@ export class IdbMailStore implements MailStore {
   readonly scheduled: MailStore["scheduled"] = {
     list: () => this.early(() => listScheduled(this.c)),
     get: (draftId) => this.early(() => getScheduled(this.c, draftId)),
-    put: (row, cap) => this.command(() => putScheduled(this.c, row, cap), { early: true }),
+    // plan 435: a conditional one reads its conversation (late tables) for its lines
+    put: (row, cap) => this.command(() => putScheduled(this.c, row, cap), { early: !row.unlessReply }),
     reschedule: (draftId, sendAt) => this.command(() => rescheduleScheduled(this.c, draftId, sendAt), { early: true }),
     fail: (draftId, sendAt, error, retryAt) => this.command(() => failScheduled(this.c, draftId, sendAt, error, retryAt), { early: true }),
     delete: (draftId) => this.command(() => deleteScheduled(this.c, draftId), { early: true }),
@@ -2720,6 +2721,8 @@ export class IdbMailStore implements MailStore {
     published: (draftId, syncId, revision) => this.command(() => publishedScheduled(this.c, draftId, syncId, revision), { early: true }),
     cancelLater: (draftId, syncId, at) => this.command(() => cancelLaterScheduled(this.c, draftId, syncId, at), { early: true }),
     settle: (draftId, syncId, outcome) => this.command(() => settleScheduled(this.c, draftId, syncId, outcome), { early: true }),
+    // plan 435: reads the messages (late tables)
+    replies: (q) => this.read(() => scheduledReplies(this.c, q)),
   };
 
   // plan 371

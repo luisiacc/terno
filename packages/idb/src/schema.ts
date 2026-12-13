@@ -81,10 +81,12 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * SQL v97 (plan 419) adds `threads.newsletter` and `newsletter_from`: absent ones read as not yet worked out (in Inbox) and
  * the facts backfill fills them, so no version change; SQL's `threads_news_*` indexes are in-memory orders here.
  * SQL v99 (plan 433) adds `drafts.checks_json`: an absent one reads as none, so no version change.
+ * SQL v98 (plan 420) adds indexes only, in-memory orders here.
+ * SQL v100 (plan 435) adds `scheduled_sends.unless_after`: an absent one reads as none (unconditional), so no version change.
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 97;
+export const LOGICAL_SCHEMA = 100;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 

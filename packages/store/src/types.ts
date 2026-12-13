@@ -447,6 +447,8 @@ export interface ScheduledSend {
   syncId: string | null;
   /** plan 371 (Astra's review 3): a cancel asked while the server couldn't be reached: never sent, until the server answers */
   cancelAt: number | null;
+  /** plan 435: it goes only if nobody replies: a reply is mail newer than this (its conversation's newest when scheduled); null: unconditional */
+  unlessAfter: number | null;
 }
 
 /** Plan 94: a scheduled send as stored: the exact compose.send parameters, as JSON. */
@@ -469,10 +471,38 @@ export interface ScheduledRow {
   pubRev: number | null;
   /** …a cancel asked while the server couldn't be reached (3: kept, never sent, until the server answers) */
   cancelAt: number | null;
+  /** plan 435: as ScheduledSend's */
+  unlessAfter: number | null;
+  /** plan 435: the newest message row here when it was scheduled: one after it came in since, whatever its date */
+  unlessId: number | null;
 }
 
-/** Plan 94: what scheduling a draft writes (only the draft as it was prepared: its generation and revision). */
-export type ScheduledPut = Pick<ScheduledRow, "draftId" | "sendAt" | "setAt" | "paramsJson"> & { generation: string; revision: number };
+/**
+ * Plan 94: what scheduling a draft writes (only the draft as it was prepared: its generation and revision). Plan 435:
+ * `unlessReply`, it goes only if nobody replies (the store keeps the line, its conversation's newest date now).
+ */
+export type ScheduledPut = Pick<ScheduledRow, "draftId" | "sendAt" | "setAt" | "paramsJson"> & { generation: string; revision: number; unlessReply?: boolean };
+
+/** Plan 435: where to look for a reply: the thread, or (another device's send, `threadId` null) the threads holding `refs` */
+export interface ScheduledReplies {
+  accountId: number;
+  threadId: number | null;
+  /** Message-IDs the send answers or references, without angle brackets */
+  refs: readonly string[];
+  /** only mail dated after this… */
+  after: number;
+  /** …or stored here after this row (this device's own send; absent: by date alone) */
+  afterId?: number;
+}
+/** Plan 435: a message that may be a reply: someone else's, not Spam, Trash, sent or a draft (whether it's automatic is the app's call) */
+export interface ScheduledReply {
+  name: string;
+  email: string;
+  subject: string;
+  /** bulk headers (Auto-Submitted, List-Unsubscribe, Precedence) or list mail */
+  bulk: boolean;
+  date: number;
+}
 
 /** Plan 371 (Astra's review 1, 5): what a scheduled send is shared as, kept on its row before anything goes up. */
 export interface ScheduledShareRow {

@@ -1,13 +1,15 @@
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import type { ScheduledPut, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
+import { addressKey } from "@terno/core";
+import type { ScheduledPut, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
+import { own } from "./followups";
 import { T, type Ctx, type R } from "./mail";
 
 /** Plan 94: drafts scheduled to send, like SQL's `scheduled_sends` (packages/db/src/scheduled.ts). */
 
 const toRow = (r: R): ScheduledRow => ({
   draftId: r.draft_id, sendAt: r.send_at, setAt: r.set_at, paramsJson: r.params_json, error: r.error ?? null, retryAt: r.retry_at ?? null,
-  syncId: r.sync_id ?? null, syncRev: r.sync_rev ?? null, messageId: r.message_id ?? null, syncAcct: r.sync_acct ?? null, mintedAt: r.minted_at ?? null, pubRev: r.pub_rev ?? null, cancelAt: r.cancel_at ?? null,
+  syncId: r.sync_id ?? null, syncRev: r.sync_rev ?? null, messageId: r.message_id ?? null, syncAcct: r.sync_acct ?? null, mintedAt: r.minted_at ?? null, pubRev: r.pub_rev ?? null, cancelAt: r.cancel_at ?? null, unlessAfter: r.unless_after ?? null, unlessId: r.unless_id ?? null,
 });
 const NOT_SHARED = { sync_id: null, sync_rev: null, message_id: null, sync_acct: null, minted_at: null, pub_rev: null, cancel_at: null };
 
@@ -17,7 +19,7 @@ export function listScheduled(c: Ctx): ScheduledSend[] {
   for (const s of T(c, "scheduled_sends").all()) {
     const d = drafts.get(s.draft_id);
     if (!d) continue;
-    out.push({ draftId: s.draft_id, sendAt: s.send_at, setAt: s.set_at, accountId: d.account_id, threadId: d.thread_id ?? null, mode: d.mode, to: JSON.parse(d.to_json || "[]") as unknown[], subject: d.subject, error: s.error ?? null, retryAt: s.retry_at ?? null, syncId: s.sync_id ?? null, cancelAt: s.cancel_at ?? null });
+    out.push({ draftId: s.draft_id, sendAt: s.send_at, setAt: s.set_at, accountId: d.account_id, threadId: d.thread_id ?? null, mode: d.mode, to: JSON.parse(d.to_json || "[]") as unknown[], subject: d.subject, error: s.error ?? null, retryAt: s.retry_at ?? null, syncId: s.sync_id ?? null, cancelAt: s.cancel_at ?? null, unlessAfter: s.unless_after ?? null });
   }
   return out.sort((a, b) => a.sendAt - b.sendAt || a.draftId - b.draftId);
 }
@@ -27,7 +29,10 @@ export function getScheduled(c: Ctx, draftId: number): ScheduledRow | null {
   return r ? toRow(r) : null;
 }
 
-/** Scheduled again, a shared send keeps what it's shared as and its revision rises (plan 371): published again (Astra's review 7). */
+/**
+ * Scheduled again, a shared send keeps what it's shared as and its revision rises (plan 371): published again (Astra's
+ * review 7). Plan 435: as SQL's, `unlessReply` keeps its conversation's newest date as the line a reply must pass.
+ */
 export function putScheduled(c: Ctx, row: ScheduledPut, cap: { count: number; bytes: number }): "ok" | "full" | "stale" {
   const draft = T(c, "drafts").get(row.draftId);
   if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision) return "stale";
@@ -36,10 +41,15 @@ export function putScheduled(c: Ctx, row: ScheduledPut, cap: { count: number; by
   for (const r of table.all()) if (r.draft_id !== row.draftId) { count++; bytes += r.params_len as number; }
   if (count >= cap.count || bytes + row.paramsJson.length > cap.bytes) return "full";
   const had = table.get(row.draftId);
-  const shared = had?.sync_id
+  const unless_after = row.unlessReply && draft.thread_id != null ? newest(c, draft.thread_id as number) : null;
+  const unless_id = unless_after === null ? null : T(c, "messages").highestKey();
+  // plan 435: as SQL's, a send shared as one kind (conditional or not) is never another
+  const keep = !!had?.sync_id && ((had.unless_after ?? null) === null) === (unless_after === null);
+  if (had?.sync_id && !keep) keepCancel(c, row.draftId);
+  const shared = keep && had
     ? { sync_id: had.sync_id, sync_rev: (had.sync_rev ?? 0) + 1, message_id: had.message_id ?? null, sync_acct: had.sync_acct ?? null, minted_at: had.minted_at ?? null, pub_rev: had.pub_rev ?? null, cancel_at: had.cancel_at ?? null }
     : NOT_SHARED;
-  table.put({ draft_id: row.draftId, send_at: row.sendAt, set_at: row.setAt, params_json: row.paramsJson, params_len: row.paramsJson.length, error: null, retry_at: null, ...shared });
+  table.put({ draft_id: row.draftId, send_at: row.sendAt, set_at: row.setAt, params_json: row.paramsJson, params_len: row.paramsJson.length, error: null, retry_at: null, ...shared, unless_after, unless_id });
   return "ok";
 }
 
@@ -123,4 +133,33 @@ export function assertScheduledShare(c: Ctx, draftId: number | undefined, shared
 /** queueSend's fence: still scheduled for exactly this moment */
 export function stillScheduled(c: Ctx, draftId: number | undefined, sendAt: number): boolean {
   return draftId !== undefined && T(c, "scheduled_sends").get(draftId)?.send_at === sendAt;
+}
+
+/** plan 435: the newest date a conversation holds (drafts and Spam aside); 0 with none */
+function newest(c: Ctx, threadId: number): number {
+  let at = 0;
+  for (const m of T(c, "messages").by("fk_thread_id", threadId)) if (!m.is_draft && !m.is_spam && (m.date as number) > at) at = m.date as number;
+  return at;
+}
+
+/** what a look hands back at most, as SQL's */
+const REPLIES_MAX = 50;
+
+/** as SQL's `scheduledReplies` (plan 435) */
+export function scheduledReplies(c: Ctx, q: ScheduledReplies): ScheduledReply[] | null {
+  const messages = T(c, "messages");
+  const threads = q.threadId !== null ? [q.threadId] : [...new Set(q.refs.slice(0, 100).flatMap((ref) => messages.by("rfc", q.accountId, ref).map((m) => m.thread_id as number)))];
+  if (!threads.length) return null;
+  const mine = own(c);
+  const out: ScheduledReply[] = [];
+  for (const threadId of threads) {
+    const afterId = q.afterId ?? Number.MAX_SAFE_INTEGER;
+    const rows = messages
+      .by("fk_thread_id", threadId)
+      .filter((m) => ((m.date as number) > q.after || (m.id as number) > afterId) && !m.is_sent && !m.is_draft && !m.is_spam && !m.is_trash && !mine.has(addressKey(String(m.from_email))))
+      .sort((a, b) => (a.date as number) - (b.date as number))
+      .slice(0, REPLIES_MAX);
+    for (const m of rows) out.push({ name: String(m.from_name ?? ""), email: String(m.from_email), subject: String(m.subject ?? ""), bulk: m.is_bulk === 1 || m.list_id != null, date: m.date as number });
+  }
+  return out.sort((a, b) => a.date - b.date);
 }

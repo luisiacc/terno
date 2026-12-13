@@ -114,7 +114,7 @@ import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusH
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
 import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, settledThrough, unfinishedSince } from "./forwards";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
-import { assertScheduledShare, cancelLaterScheduled, deleteScheduled, failScheduled, getScheduled, listScheduled, publishedScheduled, putScheduled, rescheduleScheduled, settleScheduled, shareScheduled, stillScheduled } from "./scheduled";
+import { assertScheduledShare, cancelLaterScheduled, deleteScheduled, failScheduled, getScheduled, listScheduled, publishedScheduled, putScheduled, rescheduleScheduled, scheduledReplies, settleScheduled, shareScheduled, stillScheduled } from "./scheduled";
 import { assertSharedOpen, beginSendReport, deleteSendCancel, deleteSendReport, deleteSharedSend, draftThreading, getSendReport, getSharedSend, linkSharedSend, listSendCancels, listSendReports, listSharedSends, putSharedSend, replyThreading, sendReportByOp, settleOpReport, settleSendReport } from "./shared-sends";
 import { answeredReminders, deleteExactReminders, deleteReminders, listReminders, putReminders } from "./reminders";
 import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
@@ -1846,6 +1846,7 @@ export class SqlMailStore implements MailStore {
     published: async (draftId, syncId, revision) => publishedScheduled(this.db, draftId, syncId, revision),
     cancelLater: async (draftId, syncId, at) => cancelLaterScheduled(this.db, draftId, syncId, at),
     settle: async (draftId, syncId, outcome) => settleScheduled(this.db, draftId, syncId, outcome),
+    replies: async (q) => scheduledReplies(this.db, q),
   };
 
   // plan 371

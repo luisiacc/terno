@@ -859,6 +859,8 @@ export interface MailStore {
      * goes, and for `sent` its draft too, only as it was scheduled (its generation and revision); in one transaction.
      */
     settle(draftId: number, syncId: string, outcome: "sent" | "back"): Promise<boolean>;
+    /** plan 435: mail from someone else in a conversation since a line, oldest first (at most a few per thread); null: no such conversation here */
+    replies(q: import("./types").ScheduledReplies): Promise<import("./types").ScheduledReply[] | null>;
   };
 
   /** plan 371: other devices' shared sends held here, and this device's claims (shared-sends.ts) */

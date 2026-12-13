@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MailStore } from "../mail-store";
-import { withAccounts } from "./fixtures";
+import { msg, threadOf, withAccounts } from "./fixtures";
 
 const NOW = Date.UTC(2026, 9, 31, 15, 30);
 const HOUR = 3_600_000;
@@ -30,10 +30,10 @@ export function defineScheduledConformance(fresh: () => Promise<MailStore>, reop
       expect(await s.scheduled.put(row(two, NOW + HOUR), CAP)).toBe("ok");
       const store = await reopen(s);
       expect(await store.scheduled.list()).toEqual([
-        { draftId: two.id, sendAt: NOW + HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "Two", error: null, retryAt: null, syncId: null, cancelAt: null },
-        { draftId: one.id, sendAt: NOW + 2 * HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "One", error: null, retryAt: null, syncId: null, cancelAt: null },
+        { draftId: two.id, sendAt: NOW + HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "Two", error: null, retryAt: null, syncId: null, cancelAt: null, unlessAfter: null },
+        { draftId: one.id, sendAt: NOW + 2 * HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "One", error: null, retryAt: null, syncId: null, cancelAt: null, unlessAfter: null },
       ]);
-      expect(await store.scheduled.get(one.id)).toEqual({ draftId: one.id, sendAt: NOW + 2 * HOUR, setAt: NOW, paramsJson: `{"subject":"One"}`, error: null, retryAt: null, syncId: null, syncRev: null, messageId: null, syncAcct: null, mintedAt: null, pubRev: null, cancelAt: null });
+      expect(await store.scheduled.get(one.id)).toEqual({ draftId: one.id, sendAt: NOW + 2 * HOUR, setAt: NOW, paramsJson: `{"subject":"One"}`, error: null, retryAt: null, syncId: null, syncRev: null, messageId: null, syncAcct: null, mintedAt: null, pubRev: null, cancelAt: null, unlessAfter: null, unlessId: null });
       expect(await store.scheduled.get(999_999)).toBeNull();
     });
 
@@ -111,6 +111,60 @@ export function defineScheduledConformance(fresh: () => Promise<MailStore>, reop
       expect(await store.scheduled.delete(d.id)).toBe(false);
       // the draft itself stays
       expect((await store.drafts.list()).map((x) => x.id)).toEqual([d.id]);
+    });
+
+    describe("only if they haven't replied (plan 435)", () => {
+      const ANA = { name: "Ana", email: "ana@friends.com" };
+      async function conversation() {
+        const { store, a } = await setup();
+        const me = (await store.accounts.list()).find((x) => x.id === a)!.email;
+        const ingest = async (over: Parameters<typeof msg>[0]) => (await store.sync.ingest([msg(over)], { applyFilters: false, now: NOW, classifier: null })).inserted[0]!;
+        const q = await ingest({ accountId: a, rfcMessageId: "q@friends.com", providerMsgId: "q", providerThreadId: "t1", from: ANA, to: [{ name: "Me", email: me }], subject: "Contract", date: NOW - 10 * HOUR });
+        // a Spam one, newer: never the line
+        await ingest({ accountId: a, rfcMessageId: "s@friends.com", providerThreadId: "t1", inReplyTo: "q@friends.com", from: ANA, subject: "Re: Contract", date: NOW - HOUR, isSpam: true, inInbox: false });
+        const threadId = await threadOf(store, "q");
+        const d = (await store.drafts.save({ accountId: a, threadId, mode: "reply", inReplyToMessageId: q, to: [ANA], cc: [], subject: "Re: Contract", bodyText: "Any news?" }, NOW))!;
+        return { store, a, me, ingest, q, threadId, d };
+      }
+
+      it("keeps its conversation's newest date (Spam aside) and its newest message as its lines; a reschedule keeps them", async () => {
+        const { store, q, d } = await conversation();
+        expect(await store.scheduled.put({ ...row(d, NOW + HOUR), unlessReply: true }, CAP)).toBe("ok");
+        expect(await store.scheduled.get(d.id)).toMatchObject({ unlessAfter: NOW - 10 * HOUR, unlessId: expect.any(Number) });
+        expect((await store.scheduled.get(d.id))!.unlessId!).toBeGreaterThanOrEqual(q);
+        expect((await store.scheduled.list())[0]).toMatchObject({ draftId: d.id, unlessAfter: NOW - 10 * HOUR });
+        expect(await store.scheduled.reschedule(d.id, NOW + 2 * HOUR)).toBe(true);
+        expect(await store.scheduled.get(d.id)).toMatchObject({ unlessAfter: NOW - 10 * HOUR });
+        // scheduled again without it: unconditional
+        expect(await store.scheduled.put(row(d, NOW + HOUR), CAP)).toBe("ok");
+        expect(await store.scheduled.get(d.id)).toMatchObject({ unlessAfter: null, unlessId: null });
+      });
+
+      it("finds someone else's later mail in the conversation, never Spam, Trash, sent mail, a draft or your own", async () => {
+        const { store, a, me, ingest, threadId, d } = await conversation();
+        await store.scheduled.put({ ...row(d, NOW + HOUR), unlessReply: true }, CAP);
+        const lines = (await store.scheduled.get(d.id))!;
+        const ask = { accountId: a, threadId, refs: [], after: lines.unlessAfter!, afterId: lines.unlessId! };
+        expect(await store.scheduled.replies(ask)).toEqual([]);
+        const thread = { accountId: a, providerThreadId: "t1", inReplyTo: "q@friends.com", references: ["q@friends.com"], subject: "Re: Contract", date: NOW };
+        await ingest({ ...thread, rfcMessageId: "spam2@friends.com", from: ANA, isSpam: true, inInbox: false });
+        await ingest({ ...thread, rfcMessageId: "trash@friends.com", from: ANA, isTrash: true, inInbox: false });
+        await ingest({ ...thread, rfcMessageId: "sent@example.com", from: { name: "Me", email: me }, to: [ANA], isSent: true });
+        await ingest({ ...thread, rfcMessageId: "own@example.com", from: { name: "Me", email: me }, to: [ANA] });
+        expect(await store.scheduled.replies(ask)).toEqual([]);
+        await ingest({ ...thread, rfcMessageId: "a@friends.com", from: ANA, date: NOW + 1 });
+        // dated before the line, but in after it was scheduled: by its row here
+        await ingest({ ...thread, rfcMessageId: "old@friends.com", from: { name: "Bea", email: "bea@friends.com" }, date: NOW - 20 * HOUR, bulk: true });
+        expect(await store.scheduled.replies(ask)).toEqual([
+          { name: "Bea", email: "bea@friends.com", subject: "Re: Contract", bulk: true, date: NOW - 20 * HOUR },
+          { name: "Ana", email: "ana@friends.com", subject: "Re: Contract", bulk: false, date: NOW + 1 },
+        ]);
+        // by date alone (another device's), the old one isn't seen
+        expect((await store.scheduled.replies({ ...ask, afterId: undefined }))!.map((r) => r.email)).toEqual(["ana@friends.com"]);
+        // by Message-ID, from another device: the conversation holding it; one that isn't here at all: null
+        expect((await store.scheduled.replies({ accountId: a, threadId: null, refs: ["q@friends.com"], after: lines.unlessAfter! }))!.map((r) => r.email)).toEqual(["ana@friends.com"]);
+        expect(await store.scheduled.replies({ accountId: a, threadId: null, refs: ["nowhere@friends.com"], after: 0 })).toBeNull();
+      });
     });
 
     it("goes with its draft, and with its account", async () => {
