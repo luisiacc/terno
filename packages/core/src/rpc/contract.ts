@@ -12,6 +12,9 @@ import { INBOX_PARTS, type InboxPartsResult } from "../inbox-parts";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
 import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpaceMoved, type SpacesSnapshot } from "../spaces";
+
+/** plan 443: accounts kept in view while the sidebar's Accounts is collapsed (far more than anyone connects) */
+export const SIDEBAR_PINNED_MAX = 200;
 import {
   AI_PROVIDER_IDS,
   COMPATIBLE_PRESETS,
@@ -334,6 +337,10 @@ export interface AppSettings {
   spaces: Space[];
 }
 
+  /** plan 443: the sidebar's Accounts collapsed (this Mac's) */
+  sidebarAccountsFolded: boolean;
+  /** plan 443: the accounts shown even while Accounts is collapsed, by id (this Mac's) */
+  sidebarPinnedAccounts: number[];
 /** Plan 22: an icon the backend has for an address: `id` names its bytes (icons.data), `v` changes when they do. */
 export interface IconRef {
   id: string;
@@ -464,8 +471,8 @@ export interface MailboxExport {
   accounts: { id?: number; email: string; kind: Account["kind"]; displayName: string }[];
   categories: Category[];
   filters: Filter[];
-  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427: nor the phone's row settings */
-  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine">;
+  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
+  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -667,6 +674,8 @@ const settingsPatch = z.object({
 });
 export type SettingsPatch = z.output<typeof settingsPatch>;
 export { settingsPatch as settingsPatchSchema, draftAddress as draftAddressSchema };
+  sidebarAccountsFolded: z.boolean().optional(),
+  sidebarPinnedAccounts: z.array(z.number().int().positive()).max(SIDEBAR_PINNED_MAX).optional(),
 
 /** A color as sent or imported: a retired one (an older backup, client or agent) as its successor (plan 194) */
 const categoryColorSchema = z.preprocess((v) => (typeof v === "string" && Object.hasOwn(RETIRED_COLORS, v) ? RETIRED_COLORS[v] : v), z.enum(CATEGORY_COLORS));

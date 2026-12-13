@@ -1,87 +1,90 @@
+import type { SettingsPatch } from "@terno/core/rpc";
+import { t } from "@terno/i18n";
 import { create } from "zustand";
+import { client } from "~/rpc/connection";
+import { getApp, setApp, useApp, type AppState } from "~/state/app";
+import { reconcileSettings } from "./appearance";
+import { snack } from "./snack";
 
 /**
- * Plan 443: the sidebar's Accounts folded or open, and the accounts kept in view while it's folded ("Always show", the
- * heading's menu). How this device's sidebar is laid out, like More and the open account: remembered in its storage,
- * never in settings (account ids are per device). Another window's change follows through the `storage` event.
+ * Plan 443: the sidebar's Accounts collapsed or open, and the accounts kept in view while it's collapsed ("Show when
+ * collapsed", the heading's menu). Settings of this Mac (`sidebarAccountsFolded`, `sidebarPinnedAccounts`, device-only),
+ * kept in the profile's database, so a restart, a reload or a new renderer origin (the dev server's port) keeps them.
+ * Shown here at once and saved in order; while a save is on its way the settings' own copy (an event, an older answer)
+ * never puts an earlier state back.
  */
-
-export const FOLD_KEY = "terno:sidebar-accounts";
-export const PINNED_KEY = "terno:sidebar-pinned-accounts";
-
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function write(key: string, value: string | null): void {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch {
-    // private mode: remembered for this session only
-  }
-}
-
-const readFolded = (raw = read(FOLD_KEY)): boolean => raw === "folded";
-
-/** the ids kept in view; anything else stored there reads as none */
-function readPinned(raw = read(PINNED_KEY)): readonly number[] {
-  if (raw === null) return NONE;
-  try {
-    const v: unknown = JSON.parse(raw);
-    if (!Array.isArray(v)) return NONE;
-    const ids = v.filter((x): x is number => Number.isInteger(x) && x > 0);
-    return ids.length ? [...new Set(ids)] : NONE;
-  } catch {
-    return NONE;
-  }
-}
 
 const NONE: readonly number[] = [];
+type Sidebar = { folded: boolean; pinned: readonly number[] };
 
-export const useSidebarAccounts = create<{ folded: boolean; pinned: readonly number[] }>(() => ({ folded: readFolded(), pinned: readPinned() }));
+const fromSettings = (s: AppState): Sidebar => ({ folded: s.settings?.sidebarAccountsFolded === true, pinned: s.settings?.sidebarPinnedAccounts ?? NONE });
 
-function savePinned(pinned: readonly number[]): void {
-  useSidebarAccounts.setState({ pinned });
-  write(PINNED_KEY, pinned.length ? JSON.stringify(pinned) : null);
+export const useSidebarAccounts = create<Sidebar>(() => ({ folded: false, pinned: NONE }));
+
+/** saves on their way (their answers come in order: one connection, one queue in the backend) */
+const writes = { inFlight: 0 };
+
+/** what the settings say, unless a save is on its way (then what it will say) */
+function take(s: AppState): void {
+  if (writes.inFlight) return;
+  const next = fromSettings(s);
+  const now = useSidebarAccounts.getState();
+  if (now.folded !== next.folded || now.pinned.join() !== next.pinned.join()) useSidebarAccounts.setState(next);
 }
 
-export function setFolded(folded: boolean): void {
-  useSidebarAccounts.setState({ folded });
-  write(FOLD_KEY, folded ? "folded" : null);
+/** Follows the settings (bootstrap's, Settings', another window's change). Returns the unsubscribe. */
+export function followSettings(): () => void {
+  take(getApp());
+  return useApp.subscribe((s, prev) => {
+    if (s.settings !== prev.settings) take(s);
+  });
 }
 
-export const toggleFolded = (): void => setFolded(!useSidebarAccounts.getState().folded);
-
-/**
- * An account kept in view while folded, or not. Read from storage at the write (Codex plan review #5): another window's
- * tick a moment ago is kept, never overwritten by this window's copy.
- */
-export function setPinned(id: number, on: boolean): void {
-  const was = readPinned();
-  if (was.includes(id) !== on) savePinned(on ? [...was, id] : was.filter((x) => x !== id));
-  // (nothing to change here, but another window's ticks this one hadn't heard yet are shown)
-  else if (useSidebarAccounts.getState().pinned.join() !== was.join()) useSidebarAccounts.setState({ pinned: was });
+async function save(patch: Pick<SettingsPatch, "sidebarAccountsFolded" | "sidebarPinnedAccounts">): Promise<void> {
+  if (!getApp().settings) return;
+  useSidebarAccounts.setState({
+    ...(patch.sidebarAccountsFolded !== undefined && { folded: patch.sidebarAccountsFolded }),
+    ...(patch.sidebarPinnedAccounts !== undefined && { pinned: patch.sidebarPinnedAccounts }),
+  });
+  writes.inFlight++;
+  try {
+    const next = await client.call("settings.update", patch);
+    setApp({ settings: reconcileSettings(next) });
+  } catch {
+    snack.error(t("sidebar.accounts.saveFailed"));
+  } finally {
+    writes.inFlight--;
+    // the last one answered (or refused): what the backend holds is shown
+    take(getApp());
+  }
 }
 
-/** Plan 293: accounts that are gone (the backend's whole list, not a space's) stop being kept; the key goes with the last one. */
+export const setFolded = (folded: boolean): Promise<void> => save({ sidebarAccountsFolded: folded });
+
+export const toggleFolded = (): Promise<void> => setFolded(!useSidebarAccounts.getState().folded);
+
+/** An account kept in view while collapsed, or not (from what's shown, so quick ticks build on each other). */
+export function setPinned(id: number, on: boolean): Promise<void> {
+  const was = useSidebarAccounts.getState().pinned;
+  if (was.includes(id) === on) return Promise.resolve();
+  return save({ sidebarPinnedAccounts: on ? [...was, id] : was.filter((x) => x !== id) });
+}
+
+/** Plan 293: accounts that are gone (the backend's whole list, not a space's) stop being kept. */
 export function forgetPinned(present: ReadonlySet<number>): void {
-  const was = readPinned();
+  const was = useSidebarAccounts.getState().pinned;
   const kept = was.filter((id) => present.has(id));
-  if (kept.length !== was.length) savePinned(kept.length ? kept : NONE);
+  if (kept.length !== was.length) void save({ sidebarPinnedAccounts: kept });
 }
 
 /** the accounts this window has seen (null until the first list): one it hadn't is new */
 const seen: { ids: Set<number> | null } = { ids: null };
 
-/** An account added while folded opens Accounts, so what you just connected is in front of you (Codex plan review #12). */
+/** An account added while collapsed opens Accounts, so what you just connected is in front of you (Codex plan review #12). */
 export function followNewAccounts(accounts: readonly { id: number }[]): void {
   const before = seen.ids;
   seen.ids = new Set(accounts.map((a) => a.id));
-  if (before && accounts.some((a) => !before.has(a.id)) && useSidebarAccounts.getState().folded) setFolded(false);
+  if (before && accounts.some((a) => !before.has(a.id)) && useSidebarAccounts.getState().folded) void setFolded(false);
 }
 
 /**
@@ -98,33 +101,12 @@ export function accountFocusTarget(id: number | undefined): HTMLElement | null {
 }
 
 /**
- * Which accounts show while folded, in the sidebar's order: those kept in view, the one you're in (folding never hides
- * where you are), and one held after a click took you elsewhere (plan 40's rule: nothing moves under the pointer).
+ * Which accounts show while collapsed, in the sidebar's order: those kept in view, the one you're in (collapsing never
+ * hides where you are), and ones held after a click took you elsewhere (plan 40's rule: nothing moves under the pointer).
  */
 export function shownWhileFolded(accounts: readonly { id: number }[], pinned: readonly number[], here: number | null, held: readonly number[]): Set<number> {
   const keep = new Set<number>(pinned);
   if (here !== null) keep.add(here);
   for (const id of held) keep.add(id);
   return new Set(accounts.filter((a) => keep.has(a.id)).map((a) => a.id));
-}
-
-/**
- * Another window folded, opened or changed what's kept: this one follows, from storage as it is now, not the event's
- * value (Codex code review #2: an event queued behind this window's own write would put an older list back). Read once
- * at the start too, for a change made while this window was starting. Returns the unsubscribe.
- */
-export function followOtherWindows(): () => void {
-  const sync = () => {
-    const folded = readFolded();
-    const pinned = readPinned();
-    const s = useSidebarAccounts.getState();
-    if (s.folded !== folded || s.pinned.join() !== pinned.join()) useSidebarAccounts.setState({ folded, pinned });
-  };
-  const on = (e: StorageEvent) => {
-    // (null: storage cleared at once)
-    if (e.storageArea === localStorage && (e.key === FOLD_KEY || e.key === PINNED_KEY || e.key === null)) sync();
-  };
-  sync();
-  window.addEventListener("storage", on);
-  return () => window.removeEventListener("storage", on);
 }

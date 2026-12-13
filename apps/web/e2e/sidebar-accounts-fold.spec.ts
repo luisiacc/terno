@@ -74,6 +74,15 @@ test.describe("folding the sidebar's accounts (plan 443)", () => {
       await expect(page.getByTestId("accounts-hidden-count")).toHaveText(String(ids.length - 2));
       await fresh(page);
       expect(await visible(page)).toEqual([a, c]);
+      // kept in the profile, not the browser's storage: with that storage gone (a new renderer origin, as the dev
+      // server's port can give a restart) they're still there
+      await page.evaluate(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+      });
+      await fresh(page);
+      await expect(heading(page)).toHaveAttribute("aria-expanded", "false");
+      expect(await visible(page)).toEqual([a, c]);
       // open, every account shows, the ticked ones too
       await heading(page).press("Enter");
       await expect.poll(() => visible(page)).toEqual(ids);
@@ -195,23 +204,23 @@ test.describe("folding the sidebar's accounts (plan 443)", () => {
 
   test.describe("its tip", () => {
     test.use({ tips: true });
-    test("the first fold with none kept says how to keep some; a tick in another window ends it; a tick retires it", async ({ app: page }) => {
+    test("the first fold with none kept says how to keep some; a tick in another window ends it; a tick retires it", async ({ app: page, server }) => {
       const [first, second] = await all(page);
       const tip = page.getByTestId("tip-accounts-fold");
+      /** another window's change, as the backend tells this one */
+      const elsewhere = (pinned: number[]) => server.backend.server.invoke("settings.update", { sidebarPinnedAccounts: pinned }, { clientId: "other-window", origin: "renderer" as const });
       await scenario("offered on the first fold; another window's tick ends it (its ended)", async () => {
         await heading(page).click();
         await expect(tip).toBeVisible();
-        await page.evaluate((id) => {
-          localStorage.setItem("terno:sidebar-pinned-accounts", JSON.stringify([id]));
-          window.dispatchEvent(new StorageEvent("storage", { key: "terno:sidebar-pinned-accounts", newValue: JSON.stringify([id]), storageArea: localStorage }));
-        }, first);
+        await elsewhere([first!]);
         await expect(tip).toHaveCount(0);
+        await expect.poll(() => visible(page)).toEqual([first]);
       });
       await scenario("held back by the day's gate, a tick in the menu retires it for good", async () => {
+        await elsewhere([]);
+        await expect.poll(() => visible(page)).toEqual([]);
         await page.evaluate(() => {
           localStorage.removeItem("terno:accounts-fold-tip");
-          localStorage.removeItem("terno:sidebar-pinned-accounts");
-          window.dispatchEvent(new StorageEvent("storage", { key: "terno:sidebar-pinned-accounts", newValue: null, storageArea: localStorage }));
           localStorage.setItem("terno:tips-last", String(Date.now()));
         });
         await heading(page).click();

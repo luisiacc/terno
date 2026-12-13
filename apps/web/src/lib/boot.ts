@@ -10,7 +10,7 @@ import { installSendWarnings } from "./send-warning";
 import { reconcileAccounts, rememberFocus, restoredFocus } from "~/lib/account-folders";
 import { installSpaces, restoredSpace, spaceAccounts } from "~/lib/spaces";
 import { reconcileAccountsUi } from "~/lib/account-ui-storage";
-import { followNewAccounts, followOtherWindows } from "~/lib/sidebar-accounts";
+import { followNewAccounts, followSettings as followSidebarAccounts } from "~/lib/sidebar-accounts";
 import { setSyncProgress } from "~/state/sync-progress";
 import { localized } from "~/lib/i18n";
 import { t } from "@terno/i18n";
@@ -79,8 +79,8 @@ export async function boot(): Promise<void> {
     setApp({ ready: true, accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, plan: b.plan ?? FREE_PLAN, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, b.accounts) : place) });
     // plan 108: focus on an account is remembered however it changes (the menu, the back arrow, leaving for another)
     rememberFocus();
-    // plan 443: Accounts folded and the accounts kept in view, as another window changes them; a new account opens the fold
-    followOtherWindows();
+    // plan 443: Accounts collapsed and the accounts kept in view, from the settings as they change; a new account opens it
+    followSidebarAccounts();
     followNewAccounts(b.accounts);
     // plan 326: spaces as the backend changes them, the active one remembered, its counts
     installSpaces();

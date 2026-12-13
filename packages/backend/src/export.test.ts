@@ -29,7 +29,7 @@ it("exports categories, filters, settings, drafts and unsent ops, and no secret"
   // plan 123: a Google client ID of the user's own, left from before, is neither returned nor exported; plan 258: nor are
   // the Photos from Google switches
   await backend.store.settings.set("app", { ...(await backend.store.settings.get<object>("app", {})), gmailClientId: "client-1.apps.googleusercontent.com", googlePhotos: { "1": { connections: true, otherContacts: true, apiDisabled: false } }, googlePhotosPending: [2] });
-  await client.call("settings.update", { density: "compact", previewLines: 0, phonePreviewLines: 1, phoneSenderLine: "below" });
+  await client.call("settings.update", { density: "compact", previewLines: 0, phonePreviewLines: 1, phoneSenderLine: "below", sidebarAccountsFolded: true, sidebarPinnedAccounts: [1] });
   for (const key of ["googlePhotos", "googlePhotosPending"]) expect((await client.call("app.bootstrap", {})).settings).not.toHaveProperty(key);
   const { accounts } = await client.call("app.bootstrap", {});
   const thread = (await client.call("threads.list", { view: "inbox", limit: 1 })).items[0]!;
@@ -46,6 +46,8 @@ it("exports categories, filters, settings, drafts and unsent ops, and no secret"
   expect(dump.settings).not.toHaveProperty("phonePreviewLines");
   // plan 427: and so is its sender line
   expect(dump.settings).not.toHaveProperty("phoneSenderLine");
+  // plan 443: nor the sidebar's Accounts collapsed and the accounts kept in view, by this install's ids
+  expect(dump.settings).not.toHaveProperty("sidebarAccountsFolded"); expect(dump.settings).not.toHaveProperty("sidebarPinnedAccounts");
   expect(dump.settings).not.toHaveProperty("googlePhotos"); expect(dump.settings).not.toHaveProperty("googlePhotosPending");
   expect(dump.accounts.map((a) => a.email)).toEqual(accounts.map((a) => a.email));
   expect(dump.drafts).toMatchObject([{ subject: "Borrador", mode: "new", bcc: [], quotedText: "", inReplyTo: null, forwardOf: null }]);

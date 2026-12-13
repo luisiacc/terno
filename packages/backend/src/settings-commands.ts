@@ -43,6 +43,8 @@ export class SettingsCommands {
         const was = await readSettings(this.b.store);
         const next = await updateSettings(this.b.store, patch, this.b.now(), this.b.personal.writes);
         await this.reacted(was, next, patch);
+        // plan 443: the sidebar's Accounts as one window changes them, every window shows
+        if (patch.sidebarAccountsFolded !== undefined || patch.sidebarPinnedAccounts !== undefined) this.tellWindows();
         return next;
       } catch (error) {
         if (error instanceof SettingsError) throw new RpcError("BAD_REQUEST", messageOf(error));

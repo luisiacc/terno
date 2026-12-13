@@ -23,9 +23,10 @@ export const FAV_KIND = "favFolders";
  * `localMode` (decides nothing), and a notice's once-only mark. Custom themes and favourites are their own kinds.
  * Everything else in DEFAULT_SETTINGS syncs, so a setting added later syncs unless it's named here. What matters'
  * morning notice (`today.notify`) is a notification, this Mac's own: its record leaves it out (the code review's A3).
- * The phone's preview lines are the phone's own (plan 423, owner 2026-12-12).
+ * The phone's preview lines are the phone's own (plan 423, owner 2026-12-12). The sidebar's Accounts collapsed and the
+ * accounts kept in view are this Mac's layout, by account id (plan 443).
  */
-export const DEVICE_ONLY = ["devAi", "phonePreviewLines", "phoneSenderLine", "localMode", "remoteImages", "agents", "syncWindowDays", "errorReports", "senderIcons", "contactPhotos", "dockBadge", "notifications", "notificationPreview", "aiCategorizeWidened", "customThemes", "favoriteFolders"] as const satisfies readonly (keyof General)[];
+export const DEVICE_ONLY = ["devAi", "phonePreviewLines", "phoneSenderLine", "localMode", "remoteImages", "agents", "syncWindowDays", "errorReports", "senderIcons", "contactPhotos", "dockBadge", "notifications", "notificationPreview", "aiCategorizeWidened", "customThemes", "favoriteFolders", "sidebarAccountsFolded", "sidebarPinnedAccounts"] as const satisfies readonly (keyof General)[];
 type DeviceOnly = (typeof DEVICE_ONLY)[number];
 export type SyncedName = Exclude<keyof General, DeviceOnly>;
 

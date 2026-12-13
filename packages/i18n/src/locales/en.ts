@@ -1658,6 +1658,7 @@ const en = {
   "sidebar.accounts.tip.title": "Keep some accounts in view",
   "sidebar.accounts.tip.body": "Right-click <b>Accounts</b> and tick the ones to show while it’s collapsed.",
   "sidebar.count.unread": "{count} unread",
+  "sidebar.accounts.saveFailed": "Couldn’t save the sidebar’s accounts. Check that Terno is running, then try again.",
   "sidebar.count.due": { one: "# due", other: "# due" },
   "sidebar.count.late": { one: "# late", other: "# late" },
   "sidebar.count.needYou": { one: "# needs you", other: "# need you" },

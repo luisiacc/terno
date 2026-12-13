@@ -1640,6 +1640,7 @@ const es = {
   "sidebar.accounts.tip.title": "Deja algunas cuentas a la vista",
   "sidebar.accounts.tip.body": "Haz clic derecho en <b>Cuentas</b> y marca las que quieres ver cuando esté contraída.",
   "sidebar.count.unread": "{count} sin leer",
+  "sidebar.accounts.saveFailed": "No se pudo guardar cómo se ven las cuentas en la barra lateral. Comprueba que Terno sigue abierto y vuelve a intentarlo.",
   "sidebar.count.due": { one: "# pendiente", other: "# pendientes" },
   "sidebar.count.late": { one: "# atrasado", other: "# atrasados" },
   "sidebar.count.needYou": { one: "# te necesita", other: "# te necesitan" },

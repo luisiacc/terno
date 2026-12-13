@@ -67,6 +67,8 @@ const SERVER: AppSettings = {
   notifications: true,
   notificationPreview: true,
   theme: "dark",
+  sidebarAccountsFolded: false,
+  sidebarPinnedAccounts: [],
   design: "macos",
   lightTheme: "terno-light",
   darkTheme: "terno-dark",

@@ -27,7 +27,7 @@ export function AccountsHeading({ accounts, hidden, controls }: { accounts: read
   }, []);
   const toggle = () => {
     const folding = !folded;
-    toggleFolded();
+    void toggleFolded();
     // plan 443 §2.3: a fold that hides every account here is the moment to say how to keep some
     if (folding && !accounts.some((a) => pinned.includes(a.id))) offerTip("accounts-fold", 0);
   };
@@ -91,7 +91,7 @@ export function AccountsHeading({ accounts, hidden, controls }: { accounts: read
                   data-testid={`accounts-menu-pin-${a.id}`}
                   checked={pinned.includes(a.id)}
                   onCheckedChange={(on) => {
-                    setPinned(a.id, on);
+                    void setPinned(a.id, on);
                     if (on) retireTip("accounts-fold");
                   }}
                 >
