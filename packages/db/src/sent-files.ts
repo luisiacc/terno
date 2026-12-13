@@ -1,11 +1,13 @@
 import type { SentFiles } from "@terno/core";
-import { askerOf, rankSentFiles, SENT_FILES_MAX, SENT_FILES_PAGE, SENT_FILES_SCAN, sentFilesOf, sentPart, type SentFilesRow, type SentFilesSource } from "@terno/store";
+import { askerOf, OFFERABLE_PART_SQL, offerablePart, rankSentFiles, SENT_FILES_MAX, SENT_FILES_PAGE, SENT_FILES_SCAN, sentFilesOf, sentPart, type SentFilesRow, type SentFilesSource } from "@terno/store";
 import type { Db } from "./sqlite";
 
 /** Plan 434 on SQLite: see packages/store/src/sent-files.ts. */
 
 /** a message whose files are known (attachments_message): one with none read yet can't be offered, so it never takes a place */
-const KNOWN = "EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id)";
+const KNOWN = `EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id AND ${OFFERABLE_PART_SQL})`;
+/** a page's rows read and checked this many at a time, newest first, with a yield between: long recipient lists cost what they cost, never a frame */
+const BATCH = 100;
 const ROW = "id, thread_id, account_id, date, is_sent, is_draft, is_spam, is_trash, has_attachments, sent_confirmed, provider_msg_id, to_json, cc_json, bcc_json";
 
 export async function sentFiles(db: Db, p: { accountId: number; replyTo: number; threadId: number; only?: number; limit: number }, yieldTo: () => Promise<void>): Promise<SentFiles[]> {
@@ -33,7 +35,12 @@ export async function sentFiles(db: Db, p: { accountId: number; replyTo: number;
       if (!keys.length) break;
       scanned += keys.length;
       before = keys[keys.length - 1]!;
-      take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND thread_id != ? AND has_attachments = 1 AND is_spam = 0 AND is_trash = 0 AND ${KNOWN}`, JSON.stringify(keys.map((k) => k.id)), p.threadId));
+      for (let i = 0; i < keys.length && found.filter((m) => m.threadId !== p.threadId).length < limit; i += BATCH) {
+        if (i) await yieldTo();
+        if (!db.isOpen) throw new Error("The store is closed");
+        const batch = keys.slice(i, i + BATCH);
+        take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND thread_id != ? AND has_attachments = 1 AND is_spam = 0 AND is_trash = 0 AND ${KNOWN} ORDER BY date DESC, id DESC`, JSON.stringify(batch.map((k) => k.id)), p.threadId));
+      }
       if (keys.length < SENT_FILES_PAGE) break;
       await yieldTo();
     }
@@ -42,6 +49,7 @@ export async function sentFiles(db: Db, p: { accountId: number; replyTo: number;
   if (!ranked.length) return [];
   const parts = new Map<number, SentFiles["files"]>();
   for (const a of db.all<{ id: number; message_id: number; filename: string; mime: string; size: number; content_id: string | null; asset_id: string | null }>("SELECT id, message_id, filename, mime, size, content_id, asset_id FROM attachments WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY id", JSON.stringify(ranked.map((m) => m.messageId)))) {
+    if (!offerablePart(a.content_id)) continue;
     const list = parts.get(a.message_id) ?? [];
     list.push(sentPart(a));
     parts.set(a.message_id, list);

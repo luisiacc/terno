@@ -1,7 +1,7 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { decidedByPerson, mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
 import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, type SentRef } from "@terno/store";
-import { sentFileIds, sentFilesAsker, sentFilesInSlice, sentFilesParts, type SentFilesFound } from "./sent-files";
+import { sentFileIds, sentFilesAsker, sentFilesInSlice, sentFilesParts, sentFileThreadIds, type SentFilesFound } from "./sent-files";
 import { ClosedOrder } from "./closed-order";
 import { actOnItems, decidedItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
 import { actOnWaiting, applySyncedWaiting, recentWaiting, restoreWaiting, waitingDonePage, waitingMoments, waitingRows } from "./waiting-acts";
@@ -1780,19 +1780,28 @@ export class IdbMailStore implements MailStore {
       const asker = await this.read(() => sentFilesAsker(this.c, p.replyTo, p.accountId));
       if (!asker) return [];
       const found: SentFilesFound = [];
-      const ids = p.only !== undefined ? [p.only] : await this.read(() => sentFileIds(this.c, p.accountId));
-      // a scan's slices: SCAN_SLICE_MS at most, in chunks (long recipient lists cost what they cost, never a frame)
-      for (let i = 0; i < ids.length; ) {
-        if (i) await this.o.platform.yield();
-        await this.read(() => {
-          const started = performance.now();
-          while (i < ids.length && performance.now() - started < SCAN_SLICE_MS) {
-            sentFilesInSlice(this.c, ids.slice(i, i + SCAN_CHUNK), { accountId: p.accountId, asker }, found);
-            i += SCAN_CHUNK;
-          }
-        });
+      const limit = Math.min(p.limit, SENT_FILES_MAX);
+      const want = { accountId: p.accountId, asker };
+      if (p.only !== undefined) await this.read(() => sentFilesInSlice(this.c, [p.only!], want, found));
+      else {
+        await this.read(() => sentFilesInSlice(this.c, sentFileThreadIds(this.c, p.threadId), want, found));
+        const ids = await this.read(() => sentFileIds(this.c, p.accountId));
+        const others = () => found.reduce((n, m) => n + (m.threadId !== p.threadId ? 1 : 0), 0);
+        // newest first, in a scan's slices (SCAN_SLICE_MS at most): long recipient lists cost what they cost, never a
+        // frame; it stops once the limit is met
+        for (let i = 0; i < ids.length && others() < limit; ) {
+          if (i) await this.o.platform.yield();
+          await this.read(() => {
+            const started = performance.now();
+            while (i < ids.length && performance.now() - started < SCAN_SLICE_MS && others() < limit) {
+              const chunk = ids.slice(i, i + SCAN_CHUNK).filter((id) => T(this.c, "messages").get(id)?.thread_id !== p.threadId);
+              sentFilesInSlice(this.c, chunk, want, found);
+              i += SCAN_CHUNK;
+            }
+          });
+        }
       }
-      const ranked = rankSentFiles(found, p.threadId, Math.min(p.limit, SENT_FILES_MAX));
+      const ranked = rankSentFiles(found, p.threadId, limit);
       return this.read(() => sentFilesParts(this.c, ranked));
     },
   };

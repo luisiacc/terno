@@ -3,8 +3,9 @@ import { recipientList } from "./writing";
 
 /**
  * Plan 434: what `attachments.sentFiles` reads, the same on every store. The messages an account sent the person a reply
- * answers, with their files: at least the newest `SENT_FILES_SCAN` sent messages are looked at (SQLite stops there, in
- * pages; IndexedDB walks its unordered sent index whole, in slices), and the conversation replied in is always read.
+ * answers, with their files, newest first, until the limit is met: at least the newest `SENT_FILES_SCAN` sent messages
+ * are looked at (SQLite stops there, in pages; IndexedDB puts its unordered sent index in order once and may look
+ * further), and the conversation replied in is always read whole.
  */
 export const SENT_FILES_SCAN = 5000;
 export const SENT_FILES_PAGE = 500;
@@ -96,6 +97,14 @@ export function rankSentFiles<T extends { messageId: number; threadId: number; d
   }
   return out;
 }
+
+/**
+ * A part that can be offered: never a picture Terno placed in a text or a signature (attached again, its content id
+ * would hide it from the chips and the send). A message with no other part takes no place under the limit.
+ */
+export const offerablePart = (contentId: string | null | undefined): boolean => !/^terno-(?:img|sig)-/.test(contentId ?? "");
+/** the same rule in SQL, over an `attachments` row aliased `a` */
+export const OFFERABLE_PART_SQL = "(a.content_id IS NULL OR (a.content_id NOT GLOB 'terno-img-*' AND a.content_id NOT GLOB 'terno-sig-*'))";
 
 /** An attachment row as the store keeps it. */
 export const sentPart = (a: { id: number; filename: string; mime: string; size: number; content_id?: string | null; asset_id?: string | null }): SentFilePart => ({

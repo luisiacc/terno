@@ -19,6 +19,8 @@ export async function measureSentFiles(o: WorkloadMailbox, limits: { foundMs: nu
   for (let slice = 0; slice < 20; slice++) {
     await store.sync.ingest(Array.from({ length: 1000 }, (_, i) => msg({
       accountId, from: me, isSent: true, inInbox: false, hasAttachments: i % 4 !== 0, subject: `Look-alike ${slice}-${i}`, date: o.now - 60_000 * (slice * 1000 + i),
+      // their files known (no bytes), so every one is read and its lists parsed, as real mail's are
+      ...(i % 4 !== 0 ? { attachments: [{ filename: `Look-alike ${i}.pdf`, mime: "application/pdf", size: 1024 }] } : {}),
       to: [{ name: "X", email: "x.ana@acme.test" }],
       // one in fifty goes to a list too long to read; one in ten to 150 people, read whole (Codex code review: parsing costs)
       ...(i % 50 === 0 ? { cc: crowd } : i % 10 === 5 ? { cc: near } : {}),

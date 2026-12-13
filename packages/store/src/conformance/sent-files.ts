@@ -78,6 +78,21 @@ export function defineSentFilesConformance(name: string, h: StoreHarness): void 
       expect(files.map((m) => m.files[0]!.filename)).toEqual(["Proposal.pdf"]);
     });
 
+    it("a picture Terno placed in a text or a signature is never offered, and a message carrying only those takes no place (Codex code review)", async () => {
+      store = await h.open();
+      const [a] = await withAccounts(store, 1);
+      const me = { name: "Me", email: "me0@example.com" };
+      const logo = (i: number) => file(`logo${i}.png`, { mime: "image/png", contentId: `terno-sig-${"0".repeat(31)}${i}@terno` });
+      await ingest(store, [
+        msg({ accountId: a!, providerMsgId: "proposal", from: me, to: [ana], isSent: true, inInbox: false, hasAttachments: true, date: 100, attachments: [file("Proposal.pdf"), file("chart.png", { mime: "image/png", contentId: "terno-img-0b7f2c1e-1111-4222-8333-444455556666@terno" })] }),
+        ...Array.from({ length: 3 }, (_, i) => msg({ accountId: a!, providerMsgId: `signed${i}`, from: me, to: [ana], isSent: true, inInbox: false, hasAttachments: true, date: 1000 + i, attachments: [logo(i)] })),
+        msg({ accountId: a!, providerMsgId: "ask", from: ana, to: [me], date: 2000 }),
+      ]);
+      const ask = await idOf("ask");
+      const files = await store.attachments.sentFiles({ accountId: a!, replyTo: ask.id, threadId: ask.threadId, limit: 2 });
+      expect(files.map((m) => m.files.map((f) => f.filename))).toEqual([["Proposal.pdf"]]);
+    });
+
     it("answers nothing for a message that can't ask: mine, a list's, bulk, Spam", async () => {
       store = await h.open();
       const [a] = await withAccounts(store, 1);
