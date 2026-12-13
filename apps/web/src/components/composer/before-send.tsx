@@ -1,7 +1,5 @@
 import { beforeSendFinding, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type DraftChecks } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Button } from "@terno/ui/components/button";
-import { CloseButton } from "@terno/ui/components/close-button";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ago } from "~/lib/ago";
 import { useFilesOnTheirWay } from "~/lib/attachments";
@@ -18,6 +16,7 @@ import { useApp } from "~/state/app";
 import { loadThread, useThreads } from "~/state/threads";
 import { unquotedText } from "./body-text";
 import { controllerFor, useController } from "./controller";
+import { OfferAction, OfferClose } from "./offer-line";
 
 /** a pause in typing before the text is read again for an attachment (as long as the draft's own save waits) */
 const SCAN_PAUSE_MS = 800;
@@ -174,12 +173,12 @@ export function BeforeSend({ d, threadId, reader, load }: { d: LocalDraft; threa
           {/* inline, spaced like "Quoted text removed · Add it back" above it */}
           <span className="min-w-0 flex-1">
             <span data-testid="before-send-text">{words(finding, now)}</span> <span aria-hidden>·</span>{" "}
-            <Button type="button" variant="link-secondary" className="text-xs" data-testid="before-send-fix" onClick={fix}>
+            <OfferAction data-testid="before-send-fix" onClick={fix}>
               {finding.kind === "replied" ? t("beforeSend.read") : finding.kind === "quote" ? t("compose.quote.remove") : t("beforeSend.attach")}
-            </Button>
+            </OfferAction>
           </span>
-          {/* mr-0.5: its × over Discard's glyph below */}
-          <CloseButton size="2xs" label={t("beforeSend.dismiss")} data-testid="before-send-dismiss" onClick={dismiss} className="mr-0.5" />
+          {/* at the line's end, mr-0.5: its × over Discard's glyph below */}
+          <OfferClose label={t("beforeSend.dismiss")} data-testid="before-send-dismiss" onClick={dismiss} className="mr-0.5" />
         </div>
       )}
     </>

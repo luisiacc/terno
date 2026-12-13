@@ -5,7 +5,7 @@
 import type { Page } from "@playwright/test";
 import type { IncomingMessage } from "@terno/store";
 import { E2E_NOW } from "./constants";
-import { axeBothModes, expect, freshNoDrafts, scenario, test, type DevServerFixture } from "./fixtures";
+import { axeBothModes, expect, freshNoDrafts, hits24, scenario, test, type DevServerFixture } from "./fixtures";
 
 test.use({ backendOptions: { network: true } });
 
@@ -79,7 +79,7 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(body).toHaveText("Sounds good, Thursday works.");
   });
 
-  await scenario("someone new in Cc while the quote stays: the line says they weren't on it; Remove quoted text is the quote row's own, and Add it back brings both back", async () => {
+  await scenario("someone new in Cc while the quote stays: the line says they'll see it; Remove quoted text is the quote row's own; ⌘Z, or Add it back, brings both back", async () => {
     await page.getByTestId("compose-show-cc").click();
     // still being typed: nobody yet, saved or not
     await page.getByTestId("compose-cc").fill("Cy Park <cy@outside.example>");
@@ -87,7 +87,7 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(line(page)).toHaveCount(0);
     await page.getByTestId("compose-cc").press("Enter");
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
-    await expect(line(page).getByTestId("before-send-text")).toHaveText("Cy wasn’t on the earlier messages quoted below");
+    await expect(line(page).getByTestId("before-send-text")).toHaveText("Cy will see the earlier messages quoted in this reply");
     await line(page).getByTestId("before-send-fix").click();
     await expect(line(page)).toHaveCount(0);
     await expect(body).toBeFocused();
@@ -104,8 +104,16 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
   });
 
-  await scenario("× dismisses it for this draft, kept with the draft through a reload", async () => {
-    await line(page).getByTestId("before-send-dismiss").click();
+  await scenario("× says what it does, named and as a tooltip; it and Read it hit 24 px tall; it dismisses the line for this draft, kept through a reload", async () => {
+    const x = line(page).getByTestId("before-send-dismiss");
+    await expect(x).toHaveAccessibleName("Don’t show this again for this draft");
+    await x.hover();
+    await expect(page.locator("[data-slot=tooltip-content]")).toHaveText("Don’t show this again for this draft");
+    // (with the tooltip gone, as it sits over the ×'s top)
+    await page.mouse.move(0, 0);
+    await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0);
+    for (const [name, target] of [["×", x], ["Read it", line(page).getByTestId("before-send-fix")]] as const) expect(await hits24(target), name).toBe(true);
+    await x.click();
     await expect(line(page)).toHaveCount(0);
     await expect(body).toBeFocused();
     await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");

@@ -3,7 +3,7 @@ import { formatList, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { cn } from "@terno/ui/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type Ref } from "react";
 import { ccOthers } from "~/lib/compose";
 import { replyAllAdds } from "~/lib/compose-fields";
 import { firstNames, fullName } from "~/lib/people-label";
@@ -35,7 +35,7 @@ export function useReplyAllAdds(d: LocalDraft | undefined, threadId: number | nu
 }
 
 /** "Add Ana and Ben to Cc", on the quote's line at the far end: the people go in Cc, and nothing else changes. */
-export function CcOthers({ draftKey, adds, className }: { draftKey: string; adds: readonly Address[]; className?: string }) {
+export function CcOthers({ draftKey, adds, className, beside, ref }: { draftKey: string; adds: readonly Address[]; className?: string; beside?: boolean; ref?: Ref<HTMLButtonElement> }) {
   // the composer renders per keystroke: the words are worked out again only when the people change
   const { label, everyone } = useMemo(() => {
     const named = firstNames(adds);
@@ -46,7 +46,17 @@ export function CcOthers({ draftKey, adds, className }: { draftKey: string; adds
   }, [adds]);
   // its right edge on the fields’ and the foot’s controls comes from the quote row it sits in (DraftTail)
   const button = (
-    <Button type="button" variant="link-secondary" size="xs" onClick={() => ccOthers(draftKey, adds)} data-testid="compose-cc-others" className={cn("ml-auto h-6 max-w-full min-w-0 shrink font-normal text-foreground-soft hover:text-foreground hover:no-underline", className)}>
+    <Button
+      ref={ref}
+      type="button"
+      variant="link-secondary"
+      size="xs"
+      onClick={() => ccOthers(draftKey, adds)}
+      data-testid="compose-cc-others"
+      data-beside={beside ? "" : undefined}
+      // beside the file offer: a hairline halfway across the gap before it (plan 434's ReplyOffers)
+      className={cn("ml-auto h-6 max-w-full min-w-0 shrink font-normal text-foreground-soft hover:text-foreground hover:no-underline data-beside:before:absolute data-beside:before:top-1/2 data-beside:before:-left-3 data-beside:before:h-3.5 data-beside:before:w-(--hairline-w) data-beside:before:-translate-y-1/2 data-beside:before:bg-hairline", className)}
+    >
       <span className="truncate">{label}</span>
     </Button>
   );

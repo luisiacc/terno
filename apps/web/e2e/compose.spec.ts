@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 import { UNDO_SEND_DEFAULT } from "@terno/core";
 import { E2E_NOW } from "./constants";
-import { axeBothModes, addRecipients, chipsOf, expect, navTo, focusList, ingestConversation, openRow, recipientEmails, rows, selectThread, stabilize, test, scenario, freshNoDrafts, respond, stripItem } from "./fixtures";
+import { axeBothModes, addRecipients, chipsOf, expect, navTo, focusList, ingestConversation, openRow, recipientEmails, rows, selectThread, hits24, stabilize, test, scenario, freshNoDrafts, respond, stripItem } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 import { msg } from "@terno/store/conformance";
 
@@ -798,6 +798,17 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     expect(Math.abs(cc!.x + cc!.width - (discard!.x + discard!.width - 8))).toBeLessThan(3);
     const line = (await offer.boundingBox())!;
     expect(Math.abs(quote!.y + quote!.height / 2 - (line.y + line.height / 2))).toBeLessThan(1);
+    // side by side, a wide gap with a hairline in it parts the two offers: the × at the file offer's end is plainly its own
+    const x = page.getByTestId("compose-sent-file-dismiss");
+    await expect(page.getByTestId("compose-cc-others")).toHaveAttribute("data-beside", "");
+    expect(cc!.x - ((await x.boundingBox())!.x + (await x.boundingBox())!.width)).toBeGreaterThanOrEqual(20);
+    // one look with plan 433's line (the UI rating): Attach in the ink and weight of "Read it"; every target 24 px tall; the × named and tipped alike
+    const attach = page.getByTestId("compose-sent-file-attach");
+    expect(await attach.evaluate((el) => [getComputedStyle(el).color === getComputedStyle(el.closest("[data-testid=composer]")!.querySelector("[data-testid=compose-body]")!).color, getComputedStyle(el).fontWeight])).toEqual([true, "500"]);
+    for (const target of [page.getByTestId("compose-sent-file-open"), attach, x]) expect(await hits24(target)).toBe(true);
+    await x.hover();
+    await expect(page.locator("[data-slot=tooltip-content]")).toHaveText("Don’t suggest Proposal_v3.pdf");
+    await page.mouse.move(0, 0);
     await stabilize(page);
     await axeBothModes(page, "[data-testid=compose-sent-file]");
   });
@@ -815,6 +826,8 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
       const discard = await box("discard");
       expect(line.height).toBeLessThan(30);
       for (const b of [line, cc]) expect(Math.abs(b.x + b.width - (discard.x + discard.width - 8))).toBeLessThan(3);
+      // under it, no hairline: that only parts the two side by side
+      await expect(page.getByTestId("compose-cc-others")).not.toHaveAttribute("data-beside");
     }
     expect(wrapped).toBe(true);
     await page.setViewportSize(size);

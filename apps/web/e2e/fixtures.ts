@@ -660,3 +660,15 @@ export async function menuPath(page: Page, ...triggers: string[]): Promise<void>
     await expect(page.getByTestId(`${id}-list`)).toBeVisible();
   }
 }
+
+/**
+ * Whether a control answers the pointer 24 px tall at least: the points 11.5 px straight above and below its middle still
+ * reach it (its drawn box may be smaller than its target, a transparent box around it).
+ */
+export async function hits24(target: Locator): Promise<boolean> {
+  return target.evaluate((el) => {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, mid = r.top + r.height / 2;
+    const hits = (y: number) => { const at = document.elementFromPoint(x, y); return !!at && (at === el || el.contains(at)); };
+    return hits(mid - 11.5) && hits(mid + 11.5);
+  });
+}
