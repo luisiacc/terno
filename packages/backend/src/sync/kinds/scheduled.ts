@@ -128,7 +128,11 @@ export async function decodeMessage(v: SchedValue, parts: readonly string[]): Pr
     !!m && Array.isArray(m.to) && m.to.every(isAddress) && Array.isArray(m.cc) && m.cc.every(isAddress) && Array.isArray(m.bcc) && m.bcc.every(isAddress) && typeof m.subject === "string" &&
     typeof m.bodyText === "string" && (m.bodyHtml === undefined || typeof m.bodyHtml === "string") && Array.isArray(m.attachments) &&
     m.attachments.every((a) => !!a && typeof a.filename === "string" && typeof a.mime === "string" && typeof a.data === "string" && (a.contentId === undefined || a.contentId === null || typeof a.contentId === "string"));
-  return ok ? (m as SharedMessage) : null;
+  if (!ok) return null;
+  // plan 426: what goes is what the Scheduled list showed: its recipients (names too: the row shows them) and its subject
+  // are the record's, exactly (the scheduling device writes both from the one message)
+  const same = m.to!.length === v.to.length && m.to!.every((a, i) => a.name === v.to[i]!.name && a.email === v.to[i]!.email);
+  return same && m.subject === v.subject ? (m as SharedMessage) : null;
 }
 
 export interface ScheduledKindsHost {
