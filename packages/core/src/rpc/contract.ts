@@ -852,6 +852,10 @@ export interface ScheduledInfo {
   unsure?: true;
   /** plan 371 (Astra's review 3): cancelled here while Terno couldn't be reached; nothing sends it, and the draft comes back once the cancel is done */
   cancelling?: true;
+  /** plan 435: it goes only if nobody replies first */
+  unlessReply?: true;
+  /** plan 435: its time came and it waits for its account's mail to be checked first (never sent on what was known before) */
+  checking?: true;
 }
 /** Plan 371: a send another device scheduled, kept here too (it may send from here at its time); it can be cancelled, never edited */
 export interface ScheduledElsewhere {
@@ -862,6 +866,8 @@ export interface ScheduledElsewhere {
   subject: string;
   /** the device that claimed it went quiet: this message may not have been sent */
   unsure?: true;
+  /** plan 435: it goes only if nobody replies first */
+  unlessReply?: true;
 }
 /** Plan 94: a scheduled send that couldn't go and won't be tried again (its draft is a draft again), until the user saw it */
 export interface ScheduledFailure {
@@ -870,6 +876,12 @@ export interface ScheduledFailure {
   subject: string;
   message: string;
   at: number;
+  /**
+   * plan 435: not a failure but the condition's word: `replied`, someone (`who`: their name, else their address) replied
+   * first, so it wasn't sent; `unchecked`, its account's mail couldn't be checked for a day, so it wasn't sent blind
+   */
+  kind?: "replied" | "unchecked";
+  who?: string;
 }
 export interface ScheduledSnapshot {
   items: ScheduledInfo[];
@@ -1347,8 +1359,8 @@ export const contract = {
 
   /** `messageId`: the sent copy shown in the thread until the server's replaces it */
   "compose.send": m<{ opId: string; threadId: number; messageId: number }>()(composeSend),
-  /** plan 94: the same send, prepared now, sent at `sendAt` (its draft stays until then; past: at once) */
-  "compose.schedule": m<{ ok: true }>()(withRecipient(composeSendFields.extend({ draftId: id, draftGeneration: z.string().min(1).max(64), draftRevision: z.number().int().positive(), sendAt: z.number().int().nonnegative() }))),
+  /** plan 94: the same send, prepared now, sent at `sendAt` (its draft stays until then; past: at once); plan 435: `unlessReply` */
+  "compose.schedule": m<{ ok: true }>()(withRecipient(composeSendFields.extend({ draftId: id, draftGeneration: z.string().min(1).max(64), draftRevision: z.number().int().positive(), sendAt: z.number().int().nonnegative(), /** plan 435: only if nobody replies first (a reply only) */ unlessReply: z.boolean().optional() }))),
   /** plan 158: Send's Undo window: a schedule of the user's undoSendSeconds (plan 188), on the backend's clock, that isn't listed as one (`scheduled.cancel` takes it back). With no room to hold it, it's queued as a plain send */
   "compose.hold": m<{ held: true } | { held: false; threadId: number; messageId: number }>()(withRecipient(composeSendFields.extend({ draftId: id, draftGeneration: z.string().min(1).max(64), draftRevision: z.number().int().positive(), holdSeconds: undoSendSeconds.optional() }))),
   /** plan 116: what is waiting to be forwarded, held, going, and what settled lately; the questions past the cap */

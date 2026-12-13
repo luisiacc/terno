@@ -5,10 +5,10 @@ import { contract, RpcError, type ScheduledSnapshot } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore, ScheduledRow, ScheduledSend, SendThreading, SharedSendRow } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
-import { retryDelay, type ComposeSendParams, type ScheduledShare, type SettledElsewhere, type SharedTurn } from "../scheduled";
+import { CHECK_AGAIN_MS, replyAtTime, retryDelay, type ComposeSendParams, type ScheduledShare, type SettledElsewhere, type SharedTurn } from "../scheduled";
 import type { RecordsEngine } from "./engine";
 import { accountOfKey, type KindAdapter } from "./kinds";
-import { decodeMessage, encodeMessage, newSendId, partKey, readPart, readSched, SCHED_KIND, SCHED_PART_KIND, schedTtl, scheduledKinds, type SchedValue, type SharedMessage } from "./kinds/scheduled";
+import { decodeMessage, encodeMessage, newSendId, partKey, readPart, readSched, SCHED_IF_KIND, SCHED_KIND, SCHED_PART_KIND, schedKindOf, schedTtl, scheduledKinds, type SchedValue, type SharedMessage } from "./kinds/scheduled";
 import type { SendsLink } from "./sends-link";
 
 /**
@@ -44,6 +44,10 @@ import type { SendsLink } from "./sends-link";
  *   (Astra's review 4); one bound to another Terno account is given back, unchecked (Astra's review 5).
  * - **Idle is idle:** one timer for the soonest of other devices' sends (or a claim's lapse), none without any; status
  *   reads only while a send is shared and unsettled.
+ * - **Only if nobody replied** (plan 435): the condition travels in the record (`unless`). A device holding another's
+ *   conditional send claims it only once its own mail was checked since its time and no reply is in the conversation
+ *   (found by the record's Message-IDs; not here at all, it's never claimed from here); a reply cancels it on the object
+ *   for every device, and the device that scheduled it says who replied once its own mail has the reply.
  */
 
 /** how long a failed request waits at least before it's tried again */
@@ -70,6 +74,10 @@ export interface ScheduledSyncHost {
   canSend(accountId: number): Promise<boolean>;
   /** Gmail's own rules for what it sends (plan 293): throws as a send would */
   sendable(accountId: number, refs: readonly AttachmentRef[]): Promise<void>;
+  /** plan 435: when the account's last pass that ended well began (null: none since this process started) */
+  mailCheckedAt(accountId: number): number | null;
+  /** plan 435: a pass of the account, asked for */
+  checkMail(accountId: number): void;
   /** another device's send queued here under this Mac's claim, with its effects (the Sent copy shown, the worker woken) */
   queue(params: ComposeSendParams, o: { shared: { sendId: string; revision: number }; messageId: string; threading: SendThreading }): Promise<void>;
   /** this Mac's shared send was settled elsewhere (only that send: a replacement stays) */
@@ -94,6 +102,8 @@ export class ScheduledSync implements ScheduledShare {
   private readonly views = new Map<string, SendView>();
   /** other devices' sends not to be tried before then */
   private readonly notBefore = new Map<string, number>();
+  /** plan 435: other devices' conditional sends waiting for this Mac's mail to be checked, by account */
+  private readonly awaitingCheck = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
   private again: Promise<void> | null = null;
@@ -134,6 +144,13 @@ export class ScheduledSync implements ScheduledShare {
     }).catch((error: unknown) => this.warn("scheduled sends couldn't be read", error));
     this.host.waitsChanged();
     return Promise.all([read, this.poke()]).then(() => {});
+  }
+
+  /** plan 435: a pass of the account ended well: another device's conditional send waiting for it is looked at now */
+  mailChecked(accountId: number): void {
+    let held = false;
+    for (const [sendId, id] of this.awaitingCheck) if (id === accountId) { this.notBefore.delete(sendId); held = true; }
+    if (held) void this.poke();
   }
 
   stop(): void {
@@ -204,7 +221,7 @@ export class ScheduledSync implements ScheduledShare {
     const elsewhere = (await this.host.store.sharedSends.list()).flatMap((row) => {
       const v = readSched(row.recordJson);
       const view = this.views.get(row.sendId);
-      return v ? [{ sendId: row.sendId, sendAt: row.sendAt, accountId: row.accountId, to: v.to, subject: v.subject, ...(view && isUnsure(view.state) && { unsure: true as const }) }] : [];
+      return v ? [{ sendId: row.sendId, sendAt: row.sendAt, accountId: row.accountId, to: v.to, subject: v.subject, ...(view && isUnsure(view.state) && { unsure: true as const }), ...(v.unless !== undefined && { unlessReply: true as const }) }] : [];
     });
     return { ...snapshot, items, ...(elsewhere.length && { elsewhere }) };
   }
@@ -359,6 +376,23 @@ export class ScheduledSync implements ScheduledShare {
     const v = readSched(row.recordJson);
     if (!v) return void (await store.sharedSends.delete(row.sendId));
     const wait = (ms: number) => void this.notBefore.set(row.sendId, engine.serverNow() + ms);
+    // plan 435: only if nobody replied, known from this Mac's mail checked since its time (its time on this Mac's clock)
+    if (v.unless !== undefined) {
+      const refs = [...(v.threading.inReplyTo ? [v.threading.inReplyTo] : []), ...v.threading.references];
+      const verdict = await replyAtTime(store, this.host.mailCheckedAt(row.accountId), row.sendAt - this.skew(), { accountId: row.accountId, threadId: null, refs, after: v.unless });
+      if (verdict === "stale") {
+        this.awaitingCheck.set(row.sendId, row.accountId);
+        this.host.checkMail(row.accountId);
+        return wait(CHECK_AGAIN_MS);
+      }
+      if (verdict !== undefined) this.awaitingCheck.delete(row.sendId);
+      // its conversation isn't here: it can't be checked from this Mac, so it doesn't go from here (a pass that brings it looks again)
+      if (verdict === undefined) {
+        this.awaitingCheck.set(row.sendId, row.accountId);
+        return wait(Infinity);
+      }
+      if (verdict) return this.repliedElsewhere(row.sendId);
+    }
     if (!(await this.host.canSend(row.accountId))) return wait(retryDelay(engine.serverNow() - row.sendAt));
     const parts: string[] = [];
     for (let i = 0; i < v.parts.length; i++) {
@@ -412,6 +446,22 @@ export class ScheduledSync implements ScheduledShare {
       await store.sharedSends.delete(row.sendId);
       await this.flushReports();
     }
+    this.host.changed();
+  }
+
+  /** plan 435: someone replied to another device's conditional send: cancelled on the object for every device, as Don't send */
+  private async repliedElsewhere(sendId: string): Promise<void> {
+    const view = await this.cancelOn(sendId, null);
+    if (view === undefined) return void this.notBefore.set(sendId, (this.host.engine()?.serverNow() ?? this.host.now()) + RETRY_MS);
+    this.host.log("info", "another device's scheduled send was cancelled: someone replied");
+    if (view && view.state !== "cancelled") {
+      if (isFinal(view.state)) await this.host.store.sharedSends.delete(sendId);
+      this.host.changed();
+      return;
+    }
+    await this.host.store.sharedSends.delete(sendId);
+    // the device that scheduled it hears at once (its tombstone), and reads the object's word for it
+    await this.retire(sendId);
     this.host.changed();
   }
 
@@ -569,7 +619,8 @@ export class ScheduledSync implements ScheduledShare {
     const holds = { kind: account.kind, email: account.email };
     const at = this.host.now();
     const x = schedTtl(shared.sendAt, at);
-    const before = await engine.current(SCHED_KIND, syncId);
+    const kind = schedKindOf({ unless: shared.unlessAfter ?? undefined });
+    const before = await engine.current(kind, syncId);
     const prev = before && !before.deleted ? readSched(before.value) : null;
     // parts first (a new time sends none again, unless the server would drop them before it: Astra's review 13), then
     // the record naming them
@@ -579,8 +630,8 @@ export class ScheduledSync implements ScheduledShare {
       if (prev && prev.body !== encoded.body) for (let i = 0; i < prev.parts.length; i++) await engine.writeLocal(SCHED_PART_KIND, partKey(syncId, prev.body, i), { deleted: true });
       kept = at + x;
     }
-    const value: SchedValue = { revision, sendAt: shared.sendAt, at, from: engine.installId, messageId: shared.messageId!, threading, to: message!.to, subject: message!.subject, mode: (await this.modeOf(params)) ?? "new", body: encoded.body, parts: encoded.hashes, size: encoded.size, kept };
-    await engine.writeLocal(SCHED_KIND, syncId, { value }, { holds });
+    const value: SchedValue = { revision, sendAt: shared.sendAt, at, from: engine.installId, messageId: shared.messageId!, threading, to: message!.to, subject: message!.subject, mode: (await this.modeOf(params)) ?? "new", body: encoded.body, parts: encoded.hashes, size: encoded.size, kept, ...(shared.unlessAfter !== null && { unless: shared.unlessAfter }) };
+    await engine.writeLocal(kind, syncId, { value }, { holds });
     if (await this.put(engine, shared)) await store.scheduled.published(draftId, syncId, revision);
   }
 
@@ -772,8 +823,8 @@ export class ScheduledSync implements ScheduledShare {
     if (!engine) return;
     const store = this.host.store;
     const own = new Set((await store.scheduled.list()).flatMap((s) => (s.syncId ? [s.syncId] : [])));
-    for (let after: string | null = null; ; ) {
-      const page = await store.syncRecords.listByKind(engine.acct, SCHED_KIND, after, 100);
+    for (const kind of [SCHED_KIND, SCHED_IF_KIND]) for (let after: string | null = null; ; ) {
+      const page = await store.syncRecords.listByKind(engine.acct, kind, after, 100);
       for (const rec of page) {
         if (rec.deleted || own.has(rec.key) || readSched(rec.value)?.from !== engine.installId) continue;
         // queued here under its claim: its report retires it
@@ -781,7 +832,7 @@ export class ScheduledSync implements ScheduledShare {
         const view = await this.cancelOn(rec.key, null);
         if (view === null || (view && view.state !== "scheduled" && view.state !== "claimed")) await this.retire(rec.key);
       }
-      if (page.length < 100) return;
+      if (page.length < 100) break;
       after = page.at(-1)!.key;
     }
   }
@@ -843,14 +894,17 @@ export class ScheduledSync implements ScheduledShare {
   private async retire(sendId: string): Promise<void> {
     const engine = this.host.engine();
     if (!engine) return;
-    const cur = await engine.current(SCHED_KIND, sendId);
-    if (!cur || cur.deleted) return;
-    const v = readSched(cur.value);
-    if (v) for (let i = 0; i < v.parts.length; i++) {
-      const part = await engine.current(SCHED_PART_KIND, partKey(sendId, v.body, i));
-      if (part && !part.deleted) await engine.writeLocal(SCHED_PART_KIND, partKey(sendId, v.body, i), { deleted: true });
+    // plan 435: under whichever kind it was written
+    for (const kind of [SCHED_KIND, SCHED_IF_KIND]) {
+      const cur = await engine.current(kind, sendId);
+      if (!cur || cur.deleted) continue;
+      const v = readSched(cur.value);
+      if (v) for (let i = 0; i < v.parts.length; i++) {
+        const part = await engine.current(SCHED_PART_KIND, partKey(sendId, v.body, i));
+        if (part && !part.deleted) await engine.writeLocal(SCHED_PART_KIND, partKey(sendId, v.body, i), { deleted: true });
+      }
+      await engine.writeLocal(kind, sendId, { deleted: true });
     }
-    await engine.writeLocal(SCHED_KIND, sendId, { deleted: true });
   }
 
   /**

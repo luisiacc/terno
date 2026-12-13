@@ -1419,11 +1419,13 @@ export function createHandlers(b: Backend): Handlers {
       const { threadId, messageId } = await b.queueComposeSend(p, { renderer: ctx.origin === "renderer" });
       return { held: false as const, threadId, messageId };
     },
-    "compose.schedule": async ({ sendAt, ...p }, ctx) => {
+    "compose.schedule": async ({ sendAt, unlessReply, ...p }, ctx) => {
       const params = ctx.origin === "renderer" ? p : { ...p, bodyHtml: undefined, authoredText: undefined };
+      // plan 435: only a reply waits on one (a new message or a forward has nobody to wait on)
+      if (unlessReply && p.inReplyToMessageId === undefined) throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyNeedsReply"));
       // plan 293: refused now, not at its time
       await b.assertGmailSendable(p.accountId, p.attachments);
-      const r = await b.scheduled.schedule(params, sendAt);
+      const r = await b.scheduled.schedule(params, sendAt, false, unlessReply === true);
       if (r === "stale") throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
       if (r === "full") throw new RpcError("BAD_REQUEST", L("errors.scheduledFull", { max: SCHEDULED_MAX }));
       return { ok: true as const };

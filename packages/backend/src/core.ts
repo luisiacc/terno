@@ -525,6 +525,8 @@ export class BackendCore {
   readonly scheduled: ScheduledSends;
   /** plan 371: Send later kept by every device holding the account */
   readonly scheduledSync: ScheduledSync;
+  /** plan 435: when each account's last pass that ended well began (in memory: a start begins with a pass) */
+  private readonly mailCheckedAt = new Map<number, number>();
   /** plan 116: forwards of new mail: one timer for the next one, sent through compose's own durable path */
   readonly forwards: Forwarding;
   /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
@@ -857,6 +859,8 @@ export class BackendCore {
       },
       sent: (info) => this.server.emit("scheduledSent", info, { origins: ["renderer", "dev"] }),
       draftsBack: () => this.server.emit("drafts", { reason: "scheduled" }),
+      mailCheckedAt: (accountId) => this.mailCheckedAt.get(accountId) ?? null,
+      checkMail: (accountId) => this.syncInBackground(accountId),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.scheduledSync = new ScheduledSync({
@@ -871,6 +875,8 @@ export class BackendCore {
         return !status.signInRequired && !status.holds("send");
       },
       sendable: (accountId, refs) => this.assertGmailSendable(accountId, [...refs]),
+      mailCheckedAt: (accountId) => this.mailCheckedAt.get(accountId) ?? null,
+      checkMail: (accountId) => this.syncInBackground(accountId),
       queue: async (params, o) => void (await this.queueComposeSend(params, { renderer: true, ...o })),
       settled: (draftId, sendId, outcome) => this.scheduled.settledElsewhere(draftId, sendId, outcome),
       waitsChanged: () => this.scheduled.sharedChanged(),
@@ -2255,6 +2261,13 @@ export class BackendCore {
     this.today.shownChanged();
   }
 
+  /** Plan 435: a pass of the account that began at `startedAt` ended well: sends waiting on a check of its mail look again. */
+  mailChecked(accountId: number, startedAt: number): void {
+    this.mailCheckedAt.set(accountId, Math.max(startedAt, this.mailCheckedAt.get(accountId) ?? 0));
+    this.scheduled.mailChecked(accountId);
+    this.scheduledSync.mailChecked(accountId);
+  }
+
   notifyChanged(threadIds: Iterable<number>, views = true, arrived: Iterable<number> = [], background = false): void {
     for (const id of threadIds) this.pendingThreadIds.add(id);
     for (const id of arrived) this.pendingArrived.add(id);
@@ -2278,7 +2291,7 @@ export class BackendCore {
       this.pins.touched();
       this.followups.touched();
       this.today.touched();
-      this.scheduled.touched();
+      this.scheduled.touched(threadIds);
       this.emitCounts();
       this.autocomplete.notify();
       this.facts.wake();
@@ -3597,6 +3610,8 @@ export class BackendCore {
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
         void this.forwardHomes.passDone(accountId, passStartedAt, newMail).catch(() => {});
+        // plan 435: what came before this pass began is here now (a quick pass, or one cut by going offline, isn't counted)
+        if (!o.quick && (this.connectivity.online || startedOffline)) this.mailChecked(accountId, passStartedAt);
         this.evictions.passDone(accountId, pass);
         this.attention.prime(accountId);
         this.connectivity.succeeded(accountId);

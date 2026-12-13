@@ -203,7 +203,7 @@ describe("scheduled sends (plan 94)", () => {
       await settle();
       clock.now += UNDO_SEND_MS;
       // what starting up does, with nothing of the hold in memory (a new ScheduledSends over the same store)
-      const restarted = new ScheduledSends({ store: backend.store, now: () => clock.now, emit: () => {}, send: (p) => backend.queueComposeSend(p, { renderer: true, scheduledAt: p.scheduledAt }), sent: () => {}, draftsBack: () => {}, log: () => {} });
+      const restarted = new ScheduledSends({ store: backend.store, now: () => clock.now, emit: () => {}, send: (p) => backend.queueComposeSend(p, { renderer: true, scheduledAt: p.scheduledAt }), sent: () => {}, draftsBack: () => {}, mailCheckedAt: () => null, checkMail: () => {}, log: () => {} });
       await restarted.refresh();
       await restarted.refresh();
       await backend.scheduled.refresh();

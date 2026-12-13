@@ -15,6 +15,13 @@ import { parseJson } from "./settings";
  */
 
 export const SCHED_KIND = "sched";
+/**
+ * Plan 435: a send that goes only if nobody replies, under a kind of its own: a build from before doesn't know it, so it
+ * never holds or claims one (it would send it whatever came in). The same value as `sched`'s, with `unless`.
+ */
+export const SCHED_IF_KIND = "schedIf";
+/** plan 435: the kind a send's record is written under */
+export const schedKindOf = (v: Pick<SchedValue, "unless">): string => (v.unless === undefined ? SCHED_KIND : SCHED_IF_KIND);
 export const SCHED_PART_KIND = "schedPart";
 /** the whole message as JSON, files included (base64): over this it sends from the device that scheduled it alone */
 export const SHARED_SEND_BYTES_MAX = 4 * 1024 * 1024;
@@ -55,6 +62,11 @@ export interface SchedValue {
   size: number;
   /** until when the server keeps its parts, on the writer's clock: a later time sends them again (Astra's review 13) */
   kept?: number;
+  /**
+   * plan 435: it goes only if nobody replies: a reply is mail in its conversation (found by `threading`'s Message-IDs)
+   * dated after this; absent: unconditional
+   */
+  unless?: number;
 }
 
 /** a `schedPart` record's value: its characters, and how long the server keeps it */
@@ -92,7 +104,7 @@ export function readSched(value: unknown): SchedValue | null {
     isInt(v.revision, 1) && isInt(v.sendAt) && isInt(v.at) && typeof v.from === "string" && typeof v.messageId === "string" && MESSAGE_ID_RE.test(v.messageId) && threadingOk &&
     Array.isArray(v.to) && v.to.every(isAddress) && typeof v.subject === "string" && (MODES as readonly string[]).includes(v.mode as string) && typeof v.body === "string" && BODY_RE.test(v.body) &&
     Array.isArray(v.parts) && v.parts.length >= 1 && v.parts.length <= PARTS_MAX && v.parts.every((h) => typeof h === "string" && HEX64.test(h)) && isInt(v.size) && v.size <= SHARED_SEND_BYTES_MAX &&
-    (v.kept === undefined || isInt(v.kept));
+    (v.kept === undefined || isInt(v.kept)) && (v.unless === undefined || isInt(v.unless));
   return ok ? (v as SchedValue) : null;
 }
 
@@ -145,8 +157,8 @@ export interface ScheduledKindsHost {
 }
 
 export function scheduledKinds(host: ScheduledKindsHost): KindAdapter[] {
-  const sched: KindAdapter = {
-    kind: SCHED_KIND,
+  const record = (kind: string): KindAdapter => ({
+    kind,
     family: null,
     whole: true,
     ttlMs: SCHED_TTL_MS,
@@ -159,10 +171,12 @@ export function scheduledKinds(host: ScheduledKindsHost): KindAdapter[] {
       if (c.deleted) return host.removed(c.key);
       const v = readSched(c.value);
       if (!v) throw new InvalidRecord();
+      // plan 435: each kind carries only its own (a conditional send under `sched` would lose its condition elsewhere)
+      if (schedKindOf(v) !== kind) throw new InvalidRecord();
       if (v.from === host.installId()) return { ignored: "own send" };
       await host.put(c.key, c.holds, v, c.value);
     },
-  };
+  });
   const part: KindAdapter = {
     kind: SCHED_PART_KIND,
     family: null,
@@ -174,5 +188,5 @@ export function scheduledKinds(host: ScheduledKindsHost): KindAdapter[] {
       if (!c.deleted && !readPart(c.value)) throw new InvalidRecord();
     },
   };
-  return [sched, part];
+  return [record(SCHED_KIND), record(SCHED_IF_KIND), part];
 }

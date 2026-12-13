@@ -1,7 +1,8 @@
 import { SCHEDULED_BYTES_MAX, SCHEDULED_MAX } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { contract, RpcError, type ParsedParamsOf, type ScheduledFailure, type ScheduledInfo, type ScheduledSent, type ScheduledSnapshot } from "@terno/core/rpc";
-import type { MailStore, ScheduledRow, ScheduledSend } from "@terno/store";
+import { L } from "@terno/i18n";
+import type { MailStore, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend } from "@terno/store";
 
 /**
  * Plan 94's scheduled sends, on the backend: one timer for the soonest one
@@ -21,6 +22,10 @@ import type { MailStore, ScheduledRow, ScheduledSend } from "@terno/store";
  * delete: one of them wins). Only the name differs: a hold isn't something the user scheduled, so it's left out of the
  * snapshot, and a quit sends it instead of keeping it for the next launch. One that couldn't go stops being a hold: it's
  * listed, saying why, and from then on it's a scheduled send like any other, moved and kept as one.
+ *
+ * Plan 435: a send that goes only if nobody replies is cancelled the moment a reply comes into its conversation (as mail
+ * arrives: `touched` names the threads), and at its time it goes only once its account's mail was checked since
+ * (`mailCheckedAt`), never on what was known before: held until then (a pass asked for), and after a day held, given back.
  */
 
 export type ComposeSendParams = ParsedParamsOf<"compose.send">;
@@ -36,6 +41,40 @@ export function retryDelay(sinceSendAt: number): number {
   if (sinceSendAt < 10 * 60_000) return 5 * 60_000;
   if (sinceSendAt < 60 * 60_000) return 15 * 60_000;
   return 60 * 60_000;
+}
+
+/** plan 435: a conditional send held for its mail to be checked is given back after this long held (never sent blind) */
+export const UNCHECKED_MAX_MS = 24 * 3_600_000;
+/** plan 435: a held send looks again (and asks for a pass again) at least this often, should no pass come */
+export const CHECK_AGAIN_MS = 5 * 60_000;
+
+/** plan 435: local parts that are only ever machines answering (bounces) */
+const AUTOMATIC_SENDER = /^(mailer-daemon|postmaster|mail-daemon)$/i;
+/** plan 435: subjects automatic replies open with (out of office, vacation): a heuristic that only degrades (a miss cancels a nudge, never loses it) */
+const AUTOMATIC_SUBJECT = /^\s*(automatic reply|auto(matic)?[- ]?(reply|response)|auto|out of (the )?office|ooo|away from (the )?office|on vacation|vacation reply|abwesenheitsnotiz|respuesta autom[aá]tica|fuera de (la )?oficina|r[eé]ponse automatique|absence|risposta automatica|resposta autom[aá]tica|undeliverable|undelivered mail|delivery status notification|mail delivery failed|returned mail)\b\s*:?/i;
+
+/**
+ * Plan 435: a reply as the condition means it: a person's answer, not an automatic one (bulk headers, Auto-Submitted,
+ * list mail, a bounce, an out-of-office). The store already left out Spam, Trash, sent mail, drafts and your own.
+ */
+export function realReply(m: Pick<ScheduledReply, "email" | "subject" | "bulk">): boolean {
+  if (m.bulk) return false;
+  const local = m.email.slice(0, Math.max(0, m.email.lastIndexOf("@")));
+  if (AUTOMATIC_SENDER.test(local)) return false;
+  return !AUTOMATIC_SUBJECT.test(m.subject);
+}
+
+/** plan 435: who replied, as the notice names them */
+export const replier = (m: Pick<ScheduledReply, "name" | "email">): string => m.name.trim() || m.email;
+
+/**
+ * Plan 435: the condition at a send's time: `stale` while its account's mail wasn't checked since `due` (a pass that began
+ * at or after it), else the first real reply (null: none, it may go). `undefined`: the conversation isn't here.
+ */
+export async function replyAtTime(store: MailStore, checkedAt: number | null, due: number, q: ScheduledReplies): Promise<"stale" | ScheduledReply | null | undefined> {
+  if (checkedAt === null || checkedAt < due) return "stale";
+  const found = await store.scheduled.replies(q);
+  return found === null ? undefined : (found.find(realReply) ?? null);
 }
 
 /** Plan 371: a shared send's turn, as its claim decided */
@@ -85,6 +124,10 @@ export interface ScheduledHost {
   sent(info: ScheduledSent): void;
   /** a draft is a draft again: the windows load it */
   draftsBack(): void;
+  /** plan 435: when the account's last pass that ended well began (null: none since this process started) */
+  mailCheckedAt(accountId: number): number | null;
+  /** plan 435: a pass of the account, asked for (one already running is followed by another) */
+  checkMail(accountId: number): void;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
 }
 
@@ -98,6 +141,7 @@ const toInfo = (s: ScheduledSend): ScheduledInfo => ({
   subject: s.subject,
   error: s.error,
   retryAt: s.retryAt,
+  ...(s.unlessAfter !== null && { unlessReply: true as const }),
 });
 
 /** when it's due on this Mac's clock: a shared one at its time on the server's (Astra's review 12) */
@@ -128,6 +172,14 @@ export class ScheduledSends {
   private share: ScheduledShare | null = null;
   /** plan 371: shared sends waiting on their claim (early, unreachable: until then; settled elsewhere or unsure: for good) */
   private readonly waits = new Map<number, number>();
+  /** plan 435: the conditional sends by their conversation, as of the last look (what arriving mail is checked against) */
+  private conditional = new Map<number, number>();
+  /** plan 435: conversations that changed since the last look, among those */
+  private replyThreads = new Set<number>();
+  /** plan 435: shared sends the person cancelled here (their settling never says someone replied) */
+  private readonly ownCancels = new Set<number>();
+  /** plan 435: conditional sends due and held for their account's mail to be checked: since when, the account, and the next look */
+  private readonly unchecked = new Map<number, { since: number; accountId: number; next: number }>();
 
   constructor(private readonly host: ScheduledHost) {}
 
@@ -172,9 +224,21 @@ export class ScheduledSends {
     });
   }
 
-  /** Mail or drafts changed: a look, but only while something is scheduled (a deleted draft or account takes its row). */
-  touched(): void {
-    if (this.ids.size) this.poke();
+  /**
+   * Mail or drafts changed: a look, but only while something is scheduled (a deleted draft or account takes its row).
+   * Plan 435: the conversations named are checked for a reply at that look, those with a conditional send only.
+   */
+  touched(threadIds?: Iterable<number>): void {
+    if (!this.ids.size) return;
+    if (threadIds && this.conditional.size) for (const id of threadIds) if (this.conditional.has(id)) this.replyThreads.add(id);
+    this.poke();
+  }
+
+  /** plan 435: a pass of the account ended well: a send held for it looks again now */
+  mailChecked(accountId: number): void {
+    let held = false;
+    for (const h of this.unchecked.values()) if (h.accountId === accountId) { h.next = 0; held = true; }
+    if (held) this.poke();
   }
 
   /** No new send starts; the one in flight finishes before the store closes. */
@@ -187,14 +251,15 @@ export class ScheduledSends {
     await this.running?.catch(() => {});
   }
 
-  async schedule(params: ComposeSendParams & { draftId: number; draftGeneration: string; draftRevision: number }, sendAt: number, hold = false): Promise<"ok" | "full" | "stale"> {
+  async schedule(params: ComposeSendParams & { draftId: number; draftGeneration: string; draftRevision: number }, sendAt: number, hold = false, unlessReply = false): Promise<"ok" | "full" | "stale"> {
     const r = await this.host.store.scheduled.put(
-      { draftId: params.draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt, setAt: this.host.now(), paramsJson: JSON.stringify(params) },
+      { draftId: params.draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt, setAt: this.host.now(), paramsJson: JSON.stringify(params), ...(unlessReply && { unlessReply }) },
       // a full list of scheduled sends doesn't stop a plain Send: holds have room of their own, and past that it isn't held
       hold ? { count: SCHEDULED_MAX * 2, bytes: SCHEDULED_BYTES_MAX * 2 } : { count: SCHEDULED_MAX, bytes: SCHEDULED_BYTES_MAX },
     );
     if (r === "ok") {
       this.ids.add(params.draftId);
+      this.unchecked.delete(params.draftId);
       if (hold) this.holds.add(params.draftId);
       else this.holds.delete(params.draftId);
       // plan 371: Undo's hold never syncs; a scheduled send is shared once it's kept here
@@ -245,7 +310,12 @@ export class ScheduledSends {
     if (!row) return false;
     // plan 371: a shared one is cancelled on the object first (Astra's review 3)
     if (row.syncId && this.share) {
-      const r = await this.share.cancel(row);
+      // plan 435: the person's own: never told someone replied
+      this.ownCancels.add(draftId);
+      const r = await this.share.cancel(row).catch((error: unknown) => {
+        this.ownCancels.delete(draftId);
+        throw error;
+      });
       if (r === "cancelled") this.ids.delete(draftId);
       this.poke();
       return r;
@@ -275,9 +345,15 @@ export class ScheduledSends {
   async settledElsewhere(draftId: number, sendId: string, outcome: SettledElsewhere): Promise<void> {
     const store = this.host.store;
     const s = (await store.scheduled.list()).find((x) => x.draftId === draftId);
+    // plan 435: a conditional one cancelled for a reply (here, or by a device that saw it): who replied, once it's here too;
+    // never for the person's own Don't send or Edit message
+    const forReply = outcome.kind === "cancelled" && !this.ownCancels.delete(draftId);
+    const reply = s && forReply && s.unlessAfter !== null && s.threadId !== null ? await this.replyIn(s).catch(() => null) : null;
     if (!s || !(await store.scheduled.settle(draftId, sendId, outcome.kind === "sent" ? "sent" : "back"))) return;
     this.ids.delete(draftId);
+    this.unchecked.delete(draftId);
     if (outcome.kind === "givenBack") await this.noteFailure(s, new Error(outcome.message));
+    if (reply) await this.noteReplied(s, reply);
     this.host.draftsBack();
     this.poke();
   }
@@ -293,6 +369,20 @@ export class ScheduledSends {
     // only these can be judged by what's about to be read: a hold made while this runs isn't in it, and isn't gone
     const heldAtStart = [...this.holds];
     let list = await store.scheduled.list();
+    // plan 435: a reply came into a conditional send's conversation: it's cancelled now, not at its time
+    const replyThreads = this.replyThreads;
+    this.replyThreads = new Set();
+    let cancelled = false;
+    for (const s of list) {
+      if (this.stopped || s.unlessAfter === null || s.threadId === null || !replyThreads.has(s.threadId) || this.holds.has(s.draftId) || s.cancelAt !== null) continue;
+      try {
+        const reply = await this.replyIn(s);
+        if (reply) cancelled = (await this.cancelForReply(s, reply)) || cancelled;
+      } catch (error) {
+        captureError(error, { code: "scheduled.failed" });
+      }
+    }
+    if (cancelled) list = await store.scheduled.list();
     const skew = this.share?.skew() ?? 0;
     const due = list.filter((s) => dueAt(s, skew) <= this.host.now() && !((this.waits.get(s.draftId) ?? 0) > this.host.now()));
     const tried = new Set(due.map((s) => s.draftId));
@@ -310,9 +400,11 @@ export class ScheduledSends {
     if (due.length) list = await store.scheduled.list();
     const failed = await store.settings.get<ScheduledFailure[]>(FAILED_KEY, []);
     this.ids = new Set(list.map((s) => s.draftId));
+    this.conditional = new Map(list.flatMap((s) => (s.unlessAfter !== null && s.threadId !== null ? [[s.threadId, s.draftId] as const] : [])));
+    for (const draftId of this.unchecked.keys()) if (!this.ids.has(draftId)) this.unchecked.delete(draftId);
     for (const draftId of heldAtStart) if (!this.ids.has(draftId)) this.holds.delete(draftId);
     const shown = list.filter((s) => !this.holds.has(s.draftId));
-    let snapshot: ScheduledSnapshot = { items: shown.map(toInfo), failed };
+    let snapshot: ScheduledSnapshot = { items: shown.map((s) => (this.unchecked.has(s.draftId) ? { ...toInfo(s), checking: true as const } : toInfo(s))), failed };
     if (this.share) snapshot = await this.share.decorate(snapshot, shown);
     if (this.stopped) return snapshot;
     this.arm(list, tried, held);
@@ -335,6 +427,8 @@ export class ScheduledSends {
     } catch (error) {
       return this.giveBack(s, error);
     }
+    // plan 435: only if nobody replied, known from mail checked since its time
+    if (row.unlessAfter !== null && !(await this.mayGo(s, row))) return;
     // plan 371: a shared one goes from here only under this Mac's claim
     let shared: { sendId: string; messageId: string } | undefined;
     if (row.syncId && this.share) {
@@ -366,6 +460,92 @@ export class ScheduledSends {
     }
   }
 
+  /** plan 435: where a conditional send's reply would be: its conversation here, anything newer than its lines */
+  private replyQuery(s: ScheduledSend, row: ScheduledRow | null): ScheduledReplies {
+    return { accountId: s.accountId, threadId: s.threadId, refs: [], after: row?.unlessAfter ?? s.unlessAfter ?? 0, ...(row?.unlessId != null && { afterId: row.unlessId }) };
+  }
+
+  /** plan 435: the first real reply in a conditional send's conversation (null: none) */
+  private async replyIn(s: ScheduledSend): Promise<ScheduledReply | null> {
+    const found = await this.host.store.scheduled.replies(this.replyQuery(s, await this.host.store.scheduled.get(s.draftId)));
+    return found?.find(realReply) ?? null;
+  }
+
+  /**
+   * Plan 435: a conditional send at its time goes only once its account's mail was checked since (held until then, a pass
+   * asked for; a day held, given back) and nobody replied (cancelled, saying who). True: it may go.
+   */
+  private async mayGo(s: ScheduledSend, row: ScheduledRow): Promise<boolean> {
+    const now = this.host.now();
+    const due = dueAt(s, this.share?.skew() ?? 0);
+    const verdict = await replyAtTime(this.host.store, this.host.mailCheckedAt(s.accountId), Math.min(due, now), this.replyQuery(s, row));
+    if (verdict === "stale") {
+      const held = this.unchecked.get(s.draftId);
+      if (held && now - held.since >= UNCHECKED_MAX_MS) {
+        this.unchecked.delete(s.draftId);
+        await this.cancelUnchecked(s, row);
+        return false;
+      }
+      // a pass is asked for when the hold starts and at each fallback look, never at every look
+      if (!held || held.next <= now) this.host.checkMail(s.accountId);
+      this.unchecked.set(s.draftId, { since: held?.since ?? now, accountId: s.accountId, next: now + CHECK_AGAIN_MS });
+      return false;
+    }
+    this.unchecked.delete(s.draftId);
+    if (verdict && (await this.cancelForReply(s, verdict))) return false;
+    // its own conversation is always here; a reply found but not cancelled (another device has it) doesn't go from here
+    return !verdict;
+  }
+
+  /** plan 435: cancelled as the person's own Don't send would be; true once it's no longer this Mac's to send */
+  private async cancelForReply(s: ScheduledSend, reply: ScheduledReply): Promise<boolean> {
+    const row = await this.host.store.scheduled.get(s.draftId);
+    // only the send that was checked: one scheduled again meanwhile has lines of its own
+    if (!row || row.sendAt !== s.sendAt || row.setAt !== s.setAt) return false;
+    if (row.syncId && this.share) {
+      // shared: cancelled on the object first; its settling here says who replied (settledElsewhere)
+      try {
+        const r = await this.share.cancel(row);
+        if (r === "cancelled") this.ids.delete(s.draftId);
+        this.host.log("info", "a scheduled send was cancelled: someone replied");
+        return true;
+      } catch (error) {
+        // claimed: by this Mac, its answer lost and nothing queued, it's reported given back (never sent, never unsure);
+        // by another device, which checked for a reply itself, it's that device's now
+        this.host.log("warn", "a scheduled send couldn't be cancelled after a reply", error instanceof Error ? error.message : error);
+        await this.share.failed(row, new Error(L("errors.scheduledReplied", { name: replier(reply) }).message)).catch(() => {});
+        return false;
+      }
+    }
+    if (!(await this.host.store.scheduled.delete(s.draftId))) return false;
+    this.ids.delete(s.draftId);
+    this.unchecked.delete(s.draftId);
+    await this.noteReplied(s, reply);
+    this.host.draftsBack();
+    this.host.log("info", "a scheduled send was cancelled: someone replied");
+    return true;
+  }
+
+  /** plan 435: held a day for its mail to be checked: given back, never sent blind (a shared one cancelled on the object first) */
+  private async cancelUnchecked(s: ScheduledSend, row: ScheduledRow): Promise<void> {
+    if (row.syncId && this.share) {
+      try {
+        if ((await this.share.cancel(row)) === "cancelled") this.ids.delete(s.draftId);
+      } catch (error) {
+        this.host.log("warn", "an unchecked scheduled send couldn't be cancelled", error instanceof Error ? error.message : error);
+        return;
+      }
+    } else if (!(await this.host.store.scheduled.delete(s.draftId))) return;
+    this.ids.delete(s.draftId);
+    await this.noteFailure(s, new Error(L("errors.scheduledNoCheck").message), { kind: "unchecked" });
+    this.host.draftsBack();
+  }
+
+  private async noteReplied(s: ScheduledSend, reply: ScheduledReply): Promise<void> {
+    const who = replier(reply);
+    await this.noteFailure(s, new Error(L("errors.scheduledReplied", { name: who }).message), { kind: "replied", who });
+  }
+
   /** It won't go: the row goes, the draft (if any) is a draft again, and the user is told until they saw it. */
   private async giveBack(s: ScheduledSend, error: unknown): Promise<void> {
     await this.host.store.scheduled.delete(s.draftId);
@@ -373,12 +553,13 @@ export class ScheduledSends {
     this.host.draftsBack();
   }
 
-  private async noteFailure(s: ScheduledSend, error: unknown): Promise<void> {
+  private async noteFailure(s: ScheduledSend, error: unknown, why?: Pick<ScheduledFailure, "kind" | "who">): Promise<void> {
     const store = this.host.store;
     const now = this.host.now();
-    const failure: ScheduledFailure = { id: `${s.draftId}-${now.toString(36)}`, draftId: s.draftId, subject: s.subject, message: error instanceof Error ? error.message : String(error), at: now };
+    const failure: ScheduledFailure = { id: `${s.draftId}-${now.toString(36)}`, draftId: s.draftId, subject: s.subject, message: error instanceof Error ? error.message : String(error), at: now, ...why };
     await store.settings.update<ScheduledFailure[], void>(FAILED_KEY, [], (list) => ({ value: [...list, failure].slice(-FAILED_MAX), result: undefined }));
-    captureError(error, { code: "scheduled.given_back", expected: true });
+    // plan 435: a reply isn't a failure (and who replied never leaves the machine)
+    if (why?.kind !== "replied") captureError(error, { code: "scheduled.given_back", expected: true });
   }
 
   /** One timer, for the soonest one (a failed one at its retry; one just tried and still due, a minute on, never a spin). */
@@ -391,7 +572,7 @@ export class ScheduledSends {
     for (const [draftId] of this.waits) if (!list.some((s) => s.draftId === draftId)) this.waits.delete(draftId);
     const skew = this.share?.skew() ?? 0;
     for (const s of list) {
-      const at = held.get(s.draftId) ?? this.waits.get(s.draftId) ?? dueAt(s, skew);
+      const at = held.get(s.draftId) ?? this.waits.get(s.draftId) ?? this.unchecked.get(s.draftId)?.next ?? dueAt(s, skew);
       const when = at <= now && tried.has(s.draftId) ? now + 60_000 : at;
       if (when < next) next = when;
     }
