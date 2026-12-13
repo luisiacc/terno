@@ -1074,11 +1074,17 @@ export class TodayService {
     return { day: row?.state === "pending" ? day : shown.day, state: paused ? "failed" : (row?.state ?? shown.state), items: newestFirst(items), automated: false, ...(await this.states(items)), errorKind: paused ? row!.errorKind : shown.errorKind, model: shown.model, provider: shown.provider };
   }
 
-  /** which listed threads are still to archive (in the Inbox, unread), and which were opened (in the Inbox, read) */
-  private async states(items: readonly DigestItem[]): Promise<{ liveIds: number[]; readIds: number[] }> {
+  /**
+   * which listed threads are still to archive (in the Inbox, unread), which were opened (in the Inbox, read), and of those
+   * which may show a website icon: none with a message in Spam, though the conversation is in the Inbox (plan 445, Codex's
+   * code review 3: spam triggers nothing, not even a look at the sender's site)
+   */
+  private async states(items: readonly DigestItem[]): Promise<{ liveIds: number[]; readIds: number[]; iconIds: number[] }> {
     const ids = items.map((i) => i.threadId);
     const [liveIds, readIds] = await Promise.all([this.b.store.today.digestLive(ids), this.b.store.today.digestRead(ids)]);
-    return { liveIds, readIds };
+    const inbox = [...liveIds, ...readIds];
+    const iconIds = inbox.length ? (await this.b.store.threads.summaries(inbox)).filter((t) => !t.inSpam && !t.hasSpam && !t.spamHeld).map((t) => t.id) : [];
+    return { liveIds, readIds, iconIds };
   }
 
   private refreshAutomated(): void {

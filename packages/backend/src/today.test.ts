@@ -500,6 +500,22 @@ describe("the digest", () => {
     expect(await inbox(a)).toBe(true);
   });
 
+  it("plan 445: a website icon only for a listed conversation in the Inbox with nothing in Spam (Codex's review, 3)", async () => {
+    const t = await setup();
+    const clean = await t.letter("Clean");
+    const mixed = await t.letter("Mixed", { providerThreadId: "mixed" });
+    const gone = await t.letter("Gone");
+    await on(t);
+    await vi.waitFor(async () => expect((await t.backend.store.today.digest.get(day()))?.state).toBe("ready"));
+    // the newsletter itself moved to Spam while a later message keeps the conversation in the Inbox
+    await t.put({ providerThreadId: "mixed", subject: "Re: Mixed", from: { name: "Mixed", email: "news@mixed.test" } }, false);
+    t.raw.run("UPDATE messages SET is_spam = 1 WHERE id = (SELECT MIN(id) FROM messages WHERE thread_id = ?)", mixed);
+    await t.backend.store.threads.act({ threadIds: [gone], action: "archive", signal: null, now: NOW });
+    const row = (await t.client.call("today.digest", {}))!;
+    expect(row.liveIds).toContain(mixed);
+    expect(row.iconIds).toEqual([clean]);
+  });
+
   it("plan 161: the page is newest first by date; an opened one is kept and said so, and Archive leaves one read since", async () => {
     const t = await setup();
     const old = await t.letter("Old", { date: NOW - 3 * 3_600_000 });

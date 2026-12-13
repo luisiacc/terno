@@ -343,6 +343,8 @@ export interface DigestRow {
   liveIds: number[];
   /** of `items`, those still in the Inbox but read (opened): plan 145 archives only unread mail, so they stay, and say so (plan 161) */
   readIds?: number[];
+  /** of `items`, those in the Inbox with no message in Spam (plan 445): a website icon only for these, initials for the rest */
+  iconIds?: number[];
   /** the failure's kind, for its help line */
   errorKind?: string | null;
   model?: string | null;
