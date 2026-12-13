@@ -61,6 +61,15 @@ async function question(page: Page, text: string) {
   // the words are in the field only: no row repeats them, and Previous AI questions sits in the keys' line
   await expect(page.getByRole("dialog").getByText(text)).toHaveCount(0);
   await expect(page.getByTestId("ask-hints").getByTestId("ask-history-row")).toBeVisible();
+  // the field's combobox still points at a list (Codex review)
+  await expect(page.locator(`[id="${await ask(page).getAttribute("aria-controls")}"]`)).toHaveCount(1);
+  // an Enter that ends an input method's word (Safari: compositionend first) asks nothing (Codex review)
+  await ask(page).evaluate((el) => {
+    el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  await expect(ask(page)).toHaveValue(text);
   await page.keyboard.press("Enter");
 }
 

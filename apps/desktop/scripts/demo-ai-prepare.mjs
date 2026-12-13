@@ -435,8 +435,7 @@ const STEPS = {
       await d.go("inbox");
       await open();
       await page.getByTestId("palette-input").fill(q);
-      await page.getByTestId("ask-submit").waitFor();
-      await page.keyboard.press("Enter");
+      await page.getByTestId("palette-input").press("Enter");
       await finished(1);
       const statuses = [await page.locator("[data-testid=ask-turn]").last().getAttribute("data-status")];
       // plan 292: a planted question's answer must say what the mail says; one that found nothing, or not that, is a miss

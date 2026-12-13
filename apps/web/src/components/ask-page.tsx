@@ -17,6 +17,7 @@ import { closePeek, showSource, usePeek, type Peek } from "~/lib/ask-peek";
 import { Marked } from "~/components/match-mark";
 import { answerBlocks, boldParts, citationRuns, unlinkedClaims } from "~/lib/ask-citations";
 import { cn } from "@terno/ui/lib/utils";
+import { imeKey } from "~/lib/ime-escape";
 import { askConfigChanged, askPlace, askQuestion, atTurnLimit, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
 import { pinAnswer, unpinAnswer } from "~/lib/pinned-ask";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
@@ -1047,7 +1048,8 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
         value={value}
         onValueChange={setValue}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !query || busy) return;
+          // an Enter that ends an input method's word is the word's (Codex review)
+          if (e.key !== "Enter" || imeKey(e.nativeEvent) || !query || busy) return;
           // the field's own: cmdk has no row to choose while there are words
           e.preventDefault();
           e.stopPropagation();
@@ -1063,8 +1065,9 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
           <Failure />
         </div>
       )}
-      {!busy && (notice || !query) && (
-        <CommandList label={t("palette.results")}>
+      {/* kept while there are words, empty and unpadded: the field's combobox points at it (Codex review) */}
+      {!busy && (
+        <CommandList label={t("palette.results")} className={cn(query && !notice && "p-0")}>
           <PaddedNotice />
           {!query && (
             <CommandGroup value="ask-actions" forceMount>
