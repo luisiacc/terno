@@ -22,6 +22,16 @@ describe("readFileAsk (plan 434): what is never an ask", () => {
       "",
     ]) expect(ask(text), text).toBeNull();
   });
+  it("a refusal, or the writer's own sending after a subordinator, is no ask (Codex code review)", () => {
+    for (const text of [
+      "Do not resend the proposal.",
+      "Don't send the contract again, it's fine.",
+      "No need to send the deck again.",
+      "We will let you know before we send the proposal again.",
+      "Thanks, I'll tell you once we resend the invoice.",
+      "No me reenvíes el contrato, ya lo tengo.",
+    ]) expect(ask(text), text).toBeNull();
+  });
   it("reads only what's written: an ask in the quoted history or under the signature doesn't count", () => {
     expect(askedFileText("Thanks, got it.\n\nOn Tue, 3 Mar 2026, Ana <ana@x.test> wrote:\n> Could you send me the proposal again?")).toBe("Thanks, got it.");
     expect(ask(askedFileText("Thanks, got it.\n\nOn Tue, 3 Mar 2026, Ana <ana@x.test> wrote:\n> Could you send me the proposal again?"))).toBeNull();
@@ -41,7 +51,7 @@ describe("readFileAsk (plan 434): the asks", () => {
   });
   it("finds them in Spanish, accents or not", () => {
     expect(ask("¿Me reenvías el contrato?")).toEqual({ words: ["contrato"], kinds: [] });
-    expect(ask("Hola Marta, mándame la factura de marzo otra vez")).toEqual({ words: ["factura"], kinds: [] });
+    expect(ask("Hola Marta, mándame la factura de marzo otra vez")).toEqual({ words: ["factura", "marzo"], kinds: [] });
     expect(ask("¿Puedes enviarme el presupuesto?")).toEqual({ words: ["presupuesto"], kinds: [] });
     expect(ask("me lo podrias mandar de nuevo? el plano")).not.toBeNull();
     expect(ask("¿Me puedes pasar el contrato firmado?")).toEqual({ words: ["contrato", "firmado"], kinds: [] });
@@ -77,6 +87,14 @@ describe("pickSentFile (plan 434)", () => {
     const list = [sent(3, 20, 3000, part("Proposal_v3.pdf")), sent(1, 10, 2000, part("Proposal_v2.pdf")), sent(0, 10, 1000, part("Proposal final.pdf"))];
     expect(pick(named("proposal", "v2"), list)).toBe("Proposal_v2.pdf");
     expect(pick(named("final", "proposal"), list)).toBe("Proposal final.pdf");
+  });
+  it("a version or month the ask names is required: the wrong copy is never offered (Codex code review)", () => {
+    expect(pick(named("proposal", "v2"), [sent(3, 20, 3000, part("Proposal_v3.pdf"))])).toBeNull();
+    expect(ask("Could you resend the invoice for March?")).toEqual({ words: ["invoice", "march"], kinds: [] });
+    expect(pick(ask("Could you resend the invoice for March?")!, [sent(1, 1, 1, part("Invoice April.pdf"))])).toBeNull();
+    expect(pick(ask("Could you resend the invoice for March?")!, [sent(2, 1, 2, part("Invoice April.pdf")), sent(1, 1, 1, part("Invoice March.pdf"))])).toBe("Invoice March.pdf");
+    // what follows the name that isn't a version or a month pins nothing
+    expect(ask("Could you resend the proposal before the 3pm call?")).toEqual({ words: ["proposal"], kinds: [] });
   });
   it("offers nothing on a tie between two different files", () => {
     expect(pick(named("proposal"), [sent(1, 1, 2, part("Proposal.pdf")), sent(2, 1, 1, part("Proposal.docx"))])).toBeNull();

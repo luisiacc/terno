@@ -83,6 +83,12 @@ const ES_VERB = /^(?:re)?(?:envi|mand|pas|compart)(?:a|ar|as|e|i|ame|anos|ia|ias
 /** words that end what an ask names ("the agenda *for* the offsite", "la factura *de* marzo"): what follows describes it */
 const ENDS_NAME = new Set("for from about with on in of to that which when by at since before after so because if as and or but you we i para de del sobre con en que a al desde por cuando porque si y o pero".split(" "));
 const FIRST_PERSON = /\b(?:i|we|i'll|we'll|i'm|we're|i've|we've|i'd|we'd|let me|let us|let's)\b/;
+/** "Don't resend it", "no need to send it again", "no me lo reenvíes": a verb under these is no ask */
+const NEGATED = /\b(?:don't|dont|do not|doesn't|does not|never|not|no need to|no)\b/;
+/** where the clause holding a verb starts: a stop, a conjunction or a subordinator ("let you know *before* we send it again") */
+const CLAUSE_BREAK = /[,;:]|\b(?:and|but|or|before|after|when|once|until|unless|while|because|since|so that|that|y|pero|o|antes|despues|cuando|hasta|mientras|porque|que)\b/;
+/** Words that pin which copy is meant ("v2", "the final", "March's"): a file must carry each the ask names. */
+const MONTHS = new Set("january february march april may june july august september october november december sept enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre".split(" "));
 const YOU = /\b(?:you|u)\b/;
 const GREETING = /^\s*(?:hi|hey|hello|hiya|dear|good (?:morning|afternoon|evening)|hola|buenas|buenos dias|buenas tardes|buenas noches|estimad[oa]s?|querid[oa]s?)\b[^,]*,/;
 
@@ -158,16 +164,20 @@ function sentenceAsk(raw: string): FileAsk | null {
     const m = re.exec(text);
     const at = m?.indices?.groups?.v;
     if (!m || !at) continue;
-    if (guard) {
-      // the clause the verb is in: first person and no "you" before it is the writer's own sending
-      const clause = text.slice(0, at[0]).split(/[,;:]|\b(?:and|but)\b/).pop() ?? "";
-      if (FIRST_PERSON.test(clause) && !YOU.test(clause)) continue;
-    }
+    // the clause the verb is in: a negation in it is a refusal; with `guard`, first person and no "you" is the writer's own sending
+    const clause = text.slice(0, at[0]).split(CLAUSE_BREAK).pop() ?? "";
+    if (NEGATED.test(clause)) continue;
+    if (guard && FIRST_PERSON.test(clause) && !YOU.test(clause)) continue;
     if (!best || m.index < best.start || (text === sentence && best.text !== sentence && m.index <= best.start)) best = { start: text === sentence ? m.index : m.index + (sentence.length - lead.length), end: at[1] + (text === sentence ? 0 : sentence.length - lead.length), text };
   }
   if (!best) return null;
   const after = naming(sentence.slice(best.end), true);
-  if (after.words.length || after.kinds.length) return after;
+  if (after.words.length) {
+    // "the invoice for March": what describes it past the name still pins the copy
+    for (const t of tokens(sentence.slice(best.end))) if ((VERSION.test(t) || MONTHS.has(t)) && !STOP.has(t) && !after.words.includes(t)) after.words.push(t);
+    return after;
+  }
+  if (after.kinds.length) return after;
   // "The W-9 you sent, could you resend it?": the name comes first; a greeting's name is nobody's file
   return naming(sentence.slice(0, best.start).replace(GREETING, ""), false);
 }
@@ -188,6 +198,10 @@ export function readFileAsk(text: string): FileAsk | null {
 }
 
 const VERSION = /^(?:v\d+|rev\d*|r\d+|final|draft|borrador|copy|copia|definitivo|def|new|nuevo|old)$/;
+/** a word of the ask every offered file must carry: a version, a month, a code with a number ("v2", "march", "q3") */
+function pins(w: string): boolean {
+  return VERSION.test(w) || MONTHS.has(w) || /\d/.test(w);
+}
 
 interface Named { words: string[]; compact: string; identity: string }
 
@@ -242,13 +256,16 @@ export function pickSentFile(ask: FileAsk, sent: readonly SentFiles[], threadId:
     }
   }
   const needed = Math.max(1, Math.ceil(ask.words.length / 2));
+  const pinned = ask.words.filter(pins);
+  const carries = (g: Named, w: string) => g.words.some((fw) => same(w, fw)) || (meansSomething(w) && g.compact.includes(w));
   const scored = [...groups.values()]
     .map((g) => {
-      const score = ask.words.filter((w) => g.names.words.some((fw) => same(w, fw)) || (meansSomething(w) && g.names.compact.includes(w))).length;
+      const score = ask.words.filter((w) => carries(g.names, w)).length;
       const coverage = g.names.words.length ? g.names.words.filter((fw) => ask.words.some((w) => same(w, fw))).length / g.names.words.length : 1;
       return { g, score, coverage };
     })
-    .filter((s) => s.score >= needed)
+    // "Proposal v2" never offers Proposal_v3, "the invoice for March" never April's
+    .filter((s) => s.score >= needed && pinned.every((w) => carries(s.g.names, w)))
     .sort((a, b) => b.score - a.score || b.coverage - a.coverage);
   const [top, next] = scored;
   if (!top || (next && next.score === top.score && next.coverage === top.coverage)) return null;
