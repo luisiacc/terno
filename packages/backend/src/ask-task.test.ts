@@ -232,4 +232,17 @@ describe("plan 446: a reply, and a reminder, on an email the loop finds", () => 
     const pick = as(await t.ask("remind me later about Ana's email on the contract"), "pickReminder");
     expect(pick.threadId).toBe(set.reminder.threadId);
   });
+
+  it("summarize then draft: a new email to the person named, with the email found as the writer's reference mail", async () => {
+    const t = await setup();
+    const id = await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Contract draft", bodyText: "The contract: 12 months, renewal in March." });
+    await t.sent(t.work.id, { name: "Jo Park", email: "jo@park.example" });
+    await t.warm();
+    // not a shape the local gate knows ("summarize…" alone is a question): the three-way prompt sorts it
+    t.model.plan = () => ({ kind: "task", reach: "best", queries: [] });
+    t.model.task = () => task({ mode: "new", people: [{ words: "Jo", role: "to" }], source: { topic: "the contract", latest: false, cited: null }, summarize: true, say: null });
+    const sentence = "summarize the contract and send it to Jo";
+    const r = as(await t.ask(sentence), "handoff").handoff;
+    expect(r).toMatchObject({ mode: "new", accountId: t.work.id, to: [{ email: "jo@park.example" }], referenceMessageIds: [id], instruction: sentence });
+  });
 });

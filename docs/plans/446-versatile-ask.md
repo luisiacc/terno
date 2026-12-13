@@ -369,7 +369,7 @@ Both reviewers found 13 of 16 objections resolved. Five blockers remained across
 
 Built on `t3/versatile-ai-drafting` in §9's order, with the store ports (step 2), the writer's half of step 3 and the actions' half of step 3 handed to delegates and cherry-picked.
 
-**Done:**
+**Done** (the writer's half of step 3 landed too: the pinned message first, Spam refused, a scoped handoff, `<reference_mail>`):
 - §9 steps 2 and 4–8, plus the actions half of step 3:
   - the store ports
   - the local gate and the three-way prompt
@@ -389,7 +389,7 @@ Built on `t3/versatile-ai-drafting` in §9's order, with the store ports (step 2
 
 **Where the build differs from the design:**
 - **The loop has its own static system prompt** (`ask_task_turn`, cached) rather than one union schema with `planTask`. Each turn resends what was found so far rather than extending ladder messages. Both keep the prefix cacheable. Turns, requests and characters are bounded the same way (5 turns, 8 requests including repairs, 24,000 characters found).
-- **Summarize then draft is refused as "unclear"** until the writer's `<reference_mail>` lands (step 3, writer half).
+- **Summarize then draft** goes to the writer as a new email with the found message as `<reference_mail>`. Ask doesn't show its own summary first. The writer's instruction is the user's `say`, or their whole sentence when it has none. It never contains mail text.
 - **A reminder set from Ask closes Ask,** as a draft does, so the snack's Undo is in reach. A draft opens only once the palette has gone and handed focus back: a reply opened from Ask otherwise lost its focus lease and landed nowhere.
 - **A choice's words sit above Ask's list, and its options are the list's rows** (axe: a listbox holds options only). "Or type their address" sits under the rows.
 - **The Send Later prefill** shows on the clock half of Send ("Tomorrow 10:00") and as Send later's first choice, "Send tomorrow at 10:00 AM", once writing ends. It is looked at again on the press and never sends on its own.
@@ -397,7 +397,6 @@ Built on `t3/versatile-ai-drafting` in §9's order, with the store ports (step 2
 - **Multi-account spaces and rules:** "From now on…" with no current matches in a space of several accounts ends as "nothing matches", because a rule-only preview can't be offered there.
 
 **Still to do:**
-- the writer's half of step 3 (delegated)
 - the eval harness and the release eval (steps 1 and 9)
 - the Codex code review of the series
 - the plan 158 UI rating of Ask

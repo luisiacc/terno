@@ -122,8 +122,6 @@ export class TaskService {
     if (plan.exit === "question") return { status: "question" };
     if (plan.exit === "filing") return { status: "command" };
     if (plan.exit === "unsupported" || !plan.mode) return refused(plan.refusal ?? "unclear");
-    // v1: a summary needs the writer to read the source as reference mail; until then it's said, never half done
-    if (plan.summarize) return refused("unclear");
     const state: TaskState = { sentence: o.sentence, plan, scope: o.scope, timezone: o.timezone, today: o.today, loop: null };
     if (fastPath(plan)) return this.proceed(state, o);
     const loop = this.loopFor(state, o);
@@ -263,7 +261,9 @@ export class TaskService {
       to,
       sourceMessageId: state.pinned?.messageId ?? null,
       threadId: state.pinned?.threadId ?? null,
-      instruction: plan.say?.text ?? null,
+      // the user's words only: what they want said, or for a summary with none, their sentence (never mail's words: the
+      // email itself goes to the writer as reference mail)
+      instruction: plan.say?.text ?? (plan.summarize ? state.sentence : null),
       sendAt: this.sendAt(state),
       referenceMessageIds: mode === "new" && state.pinned ? [state.pinned.messageId] : [],
     };
