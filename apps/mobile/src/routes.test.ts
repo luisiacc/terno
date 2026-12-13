@@ -149,6 +149,8 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).not.toMatch(/more=/);
     expect(ask).toMatch(/\{!empty && <HeaderClose onPress=\{close\} \/>\}/);
     expect(ask).toMatch(/const close = useCallback\(\(\) => \{\n\s+Keyboard\.dismiss\(\);\n\s+session\.reset\(\);/);
+    // the Ask button tapped again closes it too, only with the chat in front
+    expect(ask).toMatch(/navigation\.getParent\(\)\?\.addListener\("tabPress" as never, \(\) => navigation\.isFocused\(\) && close\(\)\)/);
     // the X is New Question's way: one control, not two
     expect(ask).not.toMatch(/mobile\.ask\.new/);
   });

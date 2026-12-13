@@ -131,6 +131,9 @@ function AskPage() {
   const header = useHeaderHeight();
   // where it is now is asked as it's tapped; one now in Spam or Trash opens on the second tap (Astra's review, 5)
   const navigation = useNavigation();
+  // the Ask button tapped again, the chat in front, closes it too (owner): the tab's press comes before any switch, so one
+  // from another tab, or over Previous AI questions (which the tab pops on its own), finds the chat not focused
+  useEffect(() => navigation.getParent()?.addListener("tabPress" as never, () => navigation.isFocused() && close()), [navigation, close]);
   const openSource = (source: AskSourceRef, view: AskSourceView | undefined) => {
     if (view?.state === "gone") return;
     void tapSource(session, source).then((tap) => {
