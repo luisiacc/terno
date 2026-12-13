@@ -674,7 +674,31 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
       await page.keyboard.press("Escape");
       await page.mouse.move(0, 0);
     }
-    await server.backend.server.invoke("settings.update", { language: "en" }, dev);
+    // the owner: in a palette whose hover is a translucent wash (Terno Dark), the backdrop painted the wash again over the row's
+    // own, a lighter box with a smear before Done. On a short sentence, the row is one fill from the words' end up to Done
+    await server.backend.server.invoke("settings.update", { language: "en", theme: "dark", darkTheme: "terno-dark" }, dev);
+    await fresh(page);
+    await page.getByTestId("nav-today").click();
+    await reach(page, "Pay the deposit");
+    const deposit = openLine(page, "Pay the deposit");
+    await deposit.hover();
+    await expect(deposit.getByTestId("wm-controls")).toHaveCSS("opacity", "1");
+    const [words, done, controls] = [(await deposit.getByTestId("wm-sentence").boundingBox())!, (await deposit.getByTestId("wm-done").boundingBox())!, (await deposit.getByTestId("wm-controls").boundingBox())!];
+    const wordsEnd = words.x + (await deposit.getByTestId("wm-sentence").evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width; }));
+    expect(controls.x).toBeGreaterThan(wordsEnd + 8);
+    const strip = await page.screenshot({ clip: { x: wordsEnd + 4, y: controls.y + controls.height / 2, width: done.x - 2 - (wordsEnd + 4), height: 1 }, animations: "disabled" });
+    const spread = await page.evaluate(async (b64) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      ctx.drawImage(bitmap, 0, 0);
+      const { data, width } = ctx.getImageData(0, 0, bitmap.width, 1);
+      let most = 0;
+      for (let x = 1; x < width; x++) most = Math.max(most, Math.abs(data[x * 4]! - data[0]!) + Math.abs(data[x * 4 + 1]! - data[1]!) + Math.abs(data[x * 4 + 2]! - data[2]!));
+      return most;
+    }, strip.toString("base64"));
+    expect(spread).toBeLessThanOrEqual(3);
+    await page.mouse.move(0, 0);
+    await server.backend.server.invoke("settings.update", { language: "en", theme: "system", darkTheme: "design" }, dev);
     await fresh(page);
     await page.getByTestId("nav-today").click();
     await expect(page.getByTestId("list-title")).toHaveText("What matters");

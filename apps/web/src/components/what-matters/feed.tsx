@@ -463,8 +463,13 @@ const WHEN_OPEN = "group-data-open/item:text-row-selected-foreground";
  */
 const SHOWN =
   "pointer-events-none group-hover/item:pointer-events-auto group-hover/item:opacity-100 group-has-focus-reveal/item:pointer-events-auto group-has-focus-reveal/item:opacity-100 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:pointer-events-auto group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-100";
-/** The controls' backdrop: the row's fill (the hover's, or the open row's selection), faded in over the words before them. */
-const CONTROLS_FILL = "bg-linear-to-r from-transparent via-row-hover via-[1.5rem] to-row-hover group-data-open/item:via-row-selected group-data-open/item:to-row-selected";
+/**
+ * The controls' backdrop: the row's fill (the hover's, or the open row's selection), faded in over the words before them.
+ * Laid on the pane, so it's opaque: a translucent hover (a dark palette's white wash) painted again over the row's own
+ * doubled into a lighter box; the fade is a mask, never a gradient to transparent.
+ */
+const CONTROLS_FILL =
+  "bg-pane bg-[linear-gradient(var(--row-hover),var(--row-hover))] group-data-open/item:bg-[linear-gradient(var(--row-selected),var(--row-selected))] [mask-image:linear-gradient(to_right,transparent,black_1.5rem)]";
 /** ...and the when they stand in place of goes then (the row's title still says it) */
 const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-0";
 
