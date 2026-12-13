@@ -544,7 +544,7 @@ export class TaskService {
       const t = state.loop!.threads.get(v.source)!;
       const from = [...state.loop!.people.values()].find((p) => p.sent.has(v.source));
       // the date apart: the renderer words it as the app's lists do
-      return { id, title: t.subject, detail: from ? from.name || from.email : "", at: t.lastDate };
+      return { id, title: t.subject, detail: from ? from.name || from.email : "", at: t.lastDate, ...(t.snippet ? { snippet: t.snippet } : {}) };
     });
     return { status: "choice", choice: { ...about, options: shown, token } };
   }

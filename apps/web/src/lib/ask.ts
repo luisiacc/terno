@@ -24,6 +24,9 @@ import { snack } from "~/lib/snack";
  */
 export const ASK_RETURN_MS = 30 * 60_000;
 
+/** Plan 446 (ask446-r02): a task's steps done, shown above the one underway: the last few. */
+const STEPS_SHOWN = 4;
+
 export interface AskRunning {
   requestId: string;
   question: string;
@@ -37,6 +40,8 @@ export interface AskRunning {
   reading?: number;
   /** plan 446: a task's step, as it really starts, and the user's own words it's about */
   step?: { phase: AskTaskPhase; words: string | null };
+  /** plan 446 (ask446-r02): the steps it went through before this one, so progress reads as a trail, not one line replacing itself */
+  done?: { phase: AskTaskPhase; words: string | null }[];
 }
 
 /** plan 446: a task's landing that came while Ask wasn't showing: a draft to open, or a reminder's time to choose */
@@ -168,7 +173,7 @@ async function settle(call: Promise<AiAskResult>, requestId: string, question: s
     if (r.status === "command") return await settleCommand(requestId, question);
     if (r.status === "choice" || r.status === "handoff" || r.status === "unsupported" || r.status === "reminded" || r.status === "pickReminder") {
       // stopped on the way: the landing goes on the spot, as the request did (a reminder already set still says so)
-      if (stopped.has(requestId) && r.status !== "reminded") return useAsk.setState({ running: null, notice: { question, text: t("ask.stoppedEarly"), task: true } });
+      if (stopped.has(requestId) && r.status !== "reminded") return useAsk.setState({ running: null, notice: { question, text: t("ask.task.stopped"), task: true } });
       return settleTask(r, question);
     }
     const turn = r.turn;
@@ -194,7 +199,11 @@ async function settle(call: Promise<AiAskResult>, requestId: string, question: s
     if (!mine()) return;
     // plan 162 (after ai162-r03): stopped before a word came, the question stays (in the field, selected) and says so;
     // it was dropped, so Esc while it looked threw the question away
-    if (e.code === "CANCELLED" || e.kind === "cancelled") return useAsk.setState({ running: null, notice: { question, text: t("ask.stoppedEarly") } });
+    if (e.code === "CANCELLED" || e.kind === "cancelled") {
+      // plan 446 (ask446-r02): a task stopped stays in its frame and says nothing was done
+      const task = useAsk.getState().running?.step !== undefined;
+      return useAsk.setState({ running: null, notice: task ? { question, text: t("ask.task.stopped"), task: true } : { question, text: t("ask.stoppedEarly") } });
+    }
     if (e.kind === "not_configured") return useAsk.setState({ running: null, noProvider: true });
     useAsk.setState({ running: null, error: { question, message: e.message, kind: e.kind, key: e.key } });
   }
@@ -395,7 +404,10 @@ export function installAsk(): void {
     if (running?.requestId !== requestId) return;
     // plan 446: a task's step names the user's own words, never mail's: the backend sends where they are in the sentence
     const step = phase && phase !== "searching" ? { phase, words: labelSpan ? running.question.slice(labelSpan.start, labelSpan.end).trim() || null : null } : undefined;
-    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks.slice(-5), { offset: running.text.length, text }] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}), ...(step ? { step } : {}) } });
+    // the step it leaves joins the trail (a handful: the last ones)
+    const moved = step && running.step && (running.step.phase !== step.phase || running.step.words !== step.words);
+    const done = moved ? { done: [...(running.done ?? []), running.step!].slice(-STEPS_SHOWN) } : {};
+    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks.slice(-5), { offset: running.text.length, text }] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}), ...(step ? { step } : {}), ...done } });
   });
 
   // another window deleted or cleared it, or its account went

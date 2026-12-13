@@ -243,6 +243,8 @@ export interface AskChoiceOption {
   at?: number;
   /** an account's, for its mark */
   accountId?: number;
+  /** an email's opening words, as its list row shows them */
+  snippet?: string;
 }
 
 /**

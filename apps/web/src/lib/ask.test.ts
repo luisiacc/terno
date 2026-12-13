@@ -178,8 +178,13 @@ describe("a task's landing while Ask isn't showing (plan 446, Codex review)", ()
       expect(useAsk.getState().readyDraft).toMatchObject({ handoff });
       await land({ status: "reminded", reminded: { reminder: { threadId: 4, dueAt: Date.now() + 3_600_000, kind: "always" }, subject: "Game tickets" } });
       expect((await import("~/state/app")).getApp().dialog).toBe("palette");
-      // ask446-r01: its snack names the email, as nothing else on screen does
-      expect((await import("./snack")).useSnack.getState().current?.message).toMatch(/^I'll remind you about “Game tickets” /);
+      // ask446-r01: its snack names the email, as nothing else on screen does; r02: its Undo says the reminder went
+      const { useSnack, runUndo } = await import("./snack");
+      const set = useSnack.getState().current!;
+      expect(set.message).toMatch(/^I'll remind you about “Game tickets” /);
+      await runUndo(set.action!.undo!);
+      await vi.waitFor(() => expect(useSnack.getState().current?.message).toBe("Reminder removed"));
+      expect(rpc.calls.some((c) => c.method === "reminders.restore")).toBe(true);
       // a decline is the task's: Ask keeps it in the request's frame (`task`), as its question back
       await land({ status: "unsupported", reason: "several" });
       expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true });
@@ -241,6 +246,40 @@ describe("a new question from the header (plan 270)", () => {
     startOver("x".repeat(1001));
     expect(rpc.calls.filter((c) => c.method === "ai.ask")).toEqual([]);
     expect(useAsk.getState().conversationId).toBe(7);
+  });
+});
+
+describe("a task's progress (plan 446, ask446-r02)", () => {
+  it("keeps the steps it went through as a trail, the one underway apart; a repeat isn't a step", () => {
+    useAsk.setState({ running: { requestId: "r1", question: "reply to Isla about sprint planning", text: "", chunks: [], older: null, searchingOlder: false } });
+    const ev = rpc.events.get("aiAsk")!;
+    ev({ requestId: "r1", phase: "understanding" });
+    ev({ requestId: "r1", phase: "understanding" });
+    ev({ requestId: "r1", phase: "searchingMail", labelSpan: { start: 20, end: 35 } });
+    ev({ requestId: "r1", phase: "readingMail" });
+    expect(useAsk.getState().running).toMatchObject({
+      step: { phase: "readingMail", words: null },
+      done: [{ phase: "understanding", words: null }, { phase: "searchingMail", words: "sprint planning" }],
+    });
+    useAsk.setState({ running: null });
+  });
+
+  it("a task stopped on its way stays the task's, and says nothing was done; a question stopped is as before", async () => {
+    const cancelled = { code: "CANCELLED", message: "stopped" };
+    rpc.fail.set("ai.ask", cancelled);
+    try {
+      useAsk.setState({ running: null, notice: null, conversationId: null, turns: [] });
+      askQuestion("write to Sam saying hi");
+      const { requestId } = useAsk.getState().running!;
+      rpc.events.get("aiAsk")!({ requestId, phase: "understanding" });
+      await vi.waitFor(() => expect(useAsk.getState().running).toBeNull());
+      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "Stopped. Nothing was written or set. Press Return to ask again.", task: true });
+      askQuestion("when is the dentist?");
+      await vi.waitFor(() => expect(useAsk.getState().running).toBeNull());
+      expect(useAsk.getState().notice).toEqual({ question: "when is the dentist?", text: "Stopped before an answer. Press Return to ask again." });
+    } finally {
+      rpc.fail.delete("ai.ask");
+    }
   });
 });
 

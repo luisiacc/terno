@@ -39,6 +39,8 @@ export interface ThreadHandle {
   accountId: number;
   subject: string;
   lastDate: number;
+  /** its list snippet, so a choice between emails shows what each says (ask446-r02) */
+  snippet?: string;
   /** read in full (headers of every message) */
   read: boolean;
 }
@@ -100,12 +102,12 @@ export class TaskLoop {
     return { ...p, id };
   }
 
-  private thread(t: Pick<ThreadSummary, "id" | "accountId" | "subject" | "lastDate">): string {
+  private thread(t: Pick<ThreadSummary, "id" | "accountId" | "subject" | "lastDate"> & { snippet?: string }): string {
     let id = this.byThread.get(t.id);
     if (!id) {
       id = `t${this.byThread.size + 1}`;
       this.byThread.set(t.id, id);
-      this.threads.set(id, { threadId: t.id, accountId: t.accountId, subject: t.subject, lastDate: t.lastDate, read: false });
+      this.threads.set(id, { threadId: t.id, accountId: t.accountId, subject: t.subject, lastDate: t.lastDate, ...(t.snippet ? { snippet: t.snippet } : {}), read: false });
     }
     return id;
   }

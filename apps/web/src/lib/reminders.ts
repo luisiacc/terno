@@ -68,7 +68,8 @@ export async function setReminder(threadIds: readonly number[], dueAt: number, k
 /** The snack for reminders just set, its Undo back to exactly what was there (plan 446: Ask's sets one too). */
 /** `about`: the one conversation's subject, where nothing on screen says which (plan 446: set from a sentence in Ask) */
 export function announceSet(rows: readonly Reminder[], replaced: readonly Reminder[], dueAt: number, kind: ReminderKind, about?: string): void {
-  const undo = registerUndo(() => client.call("reminders.restore", { drop: [...rows], put: [...replaced] }).then(() => undefined));
+  // set from a sentence (`about`), nothing on screen shows it went either: Undo says so (ask446-r02)
+  const undo = registerUndo(() => client.call("reminders.restore", { drop: [...rows], put: [...replaced] }).then(() => { if (about) snack(t("remind.snack.undone")); }));
   const when = reminderWhen(dueAt);
   const said = about?.trim() && rows.length === 1 && kind !== "noReply" ? t("remind.snack.setAbout", { subject: about.trim(), when }) : t(kind === "noReply" ? "remind.snack.setNoReply" : "remind.snack.set", { count: rows.length, when });
   snack.success(said, {

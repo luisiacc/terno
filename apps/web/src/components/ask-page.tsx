@@ -427,7 +427,11 @@ function TaskChoice({ echo }: { echo: boolean }) {
   );
 }
 
-/** A task's choice, as rows of the list Ask shows: ↑↓ and Return pick, like a source. An account wears its mark; an email says who and when, as the lists do. */
+/**
+ * A task's choice, as rows of the list Ask shows: ↑↓ and Return pick, like a source. What tells a row apart sits beside its
+ * name (an address, an email's opening words: ask446-r02, it was at the far edge); an account wears its mark; an email says
+ * who and when at the end, as the lists do.
+ */
 function ChoiceOptions() {
   const choice = useAsk((s) => s.choice?.choice);
   const accounts = useApp((s) => s.accounts);
@@ -436,7 +440,9 @@ function ChoiceOptions() {
     <CommandGroup forceMount value="ask-choice">
       {choice.options.map((o) => {
         const account = o.accountId === undefined ? undefined : accounts.find((a) => a.id === o.accountId);
-        const detail = [o.detail === o.title ? "" : o.detail, o.at === undefined ? "" : listDate(o.at)].filter(Boolean).join(" · ");
+        const email = o.at !== undefined;
+        const beside = email ? (o.snippet ?? "") : o.detail === o.title ? "" : o.detail;
+        const end = email ? [o.detail, listDate(o.at!)].filter(Boolean).join(" · ") : "";
         return (
           <CommandItem key={o.id} forceMount value={`choice\u0000${o.id}`} data-testid="ask-choice-option" onSelect={() => answerChoice({ optionId: o.id })}>
             {/* the diamond in an icon's box, so the names start where a glyph's row's label does */}
@@ -445,8 +451,11 @@ function ChoiceOptions() {
                 <AccountMark color={account.color} />
               </span>
             )}
-            <span className="truncate">{o.title}</span>
-            {detail && <CommandDescription className="tabular">{detail}</CommandDescription>}
+            <span className="flex min-w-0 flex-1 items-baseline gap-2">
+              <span className="max-w-[60%] shrink-0 truncate">{o.title}</span>
+              {beside && <span className="min-w-0 truncate font-normal text-muted-foreground">{beside}</span>}
+            </span>
+            {end && <CommandDescription className="shrink-0 tabular">{end}</CommandDescription>}
           </CommandItem>
         );
       })}
@@ -490,43 +499,46 @@ function typedAnswer(value: string): boolean {
   return true;
 }
 
-function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** plan 270: the header says this question (not words typed over it) */ titled?: boolean }) {
+export function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** plan 270: the header says this question (not words typed over it) */ titled?: boolean }) {
   const running = useAsk((s) => s.running);
   // plan 162 (after ai162-r05): a follow-up's question heads its answer from the start, as it will once done (the header
   // holds only the first's place alone)
   const alone = useAsk((s) => s.turns.length === 0) && titled;
   if (!running) return null;
-  const { older, searchingOlder, text, chunks, question, reading, step } = running;
+  const { older, searchingOlder, text, chunks, question, reading, step, done } = running;
   const settled = chunks[0]?.offset ?? text.length;
   // plan 369: a long reading says how much it reads (after the servers' fetch, when there was one); plan 446: a task, its step
   const looking = step ? stepText(step) : reading !== undefined ? t("ask.reading", { count: reading }) : searchingOlder ? (older ? t("ask.older.progress", { done: older.done, total: older.total }) : t("ask.older.looking")) : t("ask.looking");
   return (
     <section ref={ref} className="space-y-1.5" data-testid="ask-running">
       <h3 className={alone ? "sr-only" : "text-sm font-medium"} data-testid="ask-question">{question}</h3>
-      {text ? (
-        // plan 162 (after ai162-r03): its citations as the marks they'll be, never "[1]" until the end
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid="ask-streaming">
-          <span>{streamingText(text.slice(0, settled))}</span>
-          {chunks.map((chunk) => (
-            <span key={chunk.offset} data-testid="ask-chunk" className="stream-piece">
-              {streamingText(chunk.text)}
-            </span>
-          ))}
-        </p>
-      ) : step ? (
-        // plan 446 (ask446-r01): a task's step and its Stop on one line, Stop a quiet button, not a word under it
-        <div className="flex min-h-7 items-center gap-3">
-          <p className="flex min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground" data-testid="ask-looking">
+      {/* plan 446 (ask446-r02): a task's steps done stay, ticked, above the one underway */}
+      {!text &&
+        done?.map((d, i) => (
+          <p key={i} className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="ask-step-done">
+            <Check className="size-3.5 shrink-0" /> <span className="truncate">{stepText(d).replace(/…$/, "")}</span>
+          </p>
+        ))}
+      {/* one Stop, the same element throughout (ask446-r02: a step's arrival swapped it, so a focused Stop lost focus and
+          Return stopped nothing): beside what it's looking for, under the words once they come */}
+      <div className={text ? "space-y-1.5" : "flex min-h-7 items-center gap-3"}>
+        {text ? (
+          // plan 162 (after ai162-r03): its citations as the marks they'll be, never "[1]" until the end
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed" data-testid="ask-streaming">
+            <span>{streamingText(text.slice(0, settled))}</span>
+            {chunks.map((chunk) => (
+              <span key={chunk.offset} data-testid="ask-chunk" className="stream-piece">
+                {streamingText(chunk.text)}
+              </span>
+            ))}
+          </p>
+        ) : (
+          <p className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm", step ? "text-foreground" : "text-muted-foreground")} data-testid="ask-looking">
             <Spinner className="size-3.5 shrink-0" /> <span className="truncate">{looking}</span>
           </p>
-          <Button variant="ghost" size="xs" className="-me-2 shrink-0 text-muted-foreground hover:text-foreground" data-testid="ask-stop" onKeyDown={stopKeys} onClick={() => stopAsking()}>{t("ask.stop")}</Button>
-        </div>
-      ) : (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="ask-looking">
-          <Spinner className="size-3.5" /> {looking}
-        </p>
-      )}
-      {!step || text ? <Button variant="link-secondary" size="xs" data-testid="ask-stop" onKeyDown={stopKeys} onClick={() => stopAsking()}>{t("ask.stop")}</Button> : null}
+        )}
+        <Button variant={text ? "link-secondary" : "ghost"} size="xs" className={text ? undefined : "-me-2 shrink-0 text-muted-foreground hover:text-foreground"} data-testid="ask-stop" onKeyDown={stopKeys} onClick={() => stopAsking()}>{t("ask.stop")}</Button>
+      </div>
     </section>
   );
 }
@@ -854,7 +866,7 @@ function HistoryLink({ esc }: { /** Esc goes there (plan 364): the line says so 
 }
 
 /** The page's own keys: Esc stops first, the follow-up box types, arrows walk the sources (and say so below). */
-function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped }: {
+function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped, list }: {
   disabled: boolean;
   onWalk: (walking: boolean) => void;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -863,6 +875,8 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped 
   /** plan 446: a task's rows are under it: Return with nothing typed is the chosen row's */
   rows: boolean;
   onTyped: (text: string) => void;
+  /** plan 446 (ask446-r02): the list its arrows walk, while they do (or a task's rows show): it's said as the box's */
+  list: string | null;
 }) {
   // plan 165: a follow-up half typed when a source or a pin closed the dialog is there when it comes back
   const conversationId = useAsk((s) => s.conversationId);
@@ -879,13 +893,22 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped 
   const running = useAsk((s) => s.running !== null);
   const armed = useRef(false);
   // plan 162 (Codex review): a follow-up that failed or found nothing keeps its words here too, selected, unless typed over.
-  // Plan 446: not a task's: its words are the header's, which takes changed ones
-  const missed = useAsk((s) => s.error?.question ?? (s.notice?.task ? null : s.notice?.question) ?? null);
+  // Plan 446 (ask446-r02): a task declined or stopped too: its words to change and send again
+  const missed = useAsk((s) => s.error?.question ?? s.notice?.question ?? null);
+  const selectNext = useRef(false);
   useEffect(() => {
     if (missed === null || value !== "") return;
+    selectNext.current = true;
     setValue(missed);
-    requestAnimationFrame(() => ref.current?.select());
   }, [missed]);
+  // selected as they show, before a key can land after them (ask446-r02: a frame later, typing went on the end)
+  useLayoutEffect(() => {
+    if (!selectNext.current) return;
+    selectNext.current = false;
+    ref.current?.select();
+  }, [value]);
+  // plan 446 (ask446-r02): the row the arrows chose, said as the box's own (a combobox's active descendant)
+  const chosenRow = useCommandState((state) => state.selectedItemId);
   useLayoutEffect(() => ref.current?.focus(), []);
   const walk = (on: boolean) => {
     armed.current = on;
@@ -898,6 +921,11 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped 
         data-testid="ask-follow-up"
         data-ask-followup
         aria-label={placeholder}
+        role={list ? "combobox" : undefined}
+        aria-expanded={list ? true : undefined}
+        aria-autocomplete={list ? "list" : undefined}
+        aria-controls={list ?? undefined}
+        aria-activedescendant={list && chosenRow ? chosenRow : undefined}
         placeholder={disabled ? t("ask.tooLong") : placeholder}
         disabled={disabled}
         value={value}
@@ -1113,8 +1141,18 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
   const firstRow = choice?.choice.options[0] ? `choice\u0000${choice.choice.options[0].id}` : ready ? "ask-open-draft" : null;
   const rowsOf = choice?.choice.token ?? ready?.question ?? null;
   useLayoutEffect(() => {
-    if (firstRow) chooseAskRow(firstRow);
+    if (!firstRow) return;
+    chooseAskRow(firstRow);
+    // the keys are the box's again (ask446-r02: a row clicked kept them, so the next question's arrows did nothing)
+    followUp.current?.focus({ preventScroll: true });
   }, [rowsOf]);
+  // the list the box's arrows walk, once it's there: its id, for the box to name (cmdk gives the list its own)
+  const choiceListRef = useRef<HTMLDivElement>(null);
+  const [listIds, setListIds] = useState<{ choice: string | null; sources: string | null }>({ choice: null, sources: null });
+  useLayoutEffect(() => {
+    const ids = { choice: choiceListRef.current?.id || null, sources: sourcesRef.current?.id || null };
+    if (ids.choice !== listIds.choice || ids.sources !== listIds.sources) setListIds(ids);
+  });
   return (
     <>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 ps-3 pe-2.5 text-sm" data-testid="ask-header">
@@ -1161,7 +1199,7 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
             </div>
           </div>
           {choiceShown ? (
-            <CommandList label={t("ask.task.choice.rows")} data-testid="ask-choice-list" className="max-h-[8.375rem] shrink-0 overflow-y-auto border-t border-border/60 px-1.5 pt-1.5 pb-1.5">
+            <CommandList ref={choiceListRef} label={t("ask.task.choice.rows")} data-testid="ask-choice-list" className="max-h-[8.375rem] shrink-0 overflow-y-auto border-t border-border/60 px-1.5 pt-1.5 pb-1.5">
               <ChoiceOptions />
               <ReadyDraft />
             </CommandList>
@@ -1177,7 +1215,7 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
               </CommandGroup>
             </CommandList>
           )}
-          <FollowUp disabled={atLimit || !enabled} onWalk={setWalking} inputRef={followUp} placeholder={placeholder} rows={choiceShown} onTyped={setTypedWords} />
+          <FollowUp disabled={atLimit || !enabled} onWalk={setWalking} inputRef={followUp} placeholder={placeholder} rows={choiceShown} onTyped={setTypedWords} list={choiceShown ? listIds.choice : walking && chosen !== null ? listIds.sources : null} />
       </div>
       <AskHints where={where} sources={sourceCount} end={session} enter={enter} closes={alone} />
     </>
@@ -1197,11 +1235,18 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
   // plan 162 (after ai162-r01): a request that found nothing, or failed, keeps its words in the field, selected, to change
   // or send again (they were cleared, so the user retyped them)
   const missed = notice?.question ?? error?.question ?? null;
+  const selectNext = useRef(false);
   useEffect(() => {
     if (missed === null || value !== "") return;
+    selectNext.current = true;
     setValue(missed);
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-testid=palette-input]")?.select());
   }, [missed]);
+  // selected as they show, before a key can land after them (ask446-r02: a frame later, typing went on the end)
+  useLayoutEffect(() => {
+    if (!selectNext.current) return;
+    selectNext.current = false;
+    document.querySelector<HTMLInputElement>("[data-testid=palette-input]")?.select();
+  }, [value]);
   return (
     <>
       <CommandInput

@@ -212,6 +212,8 @@ describe("plan 446: a reply, and a reminder, on an email the loop finds", () => 
     expect(c.options).toHaveLength(2);
     // ask446-r01: who sent it, and its date apart for the renderer to word (never an ISO day in the row)
     expect(c.options.map((o) => [o.detail, o.at])).toEqual(expect.arrayContaining([[ANA.name, NOW - 3 * 86_400_000], [ANA.name, NOW - 86_400_000]]));
+    // ask446-r02: and what each says, as its list row does
+    expect(c.options.map((o) => o.snippet).sort()).toEqual(["First contract.", "The other contract."]);
     const r = as(await t.choose(c.token, { optionId: c.options[1]!.id }), "handoff").handoff;
     expect(r.mode).toBe("reply");
   });

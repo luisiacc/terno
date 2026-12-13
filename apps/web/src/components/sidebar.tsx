@@ -15,7 +15,7 @@ import { getApp, navigate, setApp, useApp, type AppState, ownList } from "~/stat
 import { openSettings } from "~/lib/settings-place";
 import { useReminders } from "~/lib/reminders";
 import { aiFeaturesOffered, followupsOffered, todayOffered } from "~/lib/ai";
-import { askReachable, toggleAsk } from "~/lib/palette-open";
+import { askReachable, toggleAsk, usePalettePage } from "~/lib/palette-open";
 import { useSetup } from "~/lib/first-run";
 import { isMac } from "~/lib/select";
 import { openPeople } from "~/lib/people";
@@ -42,6 +42,7 @@ import { ProOfferCard, ProUpgradePrompt } from "./pro-offer-card";
 import { AskOfferPopover } from "./ask-offer-popover";
 import { useAskOffer } from "~/lib/ask-offer";
 import { useAsk } from "~/lib/ask";
+import { Spinner } from "@terno/ui/components/spinner";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSquares } from "./space-squares";
@@ -404,8 +405,15 @@ function AskRow() {
   const setupOpen = useSetup((st) => st.open);
   const shown = useApp((s) => askReachable(s, setupOpen));
   const offer = useAskOffer((s) => s.open);
-  // plan 446: a task's draft or reminder that came while Ask was closed waits in Ask
+  // plan 446: a task's draft or reminder that came while Ask was closed waits in Ask; ask446-r02: and a question it has, and
+  // work still going on while Ask is closed, are seen from here too
   const waiting = useAsk((s) => s.readyDraft !== null);
+  const asking = useAsk((s) => s.choice !== null && s.running === null);
+  const paletteOpen = useApp((s) => s.dialog === "palette");
+  const askPage = usePalettePage((s) => s.page === "ask");
+  const showing = paletteOpen && askPage;
+  const working = useAsk((s) => s.running !== null) && !showing;
+  const state = working ? t("sidebar.askWorking") : waiting ? t("sidebar.askWaiting") : asking ? t("sidebar.askQuestion") : undefined;
   const row = useRef<HTMLButtonElement>(null);
   if (!shown) return <span className="flex-1" />;
   const keys = shortcutsFor("ask.open", undefined, isMac)[0];
@@ -420,14 +428,16 @@ function AskRow() {
         variant="ghost"
         size="sm"
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
-        aria-description={waiting ? t("sidebar.askWaiting") : undefined}
+        aria-description={state}
         className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
         onClick={(e) => toggleAsk(e.currentTarget)}
       >
         <AiMark className="text-sidebar-glyph" />
         <span className="min-w-0 truncate text-left">{t("sidebar.ask")}</span>
         {/* plan 446 (ask446-r01): what a task left waiting in Ask is seen from here, as unread mail is: its dot */}
-        <span className="flex min-w-0 flex-1 items-center">{waiting && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-unread" />}</span>
+        <span className="flex min-w-0 flex-1 items-center">
+          {working ? <Spinner aria-hidden className="size-3 shrink-0" /> : (waiting || asking) && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-unread" />}
+        </span>
         {/* the key is said by aria-keyshortcuts, not read into the name */}
         {keys && (
           <span aria-hidden className="shrink-0">
