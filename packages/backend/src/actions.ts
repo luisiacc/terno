@@ -114,6 +114,11 @@ interface Preview {
   categoryName: string | null;
   applying: boolean;
   stop: boolean;
+  /**
+   * Plan 446 §3.7: the window's space when it began (null: every account). What it planned with, found and acts on keep
+   * to it; apart from `accounts`, the ones it found mail in.
+   */
+  scope: ReadonlySet<number> | null;
   accounts: Set<number>;
   /** what the rule found that the action has nothing to do to */
   ineligible: number;
@@ -132,6 +137,7 @@ const groupKey = (g: { name: string; domain: string; subject: string }) => `${g.
 const stampOf = (f: ActionThreadFacts) => ({ lastDate: f.lastDate, messageCount: f.messageCount });
 const domainOf = (email: string) => email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 const targetCategory = (plan: ActionPlan) => (plan.action.type === "moveToCategory" ? plan.action.categoryId : undefined);
+const inScope = (scope: ReadonlySet<number> | null, accountId: number) => scope === null || scope.has(accountId);
 
 /** Whether the action has anything to do to this thread, wherever the sentence looks. */
 export function eligible(plan: ActionPlan, f: ActionThreadFacts): boolean {
@@ -245,8 +251,11 @@ export class ActionsService {
   }
 
   private keep(p: Preview): { keep: ActionKeep; conditions: Condition[] } {
-    const { conditions } = p.plan;
-    if (conditions.some((c) => c.field === "ageDays")) return { keep: { kind: "hidden" }, conditions };
+    const planned = p.plan.conditions;
+    if (planned.some((c) => c.field === "ageDays")) return { keep: { kind: "hidden" }, conditions: planned };
+    // plan 446 §3.7: a rule holds one account at most, so a space of several can't be kept as one; a space of one is its condition
+    if (p.scope !== null && p.scope.size !== 1) return { keep: { kind: "disabled", reason: "accounts" }, conditions: planned };
+    const conditions = p.scope === null ? planned : withAccount(planned, [...p.scope][0]!);
     if (p.categoryForwards) return { keep: { kind: "disabled", reason: "forwarding" }, conditions };
     if (p.unchecked.size > 0) return { keep: { kind: "disabled", reason: "exceptions" }, conditions };
     // a dropped group isn't a sender (revision 6): only a domain that's wholly dropped, and nobody's shared one, can say it
@@ -311,7 +320,10 @@ export class ActionsService {
       const ai = await this.model();
       const now = this.b.now();
       const categories = await store.categories.list();
-      const accounts = await store.accounts.list();
+      const all = await store.accounts.list();
+      // plan 446 §3.7: the space's accounts that are still here; the planner knows of no other, nor their folders
+      const scope = params.accounts ? new Set(params.accounts.filter((id) => all.some((a) => a.id === id))) : null;
+      const accounts = all.filter((a) => inScope(scope, a.id));
       const plan = await ai.planAction(
         {
           sentence: params.sentence,
@@ -319,13 +331,15 @@ export class ActionsService {
           timezone: params.timezone,
           accounts: accounts.map((a) => ({ id: a.id, email: a.email, displayName: a.displayName })),
           categories: categories.map((c) => ({ id: c.id, name: c.name })),
-          folders: (await store.folders.list()).filter((f) => f.selectable).map((f) => ({ accountId: f.accountId, key: f.key, name: f.path.at(-1) ?? f.key })),
+          folders: (await store.folders.list()).filter((f) => f.selectable && inScope(scope, f.accountId)).map((f) => ({ accountId: f.accountId, key: f.key, name: f.path.at(-1) ?? f.key })),
           now,
         },
         signal,
       );
       if (!plan) return { status: "refused" };
       if (!plan.conditions.length) return { status: "noCondition" };
+      // only listed folders pass the planner: one outside the space is never a place this sends mail
+      if (plan.action.type === "moveToFolder" && !inScope(scope, plan.action.accountId)) return { status: "refused" };
       const category = categories.find((c) => c.id === targetCategory(plan));
       const p: Preview = {
         id: globalThis.crypto.randomUUID(),
@@ -356,6 +370,7 @@ export class ActionsService {
         categoryName: plan.action.type === "createCategory" ? plan.action.name : (category?.name ?? null),
         applying: false,
         stop: false,
+        scope,
         accounts: new Set(),
         ineligible: 0,
         clearGeneration,
@@ -404,6 +419,8 @@ export class ActionsService {
       if (threads.length) {
         const facts = await store.filters.actionFacts(threads, targetCategory(p.plan));
         for (const f of facts) {
+          // outside the space: not found here, and not counted as done either
+          if (!inScope(p.scope, f.accountId)) continue;
           if (!eligible(p.plan, f)) {
             p.ineligible++;
             continue;
@@ -564,8 +581,9 @@ export class ActionsService {
       // the preview's order, newest first, whatever order a store answers in
       for (const id of slice) {
         const f = facts.get(id);
-        // plan 211: an account the AI may not read sends nothing to the check (its conversations stay unchecked: left out)
-        if (!f || !this.b.gate.ai(f.accountId)) continue;
+        // plan 211: an account the AI may not read sends nothing to the check (its conversations stay unchecked: left out);
+        // plan 446: nor one outside the space
+        if (!f || !this.b.gate.ai(f.accountId) || !inScope(p.scope, f.accountId)) continue;
         const { name, domain, subject } = groupOf(f);
         const key = groupKey({ name, domain, subject });
         let g = byKey.get(key);
@@ -660,6 +678,9 @@ export class ActionsService {
     const p = this.held(params.previewId, clientId);
     if (p.scanning || p.check === "needed" || p.applying) throw new RpcError("BAD_REQUEST", L("errors.ai.actionNotReady"));
     const ruleOnly = savesRuleOnly(this.info(p));
+    // plan 446 §3.7: the space as the window has it now can only narrow the one the preview was made in
+    const shown = params.accounts ? new Set(params.accounts) : null;
+    const scope: ReadonlySet<number> | null = p.scope === null ? shown : shown === null ? p.scope : new Set([...p.scope].filter((id) => shown.has(id)));
     p.applying = true;
     const { plan } = p;
     const targets = this.rows(p).filter((id) => this.ticked(p, id));
@@ -685,7 +706,8 @@ export class ActionsService {
       for (const id of chunk) {
         const f = facts.get(id);
         const stamp = p.stamps.get(id);
-        if (!f || !stamp || f.lastDate !== stamp.lastDate || f.messageCount !== stamp.messageCount || !eligible(plan, f)) changed++;
+        // each slice read again (revision 10), its account still in the space whether or not a rule is saved
+        if (!f || !stamp || f.lastDate !== stamp.lastDate || f.messageCount !== stamp.messageCount || !eligible(plan, f) || !inScope(scope, f.accountId)) changed++;
         else if (spares(plan, f) && !included.has(id)) spared++;
         else out.push(id);
       }
@@ -737,9 +759,11 @@ export class ActionsService {
       const { keep, conditions } = this.keep(p);
       if (params.future && keep.kind === "ok" && !p.stop) {
         // forwarding is read again: a rule a model wrote never sends mail anywhere (revision 1)
-        const now = (await store.categories.list()).find((c) => c.id === categoryId);
+        const into = (await store.categories.list()).find((c) => c.id === categoryId);
+        // plan 446: a space's one account that left it gets no rule from here
+        const left = p.scope !== null && [...p.scope].some((id) => !inScope(scope, id));
         // or gone since the preview: with no rows, nothing else would have found that out
-        if (now?.forward?.enabled || (categoryId !== null && !now)) filterFailed = true;
+        if (into?.forward?.enabled || (categoryId !== null && !into) || left) filterFailed = true;
         else {
           try {
             const f = await ops.ensureFilter(this.ruleFor(plan, conditions, categoryId), capFilterName(plan.summary));
@@ -831,6 +855,10 @@ export class ActionsService {
     await this.ops!.categoriesChanged();
   }
 }
+
+/** A space's one account, as a rule's condition (one the rule already holds isn't said twice). */
+const withAccount = (conditions: readonly Condition[], accountId: number): Condition[] =>
+  conditions.some((c) => c.field === "account" && c.value === accountId && !c.negate) ? [...conditions] : [...conditions, { field: "account", op: "is", value: accountId }];
 
 const dayIn = (ms: number, timezone: string): string => {
   try {

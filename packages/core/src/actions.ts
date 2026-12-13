@@ -24,8 +24,8 @@ export interface ActionPlan {
   meaning: boolean;
 }
 
-/** Whether "+ new mail too" can be offered, and why not. */
-export type ActionKeep = { kind: "ok" } | { kind: "hidden" } | { kind: "disabled"; reason: "forwarding" | "exceptions" };
+/** Whether "+ new mail too" can be offered, and why not (plan 446: `accounts`, a space of several, which a rule can't name). */
+export type ActionKeep = { kind: "ok" } | { kind: "hidden" } | { kind: "disabled"; reason: "forwarding" | "exceptions" | "accounts" };
 
 /** Plan 162 (after ai162-r05): why a shown row isn't plainly a match: the check's verdict, unchecked, or starred or replied */
 export type ActionRowTag = "leftOut" | "unchecked" | "protected";

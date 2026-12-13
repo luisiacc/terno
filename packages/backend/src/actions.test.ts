@@ -91,18 +91,18 @@ async function setup(o: { cloud?: boolean; similarCap?: number } = {}) {
     await backend.ingestSliced([m], true);
     return threadOf(backend.store, m.providerMsgId!);
   };
-  const start = async (plan: Record<string, unknown> = {}, c = client): Promise<AiActionStart> => {
+  const start = async (plan: Record<string, unknown> = {}, c = client, accounts?: number[]): Promise<AiActionStart> => {
     model.plan = planWire(plan);
-    return c.call("ai.actionStart", { requestId: crypto.randomUUID(), sentence: "the sentence", timezone: "UTC" });
+    return c.call("ai.actionStart", { requestId: crypto.randomUUID(), sentence: "the sentence", timezone: "UTC", ...(accounts ? { accounts } : {}) });
   };
-  /** the preview once it's done looking */
-  const preview = async (plan: Record<string, unknown> = {}): Promise<ActionPreviewInfo> => {
-    const r = await start(plan);
+  /** the preview once it's done looking (plan 446: in a space, with `accounts`) */
+  const preview = async (plan: Record<string, unknown> = {}, accounts?: number[]): Promise<ActionPreviewInfo> => {
+    const r = await start(plan, client, accounts);
     if (r.status !== "preview") throw new Error(`expected a preview, got ${r.status}`);
     await vi.waitFor(async () => expect((await client.call("ai.actionToggle", { previewId: r.preview.previewId, threadId: 1e9, included: false })).scanning).toBe(false));
     return client.call("ai.actionToggle", { previewId: r.preview.previewId, threadId: 1e9, included: true });
   };
-  const apply = (p: ActionPreviewInfo, future = false) => client.call("ai.actionApply", { previewId: p.previewId, future });
+  const apply = (p: ActionPreviewInfo, future = false, accounts?: number[]) => client.call("ai.actionApply", { previewId: p.previewId, future, ...(accounts ? { accounts } : {}) });
   const check = (p: ActionPreviewInfo, o: { skip?: boolean } = {}) => client.call("ai.actionCheck", { previewId: p.previewId, requestId: crypto.randomUUID(), ...o });
   const fact = async (id: number) => (await backend.store.filters.actionFacts([id]))[0]!;
   const rows = async (p: ActionPreviewInfo, leftOut = false) => (await client.call("ai.actionPage", { previewId: p.previewId, offset: 0, limit: 500, leftOut })).items.map((t) => t.id);
@@ -985,5 +985,91 @@ describe("plan 211: the check and an account with AI off", () => {
     client.on("aiAction", (e) => void ended.push(e));
     await client.call("accounts.update", { id: account.id, ai: false });
     await vi.waitFor(() => expect(ended).toContainEqual({ previewId: held.previewId, ended: "failed" }));
+  });
+});
+
+describe("plan 446: a space's preview keeps to its accounts", () => {
+  async function spaced() {
+    const s = await setup();
+    const make = async (email: string) => (await s.backend.store.accounts.create({ kind: "imap", email, displayName: email, color: "brown", now: 0 })).account;
+    const b = await make("b@terno.test");
+    const c = await make("c@terno.test");
+    await s.backend.store.folders.replace(c.id, [{ key: "Elsewhere", path: ["Elsewhere"], selectable: true }]);
+    return { ...s, a: s.account, b, c };
+  }
+
+  it("plans with, finds and acts on the space's mail only; mail outside it stays as it was", async () => {
+    const { model, put, preview, apply, fact, rows, a, b, c } = await spaced();
+    const inA = await put();
+    const inB = await put({ accountId: b.id });
+    const inC = await put({ accountId: c.id });
+    const p = await preview({}, [a.id, b.id]);
+    // the planner never hears of an account outside, nor its folders
+    const told = model.plans.map((q) => [q.system, ...q.messages.map((m) => promptText(m.content))].join()).join();
+    expect(told).toContain("b@terno.test");
+    expect(told).not.toContain("c@terno.test");
+    expect(told).not.toContain("Elsewhere");
+    expect(p.found).toBe(2);
+    expect(await rows(p)).toEqual(expect.arrayContaining([inA, inB]));
+    expect(await rows(p)).not.toContain(inC);
+    const r = await apply(p);
+    expect(r).toMatchObject({ done: 2, changed: 0, filterSaved: false });
+    expect((await fact(inA)).inInbox).toBe(false);
+    expect((await fact(inB)).inInbox).toBe(false);
+    expect((await fact(inC)).inInbox).toBe(true);
+  });
+
+  it("the check hears only of the space's conversations", async () => {
+    const { model, put, preview, check, a, b, c } = await spaced();
+    await put({ from: { name: "Ana", email: "ana@acme.test" } });
+    await put({ accountId: b.id, from: { name: "Bo", email: "bo@inside.test" } });
+    await put({ accountId: c.id, from: { name: "Cy", email: "cy@outside.test" } });
+    const r = await check(await preview({ meaning: true }, [a.id, b.id]));
+    if (r.status !== "done") throw new Error(r.status);
+    const sent = model.checks.map((q) => promptText(q.messages[0]!.content)).join();
+    expect(sent).toContain("inside.test");
+    expect(sent).not.toContain("outside.test");
+    expect(r.preview).toMatchObject({ found: 2, unchecked: 0 });
+  });
+
+  it("a space of several can't keep it as a rule, and says why", async () => {
+    const { backend, put, preview, apply, a, b } = await spaced();
+    await put();
+    const p = await preview({ future: true }, [a.id, b.id]);
+    expect(p.keep).toEqual({ kind: "disabled", reason: "accounts" });
+    expect(await apply(p, true)).toMatchObject({ done: 1, filterSaved: false });
+    expect(await backend.store.filters.list()).toEqual([]);
+  });
+
+  it("a space of one keeps it as a rule for that account alone", async () => {
+    const { backend, put, preview, apply, fact, b } = await spaced();
+    await put({ accountId: b.id });
+    const p = await preview({ future: true }, [b.id]);
+    expect(p.keep).toEqual({ kind: "ok" });
+    expect(p.keepConditions).toContainEqual({ field: "account", op: "is", value: b.id });
+    expect(await apply(p, true)).toMatchObject({ done: 1, filterSaved: true });
+    const [f] = await backend.store.filters.list();
+    expect(f!.rule.conditions).toContainEqual({ field: "account", op: "is", value: b.id });
+    // new mail in that account is filed; the same mail elsewhere isn't
+    const there = await put({ accountId: b.id, subject: "Invoice 2" });
+    const elsewhere = await put({ subject: "Invoice 3" });
+    expect((await fact(there)).inInbox).toBe(false);
+    expect((await fact(elsewhere)).inInbox).toBe(true);
+  });
+
+  it("an account that left the space before Apply is left alone, and gets no rule", async () => {
+    const { backend, put, preview, apply, fact, a, b } = await spaced();
+    const inA = await put();
+    const inB = await put({ accountId: b.id });
+    const r = await apply(await preview({}, [a.id, b.id]), false, [a.id]);
+    expect(r).toMatchObject({ done: 1, changed: 1 });
+    expect((await fact(inA)).inInbox).toBe(false);
+    expect((await fact(inB)).inInbox).toBe(true);
+    // a space of one whose account left: nothing done, no rule for it
+    const inB2 = await put({ accountId: b.id, subject: "Invoice 4" });
+    const q = await preview({ future: true }, [b.id]);
+    expect(await apply(q, true, [a.id])).toMatchObject({ done: 0, filterSaved: false, filterFailed: true });
+    expect((await fact(inB2)).inInbox).toBe(true);
+    expect(await backend.store.filters.list()).toEqual([]);
   });
 });

@@ -1827,14 +1827,18 @@ export const contract = {
    * autocomplete index (exact tokens, in memory; no model). `ready: false`: the index isn't there yet, and nobody's named.
    */
   "senders.named": m<{ named: string[]; ready: boolean }>()(z.object({ phrases: z.array(z.string().trim().min(1).max(100)).min(1).max(4) }), { timeoutMs: 5000 }),
-  /** Plan 143: a sentence into a preview. It only reads: nothing changes until `ai.actionApply`, from the connection that saw it. */
-  "ai.actionStart": m<AiActionStart>()(z.object({ requestId, sentence: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100) }), { timeoutMs: 300_000 }),
+  /**
+   * Plan 143: a sentence into a preview. It only reads: nothing changes until `ai.actionApply`, from the connection that saw it.
+   * Plan 446 §3.7: `accounts`, the window's space, is the preview's scope: what it plans with, finds and acts on.
+   */
+  "ai.actionStart": m<AiActionStart>()(z.object({ requestId, sentence: z.string().trim().min(1).max(ASK_QUESTION_MAX), conversationId: id.optional(), timezone: z.string().min(1).max(100), accounts: spaceAccounts.optional() }), { timeoutMs: 300_000 }),
   "ai.actionPage": m<{ items: ThreadSummary[]; total: number; unticked: number[]; tags: [number, ActionRowTag][] }>()(z.object({ previewId: z.string().min(1).max(64), offset: z.number().int().min(0), limit: z.number().int().min(1).max(500), leftOut: z.boolean() })),
   "ai.actionToggle": m<ActionPreviewInfo>()(z.object({ previewId: z.string().min(1).max(64), threadId: id, included: z.boolean() })),
   "ai.actionIncludeSkipped": m<ActionPreviewInfo>()(z.object({ previewId: z.string().min(1).max(64), included: z.boolean() })),
   /** Senders and subjects, never a body, to see which rows don't fit: it can only remove. */
   "ai.actionCheck": m<AiActionCheck>()(z.object({ previewId: z.string().min(1).max(64), requestId, skip: z.boolean().optional() }), { timeoutMs: 300_000 }),
-  "ai.actionApply": m<AiActionApplied>()(z.object({ previewId: z.string().min(1).max(64), jobId: z.string().min(1).max(64).optional(), future: z.boolean() }), { timeoutMs: 600_000 }),
+  /** Plan 446 §3.7: `accounts`, the window's space now, can only narrow the preview's scope (an account that left it is left alone). */
+  "ai.actionApply": m<AiActionApplied>()(z.object({ previewId: z.string().min(1).max(64), jobId: z.string().min(1).max(64).optional(), future: z.boolean(), accounts: spaceAccounts.optional() }), { timeoutMs: 600_000 }),
   /** Between slices: what committed stays, with its Undo. */
   "ai.actionStop": m<{ ok: true }>()(z.object({ previewId: z.string().min(1).max(64) })),
   "ai.actionCancel": m<{ ok: true }>()(z.object({ previewId: z.string().min(1).max(64) })),
