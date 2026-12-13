@@ -117,22 +117,25 @@ export function keepComposerOnResize(scroller: HTMLElement, pad = 16): () => voi
   const composer = () => scroller.querySelector<HTMLElement>("[data-testid=draft-slot] form[data-testid=composer]");
   const endInView = (el: HTMLElement) => el.getBoundingClientRect().bottom <= scroller.getBoundingClientRect().bottom - coverOf(scroller).covered + 1;
   let was = false;
-  let height = scroller.clientHeight;
+  let height = scroller.clientHeight, width = scroller.clientWidth;
   const look = () => {
     const el = composer();
     was = !!el && endInView(el);
   };
   const resized = () => {
     const el = composer();
-    // (the column's own change, alone, only refreshes what was seen)
-    const shrank = scroller.clientHeight < height;
+    // (the column's own change, alone, only refreshes what was seen; a narrower window counts: lines wrap, the reply
+    // grows under the foot, Codex's code review)
+    const shrank = scroller.clientHeight < height || scroller.clientWidth < width;
     height = scroller.clientHeight;
+    width = scroller.clientWidth;
     if (el && shrank && was && !endInView(el)) {
       const { covered, coveredTop } = coverOf(scroller);
       const r = el.getBoundingClientRect(), s = scroller.getBoundingClientRect();
       const overflow = r.bottom - (s.bottom - pad - covered);
       const room = r.top - (s.top + pad + coveredTop);
-      if (overflow > 0 && room > 0) scroller.scrollTop += Math.min(overflow, room);
+      // its top in view stays so where it can; a reply already scrolled past its top keeps its end (Codex's code review)
+      if (overflow > 0) scroller.scrollTop += room > 0 ? Math.min(overflow, room) : overflow;
     }
     look();
   };

@@ -822,6 +822,12 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     // the foot sticks at the reader's end: nothing it would cover (the To row, the offer) sits under it
     const footTop = (await foot.boundingBox())!.y;
     for (const l of [composer(page).getByTestId("compose-to-field"), offer]) { const b = (await l.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(footTop); }
+    // narrower only: "Add Bob to Cc" wraps under the file, the reply a line taller, and still clear of the foot (Codex's code review)
+    await page.setViewportSize({ width: 900, height: 560 });
+    const cc = page.getByTestId("compose-cc-others");
+    await expect(cc).not.toHaveAttribute("data-beside");
+    const top = (await foot.boundingBox())!.y;
+    for (const l of [offer, cc]) { const b = (await l.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(top); }
     await page.setViewportSize(size);
   });
   await scenario("the owner: narrower, with no room for both, the file stays on the quote's line and “Add Bob to Cc” goes under it, both at the right edge", async () => {
