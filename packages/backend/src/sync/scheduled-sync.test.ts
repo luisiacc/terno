@@ -901,6 +901,24 @@ describe("plan 435: only if they haven't replied, across devices", () => {
     expect(await A.store.settings.get("scheduled:failed", [])).toEqual([]);
   });
 
+  it("Codex's code review: turned while Terno can't be reached, or once another Mac claimed it, it's refused and left as it was: never two sends", async () => {
+    const { share, clock, A, B, draftId, sendId } = await conditional();
+    A.down(true);
+    await expect(A.client.call("scheduled.unlessReply", { draftId, on: false })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncId: sendId, cancelAt: null });
+    expect((await A.store.scheduled.get(draftId))!.unlessAfter).not.toBeNull();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "scheduled" });
+    A.down(false);
+    // its time: B checked its mail and claimed it
+    clock.now = NOW + HOUR;
+    B.backend.mailChecked(B.gmail.id, clock.now);
+    await B.backend.scheduledSync.wake();
+    await vi.waitFor(() => expect(share.sends.get(sendId)?.state).toMatch(/claimed|sent/));
+    await expect(A.client.call("scheduled.unlessReply", { draftId, on: false })).rejects.toMatchObject({ code: "STALE" });
+    expect(share.sends.size).toBe(1);
+    expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncId: sendId });
+  });
+
   it("Don't send on a conditional one never says someone replied", async () => {
     const { share, clock, A, draftId, sendId } = await conditional();
     // the reply is here but not looked at yet; the person cancels it themselves

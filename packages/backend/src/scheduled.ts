@@ -106,6 +106,11 @@ export interface ScheduledShare {
   cancel(row: ScheduledRow): Promise<"cancelled" | "pending">;
   /** a shared send is due: whether it goes from here */
   due(row: ScheduledRow): Promise<SharedTurn>;
+  /**
+   * plan 435 (the owner's pick B1): a shared send about to be shared anew as another kind (its condition turned):
+   * cancelled on the object now, never kept for later. Throws when Terno can't be reached, or another device has it
+   */
+  withdraw(row: ScheduledRow): Promise<void>;
   /** it went under this Mac's claim but couldn't be queued, for good: the claim reports it given back */
   failed(row: ScheduledRow, error: unknown): Promise<void>;
   /** what the windows show of the list: where each sends from, what's unsure, the other devices' sends */
@@ -316,19 +321,30 @@ export class ScheduledSends {
   /**
    * Plan 435 (the owner's pick B1): its condition turned on or off in place, its time and params as they are. Put again
    * through the store's own `put`, so the line is the one scheduling draws (turned on: the conversation's newest message
-   * now; off: none), and a shared send changes kind as scheduling again would (the old record's cancel kept, shared
-   * anew: an older device never holds a conditional send). `check` refuses what compose.schedule refuses, only for on.
-   * "gone": not scheduled (or its cancel waits); "stale": its draft isn't the one scheduled.
+   * now; off: none) and its moment (`setAt`) is now, so a reply check from before it can't act on it (Codex's code
+   * review). A shared send changes kind (plan 371): the old record is cancelled on the object first, never left for
+   * later, so the two can't both go; then it's shared anew. `check` refuses what compose.schedule refuses, only for on.
+   * "gone": not scheduled, its cancel waits, or it changed while this ran (an Edit message, a new time, Send now from
+   * another window wins); "stale": its draft isn't the one scheduled; "unanswered": its draft has no conversation to
+   * wait on. Throws when Terno can't be reached for a shared one, or another device has it.
    */
-  async setUnlessReply(draftId: number, on: boolean, check: (params: ComposeSendParams) => Promise<void>): Promise<"ok" | "gone" | "stale"> {
-    const row = await this.host.store.scheduled.get(draftId);
+  async setUnlessReply(draftId: number, on: boolean, check: (params: ComposeSendParams) => Promise<void>): Promise<"ok" | "gone" | "stale" | "unanswered"> {
+    const store = this.host.store.scheduled;
+    const row = await store.get(draftId);
     if (!row || row.cancelAt !== null || this.holds.has(draftId)) return "gone";
     if ((row.unlessAfter !== null) === on) return "ok";
+    const threadId = (await store.list()).find((s) => s.draftId === draftId)?.threadId ?? null;
+    // the store draws the line in the draft's own conversation: without one, the condition couldn't be kept
+    if (on && threadId === null) return "unanswered";
     const params = JSON.parse(row.paramsJson) as ComposeSendParams & { draftGeneration: string; draftRevision: number };
     if (on) await check(params);
+    const same = (now: ScheduledRow | null) => !!now && now.sendAt === row.sendAt && now.setAt === row.setAt && now.syncId === row.syncId && now.cancelAt === null && now.unlessAfter === row.unlessAfter;
+    if (!same(await store.get(draftId))) return "gone";
+    if (row.syncId && this.share) await this.share.withdraw(row);
+    if (!same(await store.get(draftId))) return "gone";
     // already counted: it replaces itself, so the cap it was put under holds it
-    const r = await this.host.store.scheduled.put(
-      { draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt: row.sendAt, setAt: row.setAt, paramsJson: row.paramsJson, ...(on && { unlessReply: true }) },
+    const r = await store.put(
+      { draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt: row.sendAt, setAt: this.host.now(), paramsJson: row.paramsJson, ...(on && { unlessReply: true }) },
       { count: SCHEDULED_MAX * 2, bytes: SCHEDULED_BYTES_MAX * 2 },
     );
     if (r === "stale") return "stale";
@@ -336,6 +352,8 @@ export class ScheduledSends {
     // a check waiting on it is over (turned off, it goes at its next look; turned on, a new hold starts from now)
     this.unchecked.delete(draftId);
     this.waits.delete(draftId);
+    // turned on: a reply that came in before the next look rebuilds the conversations watched is looked for then
+    if (on && threadId !== null) this.replyThreads.add(threadId);
     this.shared(draftId);
     this.poke();
     return "ok";

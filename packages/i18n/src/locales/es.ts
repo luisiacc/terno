@@ -3433,6 +3433,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.scheduledRepliedSomeone": "Respondieron, así que tu seguimiento no se envió. Está en Borradores.",
   "errors.scheduledNoCheck": "Tu seguimiento no se envió: Terno no pudo comprobar si respondieron. Está en Borradores.",
   "errors.scheduledUnlessReplyNeedsReply": "Solo una respuesta puede esperar contestación. Envíala ahora o a una hora.",
+  "errors.scheduledUnlessReplyNoConversation": "Terno no sabe a qué conversación pertenece esta respuesta, así que no puede esperar una respuesta.",
   "errors.scheduledUnlessReplyOtherAccount": "Solo una respuesta desde la cuenta de su conversación puede esperar contestación. Envíala desde esa cuenta o a una hora.",
   "errors.scheduledShared": "Este mensaje está programado para enviarse desde tus dispositivos. Usa Enviar ahora o Editar mensaje en él.",
   "errors.scheduledSending": "Otro de tus dispositivos está enviando este mensaje.",

@@ -3468,6 +3468,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.scheduledRepliedSomeone": "They replied, so your follow-up wasn’t sent. It’s in Drafts.",
   "errors.scheduledNoCheck": "Your follow-up wasn’t sent: Terno couldn’t check for a reply. It’s in Drafts.",
   "errors.scheduledUnlessReplyNeedsReply": "Only a reply can wait for an answer. Send it now or at a time instead.",
+  "errors.scheduledUnlessReplyNoConversation": "Terno can’t tell which conversation this reply belongs to, so it can’t wait for an answer.",
   "errors.scheduledUnlessReplyOtherAccount": "Only a reply from the account its conversation is in can wait for an answer. Send it from that account, or at a time instead.",
   "errors.scheduledShared": "This message is scheduled to send from your devices. Use Send now or Edit message on it instead.",
   "errors.scheduledSending": "This message is being sent from another of your devices.",

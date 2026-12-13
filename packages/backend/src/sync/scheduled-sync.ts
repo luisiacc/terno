@@ -191,6 +191,18 @@ export class ScheduledSync implements ScheduledShare {
     return result;
   }
 
+  async withdraw(row: ScheduledRow): Promise<void> {
+    const sendId = row.syncId!;
+    const mine = this.host.engine()?.installId ?? (await this.host.link())?.installId ?? null;
+    await this.serial(async () => {
+      const view = await this.cancelOn(sendId, row.syncAcct);
+      if (view === undefined) throw new RpcError("UNAVAILABLE", L("errors.scheduledUnreachable"));
+      if (!view || view.state === "cancelled" || view.state === "givenBack" || (view.state === "local" && view.holder === mine)) return;
+      this.host.changed();
+      throw elsewhereError(view.state === "sent" ? "errors.scheduledSentElsewhere" : view.state === "claimed" ? "errors.scheduledSending" : "errors.scheduledMaybeSent");
+    });
+  }
+
   async due(row: ScheduledRow): Promise<SharedTurn> {
     if (!row.syncId || !row.messageId) return { local: true };
     if (!this.ready) return { wait: RETRY_MS };

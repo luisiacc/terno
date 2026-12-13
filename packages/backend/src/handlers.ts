@@ -1507,6 +1507,7 @@ export function createHandlers(b: Backend): Handlers {
       });
       if (r === "gone") throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
       if (r === "stale") throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
+      if (r === "unanswered") throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyNoConversation"));
       // plan 371: shared, it changed kind: the old record's cancel, kept by the put, goes now
       b.scheduledSync.cancelsChanged();
       return { ok: true as const };

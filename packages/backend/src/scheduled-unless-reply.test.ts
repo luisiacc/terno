@@ -267,6 +267,53 @@ describe("only if they haven't replied: after the Codex code review (plan 435)",
       expect((await backend.store.scheduled.list()).map((s) => s.draftId)).toEqual([later.id]);
     });
 
+    it("Codex's code review: an Edit message (or a new time) from another window while it's being turned wins; the draft isn't scheduled again", async () => {
+      const { backend, client, reply } = await setup();
+      const d = await reply({ unlessReply: false });
+      let go: () => void = () => {};
+      const turning = backend.scheduled.setUnlessReply(d.id, true, () => new Promise<void>((r) => { go = r; }));
+      await settle();
+      expect(await client.call("scheduled.cancel", { draftId: d.id })).toEqual({ ok: true });
+      go();
+      expect(await turning).toBe("gone");
+      expect(await backend.store.scheduled.list()).toEqual([]);
+      // and a new time meanwhile keeps its time
+      const e = await reply({ unlessReply: false });
+      const again = backend.scheduled.setUnlessReply(e.id, true, () => new Promise<void>((r) => { go = r; }));
+      await settle();
+      await client.call("scheduled.reschedule", { draftId: e.id, sendAt: NOW + 30 * HOUR });
+      go();
+      expect(await again).toBe("gone");
+      expect(await backend.store.scheduled.get(e.id)).toMatchObject({ sendAt: NOW + 30 * HOUR, unlessAfter: null });
+    });
+
+    it("Codex's code review: turned on, its moment is now (a reply check from before it can't act on it), and a reply that came in before the next look is still seen", async () => {
+      const { backend, clock, reply, failed } = await setup();
+      const d = await reply({ unlessReply: false });
+      clock.now += HOUR;
+      const poke = vi.spyOn(backend.scheduled, "poke").mockImplementation(() => {});
+      expect(await backend.scheduled.setUnlessReply(d.id, true, async () => {})).toBe("ok");
+      expect((await backend.store.scheduled.get(d.id))!.setAt).toBe(clock.now);
+      // Ana answers before the scheduler looked again: nothing told it about her conversation
+      clock.now += 60_000;
+      await backend.store.sync.ingest([msg({ accountId: (await backend.store.accounts.list())[0]!.id, rfcMessageId: "quick@friends.com", inReplyTo: "q@friends.com", providerThreadId: "t1", from: ANA, to: [ME], subject: "Re: Contract", date: clock.now })], { applyFilters: false, now: clock.now, classifier: null });
+      poke.mockRestore();
+      backend.scheduled.poke();
+      await settle();
+      expect(await backend.store.scheduled.list()).toEqual([]);
+      expect(await failed()).toEqual([expect.objectContaining({ draftId: d.id, kind: "replied" })]);
+    });
+
+    it("Codex's code review: a reply whose draft lost its conversation can't wait for an answer: refused, never shown on while it isn't", async () => {
+      const { backend, client, account } = await setup();
+      const sourceId = (await messageIds(backend))[0]!;
+      const d = (await client.call("drafts.save", { accountId: account, threadId: null, mode: "reply", inReplyToMessageId: sourceId, to: [ANA], cc: [], subject: "Re: Contract", bodyText: "Any news?" }))!;
+      await client.call("compose.schedule", { accountId: account, to: [ANA], subject: d.subject, bodyText: "Any news?", inReplyToMessageId: sourceId, draftId: d.id, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: NOW + HOUR });
+      await settle();
+      await expect(client.call("scheduled.unlessReply", { draftId: d.id, on: true })).rejects.toMatchObject({ code: "BAD_REQUEST", message: "Terno can’t tell which conversation this reply belongs to, so it can’t wait for an answer." });
+      expect((await backend.store.scheduled.get(d.id))!.unlessAfter).toBeNull();
+    });
+
     it("refused as scheduling with it is: a new message, a send that isn't scheduled", async () => {
       const { client, account } = await setup();
       const d = (await client.call("drafts.save", { accountId: account, threadId: null, mode: "new", to: [ANA], cc: [], subject: "Hello", bodyText: "Hi" }))!;
