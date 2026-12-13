@@ -13,7 +13,7 @@ import { pinnedKey } from "~/lib/pinned-draft-state";
 import { getApp, getSelectionWriteRevision } from "~/state/app";
 import { authored, useDrafts, type LocalDraft } from "~/lib/drafts";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
-import { scheduledLabel, scheduledWhenShort, useScheduled } from "~/lib/scheduled";
+import { scheduledLabel, scheduledWhen, useScheduled } from "~/lib/scheduled";
 import { ElsewherePopover, ScheduledPopover } from "./scheduled-popover";
 
 /** What a draft's line shows, and nothing else: typing in its body renders no line. */
@@ -206,11 +206,11 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
           }
         >
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="relative min-w-0 shrink-0 truncate font-medium">{scheduledSubject(s)}</span>
+          {/* the recipients give way first, then the subject: when it goes, and its condition, always read whole (the UI rating) */}
+          <span className="relative min-w-0 shrink truncate font-medium">{scheduledSubject(s)}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
-          {/* with its condition it may be long: it truncates (after the recipients go) rather than run past the column */}
-          <span className={cn("relative text-xs tabular", s.unlessReply ? "min-w-0 truncate" : "shrink-0", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
-            {scheduledWhenShort(s)}
+          <span className={cn("relative shrink-0 text-xs tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
+            {scheduledWhen(s)}
           </span>
         </PopoverTrigger>
       )}
@@ -238,9 +238,9 @@ function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.
           }
         >
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="relative min-w-0 shrink-0 truncate font-medium">{e.subject || t("common.noSubject")}</span>
+          <span className="relative min-w-0 shrink truncate font-medium">{e.subject || t("common.noSubject")}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
-          <span className={cn("relative text-xs tabular", e.unlessReply ? "min-w-0 truncate" : "shrink-0", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhenShort(e)}</span>
+          <span className={cn("relative shrink-0 text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-elsewhere-when">{scheduledWhen(e)}</span>
         </PopoverTrigger>
       )}
     </ElsewherePopover>
@@ -273,7 +273,7 @@ function ScheduledItem({ s, choose }: { s: ScheduledInfo; choose: (s: ScheduledI
       <span className="min-w-0 shrink truncate">{scheduledSubject(s)}</span>
       <span className={cn(ITEM_REST, "text-muted-foreground")}>{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
       <span className={cn("shrink-0 text-xs font-normal tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
-        {scheduledWhenShort(s)}
+        {scheduledWhen(s)}
       </span>
     </DropdownMenuItem>
   );
@@ -285,7 +285,7 @@ function ElsewhereItem({ e, choose }: { e: ScheduledElsewhere; choose: (e: Sched
       <Clock aria-hidden />
       <span className="min-w-0 shrink truncate">{e.subject || t("common.noSubject")}</span>
       <span className={cn(ITEM_REST, "text-muted-foreground")}>{t("sendLater.elsewhere")}</span>
-      <span className={cn("shrink-0 text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhenShort(e)}</span>
+      <span className={cn("shrink-0 text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhen(e)}</span>
     </DropdownMenuItem>
   );
 }

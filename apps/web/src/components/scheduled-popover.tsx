@@ -2,9 +2,9 @@ import type { ScheduledElsewhere, ScheduledInfo } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Ban, Clock } from "@terno/ui/icons";
-import { useState, type RefObject } from "react";
+import { Fragment, useState, type RefObject } from "react";
 import { reminderWhen } from "~/lib/when";
-import { cancelElsewhere, editScheduled, rescheduleScheduled, scheduledLabel, scheduledWhenShort, useScheduled } from "~/lib/scheduled";
+import { cancelElsewhere, editScheduled, rescheduleScheduled, scheduledLabel, scheduledParts, useScheduled } from "~/lib/scheduled";
 import { SendLaterPicker } from "./send-later-picker";
 
 /**
@@ -45,9 +45,8 @@ export function ElsewherePopover({ e, align, children, open: given, onOpenChange
         <div className="flex flex-col gap-0.5 px-2 pt-1">
           <p className="text-xs text-muted-foreground">{t("sendLater.elsewhere")}</p>
           <p className="text-xs text-muted-foreground" data-testid="elsewhere-when">
-            {t("sendLater.current", { when: reminderWhen(e.sendAt) })}
+            {t(e.unlessReply ? "sendLater.currentUnlessReply" : "sendLater.current", { when: reminderWhen(e.sendAt) })}
           </p>
-          {e.unlessReply && <p className="text-xs text-muted-foreground" data-testid="elsewhere-unless-reply">{t("sendLater.unlessReplyCurrent")}</p>}
           {e.unsure && <p className="text-xs text-destructive-ink">{t("sendLater.unsure")}</p>}
         </div>
         <button
@@ -86,8 +85,13 @@ export function ScheduledReplyLine({ threadId }: { threadId: number }) {
         >
           <Clock className="size-[1.15em] text-primary" aria-hidden />
           <span>{t("sendLater.reader")}</span>
-          <span aria-hidden>·</span>
-          <span className={s.error ? "text-destructive-ink tabular" : "tabular"}>{scheduledWhenShort(s)}</span>
+          {/* one separator, spaced alike, between every part: "Reply scheduled · Tomorrow at 8:00 AM · unless they reply" */}
+          {scheduledParts(s).map((part, i) => (
+            <Fragment key={i}>
+              <span aria-hidden>·</span>
+              <span className={i === 0 ? (s.error ? "text-destructive-ink tabular" : "tabular") : undefined}>{part}</span>
+            </Fragment>
+          ))}
         </PopoverTrigger>
       )}
     </ScheduledPopover>

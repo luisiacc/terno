@@ -2,7 +2,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
-import { boundaryDay, whenDate, whenDay } from "./when";
+import { boundaryDay, reminderAt, reminderWhen, whenDate, whenDay } from "./when";
 
 afterEach(() => setLocale("en", en));
 
@@ -21,5 +21,18 @@ describe("whenDate (plan 162: a past moment in a sentence)", () => {
   it("Spanish", () => {
     setLocale("es", es);
     expect(whenDay(at(2026, 10, 19), NOW)).toMatch(/lun.*19.*oct/);
+  });
+});
+
+describe("reminderAt (plan 435, after the UI rating: a scheduled send's time, said one way as a row begins)", () => {
+  it("the sentence's words, standing alone", () => {
+    expect(reminderAt(at(2026, 10, 23, 8, 0), NOW)).toMatch(/^Tomorrow at 8:00\sAM$/);
+    expect(reminderWhen(at(2026, 10, 23, 8, 0), NOW)).toMatch(/^tomorrow at 8:00\sAM$/);
+    expect(reminderAt(at(2026, 10, 24, 9, 0), NOW)).toMatch(/^Sat at 9:00\sAM$/);
+    expect(reminderAt(at(2026, 11, 17, 9, 0), NOW)).toMatch(/^On Nov 17 at 9:00\sAM$/);
+  });
+  it("Spanish", () => {
+    setLocale("es", es);
+    expect(reminderAt(at(2026, 10, 23, 8, 0), NOW)).toBe("Mañana a las 08:00");
   });
 });

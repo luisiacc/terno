@@ -3,7 +3,7 @@ import type { ScheduledElsewhere, ScheduledInfo, ScheduledSnapshot } from "@tern
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { forgetScheduledDrafts, loadDrafts, scheduledDrafts, useDrafts } from "~/lib/drafts";
-import { reminderShort, reminderWhen } from "~/lib/when";
+import { reminderAt, reminderWhen } from "~/lib/when";
 import { registerUndo, snack } from "~/lib/snack";
 import { pinnedKey, pinning } from "~/lib/pinned-draft-state";
 import { getApp, getSelectionWriteRevision, setApp, useApp } from "~/state/app";
@@ -33,9 +33,15 @@ scheduledDrafts.has = (id) => useScheduled.getState().byDraft.has(id);
 /** failures already said in this window (the ack may not have landed yet) */
 const said = new Set<string>();
 
-/** Plan 435: when it goes, shortly ("Fri 9:00"), and its condition after it ("Fri 9:00 · unless they reply") */
-export const scheduledWhenShort = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">): string =>
-  s.unlessReply ? `${reminderShort(s.sendAt)} · ${t("sendLater.unlessReplyShort")}` : reminderShort(s.sendAt);
+/**
+ * Plan 435: when it goes, as every place that describes a scheduled send says it ("Tomorrow at 8:00 AM", the snack's and
+ * the picker's words), and its condition after it, in the one short form: "Tomorrow at 8:00 AM · unless they reply".
+ */
+export const scheduledWhen = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">): string => scheduledParts(s).join(" · ");
+
+/** …its parts, for a line that sets its own separators between them (the reader's "Reply scheduled · … · …") */
+export const scheduledParts = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">): string[] =>
+  s.unlessReply ? [reminderAt(s.sendAt), t("sendLater.unlessReplyShort")] : [reminderAt(s.sendAt)];
 
 /** the row's name: to whom and when, with its condition (plan 435) */
 export const scheduledLabel = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">, recipients: string, elsewhere = false): string =>

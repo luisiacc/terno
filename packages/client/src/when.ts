@@ -51,6 +51,15 @@ export function reminderWhen(ms: number, now = Date.now()): string {
   return t("remind.when.date", { date: dayOf(ms, now), time });
 }
 
+/**
+ * The same words standing alone, as a row or a line begins: "Tomorrow at 9:00 AM", "Sat at 9:00 AM", "On Nov 17 at 9:00 AM"
+ * (plan 435, after the UI rating: a scheduled send says its time one way everywhere, a sentence's or a row's).
+ */
+export function reminderAt(ms: number, now = Date.now()): string {
+  const s = reminderWhen(ms, now);
+  return s.charAt(0).toLocaleUpperCase(getLocale()) + s.slice(1);
+}
+
 /** The time alone, where something beside it already says the day. */
 export const reminderTime = (ms: number): string => fmt().time.format(ms);
 

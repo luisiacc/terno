@@ -6,8 +6,9 @@
  * 9:30 AM in Mexico City.
  */
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
-import { addRecipients, expect, focusList, openRow, test, typeTime, fresh, scenario, watchWhole } from "./fixtures";
+import type { Locator, Page } from "@playwright/test";
+import { E2E_NOW } from "./constants";
+import { addRecipients, expect, focusList, ingestConversation, openRow, selectThread, test, typeTime, fresh, scenario, watchWhole } from "./fixtures";
 
 // baselines are at twice the pixels; everything else draws at one (plan 139)
 test.use({ deviceScaleFactor: 2 });
@@ -21,6 +22,24 @@ const openScheduled = async (page: Page) => {
   await scheduled(page).click();
 };
 const wcag = (page: Page, root: string) => new AxeBuilder({ page }).setLegacyMode().include(root).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
+
+/** An off switch's track against the menu it's in, each painted over what's under it as the eye sees them (a canvas reads any CSS color). */
+async function trackContrast(control: Locator): Promise<number> {
+  return control.evaluate((el) => {
+    const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
+    const paint = (c: string) => { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); };
+    paint("#fff");
+    const under: string[] = [];
+    for (let n = el.parentElement; n; n = n.parentElement) under.unshift(getComputedStyle(n).backgroundColor);
+    for (const c of under) paint(c);
+    const menu = [...ctx.getImageData(0, 0, 1, 1).data];
+    paint(getComputedStyle(el).backgroundColor);
+    const track = [...ctx.getImageData(0, 0, 1, 1).data];
+    const lum = (c: number[]) => { const [r, g, b] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
+    const [a, b] = [lum(track), lum(menu)];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+}
 
 async function newMessage(page: Page, subject: string) {
   await focusList(page);
@@ -56,7 +75,7 @@ test.describe("send later", () => {
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect(scheduled(page)).toHaveCount(1);
       await expect(scheduled(page)).toContainText("Standup notes");
-      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow 8:00 AM");
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM");
       // a scheduled draft isn't an editable one
       await expect(page.getByTestId("strip-item")).toHaveCount(0);
 
@@ -87,7 +106,7 @@ test.describe("send later", () => {
       await expect(page.getByTestId("message")).toHaveCount(before);
       // the conversation says its reply is scheduled, above the reply bar
       await expect(page.getByTestId("reader-scheduled")).toContainText("Reply scheduled");
-      await expect(page.getByTestId("reader-scheduled")).toContainText("Tomorrow 10:15 AM");
+      await expect(page.getByTestId("reader-scheduled")).toContainText("Tomorrow at 10:15 AM");
 
       await openScheduled(page);
       const strip = page.getByTestId("scheduled-popover");
@@ -142,6 +161,15 @@ test.describe("send later", () => {
       await expect(popover.getByTestId("send-later-custom")).toBeFocused();
       await page.keyboard.press("ArrowDown");
       await expect(unless).toBeFocused();
+      // the keyboard's place shows on its row as on the times (the menu was opened with a shortcut: no Tab), in both modes;
+      // off, its track holds 3:1 against the menu (the UI rating)
+      const row = popover.getByTestId("send-later-unless-reply-row");
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        expect(await row.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/^rgba\(0, 0, 0, 0\)$|^transparent$/);
+        expect(await trackContrast(unless)).toBeGreaterThanOrEqual(3);
+      }
+      await page.emulateMedia({ colorScheme: "light" });
       await page.keyboard.press("Space");
       await expect(unless).toHaveAttribute("aria-checked", "true");
       for (const scheme of ["light", "dark"] as const) {
@@ -150,14 +178,15 @@ test.describe("send later", () => {
       }
       await page.emulateMedia({ colorScheme: "light" });
       await popover.getByTestId("send-later-tomorrow").click();
-      await expect(snackWith(page, "Will send tomorrow at 8:00 AM")).toBeVisible();
-      await expect(page.getByTestId("reader-scheduled")).toContainText("Tomorrow 8:00 AM · unless they reply");
+      await expect(snackWith(page, "Will send tomorrow at 8:00 AM unless they reply")).toBeVisible();
+      // one short form and one time format wherever it's described: the snack, the reader, the strip, the picker
+      await expect(page.getByTestId("reader-scheduled")).toContainText("Reply scheduled·Tomorrow at 8:00 AM·unless they reply");
       await expect(page.getByTestId("reader-scheduled")).toHaveAccessibleName(/sends tomorrow at 8:00 AM unless they reply$/);
       // (other drafts from the scenarios before: the row is in the strip's dropdown)
       if (await page.getByTestId("strip-summary").count()) await page.getByTestId("strip-summary").click();
-      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow 8:00 AM · unless they reply");
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM · unless they reply");
       await scheduled(page).click();
-      await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-unless-reply")).toHaveText("Won’t send if they reply first.");
+      await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-current")).toHaveText("Sends tomorrow at 8:00 AM unless they reply");
       // a scheduled one's condition is set: changed by Edit message, never by a switch here
       await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-unless-reply-switch")).toHaveCount(0);
       await page.keyboard.press("Escape");
@@ -170,6 +199,36 @@ test.describe("send later", () => {
       expect(await page.evaluate(() => localStorage.getItem("terno:send-unless-reply"))).toBe("1");
       await page.evaluate(() => localStorage.removeItem("terno:send-unless-reply"));
     });
+  });
+
+  test("plan 435 (the UI rating): alone in the strip, a long subject gives way: the time and “unless they reply” read whole at 1440 and 1100 px", async ({ app: page, server }) => {
+    const subject = "Signed contract for the Lisbon project and the revised schedule for the second phase of the work";
+    const thread = await ingestConversation(server, { subject, count: 2, now: E2E_NOW });
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await selectThread(page, thread, `subject:"Signed contract for the Lisbon"`);
+    await page.getByTestId("quick-reply").click();
+    await expect(body(page)).toBeFocused();
+    await page.keyboard.type("Any news?");
+    await page.keyboard.press("Meta+Shift+Enter");
+    const popover = page.getByTestId("send-later-popover");
+    const unless = popover.getByTestId("send-later-unless-reply-switch");
+    if ((await unless.getAttribute("aria-checked")) !== "true") await unless.click();
+    await popover.getByTestId("send-later-tomorrow").click();
+    // the strip hides while searching: the cleared query shows it, with this reply alone in it
+    await page.getByTestId("search-input").fill("");
+    await expect(scheduled(page)).toHaveCount(1);
+    const when = scheduled(page).getByTestId("strip-scheduled-when");
+    for (const width of [1440, 1100]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(when).toHaveText("Tomorrow at 8:00 AM · unless they reply");
+      // whole: nothing cut off, and inside the row; it's the subject that ends in "…"
+      expect(await when.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const [w, row] = [(await when.boundingBox())!, (await scheduled(page).boundingBox())!];
+      expect(w.x + w.width).toBeLessThanOrEqual(row.x + row.width);
+      expect(await scheduled(page).locator("span.font-medium").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    }
+    await page.evaluate(() => localStorage.removeItem("terno:send-unless-reply"));
   });
 
   test("with nobody to send to, the outlined halves keep the group's corners, so a focus ring inside one isn't clipped (plan 173, Codex review)", { tag: "@design" }, async ({ app: page }) => {

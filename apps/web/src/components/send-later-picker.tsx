@@ -61,7 +61,7 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done
       {current && (
         <div className="flex flex-col gap-0.5 px-2 pt-1">
           <p className="text-xs text-muted-foreground" data-testid="send-later-current">
-            {t("sendLater.current", { when: reminderWhen(current.sendAt) })}
+            {t(current.unlessReply ? "sendLater.currentUnlessReply" : "sendLater.current", { when: reminderWhen(current.sendAt) })}
           </p>
           {current.error && (
             <p className="text-xs text-destructive-ink" data-testid="send-later-error">
@@ -78,9 +78,9 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done
               {t("sendLater.cancelling")}
             </p>
           )}
-          {current.unlessReply && (
-            <p className="text-xs text-muted-foreground" data-testid="send-later-unless-reply">
-              {t(current.checking ? "sendLater.checking" : "sendLater.unlessReplyCurrent")}
+          {current.unlessReply && current.checking && (
+            <p className="text-xs text-muted-foreground" data-testid="send-later-checking">
+              {t("sendLater.checking")}
             </p>
           )}
           {current.here && (
@@ -121,8 +121,9 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done
         {reply && (
           <>
             <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />
-            {/* the whole row is the switch's label: a click anywhere on it turns it, as a menu's checkbox item would */}
-            <label className={cn(choice, "cursor-default has-focus-visible:bg-accent has-focus-visible:text-accent-foreground")} data-testid="send-later-unless-reply-row">
+            {/* the whole row is the switch's label: a click anywhere on it turns it, as a menu's checkbox item would. The
+                keyboard's place on it shows as on the times above (their focus: highlight), arrowed or tabbed, in every style */}
+            <label className={cn(choice, "cursor-default has-focus:bg-accent has-focus:text-accent-foreground has-focus:*:[svg]:text-accent-foreground")} data-testid="send-later-unless-reply-row">
               <Reply aria-hidden />
               <span id={unlessId} className="min-w-0 flex-1 truncate">{t("sendLater.unlessReply")}</span>
               <Switch size="sm" data-send-later-choice data-testid="send-later-unless-reply-switch" aria-labelledby={unlessId} checked={unlessOn} onCheckedChange={(on) => setUnlessReply(on)} />

@@ -70,15 +70,17 @@ it("plan 435: a reply's picker offers Don't send if they reply (off until turned
   host.remove();
 });
 
-it("plan 435: a scheduled conditional send says so, and while it waits for a check of its mail, that", async () => {
+it("plan 435: a scheduled conditional send says so in the one short form, and while it waits for a check of its mail, that", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   const current = { draftId: 1, sendAt: Date.now() + 3_600_000, accountId: 1, threadId: 3, mode: "reply" as const, to: [], subject: "Lunch", error: null, retryAt: null, unlessReply: true as const };
   await act(async () => root.render(<SendLaterPicker current={current} onPick={() => {}} done={() => {}} />));
-  expect(host.querySelector("[data-testid=send-later-unless-reply]")?.textContent).toBe("Won’t send if they reply first.");
+  // (the UI rating: one phrase, on the time's own line, never a second note)
+  expect(host.querySelector("[data-testid=send-later-current]")?.textContent).toMatch(/^Sends .+ unless they reply$/);
+  expect(host.querySelector("[data-testid=send-later-checking]")).toBeNull();
   await act(async () => root.render(<SendLaterPicker current={{ ...current, checking: true }} onPick={() => {}} done={() => {}} />));
-  expect(host.querySelector("[data-testid=send-later-unless-reply]")?.textContent).toBe("Checking for a reply before it goes.");
+  expect(host.querySelector("[data-testid=send-later-checking]")?.textContent).toBe("Checking for a reply before it goes.");
   await act(async () => root.unmount());
   host.remove();
 });
