@@ -7,8 +7,6 @@ import type { Page } from "@playwright/test";
 import type { SettingsPatch } from "@terno/core/rpc";
 import type { IncomingMessage } from "@terno/store";
 import { E2E_NOW } from "./constants";
-import { inEveryLook } from "./helpers/looks";
-import { unclipped } from "./helpers/unclipped";
 import { expect, ingestConversation, navTo, openRow, rows, test, type DevServerFixture, fresh, scenario } from "./fixtures";
 import { englishLeaks } from "./i18n-leaks";
 import { answerFor } from "../../../scripts/ui-rating/model-stub.mjs";
@@ -72,24 +70,6 @@ async function openSubject(page: Page, subject: string) {
 
 
 test.describe("summaries (plan 132)", () => {
-  test("plan 162: the summary's provenance popover is whole in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
-    const accountId = await firstAccount(server);
-    await settingUp(page, server, { ai: { provider: "fake" } });
-    await deliver(page, server, incoming(accountId, "The contract, new date"));
-    await openSubject(page, "The contract, new date");
-    await expect(page.getByTestId("summary-block")).toHaveAttribute("data-state", "ready");
-    await inEveryLook(page, async (where) => {
-      await page.getByTestId("summary-provenance").click();
-      const popover = page.getByTestId("summary-provenance-popover");
-      await expect(popover, where).toBeVisible();
-      expect(await unclipped(popover), where).toEqual([]);
-      await page.keyboard.press("Escape");
-      await expect(popover, where).toHaveCount(0);
-      // Esc closed only it, and gave the keys back to what opened it
-      await expect(page.getByTestId("summary-provenance"), where).toBeFocused();
-    });
-  });
-
   test("on with AI, new mail gets a summary between the header and the conversation; old mail has none; axe-clean in both modes", { tag: "@variant" }, async ({ app: page, server }) => {
     const accountId = await firstAccount(server);
     await settingUp(page, server, { ai: { provider: "fake" } });
@@ -140,14 +120,8 @@ test.describe("summaries (plan 132)", () => {
     const messageBox = (await page.getByTestId("message").first().boundingBox())!;
     expect(blockBox.y + blockBox.height).toBeLessThanOrEqual(messageBox.y + 1);
 
-    // plan 161, pass 3: who wrote it is a button at the row's end (a label that took focus did nothing), its popover who and
-    // when, and that it can be wrong
-    await expect(page.getByTestId("summary-provenance-label")).toHaveText("Written with AI");
-    await expect(page.getByTestId("summary-provenance")).toHaveRole("button");
-    await page.getByTestId("summary-provenance").click();
-    await expect(page.getByTestId("summary-provenance-popover")).toContainText(/Written by demo, .*It can make mistakes\./);
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("summary-provenance-popover")).toHaveCount(0);
+    // the owner (2026-12-13): no "Written with AI" on the card
+    await expect(block).not.toContainText("Written with AI");
     // and Copy, the one Copy every AI surface has, 28 px: Copied in place, then Copy again
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     expect((await page.getByTestId("summary-copy").boundingBox())!.height).toBeGreaterThanOrEqual(28);
@@ -348,10 +322,10 @@ test.describe("summaries (plan 132)", () => {
     expect(await edge("summary-copy")).toBe("rgba(0, 0, 0, 0)");
     await page.setViewportSize({ width: 980, height: 600 });
 
-    // plan 181: who wrote it and Copy (its glyph alone, named) end the header's row, open or closed: no footer row of their own
+    // plan 181: Copy (its glyph alone, named) ends the header's row, open or closed: no footer row of its own
     const onHeader = async () => {
       const toggle = (await page.getByTestId("summary-toggle").boundingBox())!;
-      for (const id of ["summary-provenance", "summary-copy"]) {
+      for (const id of ["summary-copy"]) {
         const b = (await page.getByTestId(id).boundingBox())!;
         expect(Math.abs(b.y + b.height / 2 - (toggle.y + toggle.height / 2)), id).toBeLessThanOrEqual(1);
         expect(b.x, id).toBeGreaterThan(toggle.x + toggle.width);
@@ -360,11 +334,9 @@ test.describe("summaries (plan 132)", () => {
     await onHeader();
     await expect(page.getByTestId("summary-copy")).toHaveAccessibleName("Copy");
     await expect(page.getByTestId("summary-copy")).toHaveText("");
-    // by keyboard: the name, who wrote it, then Copy; Copy copies and leaves the card as it was
+    // by keyboard: the name, then Copy; Copy copies and leaves the card as it was
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByTestId("summary-toggle").focus();
-    await page.keyboard.press("Tab");
-    await expect(page.getByTestId("summary-provenance")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("summary-copy")).toBeFocused();
     await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveText("Copy");
@@ -635,9 +607,6 @@ test.describe("summaries (plan 132)", () => {
       await page.getByTestId("action-summarize").click();
       await expect(page.getByTestId("summary-block")).toHaveAttribute("data-state", "ready");
       expect(stub.summaries).toHaveLength(1);
-      await page.getByTestId("summary-provenance").click();
-      await expect(page.getByTestId("summary-provenance-popover")).toContainText("Written by GPT Luna");
-      await page.keyboard.press("Escape");
 
       // when it fails, the block says so and can try again
       await deliver(page, server, incoming(accountId, "Next one"));

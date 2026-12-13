@@ -58,7 +58,7 @@ export function askItems(s: AskState): AskItem[] {
     turn.checks.unsupported.forEach((value, i) => items.push({ kind: "check", key: `c${turn.id}:${i}`, text: t("ask.check.unsupported", { value }) }));
     if (turn.status === "stopped") items.push({ kind: "status", key: `stopped${turn.id}`, text: t("ask.stopped") });
     const sources = sourcesOf(turn);
-    // under the answer's own "Written with AI · N sources" line (plan 438): no heading of their own
+    // under the answer's own "N sources" line (plan 438): no heading of their own
     if (sources.length && turn.answer) {
       sources.forEach((source, n) => items.push({ kind: "source", key: `s${turn.id}:${source.messageId}`, source, n: n + 1, view: s.sources[source.messageId] }));
     }

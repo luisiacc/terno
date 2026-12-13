@@ -1,7 +1,6 @@
 import type { MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { listDate, messageDate } from "../lib/format";
-import { provenanceLabel } from "../lib/provenance";
 
 /**
  * A model's words, not the sender's (plans 148 and 144): the design's card, so every AI suggestion in the reader looks one
@@ -30,9 +29,6 @@ export const AI_HEADER = "flex min-h-11 items-center gap-2 py-3 text-sm text-mut
 export const AI_TITLE = "font-medium text-foreground";
 /** The button row: the same gaps on every surface. Its buttons are `size="sm"` (28 px). */
 export const AI_ACTIONS = "flex flex-wrap items-center gap-2";
-
-/** The ⌘J strip's status: the one provenance label (lib/provenance), or that it was edited since, or stopped (pass 3). */
-export const aiWritten = (edited: boolean, stopped = false): string => (edited ? t("aiDraft.edited") : stopped ? t("aiDraft.stopped") : provenanceLabel());
 
 /**
  * Plan 161: a gap the model left (`[What you think.]`), marked wherever its words are shown, in the card and in the
@@ -98,7 +94,7 @@ export function messageSourceShort(messages: readonly Pick<MessageDetail, "id" |
   return m ? sourceDate(messages, m, now) : null;
 }
 
-/** Plan 161, pass 3: who wrote it and Copy, one of each on every AI surface (ai-provenance.tsx). */
+/** Plan 161, pass 3: Copy, one on every AI surface, and the ⌘J strip's sparkle (ai-provenance.tsx). */
 export { AiCopyButton, AiProvenance } from "./ai-provenance";
 
 /** Plan 161, pass 2: the one AI error, for every AI surface (the summary, ⌘J, Ask). */

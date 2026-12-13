@@ -12,7 +12,6 @@ import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
 
-const SOURCE = { manual: "filters.source.manual", ai: "filters.source.ai", learned: "filters.source.learned" } as const;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** whether Terno's rules are unfolded, for the session (plan 219): back from one, they're as they were */
 const autoFold = { open: false };
@@ -63,7 +62,7 @@ export default function Rules() {
       key={f.id}
       first={i === 0}
       label={f.name}
-      lines={[{ text: [t(f.auto ? "filters.source.auto" : SOURCE[f.source]), t("filters.hits", { count: f.hits }), summary(f)].join(" · ") }]}
+      lines={[{ text: [f.auto ? t("filters.source.auto") : f.source === "learned" ? t("filters.source.learned") : null, t("filters.hits", { count: f.hits }), summary(f)].filter(Boolean).join(" · ") }]}
       hint={t("filters.edit", { name: f.name })}
       onPress={() => edit(f)}
       trailing={{ on: f.enabled, label: t("filters.enable", { name: f.name }), onChange: (on) => setEnabled(f, on) }}

@@ -29,7 +29,7 @@ import { isMac } from "~/lib/select";
 import { chordLabel, keyLabel } from "@terno/ui/components/shortcut";
 import { useApp } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
-import { AiCopyButton, AiProvenance } from "~/components/ai-provenance";
+import { AiCopyButton } from "~/components/ai-provenance";
 import { AiErrorNotice, aiErrorCopy, errorTarget, type AiErrorCopy } from "~/components/ai-error";
 
 
@@ -265,14 +265,13 @@ function Turn({ turn, last, repeated }: { turn: AskTurn; last: boolean; repeated
       {turn.answer && (
         // plan 161, pass 2: buttons that look like buttons, their edge on the answer's
         <div className="flex items-center gap-1 pt-0.5 text-xs text-muted-foreground" data-testid="ask-turn-actions">
-          {/* plan 161, pass 3: the one Copy and the one "Written with AI ▾" every AI surface has. Plan 162: both utilities
-              quiet, at the row's 28 px, the first glyph on the answer's edge, as the summary's */}
+          {/* plan 161, pass 3: the one Copy every AI surface has. Plan 162: quiet, at the row's 28 px, the first glyph on the
+              answer's edge, as the summary's */}
           <AiCopyButton className="-ms-2" text={() => answerWithoutCitations(turn.answer ?? "")} failed={t("ask.copyFailed")} testId="ask-copy" onKeyDown={stopKeys} />
           {last && !running && (
             // it asks the same question once more; the new answer comes under this one
             <Button variant="ghost" size="sm" className="px-2 text-muted-foreground hover:text-foreground" data-testid="ask-again" onKeyDown={stopKeys} onClick={() => askQuestion(turn.question)}><RefreshCw aria-hidden /> {t("ask.again")}</Button>
           )}
-          <AiProvenance model={turn.model ?? ""} at={turn.createdAt} testId="ask-provenance" className="ml-auto" onKeyDown={stopKeys} />
         </div>
       )}
       {last && turn.answer && <Scope />}

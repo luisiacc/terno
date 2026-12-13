@@ -252,7 +252,7 @@ test.describe("drafting with AI (plan 133)", () => {
       // caret on the first placeholder, selected, ready to type over; the strip tells what was used
       await expect(page.getByTestId("ai-live")).toHaveText(/Draft ready, \d+ words/);
       expect(await page.evaluate(() => getSelection()?.toString())).toBe("[date]");
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Written with AI");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "written");
       await expect(page.getByTestId("ai-strip-rewrite")).toHaveAccessibleName("More changes");
 
       // one undo step, autosaved like typing; plan 162 (after ai162-r02): its name says what it takes back
@@ -356,8 +356,8 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.getByTestId("compose-pin").click();
       const card = page.getByTestId("pinned-draft");
       await expect(card.getByTestId("ai-strip")).toBeVisible();
-      await expect(card.getByTestId("ai-strip-written")).toBeVisible();
-      await expect(card.getByTestId("ai-strip-written")).toHaveText("Written with AI");
+      await expect(card.getByTestId("ai-strip-voice")).toBeVisible();
+      await expect(card.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "written");
       // The pinned action row stays compact below attribution.
       expect((await card.getByTestId("ai-row").boundingBox())!.height).toBeLessThanOrEqual(40);
     });
@@ -764,7 +764,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await body(page).click();
       await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
       await page.keyboard.type(" Mine.");
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Edited after AI");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "edited");
       await page.keyboard.press(CMD_J);
       const field = page.getByTestId("ai-change-input");
       await expect(field).toBeFocused();
@@ -824,7 +824,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.keyboard.press("Escape");
       // ai-r02: Esc took the instruction and the words that had come, without a word
       await expect(strip(page)).toHaveAttribute("data-stopped", "true");
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Stopped part-way");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "stopped");
       const warning = page.getByTestId("ai-stopped");
       await expect(warning).toContainText("Stopped part-way");
       await expect(warning).toBeInViewport();
@@ -1533,7 +1533,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(body(page)).toHaveText("Thanks, that works.");
     });
     await scenario("plan 164: the change field, then Undo and the quick changes, quiet, each 28 px; the status has no edge (pass 2: it opens what the AI used)", async () => {
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Written with AI");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "written");
       expect(await page.getByTestId("ai-strip-voice").evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgba(0, 0, 0, 0)");
       await expect(page.getByTestId("ai-change-input")).toHaveAttribute("placeholder", "Ask for a change…");
       await expect(page.getByTestId("ai-change-input")).toHaveAccessibleName("A change to the draft");
@@ -1553,7 +1553,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await body(page).click();
       await page.keyboard.press("ControlOrMeta+ArrowDown");
       await page.keyboard.type(" Mine.");
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Edited after AI");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "edited");
       await expect(page.getByTestId("ai-strip-undo")).toBeVisible();
       expect((await body(page).boundingBox())!.y).toBe(before);
     });
@@ -1565,7 +1565,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(page.getByTestId("snack")).toContainText("Back to before the AI draft");
       await page.getByTestId("snack-action").click();
       await expect(body(page)).toHaveText("Thanks, that works. Mine.");
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Edited after AI");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "edited");
     });
     await scenario("1100x700: the strip keeps its status, and the written draft and Send are in view", async () => {
       await fresh(page, server);
@@ -1575,8 +1575,9 @@ test.describe("drafting with AI (plan 133)", () => {
       await openField(page);
       await ask(page, "friday works, ask him to send the address of the flat and say whether parking is near");
       await expect(strip(page)).toBeVisible();
-      await expect(page.getByTestId("ai-strip-written")).toBeVisible();
-      await expect(page.getByTestId("ai-strip-voice")).toHaveAccessibleName("Written with AI");
+      await expect(page.getByTestId("ai-strip-voice")).toBeVisible();
+      // plan 442: named for what it opens, never "Written with AI"
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAccessibleName("About this AI text");
       // the draft's last line clears the composer's sticky foot: written, it's all there to read without a scroll
       await expect.poll(async () => { const r = await lastLineClear(); return r.last <= r.foot ? true : JSON.stringify(r); }).toBe(true);
       await expect(page.getByTestId("compose-send")).toBeInViewport();
@@ -1723,7 +1724,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await body(page).click();
       await page.keyboard.press("ControlOrMeta+ArrowDown");
       await page.keyboard.type(" Mine.");
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Edited after AI");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "edited");
       await page.getByTestId("ai-strip-rewrite").click();
       await page.getByTestId("ai-rewrite-regenerate").click();
       await expect(page.getByTestId("ai-confirm-text")).toHaveText("Replace your edits?");
@@ -1741,7 +1742,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.getByTestId("ai-strip-rewrite").click();
       await page.getByTestId("ai-rewrite-regenerate").click();
       await page.getByTestId("ai-confirm-replace").click();
-      await expect(page.getByTestId("ai-strip-written")).toHaveText("Written with AI");
+      await expect(page.getByTestId("ai-strip-voice")).toHaveAttribute("data-status", "written");
       await expect(body(page)).toHaveText("Friday works for me, tell him that");
       await page.getByTestId("ai-strip-undo").click();
       await expect(body(page)).toHaveText("Friday works for me, tell him that Mine.");
@@ -1784,7 +1785,7 @@ test.describe("drafting with AI (plan 133)", () => {
     await page.keyboard.press(CMD_J);
     await expect(row(page)).toHaveAccessibleName("IA");
     await expect(page.getByTestId("ai-row-status-text")).toHaveText("Escribiendo…");
-    await expect(page.getByTestId("ai-strip-written")).toHaveText("Escrito con IA");
+    await expect(page.getByTestId("ai-strip-voice")).toHaveAccessibleName("Sobre este texto de la IA");
     // plan 164: the quick changes are icons, named in Spanish; the field asks in Spanish
     await page.getByTestId("ai-strip-rewrite").click();
     await expect(page.getByTestId("ai-rewrite-regenerate")).toHaveAccessibleName("Regenerar");

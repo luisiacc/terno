@@ -124,7 +124,6 @@ export function AiCardView({ summary, reply, onRetry, onAnswer, still = false }:
               <Text accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
                 {t("summary.label")}
               </Text>
-              {summary.kind === "ready" ? <Text style={[type.caption, { color: p.ink2 }]}>{t("ai.provenance.label")}</Text> : null}
             </View>
             {summary.kind === "ready" ? (
               still ? (

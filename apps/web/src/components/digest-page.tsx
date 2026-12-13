@@ -16,7 +16,7 @@ import { LIST_TITLE } from "~/lib/list-title";
 import { focusReader } from "~/lib/pane-focus";
 import { focusQuietly } from "~/lib/quiet-focus";
 import { COLUMN as FEED_COLUMN } from "./what-matters/feed";
-import { modelName, routeOf } from "~/lib/ai";
+import { routeOf } from "~/lib/ai";
 import { listDate } from "~/lib/format";
 import { closeDigestPage } from "~/lib/page";
 import { PANE_TITLE, PANE_TITLE_TOP } from "~/lib/pane-lines";
@@ -32,7 +32,6 @@ import { openSettings } from "~/lib/settings-place";
 import { reloadList } from "~/state/list";
 import { digestMorph } from "~/lib/morph";
 import { digestKeys, digestPick, keepDigestPick, leaveOut, letBackIn, openFromDigest, senderKey, useToday, withoutSenders } from "~/state/today";
-import { AiProvenance } from "~/components/ai-provenance";
 import { AutomatedClear } from "~/components/automated-clear";
 
 /** Plan 247: the digest's switch is What matters' (Once a day): Settings opens there, at the switch. */
@@ -717,7 +716,6 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
             <h1 ref={heading} tabIndex={-1} className={cn("min-w-0 flex-1 truncate outline-none", listTitle)} data-testid="digest-title" data-morph="digest-title" data-morph-class="morph-crop">
               {t(automated ? "today.digest.automatedTitle" : "today.digest.title")}
             </h1>
-            {!automated && row.model && <AiProvenance model={row.model} at={0} detail={t("today.digest.writtenBy", { model: modelName(row.model) })} testId="digest-provenance" className="-me-1.5" />}
           </div>
         </header>
         <div
@@ -760,21 +758,15 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       className="@container relative mx-auto flex min-h-full w-full max-w-(--reader-max,48rem) flex-col gap-3 px-8"
     >
       <DigestClose />
-      {/* plan 162 (after ai162-r01): the title on every pane title's line (it sat 15 px low), what the batch is and who wrote
-          its lines under it; the decision is at the pane's foot, after the list, where reading ends */}
+      {/* plan 162 (after ai162-r01): the title on every pane title's line (it sat 15 px low), what the batch is under it; the
+          decision is at the pane's foot, after the list, where reading ends */}
       <header className={cn(PANE_TITLE_TOP, "space-y-1")} data-testid="digest-header">
         <h1 ref={heading} tabIndex={-1} className={cn(PANE_TITLE, "outline-none")} data-testid="digest-title" data-morph="digest-title" data-morph-class="morph-crop">{t(automated ? "today.digest.automatedTitle" : "today.digest.title")}</h1>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {!automated && items.length > 0 && (
-            <p className="text-sm text-muted-foreground" data-testid="digest-coverage">
-              {t("today.digest.coverage", { count: items.length, date: whenDay(Math.min(...items.map((i) => i.lastDate))) })}
-            </p>
-          )}
-          {!automated && row.model && (
-            // pass 3: who wrote the lines, the one control every AI surface has, at its line's end
-            <AiProvenance model={row.model} at={0} detail={t("today.digest.writtenBy", { model: modelName(row.model) })} testId="digest-provenance" className="-me-1.5 ms-auto" />
-          )}
-        </div>
+        {!automated && items.length > 0 && (
+          <p className="text-sm text-muted-foreground" data-testid="digest-coverage">
+            {t("today.digest.coverage", { count: items.length, date: whenDay(Math.min(...items.map((i) => i.lastDate))) })}
+          </p>
+        )}
         {!finished && !automated && chosen.length > 0 && <p className="text-xs text-muted-foreground" data-testid="digest-tick-hint">{t("today.digest.tickHint")}</p>}
       </header>
       {row.state === "pending" && <p className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="digest-preparing"><Spinner className="size-3" /> {t("today.digest.preparing")}</p>}

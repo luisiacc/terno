@@ -29,7 +29,6 @@ import { adoptsAuto, applyAsksFirst, defaultCondition, emptyRule, opChoices, pat
 import { openSettings } from "~/lib/settings-place";
 import { ConfirmDialog } from "./settings/parts";
 import { AI_CARD, AI_HEADER, AI_PAD, AI_TITLE } from "./ai-card";
-import { AiProvenance } from "./ai-provenance";
 import { imeKey } from "~/lib/ime-escape";
 import { ForwardHome } from "./forward-home";
 import { RecipientInput } from "./recipient-input";
@@ -594,7 +593,8 @@ export function FiltersDialog() {
       <button type="button" aria-current={draft.id === f.id ? "true" : undefined} className="min-w-0 flex-1 text-left" onClick={() => (leaving(), load(draftOf(f)), setExplanation(null))}>
         <span className="block truncate">{f.name}</span>
         <span className="text-2xs text-muted-foreground">
-          {f.auto ? t("filters.source.auto") : f.source === "ai" ? t("filters.source.aiShort") : f.source === "learned" ? t("filters.source.learned") : t("filters.source.manual")} · {t("filters.hits", { count: f.hits })}
+          {/* plan 442: only Terno's own rules say where they came from; yours, written by hand or with AI, say nothing */}
+          {f.auto ? `${t("filters.source.auto")} · ` : f.source === "learned" ? `${t("filters.source.learned")} · ` : ""}{t("filters.hits", { count: f.hits })}
         </span>
       </button>
       <Switch
@@ -731,12 +731,9 @@ export function FiltersDialog() {
                         {t("filters.ai.editRequest")}
                       </Button>
                     </div>
-                    {/* the rule in words, and who wrote it at the line's end: the one control every AI surface has */}
-                    <div className="flex items-start gap-2 text-sm">
-                      <div className="min-w-0 flex-1">
-                        <AiSaid said={said} misses={misses} gaps={gaps} broad={broad} heading={builtRef} />
-                      </div>
-                      <AiProvenance model="" at={0} lines={[t("filters.ai.provenance")]} testId="ai-provenance" labelTestId="ai-provenance-label" className="-me-1.5 -mt-1 shrink-0" />
+                    {/* the rule in words */}
+                    <div className="min-w-0 text-sm">
+                      <AiSaid said={said} misses={misses} gaps={gaps} broad={broad} heading={builtRef} />
                     </div>
                   </>
                 ) : (
@@ -890,8 +887,8 @@ export function FiltersDialog() {
                 </>
               )}
             </p>
-            {/* the AI card says who wrote it while it shows the rule; a saved AI rule says it here */}
-            {draft.source !== "manual" && !(draft.source === "ai" && said !== null) && <Badge variant="secondary">{draft.source === "ai" ? t("filters.source.ai") : t("filters.source.learned")}</Badge>}
+            {/* a rule Terno learned says so (plan 442: one written with AI doesn't) */}
+            {draft.source === "learned" && <Badge variant="secondary">{t("filters.source.learned")}</Badge>}
             {draft.id && (
               <>
                 <Button variant="ghost" size="sm" className="text-destructive" data-testid="filter-delete" onClick={() => setDeleting(true)}>

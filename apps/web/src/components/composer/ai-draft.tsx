@@ -16,7 +16,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { modelName, providerLabel, writingTarget } from "~/lib/ai";
 import { answer, change, closeRow, commitHeld, offersReplace, confirmReplace, discard, discardAndSend, includeEveryone, keepEdits, keepWriting, noteBody, place, placePartial, previewMode, previewText, primed, refine, retry, rewriteFrom, setChange, stop, submit, subscribePreview, takeFocusRequest, undoCommit, useAiDraft, type AiSession, type AiStrip } from "~/lib/ai-draft";
 import { keepInView } from "~/lib/reader-scroll";
-import { AiErrorNotice, AiProvenance, aiErrorCopy, aiWritten, errorTarget } from "../ai-card";
+import { AiErrorNotice, AiProvenance, aiErrorCopy, errorTarget } from "../ai-card";
 import { useAiDraftUi } from "~/lib/ai-draft-state";
 import { useDrafts } from "~/lib/drafts";
 import { setApp, useApp } from "~/state/app";
@@ -164,9 +164,8 @@ function Fills({ fill }: { fill: NonNullable<AiStrip["fill"]> }) {
 }
 
 /**
- * Plan 161, pass 2: the strip's status is the one way into what the AI used. Pass 3: it is the one provenance control every AI
- * surface has (`AiProvenance`): the sparkle by the change field opens the voice ("In your voice with Arjun"),
- * what it read, and the model. Plan 163: and what was asked, with its pencil; for a fill, what went in each gap.
+ * Plan 161, pass 2: the strip's status is the one way into what the AI used (`AiProvenance`): the sparkle by the change field
+ * opens the voice ("In your voice with Arjun"), what it read, and the model. Plan 163: and what was asked, with its pencil; for a fill, what went in each gap.
  */
 function StatusPopover({ s, strip }: { s: AiSession; strip: AiStrip }) {
   const toText = useDrafts((state) => state.drafts[s.key]?.toText ?? "");
@@ -176,14 +175,10 @@ function StatusPopover({ s, strip }: { s: AiSession; strip: AiStrip }) {
   const lines = strip.stopped ? [] : voiceLines(strip, who, domainOf(toText));
   return (
     <AiProvenance
-      model={strip.used.model}
-      at={0}
-      label={aiWritten(strip.edited === true, strip.stopped === true)}
+      data-status={strip.edited ? "edited" : strip.stopped ? "stopped" : "written"}
       detail={t("aiDraft.used.model", { model: modelName(strip.used.model), provider: ai ? providerLabel(strip.used.provider, ai) : strip.used.provider })}
       testId="ai-strip-voice"
-      labelTestId="ai-strip-written"
       popoverTestId="ai-voice-popover"
-      compact
       className="size-7 p-0 text-ai"
     >
       {strip.instruction && !strip.fill && <Asked s={s} text={strip.instruction} />}

@@ -473,17 +473,17 @@ it("Codex review, round 2: an older day's Undo leaves today's page as it was lef
   expect(ticks()).toEqual([false, true, true]);
 });
 
-it("pass 3: who wrote the lines is said in the header, before the list, and not at its foot; the ticks are the quiet ones", async () => {
+it("plan 442: no \"Written with AI\" anywhere on the page, and the header is the title and the coverage alone; the ticks are the quiet ones", async () => {
   await show(digestOf("2026-10-22"));
-  const said = host.querySelector<HTMLElement>("[data-testid=digest-provenance]")!;
-  expect(said.textContent).toBe("Written with AI");
-  expect(said.closest("header")).not.toBeNull();
-  expect(said.compareDocumentPosition(host.querySelector("[data-testid=digest-item]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(host.querySelectorAll("[data-testid=digest-item]").length).toBeGreaterThan(0);
+  expect(page().textContent).not.toContain("Written with AI");
   expect(page().textContent).not.toContain("It can make mistakes");
-  expect([...host.querySelectorAll("[data-testid=digest-tick]")].every((b) => b.hasAttribute("data-quiet"))).toBe(true);
-  // automated mail wasn't written by a model: nothing to attribute
+  const ticks = [...host.querySelectorAll("[data-testid=digest-tick]")];
+  expect(ticks.length).toBeGreaterThan(0);
+  expect(ticks.every((b) => b.hasAttribute("data-quiet"))).toBe(true);
+  // automated mail has no coverage line: nothing empty is left under its title
   await show(digestOf("2026-10-22", true));
-  expect(host.querySelector("[data-testid=digest-provenance]")).toBeNull();
+  expect([...host.querySelector("[data-testid=digest-header]")!.children].map((c) => c.getAttribute("data-testid"))).toEqual(["digest-title"]);
 });
 
 it("plan 162 (Codex review): a digest that failed for a reason Settings fixes offers AI settings beside Try again; one that timed out doesn't", async () => {

@@ -141,17 +141,6 @@ async function aiPass(design, mode, dir, ai) {
     }
     throw new Error(`${what}: not reached after ${wait.tries} ${wait.tries === 1 ? "try" : "tries"}${last ? ` (${last})` : ""}`);
   };
-  /** after its shot: the model a surface says wrote it (its provenance popover), for the round's record */
-  const seen = {};
-  const provenance = async (testId) => {
-    const trigger = page.getByTestId(testId).first();
-    if (!(await trigger.isVisible().catch(() => false))) return;
-    await trigger.click();
-    const detail = page.getByTestId(`${testId}-detail`);
-    seen[testId.replace(/-provenance$/, "")] = (await detail.innerText({ timeout: 5000 }).catch(() => "")).trim();
-    await page.keyboard.press("Escape");
-    await page.getByTestId(`${testId}-popover`).waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
-  };
   /** nothing moving and the model idle: what's on screen is the state, not a step on the way */
   const still = async () => {
     await page.mouse.move(0, 0);
@@ -222,7 +211,6 @@ async function aiPass(design, mode, dir, ai) {
     // newsletter can't be asked again from here
     await visible("digest-item", { timeout: wait.job });
     await s("a08-today-digest");
-    await provenance("digest-provenance");
 
     // --- a summary, asked for (old mail isn't summarized on its own) ---
     await page.getByTestId("nav-inbox").click();
@@ -234,7 +222,6 @@ async function aiPass(design, mode, dir, ai) {
     await page.locator("[data-testid=summary-block][data-state=ready]").waitFor({ timeout: wait.model });
     await visible("summary-item");
     await s("a01-summary");
-    await provenance("summary-provenance");
 
     // --- ⌘J (plan 163): the reply opened for AI, the instruction typed in its body (its Sparkles lit), then the draft
     // written in its place ---
@@ -271,7 +258,6 @@ async function aiPass(design, mode, dir, ai) {
       return ["answered", "partial"].includes(await page.locator("[data-testid=ask-turn]").last().getAttribute("data-status")) && (await page.getByTestId("ask-source").count()) > 0;
     });
     await s("a04-ask-answer");
-    await provenance("ask-provenance");
 
     // --- actions in plain English: the preview, then the undo offered after Apply ---
     await retry("the action's preview with matches", async (n) => {
@@ -306,7 +292,6 @@ async function aiPass(design, mode, dir, ai) {
     await page.locator("[data-testid=reply-ready][data-phase=ready]").waitFor({ timeout: wait.model });
     await visible("reply-ready-use");
     await s("a10-reply-ready");
-    await provenance("reply-ready-provenance");
 
     // --- a follow-up: a question sent from the window, read by the model, waiting with Nudge ---
     // whether it waits for an answer is the model's call (expectsReply): on real models, the question is sent again
@@ -370,7 +355,7 @@ async function aiPass(design, mode, dir, ai) {
       const spent = usage();
       console.log(`${design} ${mode}: ${net.ai} AI requests, to ${net.hosts.join(", ")} only; ${spent.total.requests} counted, ${spent.total.inputTokens} tokens in, ${spent.total.outputTokens} out, US$${spent.total.usd.toFixed(4)}`);
       // one line rate.mjs reads into round.json: who ran and what it cost, never a key
-      console.log(`AI_RUN ${JSON.stringify(runRecord({ design, mode, models, net, seen, usage: spent }))}`);
+      console.log(`AI_RUN ${JSON.stringify(runRecord({ design, mode, models, net, seen: {}, usage: spent }))}`);
     }
   } catch (error) {
     // what the window showed when a state wasn't reached, beside the shots, for whoever reads the failure

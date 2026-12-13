@@ -13,7 +13,7 @@ import { type } from "./type";
 /**
  * Plan 438: an answer on the page itself, as a chat's (no card: only your question is a bubble), on the gutter. Its
  * paragraphs and lists (the desktop's `answerBlocks`, bold and nothing else of markdown), each citation a small accent
- * "[1]" that opens its source, then one quiet line: "Written with AI · N sources", and under it, when claims aren't all
+ * "[1]" that opens its source, then one quiet line: "N sources", and under it, when claims aren't all
  * linked, a single note instead of a mark after each (the desktop keeps its marks: a pointer reads their tip).
  */
 export function Answer({ turn, onCite }: { turn: AskTurn; onCite: (n: number) => void }) {
@@ -40,16 +40,8 @@ export function Answer({ turn, onCite }: { turn: AskTurn; onCite: (n: number) =>
           </View>
         ),
       )}
-      <Text style={[type.footnote, styles.prov, { color: p.snippet }]}>
-        {t("ai.provenance.label")}
-        {count ? (
-          <>
-            {" · "}
-            <Text style={styles.count}>{t("mobile.ask.sources", { count })}</Text>
-          </>
-        ) : null}
-      </Text>
-      {unlinked && <Text style={[type.footnote, styles.note, { color: p.ink2 }]}>{t(count ? "mobile.ask.unlinkedSome" : "mobile.ask.unlinkedNone")}</Text>}
+      {count ? <Text style={[type.footnote, styles.foot, styles.count, { color: p.snippet }]}>{t("mobile.ask.sources", { count })}</Text> : null}
+      {unlinked && <Text style={[type.footnote, count ? styles.note : styles.foot, { color: p.ink2 }]}>{t(count ? "mobile.ask.unlinkedSome" : "mobile.ask.unlinkedNone")}</Text>}
     </View>
   );
 }
@@ -132,7 +124,7 @@ const styles = StyleSheet.create({
   itemText: { flex: 1 },
   bold: { fontWeight: "600" },
   cite: { fontSize: 13, fontWeight: "600" },
-  prov: { marginTop: 10 },
+  foot: { marginTop: 10 },
   count: { fontWeight: "600" },
   note: { marginTop: 4 },
   looking: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 25 },

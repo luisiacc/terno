@@ -7,8 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { ArrowRight, CalendarClock, ChevronDown, Clock } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
-import { followupsOffered, modelName } from "~/lib/ai";
-import { whenDate } from "~/lib/when";
+import { followupsOffered } from "~/lib/ai";
 import { useCanDraft } from "~/lib/ai-draft-state";
 import { laterPresets } from "~/lib/dated";
 import { actOnFollowup, followupLine, followupWhen, mayHaveArrived, owedLate } from "~/lib/followups";
@@ -20,7 +19,7 @@ import { useAiDraft } from "~/lib/ai-draft";
 import { offerTip, usePendingTip } from "~/lib/tips";
 import { useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { AI_ACTIONS, AI_CARD, AI_GLYPH, AI_HEADER, AI_PAD, AI_TITLE, AiProvenance, messageSource } from "./ai-card";
+import { AI_ACTIONS, AI_CARD, AI_GLYPH, AI_HEADER, AI_PAD, AI_TITLE, messageSource } from "./ai-card";
 import FollowupsTip from "./followups-tip";
 import { WhenForm } from "./when-fields";
 
@@ -84,7 +83,7 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
           buttons, on every card (the QA panel's rule: never beside the buttons on one card and below on another). The
           source is named ("Your message, Oct 22"), its words (the quote) on hover; nothing when it's the one message on
           screen. The second QA round: late for certain, the day in the list's owed ink (it went grey where you act) */}
-      {(when || source !== null || row.model) && (
+      {(when || source !== null) && (
         <div data-testid="followup-meta" className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground tabular">
           {when && <span data-testid="followup-due" className={cn(owedLate(row) && arrived === null && "text-draft-foreground")}>{when}</span>}
           {when && source !== null && <span aria-hidden>·</span>}
@@ -97,16 +96,6 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
               </TooltipTrigger>
               {row.quote && target === row.messageId && <TooltipContent data-testid="followup-quote">{row.quote}</TooltipContent>}
             </Tooltip>
-          )}
-          {row.model && (
-            <AiProvenance
-              model={row.model}
-              at={row.createdAt}
-              label={t("ai.provenance.found")}
-              detail={t("ai.provenance.foundDetail", { model: modelName(row.model), date: whenDate(row.createdAt) })}
-              testId="followup-provenance"
-              className="-me-1.5 ms-auto"
-            />
           )}
         </div>
       )}

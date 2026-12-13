@@ -49,17 +49,11 @@ async function openReading(page: Page) {
 }
 
 test.describe("actions in plain English (plan 143)", () => {
-  test("plan 162: the rule's provenance and its Exact pattern are whole, and the rule's end reaches the wheel, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
+  test("plan 162: the rule's Exact pattern is whole, and the rule's end reaches the wheel, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
     await withMail(page, server);
     await say(page, "Archive shipping notices older than a month");
     await expect(page.getByTestId("action-apply")).toHaveText("Archive 2");
     await inEveryLook(page, async (where) => {
-      await page.getByTestId("action-provenance").click();
-      const popover = page.getByTestId("action-provenance-popover");
-      await expect(popover, where).toBeVisible();
-      expect(await unclipped(popover), where).toEqual([]);
-      await page.keyboard.press("Escape");
-      await expect(popover, where).toHaveCount(0);
       await expect(page.getByTestId("action-rule"), where).toBeVisible();
       // plan 162 (after ai162-r01): a list of words has no exact search to show; where there is one, it's whole. The owner
       // (2026-11-08): it's in How Terno read it, whose end is in reach of the wheel when open
@@ -573,12 +567,8 @@ test.describe("actions in plain English at 1100 × 700 (plan 161, pass 2)", () =
     await expect(page.getByTestId("action-help")).toHaveCount(0);
     await expect(page.getByTestId("action-keys")).toHaveCount(0);
     await expect(page.getByTestId("action-rule")).not.toContainText("brings you back");
-    // the one provenance control every AI result has, at the rule's line's end: what it did and how to check it
-    await page.getByTestId("action-provenance").click();
-    await expect(page.getByTestId("action-provenance-popover")).toContainText("Check the rule and the rows before you apply.");
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("action-provenance-popover")).toHaveCount(0);
-    await expect(page.getByTestId("action-rule")).toBeVisible();
+    // plan 442: nothing says who read the request
+    await expect(page.getByText("Written with AI")).toHaveCount(0);
     // reading one, the way back says its key
     await rows(page).first().getByTestId("row-subject").click();
     await expect(page.getByTestId("action-show-rule")).toContainText("Show the rule");

@@ -14,29 +14,7 @@ import { shownDraftKey, useDrafts } from "~/lib/drafts";
 import { answerReply, chooseReplyAll, dismissReply, stopReply, useReplies, useReply, type Shown } from "~/lib/replies";
 import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
-import { AI_ACTIONS, AI_CARD, AI_GAP, AI_GAP_TINT, AI_GLYPH, AI_HEADER, AI_PAD, AI_TITLE, AiProvenance, gapPieces } from "./ai-card";
-
-/**
- * Plan 161, pass 3: what the provenance says it used, the two facts the composer says too: the style ("In your voice with
- * Ana: it learned from how you write to Ana"), only what was really used, and where its words came from (no instruction:
- * this conversation alone).
- */
-export function replyVoice(row: Pick<PreparedReply, "used" | "to">): string[] {
-  const used = row.used;
-  if (!used) return [t("aiDraft.content.alone")];
-  const who = row.to[0]?.name?.split(/\s+/)[0] ?? "";
-  const style = used.learning
-    ? t("aiDraft.voice.stillLearning")
-    : who && (used.levels.includes("person") || used.examples > 0)
-      ? t("aiDraft.voice.withWhy", { name: who })
-      : t("aiDraft.voice.generalWhy");
-  return [style, t("aiDraft.content.alone")];
-}
-
-/** Plan 339 (Fable's review): a card of answers wrote no reply yet: its provenance says what it did suggest. */
-export function cardVoice(row: Pick<PreparedReply, "used" | "to" | "body" | "answers">): string[] {
-  return !row.body && row.answers.length ? [t("replies.answersFrom")] : replyVoice(row);
-}
+import { AI_ACTIONS, AI_CARD, AI_GAP, AI_GAP_TINT, AI_GLYPH, AI_HEADER, AI_PAD, AI_TITLE, gapPieces } from "./ai-card";
 
 const named = (list: readonly Address[]): string => new Intl.ListFormat(getLocale(), { type: "conjunction" }).format(list.map((a) => a.name || a.email).filter(Boolean));
 
@@ -198,7 +176,6 @@ export function ReplyReadyView({ shown, everyone, toAll, all = false, onAll }: {
                 if (!at || at === document.body) document.querySelector<HTMLElement>("[data-testid=quick-reply]")?.focus({ preventScroll: true });
               });
             }}>{t("replies.dismiss")}</Button>
-            {shown.row && <AiProvenance model={shown.row.model ?? ""} at={shown.row.generatedAt} lines={cardVoice(shown.row)} testId="reply-ready-provenance" className="-me-1.5 ms-auto" />}
           </>
         )}
       </div>

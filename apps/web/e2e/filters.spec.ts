@@ -1,10 +1,9 @@
 import { inEveryLook, wheelsTo } from "./helpers/looks";
-import { unclipped } from "./helpers/unclipped";
 import { expect, rows, search, test, scenario, freshStart, openRules } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
 test.describe("AI filters and learned filters", () => {
-  test("plan 162: the AI rule's provenance is whole, and the form's end reaches the wheel, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page }) => {
+  test("plan 162: the AI rule's form end reaches the wheel, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page }) => {
     await freshStart(page);
     await openRules(page);
     await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com y ponlos en Facturas");
@@ -12,12 +11,6 @@ test.describe("AI filters and learned filters", () => {
     await expect(page.getByTestId("ai-explanation")).toBeVisible();
     await expect(page.getByTestId("filter-preview")).toHaveAttribute("data-ready", "true");
     await inEveryLook(page, async (where) => {
-      await page.getByTestId("ai-provenance").click();
-      const popover = page.getByTestId("ai-provenance-popover");
-      await expect(popover, where).toBeVisible();
-      expect(await unclipped(popover), where).toEqual([]);
-      await page.keyboard.press("Escape");
-      await expect(popover, where).toHaveCount(0);
       await expect(page.getByTestId("filters-dialog"), where).toBeVisible();
       expect(await wheelsTo(page, page.getByTestId("filter-preview"), page.getByTestId("filter-preview").locator("li").last()), where).toBe(true);
     });
@@ -86,7 +79,8 @@ test.describe("AI filters and learned filters", () => {
       await expect(page.getByTestId("filter-item")).toHaveCount(before.length + 1);
       const id = (await page.getByTestId("filter-item").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-filter-id")))).find((x) => !before.includes(x));
       const savedRow = page.locator(`[data-testid=filter-item][data-filter-id="${id}"]`);
-      await expect(savedRow).toContainText("AI");
+      // plan 442: a rule written with AI is yours, and its row doesn't say how it was written
+      await expect(savedRow).not.toContainText("AI");
       await expect(savedRow.getByRole("button")).toBeFocused();
       // the first edit of the new rule quiets the line
       await page.getByTestId("filter-name").fill("Next");
@@ -117,14 +111,7 @@ test.describe("AI filters and learned filters", () => {
       await page.getByRole("option", { name: "doesn’t contain" }).click();
       await expect(page.getByTestId("ai-explanation")).toContainText("Subject doesn’t contain “nicer”");
       await expect(page.getByTestId("condition-row").getByRole("button", { name: /^(yes|not)$/ })).toHaveCount(0);
-      // pass 2: the card says who wrote it once. Plan 162: as every AI surface does, the one control at its line's end,
-      // opening what it did and how to check it, closed by its own Esc; Edit request puts the caret in the request
-      await expect(page.getByTestId("ai-provenance-label")).toHaveText("Written with AI");
-      await page.getByTestId("ai-provenance").click();
-      await expect(page.getByTestId("ai-provenance-popover")).toContainText("Check the conditions and the matches before you save.");
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("ai-provenance-popover")).toHaveCount(0);
-      await expect(page.getByTestId("filters-dialog")).toBeVisible();
+      // Edit request puts the caret in the request
       await page.getByTestId("ai-edit-request").click();
       await expect(page.getByTestId("ai-prompt")).toBeFocused();
       // pass 3: Esc steps back a level first: the request folds back to the rule, focus on Edit request, Rules open.
@@ -149,7 +136,8 @@ test.describe("AI filters and learned filters", () => {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("filters-dialog")).toHaveCount(0);
       await openRules(page);
-      await expect(page.getByTestId("filter-unsaved")).toContainText("Not saved · written with AI");
+      await expect(page.getByTestId("filter-unsaved")).toContainText("Not saved");
+      await expect(page.getByTestId("filter-unsaved")).not.toContainText("with AI");
       await expect(page.getByTestId("filter-unsaved")).toHaveAttribute("data-open", "true");
       await expect(page.getByTestId("ai-explanation")).toContainText("doesn’t contain “nicer”");
       await page.getByTestId("ai-edit-request").click();

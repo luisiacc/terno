@@ -864,7 +864,7 @@ export function CommandPalette() {
         shouldFilter={false}
         onKeyDownCapture={(e) => {
           if (page === "root") return;
-          // a popup a page opened (Ask's "Written with AI ▾") is portalled out of the palette: its keys are its own, so its
+          // a popup a page opened is portalled out of the palette: its keys are its own, so its
           // Esc closes it and not the page under it (plan 161, pass 3)
           if (!e.currentTarget.contains(e.target as Node)) return;
           // and while it's open, its trigger's Esc is the popup's too: it closes it, not the page (Codex review)

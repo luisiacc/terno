@@ -22,7 +22,7 @@ export interface ProSample {
   summary: { thread: ThreadSummary; summary: AiSummary; messages: MessageDetail[]; last: MessageDetail };
   reply: { thread: ThreadSummary; message: MessageDetail; shown: Shown };
   followups: { rows: { thread: ThreadSummary; owed: FollowupRow[] }[]; card: { row: FollowupRow; messages: MessageDetail[] } };
-  ask: { question: string; answer: string; sources: AskSourceRef[]; model: string; at: number };
+  ask: { question: string; answer: string; sources: AskSourceRef[] };
 }
 
 const MIN = 60_000;
@@ -125,6 +125,6 @@ export function proSample(now = Date.now()): ProSample {
       ],
       card: { row: owed.jonas, messages: [message(-81, offsite.id, jonas, offsite.subject, offsite.lastDate, t("firstRun.pro.sample.jonas.quote"))] },
     },
-    ask: { question: t("firstRun.pro.sample.ask.question"), answer: t("firstRun.pro.sample.ask.answer"), sources, model: MODEL, at: now - 2 * MIN },
+    ask: { question: t("firstRun.pro.sample.ask.question"), answer: t("firstRun.pro.sample.ask.answer"), sources },
   };
 }

@@ -8,7 +8,6 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { AiProvenance } from "./ai-provenance";
 import { AiErrorNotice, aiErrorCopy, errorTarget } from "./ai-error";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { routeOf } from "~/lib/ai";
@@ -227,9 +226,6 @@ export function ActionRule({ variant }: { variant: "reader" | "list" }) {
     const where = t(inboxOnly(preview) ? "action.in.inbox" : "action.in.everywhere");
     setApp({ dialog: "filters", filterPrefill: { name: plan.summary, rule: { match: "all", conditions: preview.keepConditions, actions: [act] }, source: "ai", note: waiting ? undefined : t("filters.preview.fromAction", { count, where }) } });
   };
-  // plan 162: the one provenance control, at the end of the rule's line, as every AI result has: the model read the request
-  // into this rule (the plan doesn't carry which model, so it says what it did and how to check it)
-  const provenance = <AiProvenance model="" at={0} lines={[t("action.provenance")]} testId="action-provenance" className="-me-1.5 ms-auto no-drag" />;
   const reader = variant === "reader";
   // plan 161, pass 3: a large or destructive batch says what it'll do, in words, before anything else about the rule
   const said = waiting ? null : previewConsequence(preview, folderName);
@@ -267,10 +263,7 @@ export function ActionRule({ variant }: { variant: "reader" | "list" }) {
   // (every report asked to see them before Archive). Only the exact search waits behind its disclosure
   const reading = (
     <section data-testid="action-reading" className="hairline-t pt-3" aria-labelledby="action-reading-title">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 id="action-reading-title" className="text-xs font-medium text-muted-foreground">{t("action.reading")}</h3>
-        {provenance}
-      </div>
+      <h3 id="action-reading-title" className="text-xs font-medium text-muted-foreground">{t("action.reading")}</h3>
       <div className={cn("flex flex-col gap-3 pt-2 pb-1", reader ? "text-sm" : "text-xs")}>
         <dl data-testid="action-conditions" className={cn("grid grid-cols-[minmax(5rem,max-content)_1fr] items-baseline gap-x-4", reader ? "gap-y-2" : "gap-y-1")}>
           {rows.map((r, i) => (

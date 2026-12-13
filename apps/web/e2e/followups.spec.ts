@@ -203,10 +203,8 @@ test.describe("follow-ups (plan 142)", () => {
       expect(box.y).toBeGreaterThan(line.y);
       expect(box.x).toBeGreaterThanOrEqual(line.x - 24);
       await page.getByTestId("tip-done").click();
-      // who found it, at the row's end: the one provenance control, its popover the model and when
-      await page.getByTestId("followup-provenance").click();
-      await expect(page.getByTestId("followup-provenance-popover")).toContainText(/^Found by demo in mail you sent, .*It can make mistakes\.$/);
-      await page.keyboard.press("Escape");
+      // the owner (2026-12-13): no "Found with AI" on the row
+      await expect(page.getByTestId("thread-followups")).not.toContainText("Found with AI");
       // one hairline under the section at most: the message's own
       expect(await page.getByTestId("thread-followups").evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe("0px");
       // the owner, 2026-11-19: Your message marks the message it goes to, already on screen as here (the scroll alone
@@ -380,9 +378,6 @@ test.describe("follow-ups (plan 142)", () => {
         await page.keyboard.press("Escape");
         await expect(custom).toHaveCount(0);
         await expect(page.getByTestId("followup-later")).toBeFocused();
-        await page.getByTestId("followup-provenance").click();
-        expect(await unclipped(page.getByTestId("followup-provenance-popover")), where).toEqual([]);
-        await page.keyboard.press("Escape");
       }
     }
     await page.emulateMedia({ colorScheme: "light" });

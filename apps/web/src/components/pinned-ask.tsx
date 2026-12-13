@@ -16,7 +16,7 @@ import { usePinned } from "~/lib/pinned-draft-state";
 import { usePage } from "~/lib/page";
 import { useApp } from "~/state/app";
 import { useSnack } from "~/lib/snack";
-import { AiCopyButton, AiProvenance } from "./ai-provenance";
+import { AiCopyButton } from "./ai-provenance";
 import { AnswerText, Armed, Checks, SameName, unlinkedClaims, Visited } from "./ask-page";
 
 /** The last focus request the card answered (an object property: the React Compiler note on module lets). */
@@ -228,7 +228,7 @@ function HeaderButton({ ref, label, tip, testId, pressed, expanded, onClick, chi
   );
 }
 
-/** The answer, Copy and Written with AI, and its sources: what Ask's dialog shows of it, in the card's width. */
+/** The answer, Copy, and its sources: what Ask's dialog shows of it, in the card's width. */
 function PinnedBody({ pinned, bodyRef }: { pinned: PinnedAnswer; bodyRef: React.RefObject<HTMLDivElement | null> }) {
   const { turn, conversationId, views } = pinned;
   const open = (source: AskSourceRef) => openPinnedSource(source);
@@ -240,7 +240,6 @@ function PinnedBody({ pinned, bodyRef }: { pinned: PinnedAnswer; bodyRef: React.
       <Checks turn={turn} />
       <div className="flex items-center gap-1 text-xs text-muted-foreground">
         <AiCopyButton className="-ms-2" text={() => answerWithoutCitations(turn.answer ?? "")} failed={t("ask.copyFailed")} testId="pinned-ask-copy" />
-        <AiProvenance model={turn.model ?? ""} at={turn.createdAt} testId="pinned-ask-provenance" className="ml-auto" />
       </div>
       {turn.sources.length > 0 && (
         <section aria-labelledby={`${turn.id}-sources`} className="pt-1" data-testid="pinned-ask-sources">

@@ -10,7 +10,6 @@ import type { IncomingMessage } from "@terno/store";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
 import { inEveryLook, wheelsTo } from "./helpers/looks";
-import { unclipped } from "./helpers/unclipped";
 import { DIGEST, digestRow } from "./helpers/today";
 import { axeBothModes, expect, focusList, fresh, ingestConversation, scenario, test, type DevServerFixture } from "./fixtures";
 
@@ -134,7 +133,7 @@ async function withMail(server: DevServerFixture, more = 0) {
 }
 
 test.describe("What matters and its digest (plan 145)", () => {
-  test("plan 162: the digest's provenance is whole and its header stays as the list scrolls, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
+  test("plan 162: the digest's header stays as the list scrolls, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
     await withMail(server);
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, today: { digest: true, prepareAt: "00:00" } });
     await page.getByTestId("nav-today").click();
@@ -142,12 +141,6 @@ test.describe("What matters and its digest (plan 145)", () => {
     await (await digestRow(page)).click();
     await expect(page.getByTestId("digest-title")).toHaveText("Today's digest");
     await inEveryLook(page, async (where) => {
-      await page.getByTestId("digest-provenance").click();
-      const popover = page.getByTestId("digest-provenance-popover");
-      await expect(popover, where).toBeVisible();
-      expect(await unclipped(popover), where).toEqual([]);
-      await page.keyboard.press("Escape");
-      await expect(popover, where).toHaveCount(0);
       // the last row reaches the wheel, and Archive is still in view when it does
       expect(await wheelsTo(page, page.getByTestId("digest-scroller"), page.getByTestId("digest-item").last()), where).toBe(true);
       await expect(page.getByTestId("digest-archive"), where).toBeInViewport();
@@ -415,13 +408,6 @@ test.describe("What matters and its digest (plan 145)", () => {
     await expect(await digestRow(page)).toContainText("today's digest", { timeout: 15_000 });
     await (await digestRow(page)).click();
     await expect(page.getByTestId("digest-title")).toHaveText("Today's digest");
-    // pass 3: who wrote the lines, at the top, as every AI result says it; the model is its detail, and the foot holds none
-    await expect(page.getByTestId("digest-provenance")).toHaveText("Written with AI");
-    expect((await page.getByTestId("digest-provenance").boundingBox())!.y).toBeLessThan((await page.getByTestId("digest-item").first().boundingBox())!.y);
-    await page.getByTestId("digest-provenance").click();
-    await expect(page.getByTestId("digest-provenance-detail")).toContainText(/Written by .+\. It can make mistakes\./);
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("digest-provenance-detail")).toHaveCount(0);
     await page.mouse.move(0, 0);
     // the sale isn't a newsletter, so it isn't here or in Archive all
     await expect(page.getByTestId("digest-item").filter({ hasText: "Stratechery" })).toHaveCount(1);

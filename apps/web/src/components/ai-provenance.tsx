@@ -2,69 +2,53 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { Check, ChevronDown, Copy, Sparkles } from "@terno/ui/icons";
+import { Check, Copy, Sparkles } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import { snack } from "~/lib/snack";
-import { modelName } from "~/lib/ai";
-import { provenanceDetail, provenanceLabel } from "~/lib/provenance";
 
 /**
- * Plan 161, pass 3: who wrote an AI text, one control on every AI surface, at the end of its button row: "Written with AI ▾",
- * a real button (it took focus as a bare label and did nothing), opening what the AI used and the model and when.
+ * The ⌘J strip's sparkle (plan 161, pass 3; plan 163): a real button opening what the AI used, what was asked and the model.
+ * Plan 442 (the owner: "nobody cares"): no "Written with AI" on it or anywhere; it's named for what it opens.
  */
 export function AiProvenance({
-  model,
-  at,
-  label = provenanceLabel(),
-  compact = false,
   detail,
-  lines = [],
   children,
   testId,
-  labelTestId = `${testId}-label`,
   popoverTestId = `${testId}-popover`,
   className,
-  onKeyDown,
+  ...data
 }: {
-  /** the model that wrote it and when; "" leaves the detail line out (nothing is known) */
-  model: string;
-  at: number;
-  /** the surface's own words from the same set (Edited after AI, Stopped part-way, Found with AI) */
-  label?: string;
-  compact?: boolean;
-  /** the last line, if not "Written by {model}, {date}. It can make mistakes." */
-  detail?: string;
-  /** what the AI used, said first: the voice, what it read */
-  lines?: readonly string[];
+  /** the last line: the model and its provider */
+  detail: string;
   children?: React.ReactNode;
   testId: string;
-  labelTestId?: string;
   popoverTestId?: string;
   className?: string;
-  /** a surface inside a command list keeps its own Enter and Space out of the list's (Ask) */
-  onKeyDown?: React.KeyboardEventHandler;
+  [data: `data-${string}`]: string | undefined;
 }) {
-  // plan 162: only what's known: a model without a time is said without one (a zero time is no date)
-  const last = detail ?? (model ? (at > 0 ? provenanceDetail(model, at) : t("ai.provenance.modelOnly", { model: modelName(model) })) : null);
   const [open, setOpen] = useState(false);
+  const popup = useRef<HTMLDivElement>(null);
+  const name = t("ai.provenance.details");
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      {/* quiet at rest, a chevron since it opens: the label reads as a status, the row's buttons as commands */}
       <PopoverTrigger
-        render={<Button type="button" variant="ghost" size="sm" className={cn("shrink-0 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground data-popup-open:text-foreground", className)} title={compact ? label : undefined} data-testid={testId} onKeyDown={onKeyDown} />}
+        render={<Button type="button" variant="ghost" size="sm" className={cn("shrink-0 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground data-popup-open:text-foreground", className)} aria-label={name} title={name} data-testid={testId} {...data} />}
       >
-        <span className={compact ? "sr-only" : undefined} data-testid={labelTestId}>{label}</span>
-        {compact ? <Sparkles aria-hidden /> : <ChevronDown aria-hidden />}
+        <Sparkles aria-hidden />
       </PopoverTrigger>
-      {/* its keys are its own: the popup is portalled, but its keys still bubble through React to whatever holds it (Enter and
-          the arrows chose Ask's sources behind it; a reply's composer would close on its Esc). Esc closes it here, then: stopped
-          in the popup's portal it never reached Base UI's listener on the document, so with focus inside, Esc did nothing */}
+      {/* its keys are its own: the popup is portalled, but its keys still bubble through React to whatever holds it (a
+          reply's composer would close on its Esc). Esc closes it here, then: stopped in the popup's portal it never reached
+          Base UI's listener on the document, so with focus inside, Esc did nothing */}
+      {/* it opens on itself, not on its first control: focused, the "Edit what you asked" pencil showed its tooltip, which
+          outlived Esc and, with the popover's title gone (plan 442), lay over the sparkle */}
       <PopoverContent
+        ref={popup}
+        initialFocus={popup}
         align="end"
         className="w-72 gap-2 text-sm"
         data-testid={popoverTestId}
-        aria-label={t("ai.provenance.details")}
+        aria-label={name}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape" && !e.nativeEvent.isComposing) {
@@ -73,16 +57,8 @@ export function AiProvenance({
           }
         }}
       >
-        {compact && <p className="font-medium">{label}</p>}
-        {lines.length > 0 && (
-          <ul className="flex flex-col gap-1">
-            {lines.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-        )}
         {children}
-        {last && <p className="text-xs text-muted-foreground" data-testid={`${testId}-detail`}>{last}</p>}
+        <p className="text-xs text-muted-foreground" data-testid={`${testId}-detail`}>{detail}</p>
       </PopoverContent>
     </Popover>
   );

@@ -63,21 +63,25 @@ it("plan 181: Copy as its glyph alone is named, the row's 28 px square, and says
   expect(button.getAttribute("aria-label")).toBe("Copy");
 });
 
-it("plan 161, pass 3: who wrote it is a button (it was a span that took focus and did nothing), opening what it used and the model", async () => {
-  act(() => root.render(<AiProvenance model="qwen3:8b" at={new Date(2026, 10, 8, 9, 41).getTime()} lines={["In your voice with Liam: it learned from how you write to Liam."]} testId="x-prov" />));
+it("plan 442: the ⌘J strip's sparkle is a button named for what it opens, with no \"Written with AI\" on it or in it", async () => {
+  act(() => root.render(<AiProvenance detail="Written by qwen3:8b on Ollama." testId="x-prov" data-status="edited"><p>In your voice with Liam</p><button type="button" data-testid="x-pencil">Edit</button></AiProvenance>));
   const trigger = q("x-prov")!;
   expect(trigger.tagName.toLowerCase()).toBe("button");
-  expect(q("x-prov-label")!.textContent).toBe("Written with AI");
+  expect(trigger.getAttribute("aria-label")).toBe("About this AI text");
+  expect(trigger.title).toBe("About this AI text");
+  expect(trigger.dataset.status).toBe("edited");
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   await act(async () => trigger.click());
   const popover = q("x-prov-popover")!;
-  expect(popover.textContent).toContain("In your voice with Liam");
-  expect(q("x-prov-detail")!.textContent).toMatch(/^Written by qwen3:8b, .+\. It can make mistakes\.$/);
+  expect(popover.textContent).toBe("In your voice with LiamEditWritten by qwen3:8b on Ollama.");
+  // it opens on itself: its first control, focused, showed a tooltip that lay over the sparkle once the title went
+  await vi.waitFor(() => expect(document.activeElement).toBe(popover));
+  expect(popover.textContent).not.toMatch(/Written with AI|Edited after AI/);
 });
 
 it("Esc with focus inside the popover closes it, and only it: the key never reaches what holds it (a reply's composer)", async () => {
   const outer = vi.fn();
-  act(() => root.render(<div onKeyDown={(e) => outer(e.key)}><AiProvenance model="qwen3:8b" at={0} testId="x-prov"><button type="button" data-testid="x-inside">Edit</button></AiProvenance></div>));
+  act(() => root.render(<div onKeyDown={(e) => outer(e.key)}><AiProvenance detail="qwen3:8b" testId="x-prov"><button type="button" data-testid="x-inside">Edit</button></AiProvenance></div>));
   await act(async () => q("x-prov")!.click());
   const inside = q("x-inside")!;
   inside.focus();

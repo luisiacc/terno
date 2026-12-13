@@ -10,7 +10,7 @@ import { messageDate } from "~/lib/format";
 import { LIST_TITLE } from "~/lib/list-title";
 import { PANE_TITLE, PANE_TITLE_AFTER, READ_MEASURE, READING_COLUMN } from "~/lib/pane-lines";
 import { todaySentence, todayWhen } from "~/lib/today-sentence";
-import { AiCopyButton, AiProvenance } from "./ai-provenance";
+import { AiCopyButton } from "./ai-provenance";
 import { AnswerTextView } from "./ask-page";
 import type { ProFeature } from "./first-run-pro";
 import type { ProSample } from "./first-run-pro-sample";
@@ -202,7 +202,7 @@ const Followups: ProExample = ({ sample, design }) => {
  * Plan 432: also the sidebar's offer for Ask, there without the answer's Copy and provenance row (`actions`).
  */
 export function AskSample({ sample, actions = true }: { sample: ProSample; actions?: boolean }) {
-  const { question, answer, sources, model, at } = sample.ask;
+  const { question, answer, sources } = sample.ask;
   return (
     <section className="flex flex-col bg-popover text-popover-foreground">
       {/* the header's question field, as text: cmdk's input lives only inside a command root */}
@@ -217,7 +217,6 @@ export function AskSample({ sample, actions = true }: { sample: ProSample; actio
           {actions && (
             <div className="flex items-center gap-1 pt-0.5 text-xs text-muted-foreground">
               <AiCopyButton className="-ms-2" text={() => answer} failed={t("ask.copyFailed")} testId="first-run-ask-copy" />
-              <AiProvenance model={model} at={at} testId="first-run-ask-provenance" className="ml-auto" />
             </div>
           )}
         </section>

@@ -16,7 +16,6 @@ import { CategoryForwardDialog } from "../category-forward-dialog";
 
 
 // keys, read at render (in the current language)
-const SOURCE = { manual: "filters.source.manual", ai: "filters.source.ai", learned: "filters.source.learned" } as const;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Opens the filter builder on a filter (or a new one); closing it comes back here. */
@@ -40,8 +39,8 @@ function FilterItem({ filter, onChange }: { filter: Filter; onChange: () => void
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{filter.name}</p>
         <p className="truncate text-xs text-muted-foreground">
-          {/* plan 90: Terno's own say so, not how the rule was written */}
-          {t(filter.auto ? "filters.source.auto" : SOURCE[filter.source])} · {t("filters.hits", { count: filter.hits })} · {summary}
+          {/* plan 90: Terno's own say so, not how the rule was written (plan 442: yours, by hand or with AI, say nothing) */}
+          {filter.auto ? `${t("filters.source.auto")} · ` : filter.source === "learned" ? `${t("filters.source.learned")} · ` : ""}{t("filters.hits", { count: filter.hits })} · {summary}
         </p>
       </div>
       <Switch

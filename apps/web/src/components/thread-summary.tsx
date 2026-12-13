@@ -17,7 +17,7 @@ import { replyFromItem } from "~/lib/summary-reply";
 import { useApp } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { announce } from "~/lib/announce";
-import { AI_CARD, AI_GLYPH, AI_HEADER, AI_INSET, AI_PAD, AI_TITLE, AiCopyButton, AiErrorNotice, AiProvenance, aiErrorCopy, errorTarget, messageSource, messageSourceShort } from "./ai-card";
+import { AI_CARD, AI_GLYPH, AI_HEADER, AI_INSET, AI_PAD, AI_TITLE, AiCopyButton, AiErrorNotice, aiErrorCopy, errorTarget, messageSource, messageSourceShort } from "./ai-card";
 
 /** Pass 3: what an item asks of the user, answered with the conversation's ordinary reply. */
 const ANSWERED = new Set<AiSummaryItem["kind"]>(["action", "question"]);
@@ -168,14 +168,13 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
   const items = all.filter((i) => !ASKED.has(i.kind) || !repeatsItem(i.text, said));
   return (
     <Collapsible open={open} onOpenChange={setSummaryOpen} data-testid="summary-block" data-state="ready" className={CARD}>
-      {/* plan 181: one row, open or closed: the name (its chevron beside it, the trigger as wide as its words), then who
-          wrote it and Copy at its end, where a footer row of their own used to be */}
+      {/* plan 181: one row, open or closed: the name (its chevron beside it, the trigger as wide as its words), then Copy at
+          its end, where a footer row of its own used to be */}
       <div className={cn(AI_HEADER, AI_INSET, "py-0")}>
         <CollapsibleTrigger data-testid="summary-toggle" className="h-11 w-auto gap-2 rounded-sm px-0 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground [&_[data-slot=collapsible-chevron]]:ms-0">
           <span className={AI_TITLE}>{t("summary.label")}</span>
         </CollapsibleTrigger>
         <div className="-me-1.5 ms-auto flex items-center gap-0.5" data-testid="summary-tools">
-          <AiProvenance model={summary.model} at={summary.generatedAt} testId="summary-provenance" />
           {/* plan 162: Copy is quiet; plan 181: its glyph alone, named, with a tooltip */}
           {/* plan 279: what's on screen, its paragraph and every row */}
           <AiCopyButton iconOnly text={() => summaryText({ summary: text, items: all })} failed={t("summary.copyFailed")} testId="summary-copy" />

@@ -98,7 +98,7 @@ export const askTimezone = (): string => {
 
 export const canAsk = (s: Pick<AskState, "running" | "opening" | "turns">, question: string): boolean => !s.running && !s.opening && question.trim().length > 0 && question.trim().length <= ASK_QUESTION_MAX && s.turns.length < ASK_TURNS_MAX;
 
-/** "Written with AI from 2 emails": the sources a turn drew on, once each */
+/** "2 sources": the sources a turn drew on, once each */
 export const sourcesOf = (turn: Pick<AskTurn, "sources">): AskSourceRef[] => {
   const seen = new Set<number>();
   return turn.sources.filter((s) => (seen.has(s.messageId) ? false : (seen.add(s.messageId), true)));

@@ -18,7 +18,7 @@ const stopReply = vi.fn();
 const chooseReplyAll = vi.fn((threadId: number, all: boolean) => useReplies.setState({ all: all ? threadId : null }));
 vi.mock("~/lib/replies", () => ({ useReplies, useReply, answerReply, dismissReply, stopReply, chooseReplyAll }));
 
-const { default: ReplyReady, cardVoice } = await import("./reply-ready");
+const { default: ReplyReady } = await import("./reply-ready");
 const { AI_CARD } = await import("./ai-card");
 const { setApp } = await import("~/state/app");
 const { useThreads } = await import("~/state/threads");
@@ -59,10 +59,8 @@ it("plan 144's addendum: ready, it's the summary's card, the label its header, t
   // plan 162 (after ai162-r01): R is the button's own keycap, not a sentence beside it
   expect(footer.textContent).not.toContain("Press R");
   expect(q("reply-ready-use")!.querySelector("[data-slot=shortcut]")).not.toBeNull();
-  // pass 3: who wrote it, the one control every AI surface ends its row with
-  expect(footer.lastElementChild).toBe(q("reply-ready-provenance"));
-  expect(q("reply-ready-provenance")!.tagName.toLowerCase()).toBe("button");
-  expect(q("reply-ready-provenance-label")!.textContent).toBe("Written with AI");
+  // the owner (2026-12-13): no "Written with AI" at the row's end
+  expect(card.textContent).not.toContain("Written with AI");
   expect(q("reply-ready-use")!.textContent).toMatch(/^Use as draft/);
   // plan 161: the standard height, not 24 px
   expect(q("reply-ready-use")!.className).toContain("h-7");
@@ -111,13 +109,6 @@ it("plan 161: the gaps the model left are marked, exactly those, and never while
   expect(marks.map((m) => m.textContent)).toEqual(["[What you think.]", "[What you think.]"]);
   // the text reads the same, marks and all
   expect(q("reply-ready-text")!.textContent).toBe("Thanks. [What you think.] See [this] too. [What you think.]");
-});
-
-it("plan 161, pass 3: the voice, said with why, and where its words came from, as the composer says them", async () => {
-  const { replyVoice } = await import("./reply-ready");
-  expect(replyVoice(row as never)).toEqual(["In your voice with Liam: it learned from how you write to Liam.", "What it says comes from this conversation alone: you gave no instruction."]);
-  expect(replyVoice({ ...row, used: { learning: false, levels: ["you"], examples: 0 } } as never)[0]).toBe("In your general voice: it hasn’t seen how you write to this person.");
-  expect(replyVoice({ ...row, used: { learning: true, levels: [], examples: 0 } } as never)[0]).toBe("Still learning how you write: this used what’s known so far.");
 });
 
 it("plan 161: several people: the header names them all", async () => {
@@ -269,10 +260,4 @@ it("plan 339 (the owner): a reply that turns on a choice offers only pills, fini
   expect(q("reply-ready-title")!.textContent).toBe("Elige una respuesta");
   expect(q("reply-ready-lead")!.textContent).toBe("Escribir una respuesta que diga…");
   setLocale("en", en);
-});
-
-it("plan 339 (Fable's review): a card of answers says where they came from, and that the reply comes when one is picked", () => {
-  const answers = [{ kind: "yes" as const, label: "Yes" }, { kind: "no" as const, label: "No" }];
-  expect(cardVoice({ used: null, to: [], body: null, answers })).toEqual(["These answers come from this conversation. The reply is written when you pick one."]);
-  expect(cardVoice({ used: null, to: [], body: "Hola", answers: [] })).toEqual(["What it says comes from this conversation alone: you gave no instruction."]);
 });

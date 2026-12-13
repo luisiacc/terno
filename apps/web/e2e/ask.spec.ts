@@ -184,18 +184,12 @@ test.describe("ask your mail (plan 141)", () => {
     await expect(lastTurn(page).getByTestId("ask-question")).toBeVisible();
   });
 
-  test("plan 162: Ask's provenance popover is whole, and its answer and sources reach the wheel, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
+  test("plan 162: Ask's answer and sources reach the wheel, in every design, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
     await withMail(page, server);
     await open(page);
     await question(page, `what about ${WORD}?`);
     await expect(lastTurn(page)).toHaveAttribute("data-status", "answered");
     await inEveryLook(page, async (where) => {
-      await page.getByTestId("ask-provenance").click();
-      const popover = page.getByTestId("ask-provenance-popover");
-      await expect(popover, where).toBeVisible();
-      expect(await unclipped(popover), where).toEqual([]);
-      await page.keyboard.press("Escape");
-      await expect(popover, where).toHaveCount(0);
       await expect(page.getByRole("dialog", { name: "Ask your mail" }), where).toBeVisible();
       expect(await wheelsTo(page, page.getByTestId("ask-area"), page.getByTestId("ask-scope")), where).toBe(true);
       expect(await unclipped(page.getByRole("dialog", { name: "Ask your mail" })), where).toEqual([]);
@@ -211,25 +205,9 @@ test.describe("ask your mail (plan 141)", () => {
       await question(page, `what about ${word}?`);
       await expect(lastTurn(page)).toHaveAttribute("data-status", "answered");
       await expect(page.getByTestId("ask-answer").last()).toContainText("Mensaje");
-      // plan 161: one phrase on every AI surface; the model and the caution behind it
-      await expect(page.getByTestId("ask-provenance")).toHaveText("Written with AI");
+      // the owner (2026-12-13): no "Written with AI" under the answer
+      await expect(page.getByTestId("ask-turn-actions").last()).not.toContainText("Written with AI");
       await expect(followUp(page)).toBeFocused();
-      // pass 3: the one "Written with AI ▾" every AI surface has: it opens what wrote it, and Esc closes only it
-      await page.getByTestId("ask-provenance").click();
-      await expect(page.getByTestId("ask-provenance-detail")).toContainText(/Written by demo, .+\. It can make mistakes\./);
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("ask-provenance-detail")).toHaveCount(0);
-      await expect(page.getByTestId("ask-answer").last()).toBeVisible();
-      // its keys are its own (Codex review): opened from the keyboard, Enter doesn't also choose the source behind it, and
-      // Esc closes it, not Ask
-      await page.getByTestId("ask-provenance").focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByTestId("ask-provenance-detail")).toBeVisible();
-      await expect(page.getByTestId("ask-peek")).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("ask-provenance-detail")).toHaveCount(0);
-      await expect(page.getByRole("dialog", { name: "Ask your mail" })).toBeVisible();
-      await expect(page.getByTestId("ask-answer").last()).toBeVisible();
       // how far back it looked, beside the way past it
       // plan 162 (after ai162-r03): what was searched, and what the date means (it read as a bound beside older sources)
       await expect(page.getByTestId("ask-scope")).toContainText("Searched all mail on this Mac · complete since");
