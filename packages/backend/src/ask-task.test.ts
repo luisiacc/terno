@@ -447,6 +447,62 @@ describe("plan 446, the release eval's findings", () => {
     expect(r).toMatchObject({ sourceMessageId: id, to: [{ email: natasha.email }] });
   });
 
+  it("a search from a person the model names by p id searches their address; an unknown p id searches nothing", async () => {
+    const t = await setup();
+    const jo = { name: "Jo Park", email: "jo@park.example" };
+    await t.put({ accountId: t.work.id, from: jo, to: to(t), subject: "Contract notes", bodyText: "My contract notes.", date: NOW - 3_600_000 });
+    const id = await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract draft", bodyText: "Here is the contract." });
+    await t.warm();
+    t.model.task = reply("Ana");
+    const searches: unknown[] = [];
+    t.model.turn = (req) => {
+      const seen = promptText(req.messages[0]!.content);
+      if (!seen.includes("searchThreads [")) return { findPeople: [], searchThreads: [{ terms: ["contract"], ...noQuery, from: "p1" }, { terms: ["contract"], ...noQuery, from: "p9" }], readThread: [], answer: null };
+      searches.push(seen);
+      return { findPeople: [], searchThreads: [], readThread: [], answer: /\bt1: "/.test(seen) ? { result: "ready", source: ["t1"], to: [], sourceSender: ["p1"] } : { result: "notFound", source: [], to: [], sourceSender: [] } };
+    };
+    expect(as(await t.ask("reply to Ana about the contract saying yes"), "handoff").handoff.sourceMessageId).toBe(id);
+    // only Ana's conversation: Jo's newer one, which p9 can't name, never shows
+    expect(String(searches[0])).toContain('t1: "Contract draft"');
+    expect(String(searches[0])).not.toContain("Contract notes");
+  });
+
+  it("the topic's words in several of the person's subjects are a choice, not the model's pick; words only one has are not", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Folio LC-087: uso de CFDI", bodyText: "El folio del pedido.", date: NOW - 3 * 86_400_000 });
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Folio LC-090", bodyText: "Otro folio.", date: NOW - 2 * 86_400_000 });
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Folio LC-087 y comprobante de septiembre", bodyText: "El comprobante del folio.", date: NOW - 86_400_000 });
+    await t.warm();
+    const remind = (topic: string) => () => task({ mode: "remind", people: [{ words: "Ana", role: "sourceSender" }], source: { topic, latest: false, cited: null }, say: null, when: "mañana a las 10" });
+    t.model.turn = (req) => {
+      const seen = promptText(req.messages[0]!.content);
+      return /\bt1: "/.test(seen) ? { findPeople: [], searchThreads: [], readThread: [], answer: { result: "ready", source: ["t1"], to: [], sourceSender: ["p1"] } } : { findPeople: [], searchThreads: [{ terms: ["folio"], ...noQuery, from: "p1" }], readThread: [], answer: null };
+    };
+    t.model.task = remind("la LC-087");
+    const c = as(await t.ask("recuérdame mañana a las 10 el correo de Ana sobre la LC-087"), "choice").choice;
+    expect(c.kind).toBe("source");
+    expect(c.options.map((o) => o.title).sort()).toEqual(["Folio LC-087 y comprobante de septiembre", "Folio LC-087: uso de CFDI"]);
+    // "el comprobante" is in one subject only: that one is set
+    t.model.task = remind("el comprobante");
+    expect((await t.ask("recuérdame mañana a las 10 el correo de Ana sobre el comprobante")).status).toBe("reminded");
+  });
+
+  it("a namesake the model's searches left out is still found by code, and asked about", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Choir practice", bodyText: "Alto rehearsal?", date: NOW - 182 * 86_400_000 });
+    await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Choir practice", bodyText: "Thursday as usual?", date: NOW - 86_400_000 });
+    await t.warm();
+    t.model.task = () => task({ mode: "reply", people: [{ words: "Ana", role: "sourceSender" }], source: { topic: "choir practice", latest: false, cited: null }, say: "I'll be there" });
+    const after = new Date(NOW - 30 * 86_400_000).toISOString().slice(0, 10);
+    t.model.turn = (req) => {
+      const seen = promptText(req.messages[0]!.content);
+      return /\bt1: "/.test(seen) ? { findPeople: [], searchThreads: [], readThread: [], answer: { result: "ready", source: ["t1"], to: [], sourceSender: ["p1"] } } : { findPeople: [], searchThreads: [{ terms: ["choir"], ...noQuery, from: "p1", after }], readThread: [], answer: null };
+    };
+    const c = as(await t.ask("write back to Ana about choir practice saying I'll be there"), "choice").choice;
+    expect(c).toMatchObject({ kind: "source" });
+    expect(c.options).toHaveLength(2);
+  });
+
   it("a reminder that hangs on a reply, or has no time, opens the picker on that conversation and sets nothing", async () => {
     const t = await setup();
     await t.put({ accountId: t.work.id, from: ANA, to: to(t), subject: "Contract draft", bodyText: "Here is the contract." });

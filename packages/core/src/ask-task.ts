@@ -146,6 +146,9 @@ const CONDITION = /(?<![\p{L}\p{N}])(?:if|unless|in case|only when|si|a menos qu
 /** The sentence with these spans blanked: what's left is the user's own framing. */
 const masked = (sentence: string, spans: readonly (Span | null)[]) => spans.reduce((s, x) => (x ? s.slice(0, x.start) + " ".repeat(x.end - x.start) + s.slice(x.end) : s), sentence);
 
+/** Copying someone in: "cc Marcus", "bcc", "copy in Jo", "con copia a", "en copia", never "cc'd" (that's mail they were on). */
+const COPY_TO = /(?<![\p{L}\p{N}])(?:b?cc(?!['’])|copy\s+in|con\s+copia|en\s+copia|cop[ií]a\s+a|p[oó]n(?:le|me)?\s+en\s+copia)(?![\p{L}\p{N}])/iu;
+
 const DESTRUCTIVE = /(?<![\p{L}\p{N}])(?:delete|trash|remove|unsubscribe|borra|borrar|elimina|eliminar|desuscr[ií]beme|darme\s+de\s+baja)(?![\p{L}\p{N}])/iu;
 
 export type FrozenPlan = { ok: true; plan: TaskPlan } | { ok: false; error: string };
@@ -161,6 +164,8 @@ export function freezeTaskPlan(sentence: string, w: TaskPlanWire, cited: Readonl
   if (w.exit !== "task") return { ok: true, plan: base };
   if (DESTRUCTIVE.test(sentence)) return refuse("mixed");
   if (!w.mode) return { ok: false, error: "a task needs a mode" };
+  // a copy to someone is a second recipient, however the model left it out ("and cc Marcus"): said, never dropped
+  if (w.mode !== "remind" && COPY_TO.test(sentence)) return refuse("several");
   const missing: string[] = [];
   const span = (words: string | null | undefined) => {
     if (words === null || words === undefined || !words.trim()) return null;

@@ -54,6 +54,10 @@ export interface SpanRef {
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** subjects as one conversation calls itself: "Re: Fwd: Atlas" is "atlas" */
 export const subjectKey = (s: string) => fold(s).replace(/^(?:\s*(?:re|fw|fwd|rv|aw|sv|wg|tr|r)\s*(?:\[\d+\])?\s*:\s*)+/iu, "").replace(/\s+/g, " ").trim();
+/** Words that say nothing of which email: articles, prepositions, "email" itself, in English and Spanish. */
+const FILLER = new Set("a al an and about de del el email e-mail en la las lo los mail message mensaje correo on of para por re sobre the to un una y".split(" "));
+/** A topic's words that tell one conversation from another ("la LC-087" is lc, 087). */
+export const topicWords = (s: string) => [...new Set(fold(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w && !FILLER.has(w)))];
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const clipLine = (s: string, n: number) => {
   const one = s.replace(/\s+/g, " ").trim();
@@ -152,7 +156,10 @@ export class TaskLoop {
   /** searchThreads: the model's searches, as Ask's own validation leaves them, in the task's space, never Spam or Trash. */
   async searchThreads(queries: readonly AskPlanQuery[]): Promise<void> {
     const now = this.b.now();
-    const valid = validAskQueries(queries, now);
+    // a person the model names by their p id searches by their address: "p1" as words matches nobody (release eval)
+    const who = (x: string | undefined) => (x && /^p\d+$/i.test(x) ? this.people.get(x.toLowerCase())?.email : x);
+    const known = queries.filter((q) => [q.from, q.to].every((x) => x === undefined || who(x) !== undefined));
+    const valid = validAskQueries(known.map((q) => ({ ...q, ...(q.from ? { from: who(q.from) } : {}), ...(q.to ? { to: who(q.to) } : {}) })), now);
     if (!valid.length) return this.note("searchThreads: those searches had nothing to search for");
     this.o.phase("searchingMail", this.o.plan.source?.topic ?? null);
     const all = await this.b.store.accounts.list();

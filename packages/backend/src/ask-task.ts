@@ -2,7 +2,7 @@ import { AiError, type AiTasks, type TaskTurn } from "@terno/ai";
 import { fastPath, isFullEmail, parseWhen, WRITING_REFERENCES_MAX, type AiAskResult, type AskChoice, type AskSourceRef, type AskTaskHandoff, type AskTaskPhase, type Span, type TaskPlan, type TaskRefusal } from "@terno/core";
 import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { LOOP_REQUESTS, LOOP_TURNS, subjectKey, TaskLoop, type PersonHandle } from "./ask-task-loop";
+import { LOOP_REQUESTS, LOOP_TURNS, subjectKey, TaskLoop, topicWords, type PersonHandle } from "./ask-task-loop";
 import type { BackendCore as Backend } from "./core";
 
 /**
@@ -229,6 +229,7 @@ export class TaskService {
   /** §3.5: the model's conversation against the ties code finds on its own, then pinned to one message. */
   private async withSource(state: TaskState, o: Run, chosen: string): Promise<AiAskResult> {
     if (!this.senderHolds(state, chosen, true)) return refused("notFound");
+    await this.searchNamesakes(state, chosen);
     const ties = this.sourceTies(state, chosen).filter((id) => this.senderHolds(state, id, true));
     // more than one, a search cut short (the one meant may be past what it showed), or a sender only nearly spelled
     // (picking the conversation says it's them): the user says, even of one
@@ -238,6 +239,17 @@ export class TaskService {
     if (!pinned) return refused("sourceGone");
     state.pinned = pinned;
     return this.proceed(state, o);
+  }
+
+  /**
+   * §3.5: the chosen conversation's subject, searched by code from the person who wrote it, so a namesake the model's own
+   * searches left out (an older "Choir practice", release eval) is still a tie.
+   */
+  private async searchNamesakes(state: TaskState, chosen: string): Promise<void> {
+    const loop = state.loop!;
+    const subject = subjectKey(loop.threads.get(chosen)!.subject);
+    const from = this.sendersOf(state).filter((p) => p.sent.has(chosen));
+    if (subject && from.length) await loop.searchThreads(from.slice(0, 2).map((p) => ({ terms: [], subject, from: p.email })));
   }
 
   /**
@@ -253,7 +265,14 @@ export class TaskService {
     const at = (id: string) => loop.threads.get(id)!.lastDate;
     // a search cut short may not have shown the one meant: every conversation it did show with that person is a tie
     if (loop.capped) return [chosen, ...others];
-    const sameSubject = others.filter((id) => subjectKey(loop.threads.get(id)!.subject) === key);
+    // the same subject, or every one of the topic's words in both subjects ("la LC-087" in three of Fernanda's): the same words could mean either
+    const topic = state.plan.source?.topic ? topicWords(state.plan.source.topic.text) : [];
+    const names = (id: string) => {
+      const words = new Set(topicWords(loop.threads.get(id)!.subject));
+      return topic.length > 0 && topic.every((w) => words.has(w));
+    };
+    const named = names(chosen);
+    const sameSubject = others.filter((id) => subjectKey(loop.threads.get(id)!.subject) === key || (named && names(id)));
     // `latest`: a newer one the searches found with that person was maybe meant; a same-subject one a day away too
     const ties = state.plan.source?.latest ? others.filter((id) => at(id) > pick.lastDate || (sameSubject.includes(id) && Math.abs(at(id) - pick.lastDate) <= SIBLING_MS)) : sameSubject;
     return ties.length ? [chosen, ...ties] : [chosen];

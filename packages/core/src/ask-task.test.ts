@@ -169,4 +169,11 @@ describe("plan 446, the release eval's findings", () => {
     // the words after the article must still be theirs
     expect(spanOf(sentence, "el menú del día")).toBeNull();
   });
+
+  it("copying someone in is a second recipient, said, never dropped; mail they were cc'd on is no copy", () => {
+    const one = (sentence: string, mode: "new" | "remind" = "new") => freezeTaskPlan(sentence, wire({ mode, people: [{ words: "Priya", role: mode === "new" ? "to" : "sourceSender" }], source: mode === "remind" ? { topic: null, latest: false, cited: null } : null, say: mode === "new" ? "the interview date" : null }));
+    for (const s of ["email Priya the interview date and cc Marcus", "escribe a Priya the interview date con copia a Marcus", "email Priya the interview date, bcc me"]) expect(one(s), s).toMatchObject({ ok: true, plan: { exit: "unsupported", refusal: "several" } });
+    expect(one("email Priya the interview date")).toMatchObject({ ok: true, plan: { exit: "task" } });
+    expect(one("remind me tomorrow about the email Priya cc'd me on", "remind")).toMatchObject({ ok: true, plan: { exit: "task" } });
+  });
 });
