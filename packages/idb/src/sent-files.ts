@@ -3,8 +3,9 @@ import { askerOf, offerablePart, sentFilesOf, sentPart, type SentFilesRow, type 
 import { T, type Ctx, type R } from "./mail";
 
 /**
- * Plan 434 on IndexedDB: see packages/store/src/sent-files.ts. The sent index is a set: its ids are put newest first
- * once, then walked in slices until the limit is met (as SQLite's pages stop), the replied-in conversation read apart.
+ * Plan 434 on IndexedDB: see packages/store/src/sent-files.ts. The sent index is a set: its ids with files are put
+ * newest first once, then the newest `SENT_FILES_SCAN` walked in slices until the limit is met (as SQLite's pages stop),
+ * the replied-in conversation read apart.
  */
 
 export type SentFilesFound = Omit<SentFiles, "files">[];

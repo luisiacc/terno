@@ -7,7 +7,7 @@ import type { Db } from "./sqlite";
 /** a message whose files are known (attachments_message): one with none read yet can't be offered, so it never takes a place */
 const KNOWN = `EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id AND ${OFFERABLE_PART_SQL})`;
 /** a page's rows read and checked this many at a time, newest first; the loop is given back once a slice has run this long */
-const BATCH = 100;
+const BATCH = 50;
 const SLICE_MS = 8;
 const ROW = "id, thread_id, account_id, date, is_sent, is_draft, is_spam, is_trash, has_attachments, sent_confirmed, provider_msg_id, to_json, cc_json, bcc_json";
 

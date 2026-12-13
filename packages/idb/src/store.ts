@@ -1,6 +1,6 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { decidedByPerson, mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
-import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, type SentRef } from "@terno/store";
+import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, SENT_FILES_SCAN, type SentRef } from "@terno/store";
 import { sentFileIds, sentFilesAsker, sentFilesInSlice, sentFilesParts, sentFileThreadIds, type SentFilesFound } from "./sent-files";
 import { ClosedOrder } from "./closed-order";
 import { actOnItems, decidedItems, fromOf, itemIdentities, itemMembers, linkItems, liveAmong, restoreItems, needsCount, needsWalk, type NeedsWalk, messagesHere, senders, allDigests, beginDigest, clearDigests, digestFacts, digestLive, digestRead, getDigest, latestDigest, pendingDigestDays, pruneDigests, waitingAmong, waitingPage, writeDigest } from "./today";
@@ -1785,7 +1785,8 @@ export class IdbMailStore implements MailStore {
       if (p.only !== undefined) await this.read(() => sentFilesInSlice(this.c, [p.only!], want, found));
       else {
         await this.read(() => sentFilesInSlice(this.c, sentFileThreadIds(this.c, p.threadId), want, found));
-        const ids = await this.read(() => sentFileIds(this.c, p.accountId));
+        // the newest SENT_FILES_SCAN sent messages with files: at least SQLite's window (it counts those without too)
+        const ids = (await this.read(() => sentFileIds(this.c, p.accountId))).slice(0, SENT_FILES_SCAN);
         const others = () => found.reduce((n, m) => n + (m.threadId !== p.threadId ? 1 : 0), 0);
         // newest first, in a scan's slices (SCAN_SLICE_MS at most): long recipient lists cost what they cost, never a
         // frame; it stops once the limit is met

@@ -4,8 +4,8 @@ import { recipientList } from "./writing";
 /**
  * Plan 434: what `attachments.sentFiles` reads, the same on every store. The messages an account sent the person a reply
  * answers, with their files, newest first, until the limit is met: at least the newest `SENT_FILES_SCAN` sent messages
- * are looked at (SQLite stops there, in pages; IndexedDB puts its unordered sent index in order once and may look
- * further), and the conversation replied in is always read whole.
+ * are looked at (SQLite's window counts all sent mail, in pages; IndexedDB puts its unordered sent index in order once
+ * and walks the newest that many with files), and the conversation replied in is always read whole.
  */
 export const SENT_FILES_SCAN = 5000;
 export const SENT_FILES_PAGE = 500;
