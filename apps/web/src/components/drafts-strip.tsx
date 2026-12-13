@@ -208,7 +208,8 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="relative min-w-0 shrink-0 truncate font-medium">{scheduledSubject(s)}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
-          <span className={cn("relative shrink-0 text-xs tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
+          {/* with its condition it may be long: it truncates (after the recipients go) rather than run past the column */}
+          <span className={cn("relative text-xs tabular", s.unlessReply ? "min-w-0 truncate" : "shrink-0", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
             {scheduledWhenShort(s)}
           </span>
         </PopoverTrigger>
@@ -239,7 +240,7 @@ function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="relative min-w-0 shrink-0 truncate font-medium">{e.subject || t("common.noSubject")}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
-          <span className={cn("relative shrink-0 text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhenShort(e)}</span>
+          <span className={cn("relative text-xs tabular", e.unlessReply ? "min-w-0 truncate" : "shrink-0", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhenShort(e)}</span>
         </PopoverTrigger>
       )}
     </ElsewherePopover>
