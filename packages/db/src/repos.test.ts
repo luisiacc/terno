@@ -232,9 +232,10 @@ describe("migrations", () => {
   });
 
   it("refuses to open a database from a newer app version", async () => {
-    const { migrate } = await import("./migrations");
+    const { migrate, SCHEMA_VERSION } = await import("./migrations");
     const db = testDb();
-    db.exec("PRAGMA user_version = 99");
+    // one past this build's (a fixed number turns current as migrations are added)
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
     expect(() => migrate(db)).toThrow(/newer/);
   });
 });
