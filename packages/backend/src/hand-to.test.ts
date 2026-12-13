@@ -152,7 +152,8 @@ describe("Hand to…", () => {
     expect(changed.length).toBeGreaterThan(0);
     const waits = await backend.store.followups.ofThread(sent.threadId);
     expect(waits).toEqual([expect.objectContaining({ kind: "awaiting", item: AWAITING_ITEM, personEmail: jess.email, messageId: sent.messageId, state: "open" })]);
-    // Earlier says so
+    // Earlier says so (plan 324: it starts closed, so open it)
+    await client.call("settings.update", { today: { finished: true } });
     const history = await client.call("today.history", { after: { at: NOW + DAY, src: 0, id: 1 }, limit: 10, held: [] });
     expect(history.items.map((i) => [i.outcome, i.handedTo?.email])).toEqual([["handed", jess.email]]);
   });
