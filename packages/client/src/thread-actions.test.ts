@@ -85,6 +85,11 @@ describe("actOnThreads (plan 397)", () => {
     expect(staysInView({ ...INBOX, inboxPart: "all" }, "toPromotions")).toBe(true);
     expect(staysInView({ ...INBOX, inboxPart: "main" }, "toPromotions")).toBe(false);
     expect(staysInView({ ...INBOX, inboxPart: "newsletters" }, "star")).toBe(false);
+    // plan 439: Newsletters hold every tab but Social
+    expect(staysInView({ ...INBOX, inboxPart: "newsletters" }, "toPromotions")).toBe(true);
+    expect(staysInView({ ...INBOX, inboxPart: "newsletters" }, "toPrimary")).toBe(true);
+    expect(staysInView({ ...INBOX, inboxPart: "newsletters" }, "toOther")).toBe(true);
+    expect(staysInView({ ...INBOX, inboxPart: "newsletters" }, "toSocial")).toBe(false);
     expect(staysInView({ ...INBOX, inboxPart: "main" }, "star")).toBe(true);
   });
 });

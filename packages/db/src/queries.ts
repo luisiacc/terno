@@ -48,8 +48,8 @@ export const allSent = (p: ScopeParams) => p.view === "sent" && p.accountId === 
 const hidingOf = (db: Db, p: ScopeParams): InboxHiding => (plainInbox(p) || allSent(p) ? inboxHiding(db) : NO_HIDING);
 
 /**
- * Plan 419: a newsletter of the plain Inbox, at read: its fact, and none starred, answered or Social, nor from a sender
- * kept in the Inbox (`keys`: plan 166's list and the shown senders, one bound parameter). Textually the newsletter
+ * Plan 419: a newsletter of the Inbox (plan 439: whatever tab it's in), at read: its fact, and none starred, answered or
+ * Social, nor from a sender kept in the Inbox (`keys`: plan 166's list and the shown senders, one bound parameter). Textually the newsletter
  * indexes' predicate, whose columns carry the rest.
  */
 export function newsletterSql(alias: string, keys: readonly string[] | undefined): { where: string; params: Param[] } {
@@ -63,15 +63,21 @@ function notNewsletterSql(alias: string, keys: readonly string[] | undefined): {
   return keys?.length ? { where: `${where} OR ${alias}.newsletter_from IN (SELECT value FROM json_each(?)))`, params: [JSON.stringify(keys)] } : { where: `${where})`, params: [] };
 }
 
+/** Plan 419: a part's newsletter split (Newsletters: the test; main: all but them); none for All or no part. */
+function splitSql(alias: string, p: ScopeParams): { where: string; params: Param[] } | null {
+  if (p.part === undefined || p.part === "all") return null;
+  return p.part === "newsletters" ? newsletterSql(alias, p.notNewsletters) : notNewsletterSql(alias, p.notNewsletters);
+}
+
 /**
- * Plan 419: what the plain Inbox's part adds to its hiding: All shows the tabs (the hiding without them), Newsletters and
- * the main part split the plain Inbox by the newsletter test. Absent: the plain Inbox as it was.
+ * Plan 419: what the plain Inbox's part adds to its hiding: All shows the tabs (the hiding without them), the main part is
+ * the plain Inbox less its newsletters. Plan 439: Newsletters are the Inbox's whatever tab they're in (All's hiding), so a
+ * newsletter Gmail files under Promotions is one. Absent: the plain Inbox as it was.
  */
 function partSql(alias: string, p: ScopeParams, hidden: InboxHiding): { hidden: InboxHiding; where: string[]; params: Param[] } {
-  if (p.part === "all") return { hidden: { ...hidden, tabsOff: null }, where: [], params: [] };
-  if (p.part === undefined) return { hidden, where: [], params: [] };
-  const n = p.part === "newsletters" ? newsletterSql(alias, p.notNewsletters) : notNewsletterSql(alias, p.notNewsletters);
-  return { hidden, where: [n.where], params: n.params };
+  const all = p.part === "all" || p.part === "newsletters" ? { ...hidden, tabsOff: null } : hidden;
+  const n = splitSql(alias, p);
+  return { hidden: all, where: n ? [n.where] : [], params: n?.params ?? [] };
 }
 
 /** Plan 419: the plain Inbox's part, its hiding included; `all`: all accounts' Inbox, which leaves out plan 238's. */
@@ -249,6 +255,12 @@ export function listSql(p: ListParams, only?: readonly number[], hidden: InboxHi
   if (p.tab !== undefined) {
     where.push("t.tab > 0 AND t.tab = ?");
     params.push(TAB_CODE[p.tab]);
+    // plan 439: the phone's Promotions is the tab less its newsletters (they're in Newsletters), tested on the tab's rows
+    const n = splitSql("t", p);
+    if (n) {
+      where.push(n.where);
+      params.push(...n.params);
+    }
   }
   if (plainInbox(p) || allSent(p)) {
     const h = plainInbox(p) ? inboxPartSql("t", p, hidden) : accountsOffSql("t", hidden);
@@ -324,6 +336,12 @@ function scopeFrom(p: ScopeParams, paged = false, hidden: InboxHiding = NO_HIDIN
     from = "threads t INDEXED BY threads_tab_id";
     where.push("t.tab > 0 AND t.tab = ?");
     params.push(TAB_CODE[p.tab]);
+    // plan 439: less its newsletters, as its list
+    const n = splitSql("t", p);
+    if (n) {
+      where.push(n.where);
+      params.push(...n.params);
+    }
   }
   if (p.folder !== undefined) {
     // plan 68: a folder's memberships by (account, folder, thread), outer like a category's
@@ -558,7 +576,8 @@ export function getCounts(db: Db, now: number, accounts?: readonly number[]): Co
 /**
  * Plan 419: unread threads in each of the phone's pills, with the lists' own SQL: one walk of the unread Inbox's (account,
  * tab) index gives All and the plain Inbox; the newsletter index the newsletters (the main part is the plain Inbox less
- * them, its exact complement); the tab's index Promotions, over the accounts the backend resolved. A space names its
+ * those of them it holds, its exact complement); the tab's index Promotions less its newsletters (plan 439), over the
+ * accounts the backend resolved. A space names its
  * accounts, plan 238's kept-out ones too; all accounts leave those out, as the lists do.
  */
 export function inboxPartCounts(db: Db, s: InboxPartScope): InboxPartCounts {
@@ -569,7 +588,11 @@ export function inboxPartCounts(db: Db, s: InboxPartScope): InboxPartCounts {
   const promotions = accountScope({ accounts: s.tabAccounts });
   if (promotions.kind !== "none") {
     const a = accountsSql("t", promotions);
-    out.promotions = db.get<{ c: number }>(`SELECT count(*) AS c FROM threads t INDEXED BY threads_unread_tab WHERE t.in_inbox = 1 AND t.unread_count > 0 AND t.tab = ? AND ${a.where}`, TAB_CODE.promotions, ...a.params)!.c;
+    const tab = db.get<{ c: number }>(`SELECT count(*) AS c FROM threads t INDEXED BY threads_unread_tab WHERE t.in_inbox = 1 AND t.unread_count > 0 AND t.tab = ? AND ${a.where}`, TAB_CODE.promotions, ...a.params)!.c;
+    // plan 439: less its newsletters, as the pill's list (`tab` with `part: "main"`): both counts index-only (the newsletter
+    // index carries every column the test reads), never a row read per unread Promotion
+    const n = newsletterSql("t", s.notNewsletters);
+    out.promotions = tab - db.get<{ c: number }>(`SELECT count(*) AS c FROM threads t INDEXED BY threads_news_acct WHERE t.unread_count > 0 AND t.tab = ? AND ${a.where} AND ${n.where}`, TAB_CODE.promotions, ...a.params, ...n.params)!.c;
   }
   const hidden = inboxHiding(db);
   const every = scope.kind === "all";
@@ -585,10 +608,17 @@ export function inboxPartCounts(db: Db, s: InboxPartScope): InboxPartCounts {
     ...all.params,
     ...within.params,
   )!;
+  // plan 439: Newsletters take in the tabs; the main part is the plain Inbox less those of them it holds (the tabs' test)
   const news = inboxPartSql("t", { view: "inbox", part: "newsletters", notNewsletters: s.notNewsletters }, hidden, every);
-  out.newsletters = db.get<{ c: number }>(`SELECT count(*) AS c FROM threads t INDEXED BY ${every ? "threads_news_date" : "threads_news_acct"} WHERE t.unread_count > 0${and(news.where)}`, ...news.params, ...within.params)!.c;
+  const n = db.get<{ c: number; p: number | null }>(
+    `SELECT count(*) AS c, sum(${tabs.where.length ? tabs.where.join(" AND ") : "1"}) AS p FROM threads t INDEXED BY ${every ? "threads_news_date" : "threads_news_acct"} WHERE t.unread_count > 0${and(news.where)}`,
+    ...tabs.params,
+    ...news.params,
+    ...within.params,
+  )!;
+  out.newsletters = n.c;
   out.all = r.a;
-  out.main = (r.p ?? 0) - out.newsletters;
+  out.main = (r.p ?? 0) - (n.p ?? 0);
   return out;
 }
 

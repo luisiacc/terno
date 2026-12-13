@@ -43,7 +43,7 @@ describe("plan 419 §2: Not a newsletter, from the Newsletters pill", () => {
     entry.onPress!();
     await work;
     expect(calls).toEqual([["today.notNewsletterThreads", { threadIds: [7] }]]);
-    expect(h.shown.at(-1)).toBe("Field Notes is back in your Inbox");
+    expect(h.shown.at(-1)).toBe("Field Notes is no longer in Newsletters");
   });
 
   it("the reader opened from Newsletters offers it under More (Astra's review, 4)", () => {

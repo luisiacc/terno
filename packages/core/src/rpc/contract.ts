@@ -755,11 +755,14 @@ const folderScope = <T extends { view?: string; accountId?: number; categoryId?:
 };
 /**
  * plan 86: a Gmail tab is an Inbox's, alone (no folder or category with it); plan 419: without an account it's every
- * account's in scope that has it and separates tabs. Plan 419: a part is the plain Inbox's alone (no tab, folder or category).
+ * account's in scope that has it and separates tabs. Plan 419: a part is the Inbox's alone (no folder or category); plan
+ * 439: a tab takes only the main part (the tab less its newsletters, the phone's Promotions), Newsletters and All hold
+ * every tab already.
  */
 const tabScope = <T extends { view?: string; accountId?: number; categoryId?: number; folder?: string; tab?: string; part?: string }>(p: T, ctx: z.RefinementCtx) => {
   folderScope(p, ctx);
-  if (p.part !== undefined && (p.view !== "inbox" || p.tab !== undefined || p.folder !== undefined || p.categoryId !== undefined)) ctx.addIssue({ code: "custom", path: ["part"], message: t("errors.part.alone") });
+  if (p.part !== undefined && (p.view !== "inbox" || p.folder !== undefined || p.categoryId !== undefined)) ctx.addIssue({ code: "custom", path: ["part"], message: t("errors.part.alone") });
+  else if (p.part !== undefined && p.part !== "main" && p.tab !== undefined) ctx.addIssue({ code: "custom", path: ["part"], message: t("errors.part.tab") });
   if (p.tab === undefined) return;
   if (p.categoryId !== undefined || p.folder !== undefined) ctx.addIssue({ code: "custom", path: ["tab"], message: t("errors.tab.alone") });
   if (p.view !== undefined && p.view !== "inbox") ctx.addIssue({ code: "custom", path: ["view"], message: t("errors.tab.inboxView") });
@@ -1035,7 +1038,7 @@ export const contract = {
       folder: folderKey.optional(),
       /** plan 86: a Gmail tab of the account's Inbox (view "inbox"); plan 419: without accountId, every account's in scope that separates tabs */
       tab: z.enum(TABS).optional(),
-      /** plan 419: a part of the plain Inbox (view "inbox", no tab, folder or category): the phone's pills; absent, the plain Inbox */
+      /** plan 419: a part of the Inbox (view "inbox", no folder or category): the phone's pills; absent, the plain Inbox. Plan 439: with a tab, only "main" (the tab less its newsletters) */
       part: z.enum(INBOX_PARTS).optional(),
       /** the unread filter: threads with something unread only (plan 12; `filter: "unread"` since plan 15) */
       unreadOnly: z.boolean().optional(),

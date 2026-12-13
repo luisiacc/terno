@@ -280,6 +280,12 @@ describe("the phone's Inbox parts (plan 419)", () => {
           await gate(`parts ${label}: select all in ${part} (count)`, 10, () => store.threads.scopeCount({ ...p, limit: 100_000 }));
         }
         await gate(`parts ${label}: Promotions across accounts, first page`, 5, () => store.threads.list({ view: "inbox", tab: "promotions", accounts: accountIds, limit: 100 }));
+        // plan 439: the Promotions pill, the tab less its newsletters (sparse at 98%: the walk tests most of the tab)
+        const pill = { view: "inbox" as const, tab: "promotions" as const, accounts: accountIds, part: "main" as const, notNewsletters: keys, now: NOW };
+        const pillFirst = await store.threads.list({ ...pill, limit: 100 });
+        await gate(`parts ${label}: the Promotions pill, first page`, 5, () => store.threads.list({ ...pill, limit: 100 }));
+        if (pillFirst.nextCursor) await gate(`parts ${label}: the Promotions pill, next page`, 5, () => store.threads.list({ ...pill, limit: 100, cursor: pillFirst.nextCursor! }));
+        await gate(`parts ${label}: select all in the Promotions pill (count)`, 10, () => store.threads.scopeCount({ ...pill, limit: 100_000 }));
         await gate(`parts ${label}: the pills' counts, all accounts`, 5, () => store.threads.inboxPartCounts({ tabAccounts: accountIds, notNewsletters: keys }));
         await gate(`parts ${label}: the pills' counts, one account`, 5, () => store.threads.inboxPartCounts({ accountId: gmail, tabAccounts: [gmail], notNewsletters: keys }));
       }

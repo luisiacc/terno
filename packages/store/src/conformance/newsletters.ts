@@ -13,10 +13,11 @@ const UPDATES = ["INBOX", "UNREAD", "CATEGORY_UPDATES"];
 const LIST = { listId: "<weekly.shop.com>" };
 
 /**
- * Plan 419: the phone's Inbox pills. Newsletters are the plain Inbox's conversations whose newest visible inbound message
- * is bulk or a list's, from no person, not Updates, no code and no impersonating sender (the fact, `threads.newsletter`);
- * starred, answered, Social and the senders the backend names stay in Inbox (at read). Main is the plain Inbox less them,
- * All the Inbox without tab hiding, a tab across accounts the accounts the backend resolved. Counts, scopes and lists agree.
+ * Plan 419: the phone's Inbox pills. Newsletters are the Inbox's conversations whose newest visible inbound message is
+ * bulk or a list's, from no person, not Updates, no code and no impersonating sender (the fact, `threads.newsletter`);
+ * starred, answered, Social and the senders the backend names stay in Inbox (at read). Plan 439: whatever tab they're in,
+ * so the Promotions pill (the tab with the main part) is the tab less them. Main is the plain Inbox less them, All the Inbox
+ * without tab hiding, a tab across accounts the accounts the backend resolved. Counts, scopes and lists agree.
  */
 export function defineNewslettersConformance(fresh: () => Promise<MailStore>): void {
   describe("the Inbox's parts: Inbox, Newsletters, All (plan 419)", () => {
@@ -43,6 +44,8 @@ export function defineNewslettersConformance(fresh: () => Promise<MailStore>): v
         starred: await thread("starred", { from: addr("letters@club.com"), isStarred: true, ...LIST }),
         flatPromo: await thread("flatPromo", { accountId: flat, from: addr("offers@mall.com"), gmailLabels: PROMO, ...LIST }),
         read: await thread("read", { from: addr("weekly@blog.com"), isRead: true, ...LIST }),
+        // a Promotion that's no newsletter (no list, no bulk headers)
+        offer: await thread("offer", { from: addr("sales@outlet.com"), gmailLabels: PROMO }),
       };
       return { store, gmail, imap, flat, t };
     }
@@ -52,19 +55,28 @@ export function defineNewslettersConformance(fresh: () => Promise<MailStore>): v
 
     it("the fact: lists and lists' newest first, each part's own", async () => {
       const { store, gmail, t } = await setup();
-      const newsletters = [t.read, t.flatPromo, t.bulk, t.news].sort((a, b) => b - a);
+      // plan 439: a newsletter in a tab its account separates (Promotions) is one too; Social never is
+      const newsletters = [t.read, t.flatPromo, t.promo, t.bulk, t.news].sort((a, b) => b - a);
       expect(await ids(store, part("newsletters"))).toEqual(newsletters);
-      // everything else of the plain Inbox, newest first; a tabbed Promotion stays in its tab, Social (not separated) too
+      // everything else of the plain Inbox, newest first; a tabbed Promotion that's no newsletter stays in its tab, Social too
       const plain = await ids(store, { view: "inbox" });
       expect(await ids(store, part("main"))).toEqual(plain.filter((id) => !newsletters.includes(id)));
       expect(await ids(store, part("main"))).toEqual(expect.arrayContaining([t.person, t.updates, t.code, t.desk, t.starred]));
       // All: the tabs too
       expect(sorted(await ids(store, part("all")))).toEqual(sorted(Object.values(t)));
-      // absent: today's plain Inbox
-      expect(await ids(store, { view: "inbox" })).toEqual(await ids(store, part("main")).then((m) => [...m, ...newsletters].sort((a, b) => b - a)));
+      // absent: today's plain Inbox (its newsletters are those outside the tabs)
+      expect(await ids(store, { view: "inbox" })).toEqual(await ids(store, part("main")).then((m) => [...m, ...newsletters.filter((id) => id !== t.promo)].sort((a, b) => b - a)));
       // the reader's single account and a space read the same parts
-      expect(await ids(store, part("newsletters", { accountId: gmail }))).toEqual([t.read, t.news]);
-      expect(await ids(store, part("newsletters", { accounts: [gmail] }))).toEqual([t.read, t.news]);
+      expect(await ids(store, part("newsletters", { accountId: gmail }))).toEqual([t.read, t.promo, t.news]);
+      expect(await ids(store, part("newsletters", { accounts: [gmail] }))).toEqual([t.read, t.promo, t.news]);
+      // the Promotions pill: the tab less its newsletters; the tab itself (the desktop's) keeps them
+      expect(await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail], part: "main" })).toEqual([t.offer]);
+      expect(await ids(store, { view: "inbox", tab: "promotions", accountId: gmail, part: "main" })).toEqual([t.offer]);
+      expect(await ids(store, { view: "inbox", tab: "promotions", accountId: gmail })).toEqual([t.offer, t.promo]);
+      expect(await store.threads.scopeIds({ view: "inbox", tab: "promotions", accounts: [gmail], part: "main", limit: 10 })).toEqual([t.offer]);
+      // a row kept while it's open stays in the pill only while it's one of its rows (a newsletter never is)
+      const pillUnread = { view: "inbox" as const, tab: "promotions" as const, part: "main" as const, filter: "unread" as const };
+      for (const where of [{ accountId: gmail }, { accounts: [gmail] }]) expect(await ids(store, { ...pillUnread, ...where, keepIds: [t.promo, t.offer] }), JSON.stringify(where)).toEqual([t.offer]);
     });
 
     it("starred and answered leave Newsletters at once; the senders named stay in Inbox", async () => {
@@ -91,9 +103,13 @@ export function defineNewslettersConformance(fresh: () => Promise<MailStore>): v
 
     it("a tab across accounts is the accounts named; counts are each part's unread, as its list and scope", async () => {
       const { store, gmail, imap, flat, t } = await setup();
-      expect(await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail] })).toEqual([t.promo]);
+      expect(await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail] })).toEqual([t.offer, t.promo]);
       expect(await ids(store, { view: "inbox", tab: "promotions", accounts: [] })).toEqual([]);
-      expect(await store.threads.scopeIds({ view: "inbox", tab: "promotions", accounts: [gmail], limit: 10 })).toEqual([t.promo]);
+      expect(await store.threads.scopeIds({ view: "inbox", tab: "promotions", accounts: [gmail], limit: 10 })).toEqual([t.promo, t.offer]);
+      // the senders kept in the Inbox keep their Promotions there too
+      const deals = [addressKey("deals@shop.com")];
+      expect(await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail], part: "main", notNewsletters: deals })).toEqual([t.offer, t.promo]);
+      expect(await ids(store, part("newsletters", { notNewsletters: deals }))).not.toContain(t.promo);
       const keys = [addressKey("weekly@blog.com")];
       for (const [scope, tabAccounts] of [
         [{}, [gmail]],
@@ -107,15 +123,17 @@ export function defineNewslettersConformance(fresh: () => Promise<MailStore>): v
         const expected = {
           main: await unread(part("main", { ...scope, notNewsletters: keys })),
           newsletters: await unread(part("newsletters", { ...scope, notNewsletters: keys })),
-          promotions: tabAccounts.length ? await unread({ view: "inbox", tab: "promotions", accounts: tabAccounts }) : 0,
+          promotions: tabAccounts.length ? await unread({ view: "inbox", tab: "promotions", accounts: tabAccounts, part: "main", notNewsletters: keys }) : 0,
           all: await unread(part("all", scope)),
         };
         expect(counts, JSON.stringify(scope)).toEqual(expected);
         expect(await scoped(part("main", { ...scope, notNewsletters: keys }))).toBe(expected.main);
         expect(await scoped(part("newsletters", { ...scope, notNewsletters: keys }))).toBe(expected.newsletters);
         expect(await scoped(part("all", scope))).toBe(expected.all);
+        if (tabAccounts.length) expect(await scoped({ view: "inbox", tab: "promotions", accounts: tabAccounts, part: "main", notNewsletters: keys })).toBe(expected.promotions);
       }
-      expect(await store.threads.inboxPartCounts({ tabAccounts: [gmail] })).toEqual({ main: 5, newsletters: 3, promotions: 1, all: 10 });
+      expect(await store.threads.inboxPartCounts({ tabAccounts: [gmail] })).toEqual({ main: 5, newsletters: 4, promotions: 1, all: 11 });
+      expect(await store.threads.inboxPartCounts({ tabAccounts: [gmail], notNewsletters: [addressKey("deals@shop.com")] })).toEqual({ main: 5, newsletters: 3, promotions: 2, all: 11 });
       // Astra's code review 9: an empty scope reaches nothing, whatever Promotions' accounts say
       expect(await store.threads.inboxPartCounts({ accountId: gmail, accounts: [imap], tabAccounts: [gmail] })).toEqual({ main: 0, newsletters: 0, promotions: 0, all: 0 });
     });
@@ -126,8 +144,11 @@ export function defineNewslettersConformance(fresh: () => Promise<MailStore>): v
       await store.categories.add({ categoryId: quiet.id, threadIds: [t.news, t.promo], addedBy: "user", now: NOW });
       expect(await ids(store, part("newsletters"))).not.toContain(t.news);
       expect(await ids(store, part("all"))).not.toContain(t.news);
-      // the tab's list keeps what it kept before (plan 86), and so does its count
-      const promo = await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail], filter: "unread" });
+      // the tab's list keeps what it kept before (plan 86); the pill's count is its list's
+      expect(await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail] })).toContain(t.promo);
+      // plan 439: a newsletter in a hidden category is in the category alone, as in All (Newsletters hide it, the pill too)
+      expect(await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail], part: "main" })).not.toContain(t.promo);
+      const promo = await ids(store, { view: "inbox", tab: "promotions", accounts: [gmail], part: "main", filter: "unread" });
       expect((await store.threads.inboxPartCounts({ tabAccounts: [gmail] })).promotions).toBe(promo.length);
       // plan 238: an account kept out of all accounts' Inbox is out of every part there, in a space that names it
       await store.accounts.update(imap, { unified: false });

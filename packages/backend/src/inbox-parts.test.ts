@@ -110,6 +110,29 @@ describe("the Inbox's parts on the backend (plan 419)", () => {
     await vi.waitFor(() => expect(heard).toEqual(expect.arrayContaining(["changed", "counts"])));
   });
 
+  it("plan 439: a newsletter in Promotions is in Newsletters, not the Promotions pill, until it's not a newsletter", async () => {
+    const { backend, client, gmail, t } = await setup();
+    await backend.store.sync.ingest([msg({ accountId: gmail, providerMsgId: "promoNews", date: NOW - DAY / 2, from: { name: "Hunter", email: "contact@mail.hunter.test" }, gmailLabels: PROMO, ...LIST })], { applyFilters: true, now: NOW, classifier: null });
+    const promoNews = await threadOf(backend.store, "promoNews");
+    const pill = { view: "inbox" as const, tab: "promotions" as const, part: "main" as const };
+    expect(ids(await client.call("threads.list", { view: "inbox", part: "newsletters", limit: 10 }))).toContain(promoNews);
+    expect(ids(await client.call("threads.list", { ...pill, limit: 10 }))).toEqual([t.promo]);
+    expect(await client.call("threads.scopeCount", { scope: { kind: "view", ...pill } })).toEqual({ count: 1, capped: false });
+    expect(await client.call("counts.inboxParts", {})).toEqual({ main: 1, newsletters: 4, promotions: 1, all: 6, promotionsShown: true });
+    // the desktop's tab is unchanged
+    expect(ids(await client.call("threads.list", { view: "inbox", tab: "promotions", limit: 10 }))).toEqual([promoNews, t.promo]);
+    // Not a newsletter: back in Promotions
+    const r = await client.call("today.notNewsletterThreads", { threadIds: [promoNews] });
+    expect(ids(await client.call("threads.list", { ...pill, limit: 10 }))).toEqual([promoNews, t.promo]);
+    expect(await client.call("counts.inboxParts", {})).toEqual({ main: 1, newsletters: 3, promotions: 2, all: 6, promotionsShown: true });
+    await client.call("today.notNewslettersUndo", { remove: r.added.map((e) => ({ email: e.email, id: e.id })), restore: r.evicted });
+    // select all in the pill archives its own rows, never the newsletters beside them
+    await client.call("threads.actScope", { scope: { kind: "view", ...pill, filter: "unread" }, action: "archive" });
+    expect(ids(await client.call("threads.list", { ...pill, limit: 10 }))).toEqual([]);
+    expect(ids(await client.call("threads.list", { view: "inbox", part: "newsletters", limit: 10 }))).toContain(promoNews);
+    expect(ids(await client.call("threads.list", { view: "inbox", part: "main", limit: 10 }))).toEqual([t.person]);
+  });
+
   it("select all in Newsletters acts on them alone, the senders named left out", async () => {
     const { client, t } = await setup();
     await client.call("today.notNewsletterThreads", { threadIds: [t.other] });

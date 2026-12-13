@@ -1,6 +1,6 @@
 /**
- * Plan 419: the Inbox's parts are the inbox view's alone (with no tab, folder or category), in the list and every scope;
- * a tab no longer needs its account (the backend resolves the accounts that have it).
+ * Plan 419: the Inbox's parts are the inbox view's alone (with no folder or category; plan 439: a tab only with the main
+ * part), in the list and every scope; a tab no longer needs its account (the backend resolves the accounts that have it).
  */
 import { describe, expect, it } from "vitest";
 import { contract } from "./contract";
@@ -18,11 +18,17 @@ describe("the Inbox's parts at the RPC boundary", () => {
     }
   });
 
-  it("refused with another view, a tab, a folder or a category, and an unknown part", () => {
-    for (const bad of [{ view: "all", part: "main" }, { view: "inbox", part: "main", tab: "promotions" }, { view: "all", accountId: 2, folder: "Label_1", part: "all" }, { view: "inbox", part: "newsletters", categoryId: 3 }, { view: "inbox", part: "promotions" }]) {
+  it("refused with another view, a folder or a category, and an unknown part; with a tab, Newsletters and All", () => {
+    for (const bad of [{ view: "all", part: "main" }, { view: "inbox", part: "newsletters", tab: "promotions" }, { view: "inbox", part: "all", tab: "promotions", accountId: 2 }, { view: "all", accountId: 2, folder: "Label_1", part: "all" }, { view: "inbox", part: "newsletters", categoryId: 3 }, { view: "inbox", part: "promotions" }]) {
       expect(both(bad), JSON.stringify(bad)).toEqual([false, false]);
     }
-    expect(list.safeParse({ view: "inbox", part: "main", tab: "promotions" }).error?.issues[0]?.message).toBeTruthy();
+    expect(list.safeParse({ view: "inbox", part: "newsletters", tab: "promotions" }).error?.issues[0]?.message).toBeTruthy();
+  });
+
+  it("plan 439: a tab with the main part (the phone's Promotions, less its newsletters)", () => {
+    expect(both({ view: "inbox", part: "main", tab: "promotions" })).toEqual([true, true]);
+    expect(both({ view: "inbox", part: "main", tab: "promotions", accounts: [1, 2] })).toEqual([true, true]);
+    expect(both({ view: "inbox", part: "main", tab: "promotions", accountId: 2 })).toEqual([true, true]);
   });
 
   it("Astra's code review 10: a scope refuses what it doesn't know, never dropping a narrowing (Archive in a search acted on every match)", () => {

@@ -1307,7 +1307,8 @@ export function inboxHiddenTest(c: Ctx, tabs = true): ((threadId: number) => boo
  */
 function hiddenFor(c: Ctx, p: ScopeParams): ((threadId: number) => boolean) | null {
   if ((p.view !== "inbox" && p.view !== "sent") || p.categoryId !== undefined || p.folder !== undefined || p.tab !== undefined) return null;
-  const hidden = p.view === "inbox" ? inboxHiddenTest(c, p.part !== "all") : null;
+  // plan 419: All shows the tabs; plan 439: Newsletters too (a newsletter in Promotions is one)
+  const hidden = p.view === "inbox" ? inboxHiddenTest(c, p.part !== "all" && p.part !== "newsletters") : null;
   // plan 326: a space's Inbox and Sent hold an account out of the all-accounts ones (the space names it)
   const out = p.accountId === undefined && p.accounts === undefined ? accountsOutOfInbox(c.db) : null;
   if (!out) return hidden;
@@ -1319,15 +1320,18 @@ function hiddenFor(c: Ctx, p: ScopeParams): ((threadId: number) => boolean) | nu
 export const NEWSLETTER_ROW = (t: R): boolean => t.in_inbox === 1 && t.newsletter === 1;
 
 /**
- * Plan 419 (SQLite's newsletterSql): a newsletter of the plain Inbox at read: its fact, and none starred, answered or
- * Social, nor from a sender kept in the Inbox (plan 166's list, the shown senders).
+ * Plan 419 (SQLite's newsletterSql): a newsletter of the Inbox (plan 439: whatever tab it's in) at read: its fact, and none
+ * starred, answered or Social, nor from a sender kept in the Inbox (plan 166's list, the shown senders).
  */
 export function newsletterTest(keys: readonly string[] | undefined): (t: R) => boolean {
   const kept = keys?.length ? new Set(keys) : null;
   return (t) => NEWSLETTER_ROW(t) && t.is_starred === 0 && t.has_sent === 0 && t.tab !== 2 && !kept?.has(t.newsletter_from as string);
 }
 
-/** Plan 419: the plain Inbox's part's own test beyond its hiding (All's is the hiding without the tabs): null for none. */
+/**
+ * Plan 419: an Inbox part's own test beyond its hiding (All's is the hiding without the tabs): null for none. Plan 439: a
+ * tab's too (the phone's Promotions, less its newsletters).
+ */
 function partTest(p: ScopeParams): ((t: R) => boolean) | null {
   if (p.view !== "inbox" || p.part === undefined || p.part === "all") return null;
   const news = newsletterTest(p.notNewsletters);
@@ -1339,7 +1343,8 @@ function tabKeeps(p: ScopeParams): (t: R | undefined) => t is R {
   const filter = listFilterOf(p);
   const cutoff = filter === "waiting" ? waitingFrom(p.now) : null;
   const code = TAB_CODE[p.tab!];
-  return (t): t is R => !!t && t.in_inbox === 1 && t.tab === code && t.account_id === p.accountId && (!filter || FILTER_TEST[filter](t)) && (cutoff === null || t.waiting_since >= cutoff);
+  const inPart = partTest(p);
+  return (t): t is R => !!t && t.in_inbox === 1 && t.tab === code && t.account_id === p.accountId && (!filter || FILTER_TEST[filter](t)) && (cutoff === null || t.waiting_since >= cutoff) && (!inPart || inPart(t));
 }
 
 /**
@@ -1691,19 +1696,25 @@ export function inboxPartCounts(c: Ctx, s: InboxPartScope): InboxPartCounts {
   // an empty scope reaches nothing, Promotions included (Astra's code review 9)
   const scope = accountScope(s);
   if (scope.kind === "none") return out;
-  for (const id of new Set(s.tabAccounts)) out.promotions += threads.bucket("tab_unread", id, TAB_CODE.promotions)?.size ?? 0;
+  const news = newsletterTest(s.notNewsletters);
+  // plan 439: Promotions less its newsletters, as the pill's list
+  for (const id of new Set(s.tabAccounts)) {
+    for (const k of threads.bucket("tab_unread", id, TAB_CODE.promotions) ?? []) {
+      const t = threads.rows.get(k);
+      if (t && !news(t)) out.promotions++;
+    }
+  }
   // all accounts leave plan 238's out; a space names its own
   const kept = scope.kind === "all" ? accountsOutOfInbox(c.db) : null;
   const hidden = inboxHiddenTest(c, false);
   const tabbed = tabHiddenTest(c.db);
-  const news = newsletterTest(s.notNewsletters);
   for (const id of c.filterOrders.unread.current(threads)) {
     const t = threads.get(id)!;
     if (t.in_inbox !== 1 || !inAccountScope(scope, t.account_id) || kept?.has(t.account_id) || hidden?.(id)) continue;
     out.all++;
-    if (tabbed?.(t)) continue;
+    // plan 439: a newsletter is one whatever tab it's in; the main part is the plain Inbox's rest
     if (news(t)) out.newsletters++;
-    else out.main++;
+    else if (!tabbed?.(t)) out.main++;
   }
   return out;
 }

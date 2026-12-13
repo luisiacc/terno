@@ -659,6 +659,13 @@ it("plan 419: Inbox, Newsletters, All and Promotions across accounts, mixed and 
         expect(scope.ms, `parts ${label}: select all in ${part}`).toBeLessThanOrEqual(FRAME * MULT);
       }
       const promo = await warm(() => store.threads.list({ view: "inbox", tab: "promotions", accounts, limit: 100 }));
+      // plan 439: the Promotions pill, the tab less its newsletters (sparse at 98%), its page and select-all
+      const pill = { view: "inbox" as const, tab: "promotions" as const, accounts, part: "main" as const, notNewsletters: keys, now: NOW };
+      const pillPage = await warm(() => store.threads.list({ ...pill, limit: 100 }));
+      const pillScope = await warm(() => store.threads.scopeCount({ ...pill, limit: 100_000 }));
+      console.log(`parts ${label}: the Promotions pill ${pillPage.ms.toFixed(2)} ms, its select-all ${pillScope.ms.toFixed(2)} ms`);
+      expect(pillPage.ms, `parts ${label}: the Promotions pill`).toBeLessThanOrEqual(FRAME * MULT);
+      expect(pillScope.ms, `parts ${label}: the Promotions pill's select-all`).toBeLessThanOrEqual(FRAME * MULT);
       const counts = await warm(() => store.threads.inboxPartCounts({ tabAccounts: accounts, notNewsletters: keys }));
       const one = await warm(() => store.threads.inboxPartCounts({ accountId: accounts[0]!, tabAccounts: [accounts[0]!], notNewsletters: keys }));
       console.log(`parts ${label}: Promotions across accounts ${promo.ms.toFixed(2)} ms, counts ${counts.ms.toFixed(2)} ms, one account's ${one.ms.toFixed(2)} ms`);
