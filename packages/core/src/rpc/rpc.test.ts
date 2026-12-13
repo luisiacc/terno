@@ -187,6 +187,32 @@ describe("exact body part reads", () => {
     finally { client.close(); disconnect(); }
   });
 
+  it("plan 425: a body already read isn't fetched again for the same capture; a new capture, or another connection, is", async () => {
+    let capture = "capture";
+    const asked: string[] = [];
+    const handlers = { "threads.get": () => ({ ...detail(), messages: [{ ...detail().messages[0]!, bodyReference: { version: capture, textParts: 2, htmlParts: null } }] }), "threads.bodyPart": (params: { version: string; ordinal: number }) => (asked.push(`${params.version}:${params.ordinal}`), `p${params.ordinal}`) } as unknown as Handlers;
+    const server = new RpcServer(handlers);
+    let [local, remote] = createMemoryTransportPair();
+    let disconnect = server.connect(remote, { origin: "renderer", clientId: "body" });
+    const client = new RpcClient(local);
+    try {
+      expect((await client.call("threads.get", { threadId: 1 })).messages[0]!.bodyText).toBe("p0p1");
+      const again = await client.call("threads.get", { threadId: 1 });
+      expect(again.messages[0]!.bodyText).toBe("p0p1");
+      expect(again.messages[0]!.bodyHtml).toBeNull();
+      expect(asked).toEqual(["capture:0", "capture:1"]);
+      capture = "newer";
+      await client.call("threads.get", { threadId: 1 });
+      expect(asked).toHaveLength(4);
+      disconnect();
+      [local, remote] = createMemoryTransportPair();
+      disconnect = server.connect(remote, { origin: "renderer", clientId: "body" });
+      client.attach(local);
+      await client.call("threads.get", { threadId: 1 });
+      expect(asked).toHaveLength(6);
+    } finally { client.close(); disconnect(); }
+  });
+
   for (const action of ["close", "reattach", "stale"] as const) it(`does not publish a partial exact body on ${action}`, async () => {
     let started!: () => void, release!: () => void;
     const active = new Promise<void>((resolve) => { started = resolve; }), held = new Promise<void>((resolve) => { release = resolve; });

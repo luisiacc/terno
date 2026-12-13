@@ -18,6 +18,42 @@ function balancedConcat(parts: readonly string[]): string {
   return text;
 }
 
+/**
+ * Plan 425 (Codex review, 11): bodies already read, by capture and field. A capture's parts never change (a new body is a
+ * new capture), so a conversation read again (a mark read, a star, a message added) fetches only what it hasn't had. Kept
+ * for one connection, newest last, up to a size.
+ */
+const BODY_CACHE_CHARS = 2_000_000;
+class BodyCache {
+  private readonly kept = new Map<string, string>();
+  private chars = 0;
+  private connection = -1;
+  get(connection: number, key: string): string | undefined {
+    if (connection !== this.connection) return undefined;
+    const body = this.kept.get(key);
+    if (body !== undefined) {
+      this.kept.delete(key);
+      this.kept.set(key, body);
+    }
+    return body;
+  }
+  set(connection: number, key: string, body: string): void {
+    if (connection !== this.connection) {
+      this.kept.clear();
+      this.chars = 0;
+      this.connection = connection;
+    }
+    if (body.length > BODY_CACHE_CHARS / 4 || this.kept.has(key)) return;
+    this.kept.set(key, body);
+    this.chars += body.length;
+    for (const [oldest, text] of this.kept) {
+      if (this.chars <= BODY_CACHE_CHARS) break;
+      this.kept.delete(oldest);
+      this.chars -= text.length;
+    }
+  }
+}
+
 interface Pending {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
@@ -44,6 +80,7 @@ export class RpcClient {
   private readonly translate?: RpcClientOptions["translate"];
   private readonly closeListeners = new Set<() => void>();
   private readonly attachListeners = new Set<() => void>();
+  private readonly bodies = new BodyCache();
 
   constructor(transport?: Transport, options: RpcClientOptions = {}) {
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? 30_000;
@@ -113,7 +150,8 @@ export class RpcClient {
     const closed = () => { this.close(); return this.failure("UNAVAILABLE", "errors.rpc.closed"); };
     const task = this.callRaw(method, { ...params, bodyFormat: "parts" }, undefined, false, requests).then(async (result) => {
       const thread = result as ResultOf<"threads.get">;
-      const fields: { message: ResultOf<"threads.get">["messages"][number]; field: "text" | "html"; parts: string[] }[] = [];
+      const fields: { message: ResultOf<"threads.get">["messages"][number]; field: "text" | "html"; parts: string[]; key: string; kept?: string }[] = [];
+      const bodies = this.bodies;
       // Shared by the readers, and a count is checked only when it's reached: a read that fails ends this for all of them.
       const reads = (function* () {
         for (const message of thread.messages) {
@@ -124,7 +162,10 @@ export class RpcClient {
             if (count === null) continue;
             if (!Number.isSafeInteger(count) || count < 0) throw closed();
             const parts: string[] = [];
-            fields.push({ message, field, parts });
+            const key = `${reference.version}\u0000${field}`;
+            const kept = bodies.get(version, key);
+            fields.push({ message, field, parts, key, ...(kept !== undefined ? { kept } : {}) });
+            if (kept !== undefined) continue;
             for (let ordinal = 0; ordinal < count; ordinal++) yield { message, version: reference.version, field, ordinal, parts };
           }
         }
@@ -140,8 +181,10 @@ export class RpcClient {
       try { await Promise.all(Array.from({ length: BODY_PART_READERS }, () => reader())); }
       catch (error) { abandon(error as Error); throw error; }
       check();
-      for (const { message, field, parts } of fields) {
-        if (field === "text") message.bodyText = balancedConcat(parts); else message.bodyHtml = balancedConcat(parts);
+      for (const { message, field, parts, key, kept } of fields) {
+        const body = kept ?? balancedConcat(parts);
+        if (kept === undefined) this.bodies.set(version, key, body);
+        if (field === "text") message.bodyText = body; else message.bodyHtml = body;
       }
       for (const message of thread.messages) delete message.bodyReference;
       return result;
