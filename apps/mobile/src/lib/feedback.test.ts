@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_FEEDBACK, feedbackOf, isBack } from "./feedback";
 
 describe("plan 437: this phone's sounds and haptics", () => {
-  it("none yet, or a file that isn't a record: all on, Marimba both ways", () => {
+  it("none yet, or a file that isn't a record: all on, Felt opening and Wood going back (the owner's picks)", () => {
     for (const text of [null, "", "not json", "[]", "3", "null"]) expect(feedbackOf(text)).toEqual(DEFAULT_FEEDBACK);
-    expect(DEFAULT_FEEDBACK).toEqual({ haptics: true, sounds: true, open: "marimba", back: "marimba" });
+    expect(DEFAULT_FEEDBACK).toEqual({ haptics: true, sounds: true, open: "felt", back: "wood" });
   });
 
   it("reads what was written; what's missing or unknown (a sound a later build dropped, Wood for opening) is its default", () => {

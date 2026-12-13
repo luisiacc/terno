@@ -16,8 +16,8 @@ export interface Feedback {
   back: BackSound;
 }
 
-/** all on; Marimba both ways, the What matters reel's family */
-export const DEFAULT_FEEDBACK: Feedback = { haptics: true, sounds: true, open: "marimba", back: "marimba" };
+/** all on; Felt opening and Wood going back, the owner's picks of the five each (2026-12-12) */
+export const DEFAULT_FEEDBACK: Feedback = { haptics: true, sounds: true, open: "felt", back: "wood" };
 
 /** The record as written; anything missing, unreadable or unknown (a sound a later build dropped) reads as its default. */
 export function feedbackOf(text: string | null): Feedback {

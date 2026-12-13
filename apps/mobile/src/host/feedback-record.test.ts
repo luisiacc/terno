@@ -38,11 +38,11 @@ beforeEach(() => {
 describe("plan 437: this phone's feedback record (Documents/feedback.json)", () => {
   it("all on until changed; a change shows at once, tells who listens, and a later launch reads it", async () => {
     const record = await launch();
-    expect(record.get()).toEqual({ haptics: true, sounds: true, open: "marimba", back: "marimba" });
+    expect(record.get()).toEqual({ haptics: true, sounds: true, open: "felt", back: "wood" });
     const heard = vi.fn();
     const stop = record.subscribe(heard);
     record.change({ sounds: false, open: "glass" });
-    expect(record.get()).toEqual({ haptics: true, sounds: false, open: "glass", back: "marimba" });
+    expect(record.get()).toEqual({ haptics: true, sounds: false, open: "glass", back: "wood" });
     expect(heard).toHaveBeenCalledTimes(1);
     expect([...disk.keys()]).toEqual(["file:///phone/Documents/feedback.json"]);
     // nothing new: nothing written or told
@@ -53,7 +53,7 @@ describe("plan 437: this phone's feedback record (Documents/feedback.json)", () 
     stop();
     record.change({ haptics: false });
     expect(heard).toHaveBeenCalledTimes(1);
-    expect((await launch()).get()).toEqual({ haptics: false, sounds: false, open: "glass", back: "marimba" });
+    expect((await launch()).get()).toEqual({ haptics: false, sounds: false, open: "glass", back: "wood" });
   });
 
   it("a disk that can't be read or written: the defaults, and a change still counts for this launch", async () => {
