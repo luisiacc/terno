@@ -166,3 +166,13 @@ Tests: `outside-step.test.ts`, `lib/remove-quoted-text.test.ts` (recipients), be
 3. **A narrower reader could push a focused caret** under the reader's head. The correction now stops at the caret's clearance. There's no automated test for this: it needs a long reply laid out in a real browser, and the resize scenario covers the common case.
 
 Tests: `lib/remove-quoted-text.test.ts` (a Cc put back by hand, a subject edit, Add it back first).
+
+## Owner's mock-up picks, 2026-12-13
+
+The owner saw four mock-ups per question (branch `t3/council-mockups`, a reference only, never merged) and took the recommendations: "lets go with all your recommendations yes". For this plan, **A1**:
+
+- **A quiet icon at the start of the line**, one per kind from the catalog: replied → `MessageSquareReply`, quoted text → `TextQuote`, attachment → `Paperclip`. Muted, `aria-hidden` (the words say it), at the icon-beside-a-label size (1.15em) and the design's one line weight.
+- **On the chevron's column.** The icon sits where "Show quoted text"'s chevron sits above it (the toggle's `-ml-1` and `gap-1`), so the line's words start on the toggle's text, and the two lines read as one column. This replaces "its text starts on the body's content line": with an icon, the icon's column is the chevron's, and the words follow the toggle's words. The same in the new message and the pinned card, which have no toggle: the line keeps one shape everywhere.
+- Nothing else changes: the words, the action (`OfferAction`), the × (`OfferClose`), the live region, the fixes.
+
+Tests: before-send.spec checks the icon's kind per line, its left edge on the toggle's chevron and the words on the toggle's text (≤ 1 px), and axe in light and dark.

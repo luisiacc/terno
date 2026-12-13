@@ -314,3 +314,15 @@ The council set's rating (`/tmp/terno-scratch/rating/council-r01`) and the owner
 ### What Codex's code review changed (round 1)
 
 - **#10 The hairline** measured the Cc button found at first. When "Add … to Cc" swapped elements (its tooltip gone as the people fell to two), a hairline could stay beside a Cc that had wrapped. `ReplyOffers` now keeps both elements in state through callback refs, so the measuring follows them (a unit test with laid-out boxes).
+
+## Owner's mock-up picks, 2026-12-13
+
+The owner saw the mock-ups (branch `t3/council-mockups`, a reference only) and took the recommendations. For this plan, **C1**: the offer leaves the quote's line for **its own row under the body**, above the quote row.
+
+- **The row, left-aligned on the body's content line:** the file as the composer's own attachment chip (`DraftAttachments`' look: paperclip, name, the chip's surface), then muted "Sent to Ana · Oct 15" ("today", "yesterday" for those days), then Attach, then the × at the row's end of its content. Attach and × are plan 433's `OfferAction` and `OfferClose`, unchanged. The chip opens the file as the name did (plan 212's `openFile`, then `refreshSentFile`), named as the reader's file ("Open Proposal_v3.pdf 193 B").
+- **Words:** `compose.sentFile.sentTo` "Sent to {name}" / "Enviado a {name}", the day after a " · " (`dayDate`, or "today"/"yesterday": `compose.sentFile.today`/`yesterday`, "hoy"/"ayer"). The long "You sent it to {name} on {date}" strings go.
+- **Narrow windows:** the row is a wrapping flex row; the chip truncates past 14 rem; "Sent to …", and "Attach ×" each stay whole and wrap calmly under the chip, never cut.
+- **"Add Bob to Cc" stays on the quote row, at its far end, alone.** The squeeze that put the file on the quote's line is undone: `ReplyOffers`, its measuring and the hairline between the two offers go (`CcOthers` loses `beside`), and Cc is the quote row's only aside again (plan 353 as it was).
+- The reader's resize keeper (plan 433, `keepComposerOnResize`) already keeps the reply's end in view whatever its rows; 1100×700 and a live resize are checked with the new row.
+
+Tests: compose.spec's plan 434 test: the row's text, the chip under the body and above the quote row, left on the body's line, Cc alone on the quote's line at Discard's edge; at 900 px in Spanish the row wraps inside the card with nothing cut; the resize keeps the row and Send in view; the chip opens the file; the 24 px targets and tooltips; axe light and dark. The hairline and beside assertions go.
