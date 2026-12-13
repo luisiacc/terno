@@ -7,7 +7,7 @@ import type { DraftInput, DraftRow } from "@terno/store";
 import { GAP, textToHtmlChunks } from "@terno/richtext/quote";
 import { forwardingCategoryIds } from "./forwarding";
 import type { BackendCore as Backend } from "./core";
-import { aiNeedsKey, pinKeyOrigins, readSettings, readStoredSettings, SettingsError, updateSettings, type SettingsStore } from "./settings";
+import { pinKeyOrigins, readSettings, readStoredSettings, SettingsError, updateSettings, type SettingsStore } from "./settings";
 import { importSnippets, listSnippets } from "./snippets";
 
 const GENERAL_KEYS = [
@@ -103,8 +103,9 @@ function settingsFrom(raw: Record<string, unknown>, current: Parameters<typeof s
   const baseURL = (next?.baseURL !== undefined ? next.baseURL : current.ai.baseURL) ?? null;
   const preset = (next?.preset !== undefined ? next.preset : current.ai.preset) ?? null;
   const mine = provider === current.ai.provider && baseURL === (current.ai.baseURL ?? null) && preset === (current.ai.preset ?? null);
-  const keyless = provider !== "none" && !aiNeedsKey(provider, preset);
-  const leftOut = next !== undefined && !mine && keyless;
+  // (the providers that send to whichever server their settings name and need no key; the fake one sends nothing, JEV's endpoint is fixed)
+  const anywhere = provider === "ollama" || provider === "lmstudio" || (provider === "compatible" && (preset ?? "custom") === "custom");
+  const leftOut = next !== undefined && !mine && anywhere;
   return { general: general as SettingsPatch, ai: leftOut ? undefined : next, aiLeftOut: leftOut };
 }
 

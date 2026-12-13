@@ -70,7 +70,7 @@ Not done, by decision: binding a send to the device that holds the account. Cc, 
 
 `settingsFrom` leaves the file's AI provider out when all three hold:
 
-- the provider needs no key (`aiNeedsKey`, now shared with `storedView`: a custom compatible endpoint, Ollama, LM Studio);
+- the provider sends to whichever server its settings name and needs no key: a custom compatible endpoint, Ollama, LM Studio (the fake provider sends nothing, and JEV's endpoint is fixed);
 - it isn't this install's own choice (same provider, base URL and preset, as the settings would be once written: a file that names no provider can still move this install's endpoint);
 - it isn't `none`.
 
