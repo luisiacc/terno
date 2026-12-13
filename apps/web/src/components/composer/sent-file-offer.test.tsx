@@ -90,7 +90,7 @@ const click = async (testId: string) => { await act(async () => { (host!.querySe
 
 it("a reply to “can you send me the proposal again?” offers the one file sent to the asker, from one look", async () => {
   const key = await open(thread("Hi! Could you send me the proposal again? Thanks"));
-  expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf·You sent it to Ana on .+·Attach/);
+  expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
   expect(line()?.getAttribute("aria-label")).toBe("A file you sent before");
   expect(host!.querySelector("[data-testid=compose-sent-file-attach]")?.getAttribute("aria-label")).toBe("Attach Proposal_v3.pdf");
   // typing starts nothing

@@ -15,7 +15,7 @@ function sentWhen(name: string, date: number): string {
   return t("compose.sentFile.sent", { name, date: day.date });
 }
 
-const LINK = "h-6 min-w-0 font-normal text-foreground-soft hover:text-foreground hover:no-underline";
+const LINK = "h-6 min-w-0 px-0 align-bottom font-normal text-foreground-soft hover:text-foreground hover:no-underline";
 
 /**
  * Plan 434: "Proposal.pdf · You sent it to Ana on Mar 12 · Attach ×", on the quote's line at the far end, as plan 353's
@@ -33,13 +33,15 @@ export function SentFileOfferLine({ draftKey, accountId, offer, className }: { d
     focusDraft(draftKey, "body");
   };
   return (
-    <div role="group" aria-label={t("compose.sentFile.offer")} data-testid="compose-sent-file" className={cn("mr-1.5 ml-auto flex max-w-full min-w-0 items-center gap-x-1 text-xs text-foreground-soft", className)}>
-      <Button type="button" variant="link-secondary" size="xs" aria-label={openFileLabel(choice.file)} onClick={() => void openFile({ accountId, messageId: choice.message.messageId, a: choice.file }).then(() => refreshSentFile(draftKey, accountId, offer))} data-testid="compose-sent-file-open" className={cn(LINK, "max-w-56 shrink")}>
+    // a line of text, not a row: where it's narrow it wraps whole, right-aligned, and never cuts off when it was sent
+    <div role="group" aria-label={t("compose.sentFile.offer")} data-testid="compose-sent-file" className={cn("mr-1.5 ml-auto max-w-full min-w-0 text-right text-xs/6 text-foreground-soft", className)}>
+      <Button type="button" variant="link-secondary" size="xs" aria-label={openFileLabel(choice.file)} onClick={() => void openFile({ accountId, messageId: choice.message.messageId, a: choice.file }).then(() => refreshSentFile(draftKey, accountId, offer))} data-testid="compose-sent-file-open" className={cn(LINK, "max-w-56")}>
         <span className="truncate">{filename}</span>
       </Button>
-      <span aria-hidden>·</span>
-      <span className="min-w-0 shrink-[2] truncate text-muted-foreground">{sentWhen(name, choice.message.date)}</span>
-      <span aria-hidden>·</span>
+      {" "}<span aria-hidden className="mx-0.5">·</span>{" "}
+      <span className="text-muted-foreground">{sentWhen(name, choice.message.date)}</span>
+      {" "}<span aria-hidden className="mx-0.5">·</span>{" "}
+      <span className="whitespace-nowrap">
       <Button
         type="button"
         variant="link-secondary"
@@ -50,7 +52,7 @@ export function SentFileOfferLine({ draftKey, accountId, offer, className }: { d
         // a keyboard Attach that fails keeps its place on the button
         focusableWhenDisabled
         data-testid="compose-sent-file-attach"
-        className={cn(LINK, "shrink-0")}
+        className={LINK}
         onClick={(e) => {
           const line = e.currentTarget.closest("[data-testid=compose-sent-file]");
           void attachSentFile(draftKey, offer).then((joined) => { if (joined) back(line); });
@@ -62,13 +64,14 @@ export function SentFileOfferLine({ draftKey, accountId, offer, className }: { d
         size="2xs"
         label={t("compose.sentFile.dismiss", { name: filename })}
         data-testid="compose-sent-file-dismiss"
-        className="ml-0.5"
+        className="ml-1.5 align-middle"
         onClick={(e) => {
           const line = e.currentTarget.closest("[data-testid=compose-sent-file]");
           dismissSentFile(draftKey);
           back(line);
         }}
       />
+      </span>
     </div>
   );
 }

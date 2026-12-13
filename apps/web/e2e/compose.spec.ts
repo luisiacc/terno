@@ -790,7 +790,7 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await selectThread(page, askThread, 'subject:"Board meeting"');
     await focusList(page);
     await page.keyboard.press("r");
-    await expect(offer).toHaveText(/^Proposal_v3\.pdf·You sent it to Ana on .+·Attach$/);
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf · You sent it to Ana on .+ · Attach$/);
     await expect(offer).toHaveAccessibleName("A file you sent before");
     // the Cc offer (Bob) beside it: the pair ends where Discard does, as the Cc offer alone does
     const [pair, quote, discard] = [await offer.locator("..").boundingBox(), await page.getByTestId("compose-quote").boundingBox(), await composer(page).getByTestId("compose-discard").boundingBox()];
@@ -841,7 +841,7 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await selectThread(page, askThread, 'subject:"Board meeting"');
     await focusList(page);
     await page.keyboard.press("r");
-    await expect(offer).toHaveText(/^Proposal_v3\.pdf·Se lo enviaste a Ana el .+·Adjuntar$/);
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf · Se lo enviaste a Ana el .+ · Adjuntar$/);
     await expect(offer).toHaveAccessibleName("Un archivo que enviaste antes");
     const card = (await composer(page).boundingBox())!;
     expect(await composer(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
