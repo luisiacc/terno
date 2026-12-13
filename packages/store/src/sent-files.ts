@@ -62,9 +62,19 @@ export function sentRecipients(m: Pick<SentFilesRow, "to_json" | "cc_json" | "bc
   return [...new Set(lists.flatMap((l) => l.addresses))];
 }
 
+/** Whether a stored list's text holds the address, case folded (an address stored with capitals still counts). */
+function mentions(json: string | null, asker: string): boolean {
+  if (!json) return false;
+  if (json.includes(asker)) return true;
+  // only a list with capitals in it is folded
+  return /[A-Z]/.test(json) && json.toLowerCase().includes(asker);
+}
+
 /** The row, when it qualifies and went to `asker`; its files come after. */
 export function sentFilesOf(m: SentFilesRow, accountId: number, asker: string): Omit<SentFiles, "files"> | null {
   if (!sentWithFiles(m, accountId)) return null;
+  // the address nowhere in the lists' text: nothing to parse (parsing every list is what a long walk would cost)
+  if (!mentions(m.to_json, asker) && !mentions(m.cc_json, asker) && !mentions(m.bcc_json, asker)) return null;
   const recipients = sentRecipients(m);
   if (!recipients?.includes(asker)) return null;
   return { messageId: m.id, threadId: m.thread_id, date: m.date, recipients };

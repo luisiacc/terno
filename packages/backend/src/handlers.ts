@@ -148,13 +148,16 @@ export function createHandlers(b: Backend): Handlers {
     try { return await work(); } finally { attachmentCalls--; }
   };
   // plan 434: the composer's look for a file the user sent before, the renderer's alone, one at a time on its own count
-  // (it starts by itself when a reply opens: never in the slots the user's reads and uploads share)
-  let sentFileCalls = 0;
+  // (it starts by itself when a reply opens: never in the slots the user's reads and uploads share). Another window's
+  // look, or Attach's, waits its turn (Codex code review: refused, it read as "nothing sent"); past a few, it's refused
+  let sentFileCalls = 0, sentFilesTurn: Promise<unknown> = Promise.resolve();
   const sentFilesCall = async <T,>(origin: string, work: () => Promise<T>): Promise<T> => {
     if (origin !== "renderer") throw new RpcError("FORBIDDEN", L("attachments.unavailable"));
-    if (sentFileCalls >= 1) throw new RpcError("UNAVAILABLE", L("attachments.busy"));
+    if (sentFileCalls >= 5) throw new RpcError("UNAVAILABLE", L("attachments.busy"));
     sentFileCalls++;
-    try { return await work(); } finally { sentFileCalls--; }
+    const run = sentFilesTurn.then(work);
+    sentFilesTurn = run.catch(() => {});
+    try { return await run; } finally { sentFileCalls--; }
   };
   // plan 185: agents read files on their own budget (two calls at once), never taking the user's
   let agentAttachmentCalls = 0;

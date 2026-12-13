@@ -4,6 +4,8 @@ import type { Db } from "./sqlite";
 
 /** Plan 434 on SQLite: see packages/store/src/sent-files.ts. */
 
+/** a message whose files are known (attachments_message): one with none read yet can't be offered, so it never takes a place */
+const KNOWN = "EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id)";
 const ROW = "id, thread_id, account_id, date, is_sent, is_draft, is_spam, is_trash, has_attachments, sent_confirmed, provider_msg_id, to_json, cc_json, bcc_json";
 
 export async function sentFiles(db: Db, p: { accountId: number; replyTo: number; threadId: number; only?: number; limit: number }, yieldTo: () => Promise<void>): Promise<SentFiles[]> {
@@ -20,7 +22,7 @@ export async function sentFiles(db: Db, p: { accountId: number; replyTo: number;
   else {
     const limit = Math.min(p.limit, SENT_FILES_MAX);
     // the conversation replied in, whole (messages_thread): an ask that names nothing reads only it
-    take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE thread_id = ? AND is_sent = 1 AND has_attachments = 1`, p.threadId));
+    take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE thread_id = ? AND is_sent = 1 AND has_attachments = 1 AND ${KNOWN}`, p.threadId));
     // the account's newest sent mail, a page of keys at a time (messages_sent_date alone), then those pages' rows with files
     let before: { date: number; id: number } | null = null, scanned = 0;
     while (scanned < SENT_FILES_SCAN && found.filter((m) => m.threadId !== p.threadId).length < limit) {
@@ -31,7 +33,7 @@ export async function sentFiles(db: Db, p: { accountId: number; replyTo: number;
       if (!keys.length) break;
       scanned += keys.length;
       before = keys[keys.length - 1]!;
-      take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND thread_id != ? AND has_attachments = 1 AND is_spam = 0 AND is_trash = 0`, JSON.stringify(keys.map((k) => k.id)), p.threadId));
+      take(db.all<SentFilesRow>(`SELECT ${ROW} FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND thread_id != ? AND has_attachments = 1 AND is_spam = 0 AND is_trash = 0 AND ${KNOWN}`, JSON.stringify(keys.map((k) => k.id)), p.threadId));
       if (keys.length < SENT_FILES_PAGE) break;
       await yieldTo();
     }

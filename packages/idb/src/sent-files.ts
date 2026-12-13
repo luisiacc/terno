@@ -12,12 +12,13 @@ export const sentFilesAsker = (c: Ctx, replyTo: number, accountId: number): stri
 export const sentFileIds = (c: Ctx, accountId: number): number[] => [...T(c, "messages").keysBy("sent", accountId)] as number[];
 
 export function sentFilesInSlice(c: Ctx, ids: readonly number[], p: { accountId: number; asker: string }, out: SentFilesFound): void {
-  const messages = T(c, "messages");
+  const messages = T(c, "messages"), attachments = T(c, "attachments");
   for (const id of ids) {
     const m = messages.get(id);
     if (!m || m.has_attachments !== 1) continue;
     const found = sentFilesOf(m as unknown as SentFilesRow, p.accountId, p.asker);
-    if (found) out.push(found);
+    // a message whose files aren't known (none read yet) can't be offered, so it never takes a place
+    if (found && attachments.by("fk_message_id", id).length) out.push(found);
   }
 }
 

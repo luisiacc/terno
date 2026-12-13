@@ -4,7 +4,7 @@ import { expectMailbox, type WorkloadMailbox } from "./perf";
 
 /**
  * Plan 434 at 50k+ threads, the same workload on both stores: the composer's one look for a file the user sent the
- * asker, with 20,000 sent messages in the way (look-alike addresses, files on most, recipient lists too long to read),
+ * asker, with 20,000 sent messages in the way (look-alike addresses, files on most, recipient lists of 150 and lists too long to read),
  * for someone written to often and for someone never written to (the whole window walked). And what a frame sees: the
  * longest the event loop is held meanwhile.
  */
@@ -15,12 +15,13 @@ export async function measureSentFiles(o: WorkloadMailbox, limits: { foundMs: nu
   const me = { name: "Me", email: "me@perf.test" };
   const ana = { name: "Ana", email: "ana@acme.test" };
   const crowd = Array.from({ length: 1200 }, (_, i) => ({ name: "", email: `crowd${i}@acme.test` }));
+  const near = Array.from({ length: 150 }, (_, i) => ({ name: `Person ${i}`, email: `near${i}.ana@acme.test` }));
   for (let slice = 0; slice < 20; slice++) {
     await store.sync.ingest(Array.from({ length: 1000 }, (_, i) => msg({
       accountId, from: me, isSent: true, inInbox: false, hasAttachments: i % 4 !== 0, subject: `Look-alike ${slice}-${i}`, date: o.now - 60_000 * (slice * 1000 + i),
       to: [{ name: "X", email: "x.ana@acme.test" }],
-      // one in fifty goes to a list too long to read
-      ...(i % 50 === 0 ? { cc: crowd } : {}),
+      // one in fifty goes to a list too long to read; one in ten to 150 people, read whole (Codex code review: parsing costs)
+      ...(i % 50 === 0 ? { cc: crowd } : i % 10 === 5 ? { cc: near } : {}),
     })), { applyFilters: false, now: o.now, classifier: null });
   }
   // Ana: thirty messages with a file each, among the newest and scattered through the window

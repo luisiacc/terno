@@ -1781,9 +1781,16 @@ export class IdbMailStore implements MailStore {
       if (!asker) return [];
       const found: SentFilesFound = [];
       const ids = p.only !== undefined ? [p.only] : await this.read(() => sentFileIds(this.c, p.accountId));
-      for (let i = 0; i < ids.length; i += WRITING_SLICE_ROWS) {
+      // a scan's slices: SCAN_SLICE_MS at most, in chunks (long recipient lists cost what they cost, never a frame)
+      for (let i = 0; i < ids.length; ) {
         if (i) await this.o.platform.yield();
-        await this.read(() => sentFilesInSlice(this.c, ids.slice(i, i + WRITING_SLICE_ROWS), { accountId: p.accountId, asker }, found));
+        await this.read(() => {
+          const started = performance.now();
+          while (i < ids.length && performance.now() - started < SCAN_SLICE_MS) {
+            sentFilesInSlice(this.c, ids.slice(i, i + SCAN_CHUNK), { accountId: p.accountId, asker }, found);
+            i += SCAN_CHUNK;
+          }
+        });
       }
       const ranked = rankSentFiles(found, p.threadId, Math.min(p.limit, SENT_FILES_MAX));
       return this.read(() => sentFilesParts(this.c, ranked));

@@ -63,6 +63,21 @@ export function defineSentFilesConformance(name: string, h: StoreHarness): void 
       expect(files.map((m) => m.files[0]!.filename)).toEqual(["New 3.pdf", "New 2.pdf", "Old.pdf"]);
     });
 
+    it("a message whose files aren't known yet takes no place under the limit (Codex code review)", async () => {
+      store = await h.open();
+      const [a] = await withAccounts(store, 1);
+      const me = { name: "Me", email: "me0@example.com" };
+      await ingest(store, [
+        msg({ accountId: a!, providerMsgId: "known", from: me, to: [ana], isSent: true, inInbox: false, hasAttachments: true, date: 100, attachments: [file("Proposal.pdf")] }),
+        // newer, flagged with files, none read yet
+        ...Array.from({ length: 3 }, (_, i) => msg({ accountId: a!, providerMsgId: `unknown${i}`, from: me, to: [ana], isSent: true, inInbox: false, hasAttachments: true, date: 1000 + i })),
+        msg({ accountId: a!, providerMsgId: "ask", from: ana, to: [me], date: 2000 }),
+      ]);
+      const ask = await idOf("ask");
+      const files = await store.attachments.sentFiles({ accountId: a!, replyTo: ask.id, threadId: ask.threadId, limit: 2 });
+      expect(files.map((m) => m.files[0]!.filename)).toEqual(["Proposal.pdf"]);
+    });
+
     it("answers nothing for a message that can't ask: mine, a list's, bulk, Spam", async () => {
       store = await h.open();
       const [a] = await withAccounts(store, 1);

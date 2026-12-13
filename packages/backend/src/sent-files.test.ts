@@ -29,7 +29,7 @@ async function setup() {
   return { backend, connect, accountId };
 }
 
-it("plan 434: the renderer's alone, one look at a time, never in the slots the user's file reads share", async () => {
+it("plan 434: the renderer's alone, one look at a time (the next waits its turn, past four it's refused), never in the slots the user's file reads share", async () => {
   const { backend, connect, accountId } = await setup();
   const renderer = connect("renderer");
   const request = { accountId, replyTo: 1, threadId: 1, limit: 50 };
@@ -38,9 +38,16 @@ it("plan 434: the renderer's alone, one look at a time, never in the slots the u
   await expect(connect("mcp").call("attachments.sentFiles", request)).rejects.toMatchObject({ code: "FORBIDDEN" });
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
-  vi.spyOn(backend.store.attachments, "sentFiles").mockImplementationOnce(async () => { await held; return []; });
+  let running = 0, most = 0;
+  const real = backend.store.attachments.sentFiles.bind(backend.store.attachments);
+  const spy = vi.spyOn(backend.store.attachments, "sentFiles").mockImplementation(async (p) => {
+    most = Math.max(most, ++running);
+    try { if (spy.mock.calls.length === 1) await held; return await real(p); } finally { running--; }
+  });
   const first = renderer.call("attachments.sentFiles", request);
   await new Promise((r) => setTimeout(r, 10));
+  // another window's look waits for the first (Codex code review: it was refused, and read as nothing sent); a sixth is refused
+  const waiting = [1, 2, 3, 4].map(() => renderer.call("attachments.sentFiles", request));
   await expect(renderer.call("attachments.sentFiles", request)).rejects.toMatchObject({ code: "UNAVAILABLE" });
   // two file reads still go while the look runs (each refused for its unknown asset, not for being busy)
   for (const read of [renderer.call("attachments.info", { accountId, assetId: crypto.randomUUID() }), renderer.call("attachments.info", { accountId, assetId: crypto.randomUUID() })]) {
@@ -48,4 +55,6 @@ it("plan 434: the renderer's alone, one look at a time, never in the slots the u
   }
   release();
   expect(await first).toEqual({ sent: [] });
+  for (const w of waiting) expect(await w).toEqual({ sent: [] });
+  expect(most).toBe(1);
 });
