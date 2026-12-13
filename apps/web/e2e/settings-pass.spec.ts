@@ -580,8 +580,9 @@ test("contrast: axe's color-contrast rule passes on every tab in the palettes ne
       expect(await axe(page, ["color-contrast"]), `${theme.id} / ${tab}`).toEqual([]);
     }
   }
-  // a switch that's on: its thumb stands out from the track (3:1) where the primary is near white, as in Graphite's and
-  // Atelier's dark (the thumb was white on white); axe doesn't read it, the thumb has no words. Read off the screen: the
+  // a switch that's on: its thumb stands out from the track where the primary is near white, as in Graphite's and
+  // Atelier's dark (the thumb was white on white, 1:1); a light grey, noticeable rather than 3:1 (the owner), so it's held
+  // to 1.6:1. axe doesn't read it, the thumb has no words. Read off the screen: the
   // thumb's top and foot (its gradient's two ends, either side of the chip) against the track left of it
   await setMode(server, page, { theme: "dark", darkTheme: "graphite-dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "graphite-dark");
@@ -602,7 +603,7 @@ test("contrast: axe's color-contrast rule passes on every tab in the palettes ne
     const scale = bitmap.width / width;
     return points.map(([px, py]) => `#${Array.from(ctx.getImageData(Math.round(px * scale), Math.round(py * scale), 1, 1).data.slice(0, 3), (v) => v.toString(16).padStart(2, "0")).join("")}`);
   }, { png, width: track.width, points: [[cx, thumb.y - track.y + 4], [cx, thumb.y - track.y + thumb.height - 4], [4, track.height / 2]] });
-  for (const [where, fill] of [["top", top!], ["foot", foot!]]) expect(contrast(fill, bare!), `the thumb's ${where} (${fill}) on the track (${bare})`).toBeGreaterThanOrEqual(3);
+  for (const [where, fill] of [["top", top!], ["foot", foot!]]) expect(contrast(fill, bare!), `the thumb's ${where} (${fill}) on the track (${bare})`).toBeGreaterThanOrEqual(1.6);
 });
 
 test.describe("at the minimum window size (980×600), and a wide one", () => {
