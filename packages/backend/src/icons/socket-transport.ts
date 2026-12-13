@@ -35,10 +35,21 @@ export interface SocketIconTransportOptions {
 export const HEAD_MAX = 16 * 1024;
 /** a chunk's size line, or a trailer's line, past this isn't HTTP Terno reads */
 const LINE_MAX = 1024;
+/** all of a chunked body's framing (size lines, extensions, trailer): a stream of one-byte chunks is cut off here */
+const FRAMING_MAX = 64 * 1024;
 /** interim answers (103 Early Hints) skipped before the final one */
 const INTERIM_MAX = 4;
 /** addresses tried when the first won't connect (the rest of a long answer aren't) */
 const ADDRESSES_TRIED = 2;
+
+/** the addresses tried, in order: the first answer, then the first of the other family if there is one (a broken IPv6 route doesn't cost a working IPv4 one its turn) */
+export function addressesToTry(addresses: string[]): string[] {
+  const first = addresses[0];
+  if (first === undefined) return [];
+  const v6 = (a: string) => a.includes(":");
+  const other = addresses.find((a) => v6(a) !== v6(first)) ?? addresses[1];
+  return (other === undefined ? [first] : [first, other]).slice(0, ADDRESSES_TRIED);
+}
 
 const CRLF2 = [13, 10, 13, 10];
 
@@ -106,15 +117,19 @@ async function chunked(r: Reader, max: number): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   let size = 0;
   let pending: Uint8Array = new Uint8Array(0);
+  let framing = 0;
   const line = async (): Promise<string> => {
     for (;;) {
       const at = pending.findIndex((b, i) => b === 13 && pending[i + 1] === 10);
+      // the cap holds however the bytes were split into reads
+      if (at > LINE_MAX || (at < 0 && pending.length > LINE_MAX)) throw new IconNetworkError("network", "a chunk's framing line is too long");
       if (at >= 0) {
+        framing += at + 2;
+        if (framing > FRAMING_MAX) throw new IconNetworkError("network", "the body's chunk framing is too long");
         const text = new TextDecoder().decode(pending.subarray(0, at));
         pending = pending.subarray(at + 2);
         return text;
       }
-      if (pending.length > LINE_MAX) throw new IconNetworkError("network", "a chunk's framing line is too long");
       const more = await r.next();
       if (!more) throw new IconNetworkError("network", "the body ended early");
       pending = concat(pending, more);
@@ -197,10 +212,13 @@ export function socketIconTransport(sockets: IconSockets, o: SocketIconTransport
     // every address must be public: a name with one private answer is refused, not filtered
     if (addresses.length === 0 || !addresses.every(allowed)) throw new IconNetworkError("address", `${host} resolves to an address icons never go to`);
     let last: unknown = null;
-    for (const address of addresses.slice(0, ADDRESSES_TRIED)) {
+    const tried = addressesToTry(addresses);
+    for (const [i, address] of tried.entries()) {
       if (stop.aborted) break;
+      // with another address still to try, the first gets half of what's left
+      const left = Math.max(1, deadlineAt - Date.now());
       try {
-        const socket = await sockets.connect(address, o.port ?? 443, host, Math.max(1, deadlineAt - Date.now()));
+        const socket = await sockets.connect(address, o.port ?? 443, host, i < tried.length - 1 ? Math.max(1, Math.floor(left / 2)) : left);
         if (stop.aborted) {
           socket.close();
           break;
@@ -297,6 +315,11 @@ export function socketIconTransport(sockets: IconSockets, o: SocketIconTransport
         void (async () => {
           try {
             const s = await open(r.url.hostname, stop.signal, deadlineAt);
+            // the deadline or an abort can land between open's last check and here: the socket is closed, not lost
+            if (settled) {
+              s.close();
+              return;
+            }
             socket = s;
             const res = await exchange(r, s);
             finish(() => resolve(res));

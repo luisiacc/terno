@@ -13,7 +13,7 @@ import { TEST_TLS_CA, TEST_TLS_CERT, TEST_TLS_KEY } from "../test/icons-tls";
 import { fetchSiteIcon } from "./fetcher";
 import { registrableDomain } from "./domain";
 import { pngBytes } from "../test/icons-fixtures";
-import { HEAD_MAX, socketIconTransport, type ByteSocket, type IconSockets } from "./socket-transport";
+import { addressesToTry, HEAD_MAX, socketIconTransport, type ByteSocket, type IconSockets } from "./socket-transport";
 import { IconNetworkError, type IconRequest } from "./transport";
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
@@ -244,5 +244,44 @@ describe("socket icon transport: addresses and odd answers", () => {
     release();
     await new Promise((r) => setTimeout(r, 5));
     expect(late.closed()).toBe(1);
+  });
+  it("closes a socket an abort lands on as it's handed over, and writes nothing on it (Codex's review, 4)", async () => {
+    // the abort lands a few microtasks after connect: one of these depths falls between open's last check and get taking it
+    for (let depth = 0; depth < 8; depth++) {
+      const ctl = new AbortController();
+      const s = scripted(["HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"]);
+      const later = (n: number): void => (n === 0 ? ctl.abort() : queueMicrotask(() => later(n - 1)));
+      const t = socketIconTransport(sockets(["93.184.216.34"], async () => (later(depth), s.socket)));
+      await t.get(req("https://example.com/", { signal: ctl.signal })).catch(() => null);
+      await new Promise((r) => setTimeout(r, 1));
+      if (ctl.signal.aborted) expect(s.closed(), `depth ${depth}`).toBe(1);
+    }
+  });
+
+  it("caps a chunk's framing line however it's split, and all the framing (Codex's review, 6)", async () => {
+    const long = `2;${"x".repeat(2000)}\r\nok\r\n0\r\n\r\n`;
+    for (const pieces of [[long], [long.slice(0, 1500), long.slice(1500)]]) {
+      const s = scripted(["HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n", ...pieces]);
+      await expect(socketIconTransport(sockets(["93.184.216.34"], s.socket)).get(req("https://example.com/"))).rejects.toThrow(/framing line/);
+    }
+    // forty thousand one-byte chunks: a small body behind far more framing than any site sends
+    const tiny = scripted(["HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n", "1\r\na\r\n".repeat(40000), "0\r\n\r\n"]);
+    await expect(socketIconTransport(sockets(["93.184.216.34"], tiny.socket)).get(req("https://example.com/", { maxBytes: 1 << 20 }))).rejects.toThrow(/framing is too long/);
+  });
+
+  it("tries the other family second, with half the time left for the first (Codex's review, 10)", async () => {
+    expect(addressesToTry(["2606:2800::1", "2606:2800::2", "93.184.216.34"])).toEqual(["2606:2800::1", "93.184.216.34"]);
+    expect(addressesToTry(["93.184.216.34", "93.184.216.35"])).toEqual(["93.184.216.34", "93.184.216.35"]);
+    expect(addressesToTry(["93.184.216.34"])).toEqual(["93.184.216.34"]);
+    const given: [string, number][] = [];
+    const s = scripted(["HTTP/1.1 404 Not Found\r\n\r\n"]);
+    const t = socketIconTransport({
+      resolve: async () => ["2606:2800::1", "2606:2800::2", "93.184.216.34"],
+      connect: async (a, _p, _n, ms) => (given.push([a, ms]), a.includes(":") ? Promise.reject(new Error("no route")) : s.socket),
+    });
+    await t.get(req("https://example.com/", { timeoutMs: 4000 }));
+    expect(given.map(([a]) => a)).toEqual(["2606:2800::1", "93.184.216.34"]);
+    expect(given[0]![1]).toBeLessThanOrEqual(2000);
+    expect(given[1]![1]).toBeGreaterThan(3000);
   });
 });
