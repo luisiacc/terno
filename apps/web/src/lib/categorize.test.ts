@@ -31,12 +31,14 @@ const { addToCategory, answerReview, fileAlways, filterNameOf, removeSenderFromC
 const { getApp, setApp, EMPTY_COUNTS } = await import("~/state/app");
 const { useList } = await import("~/state/list");
 const { groupKey, publishReviewGroups, unfoldedGroups } = await import("~/state/review-groups");
-const { listRow, patchRows, reloadList } = await import("~/state/list");
+const { listKey, listRow, patchRows, reloadList } = await import("~/state/list");
 const { unfoldGroup } = await import("~/lib/review");
 const { registerUndo, undoLast, undoNow, useSnack } = await import("~/lib/snack");
 
 const CAT = 7;
 const row = (id: number, unread: boolean): ThreadSummary => ({ id, unread, categoryIds: [] }) as unknown as ThreadSummary;
+/** these rows as the list on screen, after the move to its mailbox (another mailbox's rows go the moment it's left) */
+const shows = (items: ThreadSummary[]) => useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])), itemsKey: listKey() });
 
 beforeEach(() => {
   fake.calls.length = 0;
@@ -164,6 +166,7 @@ describe("plan 80: answering from the Review list", () => {
   const ids = () => useList.getState().items.map((t) => t.id);
   beforeEach(() => {
     setApp({ categories: [{ id: CAT, name: "Facturas" }] as never, reviewCategoryId: CAT, selectedId: 1, counts: { ...EMPTY_COUNTS, categoryUnread: { [CAT]: 4 }, categorySuggestions: { [CAT]: 3 } } });
+    shows([row(1, true), row(2, true), row(3, false)]);
     fake.handlers["categorize.suggestions"] = async () => ({ items: [] });
   });
 
@@ -394,10 +397,10 @@ describe("plan 83: a category hidden from the Inbox", () => {
   const cat = (showInInbox: boolean) => ({ id: LINKEDIN, name: "LinkedIn", color: "cyan" as const, position: 0, autoApply: true, showInInbox });
   const inbox = { view: "inbox" as const, categoryId: null, reviewCategoryId: null, folder: null, query: "", selectedId: null, scope: null, checked: new Set<number>() };
   const ids = () => useList.getState().items.map((t) => t.id);
+  const rows = () => [row(1, true), { ...row(2, true), categoryIds: [LINKEDIN] }, row(3, false)];
   beforeEach(() => {
-    const items = [row(1, true), { ...row(2, true), categoryIds: [LINKEDIN] }, row(3, false)];
-    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])) });
     setApp({ ...inbox, categories: [cat(true)] });
+    shows(rows());
     fake.handlers["categories.update"] = async (p) => cat((p as { showInInbox: boolean }).showInInbox);
   });
 
@@ -423,6 +426,7 @@ describe("plan 83: a category hidden from the Inbox", () => {
     await setShowInInbox(LINKEDIN, false);
     expect(ids()).toEqual([1, 2, 3]);
     setApp({ ...inbox, categoryId: LINKEDIN, categories: [cat(true)] });
+    shows(rows());
     await setShowInInbox(LINKEDIN, false);
     expect(ids()).toEqual([1, 2, 3]);
   });
