@@ -102,6 +102,22 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(composer(page)).toContainText("Quoted text removed");
     await composer(page).getByRole("button", { name: "Add it back" }).click();
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    // the quote's own Remove: the caret back in the text, so ⌘Z reaches it there too (Codex's code review)
+    await composer(page).getByTestId("compose-quote").click();
+    await composer(page).getByTestId("compose-quote-remove").click();
+    await expect(body).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(composer(page).getByTestId("compose-quote")).toBeVisible();
+    await expect(body).toHaveText("Sounds good, Thursday works.");
+    // the format bar's Undo is ⌘Z's: the quote first, the typing kept
+    await line(page).getByTestId("before-send-fix").click();
+    await page.getByTestId("format-toggle").click();
+    await page.getByTestId("format-undo").click();
+    await expect(composer(page).getByTestId("compose-quote")).toBeVisible();
+    await expect(body).toHaveText("Sounds good, Thursday works.");
+    await page.getByTestId("format-toggle").click();
+    await expect(page.getByTestId("format-bar")).toHaveCount(0);
+    await expect(line(page)).toHaveAttribute("data-kind", "quote");
   });
 
   await scenario("× says what it does, named and as a tooltip; it and Read it hit 24 px tall; it dismisses the line for this draft, kept through a reload", async () => {

@@ -130,6 +130,8 @@ export interface ComposerController {
   clearFilled(): void;
   /** plan 133: an opaque identity of the document: a change of anything but the selection changes it, in O(1) */
   docToken(): unknown;
+  /** a step outside the text came or went (Remove quoted text): typing after it is an undo step of its own, and the format bar's Undo reads it */
+  stepBetween(): void;
   /** plan 133: told after every change of the document, at once */
   subscribeDoc(listener: () => void): () => void;
   /** plan 133: the document has nothing in it */

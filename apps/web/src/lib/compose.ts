@@ -1104,9 +1104,12 @@ export async function addressReply(key: string, threadId: number, person: { name
  */
 export function removeQuotedText(key: string): boolean {
   if (!editDraft(key, { includeQuote: false })) return false;
+  const then = useDrafts.getState().drafts[key];
+  const to = [then?.toText, then?.ccText, then?.bccText].join("\n");
   noteOutsideStep(key, () => {
     const now = useDrafts.getState().drafts[key];
-    return !!now && !now.includeQuote && editDraft(key, { includeQuote: true });
+    // never back for people added since (Codex's code review): they'd get the history it was removed to keep from them
+    return !!now && !now.includeQuote && [now.toText, now.ccText, now.bccText].join("\n") === to && editDraft(key, { includeQuote: true });
   });
   return true;
 }

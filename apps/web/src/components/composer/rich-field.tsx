@@ -75,6 +75,8 @@ export function formatOnlyController(view: EditorView, o: { getState: () => Form
     fillsSoFar: () => [],
     clearFilled: () => {},
     docToken: () => view.state.doc,
+    // no draft: nothing is done outside its text
+    stepBetween: () => {},
     subscribeDoc: () => () => {},
     empty: () => isEmpty(view.state.doc),
     focus: (where) => {

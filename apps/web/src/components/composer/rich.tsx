@@ -37,7 +37,7 @@ import {
 } from "@terno/ui/icons";
 import { TextSelection, type EditorState } from "prosemirror-state";
 import { closeHistory, undo, undoDepth, redoDepth } from "prosemirror-history";
-import { takeOutsideStep } from "./outside-step";
+import { dropOutsideStep, hasOutsideStep, takeOutsideStep } from "./outside-step";
 import { Fragment, Node as PMNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { Fragment as ReactFragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -193,7 +193,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
       const docListeners = new Set<() => void>();
       let frame = 0;
       let focusedOnce = false;
-      let formatted: { state: EditorState; editable: boolean; undo: number; redo: number } | undefined;
+      let formatted: { state: EditorState; editable: boolean; undo: number; redo: number; outside: boolean } | undefined;
       // the toolbar's state, once per frame at most (a long selection is walked once, not per transaction)
       const publish = () => {
         frame = 0;
@@ -201,13 +201,15 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
         if (!view) return;
         const state = view.state;
         const editable = !sendingRef.current && !draftEditsHeld();
-        const undo = undoDepth(state), redo = redoDepth(state);
+        const undo = undoDepth(state), redo = redoDepth(state), outside = hasOutsideStep(draftKey, state.doc);
         // a transaction with only metadata (fills, gaps, a preview) changes no toolbar input: a huge selection isn't walked again
-        if (!formatted || state.doc !== formatted.state.doc || !state.selection.eq(formatted.state.selection) || state.storedMarks !== formatted.state.storedMarks || editable !== formatted.editable || undo !== formatted.undo || redo !== formatted.redo) {
+        if (!formatted || state.doc !== formatted.state.doc || !state.selection.eq(formatted.state.selection) || state.storedMarks !== formatted.state.storedMarks || editable !== formatted.editable || undo !== formatted.undo || redo !== formatted.redo || outside !== formatted.outside) {
           const t0 = performance.now();
+          // Undo also takes back a step outside the text (Remove quoted text) while nothing was typed since
           const next = formatState(state, editable);
+          if (outside && editable) next.canUndo = true;
           if (import.meta.env.VITE_RENDER_PROBE) probe("format", performance.now() - t0);
-          formatted = { state, editable, undo, redo };
+          formatted = { state, editable, undo, redo, outside };
           if (!sameFormat(next, format)) {
             format = next;
             for (const l of listeners) l();
@@ -276,7 +278,8 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           run: (command: FormatCommand) => {
             // nothing changes under a send in flight (the draft is sending what is there now)
             if (!canMutate()) return;
-            COMMANDS[command](view.state, view.dispatch, view);
+            // the format bar's Undo as ⌘Z: a step outside the text first (Codex's code review)
+            if (!(command === "undo" && takeOutsideStep(draftKey, view.state.doc))) COMMANDS[command](view.state, view.dispatch, view);
             view.focus();
           },
           setFont: (v) => run(setMark(schema.marks.font, v)),
@@ -382,6 +385,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
             return { doc: view.state.doc };
           },
           docToken: () => view.state.doc,
+          stepBetween: () => view.dispatch(closeHistory(view.state.tr)),
           subscribeDoc: (l) => {
             docListeners.add(l);
             return () => docListeners.delete(l);
@@ -427,6 +431,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
             adoptedRef.current = { original: checkpoint, replay: next?.retained.state === state ? next : undefined };
           }
           bodyRef.current = null;
+          dropOutsideStep(draftKey);
           unregister?.();
           viewRef.current = null;
           views.delete(view);

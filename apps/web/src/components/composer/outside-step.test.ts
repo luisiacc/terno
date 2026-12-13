@@ -4,13 +4,15 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { registerController, type ComposerController } from "./controller";
-import { noteOutsideStep, takeOutsideStep } from "./outside-step";
+import { dropOutsideStep, hasOutsideStep, noteOutsideStep, takeOutsideStep } from "./outside-step";
 
 let doc: object = {};
 const off: (() => void)[] = [];
-const editor = (key: string) => off.push(registerController(key, { docToken: () => doc } as unknown as ComposerController));
+const between = vi.fn();
+const editor = (key: string) => off.push(registerController(key, { docToken: () => doc, stepBetween: between } as unknown as ComposerController));
 afterEach(() => {
   for (const f of off.splice(0)) f();
+  between.mockClear();
   doc = {};
 });
 
@@ -50,4 +52,25 @@ it("no editor, no step; another draft's step is its own", () => {
   noteOutsideStep("a", undo);
   expect(takeOutsideStep("b", doc)).toBe(false);
   expect(takeOutsideStep("a", doc)).toBe(true);
+});
+
+it("the step closes the text's undo group (typing after it is a step of its own) and the format bar's Undo reads it (Codex's code review)", () => {
+  editor("a");
+  noteOutsideStep("a", () => true);
+  expect(between).toHaveBeenCalledOnce();
+  expect(hasOutsideStep("a", doc)).toBe(true);
+  expect(hasOutsideStep("a", {})).toBe(false);
+  expect(takeOutsideStep("a", doc)).toBe(true);
+  // taken: the format bar hears it went
+  expect(between).toHaveBeenCalledTimes(2);
+  expect(hasOutsideStep("a", doc)).toBe(false);
+});
+
+it("the editor gone (the draft left): a step from before never comes back with it (Codex's code review)", () => {
+  editor("a");
+  const undo = vi.fn(() => true);
+  noteOutsideStep("a", undo);
+  dropOutsideStep("a");
+  expect(takeOutsideStep("a", doc)).toBe(false);
+  expect(undo).not.toHaveBeenCalled();
 });
