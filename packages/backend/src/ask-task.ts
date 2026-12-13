@@ -1,5 +1,5 @@
 import { AiError, type AiTasks, type TaskTurn } from "@terno/ai";
-import { fastPath, isFullEmail, parseWhen, WRITING_REFERENCES_MAX, type AiAskResult, type AskChoice, type AskSourceRef, type AskTaskHandoff, type AskTaskPhase, type Span, type TaskPlan, type TaskRefusal } from "@terno/core";
+import { buildAskSearch, fastPath, isFullEmail, parseWhen, WRITING_REFERENCES_MAX, type AiAskResult, type AskChoice, type AskSourceRef, type AskTaskHandoff, type AskTaskPhase, type Span, type TaskPlan, type TaskRefusal } from "@terno/core";
 import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { LOOP_REQUESTS, LOOP_TURNS, subjectKey, TaskLoop, topicWords, type PersonHandle } from "./ask-task-loop";
@@ -21,6 +21,8 @@ const PENDING_MAX = 32;
 const CHOICES_MAX = 8;
 /** §3.5: with `latest`, the newest conversation wins unless one of the same subject is this close to it */
 const SIBLING_MS = 24 * 3_600_000;
+/** Threads read to learn which accounts someone's mail came to: enough to see more than one account. */
+const HEARD_THREADS = 20;
 
 type ChooseParams = ParsedParamsOf<"ai.askChoose">;
 type Scope = ReadonlySet<number> | null;
@@ -497,10 +499,25 @@ export class TaskService {
       return options(named.length ? named : eligible);
     }
     if (eligible.length === 1) return eligible[0]!.id;
-    const sent = await this.b.store.writing.sentHeadersTo(state.person!.email, eligible.map((a) => a.id));
+    const email = state.person!.email;
+    const sent = await this.b.store.writing.sentHeadersTo(email, eligible.map((a) => a.id));
     const wrote = sent.accounts.map((s) => eligible.find((a) => a.id === s.accountId)).filter((a): a is (typeof eligible)[number] => a !== undefined);
-    if (wrote.length === 1 && sent.complete) return wrote[0]!.id;
-    return options(wrote.length ? wrote : eligible);
+    // the owner (2026-12-13): one account that wrote to them is the one, never asked, even if the look was cut short;
+    // From stays theirs to change in the draft
+    if (wrote.length === 1) return wrote[0]!.id;
+    if (wrote.length > 1) return options(wrote);
+    // never written to: the one account their mail came to is the one too
+    const heard = await this.heardOn(email, eligible);
+    return heard.length === 1 ? heard[0]!.id : options(heard.length ? heard : eligible);
+  }
+
+  /** The accounts mail from this address came to, outside Spam and Trash: where a conversation with them already lives. */
+  private async heardOn<A extends { id: number }>(email: string, eligible: readonly A[]): Promise<A[]> {
+    const search = buildAskSearch({ terms: [], from: email }, this.b.now());
+    if (!search) return [];
+    const page = await this.b.store.threads.search({ search: { ...search, accountIds: eligible.map((a) => a.id) }, limit: HEARD_THREADS });
+    const ids = new Set(page.items.filter((t) => !t.inSpam && !t.inTrash && !t.hasSpam).map((t) => t.accountId));
+    return eligible.filter((a) => ids.has(a.id));
   }
 
   private askSource(state: TaskState, clientId: string, ids: readonly string[]): Promise<AiAskResult> {

@@ -291,10 +291,9 @@ describe("plan 446, after the Codex review", () => {
     const c = as(await t.ask("write to whoever sent the Acme invoice that it's paid"), "choice").choice;
     expect(c).toMatchObject({ kind: "person", allowEmail: false });
     expect(c.options.map((o) => o.detail).sort()).toEqual(["ana@ruiz.example", "bob@lee.example"]);
-    // nobody wrote to Ana from either account: which one sends is theirs too
-    const from = as(await t.choose(c.token, { optionId: c.options.find((o) => o.detail === "ana@ruiz.example")!.id }), "choice").choice;
-    const r = as(await t.choose(from.token, { optionId: from.options.find((o) => o.detail === t.work.email)!.id }), "handoff").handoff;
-    expect(r.to).toEqual([{ name: "Ana Ruiz", email: "ana@ruiz.example" }]);
+    // nobody wrote to Ana, but her mail came to Work only: Work sends, never asked
+    const r = as(await t.choose(c.token, { optionId: c.options.find((o) => o.detail === "ana@ruiz.example")!.id }), "handoff").handoff;
+    expect(r).toMatchObject({ accountId: t.work.id, to: [{ name: "Ana Ruiz", email: "ana@ruiz.example" }] });
   });
 
   it("a search cut short can't pick alone: what it showed from that person is a choice, and a choice is a handful", async () => {
@@ -408,6 +407,33 @@ describe("plan 446, after the Codex review, round 2", () => {
     const r = as(await t.ask(sentence), "handoff").handoff;
     expect(r.referenceMessageIds).toEqual([bob, ana]);
     expect(r.instruction).toBe(sentence);
+  });
+});
+
+describe("plan 446: From, decided without asking where the mail says (the owner, 2026-12-13)", () => {
+  const draft = () => task({ people: [{ words: "Ana Ruiz", role: "to" }], say: "the deck is ready" });
+  const ASK = "write to Ana Ruiz that the deck is ready";
+
+  it("never written to: the one account her mail came to sends; Spam and Trash don't count", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.home.id, from: ANA, to: [{ name: "Luis", email: t.home.email }], subject: "Hello", bodyText: "Hi Luis." });
+    await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Win a prize", bodyText: "Click.", isSpam: true, inInbox: false });
+    await t.warm();
+    t.model.task = draft;
+    expect(as(await t.ask(ASK), "handoff").handoff).toMatchObject({ accountId: t.home.id, to: [{ email: ANA.email }] });
+  });
+
+  it("her mail came to both: a choice of those two; one that wrote to her beats both", async () => {
+    const t = await setup();
+    await t.put({ accountId: t.home.id, from: ANA, to: [{ name: "Luis", email: t.home.email }], subject: "Hello", bodyText: "Hi Luis." });
+    await t.put({ accountId: t.work.id, from: ANA, to: [{ name: "Luis", email: t.work.email }], subject: "Deck", bodyText: "The deck?" });
+    await t.warm();
+    t.model.task = draft;
+    const c = as(await t.ask(ASK), "choice").choice;
+    expect(c).toMatchObject({ kind: "from" });
+    expect(c.options.map((o) => o.detail).sort()).toEqual([t.home.email, t.work.email].sort());
+    await t.sent(t.work.id, ANA);
+    expect(as(await t.ask(ASK), "handoff").handoff).toMatchObject({ accountId: t.work.id });
   });
 });
 

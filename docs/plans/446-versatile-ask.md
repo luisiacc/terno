@@ -310,6 +310,7 @@ Sending or scheduling without the user's press; bulk drafting; conditional remin
 
 1. **Pro's task model: Sol.** Sol low orchestrates tasks under Pro; own-key users stay on Claude, and Settings names both destinations (§6).
 2. **Forwards and reminders from a sentence: yes, as proposed.** A forward only opens a composer. A reminder with a clear time on one clear email is set at once, create-only, with Undo; anything unclear opens the picker (§4).
+3. **From without asking where the mail says (after landing).** The owner: "if only one account has written to it, we should not even ask the user from which account to send it… they can change it anyways in the draft." A new email or forward sends from the one account that wrote to the person, even when the sent-headers look was cut short. If no account ever wrote to them, it sends from the one account their mail came to, outside Spam and Trash. Ask only asks when two or more accounts fit, or none does. This replaces the earlier "a look cut short asks" rule.
 
 ## Revisions after round 3
 
