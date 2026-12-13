@@ -187,8 +187,9 @@ function AskPage() {
           renderItem={({ item }) => <Row item={item} onStop={() => session.stop()} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />}
         />
         {/* what's typed belongs to this conversation: New Question, another opened, or another Space's Ask starts the
-            field empty (Astra's code review, 4) */}
-        <FollowUp key={followUpKey(session, state.conversationId)} field={field} bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
+            field empty (Astra's code review, 4). The same field throughout, never a new one, so New Question's focus
+            lands on the field that stays */}
+        <FollowUp conversation={followUpKey(session, state.conversationId)} field={field} bottom={bottom} first={state.turns.length === 0} disabled={!!state.running || state.opening} full={state.turns.length >= ASK_TURNS_MAX} notice={state.notice} onSend={send} />
       </KeyboardAvoidingView>
     </>
   );
@@ -281,9 +282,11 @@ function SourceRow({ source, n, view, onPress }: { source: AskSourceRef; n: numb
  * tab bar while the keyboard is down, and on the keyboard while it's up (Android's tab screens end above their bar). Its
  * height lifts the snack over it while the page is shown (`overlayStack`'s foot).
  */
-function FollowUp({ field, bottom, first, disabled, full, notice, onSend }: { field: RefObject<TextInputInstance | null>; bottom: number; first: boolean; disabled: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean }) {
+function FollowUp({ conversation, field, bottom, first, disabled, full, notice, onSend }: { conversation: string; field: RefObject<TextInputInstance | null>; bottom: number; first: boolean; disabled: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean }) {
   const p = usePalette();
   const [text, setText] = useState("");
+  // another conversation empties it; before the refill, so a stopped question's words still come back (Astra's code review, 4)
+  useEffect(() => setText(""), [conversation]);
   useEffect(() => setText((was) => refill(was, notice)), [notice]);
   const keyboard = useKeyboardShown();
   const shown = useIsFocused();

@@ -130,3 +130,11 @@ describe("Search's way out (plan 431, Astra's code review)", () => {
     expect(search).toMatch(/disableBackButtonOverride: true/);
   });
 });
+
+describe("Ask's question field (plan 431)", () => {
+  it("stays the same field across conversations, so New Question's focus lands on it and the keyboard comes up", () => {
+    const ask = readFileSync(join(APP, "ask", "index.tsx"), "utf8");
+    expect(ask).toMatch(/<FollowUp conversation=\{followUpKey\(/);
+    expect(ask).not.toMatch(/<FollowUp key=/);
+  });
+});

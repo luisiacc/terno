@@ -133,7 +133,8 @@ export async function tapSource(session: AskSession, source: Pick<AskSourceRef, 
 
 /**
  * Plan 431 (Astra's code review, 4): Ask's question field belongs to the session (a Space's own) and the conversation shown,
- * so words typed and not sent never follow into New Question, another conversation opened, or another Space's Ask.
+ * so words typed and not sent never follow into New Question, another conversation opened, or another Space's Ask. The
+ * field empties when this changes; it is never remounted by it, or New Question's focus would land on the field that goes.
  */
 export function followUpKey(session: object, conversationId: number | null): string {
   let id = fieldOwners.ids.get(session);

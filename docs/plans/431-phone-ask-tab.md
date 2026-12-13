@@ -80,3 +80,4 @@ Astra (`gpt-6.3-astra`) found six; all fixed, each with a test that fails withou
 ## After landing
 
 - **Search is only search** (owner, 2026-12-12: "remove the 'ask your mail' inside the search ui"). The "Ask your mail" row over Search's results is gone; Ask is reached by its tab alone. `ui/ask-row.tsx` and the row's vector icon went with it, and so did review point 2's check (the row's hand-over to Ask). Design point 6 and review finding 2 above describe the row as it was.
+- **New Question takes the keyboard again.** Found in a walkthrough with real models: review fix 4 remounted the question field for each conversation, so New Question's focus went to the field that was leaving and the keyboard never came up. The field now stays mounted and empties when the conversation changes, before a stopped question's words are refilled. `routes.test.ts` checks the field is never keyed.
