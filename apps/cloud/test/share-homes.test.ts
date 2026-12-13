@@ -51,6 +51,8 @@ async function homesOf(m: Mac) {
       return listed.length && listed.every((d) => d.installId) ? new Set(listed.map((d) => d.installId!)) : null;
     },
     offered: async () => true,
+    carried: async () => [],
+    approveTaken: async () => {},
     unapproved: async () => [],
     planned: () => {},
     changed: () => {},
