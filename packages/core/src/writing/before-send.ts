@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidEmail } from "../address";
 import { personKey } from "../people";
 import { normalizeText } from "../text";
 import type { Address, MessageDetail, ThreadDetail } from "../types";
@@ -99,7 +100,7 @@ export function quoteNewcomers(recipients: readonly Address[], source: MessageDe
   const people = new Map<string, Address>();
   for (const a of recipients) {
     const key = personKey(a.email);
-    if (!a.email.includes("@") || on.has(key) || people.has(key) || mine(a.email)) continue;
+    if (!isValidEmail(a.email) || on.has(key) || people.has(key) || mine(a.email)) continue;
     people.set(key, a);
   }
   return people.size ? { kind: "quote", people: [...people.values()] } : null;
@@ -108,9 +109,14 @@ export function quoteNewcomers(recipients: readonly Address[], source: MessageDe
 /**
  * 2. Your own text says it sends a file. Sending phrasing only: a bare "attachment" or "the attached" is as often theirs
  * ("thanks for the attached contract"). Every language's list is read, whatever the app's: people write in more than one.
- * Matched lowercased with accents off; a sentence's start is after . ! ? : ; ( or a line break.
+ * Matched lowercased with accents off; a sentence's start is after . ! ? : ; ( ¡ or a line break (spaces and tabs only after
+ * it: a run of blank lines is never walked again from each break). Not when it says no ("no te adjunto…", "se adjunta
+ * nada") or offers in a question ("¿Te adjunto el contrato?").
  */
-const START = String.raw`(?:^|[.!?:;(\n¡¿]\s*)`;
+const START = String.raw`(?:^|[.!?:;(\n¡])[ \t]*`;
+/** not right after a question's opening: there it offers ("¿Te lo adjunto?") */
+const OFFER = String.raw`(?<!¿[ \t]?)`;
+const NOT = String.raw`(?<!\bno )`;
 export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
   en: [
     /\b(?:i|we)(?:'ve| have)? (?:just |also |now )?(?:attached|enclosed)\b/,
@@ -120,16 +126,19 @@ export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
     /\battached (?:please find|you(?:'ll| will) find|herewith)\b/,
     /\bhere(?:'s| is| are) (?:the |an |my |our )?attach(?:ment|ments|ed)\b/,
     /\b(?:i'm|i am|we're|we are) sending\b[^.!?\n]{0,60}\b(?:attached|as an attachment)\b/,
+    // "The signed contract is attached." as a whole statement: a sentence that ends on it, with no question or no in it
+    new RegExp(`(?:${START})(?![^.!?;\\n]*(?:\\b(?:not|no|if|whether|where|why|how|when)\\b|n't))[^.!?;\\n?]*\\b(?:is|are) (?:also |now )?attached(?: (?:here|below|to this (?:email|message)))?[ \\t]*(?:[.!;\\n]|$)`),
   ],
   es: [
-    /\b(?:te|le|les|os|ya) (?:lo |la |los |las )?(?:adjunto|adjuntamos|adjunte)\b/,
+    new RegExp(`${NOT}${OFFER}\\b(?:te|le|les|os|ya) (?:lo |la |los |las )?(?:adjunto|adjuntamos|adjunte)\\b`),
     new RegExp(`${START}adjunt[oa]s?\\b`),
-    /(?<!\b(?:el|del|al|tu|su|un|ese|este) )\badjunto (?:el|la|los|las|un|una|unos|unas|mi|mis|nuestro|nuestra|nuestros|nuestras|tambien|aqui|ahora)\b/,
-    /\b(?:va|van|ira|iran) adjunt[oa]s?\b/,
-    /\b(?:he|hemos) adjuntado\b/,
-    /\bse adjunta(?:n)?\b/,
+    // "adjunto el…" alone (after a pronoun the "te adjunto" line, with its guards, reads it)
+    /(?<!¿[ \t]?)(?<!\b(?:el|del|al|tu|su|un|ese|este|no|te|le|les|os|lo|la|los|las) )\badjunto (?:el|la|los|las|un|una|unos|unas|mi|mis|nuestro|nuestra|nuestros|nuestras|tambien|aqui|ahora)\b/,
+    new RegExp(`${NOT}\\b(?:va|van|ira|iran) adjunt[oa]s?\\b`),
+    new RegExp(`${NOT}\\b(?:he|hemos) adjuntado\\b`),
+    new RegExp(`${NOT}\\bse adjunta(?:n)?\\b(?! (?:nada|ningun))`),
     /\b(?:encontraras|encontrara|encontraran|encuentras|encuentra|encuentran) adjunt[oa]s?\b/,
-    /\b(?:te|le|les|os) (?:envio|enviamos|mando|mandamos|paso|pasamos|remito|remitimos|comparto|dejo)\b[^.!?\n]{0,60}\b(?:adjunt[oa]s?|en (?:el )?adjunto)\b/,
+    new RegExp(`${NOT}\\b(?:te|le|les|os) (?:envio|enviamos|mando|mandamos|paso|pasamos|remito|remitimos|comparto|dejo)\\b[^.!?\\n]{0,60}\\b(?:adjunt[oa]s?|en (?:el )?adjunto)\\b`),
   ],
 };
 
@@ -146,6 +155,7 @@ function ownWords(text: string): string {
 }
 
 export function mentionsAttachment(text: string): boolean {
+  if (text.length > ATTACH_SCAN_LIMIT) text = text.slice(0, ATTACH_SCAN_LIMIT);
   if (!/adjunt|attach|enclos/i.test(text)) return false;
   const words = ownWords(text);
   return EVERY_PHRASE.some((re) => re.test(words));

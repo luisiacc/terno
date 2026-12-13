@@ -23,6 +23,17 @@ describe("mentionsAttachment: someone else's attachment isn't yours to send", ()
     "El adjunto no se abre.",
     "Por favor, adjunte su CV.",
     "Revisé tu adjunto el lunes.",
+    "¿Te adjunto el contrato?",
+    "¿Te lo adjunto en PDF?",
+    "¿Adjunto el informe o lo imprimo?",
+    "No se adjunta ningún archivo.",
+    "No te adjunto el contrato todavía.",
+    "Aún no he adjuntado el PDF.",
+    "The file isn't attached.",
+    "The contract is not attached.",
+    "Is the contract attached?",
+    "Let me know if the file is attached.",
+    "I don't know where the form is attached.",
     "",
   ])("%j: no", (text) => expect(mentionsAttachment(text)).toBe(false));
 });
@@ -58,6 +69,11 @@ describe("mentionsAttachment: sending phrasing", () => {
     "Encontrarás adjunto el informe.",
     "Ya te adjunté las fotos.",
     "TE ADJUNTO EL CONTRATO",
+    "¿Puedes firmar el contrato que te adjunto?",
+    "The signed contract is attached.",
+    "The slides are attached below.",
+    "Both files are attached",
+    "Thanks.\n\n\n\nAttached is the report.",
   ])("%j: yes", (text) => expect(mentionsAttachment(text)).toBe(true));
 });
 
@@ -128,6 +144,8 @@ describe("quoteNewcomers", () => {
   it("dismissed people stay quiet; an unfinished address isn't anyone", () => {
     expect(quoteNewcomers([cy], source, mine, ["cy@example.com"])).toBeNull();
     expect(quoteNewcomers([{ name: "", email: "bob" }], source, mine)).toBeNull();
+    expect(quoteNewcomers([{ name: "", email: "bob@" }], source, mine)).toBeNull();
+    expect(quoteNewcomers([{ name: "", email: "bob@exam" }], source, mine)).toBeNull();
   });
 });
 
