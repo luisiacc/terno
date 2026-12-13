@@ -18,6 +18,7 @@ import { firstInvalid } from "~/lib/recipient-field";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
 import { SendLaterPicker } from "./send-later-picker";
 import { useSendTap } from "~/lib/sounds";
+import type { Later } from "~/lib/send-later";
 
 /** Plan 94: which composer's Send later is open (⌘⇧↩ opens it from the keyboard). */
 export const useSendLater = create<{ open: string | null }>(() => ({ open: null }));
@@ -41,7 +42,7 @@ const anyRecipient = (d: Pick<LocalDraft, "toText" | "ccText" | "bccText">): boo
  * to send to yet it reads as unavailable, but a click still says why, at the
  * field (plan 158): aria-disabled, never disabled.
  */
-export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (sendAt?: number) => void; className?: string }) {
+export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (later?: Later) => void; className?: string }) {
   const open = useSendLater((s) => s.open === d.key);
   const setOpen = (o: boolean) => useSendLater.setState({ open: o ? d.key : null });
   const disabled = d.sending || Boolean(d.recovery);
@@ -125,7 +126,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (s
           </TooltipContent>
         </Tooltip>
         <PopoverContent side="top" align="end" sideOffset={6} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
-          <SendLaterPicker sendKeys="mod+enter" done={() => setOpen(false)} onPick={(at) => onSend(at === "now" ? undefined : at)} />
+          <SendLaterPicker sendKeys="mod+enter" reply={(d.mode === "reply" || d.mode === "replyAll") && d.inReplyToMessageId != null} done={() => setOpen(false)} onPick={(at, { unlessReply }) => onSend(at === "now" ? undefined : { at, ...(unlessReply && { unlessReply }) })} />
         </PopoverContent>
       </Popover>
     </div>
@@ -137,7 +138,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (s
  * of the row's controls and at their height. Send (or ⌘↵ again) sends, Undo send as always after; Cancel, Esc or typing put
  * it away, focus back in the text. Otherwise the row as it is (`children`).
  */
-export function SendOrAsk({ d, onSend, children }: { d: LocalDraft; onSend: (sendAt?: number) => void; children: React.ReactNode }) {
+export function SendOrAsk({ d, onSend, children }: { d: LocalDraft; onSend: (later?: Later) => void; children: React.ReactNode }) {
   const reason = useEmptySend((s) => (s.key === d.key ? (s.reason ?? "empty") : null));
   const empty = emptyMessage(d);
   // a file or a picture came in meanwhile: there's a message now
@@ -197,7 +198,7 @@ function AttachingFiles({ draftKey }: { draftKey: string }) {
  * question's Send is, and **Generate** the secondary beside it; the keys go to Generate, the safe answer.
  * Esc, Cancel or typing put it away.
  */
-function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onSend: (sendAt?: number) => void; reason: SendQuestion }) {
+function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onSend: (later?: Later) => void; reason: SendQuestion }) {
   const note = reason === "note";
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -220,7 +221,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
     toText();
   };
   const send = () => {
-    const at = useEmptySend.getState().sendAt;
+    const at = useEmptySend.getState().later;
     // from the text, as ⌘↵ is: the composer's send puts focus where it goes next from there
     toText();
     onSend(at);

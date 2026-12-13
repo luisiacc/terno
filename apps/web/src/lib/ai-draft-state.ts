@@ -6,6 +6,7 @@ import { client } from "~/rpc/connection";
 import { accountAi, draftingOffered } from "./ai";
 import { useDrafts } from "./drafts";
 import { getApp, useApp } from "~/state/app";
+import type { Later } from "./send-later";
 import { useThreads } from "~/state/threads";
 
 /**
@@ -84,7 +85,7 @@ export function refreshGlance(key: string): void {
 
 export const aiDraftHooks: {
   /** a suggestion nobody has decided on: the row asks, and this send stops here (§10.4) */
-  blocksSend: (key: string, sendAt?: number) => boolean;
+  blocksSend: (key: string, later?: Later) => boolean;
   /** waits until what was committed has its provenance row, so the send can be compared with it */
   provenance: (key: string) => Promise<void>;
   /** Esc in the form: true when the row took it */

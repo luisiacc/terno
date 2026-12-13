@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Later } from "./send-later";
 
 /** What Send found wrong with a recipient field: said at that field, gone when the field changes or the form closes (plan 158). */
 export interface SendProblem {
@@ -22,7 +23,7 @@ export function sayProblem(problem: Omit<SendProblem, "seq">): void {
 
 /**
  * Plan 158: Send found no message (nothing written, nothing attached): it asks once, at the action row, before anything
- * is saved or sent; Send again (the question's, the button, ⌘↵) sends, Cancel or typing puts it away. `sendAt`: what Send
+ * is saved or sent; Send again (the question's, the button, ⌘↵) sends, Cancel or typing puts it away. `later`: what Send
  * later asked for.
  */
 /**
@@ -33,7 +34,7 @@ export function sayProblem(problem: Omit<SendProblem, "seq">): void {
 export type SendQuestion = "empty" | "note" | "files";
 export const useEmptySend = create<{
   key: string | null;
-  sendAt?: number;
+  later?: Later;
   reason?: SendQuestion | "attaching";
   /** plan 392: the questions this Send already answered (each asked once, never answering another) */
   answered?: readonly SendQuestion[];
@@ -44,7 +45,7 @@ export const useEmptySend = create<{
 }>(() => ({ key: null }));
 
 export function clearEmptySend(key: string): void {
-  if (useEmptySend.getState().key === key) useEmptySend.setState({ key: null, sendAt: undefined, reason: undefined, answered: undefined, waited: undefined, forwardOf: undefined });
+  if (useEmptySend.getState().key === key) useEmptySend.setState({ key: null, later: undefined, reason: undefined, answered: undefined, waited: undefined, forwardOf: undefined });
 }
 
 /** Esc in the composer while it asks: the question goes, and nothing else (the composer stays). True when it was asking. */

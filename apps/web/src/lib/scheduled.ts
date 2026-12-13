@@ -3,7 +3,7 @@ import type { ScheduledElsewhere, ScheduledInfo, ScheduledSnapshot } from "@tern
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { forgetScheduledDrafts, loadDrafts, scheduledDrafts, useDrafts } from "~/lib/drafts";
-import { reminderWhen } from "~/lib/when";
+import { reminderShort, reminderWhen } from "~/lib/when";
 import { registerUndo, snack } from "~/lib/snack";
 import { pinnedKey, pinning } from "~/lib/pinned-draft-state";
 import { getApp, getSelectionWriteRevision, setApp, useApp } from "~/state/app";
@@ -33,6 +33,16 @@ scheduledDrafts.has = (id) => useScheduled.getState().byDraft.has(id);
 /** failures already said in this window (the ack may not have landed yet) */
 const said = new Set<string>();
 
+/** Plan 435: when it goes, shortly ("Fri 9:00"), and its condition after it ("Fri 9:00 · unless they reply") */
+export const scheduledWhenShort = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">): string =>
+  s.unlessReply ? `${reminderShort(s.sendAt)} · ${t("sendLater.unlessReplyShort")}` : reminderShort(s.sendAt);
+
+/** the row's name: to whom and when, with its condition (plan 435) */
+export const scheduledLabel = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">, recipients: string, elsewhere = false): string =>
+  elsewhere
+    ? t(s.unlessReply ? "sendLater.elsewhereItemUnlessReply" : "sendLater.elsewhereItem", { recipients, when: reminderWhen(s.sendAt) })
+    : t(s.unlessReply ? "sendLater.itemUnlessReply" : "sendLater.item", { recipients, when: reminderWhen(s.sendAt) });
+
 export function applyScheduled(snapshot: ScheduledSnapshot): void {
   const before = useScheduled.getState().byDraft;
   const byDraft = new Map(snapshot.items.map((s) => [s.draftId, s]));
@@ -50,10 +60,16 @@ export function applyScheduled(snapshot: ScheduledSnapshot): void {
   if (fresh.length === 0) return;
   for (const f of fresh) {
     said.add(f.id);
+    const open = { label: t("sendLater.openDraft"), name: t("sendLater.openDraft"), onClick: () => void openDraftById(f.draftId) };
+    // plan 435: not a failure but the condition doing its work; the line says who replied and where the draft is
+    if (f.kind === "replied") {
+      snack(f.message, { duration: 12_000, action: open });
+      continue;
+    }
     snack.error(t("sendLater.failed", { subject: f.subject || t("compose.untitled") }), {
       description: f.message,
       duration: 12_000,
-      action: { label: t("sendLater.openDraft"), name: t("sendLater.openDraft"), onClick: () => void openDraftById(f.draftId) },
+      action: open,
     });
   }
   void client.call("scheduled.ackFailed", { ids: fresh.map((f) => f.id) }).catch(() => {});

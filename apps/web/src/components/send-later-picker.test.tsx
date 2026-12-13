@@ -41,3 +41,44 @@ it("plan 371 (Astra's review 3): a shared send whose cancel waits for Terno says
   await act(async () => root.unmount());
   host.remove();
 });
+
+it("plan 435: a reply's picker offers Don't send if they reply (off until turned on, remembered), taken with the time picked; a new message's doesn't", async () => {
+  const { useUnlessReply } = await import("~/lib/send-later");
+  localStorage.clear();
+  useUnlessReply.setState({ on: false });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onPick = vi.fn();
+  await act(async () => root.render(<SendLaterPicker onPick={onPick} done={() => {}} />));
+  expect(host.querySelector("[data-testid=send-later-unless-reply-switch]")).toBeNull();
+  await act(async () => root.render(<SendLaterPicker reply onPick={onPick} done={() => {}} />));
+  const sw = host.querySelector<HTMLElement>("[data-testid=send-later-unless-reply-switch]")!;
+  expect(sw.getAttribute("aria-checked")).toBe("false");
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=send-later-tomorrow]")!.click());
+  expect(onPick).toHaveBeenLastCalledWith(expect.any(Number), { unlessReply: false });
+  await act(async () => sw.click());
+  expect(sw.getAttribute("aria-checked")).toBe("true");
+  expect(localStorage.getItem("terno:send-unless-reply")).toBe("1");
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=send-later-tomorrow]")!.click());
+  expect(onPick).toHaveBeenLastCalledWith(expect.any(Number), { unlessReply: true });
+  // remembered, but a new message has nobody to wait for
+  await act(async () => root.render(<SendLaterPicker onPick={onPick} done={() => {}} />));
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=send-later-tomorrow]")!.click());
+  expect(onPick).toHaveBeenLastCalledWith(expect.any(Number), { unlessReply: false });
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it("plan 435: a scheduled conditional send says so, and while it waits for a check of its mail, that", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const current = { draftId: 1, sendAt: Date.now() + 3_600_000, accountId: 1, threadId: 3, mode: "reply" as const, to: [], subject: "Lunch", error: null, retryAt: null, unlessReply: true as const };
+  await act(async () => root.render(<SendLaterPicker current={current} onPick={() => {}} done={() => {}} />));
+  expect(host.querySelector("[data-testid=send-later-unless-reply]")?.textContent).toBe("Won’t send if they reply first.");
+  await act(async () => root.render(<SendLaterPicker current={{ ...current, checking: true }} onPick={() => {}} done={() => {}} />));
+  expect(host.querySelector("[data-testid=send-later-unless-reply]")?.textContent).toBe("Checking for a reply before it goes.");
+  await act(async () => root.unmount());
+  host.remove();
+});

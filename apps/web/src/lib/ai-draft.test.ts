@@ -611,7 +611,7 @@ describe("the send guard, on every path", () => {
     const { key } = await writing();
     expect(await sendDraft(key)).toBe(false);
     expect(calls("compose.send")).toHaveLength(0);
-    expect(session(key)!.guard).toEqual({ sendAt: undefined });
+    expect(session(key)!.guard).toEqual({ later: undefined });
     expect(useDrafts.getState().drafts[key]!.sending).toBe(false);
     // and again: the choice is explicit, a second ⌘↵ isn't one
     expect(await sendDraft(key)).toBe(false);
@@ -620,10 +620,10 @@ describe("the send guard, on every path", () => {
 
   it("Send Later stops there too, and remembers it was Send Later", async () => {
     const { key } = await writing();
-    const at = Date.now() + 3_600_000;
+    const at = { at: Date.now() + 3_600_000 };
     expect(await sendDraft(key, at)).toBe(false);
     expect(calls("compose.schedule")).toHaveLength(0);
-    expect(session(key)!.guard).toEqual({ sendAt: at });
+    expect(session(key)!.guard).toEqual({ later: at });
   });
 
   it("a suggestion waiting for a choice blocks; a partial kept after a failure blocks", async () => {
@@ -649,7 +649,7 @@ describe("the send guard, on every path", () => {
     const { key, c } = await writing();
     const send = vi.fn();
     const stop = registerDraftCommands(key, { send, discard() {}, attach() {}, showCc() {}, showBcc() {}, link() {}, pin() {}, unpin() {}, state: () => ({}) as never });
-    const at = Date.now() + 3_600_000;
+    const at = { at: Date.now() + 3_600_000 };
     await sendDraft(key, at);
     store.discardAndSend(key);
     expect(session(key)).toBeUndefined();
@@ -668,7 +668,7 @@ describe("the send guard, on every path", () => {
     expect(store.gapsLeft(key)).toEqual(["[What you think.]"]);
     expect(await sendDraft(key)).toBe(false);
     expect(calls("compose.send")).toHaveLength(0);
-    expect(session(key)!.guard).toEqual({ sendAt: undefined, gaps: ["[What you think.]"] });
+    expect(session(key)!.guard).toEqual({ later: undefined, gaps: ["[What you think.]"] });
     store.keepWriting(key);
     expect(session(key)!.guard).toBeNull();
     expect(c.selected).toBe("[What you think.]");
@@ -2057,7 +2057,7 @@ describe("plan 163: ⌘J on what's written in the body", () => {
     expect(session(key)!.phase).toBe("resolving");
     expect(await sendDraft(key)).toBe(false);
     expect(calls("compose.send")).toHaveLength(0);
-    expect(session(key)!.guard).toEqual({ sendAt: undefined });
+    expect(session(key)!.guard).toEqual({ later: undefined });
     // plan 162 (after ai162-r05, Codex review): what's left is the instruction: it isn't mailed from here, its own
     // question asks ("This reads as a note for AI."), and only Send as it is there sends it
     const { useEmptySend } = await import("./send-problem");

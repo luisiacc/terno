@@ -12,9 +12,8 @@ import { composeIntent, focusDraftOnScreen, openStoredDraft } from "~/lib/compos
 import { pinnedKey } from "~/lib/pinned-draft-state";
 import { getApp, getSelectionWriteRevision } from "~/state/app";
 import { authored, useDrafts, type LocalDraft } from "~/lib/drafts";
-import { reminderShort, reminderWhen } from "~/lib/when";
 import { shownInvalid, useRecipientTyping } from "~/lib/recipient-typing";
-import { useScheduled } from "~/lib/scheduled";
+import { scheduledLabel, scheduledWhenShort, useScheduled } from "~/lib/scheduled";
 import { ElsewherePopover, ScheduledPopover } from "./scheduled-popover";
 
 /** What a draft's line shows, and nothing else: typing in its body renders no line. */
@@ -201,7 +200,7 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
               type="button"
               data-testid="strip-scheduled"
               data-draft-id={s.draftId}
-              aria-label={t("sendLater.item", { recipients: recipients || t("compose.strip.none"), when: reminderWhen(s.sendAt) })}
+              aria-label={scheduledLabel(s, recipients || t("compose.strip.none"))}
               className={cn(ROW, open ? "before:bg-row-hover" : "hover:before:bg-row-hover")}
             />
           }
@@ -210,7 +209,7 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
           <span className="relative min-w-0 shrink-0 truncate font-medium">{scheduledSubject(s)}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
           <span className={cn("relative shrink-0 text-xs tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
-            {reminderShort(s.sendAt)}
+            {scheduledWhenShort(s)}
           </span>
         </PopoverTrigger>
       )}
@@ -232,7 +231,7 @@ function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.
               ref={ref}
               type="button"
               data-testid="strip-elsewhere"
-              aria-label={t("sendLater.elsewhereItem", { recipients: recipients || t("compose.strip.none"), when: reminderWhen(e.sendAt) })}
+              aria-label={scheduledLabel(e, recipients || t("compose.strip.none"), true)}
               className={cn(ROW, open ? "before:bg-row-hover" : "hover:before:bg-row-hover")}
             />
           }
@@ -240,7 +239,7 @@ function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="relative min-w-0 shrink-0 truncate font-medium">{e.subject || t("common.noSubject")}</span>
           <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
-          <span className={cn("relative shrink-0 text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{reminderShort(e.sendAt)}</span>
+          <span className={cn("relative shrink-0 text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhenShort(e)}</span>
         </PopoverTrigger>
       )}
     </ElsewherePopover>
@@ -273,7 +272,7 @@ function ScheduledItem({ s, choose }: { s: ScheduledInfo; choose: (s: ScheduledI
       <span className="min-w-0 shrink truncate">{scheduledSubject(s)}</span>
       <span className={cn(ITEM_REST, "text-muted-foreground")}>{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
       <span className={cn("shrink-0 text-xs font-normal tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
-        {reminderShort(s.sendAt)}
+        {scheduledWhenShort(s)}
       </span>
     </DropdownMenuItem>
   );
@@ -285,7 +284,7 @@ function ElsewhereItem({ e, choose }: { e: ScheduledElsewhere; choose: (e: Sched
       <Clock aria-hidden />
       <span className="min-w-0 shrink truncate">{e.subject || t("common.noSubject")}</span>
       <span className={cn(ITEM_REST, "text-muted-foreground")}>{t("sendLater.elsewhere")}</span>
-      <span className={cn("shrink-0 text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{reminderShort(e.sendAt)}</span>
+      <span className={cn("shrink-0 text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhenShort(e)}</span>
     </DropdownMenuItem>
   );
 }

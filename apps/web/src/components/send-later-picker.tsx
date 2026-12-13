@@ -3,9 +3,12 @@ import type { ScheduledInfo } from "@terno/core/rpc";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
-import { CalendarClock, PenLine, Send, Sunrise } from "@terno/ui/icons";
+import { cn } from "@terno/ui/lib/utils";
+import { Switch } from "@terno/ui/components/switch";
+import { CalendarClock, PenLine, Reply, Send, Sunrise } from "@terno/ui/icons";
 import { useId, useRef, useState } from "react";
 import { useSendTap } from "~/lib/sounds";
+import { setUnlessReply, useUnlessReply } from "~/lib/send-later";
 import { reminderWhen } from "~/lib/when";
 import { dayText, useWhen, WhenFields } from "./when-fields";
 
@@ -17,21 +20,26 @@ const timeOf = (ms: number) => new Intl.DateTimeFormat(getLocale() === "en" ? "e
  * device. For a scheduled one (the strip's, the reader's) it says when it
  * goes, why the last try didn't, and offers Edit message. Not a form: it is
  * portaled out of a composer whose submit would send at once. ↑/↓ move
- * through the choices; `done` closes whatever holds it.
+ * through the choices; `done` closes whatever holds it. For a reply (`reply`,
+ * plan 435) one more: Don't send if they reply, remembered on this device and
+ * taken with the time picked (`onPick`'s second argument).
  */
-export function SendLaterPicker({ current, onPick, onEdit, sendKeys, done }: { current?: ScheduledInfo; onPick: (at: number | "now") => void; onEdit?: () => void; sendKeys?: string; done: () => void }) {
+export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done }: { current?: ScheduledInfo; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; sendKeys?: string; reply?: boolean; done: () => void }) {
   const nowTap = useSendTap("click");
   const tomorrow = sendLaterTomorrow(new Date());
   const [picking, setPicking] = useState(false);
   const when = useWhen(current?.sendAt && current.sendAt > Date.now() ? current.sendAt : tomorrow);
   const listRef = useRef<HTMLDivElement>(null);
   const pastId = useId();
+  const unlessId = useId();
+  const unlessOn = useUnlessReply((s) => s.on);
+  const unlessReply = reply === true && unlessOn;
   // the moment can pass while the picker stays open: Schedule looks at the clock again (and shows why it refused)
   const [, recheck] = useState(0);
 
   const pick = (at: number | "now") => {
     done();
-    onPick(at);
+    onPick(at, { unlessReply });
   };
   const schedule = () => {
     if (!when.ready) return;
@@ -70,6 +78,11 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, done }: { c
               {t("sendLater.cancelling")}
             </p>
           )}
+          {current.unlessReply && (
+            <p className="text-xs text-muted-foreground" data-testid="send-later-unless-reply">
+              {t(current.checking ? "sendLater.checking" : "sendLater.unlessReplyCurrent")}
+            </p>
+          )}
           {current.here && (
             <p className="text-xs text-muted-foreground" data-testid="send-later-here">
               {t("sendLater.here")}
@@ -104,6 +117,17 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, done }: { c
               {t("sendLater.schedule")}
             </Button>
           </div>
+        )}
+        {reply && (
+          <>
+            <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />
+            {/* the whole row is the switch's label: a click anywhere on it turns it, as a menu's checkbox item would */}
+            <label className={cn(choice, "cursor-default has-focus-visible:bg-accent has-focus-visible:text-accent-foreground")} data-testid="send-later-unless-reply-row">
+              <Reply aria-hidden />
+              <span id={unlessId} className="min-w-0 flex-1 truncate">{t("sendLater.unlessReply")}</span>
+              <Switch size="sm" data-send-later-choice data-testid="send-later-unless-reply-switch" aria-labelledby={unlessId} checked={unlessOn} onCheckedChange={(on) => setUnlessReply(on)} />
+            </label>
+          </>
         )}
         {onEdit && (
           <>

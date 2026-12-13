@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import type { Later } from "./send-later";
 import { controllerFor } from "~/components/composer/controller";
 import { pinDraft, unpinDraft } from "~/lib/pinned-draft";
 import { pinnedKey } from "~/lib/pinned-draft-state";
@@ -9,8 +10,8 @@ import { pinnedKey } from "~/lib/pinned-draft-state";
  * key while its form is mounted.
  */
 export interface DraftCommands {
-  /** `at`: Send Later, as the form's own Send would */
-  send(at?: number): void;
+  /** `later`: Send Later, as the form's own Send would */
+  send(later?: Later): void;
   discard(): void;
   /** plan 133: what Esc does in this form (collapse, leave the new message, step out of the card) */
   close?(): void;
@@ -60,7 +61,7 @@ export function draftKeyOf(el: Element | null): string | null {
  * handlers (the latest render's); Cc, Bcc and Attach press its own controls,
  * so their reveal, focus and file picker are exactly a click's.
  */
-export function DraftCommandsHost({ draftKey: key, root, ...own }: { draftKey: string; root: RefObject<HTMLElement | null>; send(at?: number): void; discard(): void; close?(): void; sending: boolean }): null {
+export function DraftCommandsHost({ draftKey: key, root, ...own }: { draftKey: string; root: RefObject<HTMLElement | null>; send(later?: Later): void; discard(): void; close?(): void; sending: boolean }): null {
   const latest = useRef(own);
   useLayoutEffect(() => {
     latest.current = own;

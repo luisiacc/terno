@@ -7,10 +7,10 @@ import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const rpc = vi.hoisted(() => ({ autoSave: true, calls: [] as { method: string; resolve(v: unknown): void; reject(e: unknown): void }[] }));
+const rpc = vi.hoisted(() => ({ autoSave: true, calls: [] as { method: string; params: Record<string, unknown>; resolve(v: unknown): void; reject(e: unknown): void }[] }));
 vi.mock("~/rpc/connection", () => ({
   client: { call: (method: string, params: Record<string, unknown>) => new Promise((resolve, reject) => {
-    rpc.calls.push({ method, resolve, reject });
+    rpc.calls.push({ method, params, resolve, reject });
     if (method === "drafts.save" && rpc.autoSave) resolve({ ...params, id: params.id ?? 42, generation: params.generation ?? "identity", revision: Number(params.baseRevision ?? 0) + 1 });
   }) },
 }));
@@ -38,8 +38,8 @@ describe("sending a draft", () => {
   it("no message (nothing written, nothing attached): asks once before it goes; Send again sends (plan 158)", async () => {
     const { useEmptySend } = await import("./send-problem");
     const key = createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "  " });
-    expect(await sendDraft(key, 123)).toBe(false);
-    expect(useEmptySend.getState()).toMatchObject({ key, sendAt: 123 });
+    expect(await sendDraft(key, { at: 123 })).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key, later: { at: 123 } });
     expect(rpc.calls.filter((c) => c.method !== "drafts.save")).toHaveLength(0);
     expect(useDrafts.getState().drafts[key]!.sending).toBe(false);
     // ⌘↵ answers with no time of its own: the one Send later asked for stands
@@ -56,6 +56,25 @@ describe("sending a draft", () => {
     const again = sendDraft(now); await tick();
     rpc.calls.find((c) => c.method === "compose.send")!.resolve({ opId: "o", threadId: 1 });
     expect(await again).toBe(true);
+  });
+
+  it("Don't send if they reply goes with a reply's time, kept through the question Send asks; never with a new message's (plan 435)", async () => {
+    const reply = createDraft({ ...newFields(1), mode: "reply", inReplyToMessageId: 9, threadId: 3, toText: "ana@example.com", bodyText: "  " });
+    expect(await sendDraft(reply, { at: 123, unlessReply: true })).toBe(false);
+    // ⌘↵ answers the empty-message question: the condition picked with the time stands
+    const answered = sendDraft(reply); await tick();
+    const scheduled = rpc.calls.find((c) => c.method === "compose.schedule")!;
+    expect(scheduled.params).toMatchObject({ sendAt: 123, unlessReply: true, inReplyToMessageId: 9 });
+    scheduled.resolve({ id: 7, sendAt: 123 });
+    expect(await answered).toBe(true);
+    rpc.calls.length = 0;
+    // a new message has nobody to wait for: it goes at its time, plainly
+    const fresh = sendDraft(createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Hola" }), { at: 456, unlessReply: true }); await tick();
+    const plain = rpc.calls.find((c) => c.method === "compose.schedule")!;
+    expect(plain.params).toMatchObject({ sendAt: 456 });
+    expect(plain.params).not.toHaveProperty("unlessReply");
+    plain.resolve({ id: 8, sendAt: 456 });
+    expect(await fresh).toBe(true);
   });
 
   it("a forward, a file or a picture is a message: no question", async () => {
@@ -271,7 +290,7 @@ describe("the send sound (plan 170)", () => {
   });
 
   it("stays quiet for Send later, a failed send and a refused recipient", async () => {
-    const later = sendDraft(createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Hola" }), Date.now() + 60_000);
+    const later = sendDraft(createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Hola" }), { at: Date.now() + 60_000 });
     await tick();
     settle("compose.schedule", { id: 7, sendAt: 1 });
     expect(await later).toBe(true);

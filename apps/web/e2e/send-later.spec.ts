@@ -121,6 +121,55 @@ test.describe("send later", () => {
       await expect(page.getByTestId("composer")).toBeVisible();
       await expect(page.getByTestId("compose-subject")).toHaveValue("Budget");
     });
+    await scenario("plan 435: a reply can wait for an answer: Don't send if they reply, remembered; the strip and the reader say so; a new message has no such choice", async () => {
+      await fresh(page);
+      await page.evaluate(() => localStorage.removeItem("terno:send-unless-reply"));
+      await openRow(page, 0);
+      await page.getByTestId("quick-reply").click();
+      await expect(body(page)).toBeFocused();
+      await page.keyboard.type("Any news?");
+      await expect(body(page)).toContainText("Any news?");
+      await page.keyboard.press("Meta+Shift+Enter");
+      const popover = page.getByTestId("send-later-popover");
+      const unless = popover.getByTestId("send-later-unless-reply-switch");
+      await expect(unless).toHaveAttribute("aria-checked", "false");
+      await expect(unless).toHaveAccessibleName("Don’t send if they reply");
+      // reached with the arrows, as the choices are (the last of them: ↑ from Send now wraps to it); Space turns it, the popover stays
+      await expect(popover.getByTestId("send-later-now")).toBeFocused();
+      await page.keyboard.press("ArrowUp");
+      await expect(unless).toBeFocused();
+      await page.keyboard.press("ArrowUp");
+      await expect(popover.getByTestId("send-later-custom")).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(unless).toBeFocused();
+      await page.keyboard.press("Space");
+      await expect(unless).toHaveAttribute("aria-checked", "true");
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        expect((await wcag(page, "[data-testid=send-later-popover]").analyze()).violations).toEqual([]);
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await popover.getByTestId("send-later-tomorrow").click();
+      await expect(snackWith(page, "Will send tomorrow at 8:00 AM")).toBeVisible();
+      await expect(page.getByTestId("reader-scheduled")).toContainText("Tomorrow 8:00 AM · unless they reply");
+      await expect(page.getByTestId("reader-scheduled")).toHaveAccessibleName(/sends tomorrow at 8:00 AM unless they reply$/);
+      // (other drafts from the scenarios before: the row is in the strip's dropdown)
+      if (await page.getByTestId("strip-summary").count()) await page.getByTestId("strip-summary").click();
+      await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow 8:00 AM · unless they reply");
+      await scheduled(page).click();
+      await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-unless-reply")).toHaveText("Won’t send if they reply first.");
+      // a scheduled one's condition is set: changed by Edit message, never by a switch here
+      await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-unless-reply-switch")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      // remembered on this device for the next reply; a new message never offers it
+      await newMessage(page, "Budget");
+      await page.getByTestId("compose-send-later").click();
+      await expect(page.getByTestId("send-later-popover").getByTestId("send-later-unless-reply-switch")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      expect(await page.evaluate(() => localStorage.getItem("terno:send-unless-reply"))).toBe("1");
+      await page.evaluate(() => localStorage.removeItem("terno:send-unless-reply"));
+    });
   });
 
   test("with nobody to send to, the outlined halves keep the group's corners, so a focus ring inside one isn't clipped (plan 173, Codex review)", { tag: "@design" }, async ({ app: page }) => {

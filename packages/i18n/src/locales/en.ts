@@ -178,6 +178,7 @@ const en = {
   "sendLater.unlessReplyCurrent": "Won’t send if they reply first.",
   "sendLater.checking": "Checking for a reply before it goes.",
   "sendLater.itemUnlessReply": "Scheduled to {recipients}, sends {when} unless they reply",
+  "sendLater.elsewhereItemUnlessReply": "Scheduled on another device to {recipients}, sends {when} unless they reply",
   "shortcuts.sendLater": "Send later",
   "remind.empty": "No reminders",
   "remind.emptyHint": "Right-click a conversation, or press H, to be reminded of it later.",

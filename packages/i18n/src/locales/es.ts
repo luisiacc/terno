@@ -171,6 +171,7 @@ const es = {
   "sendLater.unlessReplyCurrent": "No se enviará si responden antes.",
   "sendLater.checking": "Comprobando si respondieron antes de enviarlo.",
   "sendLater.itemUnlessReply": "Programado para {recipients}, se envía {when} salvo que respondan",
+  "sendLater.elsewhereItemUnlessReply": "Programado en otro dispositivo para {recipients}, se envía {when} salvo que respondan",
   "shortcuts.sendLater": "Enviar más tarde",
   "remind.empty": "Sin recordatorios",
   "remind.emptyHint": "Haz clic derecho en una conversación, o pulsa H, para que te la recuerde más tarde.",

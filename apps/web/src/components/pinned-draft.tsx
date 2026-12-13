@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { Trash2 } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { Later } from "~/lib/send-later";
 import { finishComposeFocus } from "~/lib/compose";
 import { sendDraft } from "~/lib/compose";
 import { discardDraft, restoreDiscarded, useDrafts } from "~/lib/drafts";
@@ -117,7 +118,7 @@ export function PinnedDraft({ overList, beside }: {
   if (!key || !d) return null;
   /** the card went away with focus in it: reading goes on where it was */
   const away = () => focusReading();
-  const send = async (sendAt?: number) => { if (await sendDraft(key, sendAt)) away(); };
+  const send = async (later?: Later) => { if (await sendDraft(key, later)) away(); };
   const discard = async () => {
     const gone = await discardDraft(key);
     if (!gone) return;

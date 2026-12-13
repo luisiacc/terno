@@ -7,6 +7,7 @@ import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-but
 import { cn } from "@terno/ui/lib/utils";
 import { Trash2 } from "@terno/ui/icons";
 import { useEffect, useId, useRef } from "react";
+import type { Later } from "~/lib/send-later";
 import { registerUndo, snack } from "~/lib/snack";
 import { composeFocusPending, finishComposeFocus, leaveNewDraft, leaveNewDraftWithFocus, resumeTarget, sendDraft, showNewDraft } from "~/lib/compose";
 import { discardDraft, restoreDiscarded, useDrafts } from "~/lib/drafts";
@@ -69,7 +70,7 @@ export function NewMessage() {
   const drop = useComposerDrop(compose?.key ?? "", d?.sending ?? false);
   if (!compose || !d) return null;
   const key = compose.key;
-  const send = async (sendAt?: number) => {
+  const send = async (later?: Later) => {
     const original = compose, form = rootRef.current, active = document.activeElement;
     let changed = false, stopped = false;
     const observe = (event: FocusEvent) => { if (event.target !== active) changed = true; };
@@ -80,7 +81,7 @@ export function NewMessage() {
     const stop = () => { if (stopped) return; stopped = true; unsubscribe(); document.removeEventListener("focusin", observe, true); sendWatches.current.delete(stop); };
     sendWatches.current.add(stop);
     try {
-      const ok = await sendDraft(key, sendAt);
+      const ok = await sendDraft(key, later);
       if (ok && !stopped && !changed && useApp.getState().compose === original && rootRef.current === form && document.activeElement === active) leaveNewDraft();
     } finally { stop(); }
   };

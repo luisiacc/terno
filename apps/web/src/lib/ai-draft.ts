@@ -20,6 +20,7 @@ import { useEmptySend } from "./send-problem";
 import { localized } from "./i18n";
 import { currentPage, listLayout, openThread } from "./page";
 import { registerUndo, snack } from "./snack";
+import type { Later } from "./send-later";
 
 /**
  * Plan 133 §10: a draft being written with AI, kept by draft key and outside any component, because pinning, collapsing
@@ -248,8 +249,8 @@ export interface AiSession {
   held: { how: "replace" | "below"; result: Extract<AiComposeResult, { status: "done" }>; spec: RunSpec; prior: AiStrip | undefined; needsSubject: boolean } | null;
   error: AiError | null;
   strip: AiStrip | null;
-  /** a send was stopped here: the row offers the choice; `sendAt` is what it was asked to do; `gaps`: the model's gaps still in the text (plan 161) */
-  guard: { sendAt: number | undefined; gaps?: string[] } | null;
+  /** a send was stopped here: the row offers the choice; `later` is what it was asked to do; `gaps`: the model's gaps still in the text (plan 161) */
+  guard: { later: Later | undefined; gaps?: string[] } | null;
   /** what a screen reader hears: never the deltas */
   live: string;
   /** plan 161, pass 2: a run that would replace text typed since the AI wrote it, waiting for "Replace your edits?" */
@@ -1959,17 +1960,17 @@ const UNDECIDED: readonly AiPhase[] = ["writing", "waitingBody", "choice", "held
 const undecided = (s: AiSession) =>
   UNDECIDED.includes(s.phase) || (s.phase === "error" && s.error?.partial === true) || (s.fromBody && (s.phase === "resolving" || s.phase === "question" || (s.phase === "input" && s.who)));
 
-aiDraftHooks.blocksSend = (key, sendAt) => {
+aiDraftHooks.blocksSend = (key, later) => {
   const s = session(key);
   if (!s) return false;
   if (undecided(s)) {
-    update(key, { guard: { sendAt }, live: t("aiDraft.guard.live"), focus: s.focus + 1 });
+    update(key, { guard: { later }, live: t("aiDraft.guard.live"), focus: s.focus + 1 });
     return true;
   }
   // plan 161: a gap the model left, still in the text: asked once, inline, before it goes
   const gaps = gapsLeft(key, s);
   if (!gaps.length) return false;
-  update(key, { guard: { sendAt, gaps }, live: t("aiDraft.gaps.live"), focus: s.focus + 1 });
+  update(key, { guard: { later, gaps }, live: t("aiDraft.gaps.live"), focus: s.focus + 1 });
   return true;
 };
 
@@ -2053,7 +2054,7 @@ export function keepWriting(key: string) {
 export function discardAndSend(key: string) {
   const s = session(key);
   if (!s?.guard) return;
-  const { sendAt } = s.guard;
+  const { later } = s.guard;
   const opened = s.opened;
   cancel(s);
   remove(key);
@@ -2062,15 +2063,15 @@ export function discardAndSend(key: string) {
   const g = glanceNow(key);
   if (!emptyMessageNow(key) && (g === "write" || (opened && g === "unsure"))) {
     reprime(key, opened);
-    useEmptySend.setState({ key, sendAt, reason: "note" });
+    useEmptySend.setState({ key, later, reason: "note" });
     return;
   }
   // the deliberate way to send the literal body: Send's own question about a note for AI is answered by it (plan 162,
   // after ai162-r04: it asked again, once Send read the body itself)
-  if (!emptyMessageNow(key)) useEmptySend.setState({ key, sendAt, reason: "note" });
+  if (!emptyMessageNow(key)) useEmptySend.setState({ key, later, reason: "note" });
   const commands = draftCommands(key);
-  if (commands) commands.send(sendAt);
-  else void sendDraft(key, sendAt);
+  if (commands) commands.send(later);
+  else void sendDraft(key, later);
 }
 
 const emptyMessageNow = (key: string): boolean => {

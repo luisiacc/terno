@@ -8,6 +8,7 @@ import { useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { firstInvalid, SELECT_INVALID } from "./recipient-field";
 import { recipientProblem } from "@terno/client/draft-fields";
 import { clearEmptySend, sayProblem, useEmptySend, type SendQuestion } from "./send-problem";
+import type { Later } from "./send-later";
 import { endTyping } from "./recipient-typing";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -1270,11 +1271,11 @@ export function onDraftSent(listener: () => void): () => void {
 /**
  * Sends a draft: waits for its save in flight, checks the recipients, queues
  * the send (which deletes the stored draft). One send per draft at a time;
- * while it runs the draft can't be edited or discarded. With `sendAt` (plan
+ * while it runs the draft can't be edited or discarded. With `later` (plan
  * 89) the very same message is prepared and scheduled instead: the stored
  * draft stays, out of the composers, until it goes.
  */
-export function sendDraft(key: string, sendAt?: number): Promise<boolean> {
+export function sendDraft(key: string, later?: Later): Promise<boolean> {
   const pending = pendingSends.get(key);
   if (pending) return pending;
   let resolve!: (value: boolean) => void;
@@ -1283,7 +1284,7 @@ export function sendDraft(key: string, sendAt?: number): Promise<boolean> {
   pendingSends.set(key, run);
   const finish = () => { if (pendingSends.get(key) === run) pendingSends.delete(key); };
   try {
-    void send(key, sendAt).then(
+    void send(key, later).then(
       (result) => {
         finish();
         // (one per send, whoever else awaits this promise)
@@ -1322,25 +1323,25 @@ function sayRecipientProblem(key: string, problem: { field: "to" | "cc" | "bcc";
  * as part of this same Send: all here, it goes on; can't come, `missing` (Send asks);
  * Cancel, Esc or typing put the wait away (`cancelled`). After a reload, the files are looked for first.
  */
-function forwardFilesForSend(key: string, d: LocalDraft, sendAt: number | undefined, answered: readonly SendQuestion[]): "ready" | "missing" | Promise<"ready" | "missing" | "cancelled"> {
+function forwardFilesForSend(key: string, d: LocalDraft, later: Later | undefined, answered: readonly SendQuestion[]): "ready" | "missing" | Promise<"ready" | "missing" | "cancelled"> {
   if (d.mode !== "forward" || d.forwardOfMessageId === null || d.forwardOfMessageId === undefined) return "ready";
   // known now: answered in the gesture itself (no await before Send's sound is primed and the draft turns read-only)
   const known = !forwardFilesKnown(key) || d.threadId === null ? null : forwardFilesOutcome(key);
-  return known === "ready" || known === "missing" ? known : waitForForwardFiles(key, d, sendAt, answered);
+  return known === "ready" || known === "missing" ? known : waitForForwardFiles(key, d, later, answered);
 }
 
 /** (Codex code review #2) what Send was pressed on: a draft made into something else meanwhile never goes by that Send */
 const sameSend = (a: LocalDraft, b: LocalDraft | undefined) =>
   !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && a.accountId === b.accountId && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject;
 
-async function waitForForwardFiles(key: string, pressed: LocalDraft, sendAt: number | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
+async function waitForForwardFiles(key: string, pressed: LocalDraft, later: Later | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
   const stop = new AbortController();
   const stopped = new Promise<void>((r) => stop.signal.addEventListener("abort", () => r(), { once: true }));
   // (after landing) a wait is bounded: files still not here by then are asked about, as files that couldn't come
   let late = false, putAway = false;
   const timer = setTimeout(() => { late = true; stop.abort(); }, FORWARD_SEND_WAIT_MS);
   // (Codex code review round 2 #4) the row shows at once, so Cancel and Esc reach a wait still looking at the original
-  useEmptySend.setState({ key, sendAt, reason: "attaching", answered, waited: false });
+  useEmptySend.setState({ key, later, reason: "attaching", answered, waited: false });
   const unwatch = [
     // a Reply made of it, other recipients, another From: the wait ends and nothing goes (Send again sends what's there)
     useDrafts.subscribe((s) => { if (!sameSend(pressed, s.drafts[key])) stop.abort(); }),
@@ -1370,10 +1371,10 @@ async function waitForForwardFiles(key: string, pressed: LocalDraft, sendAt: num
   }
 }
 
-async function send(key: string, sendAt?: number): Promise<boolean> {
+async function send(key: string, later?: Later): Promise<boolean> {
   if (draftEditsHeld()) return false;
   // plan 133 §10.4: buttons, shortcuts, the palette and Send Later all come through here
-  if (aiDraftHooks.blocksSend(key, sendAt)) return false;
+  if (aiDraftHooks.blocksSend(key, later)) return false;
   if (useDrafts.getState().drafts[key]?.recovery) { snack.error(t("compose.recovery.sendBlocked")); return false; }
   const draft = useDrafts.getState().drafts[key];
   if (draft && !getApp().accounts.some((a) => a.id === draft.accountId)) { snack.error(t("errors.accountGone")); return false; }
@@ -1385,17 +1386,17 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
   // question asked, and the ones before it, never one not yet asked
   const pending = useEmptySend.getState();
   const asked = pending.key === key && pending.reason !== "attaching";
-  if (asked && sendAt === undefined) sendAt = pending.sendAt;
+  if (asked && later === undefined) later = pending.later;
   const said: SendQuestion[] = asked ? [...(pending.answered ?? []), pending.reason === "attaching" ? "empty" : (pending.reason ?? "empty")] : [];
   // (plan 392 after landing, Codex review #3) "Send without the attachments?" answers for the original it was asked about:
   // a draft that forwards another one now (converted in place) has that one's files looked at again
   const forwardOf = draft?.mode === "forward" ? (draft.forwardOfMessageId ?? null) : null;
   const answered = said.filter((q) => q !== "files" || pending.forwardOf === forwardOf);
   // every question replaces the one before whole: nothing of another draft's (its wait) carries over
-  const ask = (reason: SendQuestion, waited = false) => useEmptySend.setState({ key, sendAt, reason, answered, forwardOf, waited });
+  const ask = (reason: SendQuestion, waited = false) => useEmptySend.setState({ key, later, reason, answered, forwardOf, waited });
   // plan 392: a forward's files still coming are waited for here; ones that can't come are asked about
   if (draft && !answered.includes("files")) {
-    const now = forwardFilesForSend(key, draft, sendAt, answered);
+    const now = forwardFilesForSend(key, draft, later, answered);
     let files: Awaited<typeof now> = typeof now === "string" ? now : "ready";
     // a wait: primed while still in the click or the key, for when it goes (plan 170)
     if (typeof now !== "string") {
@@ -1489,12 +1490,14 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
       // plan 133 §8: the body as the user left it, before signature and quote: without it the message counts as the model's
       authoredText: body.text,
     };
-    if (sendAt !== undefined) {
+    if (later !== undefined) {
       // draftForSend gave a saved draft (id, generation, revision): those fence the schedule
-      await client.call("compose.schedule", { ...params, draftId: d.id!, draftGeneration: d.generation!, draftRevision: d.revision, sendAt });
+      // plan 435: only a reply waits for an answer (a draft made into another kind since the pick goes at its time)
+      const unlessReply = later.unlessReply === true && params.inReplyToMessageId !== undefined;
+      await client.call("compose.schedule", { ...params, draftId: d.id!, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: later.at, ...(unlessReply && { unlessReply }) });
       forgetDraft(key);
       if (getApp().compose?.key === key) setApp({ compose: null });
-      scheduledSnack(d.id!, sendAt);
+      scheduledSnack(d.id!, later.at);
       return true;
     }
     // plan 158: Send's Undo window is a schedule of a few seconds: the backend holds it, durably, and the draft stays until it goes
@@ -1555,7 +1558,7 @@ async function send(key: string, sendAt?: number): Promise<boolean> {
     resumeDraft(key, !preparing);
     if (e?.code === "STALE") { snack.error(t("compose.recovery.conflict")); return false; }
     captureUi(error, { code: "compose.send_failed" });
-    snack.error(t(sendAt !== undefined ? "sendLater.scheduleFailed" : "compose.sendFailed", { error: error instanceof Error ? error.message : String(error) }));
+    snack.error(t(later !== undefined ? "sendLater.scheduleFailed" : "compose.sendFailed", { error: error instanceof Error ? error.message : String(error) }));
     return false;
   }
 }

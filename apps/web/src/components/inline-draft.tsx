@@ -15,6 +15,7 @@ import { ChevronUp, Forward, PenLine, Pin, PinOff, Reply, ReplyAll, Trash2 } fro
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { Later } from "~/lib/send-later";
 import { CcOthers, useReplyAllAdds } from "./composer/cc-others";
 import { BeforeSend } from "./composer/before-send";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
@@ -585,12 +586,12 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
     const valid = () => !stopped && !changed && rootRef.current === root && !!root?.isConnected && getSelectionWriteRevision() === revision && focusMoveGeneration() === expectedRequest && useApp.getState().selectedId === initial.selectedId && !draftEditsHeld();
     return { root, valid, stop, prepare: () => { expectedRequest = focusMoveGeneration() + 1; }, watch: (onCancel: () => void) => { cancel = onCancel; return stop; } };
   };
-  const send = async (sendAt?: number) => {
+  const send = async (later?: Later) => {
     if (!d) return;
     const request = exitFocus();
     let transferred = false;
     try {
-      const ok = await sendDraft(d.key, sendAt);
+      const ok = await sendDraft(d.key, later);
       if (ok && request.valid()) { request.prepare(); focusSoon("[data-testid=quick-reply]", request.root, 12, () => true, request.valid, request.watch); transferred = true; }
     } finally { if (!transferred) request.stop(); }
   };

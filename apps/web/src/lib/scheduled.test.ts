@@ -117,3 +117,18 @@ it("plan 371 (Astra's review 3): Edit message while Terno can't be reached says 
   expect(useScheduled.getState().byDraft.has(41)).toBe(true);
   expect(useSnack.getState().current?.message).toBe("It won’t be sent. Terno finishes cancelling it once it’s back online, and the draft comes back then.");
 });
+
+it("plan 435: a send stopped by a reply is said plainly (who replied, where the draft is), not as a failure; the rows name the condition", async () => {
+  const { useSnack } = await import("./snack");
+  const { scheduledLabel, scheduledWhenShort } = await import("./scheduled");
+  mocks.call.mockImplementation(async () => ({ ok: true }));
+  applyScheduled({ items: [], failed: [{ id: "r1", draftId: 9, subject: "Re: Lunch", message: "Ana replied, so your follow-up wasn’t sent. It’s in Drafts.", at: 1, kind: "replied", who: "Ana" }] });
+  expect(useSnack.getState().current).toMatchObject({ message: "Ana replied, so your follow-up wasn’t sent. It’s in Drafts.", tone: "neutral" });
+  expect(useSnack.getState().current?.action?.label).toBe("Open draft");
+  expect(mocks.call).toHaveBeenCalledWith("scheduled.ackFailed", { ids: ["r1"] });
+  const at = new Date(2026, 9, 23, 9, 0).getTime();
+  expect(scheduledWhenShort({ sendAt: at, unlessReply: true })).toMatch(/ · unless they reply$/);
+  expect(scheduledWhenShort({ sendAt: at })).not.toContain("unless");
+  expect(scheduledLabel({ sendAt: at, unlessReply: true }, "Ana")).toMatch(/^Scheduled to Ana, sends .+ unless they reply$/);
+  expect(scheduledLabel({ sendAt: at, unlessReply: true }, "Ana", true)).toMatch(/^Scheduled on another device to Ana, sends .+ unless they reply$/);
+});
