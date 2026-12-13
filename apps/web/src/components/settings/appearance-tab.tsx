@@ -105,7 +105,10 @@ export function parseThemeFile(text: string, existing: readonly CustomTheme[], e
   if (editing === undefined && existing.length >= MAX_CUSTOM_THEMES) return { error: t("settings.appearance.tooMany", { max: MAX_CUSTOM_THEMES }) };
   // an off switch's track as well, a token of its own a file can set (Codex's code review)
   const resolved = resolveCustomTheme(r.data);
-  const warnings = [...contrastFailures(resolved), ...contrastFailures(resolved, SWITCH)].map((f) => t("settings.appearance.contrastWarning", { pair: f.pair, ratio: f.ratio, min: f.min }));
+  // each pair once, at its stricter bar (the text pairs come first: "primary / card" is 4.5 there, 3 as a switch's track)
+  const failures = contrastFailures(resolved);
+  const said = new Set(failures.map((f) => f.pair));
+  const warnings = [...failures, ...contrastFailures(resolved, SWITCH).filter((f) => !said.has(f.pair))].map((f) => t("settings.appearance.contrastWarning", { pair: f.pair, ratio: f.ratio, min: f.min }));
   return { theme: r.data, warnings };
 }
 

@@ -14,8 +14,9 @@ function Switch({
       data-size={size}
       className={cn(
         "peer group/switch relative inline-flex shrink-0 items-center rounded-full border border-transparent transition-all outline-none group-has-[:focus-visible]/field-label:border-transparent group-has-[:focus-visible]/field-label:ring-0 after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px] dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:bg-primary data-unchecked:bg-(--switch-off) data-disabled:cursor-not-allowed data-disabled:opacity-50",
-        // The switch (plan 118): the track lit from the top with an inner highlight, a dot in the thumb
-        "data-checked:bg-linear-to-b data-checked:from-highlight data-checked:to-transparent data-checked:shadow-(--depth-switch-on)",
+        // The switch (plan 118): the on track's inner highlight, a dot in the thumb. Its fill is the primary alone: the lit
+        // gradient over it paled its top under 3:1 on a lit row (Relief's light, Codex's code review of rating round 2)
+        "data-checked:shadow-(--depth-switch-on)",
         // plan 208: the design's depth: off, a track sunk into the surface (flat: no shadow); its fill the 3:1 track in every design
         "data-unchecked:shadow-(--depth-switch-off)",
         className

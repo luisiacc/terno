@@ -15,6 +15,13 @@ it("a white off track on a white page is said", () => {
   expect("warnings" in r && r.warnings.some((w) => w.includes("switch-off"))).toBe(true);
 });
 
+it("a pair checked as text and as a switch's track is said once, at the stricter bar (Codex's code review)", () => {
+  const r = parseThemeFile(file({ primary: "#cccccc" }), []);
+  const card = "warnings" in r ? r.warnings.filter((w) => w.includes("primary / card")) : [];
+  expect(card).toHaveLength(1);
+  expect(card[0]).toContain("4.5");
+});
+
 it("the derived track says nothing", () => {
   const r = parseThemeFile(file({}), []);
   expect("warnings" in r && r.warnings.some((w) => w.includes("switch-off"))).toBe(false);

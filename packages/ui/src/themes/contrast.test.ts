@@ -38,6 +38,8 @@ describe("WCAG AA in every built-in theme", () => {
     expect(src).toMatch(/className="[^"]*\bbg-card\b[^"]*data-checked:bg-primary-foreground/);
     expect(src).not.toMatch(/depth-thumb-dark|depth-track/);
     expect(src).toMatch(/data-unchecked:bg-\(--switch-off\)/);
+    // the on track is the primary alone: no lit gradient over it, which the pairs above can't see (Codex's code review)
+    expect(src).not.toMatch(/data-checked:(bg-linear|from-highlight)/);
   });
 
   it("a custom palette's off switch holds 3:1 too", () => {
