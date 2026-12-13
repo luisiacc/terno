@@ -198,11 +198,11 @@ The council set's rating (`/tmp/terno-scratch/rating/council-r01`) and the owner
 
 - **#6 The row's highlight** was the accent, which is the popover itself in Gruvbox's and Catppuccin's darks. The picker's rows now light in the menu's highlight, as a menu panel's do (`MENU_PANEL`'s remap). The e2e checks the lit row differs from the menu in Gruvbox Dark too.
 - **#7 Relief's rim** was translucent over its sunk track, about 2.75:1 on a lit row in Dracula. The token is opaque now, so what's under it can't pale it.
-- **#8 At the list's narrowest** with a cross-year date, the time could overflow. The subject now shrinks all the way first (`shrink-999`), and only then is the time cut. It isn't wrapped onto a second line (one row stays one line).
+- **#8 At the list's narrowest** with a cross-year date, the time could overflow. The subject and recipients now share one box with no basis of its own, which takes only the room the time leaves, so the time is cut only when it alone is too wide for the row. It isn't wrapped onto a second line (one row stays one line). A first try gave the subject a far larger shrink instead, but a share of the shrink still cut the time by a fraction of a pixel, enough for an ellipsis ("unless they rep…" in Atelier at 1440). The screenshots caught it, and the e2e now measures the time against its own text to the sub-pixel.
 - **#9 A custom palette's file** that set `switch-off` itself wasn't checked. The import's warnings now include it (`theme-file.test.tsx`).
 - **#11 A new time** for a waiting reply said "Will send …" without its condition. It now says "Will send … unless they reply".
 
 ### What Codex's code review changed (round 2, the last)
 
-- **#5 The strip's dropdown items** kept the time unshrinkable. They now give way as the rows do: the subject first, the time last. This is layout only, so no new test: it needs the list at 300 px with a second draft and a cross-year date.
+- **#5 The strip's dropdown items** kept the time unshrinkable. They now take the rows' structure, so the time reads whole while it fits and is cut only when it alone is too wide. This is layout only, with no new test at the 300 px width: that needs a second draft and a cross-year date.
 - **#4 Not changed:** a custom palette that sets `switch-off` translucent, used in Relief, composites its rim over the sunk track to about 2.8:1, and the import's warning reads the pair flat. It needs a hand-written translucent track and Relief at once. The built-in tokens are opaque, and a later custom-palette pass can require opacity.
