@@ -7,7 +7,8 @@ import { ago } from "~/lib/ago";
 import { useFilesOnTheirWay } from "~/lib/attachments";
 import { identitiesIn } from "~/lib/compose-fields";
 import { draftCommands } from "~/lib/draft-commands";
-import { editDraft, setDraftChecks, type LocalDraft } from "~/lib/drafts";
+import { removeQuotedText } from "~/lib/compose";
+import { setDraftChecks, type LocalDraft } from "~/lib/drafts";
 import { useForwardFiles } from "~/lib/forward-files";
 import { sentFiles } from "~/lib/inline-images";
 import { whoLabel } from "~/lib/people-label";
@@ -150,7 +151,7 @@ export function BeforeSend({ d, threadId, reader, load }: { d: LocalDraft; threa
       revealSummaryMessage(finding.messageIds[0]!);
       setDraftChecks(d.key, { replied: finding.messageIds });
     } else if (finding.kind === "quote") {
-      editDraft(d.key, { includeQuote: false });
+      removeQuotedText(d.key);
       backToText();
     } else {
       // the caret first: the picker gives focus back to the text, a file or not

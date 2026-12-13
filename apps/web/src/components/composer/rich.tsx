@@ -37,6 +37,7 @@ import {
 } from "@terno/ui/icons";
 import { TextSelection, type EditorState } from "prosemirror-state";
 import { closeHistory, undo, undoDepth, redoDepth } from "prosemirror-history";
+import { takeOutsideStep } from "./outside-step";
 import { Fragment, Node as PMNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { Fragment as ReactFragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -254,6 +255,8 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           files: (files, coords) => { if (viewRef.current) void placeFiles(draftKey, viewRef.current, files, coords, canMutate); },
           // plan 351: ↓ on the last line, into the signature
           leave: (direction) => direction === "down" && focusSignature(draftKey),
+          // what was done last outside the text (Remove quoted text) goes back first, while nothing was typed since
+          undo: () => !!viewRef.current && canMutate() && takeOutsideStep(draftKey, viewRef.current.state.doc),
         },
       });
       const view = editor.view;

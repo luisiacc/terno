@@ -354,6 +354,8 @@ export interface EditorHooks {
    * signature under its text); true when one did.
    */
   leave?(direction: "up" | "down"): boolean;
+  /** ⌘Z: true when it took back a change made outside the text (Remove quoted text), before the text's own history */
+  undo?(): boolean;
 }
 
 /** The files a drop or paste carries (none for text, or ProseMirror's own drag). */
@@ -389,7 +391,7 @@ export function createPlugins(): Plugin[] {
     "Mod-]": COMMANDS.indent,
     "Mod-[": COMMANDS.outdent,
     "Mod-\\": COMMANDS.clear,
-    "Mod-z": undo,
+    "Mod-z": (state, dispatch, view) => (!!view && !!viewHooks.get(view)?.undo?.()) || undo(state, dispatch),
     "Mod-Shift-z": redo,
     "Mod-y": redo,
     // ⌘L: ⌘K is the palette's, in a draft too (its Insert snippet…)

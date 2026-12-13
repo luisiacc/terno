@@ -32,6 +32,7 @@ import { aiDraftHooks, isNote } from "./ai-draft-state";
 import { fromPlainText, parseHtml, toEmailHtml, toPlainText } from "@terno/richtext";
 import { parseAddressList } from "@terno/core";
 import { controllerFor } from "~/components/composer/controller";
+import { noteOutsideStep } from "~/components/composer/outside-step";
 import { cancelHeldSend, scheduledSnack, sendingSnack } from "./scheduled";
 import { holdSend } from "./held-sends";
 import { playSendSound, primeSendSound } from "./sounds";
@@ -1097,6 +1098,19 @@ export async function addressReply(key: string, threadId: number, person: { name
  * where a pinned draft lives (Codex's second code review). Focus goes back to the text; Undo takes out the people added
  * that are still Terno's, never one typed back in by hand.
  */
+/**
+ * Remove quoted text (the quote's own button, plan 433's line): the quote goes, and "Add it back" or ⌘Z in the text
+ * (while nothing was typed since) brings it back.
+ */
+export function removeQuotedText(key: string): boolean {
+  if (!editDraft(key, { includeQuote: false })) return false;
+  noteOutsideStep(key, () => {
+    const now = useDrafts.getState().drafts[key];
+    return !!now && !now.includeQuote && editDraft(key, { includeQuote: true });
+  });
+  return true;
+}
+
 export function ccOthers(key: string, people: readonly Address[]): boolean {
   const d = useDrafts.getState().drafts[key];
   if (!d || d.sending || d.recovery || d.mode !== "reply") return false;

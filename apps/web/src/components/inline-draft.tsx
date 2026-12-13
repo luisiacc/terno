@@ -20,7 +20,7 @@ import { useReplyAllAdds } from "./composer/cc-others";
 import { BeforeSend } from "./composer/before-send";
 import { ReplyOffers } from "./composer/reply-offers";
 import { useSentFileOffer } from "~/lib/sent-file-offer";
-import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
+import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, removeQuotedText, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
 import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
 import { RecipientInput, recipientSummary } from "./recipient-input";
@@ -423,7 +423,7 @@ function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
           <div className="mt-2 border-l-2 border-hairline pl-3 text-sm whitespace-pre-wrap text-muted-foreground">
             {/* plan 160: the measure on the text itself, inside the quote's bar and indent (Codex review) */}
             <div data-testid="compose-quote-text" className={READ_MEASURE}>{d.quotedText}</div>
-            <Button variant="link-secondary" className="mt-2 flex text-xs" onClick={() => editDraft(d.key, { includeQuote: false })} data-testid="compose-quote-remove">
+            <Button variant="link-secondary" className="mt-2 flex text-xs" onClick={() => removeQuotedText(d.key)} data-testid="compose-quote-remove">
               {t("compose.quote.remove")}
             </Button>
           </div>

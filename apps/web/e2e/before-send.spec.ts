@@ -92,6 +92,14 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(line(page)).toHaveCount(0);
     await expect(body).toBeFocused();
     await expect(composer(page)).toContainText("Quoted text removed");
+    // the last thing done is what ⌘Z takes back: the quote, not the typing before it (the UI rating)
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(composer(page).getByTestId("compose-quote")).toBeVisible();
+    await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    await expect(body).toHaveText("Sounds good, Thursday works.");
+    await expect(body).toBeFocused();
+    await line(page).getByTestId("before-send-fix").click();
+    await expect(composer(page)).toContainText("Quoted text removed");
     await composer(page).getByRole("button", { name: "Add it back" }).click();
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
   });
