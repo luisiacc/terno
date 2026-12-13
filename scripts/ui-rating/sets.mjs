@@ -31,6 +31,15 @@ const PA_SHOTS = ["p01-inbox-line", "p02-put-away", "p03-box-rule", "p04-box-ter
  */
 const PEOPLE_SHOTS = ["p01-people", "p02-person-hover", "p03-people-search", "p04-people-everyone", "p05-person-card", "p06-people-list-layout", "p07-people-small"];
 
+/**
+ * Plans 433–435, the council's three, from a seed (apps/backend-dev/src/council-seed.ts): the composer's line above Send
+ * when someone replied since, when the quoted history reaches someone new and when a file is mentioned but missing (433);
+ * the file you sent before, offered on the quote's line (434); the Send later menu's "Don't send if they reply" and the
+ * scheduled reply that says so, in the reader and the drafts strip (435). ◆ also in 1100x700 (`-small`).
+ */
+export const COUNCIL_SMALL = ["c01-replied", "c04-file-offer", "c05-send-later"];
+const COUNCIL_SHOTS = ["c01-replied", "c02-quote", "c03-attachment", "c04-file-offer", "c05-send-later", "c06-scheduled"];
+
 export const SETS = {
   everyday: {
     brief: "brief.md",
@@ -56,6 +65,11 @@ export const SETS = {
     brief: "brief-people.md",
     screens: ["people_list", "person_page", "person_card"],
     shots: PEOPLE_SHOTS,
+  },
+  council: {
+    brief: "brief-council.md",
+    screens: ["before_send", "file_offer", "send_unless_reply"],
+    shots: COUNCIL_SHOTS.flatMap((s) => (COUNCIL_SMALL.includes(s) ? [s, `${s}-small`] : [s])),
   },
 };
 

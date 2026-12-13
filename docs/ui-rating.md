@@ -60,6 +60,18 @@ pnpm ui:rate --screens putaway --out /tmp/terno-scratch/rating/pa-r01
 pnpm ui:gate /tmp/terno-scratch/rating/pa-r01
 ```
 
+## The council set (plans 433–435)
+
+The composer's guardrails and Send later's condition get a set of their own, `--screens council`: three screens, `before_send` (`c01` the line above Send after Ben replied, `c02` quoted history reaching someone new in Cc, `c03` a file mentioned and none attached), `file_offer` (`c04` the file you sent Ana before, offered on the quote's line beside "Add Bob to Cc") and `send_unless_reply` (`c05` the Send later menu open with "Don't send if they reply", `c06` the reply scheduled with it, in the reader and the drafts strip); `c01`, `c04` and `c05` also in 1100x700 (`-small`). No AI. Each rater hears the rated region of each shot (`brief-council.md`).
+
+Every launch starts from a seed (`--seed`, default `/tmp/terno-scratch/rating/council-seed`): the desktop's demo mailbox as its first launch makes it (the demo edition, AI off), plus four conversations on Acme Studio dated up to the AI set's instant, read on its clock as Put away's are. The demo mailbox gets no mail while it runs, so `c01` is reached on mail already there: the conversation is read on showing, marked unread by hand (⌘⇧U leaves Ben's newest message unread), and Ana's message answered from its own menu. Make the seed again whenever the store's schema changes:
+
+```sh
+pnpm --filter @terno/backend-dev exec tsx src/council-seed.ts --out /tmp/terno-scratch/rating/council-seed
+pnpm ui:rate --screens council --out /tmp/terno-scratch/rating/council-r01
+pnpm ui:gate /tmp/terno-scratch/rating/council-r01
+```
+
 ## What's scored
 
 Each screen gets an overall and eleven facets. Each facet has a score and `improve`, the specific change that would raise it, so a low number always says what to do.

@@ -3,7 +3,7 @@
 // no project instructions, no memory, no earlier round, no idea how many rounds there were or what changed.
 // `--screens ai` rates plan 161's AI screens with their own brief, on Pro's real models (keys from the owner's .env,
 // keys.mjs), or on the local stand-in with `--ai stub`.
-//   node scripts/ui-rating/rate.mjs --out <dir> [--screens everyday|ai|whatmatters|putaway] [--seed <dir>] [--ai real|stub] [--designs lumen,macos] [--raters claude,codex] [--parallel 6] [--allow-dirty]
+//   node scripts/ui-rating/rate.mjs --out <dir> [--screens everyday|ai|whatmatters|putaway|people|council] [--seed <dir>] [--ai real|stub] [--designs lumen,macos] [--raters claude,codex] [--parallel 6] [--allow-dirty]
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -31,8 +31,11 @@ const keys = ai === "real" ? readKeys(envFile()) : null;
  * Plan 214: What matters' set starts every launch from a seed (harness.mjs `seedProfile`): the demo mailbox's database after
  * `pnpm dev:demo-ai` prepared it, its readers' queues emptied. Frozen with the round and hashed into round.json.
  */
-const seed = set === "whatmatters" ? flag("seed", "/tmp/terno-scratch/rating/wm-seed") : set === "putaway" ? flag("seed", "/tmp/terno-scratch/rating/pa-seed") : null;
-if (seed && !existsSync(join(seed, "terno.db"))) throw new Error(`--seed ${seed} holds no terno.db: this set rates a prepared mailbox (plan 214; Put away's: put-away-seed.ts, plan 282)`);
+const SEEDS = { whatmatters: "/tmp/terno-scratch/rating/wm-seed", putaway: "/tmp/terno-scratch/rating/pa-seed", council: "/tmp/terno-scratch/rating/council-seed" };
+const seed = SEEDS[set] ? flag("seed", SEEDS[set]) : null;
+if (seed && !existsSync(join(seed, "terno.db"))) throw new Error(`--seed ${seed} holds no terno.db: this set rates a prepared mailbox (plan 214; Put away's: put-away-seed.ts, plan 282; the council's: council-seed.ts)`);
+/** Put away's and the council's launches read the clock at the rating's instant, so their seeded mail is always this week */
+const clocked = set === "putaway" || set === "council";
 const secrets = keys?.secrets ?? [];
 if (keys) guardOutput(secrets);
 const designs = flag("designs", DESIGNS.join(",")).split(",");
@@ -95,7 +98,7 @@ function freeze() {
   const pnpmDir = join(repo, "node_modules/.pnpm");
   const core = readdirSync(pnpmDir).find((d) => d.startsWith("playwright-core@"));
   cpSync(join(pnpmDir, core, "node_modules/playwright-core"), join(app, "node_modules/playwright-core"), { recursive: true, dereference: true });
-  for (const f of ["harness.mjs", "capture.mjs", "sets.mjs", "model-stub.mjs", "keys.mjs", "brief.md", "brief-ai.md", "brief-wm.md", "brief-pa.md", "brief-people.md"]) cpSync(join(here, f), join(runtime, f));
+  for (const f of ["harness.mjs", "capture.mjs", "sets.mjs", "model-stub.mjs", "keys.mjs", "brief.md", "brief-ai.md", "brief-wm.md", "brief-pa.md", "brief-people.md", "brief-council.md"]) cpSync(join(here, f), join(runtime, f));
   if (seed) cpSync(seed, join(runtime, "seed"), { recursive: true, filter: (f) => !/-(wal|shm)$/.test(f) });
   return runtime;
 }
@@ -122,7 +125,7 @@ function run(cmd, args, { cwd, env, stdin, log, timeout }) {
  * harness reads the owner's .env itself (keys.mjs), at its default path or the one TERNO_RATING_ENV names.
  */
 function cleanEnv(runtime) {
-  const env = { UI_RATING_RUNTIME: runtime, ...(seed ? { UI_RATING_SEED: join(runtime, "seed") } : {}), ...(set === "putaway" ? { UI_RATING_CLOCK: "1" } : {}) };
+  const env = { UI_RATING_RUNTIME: runtime, ...(seed ? { UI_RATING_SEED: join(runtime, "seed") } : {}), ...(clocked ? { UI_RATING_CLOCK: "1" } : {}) };
   for (const k of ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "TERM", "TERNO_RATING_ENV"]) if (process.env[k]) env[k] = process.env[k];
   return env;
 }
@@ -148,6 +151,9 @@ const HANDS_ON = {
   putaway: (full) => full
     ? "Try at least: the Inbox's line about mail put away and its Review; Put away from the sidebar (under More) and its help; open each kind of item and read why it's there; Back to Inbox and its Undo (z); Not Recibos, Don't file … automatically and their Undo; a rule that's off (turn one off in Rules) and Bring back all it put away; several selected and back at once; the right-click menu; search from Put away and Esc back; and a smaller window (about 1100x700)."
     : "Try at least, Put away as this style draws it: the Inbox's line, the list with its sections and each row's reason, the reason box in the reader with its actions, in light and dark, plus any other flow you need to score the screen honestly. Judge contrast with particular care, in both modes.",
+  council: (full) => full
+    ? "Try at least: in Moving the launch review, mark it unread (⌘⇧U), reply to Ana's message from its own menu and use Read it on the line that appears; in Venue for the offsite, reply, add someone new in Cc, then Remove quoted text and Add it back, and the line's ×; in a reply, write that you've attached something, then Attach a file (cancel the picker) and the ×; in Q1 retainer proposal, reply, then open the offered file, Attach it, remove it again and use the offer's ×; in Signed contract for the Lisbon project, reply, open Send later (the clock beside Send), reach Don't send if they reply by keyboard, turn it on and schedule for tomorrow, then read the reader's line and the drafts strip's row and open it; and a smaller window (about 1100x700)."
+    : "Try at least, as this style draws them: the line above Send (someone replied, quoted history reaching someone new, a missing file) with its action and ×, the offered file on the quote's line beside Add … to Cc, the Send later menu with Don't send if they reply, and the scheduled reply in the reader and the drafts strip, in light and dark, plus any other flow you need to score a cell honestly. Judge contrast with particular care, in both modes.",
   people: (full) => full
     ? "Try at least, with `ai: \"stub\"`: open People from the sidebar; move through the people with j and k; type in its search (a name's start, a company's domain) and leave it with Esc; open a person, hover an item and use Done, then Undo; use Later; open an item's conversation and come back with Esc; scroll to Everyone; in a conversation with several people, hover a person's chip under the subject and open it (its card), then Open in People; switch Settings → Appearance → Layout to List and open a person there, then come back; and a smaller window (about 1100x700)."
     : "Try at least, with `ai: \"stub\"`, People as this style draws it: the list and a person's page, an item hovered, the search, Everyone, a person's card in a conversation's chip, in light and dark, plus any other flow you need to score a cell honestly. Judge contrast with particular care, in both modes.",

@@ -3,8 +3,9 @@
 // keys.mjs), or on the local stand-in with `--ai stub`.
 // `--screens whatmatters` shoots What matters alone (plan 214), on the same real models; `--screens putaway`, Put away
 // (plan 282) on its seed.
-// `--screens people` shoots People (plan 281), on the local stand-in unless `--ai real`.
-//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people] [--ai real|stub]
+// `--screens people` shoots People (plan 281), on the local stand-in unless `--ai real`; `--screens council`, plans
+// 433–435's composer lines and Send later switch, on their seed.
+//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council] [--ai real|stub]
 import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -643,6 +644,129 @@ async function peoplePass(design, mode, dir, ai) {
   } finally { await close(); }
 }
 
+/**
+ * Plans 433–435: the council's three, on their seed (council-seed.ts) at the rating's instant, each reached as a person
+ * would. 433's replied line: the conversation is read on showing, marked unread by hand (⌘⇧U leaves Ben's newest
+ * message unread), then Ana's message answered from its own menu; its quote line: someone new in Cc; its attachment
+ * line: a sentence that sends a file. 434's offer: a reply to Ana asking for the proposal again. 435's switch: a nudge to
+ * Hugo, the Send later menu open, then scheduled for tomorrow with the switch on. Each draft but the last is discarded
+ * after its shot, so the drafts strip at the end holds only the scheduled reply.
+ */
+async function councilPass(design, mode, dir) {
+  const { app, page, close } = await launch({ design, dark: mode === "dark", clock: true });
+  const rows = page.getByTestId("thread-row");
+  const reader = page.getByTestId("reader");
+  const composer = reader.getByTestId("composer");
+  const body = composer.getByTestId("compose-body");
+  const blur = () => page.evaluate(() => document.activeElement?.blur());
+  const still = async () => {
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || !(Number(a.effect?.getComputedTiming().endTime) <= 1000)));
+    await page.waitForTimeout(400);
+  };
+  const noSnacks = async () => {
+    for (const x of await page.getByTestId("snack-close").all()) if (await x.isVisible()) await x.click({ timeout: 2000 }).catch(() => {});
+    await page.getByTestId("snack").first().waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+  };
+  const s = async (name, { small = false } = {}) => {
+    await noSnacks();
+    await still();
+    await shot(page, `${name}-${mode}`, dir);
+    if (!small) return;
+    await resize(app, 1100, 700);
+    await page.waitForFunction(() => innerWidth === 1100);
+    await still();
+    await shot(page, `${name}-small-${mode}`, dir);
+    await resize(app, 1440, 900);
+    await page.waitForFunction(() => innerWidth === 1440);
+    await still();
+  };
+  const open = async (subject) => {
+    await rows.filter({ hasText: subject }).first().click();
+    await reader.getByTestId("reader-subject").filter({ hasText: subject }).waitFor();
+    await page.waitForTimeout(800);
+  };
+  /** the reply its own way: r on the conversation, the body focused */
+  const reply = async () => {
+    await blur();
+    await page.keyboard.press("r");
+    await body.waitFor();
+    await body.click();
+  };
+  const discard = async () => {
+    await composer.getByTestId("compose-discard").click();
+    await composer.waitFor({ state: "detached" });
+    // its "Draft discarded" snack comes a moment after the composer goes; closed, so no later shot holds it
+    await page.getByTestId("snack").first().waitFor({ timeout: 5000 }).catch(() => {});
+    await noSnacks();
+  };
+  try {
+    await page.waitForTimeout(1500);
+
+    // 433: Ben replied. Read on showing, marked unread by hand, and Ana's message answered from its own menu.
+    await open("Moving the launch review");
+    await blur();
+    await page.keyboard.press("Meta+Shift+U");
+    await page.waitForTimeout(600);
+    // her message is folded above Ben's: unfolded, then its own menu
+    await reader.getByText("Can we move the launch review to Thursday").first().click();
+    const ana = reader.locator("article[data-message-id]").filter({ hasText: "Ana Ruiz" }).filter({ has: page.getByTestId("message-more") }).first();
+    await ana.getByTestId("message-more").first().click();
+    await page.getByTestId("message-menu-reply").click();
+    await body.waitFor();
+    await body.click();
+    await page.keyboard.type("Hi Ana,\n\nThursday at 10 works for me. I'll ask finance for the numbers today.");
+    await composer.locator("[data-testid=before-send][data-kind=replied]").waitFor({ timeout: 15_000 });
+    await s("c01-replied", { small: true });
+    await discard();
+
+    // 433: someone new in Cc while the quote stays
+    await open("Venue for the offsite");
+    await reply();
+    await page.keyboard.type("Hi Dana,\n\nThe old mill gets my vote. I'm adding Cy, who'll handle the catering.");
+    await composer.getByTestId("compose-show-cc").click();
+    await composer.getByTestId("compose-cc").fill("Cy Park <cy.park@brightside.example>");
+    await composer.getByTestId("compose-cc").press("Enter");
+    await composer.locator("[data-testid=before-send][data-kind=quote]").waitFor({ timeout: 15_000 });
+    await s("c02-quote");
+    await discard();
+
+    // 433: a file mentioned, none attached
+    await reply();
+    await page.keyboard.type("Hi Dana,\n\nI've attached my notes from both visits. The old mill gets my vote.");
+    await composer.locator("[data-testid=before-send][data-kind=attachment]").waitFor({ timeout: 15_000 });
+    await s("c03-attachment");
+    await discard();
+
+    // 434: Ana asks for the proposal again; the file sent her on Oct 15 is offered, beside plan 353's Cc offer
+    await open("Q1 retainer proposal");
+    await reply();
+    await composer.getByTestId("compose-sent-file").waitFor({ timeout: 15_000 });
+    await page.keyboard.type("Hi Ana,\n\nOf course, here it is again.");
+    await s("c04-file-offer", { small: true });
+    await discard();
+
+    // 435: a nudge to Hugo, the Send later menu open (its switch as a new device has it: off)
+    await open("Signed contract for the Lisbon project");
+    await reply();
+    await page.keyboard.type("Hi Hugo,\n\nJust checking in on the signed contract from yesterday. Could you send it over this morning?");
+    await composer.getByTestId("compose-send-later").click();
+    const popover = page.getByTestId("send-later-popover");
+    await popover.getByTestId("send-later-unless-reply-switch").waitFor();
+    await s("c05-send-later", { small: true });
+    if (!(await popover.isVisible())) await composer.getByTestId("compose-send-later").click();
+    await popover.getByTestId("send-later-unless-reply-switch").click();
+    await popover.locator("[data-testid=send-later-unless-reply-switch][aria-checked=true]").waitFor();
+    await popover.getByTestId("send-later-tomorrow").click();
+    await page.getByTestId("reader-scheduled").filter({ hasText: "unless they reply" }).waitFor();
+    await noSnacks();
+    await s("c06-scheduled");
+  } catch (error) {
+    await page.screenshot({ path: join(dir, `FAILED-${mode}.png`) }).catch(() => {});
+    throw error;
+  } finally { await close(); }
+}
+
 const args = process.argv.slice(2);
 const set = screensFlag(args);
 const ai = aiFlag(args);
@@ -650,7 +774,7 @@ const [design, dir, only] = args.filter((a, i) => !a.startsWith("--") && args[i 
 if (!design || !dir) throw new Error("usage: capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway] [--ai real|stub]");
 try {
   mkdirSync(dir, { recursive: true });
-  for (const mode of only ? [only] : ["light", "dark"]) await (set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : pass(design, mode, dir));
+  for (const mode of only ? [only] : ["light", "dark"]) await (set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : pass(design, mode, dir));
   // every file of the set, or the capture failed
   const missing = shotFiles(set).filter((f) => (!only || f.endsWith(`-${only}.png`)) && !existsSync(join(dir, f)));
   if (missing.length) throw new Error(`capture ${set} is missing ${missing.join(", ")}`);
