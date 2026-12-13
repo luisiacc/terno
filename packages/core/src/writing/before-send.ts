@@ -54,6 +54,18 @@ export function withChecks(was: DraftChecks | null | undefined, add: DraftChecks
   return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment || add.attachment ? { attachment: true as const } : {}), ...(sentFile ? { sentFile } : {}) };
 }
 
+/** The checks with some taken out again (an Undo of ×, rating round 2): anything added since stays. */
+export function withoutChecks(was: DraftChecks | null | undefined, remove: DraftChecks): DraftChecks {
+  const drop = <T>(a: readonly T[] | undefined, b: readonly T[] | undefined): T[] | undefined => {
+    const out = (a ?? []).filter((x) => !b?.includes(x));
+    return out.length ? out : undefined;
+  };
+  const replied = drop(was?.replied, remove.replied);
+  const quote = drop(was?.quote, remove.quote);
+  const sentFile = drop(was?.sentFile, remove.sentFile);
+  return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment && !remove.attachment ? { attachment: true as const } : {}), ...(sentFile ? { sentFile } : {}) };
+}
+
 /** My addresses in a conversation (`identitiesIn`). */
 export type IsMine = (email: string) => boolean;
 
@@ -131,7 +143,11 @@ export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
     /\b(?:i|we)(?:'ve| have)? (?:just |also |now )?(?:attached|enclosed)\b/,
     /\b(?:i'm|i am|we're|we are) (?:also |now )?attaching\b/,
     /^(?:attached|attaching|enclosed)\b/,
-    /(?:^|\b(?:please|kindly) )(?:find|see) (?:the )?(?:attached|enclosed)\b/,
+    // "Please see the attached plan", "You can find the attached deck": at a sentence's start or after a please, never
+    // "Did you see the attached…?" (rating round 2)
+    /(?:^|\b(?:please|kindly|you can|you could|you(?:'ll| will)) )(?:find|see|review|check|open|look at|take a look at|have a look at) (?:the |my |our )?(?:attached|enclosed)\b/,
+    // "You can find the plan attached", "Please see the signed contract enclosed"
+    /(?:^|\b(?:please|kindly|you can|you could|you(?:'ll| will)) )(?:find|see) (?:the |my |our )?(?:[a-z0-9-]+ ){1,3}(?:attached|enclosed)\b/,
     /\battached (?:please find|you(?:'ll| will) find|herewith)\b/,
     /\bhere(?:'s| is| are) (?:the |an |my |our )?attach(?:ment|ments|ed)\b/,
     /\b(?:i'm|i am|we're|we are) sending\b.{0,60}\b(?:attached|as an attachment)\b/,
@@ -145,6 +161,8 @@ export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
     new RegExp(`${NOT}\\b(?:he|hemos) adjuntado\\b`),
     new RegExp(`${NOT}\\bse adjunta(?:n)?\\b(?! (?:nada|ningun))`),
     /\b(?:encontraras|encontrara|encontraran|encuentras|encuentra|encuentran) adjunt[oa]s?\b/,
+    // "Mira el plan adjunto", "Revisa los archivos adjuntos": a sentence that opens on looking at it (rating round 2)
+    /^(?:por favor,? )?(?:ve|mira|revisa|consulta|abre|echa(?:le)? un (?:vistazo|ojo) a) (?:el |la |los |las |mi |mis |nuestro |nuestra |nuestros |nuestras )?(?:[a-z0-9-]+ ){0,3}adjunt[oa]s?\b/,
     new RegExp(`${NOT}\\b(?:te|le|les|os) (?:envio|enviamos|mando|mandamos|paso|pasamos|remito|remitimos|comparto|dejo)\\b.{0,60}\\b(?:adjunt[oa]s?|en (?:el )?adjunto)\\b`),
   ],
 };
@@ -155,6 +173,11 @@ const EVERY_PHRASE = Object.values(ATTACH_PHRASES).flat();
 const STATED = /\b(?:is|are) (?:also |now )?attached(?: (?:here|below|to this (?:email|message)))?(?:,? (?:as (?:requested|promised|discussed|agreed)|for your (?:review|reference|records)))?$/;
 /** …with no no, condition or ask in it ("I don't know if it's attached", "Please check the file is attached") */
 const HEDGED = /\b(?:not|no|if|whether|where|why|how|when|check|make sure|ensure|confirm|verify)\b|n't/;
+/** "El plan está adjunto.", the same in Spanish (accents gone: `normalizeText`) */
+const STATED_ES = /\b(?:esta|estan) (?:ya |tambien )?adjunt[oa]s?(?: (?:aqui|abajo|a este (?:correo|mensaje)))?$/;
+const HEDGED_ES = /\b(?:no|si|que|donde|por que|como|cuando|revisa|comprueba|confirma|asegurate|verifica)\b/;
+/** "Hi Dana, …", "Hola Ana, …": a greeting's clause before the sentence proper, which then starts after it (rating round 2) */
+const GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|thanks|thank you|hola|buenas|buenos dias|buenas tardes|estimad[oa]s?|querid[oa]s?|gracias)\b[^,.!?]{0,40},\s*/;
 /** a question that offers rather than sends: "¿Te lo adjunto?", "¿Quieres que te adjunte el contrato?" */
 const OFFERS = /^(?:(?:te|le|les|os) )?(?:(?:lo|la|los|las) )?adjunt|\bque (?:te|le|les|os) (?:lo |la |los |las )?adjunte(?:mos)?\b/;
 
@@ -174,12 +197,13 @@ function sentenceSays(piece: string): boolean {
   let s = opened;
   while (s && "(¡¿".includes(s[0]!)) s = s.slice(1).trimStart();
   if (!/adjunt|attach|enclos/.test(s)) return false;
+  s = s.replace(GREETING, "");
   if (asks && OFFERS.test(s)) return false;
   if (EVERY_PHRASE.some((re) => re.test(s))) return true;
   const question = /\?\s*$/.test(s);
   let body = s.trimEnd();
   if (".!;:".includes(body.slice(-1))) body = body.slice(0, -1).trimEnd();
-  return !question && !asks && STATED.test(body) && !HEDGED.test(body);
+  return !question && !asks && ((STATED.test(body) && !HEDGED.test(body)) || (STATED_ES.test(body) && !HEDGED_ES.test(body)));
 }
 
 export function mentionsAttachment(text: string): boolean {

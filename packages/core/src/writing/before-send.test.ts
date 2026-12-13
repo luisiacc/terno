@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Address, MessageDetail, ThreadDetail } from "../types";
-import { beforeSendFinding, DRAFT_CHECKS_MAX, draftChecksSchema, mentionsAttachment, quoteDismissal, quoteNewcomers, repliedSince, withChecks } from "./before-send";
+import { beforeSendFinding, DRAFT_CHECKS_MAX, draftChecksSchema, mentionsAttachment, quoteDismissal, quoteNewcomers, repliedSince, withChecks, withoutChecks } from "./before-send";
 
 describe("mentionsAttachment: someone else's attachment isn't yours to send", () => {
   it.each([
@@ -96,6 +96,31 @@ function msg(id: number, date: number, from: Address, over: Partial<MessageDetai
   };
 }
 const thread = (messages: MessageDetail[]): ThreadDetail => ({ thread: { id: 1, inInbox: true, inTrash: false, inSpam: false } as ThreadDetail["thread"], messages });
+
+describe("mentionsAttachment: rating round 2's misses", () => {
+  it.each([
+    "Hi Dana, see the attached plan.",
+    "see the attached plan",
+    "Hi Dana, attached is the plan.",
+    "You can find the plan attached.",
+    "Please take a look at the attached deck.",
+    "Mira el archivo adjunto.",
+    "Revisa los planos adjuntos, por favor.",
+    "Hola Ana, adjunto el plan.",
+    "El plan está adjunto.",
+    "Los contratos ya están adjuntos.",
+  ])("%s", (text) => expect(mentionsAttachment(text)).toBe(true));
+  it.each([
+    "Did you see the attached plan?",
+    "Hi Ana, thanks for the attached contract.",
+    "Hi Dana, I couldn't find the attachment.",
+    "No encuentro el plan adjunto.",
+    "¿Viste el plan adjunto?",
+    "No sé si está adjunto.",
+    "¿Está adjunto?",
+    "Comprueba que el plan está adjunto.",
+  ])("not: %s", (text) => expect(mentionsAttachment(text)).toBe(false));
+});
 
 describe("repliedSince", () => {
   const source = msg(1, 1000, ana);
@@ -195,5 +220,14 @@ describe("the draft's checks", () => {
     expect(draftChecksSchema.safeParse({ attachment: false }).success).toBe(false);
     expect(draftChecksSchema.safeParse({ other: 1 }).success).toBe(false);
     expect(draftChecksSchema.safeParse({ replied: [0] }).success).toBe(false);
+  });
+});
+
+describe("withoutChecks (an Undo of ×, rating round 2)", () => {
+  it("takes out only what it names; anything added since stays", () => {
+    expect(withoutChecks({ replied: [1, 2], quote: ["7:a"], attachment: true, sentFile: [5, 9] }, { sentFile: [5] })).toEqual({ replied: [1, 2], quote: ["7:a"], attachment: true, sentFile: [9] });
+    expect(withoutChecks({ attachment: true, replied: [3] }, { attachment: true })).toEqual({ replied: [3] });
+    expect(withoutChecks({ quote: ["7:a", "7:b"] }, { quote: ["7:a", "7:b"] })).toEqual({});
+    expect(withoutChecks(null, { replied: [1] })).toEqual({});
   });
 });
