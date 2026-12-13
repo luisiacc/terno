@@ -35,6 +35,7 @@ vi.mock("../client-context", () => ({ useClient: () => null }));
 vi.mock("../lib/boot", () => ({ useBoot: () => null }));
 vi.mock("../lib/space", () => ({ useSpace: () => ({}) }));
 vi.mock("../lib/composer", () => ({ composer: {} }));
+vi.mock("../lib/copy", () => ({ copyText: async () => true }));
 vi.mock("../lib/haptics", () => ({ haptic: {} }));
 vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("../lib/use-rpc", () => ({ useRpc: (_m: string, params: unknown) => (h.asked.push(params), h.answer) }));

@@ -1894,6 +1894,7 @@ const es = {
   "reader.morePeople": "+{count}",
   "reader.showPeople": { one: "Mostrar # persona más", other: "Mostrar # personas más" },
   "people.newMessage": "Nuevo mensaje a {name}",
+  "people.copyAddress": "Copiar dirección",
   "people.replyOnly": "Responder solo a {name}",
   "people.conversations": "Conversaciones con {name}",
   // plan 281: People
@@ -4792,6 +4793,10 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.reader.missing": "Esta conversación ya no está aquí. Puede que se haya eliminado en otro dispositivo.",
   "mobile.reader.otherSpace": "Esta conversación es de una cuenta que no está en este espacio.",
   "mobile.reader.person": "Más sobre {name}",
+  "mobile.reader.copyAddress": "Copiar dirección, {address}",
+  "mobile.reader.unfoldSubject": "Mostrar el asunto completo",
+  "mobile.copied": "Copiado",
+  "mobile.copyFailed": "No se pudo copiar",
   "mobile.tab.mail": "Correo",
   "mobile.drafts": "Borradores",
   "mobile.drafts.gone": "Este borrador ya se envió o se eliminó.",

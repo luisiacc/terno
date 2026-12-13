@@ -29,19 +29,24 @@ import { Icon } from "../ui/icon";
 import { Pill, ripple, showsPressed } from "../ui/kit";
 import { MailFrame, openWebLink } from "../ui/mail-frame";
 import { ReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
-import { ReaderToolbar } from "../ui/reader-toolbar";
+import { backBelow, ReaderToolbar } from "../ui/reader-toolbar";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { Subject } from "../ui/reader-subject";
 import { useReduceMotion } from "../ui/reduce-motion";
 import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
 import { useHidesTabBar } from "../ui/tab-bar";
-import type { MenuEntry } from "../ui/menu-store";
+import { useOwnedMenu, type MenuEntry } from "../ui/menu-store";
 import { MessageHeader } from "../ui/message-header";
+import { PersonMenuOwner } from "../ui/person-card";
 import { moveEntry, readerMore, threadMenu, type ThreadActs } from "../ui/thread-menu";
 import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
 import { type } from "../ui/type";
 import { haptic } from "../lib/haptics";
-import { useConversationFeedback } from "../lib/nav-feedback";
+import { backByHand, useConversationFeedback } from "../lib/nav-feedback";
+import { readerExit } from "../lib/reader-exit";
 
 /**
  * The conversation (design 04-reader), pushed with iOS's own transition in whichever tab's stack opened it: its subject,
@@ -104,10 +109,17 @@ export function Reader({ tab }: { tab: ListTab }) {
   const draftsRead = allDrafts !== undefined || draftsError !== null;
   // the AI card's: what Reply opened by hand tells it (plan 380 §4)
   const ai = useRef<ReaderAiHandle | null>(null);
+  // plan 436: Back in the bottom bar where it shows (iOS 18+, Android), never in a preview; it and an act's leaving are one
+  // exit, taken once (`readerExit`)
+  const below = backBelow();
+  const [exit] = useState(() =>
+    readerExit({ focused: () => navigation.isFocused(), canGoBack: () => router.canGoBack(), back: () => router.back(), home: () => router.replace("/mail"), felt: backByHand }),
+  );
+  const back = useCallback(() => exit(true), [exit]);
   if (outside) {
     return (
       <>
-        <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false }} />
+        <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false, headerShown: true }} />
         <Empty text={t("mobile.reader.otherSpace")}>
           <Pill filled label={t("review.empty.inbox")} onPress={() => router.replace("/mail")} />
         </Empty>
@@ -118,28 +130,37 @@ export function Reader({ tab }: { tab: ListTab }) {
     // a link to a conversation that isn't here (gone, or a stale deep link): say so, and the way back
     return (
       <>
-        <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false }} />
+        {/* shown again: a load that failed may have started bare (Astra's code review, 2) */}
+        <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false, headerShown: true }} />
         <Empty text={t("mobile.reader.missing")}>
           <Pill filled label={t("review.empty.inbox")} onPress={() => router.replace("/mail")} />
         </Empty>
       </>
     );
   }
+  // plan 436: where Back is in the bar the page has no header; it starts under the status bar, which fades over it
+  const bare = below && !preview;
   return (
-    <>
-      <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false }} />
+    // never flattened away, or VoiceOver's escape goes with it (Astra's code review, 5)
+    <View collapsable={false} style={styles.screen} onAccessibilityEscape={bare ? back : undefined}>
+      <Stack.Screen options={{ title: "", headerLargeTitleEnabled: false, ...(below ? { headerShown: false } : {}) }} />
       {!data ? (
-        <View style={[styles.wait, { backgroundColor: p.bg }]}>
-          <ActivityIndicator accessibilityLabel={t("mobile.loading")} />
-        </View>
+        <>
+          <View style={[styles.wait, { backgroundColor: p.bg }]}>
+            <ActivityIndicator accessibilityLabel={t("mobile.loading")} />
+          </View>
+          {/* a slow load still has its way back (Codex's critique, 2) */}
+          {bare && <ReaderToolbar id={threadId} buttons={[]} back={back} />}
+        </>
       ) : (
         <>
-          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} inert={preview} bare={bare} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
-          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => navigation.isFocused() && router.canGoBack() && router.back(), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
+          {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} back={bare ? back : null} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => exit(false), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
       )}
-    </>
+      {bare && <TopFade />}
+    </View>
   );
 }
 
@@ -163,7 +184,7 @@ const felt = (e: MenuEntry, hold: ActHold): MenuEntry => {
   };
 };
 
-function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; within: readonly number[] | null; acts: ThreadActs }) {
+function Toolbar({ data, draft, ai, within, back, acts: given }: { data: ThreadDetail; draft: Draft | null; ai: { current: ReaderAiHandle | null }; within: readonly number[] | null; back: (() => void) | null; acts: ThreadActs }) {
   const thread = data.thread;
   // plan 400 (Astra's review, 14): while an act runs the toolbar's buttons are disabled, so nothing is done twice; a
   // failure keeps the conversation (its snack says why), one that took it out of the list goes back as it did
@@ -192,7 +213,7 @@ function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail;
   ];
   // the place's first two acts as buttons (Archive, Delete; Not spam …), Reply, then More
   const buttons = [...place.slice(0, 2).map((e) => felt(e, hold)), reply, { key: "more", label: t("threadMenu.more"), icon: "more" as const, choices: readerMore(thread, acts, place, lead) }];
-  return <ReaderToolbar id={thread.id} buttons={buttons} disabled={busy} />;
+  return <ReaderToolbar id={thread.id} buttons={buttons} disabled={busy} back={back} />;
 }
 
 /**
@@ -200,7 +221,7 @@ function Toolbar({ data, draft, ai, within, acts: given }: { data: ThreadDetail;
  * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out, and kept there while what's above
  * it grows, until the user takes the scroll view (plan 400, Astra's review, 13: `readerAnchor`).
  */
-function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; inert: boolean; bare: boolean; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -225,49 +246,62 @@ function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImage
   const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [anchor] = useState(readerAnchor);
   const header = useHeaderHeight();
-  const inset = Platform.OS === "ios" ? header : 0;
+  const insets = useSafeAreaInsets();
+  // the page runs under what covers its top: the header, or with none the status bar (plan 436, Codex's critique, 4); on
+  // Android the content is padded below the status bar, on iOS the automatic inset does it
+  const inset = bare ? insets.top : Platform.OS === "ios" ? header : 0;
+  // plan 436: a conversation of one message opens like its row, its sender over the subject; of several, each keeps its own
+  const lead = messages.length === 1 ? messages[0]! : null;
+  // a sender's card is the conversation's: a reply arriving (the lead header gone) never closes it (Astra's code review, 7)
+  const cards = useOwnedMenu(thread.id);
   const to = (y: number | null) => {
     if (y !== null) scroll.current?.scrollTo({ y, animated: false });
   };
   const reached = (y: number) => to(anchor.placed(y, inset));
   return (
-    <ScrollView
-      ref={scroll}
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: p.bg }}
-      contentContainerStyle={styles.page}
-      onContentSizeChange={at === null ? undefined : () => to(anchor.resized(inset))}
-      onTouchStart={anchor.release}
-      onScrollBeginDrag={anchor.release}
-      onMomentumScrollBegin={anchor.release}
-      // a tap on the status bar takes the reader to the top: the user's own move too (Astra's code review of plan 400, 7)
-      onScrollToTop={anchor.release}
-    >
-      <Text accessibilityRole="header" style={[styles.subject, { color: p.ink }]}>
-        {thread.subject || t("common.noSubject")}
-      </Text>
-      {ai && <ReaderAi detail={data} drafts={draftsRead ? drafts : null} handle={ai} />}
-      {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
-      <ThreadFollowups thread={thread} messages={messages} />
-      {messages.map((m, i) => (
-        <Message key={m.id} message={m} first={i === 0} onPlaced={m.id === at ? reached : undefined} open={isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} />
-      ))}
-      {drafts.map((d) => (
-        <Pressable
-          {...ripple(p)}
-          key={d.id}
-          accessibilityRole="button"
-          accessibilityLabel={`${t("compose.draft")}, ${d.bodyText.trim()}`}
-          onPress={() => void composer.open(client, { kind: "draft", draft: d }, boot?.accounts ?? [], ids)}
-          style={({ pressed }) => [styles.message, styles.draft, { borderTopColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
-        >
-          <Text style={[styles.draftLabel, { color: p.danger }]}>{t("compose.draft")}</Text>
-          <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
-            {d.bodyText.trim() || t("compose.bodyPlaceholder.reply")}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+    <PersonMenuOwner.Provider value={cards}>
+      <ScrollView
+        ref={scroll}
+        contentInsetAdjustmentBehavior="automatic"
+        style={{ backgroundColor: p.bg }}
+        contentContainerStyle={[styles.page, bare && { paddingTop: (Platform.OS === "android" ? insets.top : 0) + TOP }]}
+        onContentSizeChange={at === null ? undefined : () => to(anchor.resized(inset))}
+        onTouchStart={anchor.release}
+        onScrollBeginDrag={anchor.release}
+        onMomentumScrollBegin={anchor.release}
+        // a tap on the status bar takes the reader to the top: the user's own move too (Astra's code review of plan 400, 7)
+        onScrollToTop={anchor.release}
+      >
+        {lead && (
+          // Ask's jump to the one message lands on its sender, at the top (Codex's critique, 5)
+          <View onLayout={lead.id === at ? (e) => reached(e.nativeEvent.layout.y) : undefined}>
+            <MessageHeader message={lead} open toggle={null} personTab={personTab} mine={mine} inert={inert} />
+          </View>
+        )}
+        <Subject subject={thread.subject} inert={inert} lead={lead !== null} />
+        {ai && <ReaderAi detail={data} drafts={draftsRead ? drafts : null} handle={ai} />}
+        {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
+        <ThreadFollowups thread={thread} messages={messages} />
+        {messages.map((m, i) => (
+          <Message key={m.id} message={m} first={i === 0} lead={lead !== null} inert={inert} onPlaced={m.id === at && !lead ? reached : undefined} open={lead !== null || isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} />
+        ))}
+        {drafts.map((d) => (
+          <Pressable
+            {...ripple(p)}
+            key={d.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${t("compose.draft")}, ${d.bodyText.trim()}`}
+            onPress={() => void composer.open(client, { kind: "draft", draft: d }, boot?.accounts ?? [], ids)}
+            style={({ pressed }) => [styles.message, styles.draft, { borderTopColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
+          >
+            <Text style={[styles.draftLabel, { color: p.danger }]}>{t("compose.draft")}</Text>
+            <Text numberOfLines={2} style={[styles.snippet, { color: p.ink2 }]}>
+              {d.bodyText.trim() || t("compose.bodyPlaceholder.reply")}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </PersonMenuOwner.Provider>
   );
 }
 
@@ -277,7 +311,7 @@ function Conversation({ data, at, personTab, drafts, draftsRead, ai, remoteImage
  * A long press on who sent it opens their page (what's open between you, your conversations), as the desktop's card does;
  * never for one of your own addresses (there's no page of you).
  */
-function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteImages, appearance, personTab, mine }: { message: MessageDetail; first: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null; mine: (email: string) => boolean }) {
+function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, spam, remoteImages, appearance, personTab, mine }: { message: MessageDetail; first: boolean; lead: boolean; inert: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null; mine: (email: string) => boolean }) {
   const p = usePalette();
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
   const client = useClient();
@@ -292,10 +326,11 @@ function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteIm
     [client, boot, message.accountId, ids],
   );
   return (
-    <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
-      <MessageHeader message={message} open={open} toggle={toggle} personTab={personTab} mine={mine} />
+    <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, lead && styles.leadMessage, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
+      {/* the one message's header leads the page, over the subject (plan 436) */}
+      {!lead && <MessageHeader message={message} open={open} toggle={toggle} personTab={personTab} mine={mine} inert={inert} />}
       {open && (
-        <Animated.View entering={fades ? OPENS : undefined} style={styles.body}>
+        <Animated.View entering={fades ? OPENS : undefined} style={!lead && styles.body}>
           {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} appearance={appearance} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}
           {files.length > 0 && <Files message={message} files={files} />}
         </Animated.View>
@@ -306,6 +341,30 @@ function Message({ message, first, onPlaced, open, fades, toggle, spam, remoteIm
 
 /** a body the user opens: its opacity alone, within the motion cap; its header stays still (plan 400, Astra's review, 14) */
 const OPENS = FadeIn.duration(80);
+
+/** plan 436: the page's own space above its first line, under the status bar */
+const TOP = 10;
+/** how far under the status bar the page fades out of sight */
+const FADE = 16;
+
+/** plan 436 (Neon's critique, 5): the status bar over a page with no header, the page's colour fading into the page */
+function TopFade() {
+  const p = usePalette();
+  const top = useSafeAreaInsets().top;
+  return (
+    <View pointerEvents="none" style={[styles.fade, { height: top + FADE }]}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset={top / (top + FADE)} stopColor={p.bg} stopOpacity={1} />
+            <Stop offset={1} stopColor={p.bg} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#fade)" />
+      </Svg>
+    </View>
+  );
+}
 
 /** a plain-text message, its quoted history folded until asked (plan 318) */
 function PlainBody({ text }: { text: string }) {
@@ -361,10 +420,12 @@ function Files({ message, files }: { message: MessageDetail; files: readonly Att
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
   page: { paddingHorizontal: metrics.gutter, paddingBottom: 40 },
   wait: { flex: 1, alignItems: "center", justifyContent: "center" },
-  subject: { ...type.title, marginTop: 8, marginBottom: 8 },
   message: { paddingVertical: 14 },
+  leadMessage: { paddingTop: 4 },
+  fade: { position: "absolute", top: 0, left: 0, right: 0 },
   draft: { borderTopWidth: StyleSheet.hairlineWidth, gap: 2 },
   draftLabel: { ...type.subhead, fontWeight: type.headline.fontWeight },
   // top-aligned: the sender's line stays where it is as the snippet under it goes and comes (plan 400, Astra's review, 14)

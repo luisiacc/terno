@@ -12,6 +12,8 @@ const ICONS = {
   open: { ios: "arrow.up.right.square", android: "open_in_new" },
   newsletters: { ios: "newspaper", android: "newspaper" },
   next: { ios: "chevron.right", android: "chevron_right" },
+  back: { ios: "chevron.left", android: "arrow_back" },
+  copy: { ios: "doc.on.doc", android: "content_copy" },
   up: { ios: "chevron.up", android: "expand_less" },
   down: { ios: "chevron.down", android: "expand_more" },
   calendar: { ios: "calendar", android: "calendar_today" },

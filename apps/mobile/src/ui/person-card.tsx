@@ -4,13 +4,14 @@ import type { ListPlace } from "@terno/client/thread-actions";
 import { personItemId, personItemThread, type MessageDetail, type PeopleFilter, type PersonPage, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useRouter, type Href } from "expo-router";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { aiFeaturesOffered } from "@terno/client/ai-offer";
 import { useBoot } from "../lib/boot";
 import { aiOffer } from "../lib/offer";
 import { composer } from "../lib/composer";
+import { copyText } from "../lib/copy";
 import { haptic } from "../lib/haptics";
 import { useSpace } from "../lib/space";
 import { useRpc } from "../lib/use-rpc";
@@ -20,6 +21,7 @@ import { useMenuSheetClose } from "./action-sheet";
 import { Avatar, colorOf } from "./avatar";
 import { ripple, showsPressed } from "./kit";
 import { useOwnedMenu } from "./menu-store";
+import { snack } from "./snack-store";
 import { type } from "./type";
 
 /** what's open between you, at most (their page has the rest, as the desktop's card) */
@@ -40,30 +42,41 @@ export function cardParts(page: PersonPage, except: number | null, now: number) 
 }
 
 /**
+ * Plan 436 (Astra's code review, 7): who owns the cards opened inside it (the reader's conversation), so the card closes
+ * when the conversation goes, never when a sender's header moves (a reply arriving takes the one message off the top).
+ */
+export const PersonMenuOwner = createContext<ReturnType<typeof useOwnedMenu> | null>(null);
+
+/**
  * Plan 422: a message's sender, held (or their face pressed): their card in the menu sheet, the desktop's chip menu, never
  * a push; New message (from the account it came to) and, where People is offered, Open in People under it, each once the
  * sheet has gone. Without People (AI not offered: the backend has no page for anyone) the card is who they are alone and
  * reads nothing (Astra's review, 1). None for your own messages (`mine`: the conversation's identities, aliases you send
  * as among them; a message sent from here), nor where nothing opens (`tab` null: a preview). The sheet closes if the
- * message goes; what it keeps of the message is its address, name, account and conversation (Astra's review, 6).
+ * message goes (in the reader, its conversation: `PersonMenuOwner`); what it keeps of the message is its address, name, account and conversation (Astra's review, 6).
  */
-export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "accountId" | "isSent" | "from">, tab: ListTab | null, mine: (email: string) => boolean): (() => void) | undefined {
+export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "accountId" | "isSent" | "from">, tab: ListTab | null, mine: (email: string) => boolean): ((felt?: unknown) => void) | undefined {
   const client = useClient();
   const boot = useBoot();
   const { ids, people } = useSpace();
   const router = useRouter();
-  const openMenu = useOwnedMenu(message.id);
+  const own = useOwnedMenu(message.id);
+  const openMenu = useContext(PersonMenuOwner) ?? own;
   const { email, name: given } = message.from;
   const { accountId, threadId } = message;
   if (!tab || !email || message.isSent || mine(email)) return undefined;
   const name = given || email;
   const accounts = boot?.accounts ?? [];
   const offered = !!boot && aiFeaturesOffered(aiOffer(boot));
-  return () => {
-    haptic.held();
+  // a long press is felt; a plain tap (`felt` false: plan 436, Neon's critique, 2) isn't, as iOS's own menus
+  return (felt?: unknown) => {
+    if (felt !== false) haptic.held();
     openMenu(
       [
         { key: "write", label: t("people.newMessage", { name }), icon: "compose", after: true, onPress: () => void composer.open(client, { kind: "new", accountId, to: email }, accounts, ids) },
+        // plan 436 (Codex's critique, 8): the address copies from the card too, so a sender with no name (whose address is
+        // the card's way in) can still copy it; the card has gone by then, so a failure is a snack (Astra's code review, 12)
+        { key: "copy", label: t("people.copyAddress"), icon: "copy", after: true, onPress: () => void copyText(email, snack.error) },
         ...(offered ? [{ key: "page", label: t("people.openIn"), icon: "person" as const, after: true, onPress: () => router.push(personHref(email, given, tab)) }] : []),
       ],
       undefined,

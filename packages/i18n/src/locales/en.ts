@@ -1914,6 +1914,7 @@ const en = {
   "reader.morePeople": "+{count}",
   "reader.showPeople": { one: "Show # more person", other: "Show # more people" },
   "people.newMessage": "New message to {name}",
+  "people.copyAddress": "Copy address",
   "people.replyOnly": "Reply to {name} only",
   "people.conversations": "Conversations with {name}",
   // plan 281: People
@@ -4860,6 +4861,10 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.reader.missing": "This conversation isn’t here anymore. It may have been deleted on another device.",
   "mobile.reader.otherSpace": "This conversation is in an account outside this space.",
   "mobile.reader.person": "More about {name}",
+  "mobile.reader.copyAddress": "Copy address, {address}",
+  "mobile.reader.unfoldSubject": "Show full subject",
+  "mobile.copied": "Copied",
+  "mobile.copyFailed": "Couldn’t copy",
   "mobile.tab.mail": "Mail",
   "mobile.drafts": "Drafts",
   "mobile.drafts.gone": "This draft was sent or deleted.",
