@@ -223,3 +223,36 @@ It sits in the quote row's aside, as "Add Ana to Cc" does: at the row's far end,
 - The pinned draft card and the floating composer.
 - Files older than the newest 5,000 sent messages: a per-recipient index, if wanted.
 - Remembering a dismissal across launches: it lives in memory per draft.
+
+## Revisions after the Codex review (plan)
+
+Twelve points. Eleven are taken; they change the design above as follows.
+
+1. **Who may receive the file.** The offer shows only while every address on the draft (To, Cc and Bcc) was a recipient of the message that carried the file. This is checked live as the recipients change, and again when Attach lands. A reply-all to people who never had the file, or a Reply-To that goes elsewhere, offers nothing. That's why `SentFiles` carries each message's recipients.
+2. **"You sent it" means sent.** Rows qualify on `is_sent = 1`, and not a draft, Spam or Trash. An unconfirmed local copy is excluded: a `local:` provider id without `sent_confirmed`, which covers a queued or failed send.
+   - Not plan 204's `TRUSTED_SENT`: that rule leaves out IMAP mail sent from another client, and that file is still the user's own.
+   - A forged message claiming my address would also have to name the asker as its recipient and carry a matching file. It lands in Spam, which is excluded.
+3. **Getting the bytes after a retry.**
+   - The lookup takes `only: messageId`, so the second call reads that one message whatever came since.
+   - The part is found again by name, type, size and content id, and by its place among identical siblings. Row ids change on capture.
+   - A retry that answers while the bytes are still missing says so: "Couldn't get {name} from your mail server. Try again."
+4. **Attach is one shot that survives typing.** It doesn't reuse forward's session-driven `adopt`. It shares `attachFiles`' shell instead: the uploads key ("Adding attachments…", and Send says it's still adding), the cancel watch, and `settledBudget`, which re-checks the budget when the draft changed meanwhile. That shell is extracted from `attachFilesNow` as `withDraftFiles(key, work)`, and both run in it. Refs that already existed are never discarded on failure. The `adoptRefs` refactor is dropped.
+5. **SQLite pages are real pages.** The inner query takes 500 rows in index order only, `(account, date, id)` with a `(date, id)` cursor. The outer query filters files, Spam and Trash; a `LIMIT` in a subquery keeps SQLite from flattening it. Recipients are read in JS through `recipientList`, so its size cap holds. The perf gate has sparse matches, look-alikes and oversized recipient lists, and measures the longest single page as well as the lookup.
+6. **The window, store by store.** IndexedDB's `sent` index is an unordered set, so it can't cut the same newest 5,000 without sorting every sent row. Its walk covers the account's whole `sent` index, in slices with a yield, the cheap `has_attachments` check first. Plan 133's `exactSent` does the same. The contract says "at least the newest 5,000". The conformance test holds both stores within that, and the perf gate runs IndexedDB with 20,000 sent rows.
+7. **The limit comes after the filters.** The limit is 50 messages. Messages in the conversation being replied in are always kept, whatever their number, because an ask that names nothing reads only those.
+8. **Names.**
+   - A short letter group runs together with the number after it ("W-9" → `w9`, "Q 3" → `q3`). A file whose name is only that is still a file.
+   - When the ask names a version ("v2", "the final one", "el definitivo"), versions count: "Proposal_v2" and "Proposal_v3" stay two files, and the one named wins.
+9. **The source.**
+   - The lookup takes the source message (`replyTo`), not an address. The store reads the asker from it and refuses one that's mine, in Spam or Trash, a list's (`list_id`), or bulk (`is_bulk`, the newsletter flag the renderer doesn't see).
+   - The ask is read again when the source's text changes (a body arriving after its headers), never per keystroke.
+   - Other people's signatures aren't known: only the `-- ` block and device lines go.
+10. **Pictures with a Content-ID.** They are kept in the store. An ask that names something can match them: a pasted photo is something you sent. An ask that names nothing leaves them out unless it asks for pictures ("resend the photos"), so a signature's logo is never "the file".
+11. **Origin and budget.** The handler accepts the renderer only (FORBIDDEN otherwise, `dev` included). It runs one lookup at a time on its own count, never taking the two slots that reads and uploads share.
+12. **UI tests.**
+   - The e2e also runs the line beside the Cc offer, in Spanish, at 900 px, with the row wrapping and the name truncating.
+   - Focus returns to the body after Attach only while focus is still on the line, or nowhere. A user who tabbed away, or moved to another conversation, keeps their place (unit test).
+
+Not taken: none outright. The one cut is 6's exact parity. Making IndexedDB sort every sent row costs more than the guarantee is worth, and SQLite's bound is the stricter of the two.
+
+The store method is `attachments.sentFiles({ accountId, replyTo, threadId, only?, limit })`. It returns `SentFiles[]` (`{ messageId, threadId, date, recipients, files }`) newest first. The RPC has the same name.
