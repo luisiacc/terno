@@ -1,0 +1,70 @@
+# Plan 432: Ask in the sidebar's footer, in Rules' place
+
+## The request
+
+> what do yo uthink of putting here a soft button with the ask ai, and the keybnding for it, so people can discover it easily, and for free plans it shows what it does and a button to upgrade to the pro plan(goes directly to the checkout  page), i can be called 'Ask your Inbox')
+
+(owner, 2026-12-12, pointing at the list header beside "Inbox"). After the discussion: "i think then better we put here" (the sidebar's footer row, Rules), "instead of 'rules'", "remove the rules icon completely". The name stays **Ask your mail**, as everywhere else in the app (the owner didn't take up the rename; Ask also reads Archive and other mailboxes, not only the Inbox).
+
+## What exists
+
+- **The footer** (`sidebar.tsx`, after the pill stack): a ghost button, Rules (`open-filters`, the `Route` icon, `flex-1`, its icon on the rows' icon line), and the Settings gear (`open-settings`).
+- **Rules** (`FiltersDialog`, `dialog: "filters"`) is also opened from Settings → Rules, a sender's menu ("Create rule from this sender…"), Put away, Similar, and ⌘K's "Create rule with AI" (only where AI runs). ⌘K's "Settings → Rules" opens the Settings tab.
+- **Ask** (plan 141): `toggleAsk` (`lib/palette-open.ts`) on ⇧⌘K (`ask.open`, `keybindings/resolve.ts`); where Ask can't open it shows one snack (`askUnavailable`: no AI, or Ask off) with Open Settings. ⌘K's root and search's last row also reach it.
+- **Pro's offer** (plans 297, 334, 348): the sidebar box (`ProOfferCard`), last in the pill stack right above the footer, whose rotating messages include "Ask your mail." (`pro.box.ask.*`); its Get Pro opens `ProOfferDialog` (six features, Ask among them, the chosen one drawn on sample mail, `ProBuy` with Monthly/Yearly and Get Pro → `checkout()`), or My Account while a purchase is under way. `offerEligible` is the one rule for whether Pro is offered.
+
+## Design
+
+1. **The footer's row is Ask.** `Sparkles` (Ask's own mark in its header) at the rows' icon line, "Ask your mail", and its key at the end (`Shortcut`, from the keybindings so a rebinding shows: ⇧⌘K by default), then the Settings gear. Same ghost button, same inset as Rules had: nothing else in the footer moves. Shown where AI may run at all (`aiAllowed`): a local build with Dev mode's AI off has no Ask to reach, as ⇧⌘K does nothing there. Named "Ask your mail" for screen readers; the key is `aria-hidden` text plus `aria-keyshortcuts`.
+2. **Rules leaves the sidebar.** No icon, no row. It stays one search away: ⌘K gains a plain **Rules** command (always, AI or not) that opens the Rules dialog, alias "filters" as "Create rule with AI" has; Settings → Rules and the sender menu stay.
+3. **One way in: the row runs `toggleAsk`, as ⇧⌘K does**, so the two never answer differently:
+   - Ask offered (`askOffered`): the palette on Ask, as today.
+   - Ask can't run (no AI: `!askReady`) **and Pro is offered** (`offerEligible`): **Pro's offer dialog on Ask** — Ask's row chosen, its example (a question, the answer with citations, the sources) drawn beside it, the title and line Ask's own ("Ask your mail with Pro" / "Ask anything about your email and get the answer, with the messages it came from."), the same buy block: Get Pro opens the checkout directly (Monthly/Yearly kept, plan 307). A purchase under way goes to My Account, as the box does.
+   - Otherwise (Ask turned off, a build that sells nothing, AI there but Ask off): the snack as today.
+4. **`openProOffer(feature?)`** (`lib/pro-offer.ts`): the one way to open the dialog, with the feature it opens on (a module store read once when the dialog mounts; the box and Dev Stuff pass nothing → What matters, as now). The dialog's title and line follow the opening feature only when it was given ("ask"); choosing another row afterwards changes only the preview.
+5. **The box doesn't repeat it.** The Pro box drops its "ask" message (`PRO_BOX_MESSAGES`): Ask now has its own row right under the box. A stored rotation naming "ask" reads as unknown and starts over (`parseRotation` already does).
+6. **Focus that fell to Rules** (the box's ×, the upgrade prompt's ×, the offer dialog closing with its opener gone) goes to the Ask row (`open-ask`), the next thing down; where the row isn't shown, to the Settings gear.
+
+### Copy (en / es)
+
+- `sidebar.ask`: "Ask your mail" / "Pregunta a tu correo" (the app's existing es name, `ask.placeholder`).
+- `pro.dialog.ask.title`: "Ask your mail with Pro" / "Pregunta a tu correo con Pro".
+- `pro.dialog.ask.description`: "Ask anything about your email and get the answer, with the messages it came from." / "Pregunta lo que quieras sobre tu correo y recibe la respuesta, con los mensajes de donde sale."
+- `palette.rules`: "Rules" / "Reglas" (the sidebar's old `sidebar.filters` goes).
+- `pro.box.ask.*` go.
+
+## Tests
+
+- **Unit** (`palette-open.test.ts` or `keyboard.test.ts`, where `toggleAsk` is covered): Ask offered → palette on Ask; no AI and offered → `proOffer` with feature "ask"; purchase under way → Settings → My Account; Ask off → the snack; nothing over another dialog.
+- **Unit** (`pro-box-rotation.test.ts`): "ask" is no longer a message; a stored "ask" starts over.
+- **E2E** (`pro-offer.spec.ts`, merged into its scenario): the box sits right above the Ask row; the row on Free with no AI opens the dialog with Ask chosen, Ask's title, the Ask example, Get Pro opening the checkout (intercepted) and closing; ⇧⌘K does the same; Esc returns focus to the row. axe in light and dark.
+- **E2E** (an existing AI scenario, e.g. `ask.spec.ts`): the row with AI opens Ask; its key reads ⇧⌘K.
+- **E2E**: the ~14 places that clicked `open-filters` open Rules through a shared helper (⌘K → Rules), so ⌘K's Rules command is covered by them; `graphite.spec.ts`' icon-line check moves to the Ask row's icon.
+- **Visual**: the footer and the dialog on Ask, light and dark, in Atelier, Graphite and Lumen; looked at.
+
+## Perf
+
+Nothing on a hot path: one button whose visibility reads settings already in the store; the dialog mounts only when opened (as now).
+
+## Out of scope
+
+- A macOS menu item for Rules (none exists today).
+- Renaming Ask (owner kept "Ask your mail").
+- The list header and the search field (considered; the footer is the owner's pick).
+
+## Revisions after the Codex review
+
+Codex (read-only, against `728894310`) raised 12 points; all are accepted and override the sections above.
+
+1. **A purchase under way is checked first.** `offerEligible` is false once a checkout is paid, so "Pro offered" can't be what sends a purchase to My Account. Where Ask isn't offered and AI can't run: a purchase under way (`purchaseUnderway`) → Settings → My Account; else, Pro offered → the offer on Ask; else the snack.
+2. **No AI is said first, as the snack does.** With no AI, the offer shows whether or not Ask's own switch is on (Pro is the first step either way); with AI but Ask off, the snack. One function, `askWayIn(s)`, returns `"ask" | "account" | "offer" | "snack"`, unit-tested on every combination.
+3. **The setup and a demo never get the offer.** As the box: while the setup is open, or in a dev demo, the no-AI case falls to the snack.
+4. **The opening is dialog state.** `AppState.proOfferOn: "ask" | null`, set with `dialog: "proOffer"` by one function, `openProOffer(on?)`, which the box and Dev Stuff call too (`null`). `app.tsx` keys the dialog by it, so Dev Stuff over Ask's offer starts the general one. The chosen row is the dialog's own state, initialised from it.
+5. **Focus.** The row passes itself as the opener; ⇧⌘K keeps the dialog's snapshot of the focused element, used only when it's connected and not `body`. One helper, `focusFooter()` (`lib/sidebar-footer.ts`), puts focus on the Ask row, else the Settings gear: the box's ×, the upgrade prompt's × and the dialog's lost opener all use it.
+6. **Narrow** (< 761 px, no picture): the rows keep their benefit lines (as today), and Ask's title and line say what it does; no extra layout.
+7. **The footer keeps its shape.** The Ask button keeps `flex-1` (the gear stays right); the label truncates (`min-w-0`) and the key never shrinks. Looked at in Spanish at the 200 px sidebar with the Windows/Linux chord.
+8. **The key is the default binding's,** platform-aware, as the palette shows it (`shortcutsFor("ask.open", undefined, isMac)`), visible and in `aria-keyshortcuts`. The shortcuts sheet lists Ask wherever the row shows (`aiAllowed`), since the key now always answers there.
+9. **⌘K's Rules** uses `settings.tab.filters` as its label, with its own aliases `palette.alias.rules` (en "rule, rules, filter, filters"; es "regla, reglas, filtro, filtros", comma-separated for `words()`). Test: "rules" with AI on and off → Enter opens Rules (the plain command ranks first).
+10. **Rules from ⌘K returns focus** to what was focused before the palette when it closes; e2e covers it.
+11. **Every caller of `open-filters` moves**, not only the e2e clicks: `scripts/ui-rating/capture.mjs`, `apps/desktop/scripts/demo-ai-prepare.mjs`, `apps/site/shots/ai-shots.ts`; visual baselines with the footer are refreshed.
+12. **The Pro e2e sets `provider: "none"`** for the offer's assertions, checks the row and ⇧⌘K before buying, buys from one of them, then checks both go to My Account while the purchase is pending.
