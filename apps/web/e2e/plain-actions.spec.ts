@@ -38,7 +38,6 @@ async function say(page: Page, sentence: string) {
   await page.keyboard.press("ControlOrMeta+Shift+k");
   await expect(page.getByTestId("palette-input")).toBeFocused();
   await page.getByTestId("palette-input").fill(sentence);
-  await page.getByTestId("ask-submit").waitFor();
   await page.keyboard.press("Enter");
 }
 

@@ -122,7 +122,6 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await focusList(page);
     await page.keyboard.press("ControlOrMeta+Shift+k");
     await page.getByTestId("palette-input").fill("Archive shipping notices older than a month");
-    await page.getByTestId("ask-submit").waitFor();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("action-apply")).toBeEnabled();
     await clean(page, "a sentence's preview and its rule", ["[data-testid=action-preview]", "[data-testid=action-rule]"]);
@@ -133,7 +132,6 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await focusList(page);
     await page.keyboard.press("ControlOrMeta+Shift+k");
     await page.getByTestId("palette-input").fill("Delete shipping notices older than a month");
-    await page.getByTestId("ask-submit").waitFor();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("action-consequence")).toBeVisible();
     await clean(page, "a Trash preview, its Apply and what it'll do", ["[data-testid=action-preview]", "[data-testid=action-rule]"]);
@@ -142,7 +140,6 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
     await focusList(page);
     await page.keyboard.press("ControlOrMeta+Shift+k");
     await page.getByTestId("palette-input").fill("¿qué pasó con el pago?");
-    await page.getByTestId("ask-submit").waitFor();
     await page.keyboard.press("Enter");
     await page.getByTestId("ask-source").first().waitFor();
     await clean(page, "Ask's answer", "[role=dialog]");

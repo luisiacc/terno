@@ -724,6 +724,17 @@ function AskHints({ where, sources, end }: { where: Where; /** how many the answ
   return <CommandHints hints={hints} end={end} data-testid="ask-hints" data-where={where} />;
 }
 
+/** Previous AI questions, a place and not a key: apart from them at the end of the keys' line, after a divider (plan 162). */
+function HistoryLink({ esc }: { /** Esc goes there (plan 364): the line says so */ esc: boolean }) {
+  return (
+    <span className="flex items-center gap-0.5 border-s border-border/60 ps-1.5" data-testid="ask-session">
+      <Button variant="ghost" size="xs" className="font-normal text-muted-foreground" data-testid="ask-history-row" onKeyDown={stopKeys} onClick={() => setPalettePage("askHistory")}>
+        {esc ? <Kbd data-testid="ask-history-key">{keyLabel("escape")}</Kbd> : <Clock />} {t("palette.askHistory")}
+      </Button>
+    </span>
+  );
+}
+
 /** The page's own keys: Esc stops first, the follow-up box types, arrows walk the sources (and say so below). */
 function FollowUp({ disabled, onWalk, inputRef: ref }: { disabled: boolean; onWalk: (walking: boolean) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   // plan 165: a follow-up half typed when a source or a pin closed the dialog is there when it comes back
@@ -950,16 +961,9 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
   // plan 161, pass 3: the history is a quiet control at the end of the keys' line, not a row of its own (plan 270: New
   // question went up beside the question)
   const where: Where = peek ? "peek" : titleFocused ? (retitled && enabled ? "titleChanged" : "title") : walking && chosen !== null ? "walking" : "asking";
-  const session = !peek && (
-    // plan 162: a place, not a key: apart from them, after a divider
-    <span className="flex items-center gap-0.5 border-s border-border/60 ps-1.5" data-testid="ask-session">
-      {/* plan 364: Esc's, but while an answer comes (Esc stops it) or changed words in the question have it (Esc puts the
-          question back): the line says so */}
-      <Button variant="ghost" size="xs" className="font-normal text-muted-foreground" data-testid="ask-history-row" onKeyDown={stopKeys} onClick={() => setPalettePage("askHistory")}>
-        {running || where === "titleChanged" ? <Clock /> : <Kbd data-testid="ask-history-key">{keyLabel("escape")}</Kbd>} {t("palette.askHistory")}
-      </Button>
-    </span>
-  );
+  // plan 364: Esc's, but while an answer comes (Esc stops it) or changed words in the question have it (Esc puts the
+  // question back): the line says so
+  const session = !peek && <HistoryLink esc={!running && where !== "titleChanged"} />;
   return (
     <>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 ps-3 pe-2.5 text-sm" data-testid="ask-header">
@@ -1017,7 +1021,10 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
   );
 }
 
-/** No question yet: the palette's own input, and Enter on a row. */
+/**
+ * No question yet: the palette's own input. Enter asks what's typed: no row repeats the words, they're in the field (the
+ * owner), and while there are words Previous AI questions is the quiet control at the end of the keys' line.
+ */
 function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: (v: string) => void; onBack: () => void; onClose: () => void }) {
   const running = useAsk((s) => s.running);
   const error = useAsk((s) => s.error);
@@ -1039,6 +1046,14 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
         placeholder={t("ask.placeholder")}
         value={value}
         onValueChange={setValue}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !query || busy) return;
+          // the field's own: cmdk has no row to choose while there are words
+          e.preventDefault();
+          e.stopPropagation();
+          askQuestion(value);
+          setValue("");
+        }}
         data-testid="palette-input"
         end={<AskNav onBack={onBack} onClose={onClose} />}
       />
@@ -1048,24 +1063,19 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
           <Failure />
         </div>
       )}
-      {!busy && (
+      {!busy && (notice || !query) && (
         <CommandList label={t("palette.results")}>
           <PaddedNotice />
-          {query && (
-            <CommandGroup value="ask-go" forceMount>
-              <CommandItem forceMount value={`ask\u0000${value}`} data-testid="ask-submit" onSelect={() => { askQuestion(value); setValue(""); }}>
-                <Search /> {t("palette.askRow", { query: value })}
+          {!query && (
+            <CommandGroup value="ask-actions" forceMount>
+              <CommandItem forceMount value="ask-history" data-testid="ask-history-row" onSelect={() => setPalettePage("askHistory")}>
+                <Clock /> {t("palette.askHistory")}
               </CommandItem>
             </CommandGroup>
           )}
-          <CommandGroup value="ask-actions" forceMount>
-            <CommandItem forceMount value="ask-history" data-testid="ask-history-row" onSelect={() => setPalettePage("askHistory")}>
-              <Clock /> {t("palette.askHistory")}
-            </CommandItem>
-          </CommandGroup>
         </CommandList>
       )}
-      <AskHints where="empty" sources={0} />
+      <AskHints where="empty" sources={0} end={query && !busy ? <HistoryLink esc={false} /> : undefined} />
     </>
   );
 }

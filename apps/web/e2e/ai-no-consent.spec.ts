@@ -46,7 +46,6 @@ async function ask(page: Page, text: string) {
   if (await page.getByTestId("ask-new").isVisible()) await page.getByTestId("ask-new").click();
   await expect(page.getByTestId("palette-input")).toBeFocused();
   await page.getByTestId("palette-input").fill(text);
-  await page.getByTestId("ask-submit").waitFor();
   await page.keyboard.press("Enter");
 }
 

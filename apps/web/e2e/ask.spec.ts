@@ -58,7 +58,9 @@ async function open(page: Page) {
 async function question(page: Page, text: string) {
   await expect(ask(page)).toBeFocused();
   await ask(page).fill(text);
-  await page.getByTestId("ask-submit").waitFor();
+  // the words are in the field only: no row repeats them, and Previous AI questions sits in the keys' line
+  await expect(page.getByRole("dialog").getByText(text)).toHaveCount(0);
+  await expect(page.getByTestId("ask-hints").getByTestId("ask-history-row")).toBeVisible();
   await page.keyboard.press("Enter");
 }
 

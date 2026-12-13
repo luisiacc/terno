@@ -27,7 +27,6 @@ async function answered(page: Page, server: DevServerFixture, patch: SettingsPat
   await focusList(page);
   await page.keyboard.press("ControlOrMeta+Shift+k");
   await page.getByTestId("palette-input").fill(`what about ${WORD}?`);
-  await page.getByTestId("ask-submit").waitFor();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("ask-turn").last()).toHaveAttribute("data-status", "answered");
 }
