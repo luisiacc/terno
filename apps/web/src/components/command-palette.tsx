@@ -9,7 +9,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Chip } from "@terno/ui/components/chip";
 import { Command, CommandDescription, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
-import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Route, Search, Send, Settings2, Sparkles, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
+import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Route, Search, Send, Settings2, AiMark, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fitWholeRows, markMore } from "@terno/ui/lib/whole-rows";
 import { act, openCompose, targetRows, toggleStar, undoLast } from "~/lib/actions";
@@ -473,7 +473,7 @@ export function CommandPalette() {
     if (draft && draftState) {
       if (draftState.send) add({ id: "draft.send", group: "draft", label: t("common.send"), icon: <Send />, shortcut: keysOf("compose.send"), testId: "palette-draft-send", ...synonyms("palette.alias.send", english("common.send")), draft: true, run: inDraft((d) => d.send()) });
       // plan 133: the row, in this draft
-      if (drafting && draftState.link) add({ id: "draft.ai", group: "draft", label: t("palette.aiDraft"), icon: <Sparkles />, shortcut: keysOf("compose.ai"), testId: "palette-draft-ai", ...synonyms("palette.alias.aiDraft", english("palette.aiDraft")), draft: true, run: () => draftKey && runInDraft(draftKey, () => openAiDraft({ key: draftKey })) });
+      if (drafting && draftState.link) add({ id: "draft.ai", group: "draft", label: t("palette.aiDraft"), icon: <AiMark />, shortcut: keysOf("compose.ai"), testId: "palette-draft-ai", ...synonyms("palette.alias.aiDraft", english("palette.aiDraft")), draft: true, run: () => draftKey && runInDraft(draftKey, () => openAiDraft({ key: draftKey })) });
       // plan 93: snippets, while the text can change
       if (draftState.link) add({ id: "draft.snippet", group: "draft", label: t("palette.insertSnippet"), icon: <NotepadText />, shortcut: keysOf("snippets.open"), testId: "palette-draft-snippet", ...synonyms("palette.alias.snippet", english("palette.insertSnippet")), page: "snippets" });
       if (draftState.attach) add({ id: "draft.attach", group: "draft", label: t("attachments.attach"), icon: <Paperclip />, testId: "palette-draft-attach", ...synonyms("palette.alias.attach", english("attachments.attach")), draft: true, run: inDraft((d) => d.attach()) });
@@ -557,7 +557,7 @@ export function CommandPalette() {
     // once the closing palette has given focus back (it would take it from the field)
     add({ id: "search.focus", group: "start", label: t("palette.searchMail"), icon: <Search />, shortcut: keysOf("search.focus"), testId: "palette-search-mail", ...synonyms("palette.alias.search", english("palette.searchMail")), run: () => requestAnimationFrame(() => requestAnimationFrame(focusSearchField)) });
     // plan 133: from a conversation or the list, the draft §5.2 opens, with its row
-    if (drafting && !draft) add({ id: "compose.ai", group: "actions", label: t("palette.aiDraft"), icon: <Sparkles />, shortcut: keysOf("compose.ai"), testId: "palette-ai-draft", ...synonyms("palette.alias.aiDraft", english("palette.aiDraft")), run: () => requestAnimationFrame(() => requestAnimationFrame(() => openAiDraft())) }); // once the closing palette has given focus back: an open whose focus moves under it gives up
+    if (drafting && !draft) add({ id: "compose.ai", group: "actions", label: t("palette.aiDraft"), icon: <AiMark />, shortcut: keysOf("compose.ai"), testId: "palette-ai-draft", ...synonyms("palette.alias.aiDraft", english("palette.aiDraft")), run: () => requestAnimationFrame(() => requestAnimationFrame(() => openAiDraft())) }); // once the closing palette has given focus back: an open whose focus moves under it gives up
     if (targets > 0) {
       const withEnglish = (words: string[], alias: AliasKey) => {
         const s = synonyms(alias);
@@ -663,7 +663,7 @@ export function CommandPalette() {
     }
     // plan 132 §7: the open conversation, never in spam or trash; no shortcut of its own
     if (canSummarize && replyable && summarizable(openThread?.thread)) {
-      add({ id: "thread.summarize", group: "conversation", label: t("palette.summarize"), icon: <Sparkles />, testId: "palette-summarize", ...synonyms("palette.alias.summarize", english("palette.summarize")), run: () => void summarize(openThread!.thread.id) });
+      add({ id: "thread.summarize", group: "conversation", label: t("palette.summarize"), icon: <AiMark />, testId: "palette-summarize", ...synonyms("palette.alias.summarize", english("palette.summarize")), run: () => void summarize(openThread!.thread.id) });
     }
     if (printable) {
       add({ id: "thread.print", group: "conversation", label: t("palette.print"), icon: <Printer />, shortcut: keysOf("thread.print"), testId: "palette-print", ...synonyms("palette.alias.print"), keywords: english("palette.print"), run: () => printCommand("print") });
@@ -696,12 +696,12 @@ export function CommandPalette() {
     add({ id: "action.undo", group: "actions", label: t("common.undo"), icon: <Undo2 />, shortcut: keysOf("action.undo"), ...synonyms("palette.alias.undo"), keywords: [...english("common.undo"), ...english("palette.alias.undo").flatMap(words)], run: undoLast });
     // plan 141; plan 147: only where it can run
     if (canAsk) {
-      add({ id: "ask.open", group: "actions", label: t("palette.ask"), icon: <Sparkles />, shortcut: keysOf("ask.open"), testId: "palette-ask", ...synonyms("palette.alias.ask", english("palette.ask")), page: "ask" });
+      add({ id: "ask.open", group: "actions", label: t("palette.ask"), icon: <AiMark />, shortcut: keysOf("ask.open"), testId: "palette-ask", ...synonyms("palette.alias.ask", english("palette.ask")), page: "ask" });
       add({ id: "ask.history", group: "actions", label: t("palette.askHistory"), icon: <Clock />, testId: "palette-ask-history", keywords: english("palette.askHistory"), page: "askHistory" });
     }
     // plan 432: Rules left the sidebar's footer (Ask took its place): here it's one search away, AI or not
     add({ id: "filters.open", group: "actions", label: t("settings.tab.filters"), icon: <Route />, testId: "palette-rules", ...synonyms("palette.alias.rules", english("settings.tab.filters")), run: () => setApp({ dialog: "filters" }) });
-    if (canAi) add({ id: "filters.ai", group: "actions", label: t("palette.aiFilter"), icon: <Sparkles />, ...synonyms("palette.alias.aiFilter"), keywords: [...english("palette.aiFilter"), ...english("palette.alias.aiFilter").flatMap(words)], run: () => setApp({ dialog: "filters" }) });
+    if (canAi) add({ id: "filters.ai", group: "actions", label: t("palette.aiFilter"), icon: <AiMark />, ...synonyms("palette.alias.aiFilter"), keywords: [...english("palette.aiFilter"), ...english("palette.alias.aiFilter").flatMap(words)], run: () => setApp({ dialog: "filters" }) });
     add({
       id: "appearance.theme",
       group: "actions",
@@ -820,7 +820,7 @@ export function CommandPalette() {
   const askRow = (
     <CommandGroup value="ask" forceMount>
       <CommandItem forceMount value={`ask\u0000${value}`} data-testid="palette-ask-row" data-instruction={instruction || undefined} onSelect={() => { askFrom.question = value; goTo("ask"); }}>
-        <Sparkles /> {t(instruction ? "palette.doRow" : "palette.askRow", { query: value })}
+        <AiMark /> {t(instruction ? "palette.doRow" : "palette.askRow", { query: value })}
       </CommandItem>
     </CommandGroup>
   );

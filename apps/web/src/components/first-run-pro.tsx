@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@terno/ui/components/popover";
 import { RadioGroup, RadioRow } from "@terno/ui/components/radio-group";
-import { ListChecks, MessageSquareReply, Sparkles, SummaryDoc, Sun, Users, type Icon } from "@terno/ui/icons";
+import { ListChecks, MessageSquareReply, AiMark, SummaryDoc, Sun, Users, type Icon } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { richT } from "~/lib/i18n";
@@ -24,7 +24,7 @@ export type ProFeature = (typeof PRO_FEATURES)[number];
 export const PRO_FEATURE_N = { whatMatters: 1, people: 2, summary: 3, reply: 4, followups: 5, ask: 6 } as const satisfies Record<ProFeature, number>;
 
 /** each one's mark, the app's own where it has one (the sidebar's What matters, People and Follow-ups) */
-const FEATURE_ICON = { whatMatters: Sun, people: Users, summary: SummaryDoc, reply: MessageSquareReply, followups: ListChecks, ask: Sparkles } as const satisfies Record<ProFeature, Icon>;
+const FEATURE_ICON = { whatMatters: Sun, people: Users, summary: SummaryDoc, reply: MessageSquareReply, followups: ListChecks, ask: AiMark } as const satisfies Record<ProFeature, Icon>;
 
 /**
  * The six, and the tab behind the chosen one: the preview's tint, sliding from row to row on setup's curve as the example

@@ -458,7 +458,7 @@ function showRow(key: string, opened: boolean) {
 }
 
 /**
- * Plan 163: ⌘J, the Sparkles and the palette. In a draft, it acts on what's written there (`act`); anywhere else, it opens
+ * Plan 163: ⌘J, the AI mark and the palette. In a draft, it acts on what's written there (`act`); anywhere else, it opens
  * the draft §5.2 opens (a reply, a new message) with the caret in its body, ready for words.
  */
 export function openAiDraft(o: { key?: string; threadId?: number } = {}): void {
@@ -593,7 +593,7 @@ const modelGaps = (s: AiSession | undefined): Set<string> => new Set(s?.strip ? 
 const flat = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
- * Plan 163: ⌘J or the Sparkles in a draft. What's in the body decides (packages/core `readBody`): nothing is the one-tap
+ * Plan 163: ⌘J or the AI mark in a draft. What's in the body decides (packages/core `readBody`): nothing is the one-tap
  * draft; an instruction is written from, and the draft replaces it; the user's own email has its gaps filled, or is
  * expanded beside itself. The fast model reads it only when the rules can't tell. Plan 164: over a strip, it's the strip's
  * change field: the words in it are made, or it takes the keys; gaps the user typed into the draft since are filled.

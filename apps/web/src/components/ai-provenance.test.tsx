@@ -63,7 +63,7 @@ it("plan 181: Copy as its glyph alone is named, the row's 28 px square, and says
   expect(button.getAttribute("aria-label")).toBe("Copy");
 });
 
-it("plan 442: the ⌘J strip's sparkle is a button named for what it opens, with no \"Written with AI\" on it or in it", async () => {
+it("plan 442: the ⌘J strip's AI mark is a button named for what it opens, with no \"Written with AI\" on it or in it", async () => {
   act(() => root.render(<AiProvenance detail="Written by qwen3:8b on Ollama." testId="x-prov" data-status="edited"><p>In your voice with Liam</p><button type="button" data-testid="x-pencil">Edit</button></AiProvenance>));
   const trigger = q("x-prov")!;
   expect(trigger.tagName.toLowerCase()).toBe("button");
@@ -71,10 +71,14 @@ it("plan 442: the ⌘J strip's sparkle is a button named for what it opens, with
   expect(trigger.title).toBe("About this AI text");
   expect(trigger.dataset.status).toBe("edited");
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  // plan 447: what it shows is Terno's AI mark (Quadrant), decorative, never the sparkle it replaced
+  const mark = trigger.querySelector("svg.icon")!;
+  expect(mark.getAttribute("aria-hidden")).toBe("true");
+  expect([...mark.children].map((c) => c.getAttribute("data-part"))).toEqual(["quarter-start", "quarter-end", "dot"]);
   await act(async () => trigger.click());
   const popover = q("x-prov-popover")!;
   expect(popover.textContent).toBe("In your voice with LiamEditWritten by qwen3:8b on Ollama.");
-  // it opens on itself: its first control, focused, showed a tooltip that lay over the sparkle once the title went
+  // it opens on itself: its first control, focused, showed a tooltip that lay over the AI mark once the title went
   await vi.waitFor(() => expect(document.activeElement).toBe(popover));
   expect(popover.textContent).not.toMatch(/Written with AI|Edited after AI/);
 });

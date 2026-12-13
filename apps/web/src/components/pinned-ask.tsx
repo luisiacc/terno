@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { ChevronDown, ChevronUp, Pin, Sparkles } from "@terno/ui/icons";
+import { ChevronDown, ChevronUp, Pin, AiMark } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useAsk, useVisited } from "~/lib/ask";
@@ -167,7 +167,7 @@ export function PinnedAsk() {
       }}
     >
       <div className={cn("flex h-10 shrink-0 items-center gap-2 pr-1.5 pl-3.5", !collapsed && "hairline-b")}>
-        <Sparkles aria-hidden className="size-[1.15em] shrink-0 text-muted-foreground" />
+        <AiMark aria-hidden className="size-[1.15em] shrink-0 text-muted-foreground" />
         <h2 id={titleId} className="min-w-0 flex-1 truncate text-sm font-medium" title={turn.question} data-testid="pinned-ask-title">
           <span className="sr-only">{t("ask.pinnedLabel")}: </span>
           {turn.question}

@@ -26,7 +26,7 @@ import { Separator } from "@terno/ui/components/separator";
 import { Skeleton } from "@terno/ui/components/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@terno/ui/components/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { Archive, Sparkles } from "@terno/ui/icons";
+import { Archive, AiMark } from "@terno/ui/icons";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -114,7 +114,7 @@ process.stdout.write(
       h(SearchField, { "aria-label": "Search", value: "", onValueChange: () => {}, "data-testid": "search-empty", hint: h(Kbd, { "data-testid": "search-hint" }, "/") }),
       // plan 203: the combobox's field at rest, with text: the search field's look
       h(Combobox, { value: "ana", onValueChange: () => {}, items: [] }, h(ComboboxInput, { "aria-label": "Find", "data-testid": "combobox-full" })),
-      h(Announcement, { icon: h(Sparkles), title: "Title", titleProps: { "data-testid": "announcement-title" }, description: "Body", onClose: () => {}, closeProps: { "data-testid": "announcement-close" }, "data-testid": "announcement", className: "m-0" }),
+      h(Announcement, { icon: h(AiMark), title: "Title", titleProps: { "data-testid": "announcement-title" }, description: "Body", onClose: () => {}, closeProps: { "data-testid": "announcement-close" }, "data-testid": "announcement", className: "m-0" }),
       h(Button, { variant: "link", "data-testid": "link" }, "Try again"),
       h("div", { "data-testid": "snack-surface", className: "snack-surface rounded-xl p-2" }, "Archived"),
       h("i", { "data-testid": "probe-tint", className: "bg-tint" }),

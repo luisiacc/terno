@@ -6,7 +6,7 @@ import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Send, Settings2, Sparkles, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
+import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Send, Settings2, AiMark, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
 import { openCompose } from "~/lib/actions";
 import { useDesign, variant } from "~/lib/design";
 import { formatNumber, t } from "@terno/i18n";
@@ -419,7 +419,7 @@ function AskRow() {
         className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
         onClick={(e) => toggleAsk(e.currentTarget)}
       >
-        <Sparkles className="text-sidebar-glyph" />
+        <AiMark className="text-sidebar-glyph" />
         <span className="min-w-0 flex-1 truncate text-left">{t("sidebar.ask")}</span>
         {/* the key is said by aria-keyshortcuts, not read into the name */}
         {keys && (

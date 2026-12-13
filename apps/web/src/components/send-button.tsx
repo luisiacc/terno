@@ -7,7 +7,7 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { Clock, Send, Sparkles } from "@terno/ui/icons";
+import { Clock, Send, AiMark } from "@terno/ui/icons";
 import { openAiDraft } from "~/lib/ai-draft";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
@@ -249,7 +249,7 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
             {t("aiDraft.note.sendAnyway")}
           </Button>
           <Button ref={confirm} type="button" size="sm" variant="outline" aria-keyshortcuts="Meta+J" data-testid="compose-note-write" onClick={() => { clearEmptySend(draftKey); toText(); openAiDraft({ key: draftKey }); }}>
-            <Sparkles aria-hidden />
+            <AiMark aria-hidden />
             {t("aiDraft.note.write")}
           </Button>
           {/* the question's way out without the keyboard (Esc and typing are the others) */}

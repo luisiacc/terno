@@ -2,13 +2,13 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { Check, Copy, Sparkles } from "@terno/ui/icons";
+import { Check, Copy, AiMark } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import { snack } from "~/lib/snack";
 
 /**
- * The ⌘J strip's sparkle (plan 161, pass 3; plan 163): a real button opening what the AI used, what was asked and the model.
+ * The ⌘J strip's AI mark (plan 161, pass 3; plan 163): a real button opening what the AI used, what was asked and the model.
  * Plan 442 (the owner: "nobody cares"): no "Written with AI" on it or anywhere; it's named for what it opens.
  */
 export function AiProvenance({
@@ -35,13 +35,13 @@ export function AiProvenance({
       <PopoverTrigger
         render={<Button type="button" variant="ghost" size="sm" className={cn("shrink-0 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground data-popup-open:text-foreground", className)} aria-label={name} title={name} data-testid={testId} {...data} />}
       >
-        <Sparkles aria-hidden />
+        <AiMark aria-hidden />
       </PopoverTrigger>
       {/* its keys are its own: the popup is portalled, but its keys still bubble through React to whatever holds it (a
           reply's composer would close on its Esc). Esc closes it here, then: stopped in the popup's portal it never reached
           Base UI's listener on the document, so with focus inside, Esc did nothing */}
       {/* it opens on itself, not on its first control: focused, the "Edit what you asked" pencil showed its tooltip, which
-          outlived Esc and, with the popover's title gone (plan 442), lay over the sparkle */}
+          outlived Esc and, with the popover's title gone (plan 442), lay over the AI mark */}
       <PopoverContent
         ref={popup}
         initialFocus={popup}

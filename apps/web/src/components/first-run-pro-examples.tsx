@@ -2,7 +2,7 @@ import type { MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { DesignDefinition } from "@terno/ui/designs/index";
 import { rowHeight } from "@terno/ui/designs/rows";
-import { Sparkles } from "@terno/ui/icons";
+import { AiMark } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { taskOf } from "~/lib/dated";
 import { countsLate } from "~/lib/followups";
@@ -207,7 +207,7 @@ export function AskSample({ sample, actions = true }: { sample: ProSample; actio
     <section className="flex flex-col bg-popover text-popover-foreground">
       {/* the header's question field, as text: cmdk's input lives only inside a command root */}
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 ps-3 pe-2.5 text-sm">
-        <Sparkles className="size-[1.15em] shrink-0 text-muted-foreground" />
+        <AiMark className="size-[1.15em] shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">{question}</span>
       </div>
       <div className="space-y-4 px-[18px] py-3">

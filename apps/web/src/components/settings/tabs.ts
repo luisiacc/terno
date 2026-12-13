@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { AtSign, UserRound, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, Sparkles, Sun, Tag, Terminal, NotepadText, Signature } from "@terno/ui/icons";
+import { AtSign, UserRound, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, AiMark, Sun, Tag, Terminal, NotepadText, Signature } from "@terno/ui/icons";
 import type { SettingsTab } from "~/state/app";
 
 const LABEL_KEYS = {
@@ -50,7 +50,7 @@ export const SETTINGS_TABS: readonly TabEntry[] = [
   tab("filters", ListFilter),
   tab("snippets", NotepadText),
   tab("signatures", Signature),
-  tab("ai", Sparkles),
+  tab("ai", AiMark),
   tab("agents", Bot),
   tab("storage", HardDrive),
   // plan 326 (the owner): close to the bottom, before About

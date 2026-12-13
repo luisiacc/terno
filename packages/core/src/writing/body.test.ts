@@ -201,7 +201,7 @@ describe("settleBody: after the fast model, or without it", () => {
   });
 });
 
-describe("bodyReady: the Sparkles' glance", () => {
+describe("bodyReady: the AI mark' glance", () => {
   it("lit for an instruction or a certain gap; quiet for an ordinary email or nothing", () => {
     expect(bodyReady("tell him friday works")).toBe("write");
     expect(bodyReady("Hi Arjun, see you [day]")).toBe("fill");

@@ -164,7 +164,7 @@ function Fills({ fill }: { fill: NonNullable<AiStrip["fill"]> }) {
 }
 
 /**
- * Plan 161, pass 2: the strip's status is the one way into what the AI used (`AiProvenance`): the sparkle by the change field
+ * Plan 161, pass 2: the strip's status is the one way into what the AI used (`AiProvenance`): the AI mark by the change field
  * opens the voice ("In your voice with Arjun"), what it read, and the model. Plan 163: and what was asked, with its pencil; for a fill, what went in each gap.
  */
 function StatusPopover({ s, strip }: { s: AiSession; strip: AiStrip }) {

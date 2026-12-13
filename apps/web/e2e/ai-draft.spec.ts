@@ -366,7 +366,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await openThread(page, /Contract review/);
       await page.getByTestId("quick-ai").click();
       await expect(body(page)).toBeFocused();
-      // the Sparkles in its foot is quiet over an empty reply, and named for what ⌘J does there
+      // the AI mark in its foot is quiet over an empty reply, and named for what ⌘J does there
       await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft a reply with AI");
       await expect(page.getByTestId("compose-ai")).not.toHaveAttribute("data-ready");
       await page.keyboard.press(CMD_J);
@@ -376,7 +376,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await expect(body(page)).toHaveText("");
       await expect(row(page)).toHaveCount(0);
 
-      // an instruction lights the Sparkles, which says what it will do; clicking it writes, as ⌘J does
+      // an instruction lights the AI mark, which says what it will do; clicking it writes, as ⌘J does
       await body(page).fill("echo: fine by me, tell him that");
       await expect(page.getByTestId("compose-ai")).toHaveAttribute("data-ready", "true");
       await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Generate with AI");
@@ -1224,7 +1224,7 @@ test.describe("drafting with AI (plan 133)", () => {
       await page.keyboard.press("r");
       await put(page, "Hi Tom,\nWe can sign on [date we agreed] at {{place}}, as Ana said.\nLuis");
       const before = await body(page).innerHTML();
-      // the Sparkles lights, named for the gaps
+      // the AI mark lights, named for the gaps
       await expect(page.getByTestId("compose-ai")).toHaveAttribute("data-ready", "true");
       await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Fill in with AI");
       await expect(page.getByTestId("compose-ai")).not.toHaveAttribute("data-note");
@@ -1521,7 +1521,7 @@ test.describe("drafting with AI (plan 133)", () => {
       const foot = document.querySelector("[data-draft-foot]")!.getBoundingClientRect();
       return { last: Math.round(last.bottom), foot: Math.round(foot.top), scrolled: document.querySelector("[data-reader-scroller]")!.scrollTop };
     });
-    await scenario("plan 163: the empty body says what to do; the Sparkles does what ⌘J does", async () => {
+    await scenario("plan 163: the empty body says what to do; the AI mark does what ⌘J does", async () => {
       await ready(page, server);
       instant();
       await openThread(page, /Contract review/);

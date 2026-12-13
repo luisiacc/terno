@@ -145,9 +145,6 @@ export const ICONS = {
   Shrink: "ArrowShrink02Icon",
   SlidersHorizontal: "SlidersHorizontalIcon",
   Smile: "SmileIcon",
-  Sparkles: "SparklesIcon",
-  /** plan 162: Summarize, apart from the sparkle that marks AI cards and ⌘J */
-  SummaryDoc: "AiContentGenerator01Icon",
   SquarePen: "PencilEdit02Icon",
   Star: "StarIcon",
   StarOff: "StarOffIcon",
@@ -172,7 +169,6 @@ export const ICONS = {
   Upload: "Upload01Icon",
   UserRound: "UserCircleIcon",
   Users: "UserMultipleIcon",
-  Wand2: "MagicWand01Icon",
   WifiOff: "WifiOff01Icon",
   // plan 367: terno.app's Windows download, beside the Mac's Apple
   Windows: "WindowsNewIcon",
@@ -180,7 +176,18 @@ export const ICONS = {
   Zap: "FlashIcon",
 } as const satisfies Record<string, `${string}Icon`>;
 
+/**
+ * Plan 447: Terno's own drawings, the name the UI imports → its module in `drawn/` (Hugeicons' node shape, so `icon()`
+ * draws them as it draws the rest). Only what Hugeicons can't be: the AI mark, never the industry's sparkle.
+ */
+export const DRAWN = {
+  // the AI mark, everywhere AI is (it replaced Sparkles)
+  AiMark: "ai-mark",
+  // plan 162: Summarize's own glyph, a page wearing the AI mark
+  SummaryDoc: "summary-doc",
+} as const satisfies Record<string, string>;
+
 /** a second name for an icon above */
 export const ALIASES = {
   LoaderCircle: "Loader2",
-} as const satisfies Record<string, keyof typeof ICONS>;
+} as const satisfies Record<string, keyof typeof ICONS | keyof typeof DRAWN>;

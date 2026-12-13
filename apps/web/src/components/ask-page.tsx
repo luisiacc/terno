@@ -9,7 +9,7 @@ import { Kbd } from "@terno/ui/components/kbd";
 import { CommandDescription, CommandEmpty, CommandGroup, CommandHints, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { Check, ChevronLeft, Clock, ExternalLink, Mail, Pin, Plus, RefreshCw, Search, Sparkles, Undo2 } from "@terno/ui/icons";
+import { Check, ChevronLeft, Clock, ExternalLink, Mail, Pin, Plus, RefreshCw, Search, AiMark, Undo2 } from "@terno/ui/icons";
 import { useCommandState } from "cmdk";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { askReady, routeOf } from "~/lib/ai";
@@ -967,7 +967,7 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
   return (
     <>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 ps-3 pe-2.5 text-sm" data-testid="ask-header">
-        <Sparkles className="size-[1.15em] shrink-0 text-muted-foreground" />
+        <AiMark className="size-[1.15em] shrink-0 text-muted-foreground" />
         <AskTitle title={title} draft={draft} setDraft={setDraft} focused={titleFocused} onFocusChange={setTitleFocused} peek={peek !== null} readOnly={!enabled} followUp={followUp} />
         <AskNav
           onBack={onBack}

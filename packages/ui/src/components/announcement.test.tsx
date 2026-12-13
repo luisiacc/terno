@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Sparkles } from "../icons";
+import { AiMark } from "../icons";
 import { Announcement } from "./announcement";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -25,7 +25,7 @@ async function render(node: React.ReactNode) {
 describe("Announcement (plan 125)", () => {
   it("dismisses with a close named for what it does", async () => {
     const onClose = vi.fn();
-    const host = await render(<Announcement icon={<Sparkles />} title="Title" description="Body" onClose={onClose} closeLabel="Hide for a week" />);
+    const host = await render(<Announcement icon={<AiMark />} title="Title" description="Body" onClose={onClose} closeLabel="Hide for a week" />);
     const close = host.querySelector<HTMLButtonElement>("[data-slot=close-button]")!;
     expect(close.getAttribute("aria-label")).toBe("Hide for a week");
     await act(async () => close.click());
@@ -33,7 +33,7 @@ describe("Announcement (plan 125)", () => {
   });
 
   it("has no close without onClose; the icon is decorative", async () => {
-    const host = await render(<Announcement icon={<Sparkles />} title="Title" />);
+    const host = await render(<Announcement icon={<AiMark />} title="Title" />);
     expect(host.querySelector("[data-slot=close-button]")).toBeNull();
     expect(host.querySelector("svg")!.closest("[aria-hidden]")).not.toBeNull();
   });

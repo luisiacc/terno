@@ -148,7 +148,7 @@ test.describe("summaries (plan 132)", () => {
     await page.getByTestId("summary-toggle").click();
     await expect(page.getByTestId("summary-text")).toBeVisible();
 
-    // plan 161, pass 3: three Sparkles, three names, each with its key where it has one
+    // plan 161, pass 3: three AI marks, three names, each with its key where it has one
     await expect(page.getByTestId("action-summarize")).toHaveAccessibleName("Summarize this conversation");
     await expect(page.getByTestId("quick-ai")).toHaveAccessibleName("Reply with AI");
     // plan 162 (after ai162-r03): the item's Reply is the ordinary reply, as R is: nothing in ⌘J (on real models a question
@@ -157,7 +157,7 @@ test.describe("summaries (plan 132)", () => {
     await expect(page.getByTestId("composer")).toHaveAttribute("data-mode", "reply");
     await expect(page.getByTestId("compose-body")).toBeFocused();
     await expect(page.getByTestId("ai-row")).toHaveCount(0);
-    // plan 163: over an empty reply, the Sparkles is named for what ⌘J does there
+    // plan 163: over an empty reply, the AI mark is named for what ⌘J does there
     await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft a reply with AI");
     await page.getByTestId("compose-ai").hover();
     await expect(page.locator("[data-slot=tooltip-content][data-open]")).toContainText("with AI");

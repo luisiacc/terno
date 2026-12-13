@@ -1,7 +1,7 @@
 import type { Category } from "@terno/core";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@terno/ui/components/context-menu";
 import { t } from "@terno/i18n";
-import { Forward, Inbox, NotepadText, Sparkles, Trash2 } from "@terno/ui/icons";
+import { Forward, Inbox, NotepadText, AiMark, Trash2 } from "@terno/ui/icons";
 import { useState, type ReactElement } from "react";
 import { categoryNoteOffered } from "~/lib/ai";
 import { setShowInInbox } from "~/lib/categorize";
@@ -34,7 +34,7 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
           {suggested > 0 && (
             <>
               <ContextMenuItem data-testid="category-menu-review" onClick={() => enterReview(category.id)}>
-                <Sparkles />
+                <AiMark />
                 <span className="flex-1">{t("category.review", { count: suggested })}</span>
               </ContextMenuItem>
               <ContextMenuSeparator />

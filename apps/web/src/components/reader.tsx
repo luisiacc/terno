@@ -108,7 +108,7 @@ function SummarizeButton({ threadId }: { threadId: number }) {
   return (
     // a narrow reader (the minimum window) gives its place to the bell, as Mark as unread does; the palette keeps it
     <IconButton className={cn(tool, "@max-[420px]:hidden")} label={label} onClick={() => void summarize(threadId, { again })} data-summarize data-testid="action-summarize" aria-busy={kind === "running" || undefined}>
-      {/* plan 162: its own glyph; the sparkle is the mark on AI cards and ⌘J's (one sparkle stood for three actions) */}
+      {/* plan 162: its own glyph, a page wearing the AI mark (plan 447): one mark alone stood for three actions */}
       <SummaryDoc />
     </IconButton>
   );

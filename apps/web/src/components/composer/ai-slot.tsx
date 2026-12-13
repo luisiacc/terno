@@ -3,7 +3,7 @@ import { Button } from "@terno/ui/components/button";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { Shortcut, shortcutText } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { Sparkles } from "@terno/ui/icons";
+import { AiMark } from "@terno/ui/icons";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { glanceNow, setGlance, useAiDraftUi, useCanDraft, useNote } from "~/lib/ai-draft-state";
 import { openAiDraft } from "~/lib/ai-draft";
@@ -12,7 +12,7 @@ import { AiPreview, AiRow } from "./ai-draft";
 import { controllerFor, useController } from "./controller";
 
 /**
- * Plan 133: the doors to the AI row and preview: each renders nothing until the draft has the row up. The Sparkles
+ * Plan 133: the doors to the AI row and preview: each renders nothing until the draft has the row up. The AI mark
  * button is the only one always there.
  */
 
@@ -63,12 +63,12 @@ function useBodyGlance(draftKey: string | undefined): void {
 }
 
 /**
- * The quiet Sparkles in a draft's footer and on the reply bar. Plan 161, pass 3: each says what it does, beside the reader's
- * own Sparkles (Summarize this conversation): the reply bar's starts a reply ("Reply with AI"), a draft's writes in it.
+ * The quiet AI mark in a draft's footer and on the reply bar. Plan 161, pass 3: each says what it does, beside the reader's
+ * own AI mark (Summarize this conversation): the reply bar's starts a reply ("Reply with AI"), a draft's writes in it.
  * Plan 164 (the owner): when the body is a note for AI it is **Generate**, and when it holds gaps the user marked
  * **Fill in**: BoardUI's secondary (outlined) with the glyph and its word, right after Send (the owner: "next to the send
  * button, it looks weird in the middle"), so Send stays the primary and the AI's action sits with it. Its name keeps
- * "with AI". An ordinary email leaves it the Sparkles, in the same place.
+ * "with AI". An ordinary email leaves it the AI mark, in the same place.
  */
 export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftKey?: string; threadId?: number; disabled?: boolean; testId: string }) {
   const offered = useCanDraft({ key: draftKey, threadId });
@@ -91,13 +91,13 @@ export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftK
       <Tooltip>
         <TooltipTrigger
           render={
-            // the test id and data-ready are the Sparkles' (it is the Sparkles, ready): the rating's capture waits on them
+            // the test id and data-ready are the AI mark's (it is the AI mark, ready): the rating's capture waits on them
             <Button type="button" variant="outline" size="sm" aria-label={label} aria-keyshortcuts="Meta+J" disabled={disabled} onMouseDown={keepSelection} onClick={open} data-testid={testId} data-ready data-note={note || undefined} className="mr-1.5 gap-1.5 px-2 @max-[31rem]/foot:mr-0 @max-[31rem]/foot:px-1 @max-[27rem]/foot:w-7 @max-[27rem]/foot:px-0 [&_svg]:[--icon-line:var(--icon-line-toolbar)]" />
           }
         >
           {/* the glyph and the word wherever the foot holds both on one line; a step narrower (1100's reply) the word
               alone, which says more; narrower still the bordered glyph alone: never a foot that wraps */}
-          <Sparkles aria-hidden className="@min-[27rem]/foot:@max-[31rem]/foot:hidden" />
+          <AiMark aria-hidden className="@min-[27rem]/foot:@max-[31rem]/foot:hidden" />
           <span aria-hidden className="@max-[27rem]/foot:hidden" data-testid="compose-ai-word">{gaps ? t("aiDraft.ready.fill") : t("aiDraft.ready.write")}</span>
           {/* (a picture of the key, already in aria-keyshortcuts: in the name it broke "the visible words are in the name",
               axe's label-content-name-mismatch, whenever the foot was wide enough to show it) */}
@@ -115,7 +115,7 @@ export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftK
   const label = draftKey === undefined && threadId !== undefined ? t("aiDraft.buttonReply") : glance === "empty" && reply ? t("aiDraft.button.reply") : t("aiDraft.button");
   return (
     <IconButton label={label} shortcut="mod+j" disabled={disabled} onMouseDown={keepSelection} onClick={open} data-testid={testId} className="[&_svg]:[--icon-line:var(--icon-line-toolbar)]">
-      <Sparkles />
+      <AiMark />
     </IconButton>
   );
 }
@@ -152,7 +152,7 @@ function AiNote() {
   }, [id]);
   return (
     <span ref={ref} aria-hidden className="pointer-events-none absolute top-3 right-3.5 z-[1] flex items-center gap-1 text-xs leading-6 text-muted-foreground [&_svg]:size-[1.15em]" data-testid="ai-note-label">
-      <Sparkles aria-hidden />
+      <AiMark aria-hidden />
       {t("aiDraft.note.label")}
       <span id={id} className="sr-only">{t("aiDraft.note.description", { keys: shortcutText("mod+j") })}</span>
     </span>

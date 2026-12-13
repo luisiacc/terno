@@ -30,7 +30,7 @@ export type BodyAction = "oneTap" | "write" | "fill" | "expand" | "ask";
 
 /** A press reads this much; past it, the text is an email and only its first stretch is searched for gaps. */
 export const BODY_READ_MAX = 100_000;
-/** The Sparkles' glance while typing reads this much. */
+/** The AI mark's glance while typing reads this much. */
 export const BODY_GLANCE_MAX = 20_000;
 /** An instruction is at most what `ai.compose` takes as one (`WRITING_ONE_OFF_MAX`). */
 const INSTRUCTION_MAX = 1000;
@@ -221,7 +221,7 @@ export function settleBody(read: BodyRead, verdict: BodyVerdict | null): { actio
   return { action: gaps.length ? "fill" : "expand", gaps };
 }
 
-/** The Sparkles' glance: lit when the body reads as an instruction or holds a gap marked the certain way. */
+/** The AI mark's glance: lit when the body reads as an instruction or holds a gap marked the certain way. */
 export function bodyReady(text: string, o: { images?: boolean } = {}): "write" | "fill" | null {
   const read = readBody(text, { ...o, limit: BODY_GLANCE_MAX });
   if (read.kind === "instruction") return "write";

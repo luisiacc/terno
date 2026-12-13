@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { cn } from "@terno/ui/lib/utils";
-import { Archive, Check, Folder as FolderIcon, Forward, MailCheck, OctagonAlert, PenLine, Plus, Sparkles, Star, Tag, Trash2 } from "@terno/ui/icons";
+import { Archive, Check, Folder as FolderIcon, Forward, MailCheck, OctagonAlert, PenLine, Plus, AiMark, Star, Tag, Trash2 } from "@terno/ui/icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { t, translate } from "@terno/i18n";
 import { richT } from "~/lib/i18n";
@@ -758,8 +758,8 @@ export function FiltersDialog() {
                         className="min-h-16 flex-1 resize-none bg-background"
                       />
                       <Button data-testid="ai-generate" onClick={generate} loading={generating} disabled={prompt.trim().length < 3} className="self-end">
-                        {/* plan 162 (after ai162-r01): the sparkle every AI way in has (a wand here was the odd one) */}
-                        <Sparkles /> {t("filters.ai.create")}
+                        {/* plan 162 (after ai162-r01): the AI mark every AI way in has (a wand here was the odd one; plan 447 drew our own) */}
+                        <AiMark /> {t("filters.ai.create")}
                       </Button>
                     </div>
                     <p className="mt-2 text-xs text-muted-foreground" data-testid="ai-privacy-notice">

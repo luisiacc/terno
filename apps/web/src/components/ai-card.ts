@@ -94,7 +94,7 @@ export function messageSourceShort(messages: readonly Pick<MessageDetail, "id" |
   return m ? sourceDate(messages, m, now) : null;
 }
 
-/** Plan 161, pass 3: Copy, one on every AI surface, and the ⌘J strip's sparkle (ai-provenance.tsx). */
+/** Plan 161, pass 3: Copy, one on every AI surface, and the ⌘J strip's AI mark (ai-provenance.tsx). */
 export { AiCopyButton, AiProvenance } from "./ai-provenance";
 
 /** Plan 161, pass 2: the one AI error, for every AI surface (the summary, ⌘J, Ask). */
