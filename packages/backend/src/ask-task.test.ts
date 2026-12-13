@@ -117,8 +117,10 @@ describe("plan 446: a new email from a sentence", () => {
     const who = as(await t.ask("write to sam that the deck is ready"), "choice").choice;
     expect(who.options.map((o) => o.detail).sort()).toEqual(["sam@northbridge.example", "sam@ortiz.example"]);
     const from = as(await t.choose(who.token, { optionId: who.options.find((o) => o.detail === "sam@northbridge.example")!.id }), "choice").choice;
-    expect(from).toMatchObject({ kind: "from", allowEmail: false });
+    // ask446-r01: the question says whom it's for, and each row which account (its mark)
+    expect(from).toMatchObject({ kind: "from", allowEmail: false, to: { name: "Sam Estrein", email: "sam@northbridge.example" } });
     expect(from.options.map((o) => o.detail).sort()).toEqual(["luis@acme.example", "luis@home.example"]);
+    expect(from.options.map((o) => o.accountId).sort()).toEqual([t.work.id, t.home.id].sort());
     // an address can't answer which account sends
     await expect(t.choose(from.token, { email: "x@y.example" })).rejects.toBeTruthy();
   });
@@ -208,6 +210,8 @@ describe("plan 446: a reply, and a reminder, on an email the loop finds", () => 
     const c = as(await t.ask(REPLY), "choice").choice;
     expect(c).toMatchObject({ kind: "source", allowEmail: false });
     expect(c.options).toHaveLength(2);
+    // ask446-r01: who sent it, and its date apart for the renderer to word (never an ISO day in the row)
+    expect(c.options.map((o) => [o.detail, o.at])).toEqual(expect.arrayContaining([[ANA.name, NOW - 3 * 86_400_000], [ANA.name, NOW - 86_400_000]]));
     const r = as(await t.choose(c.token, { optionId: c.options[1]!.id }), "handoff").handoff;
     expect(r.mode).toBe("reply");
   });

@@ -239,6 +239,10 @@ export interface AskChoiceOption {
   id: string;
   title: string;
   detail: string;
+  /** an email's date, for the renderer to word as the app's lists do */
+  at?: number;
+  /** an account's, for its mark */
+  accountId?: number;
 }
 
 /**
@@ -253,6 +257,8 @@ export interface AskChoice {
   options: AskChoiceOption[];
   /** another address may be typed */
   allowEmail: boolean;
+  /** which account: whom it's for, so the question says it */
+  to?: { name: string; email: string };
   /** single-use, bound to the request it answers */
   token: string;
 }

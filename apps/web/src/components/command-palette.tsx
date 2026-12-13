@@ -44,7 +44,7 @@ import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-t
 import { draftCommands, type DraftCommands } from "~/lib/draft-commands";
 import { isInstruction } from "~/lib/imperative";
 import { retireTip, showTipsAgain } from "~/lib/tips";
-import { askFrom, NEW_QUESTION_KEYS, paletteBack, handBackKeysNow, paletteFrom, paletteKeys, paletteReturn, returnPaletteFocus, setPalettePage, usePalettePage } from "~/lib/palette-open";
+import { askFrom, NEW_QUESTION_KEYS, paletteBack, handBackKeysNow, paletteFrom, paletteKeys, paletteReturn, returnPaletteFocus, setPalettePage, useAskRow, usePalettePage } from "~/lib/palette-open";
 import { askChosen } from "~/lib/ask";
 import { loadSnippets, newSnippetId, useSnippets } from "~/lib/snippets";
 import { insertSnippetInto, newMessageFromSnippet, saveDraftAsSnippet } from "~/lib/snippet-insert";
@@ -384,6 +384,11 @@ export function CommandPalette() {
     setWasPage(page);
     if (open) setValue("");
   }
+  // plan 446: a row Ask's page chose, cmdk's for one render (then its own again)
+  const askPick = useAskRow((s) => (page === "ask" ? s.pick : null));
+  useLayoutEffect(() => {
+    if (askPick !== null) useAskRow.setState({ pick: null });
+  }, [askPick]);
   // plan 93: the snippets, listed again on each opening (a local call; another window's edits show)
   useEffect(() => {
     if (open) loadSnippets();
@@ -858,6 +863,8 @@ export function CommandPalette() {
         className="min-h-0"
         // plan 165: Ask opening on the answer it left comes back to the source row that was chosen
         defaultValue={open && page === "ask" ? askChosen() : undefined}
+        // plan 446: and a task's rows open on their first
+        {...(askPick !== null ? { value: askPick } : {})}
         // cmdk's Ctrl+J/K/N/P: off the Mac Ctrl+K is the palette's own chord (it closes it)
         vimBindings={isMac}
         // the palette filters and orders (arrange): cmdk keeps the selection and the keys

@@ -83,7 +83,8 @@ test.describe("Ask does tasks (plan 446)", () => {
 
     // a clear time on one clear email: set at once, the usual snack and Undo
     await ask(page, "remind me tomorrow at 10 about the lease contract");
-    await expect(snackWith(page, "I'll remind you tomorrow at 10:00 AM")).toBeVisible();
+    // the snack says which email, as nothing else on screen does
+    await expect(snackWith(page, "I'll remind you about “Lease contract” tomorrow at 10:00 AM")).toBeVisible();
     await expect.poll(async () => (await server.backend.store.reminders.list()).length).toBe(1);
     await page.getByTestId("snack-action").click();
     await expect.poll(async () => (await server.backend.store.reminders.list()).length).toBe(0);

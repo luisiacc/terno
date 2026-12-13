@@ -825,7 +825,8 @@ async function askTaskPass(design, mode, dir) {
   const ask = async (sentence) => {
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press("Meta+Shift+k");
-    await page.getByTestId("palette-input").waitFor();
+    // Ask's field has the keys: the empty page's, or the box under a request's frame Ask came back to
+    await page.locator("[data-testid=palette-input]:focus, [data-testid=ask-follow-up]:focus").waitFor();
     if (sentence === undefined) return;
     await page.keyboard.type(sentence);
     await page.keyboard.press("Enter");

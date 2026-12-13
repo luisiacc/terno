@@ -65,6 +65,9 @@ interface TaskState {
   accountId?: number;
 }
 
+/** whom a From choice's email is to, as the question says it */
+const whom = (p: Person | undefined): { to?: { name: string; email: string } } => (p ? { to: { name: p.name, email: p.email } } : {});
+
 type Option = { person: Person } | { account: number } | { source: string };
 
 interface Pending {
@@ -329,7 +332,7 @@ export class TaskService {
       this.phase(o, "checkingAccount");
       const picked = await this.fromAccount(state, eligible);
       if (typeof picked === "number") state.accountId = picked;
-      else return this.ask(state, o.clientId, { kind: "from", label: plan.from?.text ?? null, suggested: false, allowEmail: false }, picked);
+      else return this.ask(state, o.clientId, { kind: "from", label: plan.from?.text ?? null, suggested: false, allowEmail: false, ...whom(mode === "reply" ? state.pinned?.from : state.person) }, picked);
     }
     if (o.signal.aborted) throw cancelled();
     // a reply's person is the pinned message's sender: the composer's own envelope is checked against it before writing
@@ -536,11 +539,12 @@ export class TaskService {
       if ("person" in v) return { id, title: v.person.name || v.person.email, detail: v.person.email };
       if ("account" in v) {
         const a = accounts.get(v.account);
-        return { id, title: a?.displayName || a?.email || "", detail: a?.email ?? "" };
+        return { id, title: a?.displayName || a?.email || "", detail: a?.email ?? "", accountId: v.account };
       }
       const t = state.loop!.threads.get(v.source)!;
       const from = [...state.loop!.people.values()].find((p) => p.sent.has(v.source));
-      return { id, title: t.subject, detail: `${from ? `${from.name || from.email} · ` : ""}${new Date(t.lastDate).toISOString().slice(0, 10)}` };
+      // the date apart: the renderer words it as the app's lists do
+      return { id, title: t.subject, detail: from ? from.name || from.email : "", at: t.lastDate };
     });
     return { status: "choice", choice: { ...about, options: shown, token } };
   }

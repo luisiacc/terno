@@ -176,8 +176,13 @@ describe("a task's landing while Ask isn't showing (plan 446, Codex review)", ()
       expect(useAsk.getState().readyDraft).toEqual({ question: "write to Sam saying hi", remind: { threadId: 4, at: null } });
       await land({ status: "handoff", handoff });
       expect(useAsk.getState().readyDraft).toMatchObject({ handoff });
-      await land({ status: "reminded", reminded: { reminder: { threadId: 4, dueAt: Date.now() + 3_600_000, kind: "always" }, subject: "S" } });
+      await land({ status: "reminded", reminded: { reminder: { threadId: 4, dueAt: Date.now() + 3_600_000, kind: "always" }, subject: "Game tickets" } });
       expect((await import("~/state/app")).getApp().dialog).toBe("palette");
+      // ask446-r01: its snack names the email, as nothing else on screen does
+      expect((await import("./snack")).useSnack.getState().current?.message).toMatch(/^I'll remind you about “Game tickets” /);
+      // a decline is the task's: Ask keeps it in the request's frame (`task`), as its question back
+      await land({ status: "unsupported", reason: "several" });
+      expect(useAsk.getState().notice).toEqual({ question: "write to Sam saying hi", text: "I can write to one person at a time for now. Ask again with one name.", task: true });
     } finally {
       setApp({ dialog: null });
     }

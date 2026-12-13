@@ -199,7 +199,8 @@ export function PinnedDraft({ overList, beside }: {
               <AttachButton d={d} />
               <LinkButton draftKey={key} disabled={d.sending} />
               <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
-              <span className="ml-auto flex min-w-0">
+              {/* as the inline composer's (plan 162, after ai162-r05): a narrow foot keeps one line; a problem saving always shows */}
+              <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
                 <SaveState d={d} />
               </span>
               <span className="flex gap-0.5">

@@ -420,11 +420,14 @@ function AskRow() {
         variant="ghost"
         size="sm"
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
+        aria-description={waiting ? t("sidebar.askWaiting") : undefined}
         className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
         onClick={(e) => toggleAsk(e.currentTarget)}
       >
         <AiMark className="text-sidebar-glyph" />
-        <span className="min-w-0 flex-1 truncate text-left">{t("sidebar.ask")}</span>
+        <span className="min-w-0 truncate text-left">{t("sidebar.ask")}</span>
+        {/* plan 446 (ask446-r01): what a task left waiting in Ask is seen from here, as unread mail is: its dot */}
+        <span className="flex min-w-0 flex-1 items-center">{waiting && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-unread" />}</span>
         {/* the key is said by aria-keyshortcuts, not read into the name */}
         {keys && (
           <span aria-hidden className="shrink-0">

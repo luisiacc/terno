@@ -35,6 +35,31 @@ beforeEach(async () => {
 });
 
 describe("sending a draft", () => {
+  it("plan 446 (ask446-r01): a time the sentence asked for is what Send schedules; after Send now forgot it, or once it's gone by, Send sends", async () => {
+    const { askSendAt, forgetSendAt, useSendAtAsked } = await import("./send-at-asked");
+    const at = Date.now() + 3_600_000;
+    const asked = createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Thanks for the tour." });
+    askSendAt(asked, at);
+    const first = sendDraft(asked); await tick();
+    expect(rpc.calls.filter((c) => c.method === "compose.send")).toHaveLength(0);
+    const scheduled = rpc.calls.find((c) => c.method === "compose.schedule")!;
+    expect(scheduled.params).toMatchObject({ sendAt: at });
+    scheduled.resolve({ id: 7, sendAt: at });
+    expect(await first).toBe(true);
+    // scheduled: the time asked is spent
+    expect(useSendAtAsked.getState().byKey[asked]).toBeUndefined();
+    for (const [key, when] of [["now", at], ["past", Date.now() - 1000]] as const) {
+      rpc.calls.length = 0;
+      const draft = createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "Thanks for the tour." });
+      askSendAt(draft, when);
+      if (key === "now") forgetSendAt(draft);
+      const sent = sendDraft(draft); await tick();
+      expect(rpc.calls.filter((c) => c.method === "compose.schedule")).toHaveLength(0);
+      rpc.calls.find((c) => c.method === "compose.send")!.resolve({ opId: "o", threadId: 1 });
+      expect(await sent).toBe(true);
+    }
+  });
+
   it("no message (nothing written, nothing attached): asks once before it goes; Send again sends (plan 158)", async () => {
     const { useEmptySend } = await import("./send-problem");
     const key = createDraft({ ...newFields(1), toText: "ana@example.com", bodyText: "  " });

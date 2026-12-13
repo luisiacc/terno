@@ -110,13 +110,19 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
       <Tooltip>
         <TooltipTrigger
           render={
-            <Button type="submit" size="sm" variant={variant} data-testid="compose-send" data-ui-sound={tap} aria-busy={d.sending} aria-disabled={!disabled && !ready ? true : undefined} aria-description={why && !disabled ? why : undefined} disabled={disabled} className={cn(half, "peer gap-2 rounded-r-none pr-2")}>
+            <Button type="submit" size="sm" variant={variant} data-testid="compose-send" data-ui-sound={tap} aria-label={asked !== undefined ? t("sendLater.asked", { when: reminderWhen(asked) }) : undefined} aria-busy={d.sending} aria-disabled={!disabled && !ready ? true : undefined} aria-description={why && !disabled ? why : undefined} disabled={disabled} className={cn(half, "peer gap-2 rounded-r-none pr-2")}>
               <Send /> {t("common.send")}
+              {/* plan 446 (ask446-r01): the time the sentence asked for is what Send does, said on it (the clock has the others) */}
+              {asked !== undefined && (
+                <span className="text-xs tabular" data-testid="compose-send-asked">
+                  {reminderShort(asked)}
+                </span>
+              )}
             </Button>
           }
         />
         <TooltipContent className="flex items-center gap-2">
-          {why ?? t("common.send")}
+          {why ?? (asked !== undefined ? t("sendLater.asked", { when: reminderWhen(asked) }) : t("common.send"))}
           {ready && <Shortcut keys="mod+enter" />}
         </TooltipContent>
       </Tooltip>
@@ -132,14 +138,9 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
             }
           >
             <Clock />
-            {asked !== undefined && (
-              <span className="pl-1 text-xs tabular" data-testid="compose-send-asked">
-                {reminderShort(asked)}
-              </span>
-            )}
           </TooltipTrigger>
           <TooltipContent className="flex items-center gap-2">
-            {asked !== undefined ? t("sendLater.asked", { when: reminderWhen(asked) }) : t("sendLater.button")}
+            {t("sendLater.button")}
             <Shortcut keys="mod+shift+enter" />
           </TooltipContent>
         </Tooltip>

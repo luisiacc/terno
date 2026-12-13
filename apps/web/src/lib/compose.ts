@@ -36,6 +36,7 @@ import { noteOutsideStep } from "~/components/composer/outside-step";
 import { cancelHeldSend, scheduledSnack, sendingSnack } from "./scheduled";
 import { holdSend } from "./held-sends";
 import { playSendSound, primeSendSound } from "./sounds";
+import { forgetSendAt, offeredSendAt } from "./send-at-asked";
 
 /**
  * Writing mail: which draft a reply, reply-all, forward or new message opens,
@@ -1333,6 +1334,7 @@ export function sendDraft(key: string, later?: Later): Promise<boolean> {
         finish();
         // (one per send, whoever else awaits this promise)
         if (result) for (const l of sentListeners) l();
+        if (result) forgetSendAt(key);
         resolve(result);
       },
       (error) => { finish(); reject(error); },
@@ -1431,6 +1433,11 @@ async function send(key: string, later?: Later): Promise<boolean> {
   const pending = useEmptySend.getState();
   const asked = pending.key === key && pending.reason !== "attaching";
   if (asked && later === undefined) later = pending.later;
+  // plan 446: a time the sentence asked for is what Send does (Send later's Send now forgot it before coming here)
+  if (later === undefined) {
+    const at = offeredSendAt(key);
+    if (at !== undefined) later = { at };
+  }
   const said: SendQuestion[] = asked ? [...(pending.answered ?? []), pending.reason === "attaching" ? "empty" : (pending.reason ?? "empty")] : [];
   // (plan 392 after landing, Codex review #3) "Send without the attachments?" answers for the original it was asked about:
   // a draft that forwards another one now (converted in place) has that one's files looked at again

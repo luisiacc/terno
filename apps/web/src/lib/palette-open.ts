@@ -79,6 +79,15 @@ export const usePalettePage = create<{ page: PalettePage; entry: PalettePage }>(
 export const setPalettePage = (page: PalettePage): void => usePalettePage.setState({ page });
 
 /**
+ * Plan 446 (ask446-r01): a row Ask's page chooses itself: a task's question back, or what waited for the user, opens on
+ * its first row, whatever row was chosen before (cmdk's own choice outlived the rows that had it, so none was). The
+ * palette hands it to cmdk for one render, then the choice is cmdk's again, as on every page (held, cmdk's ↓ scrolled to
+ * the row before the one it chose).
+ */
+export const useAskRow = create<{ pick: string | null }>(() => ({ pick: null }));
+export const chooseAskRow = (value: string): void => useAskRow.setState({ pick: value });
+
+/**
  * Where Esc (or Back) goes from `page`: a page, or null to close the palette. Plan 364: Previous AI questions is a step
  * behind an answer (Esc on one goes there, `toAskHistory`), so from ⌘⇧K its own Esc closes.
  */

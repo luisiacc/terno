@@ -49,8 +49,9 @@ export interface AskState {
   running: AskRunning | null;
   /** plan 162: with its catalog key, so the shared notice says the app's own words (no credit isn't a bad key) */
   error: { question: string; message: string; kind: AiErrorKind | undefined; key?: string | undefined } | null;
-  /** plan 143: why a sentence didn't open a preview; the page stays, with the sentence */
-  notice: { question: string; text: string } | null;
+  /** plan 143: why a sentence didn't open a preview; the page stays, with the sentence. Plan 446: `task`, a task's (it
+   * stays in the request's frame, as its progress and its question back do) */
+  notice: { question: string; text: string; task?: true } | null;
   /** plan 446: a task's question back, in place of its status line; its sentence stays */
   choice: { question: string; choice: AskChoice } | null;
   /** plan 446: a draft ready while Ask was closed: it waits as a row for the user's return, never opening on its own */
@@ -167,7 +168,7 @@ async function settle(call: Promise<AiAskResult>, requestId: string, question: s
     if (r.status === "command") return await settleCommand(requestId, question);
     if (r.status === "choice" || r.status === "handoff" || r.status === "unsupported" || r.status === "reminded" || r.status === "pickReminder") {
       // stopped on the way: the landing goes on the spot, as the request did (a reminder already set still says so)
-      if (stopped.has(requestId) && r.status !== "reminded") return useAsk.setState({ running: null, notice: { question, text: t("ask.stoppedEarly") } });
+      if (stopped.has(requestId) && r.status !== "reminded") return useAsk.setState({ running: null, notice: { question, text: t("ask.stoppedEarly"), task: true } });
       return settleTask(r, question);
     }
     const turn = r.turn;
@@ -233,13 +234,13 @@ const REFUSED = {
  */
 function settleTask(r: Extract<AiAskResult, { status: "choice" | "handoff" | "unsupported" | "reminded" | "pickReminder" }>, question: string): void {
   if (r.status === "choice") return useAsk.setState({ running: null, choice: { question, choice: r.choice }, usedAt: Date.now() });
-  if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]) }, usedAt: Date.now() });
+  if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]), task: true }, usedAt: Date.now() });
   if (r.status === "reminded") {
     useAsk.setState({ running: null, usedAt: Date.now() });
     // done: Ask steps aside, as for a draft, so the snack's Undo is in reach (only Ask: another page or dialog is the user's)
     if (askShowing()) closePalette();
     const row = r.reminded.reminder;
-    return announceSet([row], [], row.dueAt, row.kind);
+    return announceSet([row], [], row.dueAt, row.kind, r.reminded.subject);
   }
   useAsk.setState({ running: null, usedAt: Date.now() });
   // what opens something waits, as a row in Ask, while Ask isn't what's showing: it never takes another page or dialog
@@ -266,7 +267,7 @@ export function openTaskDraft(handoff: AskTaskHandoff, question: string): void {
   closePalette();
   const said = (key: "ask.task.failed" | "ask.task.sourceGone") => () => {
     // Ask is closed by now: said where the user is, the words kept in Ask for another go
-    useAsk.setState({ notice: { question, text: t(key) } });
+    useAsk.setState({ notice: { question, text: t(key), task: true } });
     snack.error(t(key));
   };
   const failed = said("ask.task.failed");
