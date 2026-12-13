@@ -19,6 +19,8 @@ export interface DraftParts {
   fixedTokens: number;
   /** priority 2 */
   inbound: string | null;
+  /** plan 446, after it: mail the task points at (a summary's sources), in order; together at most half of what's left */
+  references?: readonly string[];
   /** priority 3 */
   voiceGeneral: readonly string[];
   /** priority 4 */
@@ -43,6 +45,7 @@ export interface BudgetLimits {
 
 export interface FittedDraft {
   inbound: string | null;
+  references: string[];
   voiceGeneral: string[];
   voiceSpecific: string[];
   thread: { from: string; date: string; own: boolean; text: string }[];
@@ -64,6 +67,9 @@ const THREAD_OTHER_TOKENS = 300;
 const THREAD_MAX_ENTRIES = 20;
 const PERSON_MESSAGES = 4;
 const PERSON_MESSAGES_MIN = 2;
+/** Plan 446: one reference's start and end; shorter than this one says too little to be worth its room. */
+export const REFERENCE_TOKENS = 3000;
+const REFERENCE_MIN_TOKENS = 200;
 
 export class DraftTooLargeError extends Error {
   constructor(readonly needed: number, readonly available: number) {
@@ -99,6 +105,18 @@ export function fitDraftBudget(parts: DraftParts, limits: BudgetLimits): FittedD
   if (parts.inbound !== null) {
     inbound = headAndTail(parts.inbound, Math.max(0, left));
     spend(estimateTokens(inbound));
+  }
+
+  // the mail the task points at says what to write: ahead of the voice, but never all of the room the voice needs
+  const references: string[] = [];
+  let pool = Math.floor(Math.max(0, left) / 2);
+  for (const item of parts.references ?? []) {
+    const room = Math.min(REFERENCE_TOKENS, pool);
+    if (room < REFERENCE_MIN_TOKENS) break;
+    const kept = headAndTail(item, room);
+    references.push(kept);
+    pool -= estimateTokens(kept);
+    spend(estimateTokens(kept));
   }
 
   /** whole items while they fit: half a profile, or half an old message, isn't what it was */
@@ -139,5 +157,5 @@ export function fitDraftBudget(parts: DraftParts, limits: BudgetLimits): FittedD
 
   const pastConversations = whole(parts.pastConversations);
   const mentions = whole(parts.mentions ?? []);
-  return { inbound, voiceGeneral, voiceSpecific, thread, messagesToPerson, pastConversations, mentions, budget, used: budget - left };
+  return { inbound, references, voiceGeneral, voiceSpecific, thread, messagesToPerson, pastConversations, mentions, budget, used: budget - left };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DraftTooLargeError, fitDraftBudget, headAndTail, type DraftParts } from "./budget";
+import { DraftTooLargeError, fitDraftBudget, headAndTail, REFERENCE_TOKENS, type DraftParts } from "./budget";
 import { checkSpecifics, findPlaceholders } from "./checks";
 import { countWords, normalizeGreeting, normalizeSignOff, readCorpus, repeatedTrailers, writtenText } from "./extract";
 import { computeHabits, stockPhrases } from "./habits";
@@ -384,6 +384,22 @@ describe("budgets", () => {
     const fitted = fitDraftBudget(parts({ thread: [{ from: "me", date: "d", own: true, text: long, snippet: "s" }, { from: "a", date: "d", own: false, text: long, snippet: "s" }] }), large);
     expect(fitted.thread[0]!.text.length).toBeLessThanOrEqual(1600);
     expect(fitted.thread[1]!.text.length).toBeLessThanOrEqual(1200);
+  });
+
+  it("plan 446: reference mail comes after the inbound, before the voice; each its two ends, together half of what's left", () => {
+    const pad = (tokens: number) => "r".repeat(tokens * 4);
+    const big = `HEAD${pad(10_000)}TAIL`;
+    const roomy = fitDraftBudget(parts({ fixedTokens: 0, inbound: null, references: [big, pad(100)] }), large);
+    expect(roomy.references[0]!.length).toBeLessThanOrEqual(REFERENCE_TOKENS * 4);
+    expect(roomy.references[0]!.startsWith("HEAD") && roomy.references[0]!.endsWith("TAIL")).toBe(true);
+    expect(roomy.references[1]).toBe(pad(100));
+    expect(roomy.voiceGeneral).toHaveLength(1);
+    // a small window: the voice keeps the other half, and a reference with no real room left is left out, never cut to nothing
+    const small = fitDraftBudget(parts({ fixedTokens: 0, inbound: null, voiceGeneral: [pad(600)], voiceSpecific: [], thread: [], messagesToPerson: [], pastConversations: [], references: [pad(2000), pad(2000)] }), { capacityTokens: 2000, outputTokens: 0, framingTokens: 0 });
+    expect(small.references).toHaveLength(1);
+    expect(small.references[0]!.length).toBeLessThanOrEqual(800 * 4);
+    expect(small.voiceGeneral).toHaveLength(1);
+    expect(fitDraftBudget(parts(), large).references).toEqual([]);
   });
 
   it("past the 20 newest, a thread message is its snippet", () => {
