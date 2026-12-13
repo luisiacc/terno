@@ -1,4 +1,4 @@
-import { ASK_QUESTION_MAX, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
+import { ASK_QUESTION_MAX, isFullEmail, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -18,7 +18,7 @@ import { Marked } from "~/components/match-mark";
 import { answerBlocks, boldParts, citationRuns, unlinkedClaims } from "~/lib/ask-citations";
 import { cn } from "@terno/ui/lib/utils";
 import { imeKey } from "~/lib/ime-escape";
-import { askConfigChanged, askPlace, askQuestion, atTurnLimit, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
+import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openTaskDraft, type AskRunning, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
 import { pinAnswer, unpinAnswer } from "~/lib/pinned-ask";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { listDate } from "~/lib/format";
@@ -309,6 +309,11 @@ function CommandNotice({ echo = true }: { /** plan 162: not under the field that
  * The notice above the empty page's rows, or nothing at all: an empty box was still a sibling, so the first group took the
  * next group's top gap and sat 8 px low between the field and the hints (the owner's catch).
  */
+function PaddedChoice() {
+  const choice = useAsk((s) => s.choice !== null);
+  return choice ? <div className="px-[18px] py-2"><TaskChoice /></div> : null;
+}
+
 function PaddedNotice() {
   const notice = useAsk((s) => s.notice);
   if (!notice) return null;
@@ -391,16 +396,84 @@ function streamingText(text: string) {
   return text.split(/(\[\d+\])/).map((part, j) => (/^\[\d+\]$/.test(part) ? streamingMark(Number(part.slice(1, -1)), j) : part));
 }
 
+const STEP = { understanding: "ask.task.understanding", checkingAccount: "ask.task.checkingAccount", readingMail: "ask.task.readingMail", writing: "ask.task.writing" } as const;
+
+/** Plan 446: a task's step in the app's words, with the user's own (never mail's) where it names them. */
+export function stepText(step: NonNullable<AskRunning["step"]>): string {
+  if (step.phase === "lookingUp") return step.words ? t("ask.task.lookingUp", { words: step.words }) : t("ask.task.lookingUpSomeone");
+  if (step.phase === "searchingMail") return step.words ? t("ask.task.searchingMail", { words: step.words }) : t("ask.task.searchingMailPlain");
+  return t(STEP[step.phase]);
+}
+
+/** Plan 446: what a choice asks, in one line. */
+function choiceLead(c: NonNullable<ReturnType<typeof useAsk.getState>["choice"]>["choice"]): string {
+  const words = c.label?.trim() ?? "";
+  if (c.kind === "from") return t("ask.task.choice.from");
+  if (c.kind === "source") return t("ask.task.choice.source");
+  if (!c.options.length) return t("ask.task.choice.nobody", { words });
+  if (c.suggested) return t("ask.task.choice.suggested", { words });
+  return words ? t("ask.task.choice.person", { words }) : t("ask.task.choice.personAny");
+}
+
+/**
+ * Plan 446 §5: a task's question back, in place of its status line. One line, then its options as rows (↑↓ and Return,
+ * each with what tells it apart: an address, an account), and where an address can be typed, the field takes it.
+ */
+function TaskChoice() {
+  const held = useAsk((s) => s.choice);
+  if (!held) return null;
+  const { choice } = held;
+  return (
+    <section className="space-y-1.5" data-testid="ask-choice" data-kind={choice.kind}>
+      <h3 className="text-xs font-medium text-muted-foreground" data-testid="ask-question">{held.question}</h3>
+      <p className="text-sm" data-testid="ask-choice-lead">{choiceLead(choice)}</p>
+      {choice.options.length > 0 && (
+        <CommandGroup forceMount value="ask-choice" className="-mx-3 p-0">
+          {choice.options.map((o) => (
+            <CommandItem key={o.id} forceMount value={`choice\u0000${o.id}`} data-testid="ask-choice-option" onSelect={() => answerChoice({ optionId: o.id })}>
+              <span className="truncate">{o.title}</span>
+              {o.detail && o.detail !== o.title && <CommandDescription>{o.detail}</CommandDescription>}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      )}
+      {choice.allowEmail && choice.options.length > 0 && <p className="text-xs text-muted-foreground">{t("ask.task.choice.typeAddress")}</p>}
+    </section>
+  );
+}
+
+/** Plan 446 §5: a draft that came ready while Ask was closed waits here; it never opens on its own. */
+function ReadyDraft() {
+  const ready = useAsk((s) => s.readyDraft);
+  if (!ready) return null;
+  const to = ready.handoff.to[0];
+  return (
+    <CommandGroup forceMount value="ask-ready-draft">
+      <CommandItem forceMount value="ask-open-draft" data-testid="ask-open-draft" onSelect={() => openTaskDraft(ready.handoff, ready.question)}>
+        <Mail /> <span className="truncate">{t("ask.task.openDraft", { name: to ? to.name || to.email : "" })}</span>
+      </CommandItem>
+    </CommandGroup>
+  );
+}
+
+/** Plan 446: Return in a field while a choice asks for an address: an address answers it; anything else is a new question. */
+function typedAnswer(value: string): boolean {
+  const c = useAsk.getState().choice?.choice;
+  if (!c?.allowEmail || !isFullEmail(value.trim())) return false;
+  answerChoice({ email: value.trim() });
+  return true;
+}
+
 function Running({ ref, titled = true }: { ref?: React.Ref<HTMLElement>; /** plan 270: the header says this question (not words typed over it) */ titled?: boolean }) {
   const running = useAsk((s) => s.running);
   // plan 162 (after ai162-r05): a follow-up's question heads its answer from the start, as it will once done (the header
   // holds only the first's place alone)
   const alone = useAsk((s) => s.turns.length === 0) && titled;
   if (!running) return null;
-  const { older, searchingOlder, text, chunks, question, reading } = running;
+  const { older, searchingOlder, text, chunks, question, reading, step } = running;
   const settled = chunks[0]?.offset ?? text.length;
-  // plan 369: a long reading says how much it reads (after the servers' fetch, when there was one)
-  const looking = reading !== undefined ? t("ask.reading", { count: reading }) : searchingOlder ? (older ? t("ask.older.progress", { done: older.done, total: older.total }) : t("ask.older.looking")) : t("ask.looking");
+  // plan 369: a long reading says how much it reads (after the servers' fetch, when there was one); plan 446: a task, its step
+  const looking = step ? stepText(step) : reading !== undefined ? t("ask.reading", { count: reading }) : searchingOlder ? (older ? t("ask.older.progress", { done: older.done, total: older.total }) : t("ask.older.looking")) : t("ask.looking");
   return (
     <section ref={ref} className="space-y-1.5" data-testid="ask-running">
       <h3 className={alone ? "sr-only" : "text-sm font-medium"} data-testid="ask-question">{question}</h3>
@@ -787,7 +860,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref }: { disabled: boolean; onWa
           e.stopPropagation();
           e.preventDefault();
           if (!value.trim() || running) return;
-          askQuestion(value);
+          if (!typedAnswer(value)) askQuestion(value);
           setValue("");
         }}
         className="w-full bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
@@ -996,6 +1069,7 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
                 turn.kind === "command" ? <CommandTurn key={turn.id} turn={turn} last={turn === last} /> : <Turn key={turn.id} turn={turn} last={turn === last} repeated={turns.length === 1 && !running && turn.question === title && !retitled} />
               ))}
               <Running ref={runningRef} titled={!retitled} />
+              <TaskChoice />
               <Failure />
               <CommandNotice />
               <Older />
@@ -1052,7 +1126,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
           // the field's own: cmdk has no row to choose while there are words
           e.preventDefault();
           e.stopPropagation();
-          askQuestion(value);
+          if (!typedAnswer(value)) askQuestion(value);
           setValue("");
         }}
         data-testid="palette-input"
@@ -1068,6 +1142,8 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
       {!busy && (
         <CommandList label={t("palette.results")} className={cn(query && !notice && "p-0")}>
           <PaddedNotice />
+          <PaddedChoice />
+          <ReadyDraft />
           {!query && (
             <CommandGroup value="ask-actions" forceMount>
               <CommandItem forceMount value="ask-history" data-testid="ask-history-row" onSelect={() => setPalettePage("askHistory")}>
@@ -1103,6 +1179,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   const running = useAsk((s) => s.running);
   const announced = useAsk((s) => s.ready);
   const failed = useAsk((s) => s.error !== null);
+  const choice = useAsk((s) => s.choice);
   const announcedAtOpen = useRef(announced);
   // what the palette's last row asked, and where ⌘⇧K returns
   useEffect(() => {
@@ -1140,7 +1217,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
       {/* never the deltas: what's underway, and that it's done */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="ask-live">
         {/* plan 162: a failure is the alert's to say, never "Answer ready" */}
-        {running ? t("ask.lookingShort") : failed ? "" : announced !== announcedAtOpen.current ? t("ask.ready") : ""}
+        {running ? (running.step ? stepText(running.step) : t("ask.lookingShort")) : choice ? choiceLead(choice.choice) : failed ? "" : announced !== announcedAtOpen.current ? t("ask.ready") : ""}
       </div>
     </>
   );

@@ -594,7 +594,8 @@ type OpenOutcome = "stale" | "failed" | undefined;
 /** Plan 133: where an open landed: the draft it made, the one it resumed or converted, the pinned one, or nowhere. */
 export const composeHooks: { composing: ((threadId: number) => void) | null } = { composing: null };
 
-export type ComposeLanding = { kind: "created" | "resumed" | "converted" | "pinned"; key: string } | { kind: "none" };
+/** plan 446: `exists`, a create-only open found the conversation's draft and left it as it was */
+export type ComposeLanding = { kind: "created" | "resumed" | "converted" | "pinned" | "exists"; key: string } | { kind: "none" };
 const NOWHERE: ComposeLanding = { kind: "none" };
 
 export interface ComposeOpenOptions {
@@ -616,6 +617,13 @@ export interface ComposeOpenOptions {
    * written, once, never over it (`handOffInto`). A pinned reply isn't turned into a forward: it says so and keeps its words
    */
   handoff?: ForwardHandoff;
+  /**
+   * plan 446: the account Ask's task resolved is the one it's from, or nothing opens: never another account because that
+   * one went (a new message's `from`; a reply's or forward's conversation's own account)
+   */
+  strictFrom?: boolean;
+  /** plan 446: never convert, resume, pin or readdress a draft the conversation has: land `exists` on it, untouched */
+  createOnly?: boolean;
 }
 
 /** Plan 210 (iteration 4): what Hand to… gives the forward it opens. */
@@ -625,7 +633,7 @@ export interface ForwardHandoff {
   line: string;
 }
 type LandingCell = { landing: ComposeLanding; options: ComposeOpenOptions | undefined };
-function land(cell: LandingCell, kind: "created" | "resumed" | "converted" | "pinned", key: string): void {
+function land(cell: LandingCell, kind: "created" | "resumed" | "converted" | "pinned" | "exists", key: string): void {
   const landing = { kind, key };
   cell.landing = landing;
   cell.options?.onLanded?.(landing);
@@ -670,6 +678,10 @@ async function openLanding(mode: DraftMode, threadId: number | null, attempt: nu
   if (mode !== "new" && threadId !== null && pinnedFor(threadId, state.draftShown)) {
     finish();
     const pinned = pinnedKey();
+    if (options?.createOnly) {
+      if (pinned) land(cell, "exists", pinned);
+      return cell.landing;
+    }
     // plan 163: ⌘J's row has no field any more: the card's body takes the keys, as for r / a / f
     focusPinned();
     if (pinned) land(cell, "pinned", pinned);
@@ -757,6 +769,10 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
   const s = getApp();
   // plan 106: a new message from an account's menu is from that account
   const asked = mode === "new" && s.accounts.some((a) => a.id === from) ? from : undefined;
+  if (cell.options?.strictFrom && mode === "new" && asked === undefined) {
+    snack.error(t("errors.accountGone"));
+    return;
+  }
   // plan 326: in a space, a new message is from one of its accounts
   const defaultAccount = asked ?? s.accountId ?? windowAccountList(s)[0]?.id ?? s.accounts[0]?.id;
   if (!defaultAccount) {
@@ -797,6 +813,11 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
     if (mine !== intent || !destinationAvailable(lease) || getApp().selectedId !== s.selectedId || (lease && !lease.valid)) return;
     drafts = useDrafts.getState().drafts;
     existingKey = shownDraftKey(drafts, threadId, getApp().draftShown) ?? candidate(loaded?.messages.map((m) => m.id));
+  }
+  // plan 446: a draft there is the user's: Ask's task never turns it into its own
+  if (cell.options?.createOnly && existingKey) {
+    land(cell, "exists", existingKey);
+    return;
   }
   // its body as the editor has it now (what "written" and a conversion's undo look at)
   let existing = existingKey ? materialize(existingKey) : undefined;
@@ -985,6 +1006,7 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
       }
     }
   }
+  if (!source && cell.options?.strictFrom) { snack.error(t("errors.accountGone")); return; }
   const account = source ?? accounts[0]!;
   const before = existing ? fieldsOf(existing) : undefined;
   if (proof && readDraftAck(proof) !== existing) return;

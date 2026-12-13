@@ -61,13 +61,16 @@ export async function setReminder(threadIds: readonly number[], dueAt: number, k
   // a new time puts it off, it doesn't finish with it: the open one goes to its place, the cursor staying on it (the
   // owner, 2026-12-06; clearing it moves on)
   letGoOfTop(threadIds);
-  const undo = registerUndo(() => client.call("reminders.restore", { drop: r.rows, put: r.replaced }).then(() => undefined));
-  const count = r.rows.length;
-  const when = reminderWhen(dueAt);
-  snack.success(t(kind === "noReply" ? "remind.snack.setNoReply" : "remind.snack.set", { count, when }), {
+  announceSet(r.rows, r.replaced, dueAt, kind);
+  return true;
+}
+
+/** The snack for reminders just set, its Undo back to exactly what was there (plan 446: Ask's sets one too). */
+export function announceSet(rows: readonly Reminder[], replaced: readonly Reminder[], dueAt: number, kind: ReminderKind): void {
+  const undo = registerUndo(() => client.call("reminders.restore", { drop: [...rows], put: [...replaced] }).then(() => undefined));
+  snack.success(t(kind === "noReply" ? "remind.snack.setNoReply" : "remind.snack.set", { count: rows.length, when: reminderWhen(dueAt) }), {
     action: { label: t("common.undo"), name: t("remind.undoSet"), undo },
   });
-  return true;
 }
 
 export async function clearReminder(threadIds: readonly number[]): Promise<void> {
@@ -129,7 +132,7 @@ export const useRemindPopover = create<{ open: boolean }>(() => ({ open: false }
  * conversation in the reader's popover. A "select all N" has no ids to set
  * reminders on: nothing opens.
  */
-export function openRemind(o: { kind?: ReminderKind; custom?: boolean; ids?: number[] } = {}): void {
+export function openRemind(o: { kind?: ReminderKind; custom?: boolean; ids?: number[]; start?: number } = {}): void {
   let ids = o.ids;
   if (!ids) {
     const target = currentTargets();
@@ -142,5 +145,5 @@ export function openRemind(o: { kind?: ReminderKind; custom?: boolean; ids?: num
     useRemindPopover.setState({ open: true });
     return;
   }
-  setApp({ dialog: "remind", remindTarget: { ids, kind: o.kind, custom: o.custom ?? false } });
+  setApp({ dialog: "remind", remindTarget: { ids, kind: o.kind, custom: o.custom ?? false, ...(o.start !== undefined ? { start: o.start } : {}) } });
 }

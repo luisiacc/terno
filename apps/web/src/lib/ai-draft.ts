@@ -1,4 +1,4 @@
-import { BODY_READ_MAX, bodyAction, FILL_GAPS_MAX, formatAddressList, parseAddressList, readBody, settleBody, WRITING_ONE_OFF_MAX, type BodyGap, type BodyRead, type BodyVerdict, type AiComposeResult, type AiErrorKind, type PreparedReply, type ReplyAnswerOffer, type AiIntentResult, type IntentPerson, type IntentQuestion } from "@terno/core";
+import { BODY_READ_MAX, bodyAction, type AskTaskHandoff, FILL_GAPS_MAX, formatAddressList, parseAddressList, readBody, settleBody, WRITING_ONE_OFF_MAX, type BodyGap, type BodyRead, type BodyVerdict, type AiComposeResult, type AiErrorKind, type PreparedReply, type ReplyAnswerOffer, type AiIntentResult, type IntentPerson, type IntentQuestion } from "@terno/core";
 import { SHORTER, WARMER } from "@terno/client/ai-write";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
@@ -996,6 +996,36 @@ export async function answer(key: string, choice: AiAnswer): Promise<void> {
   // a reply with words of its own keeps its recipients too: only one Terno filled in is narrowed (Codex review 3)
   await addressReply(landed.key, threadId, to);
   return startRun(landed.key, fromBody ? moveTo(landed.key) : runFor(landed.key, instruction));
+}
+
+/**
+ * Plan 446: Ask's task, handed to the drafting AI. The composer opens filled (To and From as Ask resolved them, the account
+ * strictly that one) and the user's own words are the instruction it writes from, outside the body: from here the run is
+ * the drafting AI's own, its Stop, Undo, autosave and checks too. With nothing to say, the draft just opens.
+ */
+export async function writeFromAsk(h: AskTaskHandoff): Promise<"opened" | "exists" | "failed"> {
+  const instruction = h.instruction?.trim() ?? "";
+  const carry = (next: string) => {
+    if (!instruction) return;
+    useAiDraft.setState(({ sessions }) => ({ sessions: { ...sessions, [next]: { ...newSession(next, { opened: true, phase: "resolving" }), instruction, fromAccountId: h.accountId } } }));
+    publishBadges();
+  };
+  const ai = instruction ? { target: "ai" as const } : {};
+  let landed;
+  if (h.mode === "new") {
+    const prefill = () => ({ toText: formatAddressList(h.to.map((p) => ({ name: p.name, email: p.email }))), auto: NO_AUTO });
+    landed = await composeLanding("new", null, 0, prefill, h.accountId, { ...ai, onLanded: (l) => carry(l.key), strictFrom: true });
+  } else {
+    if (h.threadId === null || h.sourceMessageId === null) return "failed";
+    openThread(h.threadId);
+    // the pinned message, its own account, and never a draft the conversation already has
+    landed = await composeLanding(h.mode, h.threadId, 0, undefined, undefined, { ...ai, sourceId: h.sourceMessageId, onLanded: (l) => l.kind === "created" && carry(l.key), strictFrom: true, createOnly: true });
+  }
+  if (landed.kind === "none") return "failed";
+  if (landed.kind === "exists" || landed.kind === "pinned") return "exists";
+  if (h.mode === "forward") for (const p of h.to) addRecipient(landed.key, { name: p.name, address: p.email });
+  if (instruction) startRun(landed.key, { kind: "draft", instruction });
+  return "opened";
 }
 
 // ── a run

@@ -1,4 +1,4 @@
-import { ASK_QUESTION_MAX, ASK_TURNS_MAX, type AiAskResult, type AiErrorKind, type AskConversationSummary, type AskOlderOffer, type AskSourceRef, type AskSourceView, type AskTurn } from "@terno/core";
+import { ASK_QUESTION_MAX, ASK_TURNS_MAX, isFullEmail, type AiAskResult, type AiErrorKind, type AskChoice, type AskConversationSummary, type AskOlderOffer, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTaskPhase, type AskTurn, type TaskRefusal } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
@@ -13,6 +13,10 @@ import { installFocusIntent } from "~/lib/focus-intent";
 import { focusAfterDialog, messageFocusTarget } from "~/lib/focus-message";
 import { forgetPinnedAnswer } from "~/lib/pinned-ask-state";
 import { leaveNewDraft } from "~/lib/compose";
+import { writeFromAsk } from "~/lib/ai-draft";
+import { windowAccounts } from "~/lib/spaces";
+import { announceSet, openRemind } from "~/lib/reminders";
+import { snack } from "~/lib/snack";
 
 /**
  * Plan 141: the conversation, in a small store outside the palette: closing it doesn't stop an answer, and ⌘⇧K comes
@@ -31,6 +35,8 @@ export interface AskRunning {
   searchingOlder: boolean;
   /** plan 369: how many messages a long reading is going through (every match, or a second round) */
   reading?: number;
+  /** plan 446: a task's step, as it really starts, and the user's own words it's about */
+  step?: { phase: AskTaskPhase; words: string | null };
 }
 
 export interface AskState {
@@ -42,6 +48,10 @@ export interface AskState {
   error: { question: string; message: string; kind: AiErrorKind | undefined; key?: string | undefined } | null;
   /** plan 143: why a sentence didn't open a preview; the page stays, with the sentence */
   notice: { question: string; text: string } | null;
+  /** plan 446: a task's question back, in place of its status line; its sentence stays */
+  choice: { question: string; choice: AskChoice } | null;
+  /** plan 446: a draft ready while Ask was closed: it waits as a row for the user's return, never opening on its own */
+  readyDraft: { question: string; handoff: AskTaskHandoff } | null;
   noProvider: boolean;
   older: AskOlderOffer;
   /** mail with no text yet, or a read that stopped at its limit */
@@ -63,7 +73,7 @@ export interface AskState {
   usedAt: number;
 }
 
-const EMPTY: Omit<AskState, "usedAt" | "ready" | "gone" | "started"> = { conversationId: null, turns: [], sources: {}, running: null, error: null, notice: null, noProvider: false, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false, armedSource: null, returnTo: null };
+const EMPTY: Omit<AskState, "usedAt" | "ready" | "gone" | "started"> = { conversationId: null, turns: [], sources: {}, running: null, error: null, notice: null, choice: null, readyDraft: null, noProvider: false, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false, armedSource: null, returnTo: null };
 
 export const useAsk = create<AskState>(() => ({ ...EMPTY, ready: 0, usedAt: 0, gone: 0, started: 0 }));
 
@@ -152,6 +162,11 @@ async function settle(call: Promise<AiAskResult>, requestId: string, question: s
     if (!mine()) return;
     // plan 143: something to do, not a question: its own plan, and nothing runs before Apply
     if (r.status === "command") return await settleCommand(requestId, question);
+    if (r.status === "choice" || r.status === "handoff" || r.status === "unsupported" || r.status === "reminded" || r.status === "pickReminder") {
+      // stopped on the way: the landing goes on the spot, as the request did (a reminder already set still says so)
+      if (stopped.has(requestId) && r.status !== "reminded") return useAsk.setState({ running: null, notice: { question, text: t("ask.stoppedEarly") } });
+      return settleTask(r, question);
+    }
     const turn = r.turn;
     const sources = turn ? await viewsOf(turn.sources).catch(() => ({})) : {};
     if (!mine()) return;
@@ -197,6 +212,60 @@ async function settleCommand(requestId: string, question: string): Promise<void>
   opened(r, question);
 }
 
+const REFUSED = {
+  several: "ask.task.several",
+  mixed: "ask.task.mixed",
+  unclear: "ask.task.unclear",
+  notFound: "ask.task.notFound",
+  sourceGone: "ask.task.sourceGone",
+  hasReminder: "ask.task.hasReminder",
+  needsTime: "ask.task.needsTime",
+} as const satisfies Record<TaskRefusal, string>;
+
+/**
+ * Plan 446: what a task came to. A choice replaces the status line; a draft opens, or waits if Ask was closed meanwhile;
+ * a reminder set says when, with Undo; one without a clear time opens the picker on that conversation.
+ */
+function settleTask(r: Extract<AiAskResult, { status: "choice" | "handoff" | "unsupported" | "reminded" | "pickReminder" }>, question: string): void {
+  if (r.status === "choice") return useAsk.setState({ running: null, choice: { question, choice: r.choice }, usedAt: Date.now() });
+  if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]) }, usedAt: Date.now() });
+  if (r.status === "reminded") {
+    useAsk.setState({ running: null, usedAt: Date.now() });
+    const row = r.reminded.reminder;
+    return announceSet([row], [], row.dueAt, row.kind);
+  }
+  if (r.status === "pickReminder") {
+    useAsk.setState({ running: null, usedAt: Date.now() });
+    closePalette();
+    return openRemind({ ids: [r.threadId], custom: true, ...(r.at !== null ? { start: r.at } : {}) });
+  }
+  useAsk.setState({ running: null, usedAt: Date.now() });
+  if (getApp().dialog !== "palette") return useAsk.setState({ readyDraft: { question, handoff: r.handoff } });
+  openTaskDraft(r.handoff, question);
+}
+
+/** Ask closes and the composer opens, filled; it failing keeps the user's words where they were. */
+export function openTaskDraft(handoff: AskTaskHandoff, question: string): void {
+  useAsk.setState({ readyDraft: null });
+  closePalette();
+  void writeFromAsk(handoff).then((landed) => {
+    if (landed === "failed") useAsk.setState({ notice: { question, text: t("ask.task.failed") } });
+    // the conversation's own draft is the user's: it opens as it was, and Ask writes nothing over it
+    else if (landed === "exists") snack(t("ask.task.draftExists"));
+  }, () => useAsk.setState({ notice: { question, text: t("ask.task.failed") } }));
+}
+
+/** Plan 446: the answer to a task's choice: a pick, or (when it allows one) a typed address. */
+export function answerChoice(selection: { optionId: string } | { email: string }): void {
+  const s = useAsk.getState();
+  if (!s.choice || s.running) return;
+  if ("email" in selection && (!s.choice.choice.allowEmail || !isFullEmail(selection.email.trim()))) return;
+  const { question, choice } = s.choice;
+  const requestId = globalThis.crypto.randomUUID();
+  useAsk.setState({ choice: null, running: { requestId, question, text: "", chunks: [], older: null, searchingOlder: false }, error: null, notice: null, usedAt: Date.now() });
+  void settle(client.call("ai.askChoose", { requestId, token: choice.token, selection }), requestId, question);
+}
+
 const viewsOf = async (sources: readonly AskSourceRef[]): Promise<Record<number, AskSourceView>> => (sources.length ? client.call("ai.askSources", { messageIds: sources.map((s) => s.messageId) }) : {});
 
 /** A question, or a follow-up on the conversation showing. */
@@ -205,8 +274,10 @@ export function askQuestion(question: string): void {
   const s = useAsk.getState();
   if (!text || s.running) return;
   const requestId = globalThis.crypto.randomUUID();
-  useAsk.setState({ running: { requestId, question: text, text: "", chunks: [], older: null, searchingOlder: false }, error: null, notice: null, noProvider: false, olderFound: null, olderPartial: false, usedAt: Date.now() });
-  void settle(client.call("ai.ask", { requestId, question: text, ...(s.conversationId !== null ? { conversationId: s.conversationId } : {}), timezone: timezone() }), requestId, text);
+  useAsk.setState({ running: { requestId, question: text, text: "", chunks: [], older: null, searchingOlder: false }, error: null, notice: null, choice: null, readyDraft: null, noProvider: false, olderFound: null, olderPartial: false, usedAt: Date.now() });
+  // plan 446: this window shows tasks; plan 382: a space's Ask is only its accounts
+  const accounts = windowAccounts();
+  void settle(client.call("ai.ask", { requestId, question: text, ...(s.conversationId !== null ? { conversationId: s.conversationId } : {}), timezone: timezone(), tasks: true, ...(accounts ? { accounts: [...accounts] } : {}) }), requestId, text);
 }
 
 /** §3: only ever on this click. */
@@ -219,10 +290,15 @@ export function searchOlder(): void {
   void settle(client.call("ai.askOlder", { requestId, conversationId: s.conversationId, turnId: turn.id, timezone: timezone() }), requestId, turn.question);
 }
 
+/** Plan 446: stopped requests: whatever they still bring back opens nothing (a draft ready a moment after Stop stays shut). */
+const stopped = new Set<string>();
+
 /** Stop and Esc. */
 export function stopAsking(): boolean {
   const { running } = useAsk.getState();
   if (!running) return false;
+  stopped.add(running.requestId);
+  if (stopped.size > 16) stopped.delete(stopped.values().next().value!);
   void client.call("ai.cancel", { requestId: running.requestId }).catch(() => {});
   return true;
 }
@@ -275,10 +351,12 @@ export function installAsk(): void {
     if (left || closed) useAsk.setState({ returnTo: null });
   });
 
-  client.on("aiAsk", ({ requestId, text, older, reading }) => {
+  client.on("aiAsk", ({ requestId, text, older, reading, phase, labelSpan }) => {
     const { running } = useAsk.getState();
     if (running?.requestId !== requestId) return;
-    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks.slice(-5), { offset: running.text.length, text }] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}) } });
+    // plan 446: a task's step names the user's own words, never mail's: the backend sends where they are in the sentence
+    const step = phase && phase !== "searching" ? { phase, words: labelSpan ? running.question.slice(labelSpan.start, labelSpan.end).trim() || null : null } : undefined;
+    useAsk.setState({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks.slice(-5), { offset: running.text.length, text }] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}), ...(step ? { step } : {}) } });
   });
 
   // another window deleted or cleared it, or its account went

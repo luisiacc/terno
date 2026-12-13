@@ -14,7 +14,7 @@ import { WhenForm } from "./when-fields";
  * time…" and h (without a reader) in a dialog. Arrow keys move through the
  * choices; `done` closes whatever holds it.
  */
-export function RemindPicker({ threadIds, initialKind, custom = false, done }: { threadIds: readonly number[]; initialKind?: ReminderKind; custom?: boolean; done: () => void }) {
+export function RemindPicker({ threadIds, initialKind, custom = false, start, done }: { threadIds: readonly number[]; initialKind?: ReminderKind; custom?: boolean; /** plan 446: a time read from a sentence, prefilled */ start?: number; done: () => void }) {
   const current = useReminders((s) => (threadIds.length === 1 ? s.byThread.get(threadIds[0]!) : undefined));
   // the kind asked for ("Remind me if no reply ▸ Pick…") wins; else the reminder there is; else Remind me
   const [kind, setKind] = useState<ReminderKind>(initialKind ?? current?.kind ?? "always");
@@ -75,7 +75,7 @@ export function RemindPicker({ threadIds, initialKind, custom = false, done }: {
           <span className="min-w-0 flex-1 truncate">{t("remind.pick")}</span>
         </button>
         {picking && (
-          <WhenForm start={defaultRemindAt(new Date())} testPrefix="remind" formTestId="remind-custom" submit={t("remind.set")} onSet={set} className="pt-1 pb-1" noteClassName="px-2" />
+          <WhenForm start={start ?? defaultRemindAt(new Date())} testPrefix="remind" formTestId="remind-custom" submit={t("remind.set")} onSet={set} className="pt-1 pb-1" noteClassName="px-2" />
         )}
         {current && (
           <>

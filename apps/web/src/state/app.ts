@@ -115,7 +115,8 @@ export interface AppState {
   /** what the print sheet prints (set with dialog "print") */
   printTarget: PrintTarget | null;
   /** plan 87: what the reminder dialog sets a reminder on (set with dialog "remind") */
-  remindTarget: { ids: number[]; kind?: ReminderKind; custom: boolean } | null;
+  /** plan 446: `start`, the time Ask read from a sentence, prefilled in the custom form */
+  remindTarget: { ids: number[]; kind?: ReminderKind; custom: boolean; start?: number } | null;
   /** the category picker toggles categories (l) or moves exclusively (v, "Mover a…") */
   pickerMode: "toggle" | "move";
   settingsTab: SettingsTab;

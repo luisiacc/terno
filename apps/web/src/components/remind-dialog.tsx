@@ -13,7 +13,7 @@ export function RemindDialog() {
         <DialogHeader>
           <DialogTitle>{t("remind.title")}</DialogTitle>
         </DialogHeader>
-        {target && <RemindPicker threadIds={target.ids} initialKind={target.kind} custom={target.custom} done={close} />}
+        {target && <RemindPicker threadIds={target.ids} initialKind={target.kind} custom={target.custom} {...(target.start !== undefined ? { start: target.start } : {})} done={close} />}
       </DialogContent>
     </Dialog>
   );
