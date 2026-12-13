@@ -363,7 +363,7 @@ test("plan 293 (CASA 6.6.1): the renderer's browser storage, inventoried: prefer
   expect(inventory.webSql).toBe("undefined");
   expect(inventory.fileSystem).toEqual([]);
   // every key is one the inventory names (plan 293 §7)
-  const known = /^terno(:appearance|:first-run|:language|:print|:sidebar-more|:format-bar|:summaryOpen|\.today\.comingUp|\.whatMatters\.clearDays|:panes|:[a-z-]+-tip|:sidebar-account|:sidebar-solo|:people-filter|:list-filter|:palette-usage|:learned-seen|:learned-hushed)$/;
+  const known = /^terno(:appearance|:first-run|:language|:print|:sidebar-more|:format-bar|:summaryOpen|\.today\.comingUp|\.whatMatters\.clearDays|:panes|:[a-z-]+-tip|:sidebar-account|:sidebar-solo|:people-filter|:list-filter|:palette-usage|:learned-seen|:learned-hushed|:space|:people-order|:followupsShown|:tips-last|:tips-moments|:shortcut-nudges|:pro-offer|:pro-offer-message|:ai-paused-hidden|:default-mail-offered|:feedback:draft)$/;
   for (const key of [...Object.keys(inventory.localStorage), ...Object.keys(inventory.sessionStorage)]) expect(key).toMatch(known);
   // and nothing that authenticates: no token, key, password or session id
   const values = JSON.stringify([inventory.localStorage, inventory.sessionStorage]);
