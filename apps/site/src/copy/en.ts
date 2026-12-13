@@ -1,14 +1,13 @@
 import type { Lang } from "../site";
 import { isLater, POLICY_DATES, type WindowsCopy } from "./windows";
 
-const socialHeadline = "One inbox.\nAll accounts.\nPrivate.";
-
 /** The site's copy (plan 97), English (the source language). `es.ts` must match this shape: the type check says so. */
 export const en = {
   lang: "en" as Lang,
   meta: {
-    socialHeadline,
-    imageAlt: `Terno in light and dark modes. ${socialHeadline.replaceAll("\n", " ")}`,
+    // the social card's headline (shots/social.ts), and the card in words; plain strings: the catalog is data (plan 97)
+    socialHeadline: "One inbox.\nAll accounts.\nPrivate.",
+    imageAlt: "Terno in light and dark modes. One inbox. All accounts. Private.",
     title: "Terno: email down to what matters",
     description:
       "Terno is an email app for Mac and Linux that shows what matters: see what needs you, then close it. The email app is free and keeps your mailbox on your computer. Terno Pro adds the AI behind “What matters”.",

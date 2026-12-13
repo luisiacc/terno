@@ -1,13 +1,11 @@
 import type { SiteCopy } from "./en";
 import { isLater, POLICY_DATES, type WindowsCopy } from "./windows";
 
-const socialHeadline = "Una bandeja.\nTodas tus cuentas.\nPrivada.";
-
 export const es: SiteCopy = {
   lang: "es",
   meta: {
-    socialHeadline,
-    imageAlt: `Terno en modo claro y oscuro. ${socialHeadline.replaceAll("\n", " ")}`,
+    socialHeadline: "Una bandeja.\nTodas tus cuentas.\nPrivada.",
+    imageAlt: "Terno en modo claro y oscuro. Una bandeja. Todas tus cuentas. Privada.",
     title: "Terno: tu correo, reducido a lo importante",
     description:
       "Terno es una app de correo para Mac y Linux que te muestra lo importante: ves lo que te necesita y lo cierras. La app de correo es gratis y guarda tu buzón en tu ordenador. Terno Pro añade la IA de «Lo importante».",

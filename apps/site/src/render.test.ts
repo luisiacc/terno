@@ -49,6 +49,8 @@ describe("prerendered pages", () => {
         expect(meta(key)).toEqual([image]);
         expect(meta(`${key}:alt`)).toEqual([COPY[route.lang].meta.imageAlt]);
       }
+      // the card's alt reads its headline
+      expect(COPY[route.lang].meta.imageAlt).toContain(COPY[route.lang].meta.socialHeadline.replaceAll("\n", " "));
       for (const script of doc.querySelectorAll('script[type="application/ld+json"]')) {
         const schema = JSON.parse(script.textContent!);
         if (["SoftwareApplication", "BlogPosting"].includes(schema["@type"])) expect(schema.image).toBe(image);
