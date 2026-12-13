@@ -35,7 +35,8 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
  * One conversation in a list (plan 427, the owner's pick of fifteen layouts): its sender line (a small face, the name, the
  * count, a paperclip, the date) over the subject or under the preview by the phone's setting (Settings → General → List),
  * the subject at the sender's size and told apart by tone alone, then the preview's lines the setting asks (plan 423: none,
- * one or two). No hairlines between rows, in every list of conversations. It opens in the stack of the tab it's listed in
+ * one or two). A faint hairline from the gutter parts it from the row above unless it's `first` (the owner, 2026-12-13,
+ * after plan 427 had none), in every list of conversations. It opens in the stack of the tab it's listed in
  * (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel` (sender first whatever the order on
  * screen). With `acts` it swipes (leading: read or unread; trailing: More, and Archive, or Delete, Restore, Not spam by
  * where it is) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
@@ -44,7 +45,7 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
  * `match`, its words marked, and the `excerpt` it matched in when its own words don't show why it's there. `icons`: the
  * list asks for website icons (plan 445: Mail's lists and Follow-ups; never a person's page, where people stay initials).
  */
-export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = false, match = null, excerpt, icons = false }: { thread: ThreadSummary; tab: ListTab; acts?: RowActs; inert?: boolean; match?: RowMatch | null; excerpt?: string | undefined; icons?: boolean }) {
+export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, inert = false, match = null, excerpt, icons = false }: { thread: ThreadSummary; tab: ListTab; first: boolean; acts?: RowActs; inert?: boolean; match?: RowMatch | null; excerpt?: string | undefined; icons?: boolean }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -82,7 +83,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = fa
   const text = threadRowText(thread, preview, search);
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
-      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
+      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} hair="text" label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
         <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} />
       </ContextRow>
     </SwipeRow>
@@ -161,9 +162,9 @@ export function ThreadRowView({ thread, text, sender = "above", match = null, ic
 }
 
 /** The row as a picture (plan 386's onboarding preview, plan 427's in Settings): the live row's surface and look, nothing to press or say */
-export function ThreadRowStill({ thread, preview = 2, sender = "above" }: { thread: ThreadSummary; preview?: PreviewLines; sender?: PhoneSenderLine }) {
+export function ThreadRowStill({ thread, first, preview = 2, sender = "above" }: { thread: ThreadSummary; first: boolean; preview?: PreviewLines; sender?: PhoneSenderLine }) {
   return (
-    <RowStill style={styles.row} first>
+    <RowStill style={styles.row} first={first} hair="text">
       <ThreadRowView thread={thread} text={threadRowText(thread, preview)} sender={sender} />
     </RowStill>
   );

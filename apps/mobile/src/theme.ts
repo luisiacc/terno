@@ -29,6 +29,8 @@ export type Palette = {
   ink2: string;
   ink3: string;
   hair: string;
+  /** a hairline between conversations (the owner, 2026-12-13): fainter than `hair`, there to part the rows, not to draw boxes */
+  rowHair: string;
   fill: string;
   /** plan 419: the chosen soft pill under accent ink (10:1 light, 6:1 dark) */
   pill: string;
@@ -81,6 +83,7 @@ const light: Palette = {
   ink2: "#5e5b53",
   ink3: "#5e5b5399",
   hair: "#1d1c1a1f",
+  rowHair: "#1d1c1a12",
   fill: "#f3f2ef",
   pill: "#e4ebf3",
   accent: "#1e3553",
@@ -115,6 +118,7 @@ const dark: Palette = {
   ink2: "#aaaaaa",
   ink3: "#aaaaaa99",
   hair: "#ffffff1c",
+  rowHair: "#ffffff14",
   fill: "#2b2b2b",
   pill: "#1f303a",
   accent: "#4bb6f2",

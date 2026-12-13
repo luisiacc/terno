@@ -30,7 +30,7 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * With `place` its rows act (swipes, menu) through the list. A failure says so in words with Retry, below the rows shown
  * (a later page that couldn't be had: Astra's step 2 review, 16) or in their place. The pull's indicator stays until the
  * list's answer has come, and a check or an ask that failed is said the same way (plan 400, Astra's review 12). `header`
- * sits over the rows (Search's Ask row, plan 380). No hairline between rows, in any list (plan 427).
+ * sits over the rows (Search's Ask row, plan 380). Rows after the first carry a faint hairline (the owner, 2026-12-13).
  * `active` false (a pill not chosen, plan 425): the rows are frozen as they were (nothing under them renders, the scroll
  * stays) and the list notes changes instead of asking; the freeze is under `usePaged`, so the pause still reaches it, and
  * under the list's `Sight`, so a timer in its header hears it too (Codex code review, 8). `inert`: the rows shown aren't
@@ -120,7 +120,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
           )
         }
         ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
-        renderItem={({ item }) => <ThreadRow thread={item} tab={tab} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={item.inSpam || item.inTrash ? undefined : excerpts.byThread.get(item.id)} icons />}
+        renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={index === 0} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={item.inSpam || item.inTrash ? undefined : excerpts.byThread.get(item.id)} icons />}
       />
     </Freeze>
     </SightContext.Provider>

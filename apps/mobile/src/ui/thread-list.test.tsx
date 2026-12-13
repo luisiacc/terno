@@ -25,7 +25,7 @@ const h = vi.hoisted(() => {
     excerpts: {} as Record<number, string>,
     trashed: new Set<number>(),
     viewable: null as null | ((e: { viewableItems: { item: unknown; index: number }[] }) => void),
-    rowProps: new Map<number, { match: unknown; excerpt: string | undefined }>(),
+    rowProps: new Map<number, { match: unknown; excerpt: string | undefined; first: boolean }>(),
     rowRenders: new Map<number, number>(),
     setIds: (next: number[]) => (ids = next),
     emit: (p: unknown) => listeners.forEach((l) => l(p)),
@@ -71,9 +71,9 @@ vi.mock("./list-motion", () => ({ useFlashListMotion: () => ({ current: null }) 
 vi.mock("./swipe-open", () => ({ swipeOpen: { closeAny() {} } }));
 vi.mock("./thread-row", async () => ({
   // memoized as the real row is, so a test can count which rows render
-  ThreadRow: (await import("react")).memo((p: { thread: { id: number }; inert: boolean; match?: unknown; excerpt?: string }) => {
+  ThreadRow: (await import("react")).memo((p: { thread: { id: number }; first: boolean; inert: boolean; match?: unknown; excerpt?: string }) => {
     h.inert.push(p.inert);
-    h.rowProps.set(p.thread.id, { match: p.match, excerpt: p.excerpt });
+    h.rowProps.set(p.thread.id, { match: p.match, excerpt: p.excerpt, first: p.first });
     h.rowRenders.set(p.thread.id, (h.rowRenders.get(p.thread.id) ?? 0) + 1);
     return createElement("span", null, p.thread.id);
   }),
@@ -111,6 +111,19 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+describe("the rows' hairlines (the owner, 2026-12-13)", () => {
+  it("only the top row goes without one: new mail on top takes it, and the row it pushed down draws one again (Codex code review, 2)", async () => {
+    const firsts = () => h.rows.map((id) => h.rowProps.get(id)!.first);
+    await act(async () => root.render(list(true)));
+    await settle();
+    expect(firsts()).toEqual([true, false]);
+    h.setIds([3, 1, 2]);
+    h.emit({ threadIds: [3], views: true });
+    await settle();
+    expect([h.rows, firsts()]).toEqual([[3, 1, 2], [true, false, false]]);
+  });
 });
 
 describe("a pill's list out of sight (plan 425)", () => {

@@ -136,7 +136,7 @@ export function Person({ tab }: { tab: ListTab }) {
                 {t("people.recent")}
               </Text>
               {data.conversations.length ? (
-                data.conversations.map((thread) => <ThreadRow key={thread.id} thread={thread} tab={tab} acts={{ place: PEOPLE_PLACE, list: null }} />)
+                data.conversations.map((thread, i) => <ThreadRow key={thread.id} thread={thread} tab={tab} first={i === 0} acts={{ place: PEOPLE_PLACE, list: null }} />)
               ) : (
                 <Text style={[type.subhead, styles.none, { color: p.ink2 }]}>{t("people.noConversations")}</Text>
               )}

@@ -100,10 +100,10 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
   const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
   const base = onboardingSample().inbox[0]!;
   /** the row as a list draws it with the phone's sender line at `sender` (undefined: not set yet) */
-  const drawn = (over: Partial<typeof base>, sender?: "above" | "below", lines: 0 | 1 | 2 = 2) => {
+  const drawn = (over: Partial<typeof base>, sender?: "above" | "below", lines: 0 | 1 | 2 = 2, first = true) => {
     boot = { settings: { phonePreviewLines: lines, ...(sender ? { phoneSenderLine: sender } : {}) } };
     const thread = { ...base, snippet: "Can we move it to Thursday?", subject: "Thursday", fromName: "Maya Chen", ...over };
-    const tree = render({ thread, tab: "mail", acts: undefined });
+    const tree = render({ thread, tab: "mail", first, acts: undefined });
     boot = null;
     const view = [...elements(tree)].find((e) => e.type === ThreadRowView)!;
     const look = ThreadRowView(view.props as Parameters<typeof ThreadRowView>[0]) as ReactElement<{ children: ReactNode[] }>;
@@ -152,7 +152,7 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
     expect(one.all.some((e) => e.type === "Icon")).toBe(false);
   });
 
-  it("marks unread with one dot, on the first line whichever it is, and never draws a hairline", () => {
+  it("marks unread with one dot, on the first line whichever it is, and a faint hairline over every row but the first", () => {
     const isDot = (e: ReactElement<Record<string, unknown>>) => e.type === "View" && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread");
     // dots per block, top to bottom: one, in the first block only (Astra's plan 427 code review, 3)
     const perBlock = (r: ReturnType<typeof drawn>) => r.blocks.map((b) => [...elements(b)].filter(isDot).length);
@@ -161,9 +161,9 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
     expect(perBlock(drawn({ unread: true }, "below", 0))).toEqual([1, 0]);
     expect(perBlock(drawn({ unread: true }, "above", 0))).toEqual([1, 0]);
     expect(perBlock(drawn({ unread: false }, "below"))).toEqual([0, 0, 0]);
-    // the row's surface draws its hairline unless it's first: a conversation row is always drawn as first
-    const surface = [...elements(drawn({}).tree)].find((e) => e.type === "ContextRow")!;
-    expect(surface.props.first).toBe(true);
+    // the row's surface draws the hairline unless it's first, a conversation's own (the owner, 2026-12-13)
+    const surface = (first: boolean) => [...elements(drawn({}, "above", 2, first).tree)].find((e) => e.type === "ContextRow")!.props;
+    expect([surface(true).first, surface(false).first, surface(false).hair]).toEqual([true, false, "text"]);
   });
 
   it("gives the paperclip and date a line of their own under the name and its count at the accessibility text sizes (Astra's plan 427 code review, 1)", () => {

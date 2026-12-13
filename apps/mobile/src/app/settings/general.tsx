@@ -156,8 +156,8 @@ function ListPreview({ preview, sender }: { preview: PreviewLines; sender: Phone
   }, []);
   return (
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {rows.map((thread) => (
-        <ThreadRowStill key={thread.id} thread={thread} preview={preview} sender={sender} />
+      {rows.map((thread, i) => (
+        <ThreadRowStill key={thread.id} thread={thread} first={i === 0} preview={preview} sender={sender} />
       ))}
     </View>
   );

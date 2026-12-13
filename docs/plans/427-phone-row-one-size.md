@@ -72,3 +72,16 @@ Astra (gpt-6.3-astra) found three things; each fix has a test that fails without
 3. **The dot test counted dots anywhere**: it now checks each block, top to bottom, that the one dot sits in the first, in both places and with Preview None.
 
 Checked: the new tokens hold AA on the row and its pressed fill in light and dark; nothing of the setting leaks through sync, export or import; no call site still passes `first` or `lines`.
+
+## After the owner's look (2026-12-13)
+
+> on hte phone, lets add dividers to the email list inbox, but very light.
+
+The dividers come back, fainter than any other hairline, in every list of conversations (the row is still one design):
+
+- A new palette token, `rowHair`: the ink at 7 % in light (`#1d1c1a12`), white at 8 % in dark (`#ffffff14`); `hair`, the other lists' hairline, is 12 % and 11 %.
+- It starts at the gutter, where the sender, subject and preview start, and runs to the screen's edge (iOS Mail's inset). Other rows' hairlines still start past a list face (`metrics.hairInset`).
+- `RowSurface` and `RowStill` take the hairline's look (`hair: "face" | "text"`, `face` by default); `ContextRow` passes it on. `ThreadRow` and `ThreadRowStill` take `first` again: the lists pass `index === 0` (`ThreadList`, Follow-ups, a person's page) and so do the onboarding's and Settings' previews, so the preview shows the line between its two rows as the Inbox does.
+- Tests: `row-surface.test.tsx` (none over the first row; a conversation's from the gutter in `rowHair`, others past the face in `hair`), `thread-row.test.tsx` (the row hands its surface `first` and `hair="text"`).
+- Codex's code review (2026-12-13) found no regressions; it asked for one test, added: `thread-list.test.tsx` checks that new mail on top takes the top row's place without a line and the row it pushed down draws one again.
+- Seen on the simulator (iPhone 17 Pro, iOS 26.1, Release build), light and dark: the line is there between every two rows and never pulls the eye; the onboarding's preview shows it too.
