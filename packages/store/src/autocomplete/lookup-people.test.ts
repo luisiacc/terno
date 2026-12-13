@@ -1,0 +1,141 @@
+import type { Address } from "@terno/core";
+import { describe, expect, it } from "vitest";
+import type { ContactMessage } from "../autocomplete-source";
+import { SliceClock } from "../instant/slices";
+import { ContactIndex, typoReach, type PeopleLookup } from "./contacts";
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 13);
+let nextId = 1;
+const me: Address = { name: "Me", email: "me@acme.test" };
+const received = (from: Address, o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: false, spam: false, draft: false, from, to: [me], cc: [], bcc: [], ...o });
+const sent = (to: Address[], o: Partial<ContactMessage> = {}): ContactMessage => ({ id: nextId++, accountId: 1, date: NOW - DAY, sent: true, spam: false, draft: false, from: me, to, cc: [], bcc: [], ...o });
+
+async function built(messages: ContactMessage[], later: ContactMessage[] = []): Promise<ContactIndex> {
+  const c = new ContactIndex({ now: () => NOW });
+  c.beginBuild({ epoch: "e", seq: 0 });
+  for (const m of messages) c.add(m);
+  await c.finishBuild(new SliceClock({}));
+  for (const m of later) c.add(m);
+  c.setOwn([me]);
+  return c;
+}
+
+const emails = (hits: PeopleLookup["exact"]) => hits.map((h) => h.email);
+const samWork = { name: "Sam Esterin", email: "sam@work.example" };
+const samHome = { name: "Sam Esterin", email: "sam.esterin@home.example" };
+const samWu = { name: "Sam Wu", email: "sam.wu@x.test" };
+const bob = { name: "Bob Estrein", email: "bob@estrein.test" };
+
+describe("lookupPeople (plan 446)", () => {
+  it("the owner's Sam: a typo with two addresses is two suggestions and no exact match, even beside someone who has the typed word", async () => {
+    const c = await built([sent([samWork]), received(samHome, { accountId: 2 }), received(samWu), received(bob)]);
+    const r = c.lookupPeople("sam estrein");
+    expect(r.exact).toEqual([]);
+    expect(new Set(emails(r.suggested))).toEqual(new Set([samWork.email, samHome.email]));
+    expect(r.suggested.find((h) => h.email === samHome.email)).toEqual({ name: "Sam Esterin", email: samHome.email, accounts: [2] });
+    expect(r.complete).toBe(true);
+    // spelled right: both addresses exactly, nothing suggested
+    const right = c.lookupPeople("Sam Esterin");
+    expect(new Set(emails(right.exact))).toEqual(new Set([samWork.email, samHome.email]));
+    expect(right.suggested).toEqual([]);
+  });
+
+  it("every word on one person, whole tokens only, and nobody cut", async () => {
+    const sams = Array.from({ length: 30 }, (_, i) => received({ name: `Sam Person${i}`, email: `sam${i}@x.test` }));
+    const c = await built([...sams, received(samWork), received(samWu)]);
+    expect(emails(c.lookupPeople("sam").exact)).toHaveLength(32);
+    expect(emails(c.lookupPeople("sam wu").exact)).toEqual([samWu.email]);
+    expect(emails(c.lookupPeople("Wu, Sam").exact)).toEqual([samWu.email]);
+    expect(c.lookupPeople("este").exact).toEqual([]);
+    expect(c.lookupPeople("sam nobody").exact).toEqual([]);
+    expect(c.lookupPeople("  ")).toEqual({ exact: [], suggested: [], complete: true });
+  });
+
+  it("names and address pieces count; initials and a domain's label never do, nor a typo of one", async () => {
+    const ann = { name: "Ann Lee", email: "ann.k@acmecorp.test" };
+    const dolores = { name: "Dolores O'Neil", email: "dolo@x.test" };
+    const c = await built([received(ann), received(dolores)]);
+    expect(emails(c.lookupPeople("ann").exact)).toEqual([ann.email]);
+    expect(emails(c.lookupPeople("ann.k").exact)).toEqual([ann.email]);
+    expect(emails(c.lookupPeople("dolo").exact)).toEqual([dolores.email]);
+    expect(emails(c.lookupPeople("dolores o'neil").exact)).toEqual([dolores.email]);
+    expect(emails(c.lookupPeople("DOLORES O’NEIL").exact)).toEqual([dolores.email]);
+    expect(c.lookupPeople("acmecorp")).toEqual({ exact: [], suggested: [], complete: true });
+    expect(c.lookupPeople("ann acmecorp").exact).toEqual([]);
+    expect(c.lookupPeople("ann acmecorp").suggested).toEqual([]);
+    expect(c.lookupPeople("acmecorq").suggested).toEqual([]);
+    expect(c.lookupPeople("al").exact).toEqual([]);
+  });
+
+  it("a whole address names that address only", async () => {
+    const c = await built([received(samWork), received(samHome)]);
+    expect(c.lookupPeople("SAM@work.example")).toEqual({ exact: [{ name: "Sam Esterin", email: samWork.email, accounts: [1] }], suggested: [], complete: true });
+    expect(emails(c.lookupPeople("<sam@work.example>").exact)).toEqual([samWork.email]);
+    expect(c.lookupPeople("sam@work.exampel")).toEqual({ exact: [], suggested: [], complete: true });
+    expect(c.lookupPeople("sam@")).toEqual({ exact: [], suggested: [], complete: true });
+    expect(c.lookupPeople(me.email).exact).toEqual([]);
+  });
+
+  it("never the user, someone only seen in spam, someone known only through accounts the AI may not read, or anyone outside the scope", async () => {
+    const spammer = { name: "Prince Esterin", email: "prince@x.test" };
+    const other = { name: "Sam Esterin", email: "sam@other.test" };
+    const c = await built([received(me), received(spammer), received(samWork), received(samHome, { accountId: 2 }), received(other, { accountId: 3 }), received(samWork, { accountId: 3 })]);
+    c.markSpam([spammer.email]);
+    expect(c.lookupPeople("me").exact).toEqual([]);
+    expect(emails(c.lookupPeople("esterin").exact)).not.toContain(spammer.email);
+    expect(new Set(emails(c.lookupPeople("sam esterin", { excludeAccounts: [2] }).exact))).toEqual(new Set([samWork.email, other.email]));
+    expect(new Set(emails(c.lookupPeople("sam esterin", { accounts: [2, 3] }).exact))).toEqual(new Set([samHome.email, other.email, samWork.email]));
+    expect(new Set(emails(c.lookupPeople("sam esterin", { accounts: [2] }).exact))).toEqual(new Set([samHome.email]));
+    // within the scope only through an account the AI may not read: not named
+    expect(new Set(emails(c.lookupPeople("sam esterin", { accounts: [3], excludeAccounts: [3] }).exact))).toEqual(new Set());
+    expect(emails(c.lookupPeople("sam esterin", { accounts: [] }).exact)).toEqual([]);
+    expect(c.lookupPeople("sam estrein", { accounts: [2] }).suggested.map((h) => h.email)).toEqual([samHome.email]);
+    expect(c.lookupPeople("sam esterin").exact.find((h) => h.email === samWork.email)!.accounts).toEqual([1, 3]);
+    // a spam sender you wrote to is someone
+    const written = await built([sent([spammer]), received(spammer, { spam: true })]);
+    written.markSpam([spammer.email]);
+    expect(emails(written.lookupPeople("prince").exact)).toEqual([spammer.email]);
+  });
+
+  it("typos: one edit for 4–5 letters, two from 6, none under 4; a swap is one; fewer edits first", async () => {
+    expect([3, 4, 5, 6, 12].map(typoReach)).toEqual([0, 1, 1, 2, 2]);
+    const anna = { name: "Anna Berg", email: "anna@x.test" };
+    const tomas = { name: "Tomás Núñez", email: "tn@x.test" };
+    const esteban = { name: "Esteban Ruiz", email: "er@x.test" };
+    const c = await built([received(anna), received(tomas), received(esteban), received(samHome)]);
+    expect(emails(c.lookupPeople("anan").suggested)).toEqual([anna.email]);
+    expect(emails(c.lookupPeople("anaa berg").suggested)).toEqual([anna.email]);
+    expect(c.lookupPeople("aaaa").suggested).toEqual([]);
+    expect(emails(c.lookupPeople("tomsa").suggested)).toEqual([tomas.email]);
+    expect(c.lookupPeople("tmsa").suggested).toEqual([]);
+    expect(c.lookupPeople("tom").suggested).toEqual([]);
+    expect(emails(c.lookupPeople("nunes").suggested)).toEqual([tomas.email]);
+    expect(emails(c.lookupPeople("esxerim").suggested)).toEqual([samHome.email]);
+    expect(c.lookupPeople("esxxrim").suggested).toEqual([]);
+    // "estebun" is one from Esteban, two from Esterin
+    expect(emails(c.lookupPeople("estebun").suggested)).toEqual([esteban.email, samHome.email]);
+    // a short word still has to be exact beside a long one
+    expect(c.lookupPeople("sma estrein").suggested).toEqual([]);
+  });
+
+  it("finds people who arrived after the build (the delta) exactly and by a typo", async () => {
+    const c = await built([received(samWu)], [received(samHome)]);
+    expect(c.deltaSize).toBeGreaterThan(0);
+    expect(emails(c.lookupPeople("sam esterin").exact)).toEqual([samHome.email]);
+    expect(emails(c.lookupPeople("sam estrein").suggested)).toEqual([samHome.email]);
+  });
+
+  it("incomplete when a scoped or excluded account is past the 32 the index tells apart", async () => {
+    const many = Array.from({ length: 33 }, (_, i) => received({ name: `Sam Many${i}`, email: `many${i}@x.test` }, { accountId: 100 + i }));
+    const c = await built(many);
+    expect(c.lookupPeople("sam", { accounts: [100] }).complete).toBe(true);
+    const past = c.lookupPeople("sam", { accounts: [132] });
+    expect(past.complete).toBe(false);
+    // seen only there: not named while that account is excluded, as it can't be told apart
+    const off = c.lookupPeople("sam", { excludeAccounts: [132] });
+    expect(off.complete).toBe(false);
+    expect(emails(off.exact)).not.toContain("many32@x.test");
+    expect(emails(c.lookupPeople("sam").exact)).toContain("many32@x.test");
+  });
+});

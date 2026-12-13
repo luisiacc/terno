@@ -2,7 +2,7 @@ import type { AutocompleteSource, ContactBatch } from "../autocomplete-source";
 import type { Platform } from "../platform";
 import { RevisionError, sameRevision, type Revision } from "../search";
 import { SliceClock } from "../instant/slices";
-import { ContactIndex, DESKTOP_CONTACT_CAPS, type ContactCaps, type ContactHit, type OwnAddress, type SuggestOptions } from "./contacts";
+import { ContactIndex, DESKTOP_CONTACT_CAPS, type ContactCaps, type ContactHit, type LookupPeopleOptions, type OwnAddress, type PeopleLookup, type SuggestOptions } from "./contacts";
 import { namesSender } from "./senders";
 
 const MiB = 1024 * 1024;
@@ -137,6 +137,12 @@ export class Autocomplete {
   resolveExact(token: string, o: { accountId?: number; limit?: number; excludeAccounts?: readonly number[] } = {}): { state: "ready" | "cold"; hits: ContactHit[] } {
     const c = this.contacts;
     return c ? { state: "ready", hits: c.resolveExact(token, o) } : { state: "cold", hits: [] };
+  }
+
+  /** Plan 446: everyone a span names, and typo suggestions when nobody is (`ContactIndex.lookupPeople`); `cold` is never "nobody". */
+  lookupPeople(span: string, o: LookupPeopleOptions = {}): { state: "ready" | "cold" } & PeopleLookup {
+    const c = this.contacts;
+    return c ? { state: "ready", ...c.lookupPeople(span, o) } : { state: "cold", exact: [], suggested: [], complete: false };
   }
 
   /**

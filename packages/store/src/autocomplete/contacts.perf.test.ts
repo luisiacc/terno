@@ -24,7 +24,7 @@ const N = 300_000;
 const PEOPLE = 110_000;
 const MiB = 1024 * 1024;
 const FRAME = 16;
-const BUDGET = { buildUsPerMessage: 15, stallMs: FRAME, memoryBytes: 32 * MiB, snapshotBytes: 24 * MiB, restoreCpuMs: 250, p95: 0.25, p99: 1, incrementalUs: 20 };
+const BUDGET = { buildUsPerMessage: 15, stallMs: FRAME, memoryBytes: 32 * MiB, snapshotBytes: 24 * MiB, restoreCpuMs: 250, p95: 0.25, p99: 1, incrementalUs: 20, lookupPeopleMs: 5 };
 
 const DATA: ContactsDatasetOptions = { messages: N, contacts: PEOPLE, now: NOW, bodyChars: 0 };
 let people: Address[] = [];
@@ -218,6 +218,47 @@ describe(`the contact index at ${N.toLocaleString("en")} messages`, () => {
     expect(p95, "filtered search p95 (ms)").toBeLessThanOrEqual(FRAME * MULT);
     expect(extra, "per-account dates (bytes)").toBeLessThanOrEqual(8 * MiB);
   }, 600_000);
+
+  it("plan 446: Ask's complete lookup, exact and with a typo, within its budget; scanning every token for typos fails it", () => {
+    // full names as typed, and the same with two letters of the last name swapped (the owner's "estrein" for "esterin")
+    const named = people.filter((p) => /^\S+ \S{6,}$/.test(p.name)).slice(0, 400);
+    const swap = (w: string) => w.slice(0, 2) + w[3] + w[2] + w.slice(4);
+    const asks = named.flatMap((p) => {
+      const [first, last] = p.name.split(" ") as [string, string];
+      return [{ span: p.name, email: p.email, typo: false }, { span: `${first} ${swap(last)}`, email: p.email, typo: true }];
+    });
+    const run = () =>
+      asks.map((a) => {
+        const t = performance.now();
+        index.lookupPeople(a.span, { accounts: [1] });
+        return performance.now() - t;
+      });
+    run();
+    const r = bestRounds(2, run);
+    let exact = 0;
+    let suggested = 0;
+    for (const a of asks) {
+      const found = index.lookupPeople(a.span, { accounts: [1] });
+      if (!a.typo && found.exact.some((h) => h.email === a.email)) exact++;
+      if (a.typo && (found.exact.some((h) => h.email === a.email) || found.suggested.some((h) => h.email === a.email))) suggested++;
+    }
+    log(`Ask lookup (${asks.length} spans, half with a typo): p50 ${(r.p50 * 1000).toFixed(0)} µs, p95 ${r.p95.toFixed(2)} ms, max ${r.max.toFixed(2)} ms; found ${exact}/${named.length} exact, ${suggested}/${named.length} typos`);
+    expect(exact).toBe(named.length);
+    expect(suggested, "typos found").toBeGreaterThanOrEqual(named.length * 0.95);
+    expect(r.p95, "Ask lookup p95 (ms)").toBeLessThanOrEqual(BUDGET.lookupPeopleMs * MULT);
+    setContactsScanForTests(true);
+    try {
+      const slow = bestRounds(1, () => asks.filter((a) => a.typo).slice(0, 20).map((a) => {
+        const t = performance.now();
+        index.lookupPeople(a.span, { accounts: [1] });
+        return performance.now() - t;
+      }));
+      log(`Ask lookup, injected scan: p50 ${slow.p50.toFixed(1)} ms`);
+      expect(slow.p50).toBeGreaterThan(BUDGET.lookupPeopleMs * MULT);
+    } finally {
+      setContactsScanForTests(false);
+    }
+  });
 
   it("injected regression: the same lookups by scanning every contact fail the gate", () => {
     setContactsScanForTests(true);

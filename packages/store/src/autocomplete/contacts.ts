@@ -382,6 +382,199 @@ export interface PeopleScope {
   until?: number;
 }
 
+/** Plan 446: someone a span names, with the accounts mail with them was in (the index tells apart its first 32 accounts). */
+export interface PersonHit extends ContactHit {
+  accounts: number[];
+}
+
+export interface LookupPeopleOptions {
+  /** only people seen in one of these accounts (absent: any; empty: none) */
+  accounts?: readonly number[];
+  /** plan 211: accounts the AI may not read; someone known only through them isn't named */
+  excludeAccounts?: readonly number[];
+}
+
+export interface PeopleLookup {
+  /** everyone the span names exactly, best first, never cut */
+  exact: PersonHit[];
+  /** only when `exact` is empty: those it names with a typo or two; never to be picked for the user */
+  suggested: PersonHit[];
+  /** false: an account in the scope or exclusions is past the index's 32, so who was seen there can't be told */
+  complete: boolean;
+}
+
+/**
+ * Plan 446: how far a word may be from someone's token to suggest them (optimal string alignment: a swap of two
+ * neighbours is one edit, so "estrein" is one from "esterin"). Words under 4 letters have too many neighbours; 4–5
+ * letters take one edit ("anna" → "ana", "jon"); 6 or more take two.
+ */
+export function typoReach(length: number): number {
+  return length < 4 ? 0 : length <= 5 ? 1 : 2;
+}
+
+/** a token of a person's own (name words and their pieces, the address's local part and its pieces): not initials or a domain's label (class 1) */
+const PERSONAL_CLASS = 2;
+
+/** Sorted tokens as the typo walk reads them: the main segment's bytes or a delta's code units, compared alike. */
+interface SortedTokens {
+  count: number;
+  len(i: number): number;
+  at(i: number, k: number): number;
+  id(i: number): number;
+  cls(i: number): number;
+  /** the first entry after i whose first `depth` units aren't entry i's */
+  past(i: number, depth: number): number;
+}
+
+function segmentTokens(seg: Segment): SortedTokens {
+  const sharesPrefix = (j: number, i: number, depth: number) => {
+    if (seg.len[j]! < depth) return false;
+    const a = seg.start[i]!;
+    const b = seg.start[j]!;
+    for (let k = 0; k < depth; k++) if (seg.chars[a + k] !== seg.chars[b + k]) return false;
+    return true;
+  };
+  return {
+    count: seg.count,
+    len: (i) => seg.len[i]!,
+    at: (i, k) => seg.chars[seg.start[i]! + k]!,
+    id: (i) => seg.ids[i]!,
+    cls: (i) => seg.cls[i]!,
+    past: (i, depth) => {
+      let lo = i + 1;
+      let hi = seg.count;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (sharesPrefix(mid, i, depth)) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    },
+  };
+}
+
+function deltaTokens(d: Delta): SortedTokens {
+  return {
+    count: d.tok.length,
+    len: (i) => d.tok[i]!.length,
+    at: (i, k) => d.tok[i]!.charCodeAt(k),
+    id: (i) => d.id[i]!,
+    cls: (i) => d.cls[i]!,
+    past: (i, depth) => {
+      const prefix = d.tok[i]!.slice(0, depth);
+      let lo = i + 1;
+      let hi = d.tok.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (d.tok[mid]!.startsWith(prefix)) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    },
+  };
+}
+
+/**
+ * Plan 446: every token within `reach` edits of `word` (its units, all below 0xFF, so the segment's bytes are its units),
+ * as one walk over the sorted tokens: entries sharing a prefix share its rows of the distance table, and a prefix whose
+ * row is past `reach` everywhere skips, by one binary search, every token it starts. Only the prefixes still in reach
+ * are visited, never every token. (The scan twin of the perf gate doesn't skip: same answers, every token read.)
+ */
+function walkTypos(src: SortedTokens, word: Uint8Array, reach: number, visit: (i: number, distance: number) => void): void {
+  const L = word.length;
+  const rows: Int32Array[] = [Int32Array.from({ length: L + 1 }, (_, j) => j)];
+  const row = (d: number) => (rows[d] ??= new Int32Array(L + 1));
+  // rows[0..valid] are those of entry `prev`'s first `valid` units
+  let prev = -1;
+  let valid = 0;
+  let i = 0;
+  while (i < src.count) {
+    const len = src.len(i);
+    let d = 0;
+    if (prev >= 0) {
+      const cap = Math.min(valid, len, src.len(prev));
+      while (d < cap && src.at(i, d) === src.at(prev, d)) d++;
+    }
+    let skipped = false;
+    for (; d < len; d++) {
+      const c = src.at(i, d);
+      const before = d > 0 ? src.at(i, d - 1) : -1;
+      const up = row(d);
+      const cur = row(d + 1);
+      cur[0] = d + 1;
+      let min = cur[0]!;
+      for (let j = 1; j <= L; j++) {
+        let v = Math.min(up[j]! + 1, cur[j - 1]! + 1, up[j - 1]! + (c === word[j - 1] ? 0 : 1));
+        // a swap of two neighbours (optimal string alignment)
+        if (d > 0 && j > 1 && c === word[j - 2] && before === word[j - 1]) v = Math.min(v, rows[d - 1]![j - 2]! + 1);
+        cur[j] = v;
+        if (v < min) min = v;
+      }
+      // nothing this prefix starts comes back within reach (a swap reaches two rows back, but a cell of this row is
+      // within one of it, so the cut holds for swaps too)
+      if (min > reach && !scanForTests) {
+        prev = i;
+        valid = d;
+        i = src.past(i, d + 1);
+        skipped = true;
+        break;
+      }
+    }
+    if (skipped) continue;
+    prev = i;
+    valid = len;
+    // the same token for many people: the run is read once (those within reach visited, the rest skipped together)
+    const run = sameRun(src, i, len);
+    const distance = rows[len]![L]!;
+    if (distance <= reach) for (let j = i; j < run; j++) visit(j, distance);
+    i = run;
+  }
+}
+
+/** The first entry after i that isn't entry i's token: equal ones come first among those it starts, then longer ones. */
+function sameRun(src: SortedTokens, i: number, len: number): number {
+  let lo = i + 1;
+  let hi = src.past(i, len);
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (src.len(mid) === len) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Plan 446: who is in every set (an exact word, 0 edits) or map (edits by id), their edits added up; the smallest walked. */
+function intersect(each: readonly (ReadonlySet<number> | ReadonlyMap<number, number>)[]): [number, number][] {
+  const order = [...each].sort((a, b) => a.size - b.size);
+  const edits = (s: ReadonlySet<number> | ReadonlyMap<number, number>, id: number): number | undefined => (s instanceof Map ? s.get(id) : s.has(id) ? 0 : undefined);
+  const out: [number, number][] = [];
+  const first = order[0];
+  if (!first) return out;
+  for (const id of first.keys()) {
+    let sum = 0;
+    let every = true;
+    for (let k = 0; k < order.length && every; k++) {
+      const e = edits(order[k]!, id);
+      if (e === undefined) every = false;
+      else sum += e;
+    }
+    if (every) out.push([id, sum]);
+  }
+  return out;
+}
+
+/** every unit below 0xFF: the segment holds it a byte a unit, so the typo walk's distances are the word's own */
+function latin(word: string): boolean {
+  for (let i = 0; i < word.length; i++) if (word.charCodeAt(i) >= 0xff) return false;
+  return true;
+}
+
+/** Plan 446: a span's words as the index folds names (apostrophes dropped, split where names split), once each. */
+function spanWords(span: string): string[] {
+  const words = fold(span.replace(/['’]/g, "")).split(NAME_SPLIT).filter(Boolean);
+  return [...new Set(words.map((w) => (w.length > MAX_TOKEN ? w.slice(0, MAX_TOKEN) : w)))];
+}
+
 /** plan 287: the per-account dates' pool starts this big (doubles) and doubles; it's packed again when half is garbage */
 const POOL_START = 2048;
 
@@ -1218,6 +1411,94 @@ export class ContactIndex {
       .sort((a, b) => b.score - a.score || this.last[b.id]! - this.last[a.id]! || a.id - b.id)
       .slice(0, limit)
       .map((x) => this.hit(x.id));
+  }
+
+  /**
+   * Plan 446: everyone a span names, for Ask's tasks. A whole address names that address only. Otherwise each word of the
+   * span must be one of a person's own tokens (a name word, the address's local part or a piece of it), never initials
+   * or a domain's label ("acme" isn't everyone at acme.com). Nothing is cut: every match comes back. When nobody matches,
+   * `suggested` holds those every word reaches within `typoReach` edits (shorter words exactly), so "sam estrein" finds
+   * Sam Esterin, each address apart. Never the user's own addresses, someone only seen in spam, or anyone outside the
+   * scope or known only through accounts the AI may not read.
+   */
+  lookupPeople(span: string, o: LookupPeopleOptions = {}): PeopleLookup {
+    const bits = (accounts: readonly number[]) => accounts.map((a) => this.accountBit(a, false));
+    // past 32 accounts a new one gets no bit: who was seen in it can't be told apart
+    const full = this.accountBits.size >= 32;
+    const offBits = bits(o.excludeAccounts ?? []);
+    const off = offBits.reduce((m, b) => (m | b) >>> 0, 0);
+    const offUnknown = full && offBits.includes(0);
+    const scopeBits = o.accounts ? bits(o.accounts) : null;
+    const scope = scopeBits ? scopeBits.reduce((m, b) => (m | b) >>> 0, 0) : null;
+    const complete = !(full && (offUnknown || (scopeBits?.includes(0) ?? false)));
+    const ok = (id: number) => {
+      const f = this.flags[id]!;
+      if (f & DEAD || f & OWN || (f & SPAM && !(this.sent[id]! > 0))) return false;
+      const seen = this.accounts[id]!;
+      // within the scope, through an account the AI may read
+      if (scope !== null) return (seen & scope & ~off) !== 0;
+      if (off && seen & off && !((seen & ~off) >>> 0)) return false;
+      // seen only in accounts past the 32: maybe only in one the AI may not read
+      return !(offUnknown && seen === 0);
+    };
+    const none: PeopleLookup = { exact: [], suggested: [], complete };
+    const trimmed = span.trim();
+    if (trimmed.includes("@")) {
+      const email = normalizeEmail(trimmed);
+      const id = email === null ? undefined : this.byEmail.get(email);
+      return id !== undefined && ok(id) ? { ...none, exact: [this.personHit(id)] } : none;
+    }
+    const words = spanWords(trimmed);
+    if (!words.length) return none;
+    const byRank = (a: number, b: number) => this.key[b]! - this.key[a]! || this.last[b]! - this.last[a]! || a - b;
+    const exactSets = words.map((w) => this.personalExact(w));
+    const exact = intersect(exactSets).filter(([id]) => ok(id));
+    if (exact.length) return { ...none, exact: exact.map(([id]) => id).sort(byRank).map((id) => this.personHit(id)) };
+    // nobody named exactly: who each word reaches with a typo (words too short to, exactly)
+    const reaches = words.map((w) => (latin(w) ? typoReach(w.length) : 0));
+    if (!reaches.some(Boolean)) return none;
+    const near = words.map((w, k) => (reaches[k] ? this.personalNear(w, reaches[k]!) : exactSets[k]!));
+    const suggested = intersect(near)
+      .filter(([id]) => ok(id))
+      .sort((a, b) => a[1] - b[1] || byRank(a[0], b[0]))
+      .map(([id]) => this.personHit(id));
+    return { ...none, suggested };
+  }
+
+  /** Plan 446: who has this exact word as a token of their own (class 2 or 3), main segment and delta. */
+  private personalExact(word: string): Set<number> {
+    const found = new Set<number>();
+    const bytes = encodeString(word);
+    const m = this.main;
+    const [from, to] = segmentRange(m, bytes);
+    for (let i = from; i < to && m.len[i] === bytes.length; i++) if (m.cls[i]! >= PERSONAL_CLASS) found.add(m.ids[i]!);
+    for (const d of this.merging ? [this.merging, this.delta] : [this.delta]) {
+      const [lo, hi] = deltaRange(d, word);
+      for (let i = lo; i < hi; i++) if (d.tok[i]!.length === word.length && d.cls[i]! >= PERSONAL_CLASS) found.add(d.id[i]!);
+    }
+    return found;
+  }
+
+  /** Plan 446: who has a token of their own within `reach` edits of this word, with the fewest edits it took. */
+  private personalNear(word: string, reach: number): Map<number, number> {
+    const found = new Map<number, number>();
+    const units = encodeString(word);
+    for (const src of [segmentTokens(this.main), ...(this.merging ? [this.merging, this.delta] : [this.delta]).map(deltaTokens)]) {
+      walkTypos(src, units, reach, (i, distance) => {
+        if (src.cls(i) < PERSONAL_CLASS) return;
+        const id = src.id(i);
+        const had = found.get(id);
+        if (had === undefined || distance < had) found.set(id, distance);
+      });
+    }
+    return found;
+  }
+
+  private personHit(id: number): PersonHit {
+    const seen = this.accounts[id]!;
+    const accounts: number[] = [];
+    for (const [account, b] of this.accountBits) if (seen & ((1 << b) >>> 0)) accounts.push(account);
+    return { ...this.hit(id), accounts: accounts.sort((a, b) => a - b) };
   }
 
   /**
