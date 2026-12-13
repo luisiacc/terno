@@ -144,6 +144,10 @@ describe("quoteNewcomers", () => {
     expect(quoteNewcomers([ana, ben, me, { name: "", email: "LIST@example.com" }], source, mine)).toBeNull();
     expect(quoteNewcomers([cy, { name: "Cy", email: "CY@example.com" }], source, mine)?.people).toEqual([cy]);
   });
+  it("a message without a Reply-To list (or To, or Cc) is read as empty, never thrown on", () => {
+    const bare = { ...msg(3, 3000, ana), replyTo: undefined, cc: undefined } as unknown as MessageDetail;
+    expect(quoteNewcomers([cy], bare, mine)?.people).toEqual([cy]);
+  });
   it("someone from an earlier message who wasn't on the quoted one is new", () => {
     expect(quoteNewcomers([cy], msg(2, 2000, ana, { to: [me] }), mine)?.people).toEqual([cy]);
   });

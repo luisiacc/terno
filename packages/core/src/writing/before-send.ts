@@ -100,7 +100,8 @@ export function repliedSince(detail: ThreadDetail, sourceId: number | null, mine
  * with the history it carried, so it reached exactly them). Forwards don't ask: sharing is what they're for.
  */
 export function quoteNewcomers(recipients: readonly Address[], source: MessageDetail, mine: IsMine, dismissed: readonly string[] = []): QuoteFinding | null {
-  const on = new Set([source.from, ...source.to, ...source.cc, ...source.replyTo].map((a) => personKey(a.email)));
+  // as replyFields reads them: a list a message doesn't carry is empty (a check never breaks the composer it sits in)
+  const on = new Set([source.from, ...(source.to ?? []), ...(source.cc ?? []), ...(source.replyTo ?? [])].map((a) => personKey(a.email)));
   const told = `${source.id}:`;
   for (const key of dismissed) if (key.startsWith(told)) on.add(key.slice(told.length));
   const people = new Map<string, Address>();

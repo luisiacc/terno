@@ -106,8 +106,9 @@ function words(f: BeforeSendFinding, now: number): string {
 function useMinuteClock(since: number | null): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    setNow(Date.now());
     if (since === null || Date.now() - since > 60 * MINUTE) return;
+    // a reply named now: from now (no render at all while nothing is named)
+    setNow(Date.now());
     const timer = setInterval(() => {
       setNow(Date.now());
       if (Date.now() - since > 60 * MINUTE) clearInterval(timer);
