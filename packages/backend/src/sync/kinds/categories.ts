@@ -174,6 +174,17 @@ export function ruleAccounts(rule: Pick<FilterRule, "match" | "conditions">, acc
 const UNAPPROVED_SCOPE = "~device";
 const UNAPPROVED_KEY = "forwardUnapproved";
 type Unapproved = { kind: "category" | "filter"; id: number; accountId: number };
+/**
+ * Plan 426: the approvals made on this Mac (a save here, "Turn it on here", a take-over), never synced. A synced
+ * approval names only who says they approved, and any member can write one: it drives another device's question and
+ * its "turned on from" line, and plans nothing.
+ */
+const HERE_SCOPE = "~device";
+const HERE_PREFIX = "fwd.here:";
+/** set once what this Mac planned before plan 426 was kept as approved here */
+const HERE_MIGRATED = "fwd.here.migrated";
+/** an approval made here: the rule by its id on this Mac (a save while no engine runs has no name yet) */
+const hereKey = (rule: { kind: "category" | "filter"; id: number }, address: string): string => `${rule.kind}:${rule.id}\u0001${normalizeAddress(address)}`;
 export const allowedKey = (rule: { kind: "category" | "filter"; syncId: string }, address: string): string => `${rule.kind}:${rule.syncId}\u0001${normalizeAddress(address)}`;
 
 // ───────────────────────────── the module ─────────────────────────────
@@ -367,11 +378,13 @@ export class CategoriesSync {
   }
 
   /** this Mac approves a rule's forward for every account it holds (only a device holding an account approves for it) */
-  private async approvals(rule: { kind: "category" | "filter"; syncId: string }, hash: string | null): Promise<RecordEdit[]> {
+  /** the approval records of a rule for the accounts this Mac holds (`only`: those it approved the rule for here, plan 426) */
+  private async approvals(rule: { kind: "category" | "filter"; syncId: string }, hash: string | null, only?: ReadonlySet<string>): Promise<RecordEdit[]> {
     if (hash === null) return [];
     const at = this.host.now();
     const by = this.host.sink().records()?.installId;
-    return (await this.accounts()).map((a) => ({ kind: ALLOWED_KIND, key: allowedKey(rule, a.email), value: { hash, at, ...(by && { by }) } satisfies AllowedValue }));
+    const accounts = (await this.accounts()).filter((a) => !only || only.has(normalizeAddress(a.email)));
+    return accounts.map((a) => ({ kind: ALLOWED_KIND, key: allowedKey(rule, a.email), value: { hash, at, ...(by && { by }) } satisfies AllowedValue }));
   }
 
   /** what a category's forward approval covers (null: it forwards nothing that syncs) */
@@ -453,6 +466,8 @@ export class CategoriesSync {
         }
         const r = await this.store.forwards.setCategory(categoryId, forward, now, change);
         this.written(change);
+        // plan 426: saved here, it's approved here, as it is now
+        if (r) await this.approveHere({ kind: "category", id: categoryId });
         return r;
       },
     },
@@ -501,12 +516,17 @@ export class CategoriesSync {
 
   private async saveFilter(f: FilterSave, now: number, n: Names | null): Promise<Filter> {
     const prev = f.id === undefined || !n ? null : await this.store.filters.get(f.id);
+    const before = f.id === undefined ? null : await this.localHash({ kind: "filter", id: f.id });
     const syncId = prev?.syncId ?? f.syncId ?? this.host.uuid();
     const value = n ? await this.filterValue(f, prev, n) : null;
     const edits: RecordEdit[] = value ? [{ kind: FILTER_KIND, key: syncId, value }, ...(await this.approvals({ kind: "filter", syncId }, value.enabled && !value.forwardPaused ? this.filterHash(value.rule) : null))] : [];
     const change = await this.record(edits);
     const saved = await this.store.filters.save(f.id === undefined ? { ...f, syncId } : f, now, change);
     this.written(change);
+    // plan 426: a save that changes what it forwards (or to whom, or on which mail) is the person's approval here; one
+    // that leaves it as it was (a rename, a folder follow-up, SimilarFilters) approves nothing another device sent
+    const rule = { kind: "filter" as const, id: saved.id };
+    if ((await this.localHash(rule)) !== before) await this.approveHere(rule);
     return saved;
   }
 
@@ -520,54 +540,185 @@ export class CategoriesSync {
 
   // ───────────────────────────── forwards: who approved ─────────────────────────────
 
+  /** a rule's name in the records and what its forward approval covers now (no name or nothing forwarded: null hash) */
+  private async ruleHash(rule: { kind: "category" | "filter"; id: number }, n?: Names): Promise<{ syncId: string | undefined; hash: string | null }> {
+    const names = n ?? (await this.names());
+    if (rule.kind === "category") {
+      const c = names.categories.find((x) => x.id === rule.id);
+      return { syncId: c?.syncId, hash: this.categoryHash(c?.forward) };
+    }
+    const f = await this.store.filters.get(rule.id);
+    const portable = f ? await this.portable(f.rule, names) : null;
+    return { syncId: f?.syncId, hash: portable ? this.filterHash(portable) : null };
+  }
+
   /**
-   * §5: whether a rule's forward may be planned for an account here: a device holding the account approved exactly these
-   * recipients (and a filter's conditions). True while this Mac doesn't sync (plan 116 as today) or for a rule with no name.
+   * §5, plan 426: whether a rule's forward may be planned for an account here: this Mac approved exactly these recipients
+   * (and a filter's conditions) itself. True while this Mac doesn't sync (plan 116 as today) or for a rule with no name.
    */
   async allowed(rule: { kind: "category" | "filter"; id: number }, accountAddress: string): Promise<boolean> {
+    if (!this.host.sink().records()) return true;
+    const syncId = rule.kind === "category" ? (await this.names()).syncOf.get(rule.id) : (await this.store.filters.get(rule.id))?.syncId;
+    if (!syncId) return true;
+    const hash = await this.localHash(rule);
+    return hash !== null && (await this.hereApprovals()).get(hereKey(rule, accountAddress)) === hash;
+  }
+
+  /** a synced approval of the rule as it is now, for the account: another device says it approved it (or this one did) */
+  private async elsewhere(rule: { kind: "category" | "filter"; syncId: string }, hash: string, accountAddress: string): Promise<Partial<AllowedValue> | null> {
     const engine = this.host.sink().records();
-    if (!engine) return true;
-    const n = await this.names();
-    let syncId: string | undefined;
-    let hash: string | null = null;
-    if (rule.kind === "category") {
-      const c = n.categories.find((x) => x.id === rule.id);
-      syncId = c?.syncId;
-      hash = this.categoryHash(c?.forward);
-    } else {
-      const f = await this.store.filters.get(rule.id);
-      syncId = f?.syncId;
-      const portable = f ? await this.portable(f.rule, n) : null;
-      hash = portable ? this.filterHash(portable) : null;
-    }
-    if (!syncId || hash === null) return true;
-    const r = await engine.current(ALLOWED_KIND, allowedKey({ kind: rule.kind, syncId }, accountAddress));
-    if (!r || r.deleted) return false;
+    const r = engine ? await engine.current(ALLOWED_KIND, allowedKey(rule, accountAddress)) : null;
+    if (!r || r.deleted) return null;
     const v = parse(r.value) as Partial<AllowedValue> | null;
-    return v?.hash === hash;
+    return v?.hash === hash ? v : null;
   }
 
   /** "Turn it on here": this Mac (holding the account) approves the rule's forward as it is now */
   async approve(rule: { kind: "category" | "filter"; id: number }): Promise<boolean> {
-    const n = await this.names();
-    let syncId: string | undefined;
-    let hash: string | null = null;
-    if (rule.kind === "category") {
-      const c = n.categories.find((x) => x.id === rule.id);
-      syncId = c?.syncId;
-      hash = this.categoryHash(c?.forward);
-    } else {
-      const f = await this.store.filters.get(rule.id);
-      syncId = f?.syncId;
-      const portable = f ? await this.portable(f.rule, n) : null;
-      hash = portable ? this.filterHash(portable) : null;
-    }
+    const { syncId, hash } = await this.ruleHash(rule);
     if (!syncId || hash === null) return false;
     const change = await this.record(await this.approvals({ kind: rule.kind, syncId }, hash));
     if (!change) return false;
     await this.store.syncRecords.writeLocal(change);
     this.written(change);
+    await this.approveHere(rule);
     return true;
+  }
+
+  /**
+   * Plan 426: what taking an account's forwarding over here carries on: its rules another device approved for it, as
+   * they are now, that this Mac hasn't approved itself. The take-over notice names them, with their recipients, since
+   * an approval another device wrote proves nothing; taking it over is the person's approval of those.
+   */
+  async carried(accountId: number): Promise<{ rule: { kind: "category" | "filter"; id: number }; name: string; to: Address[] }[]> {
+    const account = (await this.accounts()).find((a) => a.id === accountId);
+    if (!account || !this.host.sink().records()) return [];
+    const n = await this.names();
+    const here = await this.hereApprovals();
+    const out: { rule: { kind: "category" | "filter"; id: number }; name: string; to: Address[] }[] = [];
+    for (const rule of await this.forwardRules()) {
+      const { syncId, hash } = await this.ruleHash(rule, n);
+      if (!syncId || hash === null || !(await this.elsewhere({ kind: rule.kind, syncId }, hash, account.email))) continue;
+      const local = await this.localHash(rule);
+      if (local !== null && here.get(hereKey(rule, account.email)) === local) continue;
+      const shown = await this.shownForward(rule, n);
+      if (shown) out.push({ rule, ...shown });
+    }
+    return out;
+  }
+
+  /** Plan 426: the person took an account's forwarding over on this Mac: what the notice named is approved here (the take's own scans plan it). */
+  async approveTaken(accountId: number): Promise<void> {
+    const account = (await this.accounts()).find((a) => a.id === accountId);
+    if (!account) return;
+    for (const c of await this.carried(accountId)) await this.approveHere(c.rule, [account.email]);
+  }
+
+  /** a forward rule's name and recipients, as the take-over notice shows them */
+  private async shownForward(rule: { kind: "category" | "filter"; id: number }, n: Names): Promise<{ name: string; to: Address[] } | null> {
+    if (rule.kind === "category") {
+      const c = n.categories.find((x) => x.id === rule.id);
+      return c?.forward ? { name: c.name, to: c.forward.addresses } : null;
+    }
+    const f = await this.store.filters.get(rule.id);
+    const action = f?.rule.actions.find((a) => a.type === "forward");
+    return f && action?.type === "forward" ? { name: f.name, to: action.to } : null;
+  }
+
+  /** the enabled forward rules here */
+  private async forwardRules(): Promise<{ kind: "category" | "filter"; id: number }[]> {
+    return [
+      ...(await this.store.categories.list()).filter((c) => c.forward?.enabled).map((c) => ({ kind: "category" as const, id: c.id })),
+      ...(await this.store.filters.list()).filter((f) => f.enabled && !f.forwardPaused && f.rule.actions.some((a) => a.type === "forward")).map((f) => ({ kind: "filter" as const, id: f.id })),
+    ];
+  }
+
+  /**
+   * Plan 426: what an approval made here covers, from the rule as this Mac keeps it: a category's recipients; a filter's
+   * recipients and its conditions (this Mac's ids). Null: it forwards nothing (off, paused, gone).
+   */
+  private async localHash(rule: { kind: "category" | "filter"; id: number }): Promise<string | null> {
+    if (rule.kind === "category") return this.categoryHash((await this.store.categories.list()).find((c) => c.id === rule.id)?.forward);
+    const f = await this.store.filters.get(rule.id);
+    const action = f?.enabled && !f.forwardPaused ? f.rule.actions.find((a) => a.type === "forward") : undefined;
+    return action?.type === "forward" ? approvalHash({ here: true, to: recipientsOf(action.to), conditions: f!.rule.conditions, match: f!.rule.match }) : null;
+  }
+
+  /** plan 426: what this Mac approved itself, by `hereKey` (read once, migrated once; written through) */
+  private here: Map<string, string> | null = null;
+  private hereRead: Promise<Map<string, string>> | null = null;
+
+  private hereApprovals(): Promise<Map<string, string>> {
+    if (this.here) return Promise.resolve(this.here);
+    this.hereRead ??= (async () => {
+      const all = await this.store.syncRecords.state.all(HERE_SCOPE);
+      const m = new Map<string, string>();
+      for (const [k, v] of all) if (k.startsWith(HERE_PREFIX) && v) m.set(k.slice(HERE_PREFIX.length), v);
+      this.hereMigrated = all.has(HERE_MIGRATED);
+      this.here = m;
+      return m;
+    })().finally(() => (this.hereRead = null));
+    return this.hereRead;
+  }
+
+  private hereMigrated = false;
+
+  /**
+   * Plan 426, once, at the backend's start and before anything syncs (so a rule another device sends later is never
+   * taken for one of this Mac's): what planned here before device-local approvals still plans. Every enabled forward rule
+   * and account this Mac didn't keep as unapproved (`keptUnapproved`: as last worked out, plan 321's G1) is approved here
+   * as it is now. A new install has none.
+   */
+  async migrateApprovals(): Promise<void> {
+    const into = await this.hereApprovals();
+    if (this.hereMigrated) return;
+    const waiting = new Set((await this.keptUnapproved()).map((u) => `${u.kind}:${u.id}:${u.accountId}`));
+    const accounts = await this.accounts();
+    const edits: { k: string; v: string | null }[] = [];
+    for (const rule of await this.forwardRules()) {
+      const hash = await this.localHash(rule);
+      if (hash === null) continue;
+      for (const a of accounts) {
+        if (waiting.has(`${rule.kind}:${rule.id}:${a.id}`)) continue;
+        into.set(hereKey(rule, a.email), hash);
+        edits.push({ k: HERE_PREFIX + hereKey(rule, a.email), v: hash });
+      }
+    }
+    await this.store.syncRecords.state.set(HERE_SCOPE, [...edits, { k: HERE_MIGRATED, v: "1" }]);
+    this.hereMigrated = true;
+  }
+
+  /** plan 426: this Mac approves a rule's forward as it is now (or, forwarding nothing, nothing), for the accounts it holds or those named */
+  private async approveHere(rule: { kind: "category" | "filter"; id: number }, addresses?: readonly string[]): Promise<void> {
+    const here = await this.hereApprovals();
+    const hash = await this.localHash(rule);
+    const edits: { k: string; v: string | null }[] = [];
+    if (hash === null) {
+      // forwarding nothing: what was approved of it goes (a filter saved without a forward reads no accounts)
+      const prefix = hereKey(rule, "");
+      for (const key of here.keys()) if (key.startsWith(prefix) && (!addresses || addresses.some((a) => key === hereKey(rule, a)))) {
+        here.delete(key);
+        edits.push({ k: HERE_PREFIX + key, v: null });
+      }
+      if (edits.length) await this.store.syncRecords.state.set(HERE_SCOPE, edits);
+      return;
+    }
+    for (const address of addresses ?? (await this.accounts()).map((a) => a.email)) {
+      const key = hereKey(rule, address);
+      if (here.get(key) === hash) continue;
+      here.set(key, hash);
+      edits.push({ k: HERE_PREFIX + key, v: hash });
+    }
+    if (edits.length) await this.store.syncRecords.state.set(HERE_SCOPE, edits);
+  }
+
+  /** plan 426: the accounts this Mac approved a rule's forward for, as it is now (what its synced approvals may say) */
+  private async approvedHereFor(rule: { kind: "category" | "filter"; id: number }): Promise<Set<string>> {
+    const hash = await this.localHash(rule);
+    const here = await this.hereApprovals();
+    const out = new Set<string>();
+    if (hash !== null) for (const a of await this.accounts()) if (here.get(hereKey(rule, a.email)) === hash) out.add(normalizeAddress(a.email));
+    return out;
   }
 
   /**
@@ -613,12 +764,13 @@ export class CategoriesSync {
   async unapproved(): Promise<Unapproved[]> {
     if (!this.host.sink().records()) return this.keptUnapproved();
     const accounts = await this.accounts();
-    const rules: { kind: "category" | "filter"; id: number }[] = [
-      ...(await this.store.categories.list()).filter((c) => c.forward?.enabled).map((c) => ({ kind: "category" as const, id: c.id })),
-      ...(await this.store.filters.list()).filter((f) => f.enabled && !f.forwardPaused && f.rule.actions.some((a) => a.type === "forward")).map((f) => ({ kind: "filter" as const, id: f.id })),
-    ];
     const out: Unapproved[] = [];
-    for (const rule of rules) for (const a of accounts) if (!(await this.allowed(rule, a.email))) out.push({ ...rule, accountId: a.id });
+    for (const rule of await this.forwardRules()) {
+      // plan 426 (Codex's critique): a filter only for some accounts waits for nothing on the others (it can't match their mail)
+      const f = rule.kind === "filter" ? await this.store.filters.get(rule.id) : null;
+      const scope = f ? new Set(ruleAccounts(f.rule, accounts.map((a) => a.id))) : null;
+      for (const a of accounts) if ((!scope || scope.has(a.id)) && !(await this.allowed(rule, a.email))) out.push({ ...rule, accountId: a.id });
+    }
     const text = JSON.stringify(out);
     if (text !== this.unapprovedKept) {
       this.unapprovedKept = text;
@@ -664,6 +816,36 @@ export class CategoriesSync {
     return out;
   }
 
+  /**
+   * Plan 426: the accounts whose forwarding a take-over here would carry on: a rule approved for it here, or on another
+   * device (the take is the person's approval here, `approveTaken`). The take-over question is asked for these.
+   */
+  async offeredAccounts(): Promise<Set<number>> {
+    const out = await this.approvedAccounts();
+    if (!this.host.sink().records()) return out;
+    const n = await this.names();
+    const accounts = await this.accounts();
+    for (const rule of await this.forwardRules()) {
+      const { syncId, hash } = await this.ruleHash(rule, n);
+      if (!syncId || hash === null) continue;
+      for (const a of accounts) if (!out.has(a.id) && (await this.elsewhere({ kind: rule.kind, syncId }, hash, a.email))) out.add(a.id);
+    }
+    return out;
+  }
+
+  /**
+   * Plan 426: whether this Mac asks "Turn it on here?" for a rule and an account it hasn't approved: not while another
+   * device that approved it is the account's home (it forwards; a new device joining asks nothing), else yes.
+   */
+  private async asks(rule: { kind: "category" | "filter"; id: number }, accountId: number, n: Names): Promise<boolean> {
+    const account = (await this.accounts()).find((a) => a.id === accountId);
+    if (!account) return false;
+    const home = this.host.home?.(account.email);
+    if (!home || home.self || !home.installId || home.released) return true;
+    const { syncId, hash } = await this.ruleHash(rule, n);
+    return !syncId || hash === null || !(await this.elsewhere({ kind: rule.kind, syncId }, hash, account.email));
+  }
+
   /** §5: what the forward dialog shows on a Mac that syncs (each account's home; each rule's approvals; empty otherwise) */
   async syncState(): Promise<{ accounts: Pick<ForwardHomeState, "accountId" | "home">[]; rules: ForwardRuleSyncState[] }> {
     const engine = this.host.sink().records();
@@ -682,7 +864,8 @@ export class CategoriesSync {
     const n = await this.names();
     const rules: ForwardRuleSyncState[] = [];
     const ruleOf = async (kind: "category" | "filter", id: number, name: string, to: Address[], syncId: string | undefined, tooLarge: boolean) => {
-      const waiting = unapproved.filter((u) => u.kind === kind && u.id === id).map((u) => u.accountId);
+      const waiting: number[] = [];
+      for (const u of unapproved) if (u.kind === kind && u.id === id && (await this.asks(u, u.accountId, n))) waiting.push(u.accountId);
       // the device that turned it on: any approval of the rule's, whichever addresses it covers (G6: one holding other
       // accounts than this Mac's approves only those); none found reads as another device
       let from: string | null = null;
@@ -953,13 +1136,13 @@ export class CategoriesSync {
       const portable = await this.portable(f.rule, names);
       if (!portable) continue;
       await ctx.contribute(FILTER_KIND, f.syncId, this.filterValueOf(f, portable));
-      // this Mac's own forward rule: approved for the accounts it holds
+      // this Mac's own forward rule: approved for the accounts it approved it for here (plan 426)
       const hash = f.enabled ? this.filterHash(portable) : null;
-      for (const e of await this.approvals({ kind: "filter", syncId: f.syncId }, hash)) if (!("deleted" in e)) await ctx.contribute(e.kind, e.key, e.value);
+      for (const e of await this.approvals({ kind: "filter", syncId: f.syncId }, hash, await this.approvedHereFor({ kind: "filter", id: f.id }))) if (!("deleted" in e)) await ctx.contribute(e.kind, e.key, e.value);
     }
     for (const c of now) {
       if (accountKeys.has(c.syncId!) || merged.has(c.syncId!)) continue;
-      for (const e of await this.approvals({ kind: "category", syncId: c.syncId! }, this.categoryHash(c.forward))) if (!("deleted" in e)) await ctx.contribute(e.kind, e.key, e.value);
+      for (const e of await this.approvals({ kind: "category", syncId: c.syncId! }, this.categoryHash(c.forward), await this.approvedHereFor({ kind: "category", id: c.id }))) if (!("deleted" in e)) await ctx.contribute(e.kind, e.key, e.value);
     }
     // kept senders: the union
     const keptAccount = new Set<string>();
@@ -1055,11 +1238,12 @@ export class CategoriesSync {
         if (after !== null) return [];
         const names = await this.names();
         const out: LocalValue[] = [];
-        for (const c of names.categories) for (const e of await this.approvals({ kind: "category", syncId: c.syncId! }, this.categoryHash(c.forward))) if (!("deleted" in e)) out.push({ key: e.key, value: JSON.stringify(e.value) });
+        // plan 426: a new epoch's seed says only what this Mac approved here (never a rule it was only sent)
+        for (const c of names.categories) for (const e of await this.approvals({ kind: "category", syncId: c.syncId! }, this.categoryHash(c.forward), await this.approvedHereFor({ kind: "category", id: c.id }))) if (!("deleted" in e)) out.push({ key: e.key, value: JSON.stringify(e.value) });
         for (const f of await this.store.filters.list()) {
           const portable = f.syncId && f.enabled ? await this.portable(f.rule, names) : null;
           const hash = portable ? this.filterHash(portable) : null;
-          for (const e of await this.approvals({ kind: "filter", syncId: f.syncId ?? "" }, hash)) if (!("deleted" in e)) out.push({ key: e.key, value: JSON.stringify(e.value) });
+          for (const e of await this.approvals({ kind: "filter", syncId: f.syncId ?? "" }, hash, await this.approvedHereFor({ kind: "filter", id: f.id }))) if (!("deleted" in e)) out.push({ key: e.key, value: JSON.stringify(e.value) });
         }
         return sorted(out);
       },

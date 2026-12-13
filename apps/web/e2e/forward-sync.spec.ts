@@ -65,10 +65,13 @@ test.describe("forwarding where categories and filters sync (plan 321)", () => {
     await expect(dialog).toBeHidden();
 
     // the laptop away a day: offered above the list, and what a take-over left is put to the person
-    say({ ...state, accounts: [home({ home: { self: false, device: "Laptop" }, away: { device: "Laptop", since: SINCE }, devices: [] })] });
+    say({ ...state, accounts: [home({ home: { self: false, device: "Laptop" }, away: { device: "Laptop", since: SINCE, forwards: [{ name: "Facturas", to: [ANA] }] }, devices: [] })] });
     const away = page.getByTestId("forward-takeover");
     await expect(away).toContainText("Forwards from Laptop haven’t gone out since");
+    // plan 426: what taking it over forwards from here, by address, before the person takes it
+    await expect(away).toContainText("This Mac would forward new mail from Facturas to ana@books.test");
     await expect(away.getByTestId("forward-takeover-take")).toHaveText("Send them from this Mac");
+    await axeBothModes(page, "[data-testid=forward-takeover]");
     say({ ...state, accounts: [home({ unsure: { device: "Laptop", count: 3, from: SINCE, to: SINCE + 3_600_000 }, devices: [] })] });
     const unsure = page.getByTestId("forward-unsure");
     await expect(unsure).toContainText("Up to 3 messages from");

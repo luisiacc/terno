@@ -51,11 +51,13 @@ it("plan 321 §8: nothing while this Mac doesn't sync, or the home is confirming
   expect(document.body.textContent).toBe("");
 });
 
-it("a home away a day: when its forwards stopped, and Send them from this Mac takes it over", async () => {
-  await show(synced({ accounts: [home({ away: { device: "Studio", since: SINCE } })] }));
+it("a home away a day: when its forwards stopped, what taking it over forwards (by address), and Send them from this Mac takes it over", async () => {
+  const forwards = [{ name: "Invoices", to: [{ name: "Ana", email: "ana@books.test" }] }, { name: "Receipts", to: [{ name: "", email: "a@x.test" }, { name: "", email: "b@x.test" }] }];
+  await show(synced({ accounts: [home({ away: { device: "Studio", since: SINCE, forwards } })] }));
   const notice = q("forward-takeover")!;
   expect(notice.getAttribute("role")).toBe("group");
   expect(notice.textContent).toContain("Forwards from Studio haven’t gone out since Tue, Nov 3, 4:00 PM");
+  expect(notice.textContent).toContain("This Mac would forward new mail from Invoices to ana@books.test and Receipts to a@x.test and 1 more");
   answers({ "forwards.takeOver": { ok: true } });
   await act(async () => q("forward-takeover-take")!.click());
   expect(client.call).toHaveBeenCalledWith("forwards.takeOver", { accountId: 1 });

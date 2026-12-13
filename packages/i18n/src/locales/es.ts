@@ -4922,6 +4922,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "forward.sync.away": "Los reenvíos desde {device} no salen desde {time}",
   "forward.sync.awayNoTime": "Los reenvíos desde {device} no están saliendo",
   "forward.sync.awayAccount": "Correo de {account}",
+  "forward.sync.awayForwards": "Este Mac reenviaría el correo nuevo de {list}",
+  "forward.sync.awayForward": "{category} a {to}",
   "forward.sync.takeOver": "Enviarlos desde este Mac",
   "forward.sync.taken": "Los reenvíos se envían ahora desde este Mac",
   "forward.sync.takeFailed": "No se pudieron enviar los reenvíos desde este Mac. Revisa tu conexión e inténtalo de nuevo.",

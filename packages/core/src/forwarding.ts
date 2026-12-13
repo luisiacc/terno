@@ -44,8 +44,12 @@ export interface ForwardHomeState {
   home: { self: boolean; device: string | null } | null;
   /** this Mac is the home and holds its queue until Terno answers ("Waiting for Terno before forwarding") */
   holding: boolean;
-  /** the home hasn't confirmed for a day, released it or was removed: "Send them from this Mac" (`since`: its last contact, this Mac's clock) */
-  away: { device: string | null; since: number | null } | null;
+  /**
+   * the home hasn't confirmed for a day, released it or was removed: "Send them from this Mac" (`since`: its last contact,
+   * this Mac's clock). `forwards`, plan 426: what taking it over carries on here (rules another device approved and this
+   * Mac hasn't), named so the person sees whom mail would go to before they take it
+   */
+  away: { device: string | null; since: number | null; forwards: { name: string; to: Address[] }[] } | null;
   /** after a take-over, what may not have gone out from the old home (receive times): "Forward them" / "Leave them" */
   unsure: { device: string | null; count: number; from: number; to: number } | null;
   /** the account's other devices (the home's picker of where its forwards are sent from) */

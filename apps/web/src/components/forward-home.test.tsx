@@ -84,7 +84,7 @@ it("on the home holding its queue; elsewhere, where they go from and where to ch
 
 it("a home away offers the take-over; a list too long to sync, syncing off here and a rule waiting for this Mac say so", async () => {
   answers({ "forwards.moveHome": { ok: true }, "forwards.takeOver": { ok: true }, "forwards.approve": { ok: true } });
-  await show({ accounts: [home({ home: { self: false, device: "Studio" }, away: { device: "Studio", since: null } })], rules: [{ ...RULE, name: "Facturas", to: [{ name: "", email: "ana@books.test" }], unapproved: [1], turnedOnFrom: "Studio", tooLarge: true }], localOnly: true });
+  await show({ accounts: [home({ home: { self: false, device: "Studio" }, away: { device: "Studio", since: null, forwards: [] } })], rules: [{ ...RULE, name: "Facturas", to: [{ name: "", email: "ana@books.test" }], unapproved: [1], turnedOnFrom: "Studio", tooLarge: true }], localOnly: true });
   expect(q("forward-home-away")!.textContent).toBe("Forwards from Studio aren’t going out");
   await act(async () => q("forward-home-take")!.click());
   expect(client.call).toHaveBeenCalledWith("forwards.takeOver", { accountId: 1 });

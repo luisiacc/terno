@@ -1,5 +1,5 @@
 import { HOME_HOLD_MS, HOME_STALE_MS, type HomeView } from "@terno/cloud-protocol";
-import { FORWARD_TAKEOVER_MS, type ForwardHomeState } from "@terno/core";
+import { FORWARD_TAKEOVER_MS, type Address, type ForwardHomeState } from "@terno/core";
 import type { ForwardFloor, MailStore, SyncRecord } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 import { DEVICE_KIND, InvalidRecord, readDeviceRecord, type KindAdapter } from "./kinds";
@@ -58,6 +58,10 @@ export interface ForwardTakeoverHost {
   members(): ReadonlySet<string> | null;
   /** the account has a synced forward this Mac may send (approved for it here) */
   offered(accountId: number): Promise<boolean>;
+  /** plan 426: what a take-over here carries on (the notice names it) */
+  carried(accountId: number): Promise<readonly { name: string; to: Address[] }[]>;
+  /** plan 426: the person takes the account over here: what the notice named is approved here */
+  approveTaken(accountId: number): Promise<void>;
   /** rules a device holding the account hasn't approved for it as they are now */
   unapproved(): Promise<readonly { kind: "category" | "filter"; id: number; accountId: number }[]>;
   /** forwards were planned: the queue looks */
@@ -152,7 +156,7 @@ export class ForwardTakeover {
       const address = normalizeAddress(a.email);
       const k = this.host.homes.home(address);
       const offered = await this.host.offered(a.id);
-      const away = offered && k && !k.self && k.installId && this.takeable(k, engine.serverNow()) ? { device: await this.deviceName(engine, k.installId), since: k.homeSeenAt === null ? null : k.homeSeenAt - offset } : null;
+      const away = offered && k && !k.self && k.installId && this.takeable(k, engine.serverNow()) ? { device: await this.deviceName(engine, k.installId), since: k.homeSeenAt === null ? null : k.homeSeenAt - offset, forwards: (await this.host.carried(a.id)).map((f) => ({ name: f.name, to: f.to })) } : null;
       // the question is the home's: a Mac that lost the home again asks nothing (G12)
       const q = k?.self && !k.released ? this.state.questions[address] : undefined;
       let unsure: ForwardHomeState["unsure"] = null;
@@ -182,6 +186,8 @@ export class ForwardTakeover {
     const k = this.host.homes.home(address);
     if (!k || k.self || !k.installId || !this.takeable(k, engine.serverNow())) return { ok: false, failure: { kind: "notAway" } };
     const device = await this.deviceName(engine, k.installId);
+    // plan 426: the person's take is their approval here, before anything this Mac plans for the account
+    await this.host.approveTaken(accountId);
     // the floor goes first, as the take's answer will put it (the old home's last confirmation, as known): planning that
     // runs the moment this Mac may send never reaches the old home's mail
     const had = this.state.taking[address]?.had ?? this.state.floors[address] ?? null;

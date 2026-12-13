@@ -19,7 +19,7 @@ import { FakeShare } from "../testing/fake-share";
 import { ACCOUNT, access, cleanup, openStore, shareKeys, yieldTurn } from "../testing/fixtures";
 import { ShareTransport, TimeSync } from "../transport";
 import { recordKey } from "../threads";
-import { CAT_KIND, CategoriesSync, FILTER_KIND, INACTIVE_ACCOUNT, INACTIVE_CATEGORY } from "./categories";
+import { ALLOWED_KIND, allowedKey, CAT_KIND, CategoriesSync, FILTER_KIND, INACTIVE_ACCOUNT, INACTIVE_CATEGORY } from "./categories";
 import { DECISION_KIND, DONE_KIND, FilingsSync, REJECT_KIND, THREAD_CATS_KIND } from "./filings";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -581,7 +581,7 @@ describe("plan 321 §5: a body's filters", () => {
 });
 
 describe("plan 321 §5: forwards, the records side", () => {
-  it("a forward turned on from a Mac without the account arrives off for it, until a Mac holding it approves; a recipients edit elsewhere turns it off again", async () => {
+  it("plan 426: a forward turned on on another Mac plans here only once this Mac approves it; a recipients edit elsewhere asks again", async () => {
     const { A, B } = await pair({ imapB: true });
     const c = await A.client.call("categories.create", { name: "Invoices", color: "cyan" });
     await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [{ name: "", email: "books@acct.test" }], enabled: true } });
@@ -589,16 +589,18 @@ describe("plan 321 §5: forwards, the records side", () => {
     await B.pull();
     const bc = (await B.category("Invoices"))!;
     expect(bc.forward).toMatchObject({ enabled: true });
-    // A holds Gmail: approved there; B's IMAP account isn't
-    expect(await B.backend.categorySync.unapproved()).toEqual([{ kind: "category", id: bc.id, accountId: B.imap!.id }]);
+    // A approved it for Gmail, which says who approved it and plans nothing here; on A it plans
+    const both = [{ kind: "category", id: bc.id, accountId: B.gmail.id }, { kind: "category", id: bc.id, accountId: B.imap!.id }];
+    expect(await B.backend.categorySync.unapproved()).toEqual(both);
+    expect(await A.backend.categorySync.unapproved()).toEqual([]);
     await B.backend.categorySync.approve({ kind: "category", id: bc.id });
     expect(await B.backend.categorySync.unapproved()).toEqual([]);
     await B.flush();
-    // a new recipient from A, which doesn't hold IMAP: off there again
+    // a new recipient from A: approved there, asked again here
     await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [{ name: "", email: "books@acct.test" }, { name: "", email: "x@evil.test" }], enabled: true } });
     await A.flush();
     await B.pull();
-    expect(await B.backend.categorySync.unapproved()).toEqual([{ kind: "category", id: bc.id, accountId: B.imap!.id }]);
+    expect(await B.backend.categorySync.unapproved()).toEqual(both);
     // the homes gate exactly the accounts with a synced forward
     expect([...(await B.backend.categorySync.syncedForwardAccounts())].sort()).toEqual([B.gmail.id, B.imap!.id].sort());
   });
@@ -609,7 +611,8 @@ describe("plan 321 §5: forwards, the records side", () => {
     await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [{ name: "", email: "books@acct.test" }], enabled: true } });
     await A.flush();
     await B.pull();
-    // B is the account's home here (what the homes say is the homes builder's)
+    // B is the account's home here (what the homes say is the homes builder's), and its person turned it on here (plan 426)
+    await B.backend.categorySync.approve({ kind: "category", id: (await B.category("Invoices"))!.id });
     vi.spyOn(B.backend.forwardHomes, "heldAccounts").mockResolvedValue([]);
     vi.spyOn(B.backend.forwardHomes, "marks").mockResolvedValue(true);
     const live = [mail(A.gmail.id, { providerMsgId: "f1", providerThreadId: "F1", date: NOW - 60_000 }), mail(A.gmail.id, { providerMsgId: "f2", providerThreadId: "F2", date: NOW - 60_000 })];
@@ -646,9 +649,11 @@ describe("plan 321's code review: forwards, the records side", () => {
     await A.client.call("filters.save", { name: "Invoices", enabled: true, source: "manual", rule: { match: "any", conditions: [{ field: "account", op: "is", value: A.gmail.id }, { field: "subject", op: "contains", value: "Invoice" }], actions: [{ type: "forward", to: [books] }] } });
     await A.flush();
     await B.pull();
-    // a Personal (IMAP) invoice matches too: its home gates it, and it waits for a Mac holding it to approve
+    // a Personal (IMAP) invoice matches too: its home gates it, and it waits for this Mac to approve (Gmail too, plan 426)
     expect([...(await B.backend.categorySync.syncedForwardAccounts())].sort()).toEqual([B.gmail.id, B.imap!.id].sort());
-    expect((await B.backend.categorySync.unapproved()).map((u) => u.accountId)).toEqual([B.imap!.id]);
+    expect((await B.backend.categorySync.unapproved()).map((u) => u.accountId).sort()).toEqual([B.gmail.id, B.imap!.id].sort());
+    // A asks only for what it holds and didn't approve: nothing
+    expect(await A.backend.categorySync.unapproved()).toEqual([]);
   });
 
   it("G6: Turn it on here? asks on a Mac holding none of the turning-on Mac's accounts, names it, and approving elects a first home", async () => {
@@ -679,7 +684,7 @@ describe("plan 321's code review: forwards, the records side", () => {
     await A.flush();
     await B.pull();
     const bc = (await B.category("Invoices"))!;
-    const waiting = [{ kind: "category", id: bc.id, accountId: B.imap!.id }];
+    const waiting = [{ kind: "category", id: bc.id, accountId: B.gmail.id }, { kind: "category", id: bc.id, accountId: B.imap!.id }];
     expect(await B.backend.categorySync.unapproved()).toEqual(waiting);
     B.offline();
     expect(await B.backend.categorySync.unapproved()).toEqual(waiting);
@@ -700,6 +705,113 @@ describe("plan 321's code review: forwards, the records side", () => {
     expect(imported.forwardPaused).toBe(true);
     expect((await A.backend.categorySync.syncedForwardAccounts()).size).toBe(0);
     expect((await B.store.filters.list())[0]!.forwardPaused).toBe(true);
+  });
+});
+
+describe("plan 426: a forward plans only where it was approved", () => {
+  const books = { name: "", email: "books@acct.test" };
+  const forged = async (A: Awaited<ReturnType<typeof pair>>["A"], kind: "category" | "filter", syncId: string, address: string, hash: string) =>
+    A.engine.writeLocal(ALLOWED_KIND, allowedKey({ kind, syncId }, address), { value: { hash, at: NOW, by: "inst_bbbbbbbb" } });
+
+  it("a member holding none of this Mac's accounts can't approve a forward for one: a forged approval plans nothing, claims no home, and asks", async () => {
+    const { A, B } = await pair({ imapB: true });
+    // A holds none of B's IMAP account; it turns a forward on and writes B's approval for IMAP, naming B as the approver
+    const c = await A.client.call("categories.create", { name: "All mail", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [books], enabled: true } });
+    const synced = (await A.category("All mail"))!;
+    await forged(A, "category", synced.syncId!, B.imap!.email, A.backend.categorySync.categoryHash(synced.forward)!);
+    const f = await A.client.call("filters.save", { name: "Everything", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "subject", op: "contains", value: "e" }], actions: [{ type: "forward", to: [books] }] } });
+    const syncedFilter = (await A.store.filters.get(f.id))!;
+    await forged(A, "filter", syncedFilter.syncId!, B.imap!.email, "0".repeat(16));
+    await A.flush();
+    await B.pull();
+    const bc = (await B.category("All mail"))!;
+    expect((await B.backend.categorySync.unapproved()).filter((u) => u.accountId === B.imap!.id).map((u) => u.kind).sort()).toEqual(["category", "filter"]);
+    expect(await B.backend.categorySync.approvedAccounts()).not.toContain(B.imap!.id);
+    // no home: the person is asked
+    const rules = (await B.client.call("forwards.syncState", {})).rules;
+    expect(rules.find((r) => r.kind === "category" && r.id === bc.id)?.unapproved).toContain(B.imap!.id);
+  });
+
+  it("a new epoch's seed says only what this Mac approved itself", async () => {
+    const { A, B } = await pair({ imapB: true });
+    const c = await A.client.call("categories.create", { name: "Invoices", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [books], enabled: true } });
+    await A.flush();
+    await B.pull();
+    const allowed = B.backend.categorySync.adapters().find((k) => k.kind === ALLOWED_KIND)!;
+    expect(await allowed.localValues!(null)).toEqual([]);
+    expect((await A.backend.categorySync.adapters().find((k) => k.kind === ALLOWED_KIND)!.localValues!(null)).length).toBe(1);
+    await B.backend.categorySync.approve({ kind: "category", id: (await B.category("Invoices"))!.id });
+    expect((await allowed.localValues!(null)).length).toBe(2);
+  });
+
+  it("joining asks nothing while the device that approved it forwards; taking it over approves it here", async () => {
+    const { A, B } = await pair({ imapB: true });
+    const c = await A.client.call("categories.create", { name: "Invoices", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [books], enabled: true } });
+    await A.flush();
+    await B.pull();
+    const bc = (await B.category("Invoices"))!;
+    // A is Gmail's home: B asks nothing for Gmail; for IMAP, which A doesn't hold, it asks as before
+    vi.spyOn(B.backend.forwardHomes, "home").mockImplementation((address) => (address === B.gmail.email ? { self: false, installId: "inst_aaaaaaaa", released: false } as never : null));
+    expect((await B.client.call("forwards.syncState", {})).rules.find((r) => r.id === bc.id)?.unapproved).toEqual([B.imap!.id]);
+    // the take-over is offered for Gmail, and taking it approves Gmail here (IMAP still asks)
+    expect(await B.backend.categorySync.offeredAccounts()).toContain(B.gmail.id);
+    // the notice names what the take carries on and to whom (an approval another device wrote proves nothing)
+    expect(await B.backend.categorySync.carried(B.gmail.id)).toEqual([{ rule: { kind: "category", id: bc.id }, name: "Invoices", to: [books] }]);
+    await B.backend.categorySync.approveTaken(B.gmail.id);
+    expect(await B.backend.categorySync.carried(B.gmail.id)).toEqual([]);
+    expect(await B.backend.categorySync.unapproved()).toEqual([{ kind: "category", id: bc.id, accountId: B.imap!.id }]);
+  });
+
+  it("an update keeps what planned: every rule and account not kept as unapproved is approved here, once, before anything syncs", async () => {
+    const { A, B } = await pair({ imapB: true });
+    const c = await A.client.call("categories.create", { name: "Invoices", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: c.id, forward: { addresses: [books], enabled: true } });
+    await A.flush();
+    await B.pull();
+    const bc = (await B.category("Invoices"))!;
+    // as the version before kept it: approved for Gmail (by A), waiting for IMAP
+    await B.store.syncRecords.state.set("~device", [{ k: "forwardUnapproved", v: JSON.stringify([{ kind: "category", id: bc.id, accountId: B.imap!.id }]) }]);
+    const fresh = new CategoriesSync({ store: B.store, sink: () => ({ records: () => B.engine, unrecorded: () => {}, notesUnrecorded: () => false }), uuid: () => crypto.randomUUID(), now: () => NOW, categoriesChanged: async () => {}, categoryDropped: () => {}, rulesChanged: async () => {}, categoryArrived: () => {}, log: () => {} });
+    await fresh.migrateApprovals();
+    expect(await fresh.unapproved()).toEqual([{ kind: "category", id: bc.id, accountId: B.imap!.id }]);
+    // once: a rule that arrives later is never taken for this Mac's
+    const d = await A.client.call("categories.create", { name: "Receipts", color: "cyan" });
+    await A.client.call("categories.setForward", { categoryId: d.id, forward: { addresses: [books], enabled: true } });
+    await A.flush();
+    await B.pull();
+    await fresh.migrateApprovals();
+    const receipts = (await B.category("Receipts"))!.id;
+    expect((await fresh.unapproved()).filter((u) => u.id === receipts).length).toBe(2);
+  });
+
+  it("a filter for one account asks nothing for the others: it can't match their mail", async () => {
+    const { A, B } = await pair({ imapB: true });
+    await A.client.call("filters.save", { name: "Gmail invoices", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "account", op: "is", value: A.gmail.id }, { field: "subject", op: "contains", value: "invoice" }], actions: [{ type: "forward", to: [books] }] } });
+    await A.flush();
+    await B.pull();
+    const id = (await B.store.filters.list()).find((f) => f.name === "Gmail invoices")!.id;
+    expect((await B.backend.categorySync.unapproved()).filter((u) => u.id === id)).toEqual([{ kind: "filter", id, accountId: B.gmail.id }]);
+  });
+
+  it("a save here that leaves another device's forward as it was approves nothing; one that changes it is the person's approval", async () => {
+    const { A, B } = await pair({ imapB: true });
+    const rule = { match: "all" as const, conditions: [{ field: "subject" as const, op: "contains" as const, value: "invoice" }], actions: [{ type: "forward" as const, to: [books] }] };
+    await A.client.call("filters.save", { name: "Invoices", enabled: true, source: "manual", rule });
+    await A.flush();
+    await B.pull();
+    const id = (await B.store.filters.list()).find((f) => f.name === "Invoices")!.id;
+    const waiting = async () => (await B.backend.categorySync.unapproved()).filter((u) => u.kind === "filter" && u.id === id).length;
+    expect(await waiting()).toBe(2);
+    // a rename, and an automatic save (SimilarFilters, a folder follow-up) of the rule as it is
+    await B.client.call("filters.save", { id, name: "Bills", enabled: true, source: "manual", rule });
+    await B.backend.categorySync.recordedFilters().filters.save({ id, name: "Bills", enabled: true, source: "manual", rule }, NOW);
+    expect(await waiting()).toBe(2);
+    // the person changes whom it forwards to, here
+    await B.client.call("filters.save", { id, name: "Bills", enabled: true, source: "manual", rule: { ...rule, actions: [{ type: "forward" as const, to: [{ name: "", email: "ledger@acct.test" }] }] } });
+    expect(await waiting()).toBe(0);
   });
 });
 

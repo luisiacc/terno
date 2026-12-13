@@ -951,7 +951,10 @@ export class BackendCore {
         const listed = this.devicesState?.devices ?? [];
         return listed.length && listed.every((d) => d.installId) ? new Set(listed.map((d) => d.installId!)) : null;
       },
-      offered: async (accountId) => (await this.categorySync.approvedAccounts()).has(accountId),
+      // plan 426: asked where another device approved it too; taking it over approves it here
+      offered: async (accountId) => (await this.categorySync.offeredAccounts()).has(accountId),
+      carried: (accountId) => this.categorySync.carried(accountId),
+      approveTaken: (accountId) => this.categorySync.approveTaken(accountId),
       unapproved: () => this.categorySync.unapproved(),
       planned: () => this.forwards.poke(),
       changed: () => this.forwardSyncChanged(),
@@ -1321,6 +1324,8 @@ export class BackendCore {
       if (this.stopped) return;
     }
     if (this.stopped) return;
+    // plan 426: what planned forwards before device-local approvals still plans, kept once before anything syncs
+    await this.categorySync.migrateApprovals().catch((error: unknown) => this.log("warn", "forward approvals couldn't be kept; tried again on the next start", error instanceof Error ? error.name : error));
     // plan 134: marked mail waits for the engine's turn
     if (!this.categorizer.ready) void this.categorizer.rebuild().then(() => this.aiAssist.wake());
     // plan 41: the badge as it is now (a restarted backend puts it back), before any sync changes it

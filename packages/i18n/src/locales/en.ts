@@ -4991,6 +4991,8 @@ It contains none of your mail, contacts, settings or keys.
   "forward.sync.away": "Forwards from {device} haven’t gone out since {time}",
   "forward.sync.awayNoTime": "Forwards from {device} aren’t going out",
   "forward.sync.awayAccount": "Mail to {account}",
+  "forward.sync.awayForwards": "This Mac would forward new mail from {list}",
+  "forward.sync.awayForward": "{category} to {to}",
   "forward.sync.takeOver": "Send them from this Mac",
   "forward.sync.taken": "Forwards are sent from this Mac now",
   "forward.sync.takeFailed": "Couldn’t send forwards from this Mac. Check your connection and try again.",
