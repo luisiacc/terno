@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants as fsConstants, type Dirent, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { constants, Script } from "node:vm";
@@ -158,35 +159,68 @@ export interface CacheKeyStorage {
   encryptStringAsync(plain: string): Promise<Buffer>;
   /** `shouldReEncrypt`: it opened only through a fallback (an older or a public key), so anyone could have sealed it */
   decryptStringAsync(blob: Buffer): Promise<{ result: string; shouldReEncrypt?: boolean }>;
+  /** Linux only: what seals (`basic_text`: a fixed key anyone has) */
+  getSelectedStorageBackend?(): string;
+}
+
+/** a sealed key is a few hundred bytes: anything larger, or not a plain file, isn't one */
+const SEALED_MAX_BYTES = 4096;
+
+/** the sealed key as written, or null (none, too large, not a regular file: never a FIFO or a link to wait on) */
+async function readSealed(path: string): Promise<Buffer | null> {
+  try {
+    const file = await open(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+    try {
+      const st = await file.stat();
+      return st.isFile() && st.size <= SEALED_MAX_BYTES ? await file.readFile() : null;
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** seals a new key at `path`: a fresh temporary file of its own (never one already there), then renamed over */
+async function sealKey(path: string, storage: CacheKeyStorage, key: Buffer): Promise<boolean> {
+  const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(temp, await storage.encryptStringAsync(key.toString("hex")), { mode: 0o600, flag: "wx" });
+    await rename(temp, path);
+    return true;
+  } catch {
+    await rm(temp, { force: true }).catch(() => {});
+    return false;
+  }
 }
 
 /**
  * Plan 426: the code cache's key, sealed in the keychain at `path` (beside the cache's folder, which keeps only its one
- * file). One that's missing or doesn't open is made again: the old cache then fails its check and is compiled anew, as a
- * first launch's. Null without a keychain: no cache at all.
+ * file). One that's missing or doesn't open is made again and used at once, while it's sealed (`sealed`): the old cache
+ * then fails its check and is compiled anew, as a first launch's. Null without a keychain, or with one whose key anyone
+ * has (Linux's basic_text): no cache at all.
  */
-export async function loadCacheKey(path: string, storage: CacheKeyStorage): Promise<Buffer | null> {
+export async function loadCacheKey(path: string, storage: CacheKeyStorage): Promise<{ key: Buffer; sealed: Promise<boolean> } | null> {
   try {
     if (!(await storage.isAsyncEncryptionAvailable())) return null;
+    const backend = process.platform === "linux" ? storage.getSelectedStorageBackend?.() : undefined;
+    if (backend === "basic_text" || backend === "unknown") return null;
   } catch {
     return null;
   }
-  try {
-    const opened = await storage.decryptStringAsync(readFileSync(path));
-    const key = Buffer.from(opened.result, "hex");
-    // plan 426 (Codex's critique): one that didn't open with this keychain's own key isn't proof Terno made it
-    if (key.length === KEY_BYTES && !opened.shouldReEncrypt) return key;
-  } catch {
-    // none yet, or it doesn't open: a new one
+  const blob = await readSealed(path);
+  if (blob) {
+    try {
+      const opened = await storage.decryptStringAsync(blob);
+      const key = Buffer.from(opened.result, "hex");
+      // plan 426 (Codex's critique): one that didn't open with this keychain's own key isn't proof Terno made it
+      if (key.length === KEY_BYTES && !opened.shouldReEncrypt) return { key, sealed: Promise.resolve(true) };
+    } catch {
+      // it doesn't open: a new one
+    }
   }
-  try {
-    const key = randomBytes(KEY_BYTES);
-    const temp = `${path}.${process.pid}.tmp`;
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(temp, await storage.encryptStringAsync(key.toString("hex")), { mode: 0o600 });
-    renameSync(temp, path);
-    return key;
-  } catch {
-    return null;
-  }
+  // (a first launch's engine needn't wait for the keychain to seal it: the cache it writes is checked under it)
+  const key = randomBytes(KEY_BYTES);
+  return { key, sealed: sealKey(path, storage, key) };
 }

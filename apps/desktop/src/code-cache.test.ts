@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { EngineCache, loadCacheKey } from "./code-cache";
+import { EngineCache, loadCacheKey, type CacheKeyStorage } from "./code-cache";
 
 // Each load in a process of its own: in one, V8's compilation cache answers and a bad cache looks accepted.
 const LOADER = join(import.meta.dirname, "code-cache.ts");
@@ -216,19 +216,48 @@ it("plan 426: the key is sealed in the keychain beside the folder, made once, an
     },
   };
   const path = join(dir, "engine-cache.key");
-  const first = await loadCacheKey(path, storage);
+  const load = async (s: CacheKeyStorage = storage) => {
+    const r = await loadCacheKey(path, s);
+    if (r) await r.sealed;
+    return r?.key ?? null;
+  };
+  const first = await load();
   expect(first).toHaveLength(32);
-  expect(await loadCacheKey(path, storage)).toEqual(first);
+  expect(await load()).toEqual(first);
   expect(sealed).toHaveLength(1);
   writeFileSync(path, "damaged");
-  const again = await loadCacheKey(path, storage);
+  const again = await load();
   expect(again).toHaveLength(32);
   expect(again).not.toEqual(first);
   // one that opened only through a fallback key (anyone's to seal with) is made again too
-  const legacy = await loadCacheKey(path, { ...storage, decryptStringAsync: async (blob) => ({ ...(await storage.decryptStringAsync(blob)), shouldReEncrypt: true }) });
+  const legacy = await load({ ...storage, decryptStringAsync: async (blob) => ({ ...(await storage.decryptStringAsync(blob)), shouldReEncrypt: true }) });
   expect(legacy).toHaveLength(32);
   expect(legacy).not.toEqual(again);
-  expect(await loadCacheKey(path, { ...storage, isAsyncEncryptionAvailable: async () => false })).toBeNull();
+  expect(await load({ ...storage, isAsyncEncryptionAvailable: async () => false })).toBeNull();
+  // nothing but the key is left beside it (no temporary file)
+  expect(readdirSync(dir).filter((f) => f.startsWith("engine-cache.key"))).toEqual(["engine-cache.key"]);
+});
+
+it("plan 426 (Codex's review): a first launch's key is there before the keychain seals it; a FIFO in its place is never waited on", async () => {
+  let release!: () => void;
+  const keychain = { promise: new Promise<void>((r) => (release = r)) };
+  const slow: CacheKeyStorage = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (plain) => (await keychain.promise, Buffer.from(`sealed:${plain}`)),
+    decryptStringAsync: async (blob) => ({ result: blob.toString().slice(7) }),
+  };
+  const path = join(dir, "engine-cache.key");
+  const r = (await loadCacheKey(path, slow))!;
+  expect(r.key).toHaveLength(32);
+  expect(existsSync(path)).toBe(false);
+  release();
+  expect(await r.sealed).toBe(true);
+  expect(readFileSync(path, "utf8")).toBe(`sealed:${r.key.toString("hex")}`);
+  rmSync(path);
+  execFileSync("mkfifo", [path]);
+  const fifo = (await loadCacheKey(path, { ...slow, encryptStringAsync: async (plain) => Buffer.from(plain) }))!;
+  expect(fifo.key).toHaveLength(32);
+  expect(await fifo.sealed).toBe(true);
 });
 
 it("main: a backend gets the folder and the version, one that crashed gets none for the rest of the session, and the folder goes", () => {

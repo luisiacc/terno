@@ -1231,7 +1231,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     // plan 426: the code cache's key from the keychain, while the rest starts
-    const cacheKey = loadCacheKey(join(app.getPath("userData"), ENGINE_CACHE_KEY), safeStorage);
+    const cacheKey = loadCacheKey(join(app.getPath("userData"), ENGINE_CACHE_KEY), safeStorage).then((k) => k?.key ?? null);
     // a dev run is Electron.app: show Terno's icon, badged DEV so it reads apart from an installed Terno, in the Dock and the About panel (a packaged app has its own)
     if (!app.isPackaged) app.dock?.setIcon(join(resourcesDir(), "icon-dev.png"));
     registerAppProtocol();
