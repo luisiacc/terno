@@ -288,4 +288,26 @@ describe("Codex code review", () => {
     act(() => r.unmount());
     mount.remove();
   });
+  it("the hairline follows “Add … to Cc” when it becomes another element (its tooltip gone): wrapped under the file, none (Codex's code review)", async () => {
+    const key = await open(thread("Could you send me the proposal again?"));
+    const offer = { choice: { message: sentBefore(), file }, name: "Ana", source: 3, threadId: 7 };
+    const three = [A("Bob Lee", "bob@test.com"), A("Cara Diaz", "cara@test.com"), A("Dee Fox", "dee@test.com")];
+    // the file's line ends at 20 px; Cc sits beside it, until its plain button sits under it
+    let ccTop = 0;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const id = this.dataset.testid;
+      return (id === "compose-sent-file" ? { top: 0, bottom: 20, height: 20 } : id === "compose-cc-others" ? { top: ccTop, bottom: ccTop + 20, height: 20 } : { top: 0, bottom: 0, height: 0 }) as DOMRect;
+    });
+    const mount = document.createElement("div");
+    document.body.append(mount);
+    const r = createRoot(mount);
+    await act(async () => { r.render(<div><ReplyOffers draftKey={key} accountId={1} ccAdds={three} sentFile={offer} /></div>); });
+    expect(mount.querySelector("[data-testid=compose-cc-others]")!.hasAttribute("data-beside")).toBe(true);
+    ccTop = 30;
+    await act(async () => { r.render(<div><ReplyOffers draftKey={key} accountId={1} ccAdds={three.slice(0, 2)} sentFile={offer} /></div>); });
+    expect(mount.querySelector("[data-testid=compose-cc-others]")!.hasAttribute("data-beside")).toBe(false);
+    act(() => r.unmount());
+    mount.remove();
+    rect.mockRestore();
+  });
 });

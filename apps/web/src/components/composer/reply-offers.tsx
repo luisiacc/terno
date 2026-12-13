@@ -1,5 +1,5 @@
 import type { Address } from "@terno/core";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { SentFileOffer } from "~/lib/sent-file-offer";
 import { CcOthers } from "./cc-others";
 import { SentFileOfferLine } from "./sent-file-offer";
@@ -15,12 +15,14 @@ import { SentFileOfferLine } from "./sent-file-offer";
  * is watched for a change of size, which a wrap always is.
  */
 export function ReplyOffers({ draftKey, accountId, ccAdds, sentFile }: { draftKey: string; accountId: number; ccAdds: readonly Address[]; sentFile: SentFileOffer | null }) {
-  const fileRef = useRef<HTMLDivElement>(null);
-  const ccRef = useRef<HTMLButtonElement>(null);
+  // the elements themselves, not refs: "Add … to Cc" becomes another element when its tooltip comes or goes (Codex's
+  // code review), and the measuring follows it
+  const [file, setFile] = useState<HTMLDivElement | null>(null);
+  const [cc, setCc] = useState<HTMLButtonElement | null>(null);
   const [beside, setBeside] = useState(false);
   const both = !!sentFile && ccAdds.length > 0;
   useLayoutEffect(() => {
-    const file = fileRef.current, cc = ccRef.current, row = file?.parentElement;
+    const row = file?.parentElement;
     if (!both || !file || !cc || !row) {
       setBeside(false);
       return;
@@ -33,12 +35,12 @@ export function ReplyOffers({ draftKey, accountId, ccAdds, sentFile }: { draftKe
     const watch = new ResizeObserver(look);
     watch.observe(row);
     return () => watch.disconnect();
-  }, [both]);
+  }, [both, file, cc]);
   return (
     <>
-      {sentFile ? <SentFileOfferLine ref={fileRef} draftKey={draftKey} accountId={accountId} offer={sentFile} /> : null}
+      {sentFile ? <SentFileOfferLine ref={setFile} draftKey={draftKey} accountId={accountId} offer={sentFile} /> : null}
       {/* after the file offer, no auto margin of its own: the two would share the free space and part */}
-      {ccAdds.length ? <CcOthers ref={ccRef} draftKey={draftKey} adds={ccAdds} beside={both && beside} className={sentFile ? "ml-3" : undefined} /> : null}
+      {ccAdds.length ? <CcOthers ref={setCc} draftKey={draftKey} adds={ccAdds} beside={both && beside} className={sentFile ? "ml-3" : undefined} /> : null}
     </>
   );
 }
