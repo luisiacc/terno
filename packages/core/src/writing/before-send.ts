@@ -146,8 +146,8 @@ export const ATTACH_PHRASES: Record<"en" | "es", readonly RegExp[]> = {
     // "Please see the attached plan", "You can find the attached deck": at a sentence's start or after a please, never
     // "Did you see the attached…?" (rating round 2), nor "If you can see the attached plan, …" (Codex's code review)
     /(?:^|\b(?:please|kindly) )(?:(?:you can|you could|you'll|you will) )?(?:find|see|review|check|open|look at|take a look at|have a look at) (?:the |my |our )?(?:attached|enclosed)\b/,
-    // "You can find the plan attached", "Please see the signed contract enclosed"
-    /(?:^|\b(?:please|kindly) )(?:(?:you can|you could|you'll|you will) )?(?:find|see) (?:the |my |our )?(?:[a-z0-9-]+ ){1,3}(?:attached|enclosed)\b/,
+    // "You can find the plan attached", "Please see the signed contract enclosed"; never "see if it is attached"
+    /(?:^|\b(?:please|kindly) )(?:(?:you can|you could|you'll|you will) )?(?:find|see) (?:the |my |our )?(?:(?!(?:if|whether|that|it|is|are|was|were)\b)[a-z0-9-]+ ){1,3}(?:attached|enclosed)\b/,
     /\battached (?:please find|you(?:'ll| will) find|herewith)\b/,
     /\bhere(?:'s| is| are) (?:the |an |my |our )?attach(?:ment|ments|ed)\b/,
     /\b(?:i'm|i am|we're|we are) sending\b.{0,60}\b(?:attached|as an attachment)\b/,
@@ -177,7 +177,7 @@ const HEDGED = /\b(?:not|no|if|whether|where|why|how|when|check|make sure|ensure
 /** "El plan está adjunto.", the same in Spanish (accents gone: `normalizeText`) */
 const STATED_ES = /\b(?:esta|estan) (?:ya |tambien )?adjunt[oa]s?(?: (?:aqui|abajo|a este (?:correo|mensaje)))?$/;
 /** (not a bare "que": "El documento que pediste está adjunto." states it, Codex's code review) */
-const HEDGED_ES = /\b(?:no|si|donde|por que|como|cuando|revisa|comprueba|confirma|asegurate|verifica)\b/;
+const HEDGED_ES = /\b(?:no|si|donde|por que|como|cuando|revisa|comprueba|confirma|asegurate|verifica|supongo|creo|imagino|quizas?|tal vez|a lo mejor)\b/;
 /** "Hi Dana, …", "Hola Ana, …": a greeting's clause before the sentence proper, which then starts after it (rating round 2) */
 const GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|thanks|thank you|hola|buenas|buenos dias|buenas tardes|estimad[oa]s?|querid[oa]s?|gracias)\b[^,.!?]{0,40},\s*/;
 /** a question that offers rather than sends: "¿Te lo adjunto?", "¿Quieres que te adjunte el contrato?" */

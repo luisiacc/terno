@@ -125,6 +125,11 @@ describe("mentionsAttachment: rating round 2's misses", () => {
     "If you can see the attached plan, please confirm.",
     "Revisa si está adjunto.",
     "Mira si el plan está adjunto.",
+    // Codex's code review, round 2: asking to check, and a guess
+    "Could you please see if it is attached?",
+    "Please see if the file is attached.",
+    "Supongo que el plan está adjunto.",
+    "Creo que el contrato ya está adjunto.",
   ])("not: %s", (text) => expect(mentionsAttachment(text)).toBe(false));
 });
 
