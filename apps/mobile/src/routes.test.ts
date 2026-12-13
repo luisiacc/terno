@@ -148,4 +148,15 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).toMatch(/<HeaderActions settings actions=\{actions\} \/>/);
     expect(ask).not.toMatch(/more=/);
   });
+  it("makes the room under the last turn a row FlashList scrolls to, read from its committed layout, at once (Astra's code review, 1, 6 and 7)", () => {
+    expect(ask).not.toMatch(/ListFooterComponent/);
+    expect(ask).toMatch(/\[\.\.\.items, ROOM\]/);
+    expect(ask).toMatch(/onCommitLayoutEffect=\{place\}/);
+    expect(ask).not.toMatch(/onLayout=\{\(e\) => measure/);
+    expect(ask).toMatch(/const offset = row\.y \+ \(index === 0 \? 0 : LEAD\);/);
+    expect(ask).toMatch(/if \(offset > l\.getChildContainerDimensions\(\)\.height - page \+ 1\) return;/);
+    expect(ask).toMatch(/scrollToOffset\(\{ offset, animated: false \}\)/);
+    // a conversation just opened is measured after its first, estimated layout: the scroll follows until it holds
+    expect(ask).toMatch(/if \(want\.at !== undefined && Math\.abs\(want\.at - offset\) <= 1\) return void \(pending\.current = null\);/);
+  });
 });

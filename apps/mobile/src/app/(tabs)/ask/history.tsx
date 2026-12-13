@@ -6,6 +6,7 @@ import { FlashList } from "@shopify/flash-list";
 import { Stack, useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { openPast } from "../../../lib/ask";
 import { useBoot } from "../../../lib/boot";
 import { useLeaveWhen } from "../../../lib/leave-when";
 import { aiOffer } from "../../../lib/offer";
@@ -75,7 +76,7 @@ function History() {
   const open = (c: AskConversationSummary) => {
     if (opening !== null) return;
     setOpening(c.id);
-    void session.open(c.id).then((opened) => {
+    void openPast(session, c.id).then((opened) => {
       setOpening(null);
       // left meanwhile (another opened, the page gone): nothing more
       if (!navigation.isFocused()) return;

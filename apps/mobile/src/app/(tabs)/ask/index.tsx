@@ -8,10 +8,10 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
-import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, refill, tapSource, type AskItem } from "../../../lib/ask";
+import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, tapSource, type AskItem } from "../../../lib/ask";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
 import { useKeyboardShown } from "../../../lib/keyboard";
 import { useMailbox } from "../../../lib/mailbox-context";
@@ -27,7 +27,6 @@ import { HeaderActions, type HeaderAction } from "../../../ui/header-actions";
 import { Icon } from "../../../ui/icon";
 import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
 import { overlayStack } from "../../../ui/overlay-stack";
-import { useReduceMotion } from "../../../ui/reduce-motion";
 import { snack } from "../../../ui/snack-store";
 import { type } from "../../../ui/type";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -86,6 +85,13 @@ function AskClosed({ gate, title }: { gate: Exclude<AskGate, { kind: "open" }> |
 
 /** a question brought to the top stands this far under the bar (Astra, plan 438) */
 const TOP_GAP = 12;
+/** over each later question's bubble */
+const QUESTION_GAP = 28;
+/** what a scroll to a later question skips of its row: the bubble lands TOP_GAP under the bar (Astra's code review, 2) */
+const LEAD = QUESTION_GAP - TOP_GAP;
+/** the room under the last turn, a row of the list: FlashList scrolls no further than its rows (Astra's code review, 1) */
+const ROOM = { kind: "room", key: "room" } as const;
+type ListItem = AskItem | typeof ROOM;
 
 /**
  * Ask's conversation (plan 380 §6, a chat since plan 438): your question as a bubble on the right, the answer on the page
@@ -111,7 +117,16 @@ function AskPage() {
       session.reset();
       field.current?.focus();
     };
-    const history: HeaderAction = { key: "askHistory", label: t("palette.askHistory"), icon: "history", onPress: () => router.push(ASK_HISTORY_ROUTE as Href) };
+    // the keyboard put away first: iOS brings it back on the way back, over the conversation just opened
+    const history: HeaderAction = {
+      key: "askHistory",
+      label: t("palette.askHistory"),
+      icon: "history",
+      onPress: () => {
+        Keyboard.dismiss();
+        router.push(ASK_HISTORY_ROUTE as Href);
+      },
+    };
     return asked ? [{ key: "new", label: t("mobile.ask.new"), icon: "compose", onPress: fresh }, history] : [history];
   }, [asked, session, router]);
   const { bottom } = useSafeAreaInsets();
@@ -124,7 +139,10 @@ function AskPage() {
     void tapSource(session, source).then((tap) => {
       if (!navigation.isFocused()) return;
       if (tap.kind === "confirm") snack.show(tap.text);
-      else if (tap.kind === "open") router.push(readerHref("ask", String(tap.threadId), undefined, tap.messageId));
+      else if (tap.kind === "open") {
+        Keyboard.dismiss();
+        router.push(readerHref("ask", String(tap.threadId), undefined, tap.messageId));
+      }
     });
   };
   const cite = (turnId: number) => (n: number) => {
@@ -132,56 +150,70 @@ function AskPage() {
     const source = turn ? sourcesOf(turn)[n - 1] : undefined;
     if (source) openSource(source, state.sources[source.messageId]);
   };
-  // plan 400 (Astra's review, 22), every question since plan 438: the one just sent, by its request, until it's on the
-  // page; then its row goes to the top once, on the frame after it's laid out (at once under Reduce Motion). A drag wins.
-  const list = useRef<FlashListRef<AskItem>>(null);
-  const reduced = useReduceMotion();
-  const reveal = useRef<string | null>(null);
-  const frame = useRef<number | null>(null);
-  const leave = () => {
-    reveal.current = null;
-    if (frame.current !== null) cancelAnimationFrame(frame.current);
-    frame.current = null;
-  };
-  useEffect(() => leave, []);
-  const toTop = (index: number, animated: boolean) => {
-    if (frame.current !== null) cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null;
-      void list.current?.scrollToIndex({ index, animated, viewPosition: 0, viewOffset: TOP_GAP });
-    });
-  };
-  useEffect(() => {
-    const requestId = reveal.current;
-    if (requestId === null) return;
-    const index = askedAt(items, requestId);
+  // plan 400 (Astra's review, 22), every question since plan 438: the one just sent, by its request, goes to the top of
+  // the page once it's laid out and the room under it lets it; a conversation opened from the past ones, its last
+  // question. Read from FlashList's own committed layout, never a row's onLayout, which a recycled row may not send again
+  // (Astra's code review, 1, 5 and 6). At once, never animated: a native scroll takes longer than the motion cap (7).
+  // A drag, New Question or another conversation drops it.
+  const list = useRef<FlashListRef<ListItem>>(null);
+  // `at`: where it last scrolled. A conversation just opened is laid out first from estimates, then measured, so the scroll
+  // follows until two commits agree
+  const pending = useRef<({ kind: "request"; id: string } | { kind: "last" }) & { at?: number } | null>(null);
+  const leave = () => void (pending.current = null);
+  const [room, setRoom] = useState(0);
+  const place = () => {
+    const l = list.current;
+    if (!l) return;
+    const page = l.getWindowSize().height;
+    const last = lastQuestionAt(items);
+    let next = 0;
+    // a first question already stands at the top: nothing to make room for (Neon's review)
+    if (last) {
+      const top = l.getLayout(last);
+      const end = l.getLayout(items.length - 1);
+      if (!top || !end) return;
+      next = footerRoom(page, LEAD, end.y + end.height - top.y);
+    }
+    // the room first: the scroll waits for its row
+    if (Math.abs(next - room) > 1) return setRoom(next);
+    const want = pending.current;
+    if (!want || page === 0) return;
+    const index = want.kind === "request" ? askedAt(items, want.id) : last;
     if (index === null) {
-      if (state.running?.requestId !== requestId) reveal.current = null;
+      if (want.kind === "last" || state.running?.requestId !== want.id) pending.current = null;
       return;
     }
-    reveal.current = null;
-    toTop(index, !reduced);
-    // toTop and leave only touch refs
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, state.running, reduced]);
-  // a conversation opened from the past ones: its last question at the top, at once. One this page's own question made
-  // (its id comes as the answer is saved), a return from a source, or New Question moves nothing.
-  const sent = useRef(false);
-  const seen = useRef(state.conversationId);
+    const row = l.getLayout(index);
+    if (!row) return;
+    const offset = row.y + (index === 0 ? 0 : LEAD);
+    // the room's row laid out at its new height first: FlashList stops a scroll at its rows' end (Astra's code review, 5)
+    if (offset > l.getChildContainerDimensions().height - page + 1) return;
+    if (want.at !== undefined && Math.abs(want.at - offset) <= 1) return void (pending.current = null);
+    pending.current = { ...want, at: offset };
+    l.scrollToOffset({ offset, animated: false });
+  };
+  // what the field holds belongs to the conversation shown: New Question or another opened starts it empty, a first
+  // answer's id doesn't (Astra's code review, 3); one opened from the past ones shows its last question (4)
+  const [visit, setVisit] = useState(0);
+  const shown = useRef({ conversationId: state.conversationId, opens: pastOpens(session) });
+  const shownAt = useRef(pastOpens(session));
   useEffect(() => {
-    if (state.conversationId === seen.current || state.turns.length === 0) {
-      if (state.conversationId === null) seen.current = null;
-      return;
+    const now = { conversationId: state.conversationId, opens: pastOpens(session) };
+    const was = shown.current;
+    shown.current = now;
+    if (leftConversation(was, now)) {
+      pending.current = null;
+      setVisit((v) => v + 1);
     }
-    seen.current = state.conversationId;
-    if (sent.current) {
-      sent.current = false;
-      return;
+    if (openedFromPast(shownAt.current, { ...state, opens: now.opens })) {
+      shownAt.current = now.opens;
+      pending.current = { kind: "last" };
+      // its rows may be committed by now: the next commit may never come
+      place();
     }
-    const index = lastQuestionAt(items);
-    if (index !== null) toTop(index, false);
+    // place reads this render's items and room
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.conversationId, items]);
+  }, [state, session]);
   // an answer done that runs past the page: the scroll bar shows a moment, so what's below is found
   const wasRunning = useRef(false);
   useEffect(() => {
@@ -191,32 +223,13 @@ function AskPage() {
   const send = (question: string) => {
     if (!canAsk(state, question)) return false;
     if (!session.ask(question)) return false;
-    leave();
     // the answer gets the page (Neon's review)
     Keyboard.dismiss();
-    sent.current = state.conversationId === null;
-    reveal.current = session.state().running?.requestId ?? null;
+    const requestId = session.state().running?.requestId;
+    pending.current = requestId ? { kind: "request", id: requestId } : null;
     return true;
   };
-  // the room under the last turn, from its rows as they lay out, so its question can reach the top
-  const [viewport, setViewport] = useState(0);
-  const heights = useRef(new Map<string, number>());
-  // another conversation's rows are never measured again (Neon's review)
-  useEffect(() => heights.current.clear(), [state.conversationId]);
-  const lastAt = lastQuestionAt(items);
-  const lastKeys = useMemo(() => (lastAt === null ? [] : items.slice(lastAt).map((i) => i.key)), [items, lastAt]);
-  const [room, setRoom] = useState(0);
-  const measureRoom = () => {
-    // a first question already stands at the top: nothing to make room for (Neon's review)
-    const next = lastAt ? footerRoom(viewport - TOP_GAP - CONTENT_END, lastKeys.map((k) => heights.current.get(k) ?? 0)) : 0;
-    setRoom((was) => (Math.abs(was - next) > 1 ? next : was));
-  };
-  useEffect(measureRoom);
-  const measure = (key: string, height: number) => {
-    if (heights.current.get(key) === height) return;
-    heights.current.set(key, height);
-    measureRoom();
-  };
+  const data = useMemo((): ListItem[] => (items.length ? [...items, ROOM] : items), [items]);
   const keyboard = useKeyboardShown();
   const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice;
   return (
@@ -230,10 +243,11 @@ function AskPage() {
           // a tab root has no Back to put the keyboard away: a drag on the answer does
           keyboardDismissMode="interactive"
           onScrollBeginDrag={leave}
-          onLayout={(e) => setViewport(e.nativeEvent.layout.height)}
+          onCommitLayoutEffect={place}
           style={{ backgroundColor: p.bg }}
           contentContainerStyle={styles.content}
-          data={items}
+          data={data}
+          extraData={room}
           keyExtractor={(i) => i.key}
           getItemType={(i) => i.kind}
           ListEmptyComponent={
@@ -246,18 +260,15 @@ function AskPage() {
               </Pressable>
             ) : null
           }
-          ListFooterComponent={items.length ? <View style={{ height: room }} /> : null}
-          renderItem={({ item, index }) => {
-            const row = <Row item={item} top={index === 0} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />;
-            if (lastAt === null || index < lastAt) return row;
-            return <View onLayout={(e) => measure(item.key, e.nativeEvent.layout.height)}>{row}</View>;
-          }}
+          renderItem={({ item, index }) =>
+            item.kind === "room" ? <View style={{ height: room }} /> : <Row item={item} top={index === 0} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />
+          }
         />
         {/* what's typed belongs to this conversation: New Question, another opened, or another Space's Ask starts the
             field empty (Astra's code review, 4). The same field throughout, never a new one, so New Question's focus
             lands on the field that stays */}
         <Composer
-          conversation={followUpKey(session, state.conversationId)}
+          conversation={followUpKey(session, visit)}
           field={field}
           bottom={bottom}
           first={state.turns.length === 0}
@@ -279,7 +290,7 @@ function Row({ item, top, onRetry, onOlder, onSource, onCite }: { item: AskItem;
     case "question":
       // yours, as a message: on the right, fitted to its words (Astra, plan 438)
       return (
-        <View style={[styles.question, { paddingTop: top ? TOP_GAP : 28 }]}>
+        <View style={[styles.question, { paddingTop: top ? TOP_GAP : QUESTION_GAP }]}>
           <View style={[styles.bubble, { backgroundColor: p.fill }]}>
             <Text selectable style={[type.body, { color: p.ink }]}>
               {item.text}
@@ -396,7 +407,8 @@ function Composer({ conversation, field, bottom, first, running, busy, full, not
           maxLength={ASK_QUESTION_MAX}
           multiline
           submitBehavior="newline"
-          style={[type.body, styles.field, { color: p.ink }]}
+          // five lines, then it scrolls: the platform's own line at the system's text size (Astra's code review, 8)
+          style={[type.body, styles.field, { color: p.ink, maxHeight: 5 * (type.body.lineHeight ?? 22) * PixelRatio.getFontScale() + 2 * FIELD_PAD }]}
         />
         <Pressable
           accessibilityRole="button"
@@ -415,8 +427,10 @@ function Composer({ conversation, field, bottom, first, running, busy, full, not
   );
 }
 
-/** the list's own end, under the footer's room */
+/** the list's own end, under the last turn's room */
 const CONTENT_END = 24;
+/** the field's own padding, top and bottom: 44 pt with one line */
+const FIELD_PAD = 11;
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
@@ -438,7 +452,7 @@ const styles = StyleSheet.create({
   foot: { paddingHorizontal: metrics.gutter, paddingTop: 8 },
   // concentric: a 32 pt button 6 pt inside a 44 pt pill, one hairline rim (Neon's review)
   box: { flexDirection: "row", alignItems: "flex-end", minHeight: 44, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
-  field: { flex: 1, maxHeight: 120, paddingLeft: 16, paddingRight: 8, paddingTop: 11, paddingBottom: 11 },
+  field: { flex: 1, paddingLeft: 16, paddingRight: 8, paddingTop: FIELD_PAD, paddingBottom: FIELD_PAD },
   send: { width: 32, height: 32, borderRadius: 16, margin: 6, alignItems: "center", justifyContent: "center" },
   stopMark: { width: 12, height: 12, borderRadius: 3 },
   gateLine: { textAlign: "center", marginTop: 8 },

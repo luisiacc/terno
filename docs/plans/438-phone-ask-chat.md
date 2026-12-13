@@ -155,3 +155,25 @@ Astra (gpt-6.3) and Neon (gemini-4-neon) each read the plan and the code for det
   - the bar takes `actions` and no `more`;
   - the composer keeps one field across conversations.
 - `header-actions.test.tsx`: a screen's own buttons on iOS and Android, in order and named, with no ⋯.
+
+## Astra's code review
+
+Astra (gpt-6.3) reviewed `707b6dd7f` and found eight problems. All eight are fixed, and each fix was checked on the simulator with real models on the sample mailbox.
+
+1. **FlashList stops a scroll at its rows' end, and a footer isn't a row.** A short follow-up never reached the top: on the simulator, "Who is Dermot?" stopped in the middle of the page. The room under the last turn is now a list row of its own (`ROOM`).
+2. **`viewOffset` is added to the row's position, not taken from it.** A follow-up's bubble sat 16 pt or 40 pt off where it should be. Now the scroll goes to the row's top plus `LEAD`, the 28 pt over a later question's bubble less the 12 pt kept under the bar. The room counts the same `LEAD`. The first question scrolls by nothing.
+3. **A follow-up typed while the first answer streamed was wiped when that answer was saved.** The draft's key moved with the new conversation id. The key now counts the conversations the page has left (`leftConversation`): New Question, a deletion, or one opened from the past ones. The id a first answer gets doesn't count.
+4. **The `sent`/`seen` refs went stale.** A first question that was stopped or failed left `sent` set, so the next reopen didn't scroll. Reopening the conversation already shown didn't scroll either. These were replaced by a count of past opens per session (`openPast`, `pastOpens`), started by Previous AI questions. On the simulator, the frozen page under history never saw `opening` come and go, so comparing counts is the only reliable signal. `openedFromPast` shows the last question once the conversation is on the page.
+5. **The reveal ran a frame after the row appeared, before the room was laid out, and FlashList's own async steps escaped `cancelAnimationFrame`.** The scroll now runs from `onCommitLayoutEffect`, and only once FlashList's scroll range reaches the target. A conversation just opened is laid out from estimates first, so the scroll follows until two commits agree (`at`).
+6. **A recycled row whose size didn't change sends no new `onLayout`,** which left the room too tall. The last turn's height is now read from FlashList's committed layout (`getLayout`), not from a map of row heights.
+7. **An animated native scroll runs past the 100 ms motion cap.** It is now instant, every time.
+8. **The field's 120 pt cap held fewer than five lines.** The cap is now five of the platform's lines at the system text size, plus its padding.
+
+Found on the simulator while checking these fixes: the field kept focus through Previous AI questions, so iOS brought the keyboard back over the conversation just opened, and the composer misread the keyboard as down. The keyboard is now put away before pushing history or a source.
+
+Tests:
+- `ask.test.ts`:
+  - `footerRoom` with `LEAD`;
+  - `leftConversation` and `openedFromPast`, including a first answer's id, a deletion, and an open the page didn't see;
+  - `openPast` counted per session.
+- `routes.test.ts`: the room is a row, read from the committed layout, and scrolled to at once, following until it holds.

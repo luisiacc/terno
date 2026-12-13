@@ -110,10 +110,35 @@ export function lastQuestionAt(items: readonly AskItem[]): number | null {
 }
 
 /**
- * Plan 438: the room under the last turn, so its question can scroll to the top of the page as a chat's does: the
- * viewport less what the last turn's rows take, never below nothing.
+ * Plan 438: the room under the last turn, so its question can scroll to the top of the page as a chat's does. FlashList
+ * scrolls no further than its rows (Astra's code review, 1), so the room is a row: the page's height less the last turn's
+ * (from its question's row to the end), plus the `lead` the scroll skips of its question's row (the space over the bubble
+ * less the gap kept under the bar: Astra's code review, 2). Never below nothing.
  */
-export const footerRoom = (viewport: number, lastTurn: readonly number[]): number => Math.max(0, Math.round(viewport - lastTurn.reduce((a, h) => a + h, 0)));
+export const footerRoom = (page: number, lead: number, lastTurn: number): number => Math.max(0, Math.round(page + lead - lastTurn));
+
+/**
+ * Plan 438 (Astra's code review, 3 and 4): past conversations opened, counted per session as each opening starts. The page
+ * under Previous AI questions is frozen while that's on top, so it never sees `opening` come and go: it compares counts.
+ */
+const opens = new WeakMap<AskSession, number>();
+export const pastOpens = (session: AskSession): number => opens.get(session) ?? 0;
+export function openPast(session: AskSession, conversationId: number): ReturnType<AskSession["open"]> {
+  opens.set(session, pastOpens(session) + 1);
+  return session.open(conversationId);
+}
+
+type Shown = Pick<AskState, "conversationId"> & { opens: number };
+
+/**
+ * Plan 438 (Astra's code review, 3): the conversation shown was left: New Question (or it was deleted), or another (or the
+ * same) opened from the past ones. Not the id a first question's conversation gets when its answer is saved: the words
+ * typed meanwhile are a follow-up to it.
+ */
+export const leftConversation = (was: Shown, now: Shown): boolean => now.opens !== was.opens || (was.conversationId !== null && now.conversationId === null);
+
+/** Plan 438 (Astra's code review, 4): a past conversation opened since the last one shown at its last question, now on the page */
+export const openedFromPast = (shownAt: number, now: Pick<AskState, "opening" | "turns"> & { opens: number }): boolean => now.opens !== shownAt && !now.opening && now.turns.length > 0;
 
 /** what a running answer says while no words have come: reading N, looking in older mail (how far), or looking */
 export function lookingSaid(running: AskRunning): string {
@@ -156,10 +181,11 @@ export async function tapSource(session: AskSession, source: Pick<AskSourceRef, 
  * Plan 431 (Astra's code review, 4): Ask's question field belongs to the session (a Space's own) and the conversation shown,
  * so words typed and not sent never follow into New Question, another conversation opened, or another Space's Ask. The
  * field empties when this changes; it is never remounted by it, or New Question's focus would land on the field that goes.
+ * `visit` counts the conversations the page has left (`leftConversation`), so a first answer's id keeps the words (plan 438).
  */
-export function followUpKey(session: object, conversationId: number | null): string {
+export function followUpKey(session: object, visit: number): string {
   let id = fieldOwners.ids.get(session);
   if (id === undefined) fieldOwners.ids.set(session, (id = ++fieldOwners.next));
-  return `${id}:${conversationId ?? "new"}`;
+  return `${id}:${visit}`;
 }
 const fieldOwners = { ids: new WeakMap<object, number>(), next: 0 };

@@ -2,7 +2,7 @@ import { createAskSession, type AskState } from "@terno/client/ask-session";
 import type { RpcLike } from "@terno/client/rpc";
 import type { AskTurn } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { askedAt, askItems, askSession, clearAsk, followUpKey, footerRoom, lastQuestionAt, lookingSaid, refill, tapSource } from "./ask";
+import { askedAt, askItems, askSession, clearAsk, followUpKey, footerRoom, lastQuestionAt, leftConversation, lookingSaid, openedFromPast, openPast, pastOpens, refill, tapSource } from "./ask";
 
 const client = () => {
   const offs = vi.fn();
@@ -100,8 +100,33 @@ describe("Ask's page (design 07)", () => {
   it("the last question, for a reopened conversation, and the room under the last turn (plan 438)", () => {
     expect(lastQuestionAt(askItems(base))).toBeNull();
     expect(lastQuestionAt(askItems({ ...base, turns: [turn(), turn({ id: 6, question: "And the hotel?" })] }))).toBe(4);
-    expect(footerRoom(800, [60, 300, 40])).toBe(400);
-    expect(footerRoom(800, [60, 900])).toBe(0);
+    // a follow-up's row has 28 pt over its bubble, 12 kept under the bar: the scroll skips 16 of it
+    expect(footerRoom(800, 16, 400)).toBe(416);
+    expect(footerRoom(800, 16, 960)).toBe(0);
+  });
+
+  it("a conversation left, never a first answer's new id (Astra's code review, 3 and 4)", async () => {
+    const at = (conversationId: number | null, opens = 0) => ({ conversationId, opens });
+    // the first question's answer saved: the follow-up typed meanwhile stays
+    expect(leftConversation(at(null), at(9))).toBe(false);
+    // New Question, or the one shown deleted
+    expect(leftConversation(at(9), at(null))).toBe(true);
+    // another (or the same) opened from the past ones, seen or not while the page was under them
+    expect(leftConversation(at(9), at(9, 1))).toBe(true);
+    expect(leftConversation(at(null), at(4, 1))).toBe(true);
+    // opened: its last question goes to the top once it's on the page, the one shown reopened too; nothing else does
+    const now = (opens: number, opening = false, turns = [turn()]) => ({ opens, opening, turns });
+    expect(openedFromPast(0, now(1))).toBe(true);
+    expect(openedFromPast(0, now(1, true))).toBe(false);
+    expect(openedFromPast(1, now(1))).toBe(false);
+    expect(openedFromPast(0, now(1, false, []))).toBe(false);
+    // counted per session, as each opening starts
+    const rpc = { call: vi.fn(async () => ({ turns: [], sources: {}, older: { kind: "none" } })), on: () => () => {} } as unknown as RpcLike;
+    const one = createAskSession(rpc);
+    const other = createAskSession(rpc);
+    const opened = openPast(one, 3);
+    expect([pastOpens(one), pastOpens(other)]).toEqual([1, 0]);
+    await opened;
   });
 
   it("a failure offers Try Again; a notice (stopped, a command) says why", () => {
@@ -160,9 +185,7 @@ describe("plan 431 (Astra's code review, 4): the question field belongs to its s
     const work = {};
     const home = {};
     expect(followUpKey(work, 7)).toBe(followUpKey(work, 7));
-    // New Question: the conversation shown goes
-    expect(followUpKey(work, null)).not.toBe(followUpKey(work, 7));
-    // another opened from the past questions
+    // New Question, or another opened from the past questions: the page's next visit
     expect(followUpKey(work, 8)).not.toBe(followUpKey(work, 7));
     // another Space's Ask: its own session
     expect(followUpKey(home, 7)).not.toBe(followUpKey(work, 7));
