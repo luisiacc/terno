@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { useThreads } from "~/state/threads";
 import { attachStoredFiles } from "./attachments";
+import { isOwnImage, isSignaturePicture } from "./inline-images";
 import type { LocalDraft } from "./drafts";
 
 /**
@@ -45,11 +46,41 @@ function look(draftKey: string, accountId: number, source: number, threadId: num
   const key = lookKey(draftKey, accountId, source);
   if (useSentFileOffers.getState().looks[key]) return;
   useSentFileOffers.setState((s) => ({ looks: keep(s.looks, key, { status: "loading" }) }));
-  // a look that fails offers nothing: it's a suggestion, never an error
+  // a look that fails offers nothing (a suggestion, never an error) and isn't kept: the reply's next opening looks again
   void client.call("attachments.sentFiles", { accountId, replyTo: source, threadId, limit: SENT_FILES_LIMIT }).then(
-    ({ sent }) => useSentFileOffers.setState((s) => (s.looks[key] ? { looks: { ...s.looks, [key]: { status: "done", sent } } } : s)),
-    () => useSentFileOffers.setState((s) => (s.looks[key] ? { looks: { ...s.looks, [key]: { status: "done", sent: [] } } } : s)),
+    ({ sent }) => useSentFileOffers.setState((s) => (s.looks[key] ? { looks: { ...s.looks, [key]: { status: "done", sent: offerable(sent) } } } : s)),
+    () => useSentFileOffers.setState((s) => {
+      if (!s.looks[key]) return s;
+      const looks = { ...s.looks };
+      delete looks[key];
+      return { looks };
+    }),
   );
+}
+
+/**
+ * What can be offered: never a picture Terno placed in a text or a signature (attached again, its content id would
+ * hide it from the chips and the send; Codex code review). A message left with no file is left out.
+ */
+function offerable(sent: readonly SentFiles[]): SentFiles[] {
+  return sent.flatMap((m) => {
+    const files = m.files.filter((f) => !isOwnImage(f) && !isSignaturePicture(f));
+    return files.length ? [files.length === m.files.length ? m : { ...m, files }] : [];
+  });
+}
+
+/** One message's files read again (after its bytes were asked of the mail server), kept for the look it came from. */
+async function readAgain(draftKey: string, accountId: number, offer: SentFileOffer): Promise<SentFiles | undefined> {
+  const { sent } = await client.call("attachments.sentFiles", { accountId, replyTo: offer.source, threadId: offer.threadId, only: offer.choice.message.messageId, limit: 1 }).catch(() => ({ sent: [] as SentFiles[] }));
+  const fresh = offerable(sent)[0];
+  if (!fresh) return undefined;
+  const key = lookKey(draftKey, accountId, offer.source);
+  useSentFileOffers.setState((s) => {
+    const was = s.looks[key];
+    if (was?.status !== "done") return s;
+    return { looks: { ...s.looks, [key]: { status: "done", sent: was.sent.map((m) => (m.messageId === fresh.messageId ? fresh : m)) } } };
+  });
+  return fresh;
 }
 
 /** Whether the message a reply answers can ask for a file: someone else's, not Spam, Trash or a list's. */
@@ -84,12 +115,14 @@ export interface SentFileOffer {
  * backend unless the source asks for a file; the recipients, the files on the draft and a dismissal are read as they
  * change.
  */
-export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | null): SentFileOffer | null {
-  const replying = !!d && (d.mode === "reply" || d.mode === "replyAll") && !d.sending && !d.recovery && d.inReplyToMessageId != null;
+export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | null, shown = true): SentFileOffer | null {
+  // an open reply only: a collapsed one, or one under review (recovery), starts nothing (Codex code review)
+  const replying = shown && !!d && d.uiState === "open" && (d.mode === "reply" || d.mode === "replyAll") && !d.sending && !d.recovery && d.inReplyToMessageId != null;
   const detail = useThreads((s) => (replying && threadId !== null ? s.details.get(threadId) : undefined));
   const sourceId = replying ? d!.inReplyToMessageId! : null;
   const source = detail?.messages.find((m) => m.id === sourceId);
-  const text = source && detail && canAsk(detail, source) ? source.bodyText ?? source.snippet : null;
+  // the body's own text: a preview flattens quoted history into what looks like a new ask (Codex code review)
+  const text = source && detail && canAsk(detail, source) ? source.bodyText : null;
   // read again only when the source's own words change (a body arriving after its headers)
   const ask = useMemo(() => (text === null ? null : readFileAsk(askedFileText(text))), [text]);
   const draftKey = d?.key ?? null, accountId = d?.accountId ?? null, asked = source?.id ?? null;
@@ -136,8 +169,8 @@ export function attachSentFile(draftKey: string, offer: SentFileOffer): Promise<
       let part: SentFilePart | undefined = choice.file;
       if (!part.assetId) {
         await client.call("attachments.retry", { accountId: draft.accountId, messageId: choice.message.messageId }).catch(() => {});
-        const { sent } = await client.call("attachments.sentFiles", { accountId: draft.accountId, replyTo: offer.source, threadId: offer.threadId, only: choice.message.messageId, limit: 1 }).catch(() => ({ sent: [] as SentFiles[] }));
-        part = findPartAgain(sent[0]?.files ?? [], choice.message.files, choice.file);
+        const fresh = await readAgain(draftKey, draft.accountId, offer);
+        part = findPartAgain(fresh?.files ?? [], choice.message.files, choice.file);
         if (!part?.assetId) throw new Error(t("compose.sentFile.fetchFailed", { name: choice.file.filename }));
       }
       const assetId = part.assetId;
@@ -149,6 +182,14 @@ export function attachSentFile(draftKey: string, offer: SentFileOffer): Promise<
     // still a reply to the same message, to people who all had the file
     (live) => (live.mode === "reply" || live.mode === "replyAll") && live.inReplyToMessageId === offer.source && reachesOnlyThoseWhoHadIt(live, choice),
   );
+}
+
+/**
+ * After the name was clicked on a file not on this device (its bytes asked of the mail server): the message's files read
+ * again, so the next click opens what came.
+ */
+export async function refreshSentFile(draftKey: string, accountId: number, offer: SentFileOffer): Promise<void> {
+  if (!offer.choice.file.assetId) await readAgain(draftKey, accountId, offer);
 }
 
 /** Tests: everything forgotten. */

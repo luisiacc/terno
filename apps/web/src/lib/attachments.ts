@@ -191,6 +191,14 @@ export async function attachStoredFiles(key: string, resolve: (draft: LocalDraft
   try {
     return await withDraftFiles(key, async (draft, current) => {
       try {
+        // the first files: the draft's From is saved before they join, as forward's are (a save never changes account
+        // and adds files at once: both stores refuse it; Codex code review)
+        if (!draft.attachments?.length && !draft.attachmentOwner && draft.id !== null) {
+          const rev = current(true).localRev;
+          await flushDraft(key);
+          // what was there when the save began (its From with it) is saved; typing since doesn't matter
+          if (current(true).savedRev < rev) throw new Error(t("attachments.unavailable"));
+        }
         const refs = await resolve(draft);
         const merged = (d: LocalDraft) => mergeAttachmentRefs(d.attachments ?? [], refs);
         const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: merged(d) }));

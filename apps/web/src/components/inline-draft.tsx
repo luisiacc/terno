@@ -527,7 +527,7 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
   // plan 353: a reply that leaves people out offers to Cc them
   const ccAdds = useReplyAllAdds(d, threadId);
   // plan 434: a reply to "can you send me the proposal?" offers the one file the user sent them
-  const sentFile = useSentFileOffer(d, threadId);
+  const sentFile = useSentFileOffer(d, threadId, !recovering);
   const focus = useApp((s) => (draftKey && !pinned && s.draftFocus?.key === draftKey ? s.draftFocus : null));
   const rootRef = useRef<HTMLDivElement>(null);
   const slotMove = useRef<InlineFocusMove | null>(null), slotGeneration = useRef(0);

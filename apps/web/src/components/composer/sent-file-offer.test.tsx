@@ -6,7 +6,7 @@
  */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Address, MessageDetail, SentFiles, ThreadDetail } from "@terno/core";
 
 const { call, snackError } = vi.hoisted(() => ({ call: vi.fn(), snackError: vi.fn() }));
@@ -16,7 +16,7 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 const { SentFileOfferLine } = await import("./sent-file-offer");
 const { useSentFileOffer, resetSentFileOffers, findPartAgain, reachesOnlyThoseWhoHadIt } = await import("~/lib/sent-file-offer");
-const { createDraft, editDraft, forgetDraft, setDraftTransport, useDrafts } = await import("~/lib/drafts");
+const { createDraft, editDraft, flushDraft, forgetDraft, setDraftTransport, useDrafts } = await import("~/lib/drafts");
 const { replyFields } = await import("~/lib/compose-fields");
 const { getApp, setApp } = await import("~/state/app");
 const { useThreads } = await import("~/state/threads");
@@ -172,4 +172,88 @@ it("a part read again is found by what it is and its place among twins", () => {
   const twin = (id: number) => ({ ...file, id, assetId: undefined });
   expect(findPartAgain([{ ...twin(11), assetId: "b" }, { ...twin(12), assetId: "c" }], [twin(1), twin(2)], twin(2))?.assetId).toBe("c");
   expect(findPartAgain([{ ...twin(11), filename: "Other.pdf" }], [twin(1)], twin(1))).toBeUndefined();
+});
+
+describe("Codex code review", () => {
+  it("a picture Terno placed in a text is never offered (its content id would hide it from the chips and the send)", async () => {
+    sent = [sentBefore({ files: [{ ...file, filename: "chart.png", mime: "image/png", contentId: "terno-img-0b7f2c1e-1111-4222-8333-444455556666@terno" }] })];
+    await open(thread("Could you send me the chart again?"));
+    expect(line()).toBeNull();
+  });
+
+  it("a preview isn't read for an ask: with no body yet, nothing is looked up", async () => {
+    await open(thread("Thanks, got it. On Tue, Ana wrote: Could you resend the proposal?", { bodyText: null }));
+    expect(line()).toBeNull();
+    expect(looks).toBe(0);
+  });
+
+  it("a look that fails isn't kept: the reply's next opening looks again", async () => {
+    call.mockImplementation(async (method: string) => {
+      if (method === "attachments.sentFiles") { looks++; if (looks === 1) throw new Error("busy"); return { sent }; }
+      return {};
+    });
+    await open(thread("Could you send me the proposal again?"));
+    expect(line()).toBeNull();
+    act(() => root!.unmount());
+    host!.remove();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const key = Object.keys(useDrafts.getState().drafts)[0]!;
+    await act(async () => { root!.render(<Harness draftKey={key} />); });
+    await act(async () => { await Promise.resolve(); });
+    expect(looks).toBe(2);
+    expect(line()).not.toBeNull();
+  });
+
+  it("the name clicked on a file not on this device: once its bytes are asked for, the next click opens what came", async () => {
+    sent = [sentBefore({ files: [{ ...file, assetId: undefined }] })];
+    await open(thread("Could you send me the proposal again?"));
+    const name = () => host!.querySelector("[data-testid=compose-sent-file-open]")!;
+    expect(name().getAttribute("aria-label")).toMatch(/Unavailable offline/);
+    sent = [sentBefore({ files: [{ ...file, id: 41 }] })];
+    await click("compose-sent-file-open");
+    await vi.waitFor(() => expect(name().getAttribute("aria-label")).toBe("Open Proposal_v3.pdf 1 KB"));
+    expect(call).toHaveBeenCalledWith("attachments.retry", { accountId: 1, messageId: 30 });
+  });
+
+  it("a collapsed reply starts nothing", async () => {
+    setApp({ accounts: [me], selectedId: 7, checked: new Set(), scope: null, draftFocus: null });
+    const detail = thread("Could you send me the proposal again?");
+    useThreads.setState({ details: new Map([[7, detail]]) });
+    const key = createDraft({ ...replyFields("reply", detail, me), uiState: "collapsed" });
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<Harness draftKey={key} />); });
+    expect(looks).toBe(0);
+  });
+
+  it("the first file waits for the draft as it was to be saved (its From with it), then joins in a save of its own", async () => {
+    const saves: { attachments?: unknown[] }[] = [];
+    // a store that answers each save with the draft it kept
+    setDraftTransport(async (_m, p) => {
+      saves.push(p as { attachments?: unknown[] });
+      return { ...(p as object), id: 1, generation: "g", revision: saves.length, presentationThreadId: 7 };
+    });
+    const key = await open(thread("Could you send me the proposal again?"));
+    await act(async () => { editDraft(key, { bodyText: "Sure", bodyHtml: "<p>Sure</p>" }); await flushDraft(key); });
+    expect(useDrafts.getState().drafts[key]!.id).toBe(1);
+    await act(async () => { editDraft(key, { bodyText: "Here", bodyHtml: "<p>Here</p>" }); });
+    const before = saves.length;
+    await click("compose-sent-file-attach");
+    await vi.waitFor(() => expect(useDrafts.getState().drafts[key]!.attachments?.length).toBe(1));
+    await vi.waitFor(() => expect(saves.length).toBe(before + 2));
+    expect(saves[before]!.attachments ?? []).toEqual([]);
+    expect(saves[before + 1]!.attachments).toHaveLength(1);
+  });
+
+  it("Attach stays focusable while files are being added", async () => {
+    const key = await open(thread("Could you send me the proposal again?"));
+    await act(async () => { useAttachmentUploads.setState({ keys: new Set([key]) }); });
+    const attach = host!.querySelector("[data-testid=compose-sent-file-attach]")!;
+    expect(attach.hasAttribute("disabled")).toBe(false);
+    expect(attach.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { useAttachmentUploads.setState({ keys: new Set() }); });
+  });
 });

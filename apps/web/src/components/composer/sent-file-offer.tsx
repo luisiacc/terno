@@ -5,7 +5,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { useAttachmentUploads } from "~/lib/attachments";
 import { focusDraft } from "~/lib/compose";
 import { calendarDay } from "~/lib/format";
-import { attachSentFile, dismissSentFile, type SentFileOffer } from "~/lib/sent-file-offer";
+import { attachSentFile, dismissSentFile, refreshSentFile, type SentFileOffer } from "~/lib/sent-file-offer";
 import { openFile, openFileLabel } from "../attachments";
 
 /** "You sent it to Ana on Mar 12", "…today", "…yesterday" */
@@ -34,7 +34,7 @@ export function SentFileOfferLine({ draftKey, accountId, offer, className }: { d
   };
   return (
     <div role="group" aria-label={t("compose.sentFile.offer")} data-testid="compose-sent-file" className={cn("mr-1.5 ml-auto flex max-w-full min-w-0 items-center gap-x-1 text-xs text-foreground-soft", className)}>
-      <Button type="button" variant="link-secondary" size="xs" aria-label={openFileLabel(choice.file)} onClick={() => void openFile({ accountId, messageId: choice.message.messageId, a: choice.file })} data-testid="compose-sent-file-open" className={cn(LINK, "max-w-56 shrink")}>
+      <Button type="button" variant="link-secondary" size="xs" aria-label={openFileLabel(choice.file)} onClick={() => void openFile({ accountId, messageId: choice.message.messageId, a: choice.file }).then(() => refreshSentFile(draftKey, accountId, offer))} data-testid="compose-sent-file-open" className={cn(LINK, "max-w-56 shrink")}>
         <span className="truncate">{filename}</span>
       </Button>
       <span aria-hidden>·</span>
@@ -47,6 +47,8 @@ export function SentFileOfferLine({ draftKey, accountId, offer, className }: { d
         aria-label={t("compose.sentFile.attachName", { name: filename })}
         aria-busy={busy}
         disabled={busy}
+        // a keyboard Attach that fails keeps its place on the button
+        focusableWhenDisabled
         data-testid="compose-sent-file-attach"
         className={cn(LINK, "shrink-0")}
         onClick={(e) => {
