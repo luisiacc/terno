@@ -1,5 +1,5 @@
 import { PEOPLE_LAST_MAX, type PeopleFilter, type PeopleList } from "@terno/core";
-import { orderedOpen, type PeopleHeld } from "./people";
+import { orderedOpen, type PeopleHeld, type PeopleRow } from "./people";
 import type { RpcLike } from "./rpc";
 
 /**
@@ -9,7 +9,8 @@ import type { RpcLike } from "./rpc";
  * (`known`), so an unchanged index sends none of it. While the contacts index warms, one `people.ready` waits for it and
  * the list reads again. A failed read keeps what was shown and says so (`failed`) until one succeeds. The person being
  * worked on is held where their row was (`hold`). "Last email" for the rows drawn is asked in batches (`askLastEmails`),
- * and asked again once mail changes.
+ * one ask at a time for the rows drawn last, and asked again once mail changes: what's shown stays until its answer
+ * comes (plan 430: a row's date never blanks and comes back as mail syncs).
  */
 export interface PeopleListState {
   list: PeopleList | null;
@@ -20,6 +21,9 @@ export interface PeopleListState {
 }
 
 const EVENTS = ["todayChanged", "changed", "personRules"] as const;
+
+/** Plan 430: dates already shown are asked again at most this often while mail syncs (a missing one is asked at once). */
+export const LAST_REFRESH_MS = 2000;
 
 export interface PeopleListStore {
   get(): PeopleListState;
@@ -49,9 +53,86 @@ export function peopleListStore(rpc: RpcLike, scope: () => PeopleFilter): People
   let waiting = false;
   /** the scope the list shown was read in: Everyone is asked back by version only within it */
   let listScope: string | null = null;
-  /** addresses asked for and not answered yet; the generation of "Last email" (mail changed: ask again) */
-  const asking = new Set<string>();
-  let lastGen = 0;
+  /** "Last email": the addresses the screen draws now, those answered since mail last changed, one ask out at a time,
+   * the scope's generation (an answer from another scope is dropped) and mail's (one asked before a change is stale) */
+  let drawn: readonly string[] = [];
+  const fresh = new Set<string>();
+  let askingLast = false;
+  let scopeGen = 0;
+  let mailGen = 0;
+  /** what's been asked of it since the ask out was sent (the screen moved, mail changed, it was shown again) */
+  let wanted = false;
+  /** when the last ask settled, and the wait before dates already shown are asked again (a sync's changes come often) */
+  let lastSettled = -Infinity;
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearRefresh = () => {
+    if (refreshTimer !== null) clearTimeout(refreshTimer);
+    refreshTimer = null;
+  };
+
+  const askLast = () => {
+    wanted = true;
+    if (!live || !shown || askingLast) return;
+    // what has no date yet goes first, at once; dates already shown are asked again at most every LAST_REFRESH_MS
+    const missing = drawn.filter((e) => !fresh.has(e) && !state.lastEmails.has(e));
+    const stale = drawn.filter((e) => !fresh.has(e) && state.lastEmails.has(e));
+    if (!missing.length) {
+      if (!stale.length) return;
+      const wait = lastSettled + LAST_REFRESH_MS - Date.now();
+      if (wait > 0) {
+        refreshTimer ??= setTimeout(() => {
+          refreshTimer = null;
+          askLast();
+        }, wait);
+        return;
+      }
+    }
+    clearRefresh();
+    const want = [...missing, ...stale].slice(0, PEOPLE_LAST_MAX);
+    wanted = false;
+    askingLast = true;
+    const gen = scopeGen;
+    const mail = mailGen;
+    const settled = () => {
+      askingLast = false;
+      lastSettled = Date.now();
+    };
+    rpc.call("people.lastEmails", { emails: want, filter: scope() }).then(
+      ({ last }) => {
+        settled();
+        if (!live) return;
+        if (gen === scopeGen) {
+          // an answer from before mail changed only fills in what had no date (never rewinds a shown one); it's asked again
+          const current = mail === mailGen;
+          if (current) for (const e of want) fresh.add(e);
+          const next = new Map(state.lastEmails);
+          let moved = false;
+          for (const e of want) {
+            const at = last[e] ?? 0;
+            if (next.get(e) !== at && (current || !next.has(e))) {
+              next.set(e, at);
+              moved = true;
+            }
+          }
+          if (moved) set({ lastEmails: next });
+        }
+        // the screen moved on, or mail changed, meanwhile
+        askLast();
+      },
+      // a failure isn't asked again by itself (the next scroll or change does), unless more was asked meanwhile
+      () => {
+        settled();
+        if (wanted) askLast();
+      },
+    );
+  };
+  const newScope = () => {
+    scopeGen++;
+    fresh.clear();
+    // the last scope's rows aren't on screen any more: the new ones say what they draw
+    drawn = [];
+    clearRefresh();
+  };
 
   const read = () => {
     if (!live) return;
@@ -82,8 +163,8 @@ export function peopleListStore(rpc: RpcLike, scope: () => PeopleFilter): People
           listScope = key;
           set({ list: list.everyone ? list : { ...list, everyone: held?.everyone ?? [] }, failed: false, ...(sameScope ? {} : { lastEmails: new Map(), held: null }) });
           if (!sameScope) {
-            asking.clear();
-            lastGen++;
+            newScope();
+            askLast();
           }
           if (list.index === "warming") waitForIndex();
         },
@@ -113,10 +194,10 @@ export function peopleListStore(rpc: RpcLike, scope: () => PeopleFilter): People
   const offs = EVENTS.map((event) =>
     rpc.on(event, () => {
       if (event === "changed") {
-        // mail changed: a row's last email may have; the rows drawn ask again
-        lastGen++;
-        asking.clear();
-        if (state.lastEmails.size) set({ lastEmails: new Map() });
+        // mail changed: a row's last email may have; the rows drawn ask again, keeping what they show till it answers
+        mailGen++;
+        fresh.clear();
+        askLast();
       }
       read();
     }),
@@ -131,13 +212,14 @@ export function peopleListStore(rpc: RpcLike, scope: () => PeopleFilter): People
     show(on) {
       shown = on;
       if (on && stale) read();
+      if (on) askLast();
+      else clearRefresh();
     },
     refresh() {
       // another scope's rows (a space switched) never show while this one's are asked (plan 382, Astra's review, 12)
       if (state.list && listScope !== JSON.stringify(scope())) {
         listScope = null;
-        asking.clear();
-        lastGen++;
+        newScope();
         set({ list: null, held: null, lastEmails: new Map(), failed: false });
       }
       stale = true;
@@ -149,27 +231,27 @@ export function peopleListStore(rpc: RpcLike, scope: () => PeopleFilter): People
       set({ held: index >= 0 ? { key, index } : null });
     },
     askLastEmails(emails) {
-      const want = [...new Set(emails)].filter((e) => !state.lastEmails.has(e) && !asking.has(e)).slice(0, PEOPLE_LAST_MAX);
-      if (!want.length || !live) return;
-      for (const e of want) asking.add(e);
-      const gen = lastGen;
-      rpc.call("people.lastEmails", { emails: want, filter: scope() }).then(
-        ({ last }) => {
-          for (const e of want) asking.delete(e);
-          if (!live || gen !== lastGen) return;
-          const next = new Map(state.lastEmails);
-          for (const e of want) next.set(e, last[e] ?? 0);
-          set({ lastEmails: next });
-        },
-        () => {
-          for (const e of want) asking.delete(e);
-        },
-      );
+      drawn = [...new Set(emails)];
+      askLast();
     },
     stop() {
       live = false;
+      clearRefresh();
       for (const off of offs) off();
       listeners.clear();
     },
   };
+}
+
+/**
+ * Plan 430: the quiet rows (nothing open) whose last email to ask for: those on screen first, then a screen's worth below,
+ * then one above, so a row's date is mostly there before it scrolls in. `shown`: the indices on screen.
+ */
+export function lastEmailsWanted(rows: readonly Extract<PeopleRow, { kind: "person" }>[], shown: readonly number[]): string[] {
+  if (!shown.length) return [];
+  const from = Math.min(...shown);
+  const to = Math.max(...shown);
+  const span = to - from + 1;
+  const order = [...rows.slice(from, to + 1), ...rows.slice(to + 1, to + 1 + span), ...rows.slice(Math.max(0, from - span), from).reverse()];
+  return order.flatMap((r) => (r.open?.items.length ? [] : [r.email]));
 }

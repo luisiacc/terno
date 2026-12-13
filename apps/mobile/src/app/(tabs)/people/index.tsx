@@ -1,19 +1,17 @@
-import { initials, listDate } from "@terno/client/format";
-import { peopleRows, personRow, type PeopleRow } from "@terno/client/people";
+import { peopleRows, type PeopleRow } from "@terno/client/people";
+import { lastEmailsWanted } from "@terno/client/people-list";
 import { t } from "@terno/i18n";
 import { FlashList, type ViewToken } from "@shopify/flash-list";
-import { Stack, useRouter } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { Stack } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { usePeopleList } from "../../../lib/people";
-import { personHref } from "../../../routes";
 import { metrics, usePalette } from "../../../theme";
-import { Avatar, colorOf } from "../../../ui/avatar";
 import { Empty } from "../../../ui/empty";
 import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { Loading, Pill } from "../../../ui/kit";
-import { RowSurface } from "../../../ui/row-surface";
+import { PersonListRow } from "../../../ui/person-list-row";
 import { type } from "../../../ui/type";
 
 type Row = Extract<PeopleRow, { kind: "person" }>;
@@ -33,7 +31,21 @@ export default function People() {
   const { list, failed, held, lastEmails } = state;
   const rows = useMemo(() => peopleRows(list, "", null, held, "longest").filter((r): r is Row => r.kind === "person"), [list, held]);
   const now = Date.now();
-  const onViewable = useCallback(({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => store.askLastEmails(viewableItems.flatMap((v) => (v.item && !v.item.open ? [v.item.email] : []))), [store]);
+  // plan 430: the rows on screen, then a screen's worth below and above, so a row's date is mostly there before it scrolls
+  // in; asked again when the rows change under a still screen (FlashList tells only of indices that come and go)
+  const seen = useRef<number[]>([]);
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
+  const onViewable = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
+      seen.current = viewableItems.flatMap((v) => (v.index === null ? [] : [v.index]));
+      store.askLastEmails(lastEmailsWanted(rowsNow.current, seen.current));
+    },
+    [store],
+  );
+  useEffect(() => {
+    if (seen.current.length) store.askLastEmails(lastEmailsWanted(rows, seen.current));
+  }, [rows, store]);
   const notice = failed ? t("people.listFailed") : list?.index === "off" ? t("people.off") : null;
   return (
     <>
@@ -72,57 +84,8 @@ export default function People() {
   );
 }
 
-/** `last`: their last conversation's date as their page has it (0: none; undefined: not asked yet), never the index's */
-function PersonListRow({ row, first, now, last, onOpen }: { row: Row; first: boolean; now: number; last: number | undefined; onOpen: () => void }) {
-  const p = usePalette();
-  const router = useRouter();
-  const person = row;
-  const name = person.name || person.email;
-  const open = row.open && row.open.items.length ? personRow(row.open, now) : null;
-  const quietLine = !open && last ? t("people.lastEmail", { when: listDate(last, now) }) : person.email;
-  const label = open ? [name, `${open.label}, ${open.text}`, open.when?.said, open.more ? t("people.andMore", { count: open.more }) : null].filter(Boolean).join(", ") : `${name}, ${quietLine}`;
-  return (
-    <RowSurface
-      first={first}
-      style={styles.row}
-      label={label}
-      onPress={() => {
-        onOpen();
-        router.push(personHref(person.email, name));
-      }}
-    >
-      <Avatar initials={initials(name)} color={colorOf(person.email || name)} />
-      <View style={styles.main}>
-        <View style={styles.l1}>
-          <Text numberOfLines={1} style={[type.headline, styles.name, { color: open ? p.ink : p.ink2 }, !open && styles.quiet]}>
-            {name}
-          </Text>
-          {open?.when ? <Text style={[type.subhead, styles.when, { color: open.when.late ? p.danger : p.inkRead }]}>{open.when.text}</Text> : null}
-        </View>
-        <Text numberOfLines={1} style={[type.subhead, { color: open ? p.sentence : p.ink2 }]}>
-          {open ? (
-            <>
-              <Text style={[styles.kind, { color: p.ink }]}>{open.label}</Text> · {open.text}
-              {open.more ? ` ${t("people.andMore", { count: open.more })}` : ""}
-            </>
-          ) : (
-            quietLine
-          )}
-        </Text>
-      </View>
-    </RowSurface>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { flexGrow: 1 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: metrics.gutter, paddingVertical: 12 },
-  main: { flex: 1, minWidth: 0, gap: 2 },
-  l1: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  name: { flex: 1 },
-  quiet: { fontWeight: "400" },
-  when: { fontWeight: "500" },
-  kind: { fontWeight: "500" },
   notice: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: metrics.gutter, paddingVertical: 10 },
   noticeText: { flex: 1 },
 });
