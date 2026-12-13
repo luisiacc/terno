@@ -4,9 +4,9 @@ import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useBoot } from "../../../lib/boot";
+import { useBoot, useCounts } from "../../../lib/boot";
 import { followupsQuestion, followupsShown, lateCount } from "../../../lib/followups";
 import { mailAccount, useMailScope } from "../../../lib/mail-scope";
 import { menuSections, tabbedAccounts, type MenuRow, type Page } from "../../../lib/mailboxes";
@@ -37,12 +37,8 @@ export default function Inbox() {
   const p = usePalette();
   const router = useRouter();
   const boot = useBoot();
-  const space = useSpace();
   const scope = useMailScope();
   const header = useHeaderHeight();
-  // the scope's counts (the menu's mailboxes and categories), every account's from the bootstrap
-  const scoped = useRpc("counts.get", scope.ids ? { accounts: [...scope.ids] } : null, ["counts"]).data;
-  const counts = scope.ids ? scoped : boot?.counts;
   // the pills' unread, by the lists' own rules (plan 419, Codex review 3)
   const parts = useRpc("counts.inboxParts", boot ? scope.reads : null, ["counts", "changed"]).data;
   // Promotions is a pill where the backend reads it as one (Astra's review, 8); until it answers, by the same rule here
@@ -57,20 +53,7 @@ export default function Inbox() {
   if (state !== kept) setKept(state);
   const { pill, shown } = state;
   const choose = (next: InboxPill) => setKept(choosePill(state, next));
-  // plan 380 §7: Follow-ups where they're offered, with those late among those its list shows; To sort with suggestions
-  const followups = boot !== null && followupsShown(aiOffer(boot));
-  const { data: open } = useRpc("followups.list", followups ? {} : null, ["followups"]);
-  const question = useMemo(() => (followups && boot ? followupsQuestion(scope.accounts, scope.ids !== null) : null), [followups, boot, scope.accounts, scope.ids]);
-  const { data: listed } = useRpc("followups.threads", question, ["followups", "changed"]);
-  const late = useMemo(() => lateCount(open?.rows, listed?.items), [open, listed]);
   const [menu, setMenu] = useState(false);
-  const sections = useMemo(
-    () =>
-      boot && counts && menu
-        ? menuSections({ accounts: boot.accounts, spaces: space.offered, categories: boot.categories, folders: boot.folders, allCounts: boot.counts, counts, scope, ai: { followups: followups ? { late, listed: listed?.items.length ?? 0 } : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total } })
-        : [],
-    [boot, counts, menu, space.offered, scope, followups, late, listed],
-  );
   // a tab left for another closes the menu (it's this screen's)
   useFocusEffect(useCallback(() => () => setMenu(false), []));
   const onRow = (row: MenuRow) => {
@@ -83,34 +66,69 @@ export default function Inbox() {
   };
   const arriving = boot && inboxArriving(scope.accounts, scope.accountId) ? t("firstSync.title") : undefined;
   const title = t("view.inbox");
+  // plan 425: the bar's options and buttons are the same objects while what they show is (each new one re-renders the
+  // navigator's header), and a list not chosen renders nothing
+  const compose = useMemo(() => ({ accountId: scope.accountId }), [scope.accountId]);
+  const openMenu = useCallback(() => setMenu(true), []);
+  const lead = useMemo(() => <MenuButton open={menu} onPress={openMenu} />, [menu, openMenu]);
   return (
     <>
       <Stack.Screen options={barTitled(title, p)} />
       <TitleOf title={title} scope={scope.label} />
-      <HeaderActions compose={{ accountId: scope.accountId }} settings lead={<MenuButton open={menu} onPress={() => setMenu(true)} />} />
+      <HeaderActions compose={compose} settings lead={lead} />
       <View style={[styles.page, { backgroundColor: p.bg }]}>
         {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} />}
         {shown.map((x) => (
           <View key={`${key}:${x}`} style={[styles.page, x !== pill && styles.hidden]}>
-            <PillList pill={x} reads={scope.reads} arriving={x === "main" ? arriving : undefined} />
+            <PillList pill={x} reads={scope.reads} arriving={x === "main" ? arriving : undefined} active={x === pill} />
           </View>
         ))}
       </View>
-      <MailboxMenu open={menu} top={header + 4} sections={sections} onClose={() => setMenu(false)} onRow={onRow} />
+      <InboxMenu open={menu} top={header + 4} onClose={() => setMenu(false)} onRow={onRow} />
     </>
   );
 }
 
-/** one pill's list: the Inbox's part, or Gmail's Promotions, for the scope */
-function PillList({ pill, reads, arriving }: { pill: InboxPill; reads: { accountId?: number; accounts?: number[] }; arriving: string | undefined }) {
+/**
+ * Mailboxes ⌄'s menu and what it reads: the scope's counts, Follow-ups' late and listed, asked once so it opens with them,
+ * then again on their events only while it's open (plan 425, Codex review 10); the Inbox doesn't render for them.
+ */
+function InboxMenu({ open, top, onClose, onRow }: { open: boolean; top: number; onClose: () => void; onRow: (row: MenuRow) => void }) {
+  const boot = useBoot();
+  const allCounts = useCounts();
+  const space = useSpace();
+  const scope = useMailScope();
+  // the scope's counts (the menu's mailboxes and categories), every account's from the bootstrap
+  const scoped = useRpc("counts.get", scope.ids ? { accounts: [...scope.ids] } : null, ["counts"], 0, false, open).data;
+  const counts = scope.ids ? scoped : allCounts;
+  // plan 380 §7: Follow-ups where they're offered, with those late among those its list shows; To sort with suggestions
+  const followups = boot !== null && followupsShown(aiOffer(boot));
+  const { data: due } = useRpc("followups.list", followups ? {} : null, ["followups"], 0, false, open);
+  const question = useMemo(() => (followups && boot ? followupsQuestion(scope.accounts, scope.ids !== null) : null), [followups, boot, scope.accounts, scope.ids]);
+  const { data: listed } = useRpc("followups.threads", question, ["followups", "changed"], 0, false, open);
+  const late = useMemo(() => lateCount(due?.rows, listed?.items), [due, listed]);
+  const sections = useMemo(
+    () =>
+      boot && counts && allCounts && open
+        ? menuSections({ accounts: boot.accounts, spaces: space.offered, categories: boot.categories, folders: boot.folders, allCounts, counts, scope, ai: { followups: followups ? { late, listed: listed?.items.length ?? 0 } : null, toSort: reviewTotals(boot.categories, counts.categorySuggestions).total } })
+        : [],
+    [boot, allCounts, counts, open, space.offered, scope, followups, late, listed],
+  );
+  return <MailboxMenu open={open} top={top} sections={sections} onClose={onClose} onRow={onRow} />;
+}
+
+/** one pill's list: the Inbox's part, or Gmail's Promotions, for the scope; `active`: the pill chosen (else frozen, paused) */
+const PillList = memo(function PillList({ pill, reads, arriving, active }: { pill: InboxPill; reads: { accountId?: number; accounts?: number[] }; arriving: string | undefined; active: boolean }) {
   const source = useMemo(() => ({ list: { view: "inbox" as const, ...reads, ...(pill === "promotions" ? { tab: "promotions" as const } : { part: pill }) } }), [pill, reads]);
   const place = useMemo<ListPlace>(() => ({ view: "inbox", accountId: reads.accountId ?? null, categoryId: null, reviewCategoryId: null, folder: null, query: "", ...(pill === "promotions" ? { gmailTab: "promotions" } : { inboxPart: pill }) }), [pill, reads]);
   const label = t(pill === "main" ? "view.inbox" : pill === "newsletters" ? "mobile.mail.newsletters" : pill === "promotions" ? "view.tab.promotions" : "mobile.mail.all");
-  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? <ConnectionLine /> : null} lines={false} />;
-}
+  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? CONNECTION : null} lines={false} active={active} />;
+});
+
+const CONNECTION = <ConnectionLine />;
 
 /** the bar's start: the mailbox, the scope small under it (B, plan 419 §1) */
-function TitleOf({ title, scope }: { title: string; scope: string }) {
+const TitleOf = memo(function TitleOf({ title, scope }: { title: string; scope: string }) {
   const p = usePalette();
   const words = (
     <View accessible accessibilityRole="header" accessibilityLabel={`${title}, ${scope}`} style={styles.title}>
@@ -123,7 +141,7 @@ function TitleOf({ title, scope }: { title: string; scope: string }) {
     </View>
   );
   return <BarTitle>{words}</BarTitle>;
-}
+});
 
 /** Mailboxes ⌄, in words, so it says what's inside */
 function MenuButton({ open, onPress }: { open: boolean; onPress: () => void }) {

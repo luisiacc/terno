@@ -5,7 +5,7 @@ import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, movable, move
 import type { RpcLike } from "@terno/client/rpc";
 import { notNewsletterThreads } from "@terno/client/today-actions";
 import type { Category, Folder, ThreadAction, ThreadSummary } from "@terno/core";
-import type { Bootstrap } from "@terno/core/rpc";
+import type { Boot } from "../lib/boot";
 import { t } from "@terno/i18n";
 import type { MenuEntry } from "./context-row";
 import type { IconName } from "./icon";
@@ -44,7 +44,7 @@ export const ACT: Record<ThreadAction, { label: ActLabel; icon: IconName } | und
 
 export interface ThreadActs {
   client: RpcLike;
-  boot: Bootstrap | null;
+  boot: Boot | null;
   place: ListPlace;
   /** the list whose rows the act holds while it runs; none from the reader (its list follows the answer) */
   list: PagedThreads | null;
@@ -74,7 +74,7 @@ export function actOn(thread: ThreadSummary, action: ThreadAction, o: ThreadActs
 }
 
 /** The conversation's place acts (Archive, Delete, Not spam …): what the reader's toolbar shows first */
-export const placeActs = (thread: ThreadSummary, boot: Bootstrap | null): ThreadAction[] => placeActionsOf(thread, boot?.accounts ?? []).map((x) => x.action);
+export const placeActs = (thread: ThreadSummary, boot: Boot | null): ThreadAction[] => placeActionsOf(thread, boot?.accounts ?? []).map((x) => x.action);
 
 /** The whole menu (a row's): read, star, the place's acts, Move to. `only`: just read and star, or just the place's acts */
 export function threadMenu(thread: ThreadSummary, o: ThreadActs, only?: "state" | "place"): MenuEntry[] {

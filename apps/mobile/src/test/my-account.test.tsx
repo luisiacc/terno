@@ -74,7 +74,7 @@ vi.mock("../../modules/terno-iap", () => ({
   },
 }));
 vi.mock("../host/expo", () => ({ restoreMark: { get: async () => false, set: async () => {} } }));
-vi.mock("../lib/boot", () => ({ useBoot: () => h.boot }));
+vi.mock("../lib/boot", () => ({ useBoot: () => h.boot, useCounts: () => h.boot?.counts ?? null }));
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: h.which }), useSwitchMailbox: () => async () => true }));
 vi.mock("../lib/pro", () => ({
   usePro: () => h.pro,

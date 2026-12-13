@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { answerFor, questionKey } from "./use-rpc";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("./use-shown", () => ({ useShown: () => true }));
+vi.mock("../client-context", () => ({ useClient: () => null }));
+const { answerFor, questionKey } = await import("./use-rpc");
 
 describe("the phone's answers (plan 375)", () => {
   // Astra's review, 4: the reader showed the last conversation's answer, or its failure, while the next one's was asked

@@ -3,7 +3,7 @@ import { FlashList } from "@shopify/flash-list";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useBoot } from "../../../lib/boot";
+import { useBoot, useCounts } from "../../../lib/boot";
 import { useMailScope } from "../../../lib/mail-scope";
 import { folderPageRows, type FolderRow } from "../../../lib/mailboxes";
 import { useRpc } from "../../../lib/use-rpc";
@@ -22,9 +22,10 @@ import { type } from "../../../ui/type";
 export default function Folders() {
   const p = usePalette();
   const boot = useBoot();
+  const allCounts = useCounts();
   const scope = useMailScope();
   const scoped = useRpc("counts.get", scope.ids ? { accounts: [...scope.ids] } : null, ["counts"]).data;
-  const counts = scope.ids ? scoped : boot?.counts;
+  const counts = scope.ids ? scoped : allCounts;
   const rows = useMemo(() => (boot && counts ? folderPageRows(scope.accounts, boot.folders, counts) : null), [boot, counts, scope.accounts]);
   return (
     <>

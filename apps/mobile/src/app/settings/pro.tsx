@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
 import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
-import { useBoot } from "../../lib/boot";
+import { useBoot, useCounts } from "../../lib/boot";
 import { haptic } from "../../lib/haptics";
 import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
 import { usePro } from "../../lib/pro";
@@ -26,6 +26,7 @@ import { snack } from "../../ui/snack-store";
  */
 export default function ProOffer() {
   const boot = useBoot();
+  const counts = useCounts();
   const router = useRouter();
   const pro = usePro();
   const sample = useMailbox().which === "demo";
@@ -33,7 +34,7 @@ export default function ProOffer() {
   // the sample mail sells nothing, so StoreKit isn't asked there
   const { flow, state } = useApplePurchase(!!boot && !!appStore && !sample);
   // the person's own Inbox unread, every account's, as the desktop's sidebar box counts it (plan 334; Codex's critique, 4)
-  const unread = boot && !sample ? boot.counts.inboxUnread : null;
+  const unread = counts && !sample ? counts.inboxUnread : null;
   // Terno's plans, read once as the page opens: the answer publishes a new boot, so never on the boot itself (Astra's
   // code review, 1)
   const reads = !!boot && !sample;

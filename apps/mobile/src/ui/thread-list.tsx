@@ -4,6 +4,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useMemo, type ReactElement } from "react";
 import { t } from "@terno/i18n";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { Freeze } from "react-freeze";
 import { useClient } from "../client-context";
 import { usePaged } from "../lib/use-paged";
 import { checkForMail, usePull } from "../lib/use-pull";
@@ -25,11 +26,13 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * (a later page that couldn't be had: Astra's step 2 review, 16) or in their place. The pull's indicator stays until the
  * list's answer has come, and a check or an ask that failed is said the same way (plan 400, Astra's review 12). `header`
  * sits over the rows (Search's Ask row, plan 380). `lines: false`: no hairline between rows (the Inbox, owner 2026-12-12).
+ * `active` false (a pill not chosen, plan 425): the rows are frozen as they were (nothing under them renders, the scroll
+ * stays) and the list notes changes instead of asking; the freeze is under `usePaged`, so the pause still reaches it.
  */
-export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, lines = true }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; lines?: boolean }) {
+export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, lines = true, active = true }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; lines?: boolean; active?: boolean }) {
   const p = usePalette();
   const client = useClient();
-  const { items, loading, error, list, stale } = usePaged(source, keep);
+  const { items, loading, error, list, stale } = usePaged(source, keep, active);
   const acts = useMemo<RowActs | undefined>(() => (place && list ? { place, list } : undefined), [place, list]);
   // a row archived or brought back by Undo: the rows below glide into place (list-motion)
   const flash = useFlashListMotion<(typeof items)[number]>();
@@ -45,35 +48,37 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
     </View>
   );
   return (
-    <FlashList
-      ref={flash}
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ backgroundColor: p.bg }}
-      contentContainerStyle={styles.content}
-      data={items}
-      extraData={acts}
-      keyExtractor={(x) => String(x.id)}
-      onEndReached={() => list?.more()}
-      onEndReachedThreshold={1}
-      // a row left swiped open closes as the list moves (swipe-open)
-      onScrollBeginDrag={swipeOpen.closeAny}
-      ListHeaderComponent={header}
-      {...(source && list ? { refreshing: pull.refreshing, onRefresh: pull.onRefresh } : {})}
-      ListEmptyComponent={
-        !source ? hint : loading ? waiting : failure ? (
-          <FailedLine where="list" text={failure} onRetry={pull.retry} />
-        ) : arriving && !error ? (
-          // an account's first download hasn't brought anything yet: it's coming, not empty (plan 379 §7)
-          <Empty inList text={arriving}>
-            <ActivityIndicator style={styles.arriving} />
-          </Empty>
-        ) : (
-          <Empty inList text={error ?? empty} />
-        )
-      }
-      ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
-      renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={!lines || index === 0} {...(acts ? { acts } : {})} inert={stale} />}
-    />
+    <Freeze freeze={!active}>
+      <FlashList
+        ref={flash}
+        contentInsetAdjustmentBehavior="automatic"
+        style={{ backgroundColor: p.bg }}
+        contentContainerStyle={styles.content}
+        data={items}
+        extraData={acts}
+        keyExtractor={(x) => String(x.id)}
+        onEndReached={() => list?.more()}
+        onEndReachedThreshold={1}
+        // a row left swiped open closes as the list moves (swipe-open)
+        onScrollBeginDrag={swipeOpen.closeAny}
+        ListHeaderComponent={header}
+        {...(source && list ? { refreshing: pull.refreshing, onRefresh: pull.onRefresh } : {})}
+        ListEmptyComponent={
+          !source ? hint : loading ? waiting : failure ? (
+            <FailedLine where="list" text={failure} onRetry={pull.retry} />
+          ) : arriving && !error ? (
+            // an account's first download hasn't brought anything yet: it's coming, not empty (plan 379 §7)
+            <Empty inList text={arriving}>
+              <ActivityIndicator style={styles.arriving} />
+            </Empty>
+          ) : (
+            <Empty inList text={error ?? empty} />
+          )
+        }
+        ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
+        renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={!lines || index === 0} {...(acts ? { acts } : {})} inert={stale} />}
+      />
+    </Freeze>
   );
 }
 

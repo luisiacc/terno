@@ -72,7 +72,7 @@ vi.mock("./primary-button", () => ({ PrimaryButton: "PrimaryButton" }));
 vi.mock("./reduce-motion", () => ({ useReduceMotion: () => reduced }));
 vi.mock("./thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
 vi.mock("./type", () => ({ type: {} }));
-vi.mock("./use-shown", () => ({ useShown: () => shown }));
+vi.mock("../lib/use-shown", () => ({ useShown: () => shown }));
 // Welcome's flow, or Show Setup Again's preview (plan 400): the real ways, the record as the stand-in above
 const { WELCOME_WAY, PREVIEW_WAY } = await import("../lib/onboarding");
 const closed = vi.fn();

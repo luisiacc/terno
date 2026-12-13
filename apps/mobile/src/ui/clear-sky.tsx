@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, ClipPath, Defs, G, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 import { metrics, usePalette } from "../theme";
-import { useShown } from "./use-shown";
+import { useShown } from "../lib/use-shown";
 
 /**
  * Plan 424: a clear What matters on the phone, the desktop's sky (plan 222): the horizon with the sun where the clock has it,

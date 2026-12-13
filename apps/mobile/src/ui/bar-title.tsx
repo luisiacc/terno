@@ -9,9 +9,18 @@ import { type } from "./type";
  * A tab's title in its bar, beside the bar's buttons rather than under them (plan 419's Inbox; What matters and People,
  * owner 2026-12-12): the page starts right under the bar, with no large title's band. `barTitled` is the screen's options
  * (`title` still names Back on the screens pushed over it); `BarTitle` puts the words at the bar's start, iOS's glass left
- * out, Android's own start slot.
+ * out, Android's own start slot. Plan 425: the options are the same object while the title and the bar's color are (a new
+ * one is set on the navigator again, which re-renders its header).
  */
-export const barTitled = (title: string, p: Palette) => ({ title, headerLargeTitleEnabled: false, headerTransparent: false, headerTitle: "", headerShadowVisible: false, headerStyle: { backgroundColor: p.bg } }) as const;
+export function barTitled(title: string, p: Palette) {
+  const key = `${p.bg} ${title}`;
+  let options = titled.get(key);
+  if (!options) titled.set(key, (options = titledOptions(title, p.bg)));
+  return options;
+}
+const titledOptions = (title: string, bg: string) => ({ title, headerLargeTitleEnabled: false, headerTransparent: false, headerTitle: "", headerShadowVisible: false, headerStyle: { backgroundColor: bg } }) as const;
+/** by color and title: as many as the mailboxes' names */
+const titled = new Map<string, ReturnType<typeof titledOptions>>();
 
 export function BarTitle({ children }: { children: ReactElement }) {
   if (Platform.OS === "ios")

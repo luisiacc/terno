@@ -21,7 +21,7 @@ vi.mock("react-native-svg", () => {
   return { default: el("svg"), Circle: el("circle"), ClipPath: el("clippath"), Defs: el("defs"), G: el("g"), Path: el("path"), RadialGradient: el("radialgradient"), Rect: el("rect"), Stop: el("stop") };
 });
 vi.mock("../theme", () => ({ usePalette: () => ({ ink: "#000", star: "#b56439" }), metrics: { gutter: 16 } }));
-vi.mock("./use-shown", () => ({ useShown: () => h.shown }));
+vi.mock("../lib/use-shown", () => ({ useShown: () => h.shown }));
 
 const { ClearSky } = await import("./clear-sky");
 

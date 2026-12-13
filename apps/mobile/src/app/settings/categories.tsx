@@ -7,7 +7,7 @@ import { Stack, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useClient } from "../../client-context";
-import { useBoot, useChangeSettings } from "../../lib/boot";
+import { useBoot, useChangeSettings, useCounts } from "../../lib/boot";
 import { useRpc } from "../../lib/use-rpc";
 import { markOf, usePalette } from "../../theme";
 import { Row, Section } from "../../ui/grouped";
@@ -29,6 +29,7 @@ export default function Categories() {
   const router = useRouter();
   const client = useClient();
   const boot = useBoot();
+  const counts = useCounts();
   const save = useChangeSettings();
   const stats = useRpc("categorize.stats", {}, ["categories", "counts"]).data;
   const kept = useRpc("putAway.kept", {}, ["categories"]).data?.senders;
@@ -69,7 +70,7 @@ export default function Categories() {
         </Section>
         <Section title={t("settings.tab.categories")} note={s.autoCategorize === "auto" ? t("settings.categories.footer.auto") : t("settings.categories.footer")}>
           {boot.categories.map((c, i) => {
-            const line = statsLine(stats?.find((x) => x.categoryId === c.id), boot.counts.categorySuggestions[c.id] ?? 0);
+            const line = statsLine(stats?.find((x) => x.categoryId === c.id), counts?.categorySuggestions[c.id] ?? 0);
             const lines = [...(line ? [line] : []), ...(!c.showInInbox ? [{ text: t("category.hiddenFromInboxBadge") }] : [])];
             return (
               <Row

@@ -1,7 +1,7 @@
 import { initials } from "@terno/client/format";
 import { t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
@@ -19,9 +19,10 @@ import { ripple } from "./kit";
  * `compose`: New message, from the list's account when it's one account's (§4). `settings`: you, as your initials, opening
  * Settings (§6), on the tabs' root screens. `more`: the screen's ⋯, its entries in the menu sheet (Search's Ask history,
  * plan 380). `lead`: a control of the screen's own, after Compose (the Inbox's Mailboxes ⌄, plan 419). iOS's own glass
- * buttons; plain ones in Android's bar.
+ * buttons; plain ones in Android's bar. Memoized (plan 425): drawn again, its toolbar's children are set on the navigator
+ * again, so a screen passes the same `compose`, `more` and `lead` while they say the same.
  */
-export function HeaderActions({ compose, settings = false, more, lead }: { compose?: { accountId?: number | null }; settings?: boolean; more?: MenuEntry[] | null; lead?: ReactElement }) {
+export const HeaderActions = memo(function HeaderActions({ compose, settings = false, more, lead }: { compose?: { accountId?: number | null }; settings?: boolean; more?: MenuEntry[] | null; lead?: ReactElement }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -70,6 +71,6 @@ export function HeaderActions({ compose, settings = false, more, lead }: { compo
       }}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({ row: { flexDirection: "row", alignItems: "center", gap: 20 } });

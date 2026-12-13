@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } from "react-native";
 import { appStore } from "../../modules/terno-iap";
 import { appleAct } from "../lib/apple-purchase";
-import { useBoot } from "../lib/boot";
+import { useBoot, useCounts } from "../lib/boot";
 import { useMailbox } from "../lib/mailbox-context";
 import { successHaptic } from "../lib/haptics";
 import { proStepNext, type ProStepNext } from "../lib/onboarding";
@@ -37,6 +37,7 @@ export function ProStep() {
   const onboarding = useOnboardingFlow();
   const addMailRoute = onboarding.way.route("add-mail") as Href;
   const boot = useBoot();
+  const counts = useCounts();
   const pro = usePro();
   // Welcome is never the sample mail; Show Setup Again can be over it, and there nothing is bought or restored, as in My
   // Account (plan 400, Astra's code review 6): neither StoreKit nor Terno's plans are asked (plan 421, Astra's code review, 8)
@@ -88,7 +89,7 @@ export function ProStep() {
     <>
       <Stack.Screen options={{ gestureEnabled: busy === null, headerBackVisible: busy === null, headerTintColor: palettes.dark.accent, headerRight: close ? () => <SchemeLock scheme="dark"><CloseButton onPress={close} /></SchemeLock> : undefined }} />
       <ProOfferPage
-        unread={boot?.counts.inboxUnread ?? null}
+        unread={counts?.inboxUnread ?? null}
         sample={sample}
         dock={
           <>

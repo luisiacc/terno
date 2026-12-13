@@ -24,6 +24,9 @@ type Row = Extract<PeopleRow, { kind: "person" }>;
  * holds its place while they're worked on. Read only while it's shown (`usePeopleList`); a refresh that fails says so
  * over the rows it keeps, with Try Again.
  */
+/** New message from any account (the same object each render: HeaderActions is memoized) */
+const ANY_ACCOUNT = {};
+
 export default function People() {
   const p = usePalette();
   const { state, store } = usePeopleList();
@@ -37,7 +40,7 @@ export default function People() {
       {/* the title beside you in the bar, no large title's band under it (owner, 2026-12-12) */}
       <Stack.Screen options={barTitled(t("people.title"), p)} />
       <LargeBarTitle title={t("people.title")} />
-      <HeaderActions compose={{}} settings />
+      <HeaderActions compose={ANY_ACCOUNT} settings />
       {!list && !failed ? (
         <Loading label={t("people.title")} />
       ) : (

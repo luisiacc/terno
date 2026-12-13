@@ -9,7 +9,7 @@ import { usePalette } from "../theme";
 import { Icon } from "./icon";
 import { Pill } from "./kit";
 import { type } from "./type";
-import { useShown } from "./use-shown";
+import { useShown } from "../lib/use-shown";
 
 /** Date.now(), once a second while `ticking` and the app is on the screen (nothing ticks otherwise) */
 function useNow(ticking: boolean): number {

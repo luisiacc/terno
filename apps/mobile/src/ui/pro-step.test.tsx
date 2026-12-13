@@ -87,7 +87,7 @@ vi.mock("expo-router", () => {
 vi.mock("../../modules/terno-iap", () => ({ appStore: h.store }));
 vi.mock("../host/expo", () => ({ restoreMark: { get: async () => false, set: async () => {} } }));
 vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { note: (change: unknown) => h.noted.push(change) } }));
-vi.mock("../lib/boot", () => ({ useBoot: () => h.boot }));
+vi.mock("../lib/boot", () => ({ useBoot: () => h.boot, useCounts: () => (h.boot as { counts?: unknown } | null)?.counts ?? null }));
 vi.mock("../lib/pro", () => ({ usePro: () => h.pro }));
 vi.mock("../lib/haptics", () => ({ successHaptic: h.haptic }));
 vi.mock("../client-context", () => ({ useClient: () => h.client }));

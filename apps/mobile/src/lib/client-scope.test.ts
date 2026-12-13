@@ -2,7 +2,7 @@ import type { PagedState, PagedThreads } from "@terno/client/paged";
 import type { LiveBootstrap } from "@terno/client/boot";
 import type { Bootstrap } from "@terno/core/rpc";
 import { describe, expect, it } from "vitest";
-import { accountScope, bootShown, pagedShown, type Held } from "./client-scope";
+import { accountScope, bootShown, pagedShown, steady, type Held } from "./client-scope";
 
 /** Astra's step 2 review, 12 and 13: what one client gave is never shown, kept or retried for another */
 describe("a screen's data is its client's", () => {
@@ -35,5 +35,28 @@ describe("a screen's data is its client's", () => {
     expect(shown).toMatchObject({ boot: null, failing: true });
     expect(shown.mine).toBe(liveB);
     expect(bootShown(snapA, { client: a, live: liveA }, b, a)).toMatchObject({ boot: snapA.boot, failing: false });
+  });
+});
+
+describe("the boot's halves keep their objects (plan 425)", () => {
+  const client = {};
+  const boot = (inboxUnread: number, dark = false) => ({ accounts: [{ id: 1 }], settings: { theme: dark ? "dark" : "light", spaces: [] }, counts: { inboxUnread, perAccount: { 1: inboxUnread } } }) as unknown as Bootstrap;
+
+  it("a counts event changes only the counts; the same snapshot again changes nothing; settings alike by content keep theirs", () => {
+    const one = steady(null, client, boot(3));
+    const two = steady(one, client, boot(4));
+    expect(two.boot).toBe(one.boot);
+    expect(two.counts).not.toBe(one.counts);
+    expect(two.counts.inboxUnread).toBe(4);
+    expect(steady(two, client, boot(4))).toBe(two);
+    const three = steady(two, client, boot(4, true));
+    expect(three.boot).not.toBe(two.boot);
+    expect(three.counts).toBe(two.counts);
+  });
+
+  it("another client's snapshot is never kept", () => {
+    const one = steady(null, client, boot(3));
+    const other = steady(one, {}, boot(3));
+    expect(other.boot).not.toBe(one.boot);
   });
 });

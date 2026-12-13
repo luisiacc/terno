@@ -1,5 +1,7 @@
+import { alike } from "@terno/client/alike";
 import type { LiveBootstrap } from "@terno/client/boot";
 import type { PagedState, PagedThreads, PageSource } from "@terno/client/paged";
+import type { Counts } from "@terno/core";
 import type { Bootstrap } from "@terno/core/rpc";
 
 /**
@@ -40,7 +42,26 @@ export function pagedShown(held: Held | null, client: object, key: string | null
 }
 
 /** What the provider shows for `client`: only its own snapshot, its own live store, and its own failure */
-export function bootShown(held: { client: object; boot: Bootstrap } | null, live: { client: object; live: LiveBootstrap } | null, failed: object | null, client: object) {
+/** plan 425: the app's boot without its counts (`useCounts` has them) */
+export type Boot = Omit<Bootstrap, "counts">;
+
+export interface HeldBoot {
+  client: object;
+  boot: Boot;
+  counts: Counts;
+}
+
+/** plan 425: a publish's snapshot, each half the object held before when it says the same (Codex review, 8) */
+export function steady(was: HeldBoot | null, client: object, next: Bootstrap): HeldBoot {
+  const { counts, ...boot } = next;
+  const mine = was && was.client === client ? was : null;
+  const sameBoot = mine !== null && alike(mine.boot, boot);
+  const sameCounts = mine !== null && alike(mine.counts, counts);
+  if (mine && sameBoot && sameCounts) return mine;
+  return { client, boot: sameBoot ? mine!.boot : boot, counts: sameCounts ? mine!.counts : counts };
+}
+
+export function bootShown<B = Bootstrap>(held: { client: object; boot: B } | null, live: { client: object; live: LiveBootstrap } | null, failed: object | null, client: object) {
   const boot = held && held.client === client ? held.boot : null;
   const mine = live && live.client === client ? live.live : null;
   return { boot, mine, failing: failed === client && !boot };

@@ -7,7 +7,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useClient } from "../../client-context";
-import { useBoot } from "../../lib/boot";
+import { useBoot, useCounts } from "../../lib/boot";
 import { useRpc } from "../../lib/use-rpc";
 import { markOf, usePalette } from "../../theme";
 import { CommitField } from "../../ui/commit-field";
@@ -29,6 +29,7 @@ export default function CategoryPage() {
   const router = useRouter();
   const client = useClient();
   const boot = useBoot();
+  const counts = useCounts();
   const { id } = useLocalSearchParams<{ id: string }>();
   const category = boot?.categories.find((c) => String(c.id) === id) ?? null;
   const stats = useRpc("categorize.stats", {}, ["categories", "counts"]).data;
@@ -72,7 +73,7 @@ export default function CategoryPage() {
   const offer = { devAi: boot.devAi ?? null, settings: s, accounts: boot.accounts };
   const noteOffered = categoryNoteOffered(offer);
   const noteOff = !noteOffered ? null : categoryNoteRead(offer) ? null : s.autoCategorize === "off" ? t("category.aiNote.off.smart") : t("category.aiNote.off.askAi");
-  const line = statsLine(stats?.find((x) => x.categoryId === category.id), boot.counts.categorySuggestions[category.id] ?? 0);
+  const line = statsLine(stats?.find((x) => x.categoryId === category.id), counts?.categorySuggestions[category.id] ?? 0);
 
   return (
     <>

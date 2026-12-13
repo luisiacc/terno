@@ -19,7 +19,7 @@ import { PrimaryButton } from "./primary-button";
 import { useReduceMotion } from "./reduce-motion";
 import { ThreadRowStill } from "./thread-row";
 import { type } from "./type";
-import { useShown } from "./use-shown";
+import { useShown } from "../lib/use-shown";
 
 const PAGES = 2;
 
