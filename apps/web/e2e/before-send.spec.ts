@@ -116,10 +116,17 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(body).toBeFocused();
     await line(page).getByTestId("before-send-fix").click();
     await expect(composer(page)).toContainText("Quoted text removed");
-    await composer(page).getByRole("button", { name: "Add it back" }).click();
+    // reached with Tab and pressed with Return: its place passes to the toggle that takes it, never the page (rating round
+    // 2), with no ring, as any focus the app moves (plan 54, Codex's code review)
+    await composer(page).getByTestId("compose-quote-include").focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(composer(page).getByTestId("compose-quote-include")).toBeFocused();
+    await expect(page.locator("html")).toHaveAttribute("data-focus-ring", "");
+    await page.keyboard.press("Enter");
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
-    // its place passes to the toggle that takes it, never the page (rating round 2)
     await expect(composer(page).getByTestId("compose-quote")).toBeFocused();
+    await expect(page.locator("html")).not.toHaveAttribute("data-focus-ring");
     // the quote's own Remove: the caret back in the text, so ⌘Z reaches it there too (Codex's code review)
     await composer(page).getByTestId("compose-quote").click();
     await composer(page).getByTestId("compose-quote-remove").click();
@@ -176,6 +183,12 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     const hidden = page.locator("[data-testid=snack]").filter({ hasText: "Hidden for this draft" });
     await expect(hidden).toBeVisible();
     await hidden.getByTestId("snack-action").click();
+    await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    // undone in the saved draft too, not only on screen (Codex's code review)
+    await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await openConversation(page);
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
     await x.click();
     await expect(line(page)).toHaveCount(0);

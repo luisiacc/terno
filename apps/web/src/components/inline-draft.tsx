@@ -2,6 +2,7 @@ import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
 import { accountLabels } from "~/lib/account-labels";
+import { hideFocusRing } from "~/lib/focus-ring";
 import { windowAccountList } from "~/state/space-scope";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -399,6 +400,8 @@ function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   useEffect(() => {
     if (!toToggle.current || !included) return;
     toToggle.current = false;
+    // a focus the app moves shows no ring, even after a Return that Tab reached it with (plan 54, Codex's code review)
+    hideFocusRing();
     document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(id)}"]`)?.focus();
   }, [included, id]);
   // the asides wrap one by one at the far end (justify-end); their right edge (pr-5: the padding and 1.5 more) on the
