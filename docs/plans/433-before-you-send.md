@@ -208,3 +208,7 @@ Eight findings across 433–435. For this plan:
 - **Not taken:** with single-key shortcuts on, Undo's snack says "press Z" while focus is back in the reply, where Z types. That's the snack's shared rule for every Undo (`spokenOf`, plan 188), not this series'. A fix belongs there.
 
 Two rounds was the bound; round 2's fixes weren't reviewed again.
+
+## The owner's call after rating round 2: "replied" stays
+
+Raters called "Ben replied · Read it" redundant while Ben's message was visible above the composer. The owner kept the rule (2026-12-13): the line shows for a newer unread reply, wherever it is on screen. A message that has scrolled into view isn't necessarily read, and Read it is the way to it. The rating capture made this case by marking the conversation unread by hand.
