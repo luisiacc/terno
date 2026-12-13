@@ -56,11 +56,12 @@ describe("plan 437 §10: Settings → Sounds & Haptics", () => {
     ]);
     expect(rows(back!).map((r) => r.label)).toEqual([t("mobile.sound.bubble"), t("mobile.sound.marimba"), t("mobile.sound.wood"), t("mobile.sound.felt"), t("mobile.sound.air")]);
     expect(rows(back!).map((r) => r.accessory.on)).toEqual([false, false, true, false, false]);
+    // the one already chosen plays too (Codex's code review of §11, 8)
+    rows(back!)[2]!.onPress!();
     rows(open!)[2]!.onPress!();
     rows(back!)[1]!.onPress!();
-    rows(back!)[2]!.onPress!();
-    expect(h.changes).toEqual([{ open: "glass" }, { back: "marimba" }, { back: "wood" }]);
-    expect(h.heard).toEqual(["open:glass", "back:marimba", "back:wood"]);
+    expect(h.changes).toEqual([{ back: "wood" }, { open: "glass" }, { back: "marimba" }]);
+    expect(h.heard).toEqual(["back:wood", "open:glass", "back:marimba"]);
   });
 
   it("with Sounds off, no choices", () => {

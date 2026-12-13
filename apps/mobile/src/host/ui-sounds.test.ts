@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
   session: null as Promise<void> | null,
   // the iOS module, where it's built: what it was asked
   open: "glass",
-  native: null as { warm: (name: string) => void; play: (name: string, volume: number) => void; stop: () => void; forget: () => void } | null,
+  native: null as { keep: (names: string[]) => void; play: (name: string, volume: number) => void; stop: () => void; forget: () => void } | null,
   asked: [] as string[],
 }));
 vi.mock("../../modules/terno-feedback", () => ({
@@ -194,7 +194,7 @@ describe("plan 437 §8: the sounds for opening an email and going back, through 
 
 describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
   const native = () => ({
-    warm: (name: string) => void h.asked.push(`warm:${name}`),
+    keep: (names: string[]) => void h.asked.push(`keep:${names.join(",")}`),
     play: (name: string, volume: number) => void h.asked.push(`play:${name}@${volume}`),
     stop: () => void h.asked.push("stop"),
     forget: () => void h.asked.push("forget"),
@@ -224,7 +224,8 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     ui.back();
     expect(h.asked).toEqual([]);
     h.state = "active";
-    h.native = { ...native(), play: () => { throw new Error("no sound"); } };
+    h.native = { ...native(), play: () => { throw new Error("no sound"); }, keep: () => { throw new Error("gone"); } };
+    expect(() => ui.warm()).not.toThrow();
     expect(() => ui.open()).not.toThrow();
   });
 
@@ -240,7 +241,7 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     h.record.forEach((l) => l());
     h.sounds = true;
     h.record.forEach((l) => l());
-    expect(h.asked).toEqual(["warm:open-glass", "warm:back-wood", "stop", "forget", "warm:open-glass", "warm:back-wood"]);
+    expect(h.asked).toEqual(["keep:open-glass,back-wood", "stop", "forget", "keep:open-glass,back-wood"]);
   });
 
   it("warms the chosen pair once, and again only when a choice changes; nothing to warm without the module", async () => {
@@ -251,6 +252,17 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     ui.warm();
     h.open = "felt";
     h.record.forEach((l) => l());
-    expect(h.asked).toEqual(["warm:open-glass", "warm:back-wood", "warm:open-felt", "warm:back-wood"]);
+    expect(h.asked).toEqual(["keep:open-glass,back-wood", "keep:open-felt,back-wood"]);
+  });
+
+  it("launched with Sounds off: nothing readied, and turning it on readies the pair (Codex's code review of §11, 6)", async () => {
+    h.native = native();
+    h.sounds = false;
+    const ui = await sounds();
+    ui.warm();
+    expect(h.asked).toEqual([]);
+    h.sounds = true;
+    h.record.forEach((l) => l());
+    expect(h.asked).toEqual(["keep:open-glass,back-wood"]);
   });
 });

@@ -9,6 +9,7 @@ describe("plan 437: this phone's sounds and haptics", () => {
 
   it("reads what was written; what's missing or unknown (a sound a later build dropped, Wood for opening) is its default", () => {
     expect(feedbackOf(JSON.stringify({ haptics: false, sounds: false, open: "glass", back: "wood" }))).toEqual({ haptics: false, sounds: false, open: "glass", back: "wood" });
+    expect(feedbackOf(JSON.stringify({ open: "marimba", back: "air" }))).toEqual({ ...DEFAULT_FEEDBACK, open: "marimba", back: "air" });
     expect(feedbackOf(JSON.stringify({ haptics: "no", open: "wood", back: "chime" }))).toEqual(DEFAULT_FEEDBACK);
     expect(feedbackOf(JSON.stringify({ sounds: false }))).toEqual({ ...DEFAULT_FEEDBACK, sounds: false });
   });

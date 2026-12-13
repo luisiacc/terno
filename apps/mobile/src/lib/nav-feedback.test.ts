@@ -206,7 +206,7 @@ describe("plan 437 §6: opening a conversation", () => {
     render(true);
     focus();
     expect(h.felt).toEqual(["back", "open"]);
-     screenLeft("reader-2", undefined, false);
+    screenLeft("reader-2", undefined, false);
   });
 
   it("a conversation never shown for real leaves without its sound", () => {

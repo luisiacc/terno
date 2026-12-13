@@ -9,11 +9,11 @@ export type HapticKind = "soft" | "light" | "medium" | "rigid" | "heavy" | "sele
  * expo-haptics there.
  */
 declare class TernoFeedbackModule extends NativeModule {
-  /** a bundled sound (`open-felt`) loaded and readied, off JS's thread */
-  warm(name: string): void;
+  /** the chosen pair (`open-felt`, `back-wood`) loaded and readied, off JS's thread; any other let go once quiet */
+  keep(names: string[]): void;
   /** plays it from its start at `volume` (0–1); returns at once */
   play(name: string, volume: number): void;
-  /** whatever is sounding stops */
+  /** whatever is sounding, or asked for and not yet started, stops */
   stop(): void;
   /** stopped and let go */
   forget(): void;

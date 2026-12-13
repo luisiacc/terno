@@ -26,6 +26,7 @@ let watching = false;
  *
  * On iOS, the `terno-feedback` module: AVAudioPlayers in the ambient session (mixing with what's playing, silent on
  * silent, wherever the phone's audio goes), the chosen pair loaded and readied ahead (`warm`), so a sound only starts.
+ * A play asked for just before a stop never starts (the module's own generation).
  *
  * Elsewhere (Android until the module's step), expo-audio: a player per sound, made as it plays and freed when it finishes
  * (or a moment after, if it never says), so none is open while the app is idle, in the reel's session (plan 398).
@@ -46,14 +47,16 @@ export const uiSounds = {
    * mounts, and again as Sounds comes back on or a choice changes (nothing otherwise)
    */
   warm(): void {
-    if (!feedbackNative || !feedbackRecord.get().sounds) return;
+    if (!feedbackNative) return;
+    // listening even with Sounds off, so turning it on readies the pair (Codex's code review of §11, 6)
     watch();
+    if (!feedbackRecord.get().sounds) return;
     const { open, back } = feedbackRecord.get();
     const pair = `open-${open} back-${back}`;
     if (pair === warmed) return;
     warmed = pair;
-    feedbackNative.warm(`open-${open}`);
-    feedbackNative.warm(`back-${back}`);
+    // the module keeps only these, readied; another tried in Settings goes once it's quiet
+    quietly(() => feedbackNative?.keep([`open-${open}`, `back-${back}`]));
   },
 };
 
