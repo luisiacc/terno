@@ -94,15 +94,15 @@ test("plan 320 (the post-quantum review, G7): Electron's Node signs ML-DSA-65 th
   expect(signed).toEqual({ name: "ML-DSA-65", bytes: 3309 });
 });
 
-test("the window follows the design and the theme: Lumen by default (opaque, its faces in the bundle), macOS on the vibrancy, remembered", async () => {
+test("the window follows the design and the theme: Atelier by default (opaque, its faces in the bundle), macOS on the vibrancy, remembered", async () => {
   const file = join(userData, "appearance.json");
   const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
-  // a new profile: Lumen in its own colors, painted by theme.js, its faces loaded from app:// (packed, not fetched)
-  expect(await page.evaluate(() => document.documentElement.dataset.design)).toBe("lumen");
-  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("lumen-light");
-  await expect.poll(() => page.evaluate(() => document.fonts.check('700 24px "Figtree Variable"'))).toBe(true);
-  expect(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes("Figtree") && f.status === "loaded"))).toBe(true);
-  // Lumen's paper sidebar is opaque: no native vibrancy behind it
+  // a new profile: Atelier in its own colors (plan 358), painted by theme.js, its faces loaded from app:// (packed, not fetched)
+  expect(await page.evaluate(() => document.documentElement.dataset.design)).toBe("atelier");
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("atelier-light");
+  await expect.poll(() => page.evaluate(() => document.fonts.check('600 24px "Instrument Sans Variable"'))).toBe(true);
+  expect(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes("Instrument Sans") && f.status === "loaded"))).toBe(true);
+  // Atelier's sidebar is opaque: no native vibrancy behind it
   await expect.poll(read).toMatchObject({ themeSource: "system", vibrancy: false });
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-vibrancy"))).toBe(false);
   // macOS: Terno Light sits on the native vibrancy
