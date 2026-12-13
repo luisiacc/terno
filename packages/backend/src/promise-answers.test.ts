@@ -65,6 +65,8 @@ async function setup(o: { dated?: boolean; followups?: boolean } = {}) {
   await client.call("settings.update", { dated: { enabled: false }, followups: { enabled: false } });
   if (o.dated ?? true) await client.call("settings.update", { dated: { enabled: true } });
   if (o.followups ?? true) await client.call("settings.update", { followups: { enabled: true } });
+  // plan 324: Earlier starts closed; these read the history, so open it
+  await client.call("settings.update", { today: { finished: true } });
   clock.now += 120_000;
   cleanups.push(async () => {
     await backend.stop();

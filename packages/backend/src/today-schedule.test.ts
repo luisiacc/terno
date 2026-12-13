@@ -47,6 +47,8 @@ async function setup() {
   await client.call("settings.update", { ai: { provider: "fake", model: "demo" } });
   await client.call("settings.update", { dated: { enabled: true } });
   await client.call("settings.update", { followups: { enabled: true } });
+  // plan 324: Earlier starts closed; these read the history, so open it
+  await client.call("settings.update", { today: { finished: true } });
   clock.now += 120_000;
   cleanups.push(async () => {
     await backend.stop();

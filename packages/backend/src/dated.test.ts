@@ -2260,6 +2260,8 @@ describe("plan 210 (iteration 3, revision 4): a promise its person replaced, thr
   it("Sam's methods section closes as replaced, Ingrid's Chapter 2 is the row, and the history says Replaced", async () => {
     const { backend, client, model, receive, read, raw, clock } = await setup();
     await client.call("settings.update", { followups: { enabled: true } });
+    // plan 324: Earlier starts closed; these read the history, so open it
+    await client.call("settings.update", { today: { finished: true } });
     const ingrid = { name: "Ingrid Vasquez-Lund", email: "ivasquezlund@halvorsen.test" };
     const text = "Sam,\n\nI didn't see the methods section on Wednesday. Let's skip the piecemeal version: please send me a full draft of Chapter 2 by Monday.\n\nIngrid";
     model.answer = (req) => {
@@ -2982,6 +2984,8 @@ describe("plan 210 (iteration 2): duplicates, a broken promise, early and one ti
   it("an errand read as a bill and as your promise is one row, its canonical's; Done closes both at once and Undo brings both back; a stale revision changes neither", async () => {
     const { backend, client, model, receive, read, raw, clock } = await setup();
     await client.call("settings.update", { followups: { enabled: true } });
+    // plan 324: Earlier starts closed; these read the history, so open it
+    await client.call("settings.update", { today: { finished: true } });
     model.answer = () => reply([trip]);
     const thread = await receive({ from: school, subject: "Field trip", bodyText: "Please send the signed slip and $12 for the bus by Friday." });
     await read();
@@ -3100,6 +3104,8 @@ describe("What matters' history (plan 210)", () => {
   /** n bills on their own conversations, read and showing (Deadlines) */
   async function bills(n: number) {
     const s = await setup();
+    // plan 324: Earlier starts closed; these read the history, so open it
+    await s.client.call("settings.update", { today: { finished: true } });
     s.model.answer = () => reply([bill]);
     const threads: number[] = [];
     for (let i = 0; i < n; i++) threads.push(await s.receive({ subject: `Bill ${i}` }));
@@ -3161,6 +3167,8 @@ describe("What matters' history (plan 210)", () => {
 
   it("plan 210 (iteration 2): a line per closed item, while its conversation's other item is still open; a held row, Spam and Trash have none", async () => {
     const s = await setup();
+    // plan 324: Earlier starts closed; these read the history, so open it
+    await s.client.call("settings.update", { today: { finished: true } });
     const renew: Item = { kind: "renew", text: "Renew the plan", quote: "electricity bill", due: "2026-11-21", time: null };
     s.model.answer = () => reply([bill, renew]);
     const two = await s.receive({ subject: "Two" });
