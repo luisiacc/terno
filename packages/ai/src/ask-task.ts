@@ -193,3 +193,40 @@ export function taskTurnTask(input: TaskTurnInput): StructuredTask<TurnWire, Tas
     },
   };
 }
+
+// ─── The offline model (demo mode, tests) ───────────────────────────────────────────────────────────────────────────────
+
+const FAKE_EMPTY = { anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null };
+const FAKE_STOP = new Set(["the", "a", "an", "my", "his", "her", "their", "email", "mail", "message", "about", "on", "of", "from", "el", "la", "lo", "de", "del", "correo"]);
+/** "tomorrow at 10", "on Friday", "today at 9:30", at the sentence's end: what a send later or a reminder says */
+const FAKE_WHEN = /\s+((?:tomorrow|today|tonight|later|next week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))(?:\s+at\s+\d{1,2}(?::\d{2})?(?:\s*[ap]m)?)?)$/i;
+
+/**
+ * Plan 446: a handful of sentence shapes, copied as typed, so demo mode and e2e run the whole task path with no key.
+ * Anything else it doesn't know is unsupported, as a cautious model would say.
+ */
+export function fakePlanTask(prompt: string): TaskPlanWire {
+  const sentence = (/<sentence>([\s\S]*?)<\/sentence>/.exec(prompt)?.[1] ?? "").trim();
+  const base: TaskPlanWire = { exit: "task", mode: null, people: [], indirect: null, from: null, source: null, summarize: false, say: null, when: null, sendLater: false };
+  let m: RegExpExecArray | null;
+  if ((m = /^(?:please\s+)?remind me\s+(.+?)\s+(?:about|of)\s+(.+)$/i.exec(sentence))) return { ...base, mode: "remind", when: m[1]!, source: { topic: m[2]!, latest: false, cited: null } };
+  if ((m = /^reply to\s+([\p{L}]+)(?:['’]s)?(?:\s+(?:email|message|mail))?(?:\s+about\s+(.+?))?\s+(?:saying|that)\s+(.+)$/iu.exec(sentence)))
+    return { ...base, mode: "reply", people: [{ words: m[1]!, role: "sourceSender" }], source: m[2] ? { topic: m[2], latest: false, cited: null } : null, say: m[3]! };
+  if ((m = /^forward\s+(.+?)\s+to\s+(.+?)(?:\s+(?:saying|that)\s+(.+))?$/i.exec(sentence))) return { ...base, mode: "forward", people: [{ words: m[2]!, role: "to" }], source: { topic: m[1]!, latest: false, cited: null }, say: m[3] ?? null };
+  if ((m = /^escr[ií]bele a\s+(.+?)\s+que\s+(.+)$/iu.exec(sentence))) return { ...base, mode: "new", people: [{ words: m[1]!, role: "to" }], say: m[2]! };
+  if ((m = /\b(?:write|draft|email|compose|send)\b.*\b(?:to|for)\s+(.+?)\s+(?:saying|that|telling (?:him|her|them))\s+(.+)$/i.exec(sentence))) {
+    const when = /\bsend\b/i.test(sentence) ? FAKE_WHEN.exec(m[2]!)?.[1] : undefined;
+    const say = when ? m[2]!.slice(0, -when.length).trim() : m[2]!;
+    return { ...base, mode: "new", people: [{ words: m[1]!, role: "to" }], say, ...(when ? { when, sendLater: true } : {}) };
+  }
+  return { ...base, exit: "unsupported" };
+}
+
+/** The loop, offline: search the email's words (else the person's), then answer with the first thread shown, or nothing. */
+export function fakeTaskTurn(prompt: string): TurnWire {
+  const none = { findPeople: [], searchThreads: [], readThread: [] };
+  if (/searchThreads \[/.test(prompt)) return { ...none, answer: /\bt1: "/.test(prompt) ? { result: "ready", source: ["t1"], to: [], sourceSender: [] } : { result: "notFound", source: [], to: [], sourceSender: [] } };
+  const about = /the email it's about: "([^"]*)"/.exec(prompt)?.[1] ?? /s1: "([^"]*)"/.exec(prompt)?.[1] ?? "";
+  const words = about.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !FAKE_STOP.has(w));
+  return { ...none, searchThreads: words.length ? [{ terms: [], ...FAKE_EMPTY, anyOf: [words.slice(0, 4)] }] : [], answer: words.length ? null : { result: "notFound", source: [], to: [], sourceSender: [] } };
+}

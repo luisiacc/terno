@@ -1,6 +1,7 @@
 import { normalizeText } from "@terno/core";
 import { keyRef } from "@terno/i18n";
 import { fakeAnswer, fakeAskPlan, isAnswerRequest } from "./ask";
+import { fakePlanTask, fakeTaskTurn } from "./ask-task";
 import { fakeActionPlan, fakeCheck } from "./actions";
 import { fakeSentMail } from "./followups";
 import { fakeTheirMail } from "./their-promises";
@@ -126,6 +127,8 @@ export function fakeTransport(options: { failFirstAttempt?: boolean } = {}): Mod
       if (schema?.name === "preference_matches") return { text: JSON.stringify(fakeMatch(prompt)), stop: "end" };
       if (schema?.name === "wanted_mail") return { text: JSON.stringify(fakeWanted(prompt)), stop: "end" };
       if (schema?.name === "ask_plan") return { text: JSON.stringify(fakeAskPlan(prompt)), stop: "end" };
+      if (schema?.name === "ask_task") return { text: JSON.stringify(fakePlanTask(prompt)), stop: "end" };
+      if (schema?.name === "ask_task_turn") return { text: JSON.stringify(fakeTaskTurn(prompt)), stop: "end" };
       if (schema?.name === "voice_judgment") return { text: JSON.stringify(fakeJudgment(prompt)), stop: "end" };
       if (schema?.name === "parse_intent") return { text: JSON.stringify(fakeIntent(prompt)), stop: "end" };
       if (schema?.name === "draft_read") {
