@@ -1,7 +1,9 @@
 import { formatNumber } from "@terno/i18n";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
 import { metrics, usePalette } from "../theme";
+import { useReduceMotion } from "./reduce-motion";
 import { type } from "./type";
 
 export interface PillTab<K extends string> {
@@ -14,44 +16,77 @@ export interface PillTab<K extends string> {
 /**
  * Plan 419 §2: soft pills choosing among a screen's peers (the Inbox's Inbox · Newsletters · Promotions · All): the
  * chosen one on the accent's tint in accent ink, the others on the quiet fill in secondary ink, each with its unread
- * inside, no line under the row (owner, 2026-12-12). A press ticks (a selection haptic) only when it changes the choice; the row scrolls
- * sideways when it doesn't fit (large type, longer words). The list under it swaps without motion: peers, not a push.
+ * inside, no line under the row (owner, 2026-12-12). The row scrolls sideways when it doesn't fit (large type, longer
+ * words). The list under it swaps without motion: peers, not a push.
  */
 export function PillTabs<K extends string>({ tabs, chosen, onChoose, label }: { tabs: readonly PillTab<K>[]; chosen: K; onChoose: (key: K) => void; label: string }) {
   const p = usePalette();
   return (
     <View style={[styles.bar, { backgroundColor: p.bg }]}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityRole="tablist" accessibilityLabel={label}>
-        {tabs.map((tab) => {
-          const on = tab.key === chosen;
-          const said = tab.count > 0 ? `${tab.label}, ${formatNumber(tab.count)}` : tab.label;
-          return (
-            // a 44 pt target round a 32 pt pill (Astra's review of plan 419, 13): the ScrollView would clip a hitSlop
-            <Pressable
-              key={tab.key}
-              accessibilityRole="tab"
-              accessibilityLabel={said}
-              accessibilityState={{ selected: on }}
-              onPress={() => {
-                if (on) return;
-                haptic.selection();
-                onChoose(tab.key);
-              }}
-              style={styles.target}
-            >
-              {({ pressed }) => (
-                <View style={[styles.pill, { backgroundColor: on ? p.pill : p.fill, opacity: pressed && !on ? 0.7 : 1 }]}>
-                  <Text numberOfLines={1} style={[type.subhead, styles.text, { color: on ? p.accent : p.ink2 }, on && styles.on]}>
-                    {tab.label}
-                    {tab.count > 0 && <Text style={styles.count}>{`  ${formatNumber(tab.count)}`}</Text>}
-                  </Text>
-                </View>
-              )}
-            </Pressable>
-          );
-        })}
+        {tabs.map((tab) => (
+          <Pill key={tab.key} tab={tab} on={tab.key === chosen} onChoose={() => onChoose(tab.key)} />
+        ))}
       </ScrollView>
     </View>
+  );
+}
+
+/** pressed in: a quick squish */
+const SQUISH = { duration: 90, easing: Easing.out(Easing.quad) } as const;
+/**
+ * let go: past full size and home, the bubble's bounce, done within the 100 ms motion cap (a spring's tail rings for
+ * hundreds of ms: Astra's code review, 4)
+ */
+export const RELEASE = [
+  { to: 1.02, duration: 55, easing: Easing.out(Easing.quad) },
+  { to: 1, duration: 45, easing: Easing.inOut(Easing.quad) },
+] as const;
+
+/**
+ * Plan 437 §4: a pill that feels like a bubble (the owner: "the touch needs to feel more bubbly"). Soft down, crisp up: a
+ * finger landing on another pill gives the soft `press` and squishes it to 0.94 (dimmed too, as before); letting go
+ * springs it back, and a press that chose it gives the `pop` (VoiceOver's activation too, which never presses in). The
+ * pill already chosen does nothing. Reduce Motion: the dim without the squish, the haptics stay.
+ */
+export function Pill({ tab, on, onChoose }: { tab: PillTab<string>; on: boolean; onChoose: () => void }) {
+  const p = usePalette();
+  const reduced = useReduceMotion();
+  const scale = useSharedValue(1);
+  const squished = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const said = tab.count > 0 ? `${tab.label}, ${formatNumber(tab.count)}` : tab.label;
+  return (
+    // a 44 pt target round a 32 pt pill (Astra's review of plan 419, 13): the ScrollView would clip a hitSlop
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={said}
+      accessibilityState={{ selected: on }}
+      onPressIn={() => {
+        if (on) return;
+        haptic.press();
+        if (!reduced) scale.value = withTiming(0.94, SQUISH);
+      }}
+      onPressOut={() => {
+        // only what squished bounces back
+        if (on || reduced) return;
+        scale.value = withSequence(...RELEASE.map(({ to, ...timing }) => withTiming(to, timing)));
+      }}
+      onPress={() => {
+        if (on) return;
+        haptic.pop();
+        onChoose();
+      }}
+      style={styles.target}
+    >
+      {({ pressed }) => (
+        <Animated.View style={[styles.pill, { backgroundColor: on ? p.pill : p.fill, opacity: pressed && !on ? 0.7 : 1 }, squished]}>
+          <Text numberOfLines={1} style={[type.subhead, styles.text, { color: on ? p.accent : p.ink2 }, on && styles.on]}>
+            {tab.label}
+            {tab.count > 0 && <Text style={styles.count}>{`  ${formatNumber(tab.count)}`}</Text>}
+          </Text>
+        </Animated.View>
+      )}
+    </Pressable>
   );
 }
 

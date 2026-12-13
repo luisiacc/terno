@@ -41,6 +41,7 @@ import type { ReaderLink } from "../lib/reader-protocol";
 import { notices } from "../host/phone-notices";
 import { type } from "../ui/type";
 import { haptic } from "../lib/haptics";
+import { useConversationFeedback } from "../lib/nav-feedback";
 
 /**
  * The conversation (design 04-reader), pushed with iOS's own transition in whichever tab's stack opened it: its subject,
@@ -49,6 +50,7 @@ import { haptic } from "../lib/haptics";
  * natively, each with its quoted history folded (plan 318) and its files listed to open in place. The toolbar acts on
  * the conversation as its row's menu does, from the list it was opened from (`from`), and goes back once it's left that
  * list (iOS Mail's). Opening it marks it read, once, as the desktop does; the lists under it follow from their answers.
+ * Opening it and leaving it by Back are felt and heard (plan 437).
  */
 export function Reader({ tab }: { tab: ListTab }) {
   const p = usePalette();
@@ -70,6 +72,8 @@ export function Reader({ tab }: { tab: ListTab }) {
   // plan 382 (Astra's review, 9): a conversation outside the space (switched with it open) isn't shown, read or acted on
   const { ids } = useSpace();
   const outside = data !== undefined && outsideSpace(ids, data.thread.accountId);
+  // plan 437: opening it, loaded and here for real, is felt and heard (leaving it by Back too: `ScreenFeedback`)
+  useConversationFeedback(valid && loaded && !preview && !outside);
   const looked = useRef(false);
   // a new opening (back to it from a pushed screen) reads it again
   useFocusEffect(useCallback(() => () => void (looked.current = false), []));

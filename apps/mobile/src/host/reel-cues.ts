@@ -1,5 +1,6 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 import { haptic } from "../lib/haptics";
+import { feedbackRecord } from "./feedback-record";
 import type { ReelCues, ReelHaptic, ReelSound } from "../lib/matters-reel";
 import tick1 from "../../assets/sounds/tick-1.wav";
 import tick2 from "../../assets/sounds/tick-2.wav";
@@ -34,13 +35,17 @@ const SEEK_LATE = 120;
  * for a skip, Reduce Motion or a screen reader) and close when it stops: its page left, or its sounds done (on Android
  * an open player polls its status, Astra's code review, 3). The session mixes with what's playing and keeps a silenced
  * phone silent. A cue before the players are ready, or after a failure to open them, is felt but not heard; a sound
- * asked for before a stop never starts after it (review, 2). The haptics never fail a cue.
+ * asked for before a stop never starts after it (review, 2). The haptics never fail a cue. With Settings → Sounds &
+ * Haptics' Sounds off (plan 437), no players open and nothing sounds, and turning it off mid-run stops the run's sounds;
+ * the haptics follow their own switch.
  */
 export function reelCues(): ReelCues {
   const players = new Map<ReelSound, AudioPlayer>();
   let opening: Promise<boolean> | null = null;
   // bumped by each stop: an opening or a seek that finishes after it does nothing (and closes what the opening made)
   let generation = 0;
+  // plan 437: while it holds players, Sounds turned off is a stop (its opening and seeks then do nothing: Astra's code review, 3)
+  let unwatch: (() => void) | null = null;
   const close = () => {
     for (const p of players.values()) dispose(p);
     players.clear();
@@ -48,10 +53,14 @@ export function reelCues(): ReelCues {
   const stop = () => {
     generation++;
     opening = null;
+    unwatch?.();
+    unwatch = null;
     close();
   };
   return {
     prepare() {
+      if (!feedbackRecord.get().sounds) return Promise.resolve(false);
+      unwatch ??= feedbackRecord.subscribe(() => !feedbackRecord.get().sounds && stop());
       const mine = generation;
       opening ??= (async () => {
         try {
@@ -78,7 +87,7 @@ export function reelCues(): ReelCues {
     play(cue) {
       if (cue.haptic) FEEL[cue.haptic]();
       const player = cue.sound ? players.get(cue.sound) : undefined;
-      if (!player || !player.isLoaded) return;
+      if (!player || !player.isLoaded || !feedbackRecord.get().sounds) return;
       const mine = generation;
       const asked = Date.now();
       void player.seekTo(0).then(() => {

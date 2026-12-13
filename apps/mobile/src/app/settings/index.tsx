@@ -73,7 +73,8 @@ export default function Settings() {
             <Row first={false} icon="snippet" label={t("settings.tab.snippets")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/snippets" as Href)} />
           </Section>
           <Section title={t("mobile.settings.app")}>
-            <Row first icon="about" label={t("mobile.settings.about")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/about" as Href)} />
+            <Row first icon="sound" label={t("mobile.sounds.title")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/sounds" as Href)} />
+            <Row first={false} icon="about" label={t("mobile.settings.about")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/about" as Href)} />
             {/* plan 400: the onboarding again, as a preview that changes nothing (the desktop's Help → Show Setup Again) */}
             <Row first={false} icon="setup" label={t("menu.showSetup")} accessory={{ kind: "next" }} onPress={() => router.push("/setup" as Href)} />
           </Section>

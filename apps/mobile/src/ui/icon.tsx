@@ -49,6 +49,8 @@ const ICONS = {
   add: { ios: "plus.circle", android: "add_circle" },
   general: { ios: "gearshape", android: "settings" },
   about: { ios: "info.circle", android: "info" },
+  // plan 437: Settings → Sounds & Haptics
+  sound: { ios: "speaker.wave.2", android: "volume_up" },
   setup: { ios: "hand.wave", android: "waving_hand" },
   write: { ios: "sparkles", android: "auto_awesome" },
   pen: { ios: "pencil.line", android: "edit" },

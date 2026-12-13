@@ -29,6 +29,7 @@ import { SwipeRow } from "../ui/swipe-row";
 import { ThreadRow } from "../ui/thread-row";
 import { whenBeside } from "../ui/row-layout";
 import { type } from "../ui/type";
+import { backByHand } from "../lib/nav-feedback";
 
 /**
  * Where a person's conversations are listed from: every place (All Mail), so an act in the reader goes back only when a
@@ -62,7 +63,13 @@ export function Person({ tab }: { tab: ListTab }) {
       <>
         {title}
         <Empty text={t("mobile.people.gone")}>
-          <Pill label={t("menu.back")} onPress={() => router.back()} />
+          <Pill
+            label={t("menu.back")}
+            onPress={() => {
+              backByHand();
+              router.back();
+            }}
+          />
         </Empty>
       </>
     );

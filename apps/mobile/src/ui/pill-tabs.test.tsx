@@ -1,14 +1,24 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The Inbox's pills, rendered by hand: what a press is felt as (plan 419: the owner asked for haptics on them) */
+/** The Inbox's pills, rendered by hand: what a press is felt as (plan 419; plan 437: soft down, crisp up) */
 const felt: string[] = [];
+const h = vi.hoisted(() => ({ reduced: false, scale: { value: 1 } as { value: unknown } }));
 vi.mock("react-native", () => ({ Pressable: "Pressable", ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
-vi.mock("../lib/haptics", () => ({ haptic: { selection: () => void felt.push("selection") } }));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: "Animated.View" },
+  Easing: { out: () => "out", inOut: () => "inOut", quad: "quad" },
+  useSharedValue: () => h.scale,
+  useAnimatedStyle: () => ({}),
+  withTiming: (to: number, config: { duration: number }) => ({ timing: to, duration: config.duration }),
+  withSequence: (...steps: unknown[]) => ({ sequence: steps }),
+}));
+vi.mock("../lib/haptics", () => ({ haptic: { press: () => void felt.push("press"), pop: () => void felt.push("pop") } }));
 vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 20 } }));
+vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 vi.mock("./type", () => ({ type: {} }));
 
-const { PillTabs } = await import("./pill-tabs");
+const { PillTabs, Pill, RELEASE } = await import("./pill-tabs");
 
 function* elements(node: ReactNode): Generator<ReactElement<Record<string, unknown>>> {
   if (Array.isArray(node)) for (const n of node) yield* elements(n);
@@ -23,29 +33,74 @@ const tabs = [
   { key: "newsletters", label: "Newsletters", count: 0 },
 ] as const;
 
+/** each pill's Pressable, as the row's `Pill`s draw them */
+function pressables(chosen: "main" | "newsletters", onChoose: (k: string) => void = () => {}) {
+  const pills = [...elements(PillTabs({ tabs, chosen, onChoose, label: "Inbox" }))].filter((e) => e.type === Pill);
+  return pills.map((pill) => [...elements(Pill(pill.props as Parameters<typeof Pill>[0]))].find((e) => e.type === "Pressable")!);
+}
+
+/** what a pill draws, pressed or not */
+function drawn(pressable: ReactElement<Record<string, unknown>>, pressed: boolean) {
+  return (pressable.props.children as (s: { pressed: boolean }) => ReactElement<{ style: unknown[] }>)({ pressed });
+}
+
 beforeEach(() => {
   felt.length = 0;
+  h.reduced = false;
+  h.scale.value = 1;
 });
 
-describe("plan 419 §2: the pills", () => {
-  it("another pill ticks and is chosen; the one chosen does nothing", () => {
+describe("plan 419 §2, plan 437 §4: the pills", () => {
+  it("another pill: soft as the finger lands and it squishes, a pop as it's chosen, a spring back as it's let go; the one chosen does nothing", () => {
     const onChoose = vi.fn();
-    const pills = [...elements(PillTabs({ tabs, chosen: "main", onChoose, label: "Inbox" }))].filter((e) => e.type === "Pressable");
-    (pills[1]!.props.onPress as () => void)();
-    expect(felt).toEqual(["selection"]);
+    const [main, newsletters] = pressables("main", onChoose);
+    (newsletters!.props.onPressIn as () => void)();
+    expect(felt).toEqual(["press"]);
+    expect(h.scale.value).toEqual({ timing: 0.94, duration: 90 });
+    (newsletters!.props.onPress as () => void)();
+    expect(felt).toEqual(["press", "pop"]);
     expect(onChoose).toHaveBeenCalledWith("newsletters");
-    (pills[0]!.props.onPress as () => void)();
-    expect(felt).toEqual(["selection"]);
+    (newsletters!.props.onPressOut as () => void)();
+    expect(h.scale.value).toEqual({ sequence: [{ timing: 1.02, duration: 55 }, { timing: 1, duration: 45 }] });
+    h.scale.value = 1;
+    (main!.props.onPressIn as () => void)();
+    (main!.props.onPress as () => void)();
+    (main!.props.onPressOut as () => void)();
+    expect(felt).toEqual(["press", "pop"]);
+    expect(h.scale.value).toBe(1);
     expect(onChoose).toHaveBeenCalledTimes(1);
   });
 
+  it("let go, it's home at full size within the 100 ms motion cap, a little past it on the way (Astra's code review, 4)", () => {
+    expect(RELEASE.reduce((ms, step) => ms + step.duration, 0)).toBeLessThanOrEqual(100);
+    expect(RELEASE.at(-1)!.to).toBe(1);
+    expect(Math.max(...RELEASE.map((s) => s.to))).toBeGreaterThan(1);
+  });
+
+  it("Reduce Motion: the haptics and the dim without the squish", () => {
+    h.reduced = true;
+    const [, newsletters] = pressables("main");
+    (newsletters!.props.onPressIn as () => void)();
+    (newsletters!.props.onPressOut as () => void)();
+    expect(felt).toEqual(["press"]);
+    expect(h.scale.value).toBe(1);
+    expect(drawn(newsletters!, true).props.style).toContainEqual(expect.objectContaining({ opacity: 0.7 }));
+    expect(drawn(newsletters!, false).props.style).toContainEqual(expect.objectContaining({ opacity: 1 }));
+  });
+
+  it("VoiceOver's activation (a press without a press-in) still pops and chooses", () => {
+    const onChoose = vi.fn();
+    const [, newsletters] = pressables("main", onChoose);
+    (newsletters!.props.onPress as () => void)();
+    expect(felt).toEqual(["pop"]);
+    expect(onChoose).toHaveBeenCalledWith("newsletters");
+  });
+
   it("says each pill's unread, and which is chosen", () => {
-    const pills = [...elements(PillTabs({ tabs, chosen: "main", onChoose: () => {}, label: "Inbox" }))].filter((e) => e.type === "Pressable");
-    expect(pills.map((p) => [p.props.accessibilityLabel, (p.props.accessibilityState as { selected: boolean }).selected])).toEqual([["Inbox, 3", true], ["Newsletters", false]]);
+    expect(pressables("main").map((p) => [p.props.accessibilityLabel, (p.props.accessibilityState as { selected: boolean }).selected])).toEqual([["Inbox, 3", true], ["Newsletters", false]]);
   });
 
   it("each pill's target is 44 pt tall round its 32 pt pill (Astra's review of plan 419, 13)", () => {
-    const pills = [...elements(PillTabs({ tabs, chosen: "main", onChoose: () => {}, label: "Inbox" }))].filter((e) => e.type === "Pressable");
-    for (const pill of pills) expect((pill.props.style as { minHeight: number }).minHeight).toBeGreaterThanOrEqual(44);
+    for (const pill of pressables("main")) expect((pill.props.style as { minHeight: number }).minHeight).toBeGreaterThanOrEqual(44);
   });
 });

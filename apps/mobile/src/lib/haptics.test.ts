@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ os: "ios", state: "active", calls: [] as string[] }));
+const h = vi.hoisted(() => ({ os: "ios", state: "active", haptics: true, calls: [] as string[] }));
+vi.mock("../host/feedback-record", () => ({ feedbackRecord: { get: () => ({ haptics: h.haptics, sounds: true }) } }));
 vi.mock("react-native", () => ({
   Platform: { get OS() { return h.os; } },
   AppState: { get currentState() { return h.state; } },
 }));
 vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "light", Medium: "medium" },
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Soft: "soft" },
   NotificationFeedbackType: { Success: "success", Warning: "warning", Error: "error" },
-  AndroidHaptics: { Gesture_Start: "gesture-start", Gesture_End: "gesture-end", Confirm: "confirm", Reject: "reject", Segment_Tick: "segment-tick", Context_Click: "context-click" },
+  AndroidHaptics: { Gesture_Start: "gesture-start", Gesture_End: "gesture-end", Confirm: "confirm", Reject: "reject", Segment_Tick: "segment-tick", Context_Click: "context-click", Virtual_Key: "virtual-key", Keyboard_Tap: "keyboard-tap", Clock_Tick: "clock-tick" },
   impactAsync: async (s: string) => void h.calls.push(`impact:${s}`),
   notificationAsync: async (s: string) => void h.calls.push(`notify:${s}`),
   selectionAsync: async () => void h.calls.push("selection"),
@@ -21,6 +22,35 @@ describe("plan 399 §5: one haptic vocabulary", () => {
     vi.useFakeTimers();
     h.calls = [];
     h.state = "active";
+    h.haptics = true;
+  });
+
+  it("plan 437: soft down and crisp up, an opening, a back; on Android constants every version has (Astra's plan review, 8)", async () => {
+    h.os = "ios";
+    const ios = (await import("./haptics")).haptic;
+    ios.press();
+    ios.pop();
+    ios.open();
+    ios.back();
+    h.os = "android";
+    vi.resetModules();
+    const android = (await import("./haptics")).haptic;
+    android.press();
+    android.pop();
+    android.open();
+    android.back();
+    expect(h.calls).toEqual(["impact:soft", "impact:light", "impact:light", "impact:soft", "android:virtual-key", "android:keyboard-tap", "android:context-click", "android:clock-tick"]);
+  });
+
+  it("plan 437: Haptics off in Settings, nothing at all, the old moments too", async () => {
+    h.os = "ios";
+    h.haptics = false;
+    const { haptic } = await import("./haptics");
+    for (const moment of Object.values(haptic)) moment();
+    expect(h.calls).toEqual([]);
+    h.haptics = true;
+    haptic.act();
+    expect(h.calls).toEqual(["impact:light"]);
   });
 
   it("iOS's generators on iPhone, Android's own constants on Android", async () => {

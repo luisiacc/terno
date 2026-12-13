@@ -19,8 +19,9 @@ const WIDTH = 330;
 /**
  * Plan 419 §3: the Mail menu, a card under the Inbox's title at the bar's start (plan 429; it hung from a Mailboxes ⌄
  * button at the end): the accounts and Spaces, the mailboxes,
- * the provider's labels, the categories, Folders, one to a line. A hairline between every two rows. A press ticks (a
- * selection haptic) and closes it, then does what the row says, once it has gone (never a push under a closing modal).
+ * the provider's labels, the categories, Folders, one to a line. A hairline between every two rows. A press pops (plan
+ * 437 §5: the Inbox pills' crisp `pop`, felt where the selection tick wasn't; nothing as the finger lands, which may be
+ * a scroll) and closes it, then does what the row says, once it has gone (never a push under a closing modal).
  * It opens from its corner (opacity and a 0.96 scale over 100 ms; opacity alone under Reduce Motion) and fades away; a
  * tap outside, Android's Back or VoiceOver's escape closes it.
  */
@@ -77,7 +78,7 @@ export function MailboxMenu({ open, top, sections, onClose, onRow }: { open: boo
               )}
               <Rows section={s} onPress={(row) => {
                 if (once.closing()) return;
-                haptic.selection();
+                haptic.pop();
                 close(row);
               }} />
             </View>
