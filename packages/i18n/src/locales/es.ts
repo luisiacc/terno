@@ -904,7 +904,7 @@ const es = {
   "pro.ai.job.digest": "el resumen de boletines",
   "pro.ai.job.filter": "reglas",
   "pro.ai.job.categorize": "archivar el correo nuevo en tus categorías",
-  "pro.ai.job.fileAsk": "encontrar el archivo que te piden volver a enviar",
+  "pro.ai.job.fileAsk": "encontrar un archivo que enviaste a alguien y que vuelve a pedir, al abrir una respuesta para esa persona",
   "pro.ai.use": "Usar Terno AI",
   "pro.setup.title": "Empieza con Pro",
   "pro.setup.description": "Confirma la compra que hiciste en tu navegador y Pro empieza aquí.",

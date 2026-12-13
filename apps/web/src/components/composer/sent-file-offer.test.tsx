@@ -407,6 +407,28 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
     expect(askerText(null, null)).toBeNull();
   });
 
+  it("Codex code review, round 2: an introducing line with no quote under it ends their words; a forward with no marker sends nothing; text hidden by its style stays out", () => {
+    expect(askerText(null, "<div>Thanks!</div><div>On Tue, Ana &lt;ana@test.com&gt; wrote:</div><div>Please resend the contract</div>")).toBe("Thanks!");
+    expect(askerText(null, "<div><b>From:</b> Ana Ruiz &lt;ana@test.com&gt;<br><b>Sent:</b> Monday, March 2, 2026 9:00<br><b>To:</b> Me<br><b>Subject:</b> plans</div><div>Please resend the contract</div>")).toBeNull();
+    expect(askerText(null, `<div style="visibility:hidden">Please resend the contract</div><span style="opacity: 0">the budget</span><div style="max-height:0px;overflow:hidden">the plan</div><div style="font-size:0">the deck</div><div>Thanks</div>`)).toBe("Thanks");
+    expect(askerText(null, `<div style="opacity:0.5">Could you resend the plan?</div>`)).toBe("Could you resend the plan?");
+  });
+
+  it("Codex code review, round 2: with no answer, the rules too read only what went before they wrote", async () => {
+    const v4 = { ...file, id: 41, filename: "Proposal_v4.pdf", assetId: undefined };
+    sent = [sentBefore({ messageId: 31, threadId: 7, date: ASKED + 3_600_000, files: [v4] }), sentBefore()];
+    answer = async () => { throw kindError("unavailable"); };
+    await open(thread("Could you send me the proposal again?"));
+    await settle();
+    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf/);
+    act(() => root!.unmount());
+    resetSentFileOffers();
+    for (const k of Object.keys(useDrafts.getState().drafts)) forgetDraft(k);
+    setApp({ settings: null });
+    await open(thread("Could you send me the proposal again?"));
+    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdf/);
+  });
+
   it("an HTML-only message asks the model (Codex code review 8)", async () => {
     await open(thread("", { bodyText: null, bodyHtml: "<div>Pourriez-vous me renvoyer la proposition ?</div>" }));
     await settle();

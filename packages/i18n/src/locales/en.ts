@@ -915,7 +915,7 @@ const en = {
   "pro.ai.job.digest": "the newsletter digest",
   "pro.ai.job.filter": "rules",
   "pro.ai.job.categorize": "filing new mail into your categories",
-  "pro.ai.job.fileAsk": "finding the file someone asks you to send again",
+  "pro.ai.job.fileAsk": "finding a file you sent someone that they want again, when you open a reply to them",
   "pro.ai.use": "Use Terno AI",
   "pro.setup.title": "Start Pro",
   "pro.setup.description": "Confirm the purchase you made in your browser, and Pro starts here.",

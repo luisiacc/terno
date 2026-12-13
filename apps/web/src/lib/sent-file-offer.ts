@@ -2,7 +2,7 @@ import { askedFileText, fileAskCandidates, pickSentFile, readFileAsk, type AiErr
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
-import { ATTRIBUTION_WORD, QUOTES, removeFrom, SIGNATURE, withoutTrailingQuote } from "@terno/reader/quote-html";
+import { ATTRIBUTION_WORD, QUOTES, removeFrom, SIGNATURE, stripTrailingQuote, withoutTrailingQuote } from "@terno/reader/quote-html";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
@@ -158,27 +158,38 @@ export function readAsk(text: string | null, html: string | null): FileAsk | nul
   return own === null ? ask : readFileAsk(askedFileText(htmlLines(own)));
 }
 
-/** what the model never reads of an HTML message: hidden text (a preheader), and what isn't text */
-const UNSEEN = "head, style, script, template, [hidden], [aria-hidden=true], [style*='display:none' i], [style*='display: none' i]";
+/** what the model never reads of an HTML message: what isn't text, and text hidden by markup */
+const UNSEEN = "head, style, script, template, [hidden], [aria-hidden=true]";
+/** text hidden by its style, as preheaders are (Codex code review 7, and round 2) */
+function hiddenByStyle(el: HTMLElement): boolean {
+  const s = el.style;
+  const zero = (v: string) => /^0(?:\.0*)?(?:px|em|rem|%)?$/.test(v.trim());
+  return s.display === "none" || s.visibility === "hidden" || zero(s.opacity) || zero(s.fontSize) || ((zero(s.maxHeight) || zero(s.height)) && s.overflow === "hidden");
+}
 /** Outlook's history starts here: it and all that follows it go, a bare forward's too (the reader keeps that whole) */
 const OUTLOOK_HISTORY = "#appendonsend, #divRplyFwdMsg";
 
 /**
  * What the asker wrote, for the model: their own words without the history they quote or their signature, at most 4,000
  * characters; null when there's nothing. Text is cut as the rules cut it. HTML (an HTML-only message included: Codex code
- * review 8) is folded as the reader folds it, then harder (Codex critique 5, code review 2 and 7): hidden text out, every
- * quote block out with the line that introduces it ("On Friday, Ana wrote:"), so a reply written between quotes keeps its
- * words, and Outlook's history from its divider on.
+ * review 8) is folded as the reader folds it, in the same parse, then harder (Codex critique 5, code review 2 and 7):
+ * hidden text out, every quote block out with the line that introduces it ("On Friday, Ana wrote:"), so a reply written
+ * between quotes keeps its words, and Outlook's history from its divider on. An introducing line left with no quote
+ * under it is where the text stops, as it is for the rules: what follows is history nothing marked (round 2).
  */
 export function askerText(text: string | null, html: string | null): string | null {
   let own: string;
   if (html) {
-    const { body } = new DOMParser().parseFromString(`<!doctype html><body>${withoutTrailingQuote(html) ?? html}`, "text/html");
-    for (const el of body.querySelectorAll(`${UNSEEN}, ${QUOTES}, ${SIGNATURE}`)) el.remove();
+    const { body } = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
+    stripTrailingQuote(body);
+    for (const el of body.querySelectorAll(UNSEEN)) el.remove();
+    for (const el of body.querySelectorAll<HTMLElement>("[style]")) if (el.isConnected && hiddenByStyle(el)) el.remove();
+    for (const el of body.querySelectorAll(QUOTES)) if (el.isConnected) withItsIntroduction(el).forEach((n) => n.remove());
+    for (const el of body.querySelectorAll(SIGNATURE)) el.remove();
     const divider = body.querySelector(OUTLOOK_HISTORY);
     if (divider) removeFrom(divider, body);
     for (const el of body.querySelectorAll(BLOCKS)) el.after("\n");
-    own = (body.textContent ?? "").split("\n").filter((line) => !isAttribution(line)).join("\n");
+    own = body.textContent ?? "";
   } else if (text !== null) own = text;
   else return null;
   const words = askedFileText(own).trim().slice(0, 4000);
@@ -188,6 +199,16 @@ export function askerText(text: string | null, html: string | null): string | nu
 const BLOCKS = "br, p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, pre";
 /** "On Friday, Ana <ana@…> wrote:" on a line of its own; "As Ana wrote: send it" is the asker's */
 const isAttribution = (line: string) => line.trim().endsWith(":") && line.length <= 400 && ATTRIBUTION_WORD.test(line);
+
+/** A quote, and the line just above it that introduces it (blank lines and breaks between them included). */
+function withItsIntroduction(quote: Element): ChildNode[] {
+  const gap: ChildNode[] = [];
+  for (let n = quote.previousSibling; n; n = n.previousSibling) {
+    if ((n.nodeType === 3 && !n.textContent!.trim()) || n.nodeName === "BR") gap.push(n);
+    else return isAttribution(n.textContent!.replace(/\s+/g, " ")) ? [quote, ...gap, n] : [quote];
+  }
+  return [quote];
+}
 
 /** An HTML fragment's text, a line per block (sentences don't run into each other). */
 function htmlLines(html: string): string {
@@ -263,8 +284,10 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
       const picked = pickedNow(found.sent, verdict.pick);
       return picked && !has(picked.file) ? picked : null;
     }
-    return ask ? pickSentFile(ask, found.sent, threadId, { has }) : null;
-  }, [ask, found, threadId, attachments, offered, words]);
+    // what was sent after they wrote can't be what they ask for, for the rules too (Codex code review, round 2)
+    const before = date === null ? found.sent : found.sent.filter((m) => m.date <= date);
+    return ask ? pickSentFile(ask, before, threadId, { has }) : null;
+  }, [ask, found, threadId, attachments, offered, words, date]);
   // the owner: someone added to the reply ("Add Bob to Cc") doesn't make it go ("it should not disappear"; "no warn")
   if (!choice || dismissed || !source || threadId === null) return null;
   const name = (source.from.name || "").trim().split(/\s+/)[0] || source.from.email;
