@@ -33,7 +33,7 @@ In the composer's Send later picker, for a reply or reply-all draft only (it ans
 
 Spanish: **No enviar si responden**.
 
-- Off by default. The picker **remembers the last choice on this device** (`localStorage`, `terno:send-unless-reply`, like People's order, plan 354): someone who writes nudges turns it on once. The switch is the remembered choice itself, so the composer's schedule reads it when it schedules a reply; nothing new is threaded through the composer.
+- Off by default. The picker **remembers the last choice on this device** (`localStorage`, `terno:send-unless-reply`, like People's order, plan 354): someone who writes nudges turns it on once. The switch is the remembered choice; what goes with a send is its value **when the time is picked** (`onPick(at, { unlessReply })`), carried with the time as one `Later` value (`lib/send-later.ts`) through Send's questions (an empty message, a note for AI, a forward's files) to `compose.schedule` (Codex critique 11).
 - It's a row of its own because picking a time schedules at once: the switch is set first, then a time. The row is a `label` around BoardUI's Switch (packages/ui `switch.tsx`), so the words toggle it too; ↑/↓ reach it as the times.
 - A new message or a forward never shows it (there's no "they" to wait on), and neither does a scheduled send's own picker: the condition is chosen when scheduling. Changing it later is Edit message and scheduling again (a follow-up names a direct toggle).
 - Send now ignores it.
@@ -57,7 +57,7 @@ A scheduled send with the condition is cancelled when its conversation holds a *
 - isn't in Spam (Spam triggers nothing) or Trash;
 - isn't automatic: not `is_bulk` (Auto-Submitted other than `no`, List-Unsubscribe, Precedence bulk/list/junk), not list mail, not from a `mailer-daemon` or `postmaster` address, and not a subject that opens like an automatic reply ("Automatic reply:", "Auto:", "Out of Office", "Respuesta automática", "Fuera de la oficina", and a few more). The subject words are a heuristic that only degrades: one it misses cancels a nudge, and the draft is back with a word, never lost.
 
-The check is `scheduled.replies({ accountId, threadId, refs, after })` in both stores: an indexed walk of the thread (`messages_thread` / `fk_thread_id`) after `after`, own and Spam/Trash/sent/draft rows left out, at most 20, returning each one's sender and subject and whether it's bulk. The backend applies the automatic-reply test (`realReply`, one pure function in `scheduled.ts`).
+The check is `scheduled.replies({ accountId, threadId, refs, after })` in both stores: an indexed walk of the thread (`messages_thread` / `fk_thread_id`) after `after`, own and Spam/Trash/sent/draft rows left out (SQL scans at most 500 rows a thread and keeps 50 that aren't yours; IndexedDB filters before the bound), returning each one's sender and subject and whether it's bulk. The backend applies the automatic-reply test (`realReply`, one pure function in `scheduled.ts`).
 
 **When it's checked** (no polling, no new timer):
 
@@ -92,16 +92,16 @@ A send without the condition is untouched by all of this.
 - **Another device holding it** (`ScheduledSync.claimElsewhere`) applies the same rule before it asks for the claim: fresh by its own passes (`host.mailFresh(accountId, since)`; not fresh: `checkMail` and wait, the pass's end wakes it), then `scheduled.replies` with no local thread id and the record's `threading.inReplyTo` and `references` as `refs` (the store resolves the threads of those Message-IDs in the account; local ids never cross devices). A reply: it cancels the send on the object (`cancelOn`), drops its copy and tombstones the records (`retire`), as Don't send from that device does.
 - **The device that scheduled it** hears "cancelled elsewhere" (`settledElsewhere`, `cancelled`). For a conditional send it looks for the reply in its own store (the same `replies` read); found, the notice is the replied one; not found yet (the other device synced first), the draft comes back quietly, as any cancel from elsewhere.
 - **First wins** stays the object's: two devices can't both send, and a cancel and a claim can't both win.
-- **An older Terno** on another device reads the record without `unless` and would send it unconditionally. There are no users yet (owner, 2026-11-23) and a person's devices update together; noted as a follow-up should mixed versions matter.
+- **An older Terno** never holds it: a conditional send travels as its own record kind, `schedIf` (same shape as `sched`, plus `unless`), which a build from before skips as unknown (Codex critique 9). So an old device never sends it unconditionally; it only doesn't list it.
 - **The phone** runs this engine: it respects the condition as a peer and as the scheduling device, with no change. Its UI shows nothing new (out of scope).
 
 ### 6. Shape
 
-- **SQL v99**, shape only: `ALTER TABLE scheduled_sends ADD COLUMN unless_after INTEGER;` (NULL: no condition). **IndexedDB**: the field reads as none when absent, so no version change; a line in `schema.ts`'s history, `LOGICAL_SCHEMA` 99.
+- **SQL v99**, shape only: `ALTER TABLE scheduled_sends ADD COLUMN unless_after INTEGER; … ADD COLUMN unless_id INTEGER;` (NULL: no condition). `unless_id` is the highest message row id at scheduling: on the scheduling device a reply counts when `date > unless_after OR id > unless_id`, so one with a skewed, earlier date that arrives later still counts (Codex critique 2). Peers have only the date line. **IndexedDB**: the field reads as none when absent, so no version change; a line in `schema.ts`'s history, `LOGICAL_SCHEMA` 99.
 - **Store**: `ScheduledPut.unlessReply?: boolean` (the store writes the line in the put's transaction), `ScheduledSend.unlessAfter` and `ScheduledRow.unlessAfter`, `scheduled.replies(q)`. Rescheduling and sharing keep the column.
 - **RPC**: `compose.schedule` takes `unlessReply?: boolean` (refused unless the draft answers a message); `ScheduledInfo` gains `unlessReply?: true` and `checking?: true`; `ScheduledElsewhere` gains `unlessReply?: true`; `ScheduledFailure` gains `kind?: "replied" | "unchecked"` and `who?: string`.
 - **Backend**: `ScheduledSends` (the rule, the hold, the notice), `ScheduledShare` unchanged in shape, `ScheduledSync` (publishing `unless`, the peer's check, the scheduling device's word), `BackendCore` (`mailCheckedAt`, `checkMail`, `touched(threadIds)`).
-- **Web**: `lib/send-unless-reply.ts` (the remembered choice, a small zustand store over `localStorage`), the picker's row, the strip's, reader's and popover's words, the notice's copy in `lib/scheduled.ts`, and `compose.ts` passing `unlessReply` for a reply draft.
+- **Web**: `lib/send-later.ts` (the `Later` value and the remembered choice, a small zustand store over `localStorage`), the picker's row, the strip's, reader's and popover's words (`scheduledWhenShort`, `scheduledLabel` in `lib/scheduled.ts`), the notice in `lib/scheduled.ts`, and `compose.ts` passing `unlessReply` when the draft still answers a message.
 
 ## Tests
 
@@ -126,3 +126,21 @@ A send without the condition is untouched by all of this.
 - The phone's UI: its own Send later picker is plan 370's stage 6; the engine already respects the flag as scheduling device and as peer. Its Drafts list of other devices' sends could show "unless they reply" too.
 - A reply that starts a new thread (a changed subject in Gmail) isn't seen; Follow-ups' `message_refs` lookup could be added.
 - Mixed Terno versions across devices (§5).
+
+## Revisions after the Codex review
+
+Codex read the plan against the code and raised 12 points. What changed:
+
+1. **A pass that "ends well" can still miss mail** (Outlook's per-pass budget, a quick pass). Freshness is a pass that *began* after the time and ended well; quick passes and passes cut by going offline don't count. A provider that leaves mail for the next pass can still miss a reply that landed seconds before the time. That limit is accepted: the arrival check cancels it when the mail comes, and the window is one pass.
+2. **`MAX(date)` misses replies with a skewed or late date.** Added `unless_id`, the row-id mark (§6): on the scheduling device a reply counts by `date > line OR id > mark`. Peers have only the date.
+3. **Replies in another account or a detached thread.** A peer that can't find the conversation by its Message-IDs (`replies` returns null) never claims the send from there (`wait(Infinity)`): the scheduling device or another peer that has it sends it. A reply that starts a new thread stays a follow-up.
+4. **The bound came before the own-address filter.** IndexedDB filters first; SQL scans 500 rows a thread and keeps 50 that aren't yours.
+5. **A reply landing between the check and the queue.** Accepted: seconds long, and once queued it's an ordinary send (Undo send isn't involved: a scheduled send goes straight out).
+6. **Which revision is cancelled.** `cancelForReply` reads the row again and acts only if `sendAt` and `setAt` are the ones it checked. A put that changes the condition re-shares under a new send id (`keepCancel`), so a peer never holds an old condition under the new one's id.
+7. **A peer that sees the reply early but doesn't act until the time.** Not needed for the guarantee: whoever claims checks fresh mail at the time. A peer acts on a reply as soon as it looks (at the time, or on its mail check).
+8. **The claim lapses after a reply.** If the scheduling device can't cancel on the object (no connection, a lost claim), it reports the send given back (`share.failed`) with the replied words. The hold budget lives in memory, so a restart starts with a pass.
+9. **Old clients would send it unconditionally.** It travels as its own record kind, `schedIf` (§5).
+10. **The notice must not mislabel the person's own Don't send.** A cancel the person made is remembered (`ownCancels`) and never reported as "replied"; the replied notice is never sent to error reports (it names a person).
+11. **The remembered choice has to be the one at pick time.** The picker passes it with the time, and the value travels with the time through Send's questions (§1).
+12. **Send now on a conditional send.** It still checks (a few seconds at most). The condition is in the row's accessible name and the picker's line.
+
