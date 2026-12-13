@@ -60,9 +60,12 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(line(page)).toHaveAttribute("data-kind", "replied");
     await expect(line(page).getByTestId("before-send-text")).toHaveText("Ben replied 3 minutes ago");
     await expect(page.getByTestId("before-send-said")).toHaveText("Ben replied 3 minutes ago");
-    // above Send, its words on the text's own line (the body's padding), not the foot's controls'
-    const [text, para, send] = [await line(page).getByTestId("before-send-text").boundingBox(), await body.locator("p").first().boundingBox(), await composer(page).getByTestId("compose-send").boundingBox()];
-    expect(Math.abs(text!.x - para!.x)).toBeLessThan(1);
+    // above Send; the kind's glyph on "Show quoted text"'s chevron column and the words on the toggle's words (the
+    // owner's pick A1): one column
+    await expect(line(page).locator("[data-kind-icon]")).toHaveAttribute("data-kind-icon", "replied");
+    const [text, icon, chevron, send] = [await line(page).getByTestId("before-send-text").boundingBox(), await line(page).locator("[data-kind-icon]").boundingBox(), await composer(page).getByTestId("compose-quote").locator("svg").boundingBox(), await composer(page).getByTestId("compose-send").boundingBox()];
+    expect(Math.abs(icon!.x + icon!.width / 2 - (chevron!.x + chevron!.width / 2))).toBeLessThan(1);
+    expect(Math.abs(text!.x - (chevron!.x + chevron!.width + 4))).toBeLessThan(1);
     expect(text!.y).toBeLessThan(send!.y);
     await axeBothModes(page, "[data-testid=composer]");
     // its minutes move on; what was said for screen readers doesn't say it again
@@ -87,6 +90,7 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(line(page)).toHaveCount(0);
     await page.getByTestId("compose-cc").press("Enter");
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    await expect(line(page).locator("[data-kind-icon]")).toHaveAttribute("data-kind-icon", "quote");
     await expect(line(page).getByTestId("before-send-text")).toHaveText("Cy will see the earlier messages quoted in this reply");
     await line(page).getByTestId("before-send-fix").click();
     await expect(line(page)).toHaveCount(0);
@@ -147,6 +151,7 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await page.keyboard.press("End");
     await page.keyboard.type(" I’ve attached the deck.");
     await expect(line(page)).toHaveAttribute("data-kind", "attachment");
+    await expect(line(page).locator("[data-kind-icon]")).toHaveAttribute("data-kind-icon", "attachment");
     await expect(line(page).getByTestId("before-send-text")).toHaveText("You mention an attachment, but nothing is attached");
     // a file arrives some other way while the line's × has focus: the line goes and focus goes back to the text
     await line(page).getByTestId("before-send-dismiss").focus();

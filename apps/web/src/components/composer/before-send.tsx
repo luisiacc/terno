@@ -1,5 +1,6 @@
 import { beforeSendFinding, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type DraftChecks } from "@terno/core";
 import { t } from "@terno/i18n";
+import { MessageSquareReply, Paperclip, TextQuote } from "@terno/ui/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ago } from "~/lib/ago";
 import { useFilesOnTheirWay } from "~/lib/attachments";
@@ -118,6 +119,13 @@ function useMinuteClock(since: number | null): number {
   return now;
 }
 
+/** plan 433 (the owner's pick A1): the kind's glyph, quiet: the words say it, so it's hidden from assistive tech */
+const KIND_ICON = { replied: MessageSquareReply, quote: TextQuote, attachment: Paperclip } as const;
+function KindIcon({ kind }: { kind: BeforeSendFinding["kind"] }) {
+  const Icon = KIND_ICON[kind];
+  return <Icon data-kind-icon={kind} className="size-[1.15em]" />;
+}
+
 /** What a × keeps: this finding, so it doesn't come back (another reply, another new person still would). */
 const dismissal = (f: BeforeSendFinding): DraftChecks =>
   f.kind === "replied" ? { replied: f.messageIds } : f.kind === "quote" ? { quote: quoteDismissal(f) } : { attachment: true };
@@ -170,12 +178,19 @@ export function BeforeSend({ d, threadId, reader, load }: { d: LocalDraft; threa
       </span>
       {finding && (
         <div ref={handBack} role="note" data-testid="before-send" data-kind={finding.kind} className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5 text-xs text-muted-foreground">
-          {/* inline, spaced like "Quoted text removed · Add it back" above it */}
-          <span className="min-w-0 flex-1">
-            <span data-testid="before-send-text">{words(finding, now)}</span> <span aria-hidden>·</span>{" "}
-            <OfferAction data-testid="before-send-fix" onClick={fix}>
-              {finding.kind === "replied" ? t("beforeSend.read") : finding.kind === "quote" ? t("compose.quote.remove") : t("beforeSend.attach")}
-            </OfferAction>
+          {/* the glyph on "Show quoted text"'s chevron column (its -ml-1 and gap-1), so the words start on the toggle's
+              words: one column above Send. Its box is the text's line, so a line that wraps keeps it on the first */}
+          <span className="-ml-1 flex min-w-0 flex-1 items-start gap-1">
+            <span aria-hidden data-testid="before-send-icon" className="flex h-[1lh] w-3.5 shrink-0 items-center justify-center">
+              <KindIcon kind={finding.kind} />
+            </span>
+            {/* inline, spaced like "Quoted text removed · Add it back" above it */}
+            <span className="min-w-0 flex-1">
+              <span data-testid="before-send-text">{words(finding, now)}</span> <span aria-hidden>·</span>{" "}
+              <OfferAction data-testid="before-send-fix" onClick={fix}>
+                {finding.kind === "replied" ? t("beforeSend.read") : finding.kind === "quote" ? t("compose.quote.remove") : t("beforeSend.attach")}
+              </OfferAction>
+            </span>
           </span>
           {/* at the line's end, mr-0.5: its × over Discard's glyph below */}
           <OfferClose label={t("beforeSend.dismiss")} data-testid="before-send-dismiss" onClick={dismiss} className="mr-0.5" />
