@@ -97,3 +97,12 @@ Codex reviewed `22d783662..38c4d7740` and raised 10 findings. Each fix has a reg
 10. **The keycap assertion is platform-aware:** `⇧⌘K` / `Ctrl+Shift+K`, and `aria-keyshortcuts` `Meta+Shift+K` / `Control+Shift+K`.
 
 Already failing on main, not touched: `ask.spec.ts:581`, `design-axe.spec.ts:464`, `inbox-scan.spec.ts:337` in Graphite (the search help row can't be clicked, also on HEAD without these changes), and the visual tests listed above. `pro-offer.spec.ts`'s plan 334 rotation test failed once in three runs on a machine at load 20.
+
+## The owner after: the offer where AI is off, in a demo too
+
+The owner (2026-12-12), seeing no row in `./run.sh demo` (Dev mode's AI off): "when ai is off it should show the upsell in the demo so i can see it". This overrides design §3's first case and Codex critique #3's demo half:
+
+- **AI off means no AI here, whatever the reason:** none chosen, or a local build with Dev mode's AI off. Both lead to Pro's offer on Ask (or My Account with a purchase under way). An AI that can run with Ask's switch off still gets the snack.
+- **A demo gets the offer too.** It's a dev run's stand-in (plan 347), as its My Account sells it; `proOfferEligible` already allows a demo only with one. The setup still never gets it.
+- **The row shows** where AI may run, or where it's off and Ask leads somewhere (`askReachable`). With AI off and nothing sold, the footer keeps only the gear, as before. The shortcuts sheet lists ⇧⌘K by the same rule.
+- Unit tests in `ask-way-in.test.ts`: a demo with and without a stand-in, Dev mode's AI off with and without a provider and with nothing sold, and `askReachable`'s cases.

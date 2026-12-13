@@ -116,20 +116,24 @@ export function toggleSnippets(): void {
 }
 
 /**
- * Plan 432: where Ask's way in (⌘⇧K, the sidebar's row) leads. No AI is said first, as the snack says it: a purchase
- * under way is My Account's to carry on, Pro on offer is the offer on Ask (never during the setup, which makes its own,
- * nor in a demo, as the box), anything else the snack (Ask off, or nothing sold).
+ * Plan 432: where Ask's way in (⌘⇧K, the sidebar's row) leads. An AI that can run with Ask's own switch off: the snack
+ * says so. No AI here (none chosen, or a local build with Dev mode's AI off): a purchase under way is My Account's to
+ * carry on, Pro on offer is the offer on Ask, a demo's too (the owner, 2026-12-12: "when ai is off it should show the
+ * upsell in the demo so i can see it"; its offer is the run's stand-in), never during the setup (which makes its own);
+ * else the snack (nothing sold).
  */
 export type AskWayIn = "ask" | "account" | "offer" | "snack";
 export function askWayIn(s: Pick<AppState, "devAi" | "settings" | "accounts" | "plan" | "demo">, setupOpen: boolean): AskWayIn {
   if (askOffered(s)) return "ask";
-  // a local build with Dev mode's AI off: nothing to reach (the snack stays quiet there)
-  if (!aiAllowed(s) || askReady(s.settings?.ai)) return "snack";
-  // the setup and a demo first: My Account never opens behind the setup, nor in a demo (the Codex code review)
-  if (setupOpen || s.demo) return "snack";
+  if (aiAllowed(s) && askReady(s.settings?.ai)) return "snack";
+  // the setup first: My Account never opens behind it (the Codex code review)
+  if (setupOpen) return "snack";
   if (purchaseUnderway(s)) return "account";
   return offerEligible(s) ? "offer" : "snack";
 }
+
+/** Plan 432: the row (and ⇧⌘K on the shortcuts sheet) shows where AI may run, and where AI is off but Ask leads somewhere. */
+export const askReachable = (s: Pick<AppState, "devAi" | "settings" | "accounts" | "plan" | "demo">, setupOpen: boolean): boolean => aiAllowed(s) || askWayIn(s, setupOpen) !== "snack";
 
 /** Plan 141, ⌘⇧K: the palette on Ask: the last conversation for 30 minutes, else empty. On that page it closes. */
 export function toggleAsk(opener?: HTMLElement | null): void {

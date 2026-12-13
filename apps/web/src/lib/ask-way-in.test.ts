@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {}, connectionVersion: 1 } }));
-const { askWayIn, toggleAsk } = await import("./palette-open");
+const { askReachable, askWayIn, toggleAsk } = await import("./palette-open");
 const { useAskOffer } = await import("./ask-offer");
 const { getApp, setApp } = await import("~/state/app");
 
@@ -36,19 +36,32 @@ describe("askWayIn", () => {
     expect(askWayIn(state({ plan: free({ purchase: { claim: "none", signInAgain: true } }) }), false)).toBe("account");
   });
 
-  it("nothing sold, the setup open, or a demo: the snack (Codex #3)", () => {
+  it("nothing sold, or the setup open: the snack (Codex #3)", () => {
     expect(askWayIn(state({ plan: free({ offer: { available: false, tiers: [], revision: 1 } }) }), false)).toBe("snack");
     expect(askWayIn(state(), true)).toBe("snack");
-    expect(askWayIn(state({ demo: true, plan: free({ offer: { available: true, tiers: [PRO], revision: 1, standIn: true } }) }), false)).toBe("snack");
   });
 
-  it("a purchase under way in the setup or a demo: still the snack, never My Account behind them (the Codex code review)", () => {
+  it("a demo: the offer on its stand-in, as its My Account sells it (the owner: \"show the upsell in the demo\"); none without one", () => {
+    expect(askWayIn(state({ demo: true, plan: free({ offer: { available: true, tiers: [PRO], revision: 1, standIn: true } }) }), false)).toBe("offer");
+    expect(askWayIn(state({ demo: true }), false)).toBe("snack");
+  });
+
+  it("a purchase under way in the setup: still the snack, never My Account behind it (the Codex code review)", () => {
     expect(askWayIn(state({ plan: free({ purchase: { claim: "pending" } }) }), true)).toBe("snack");
-    expect(askWayIn(state({ demo: true, plan: free({ purchase: { claim: "pending" } }) }), false)).toBe("snack");
   });
 
-  it("a local build with Dev mode's AI off reaches nothing", () => {
-    expect(askWayIn(state({ devAi: { on: false } }), false)).toBe("snack");
+  it("a local build with Dev mode's AI off: AI is off, so the offer (the owner), a chosen provider or not; nothing sold, the snack", () => {
+    expect(askWayIn(state({ devAi: { on: false } }), false)).toBe("offer");
+    expect(askWayIn(state({ devAi: { on: false }, ai: localAi }), false)).toBe("offer");
+    expect(askWayIn(state({ devAi: { on: false }, plan: free({ offer: { available: false, tiers: [], revision: 1 } }) }), false)).toBe("snack");
+  });
+
+  it("the row shows where AI may run, or where it's off and Ask leads to the offer or My Account", () => {
+    expect(askReachable(state({ ai: localAi }), false)).toBe(true);
+    expect(askReachable(state({ devAi: { on: false } }), false)).toBe(true);
+    expect(askReachable(state({ devAi: { on: false }, plan: free({ purchase: { claim: "pending" } }) }), false)).toBe(true);
+    expect(askReachable(state({ devAi: { on: false }, plan: free({ offer: { available: false, tiers: [], revision: 1 } }) }), false)).toBe(false);
+    expect(askReachable(state({ devAi: { on: false } }), true)).toBe(false);
   });
 });
 

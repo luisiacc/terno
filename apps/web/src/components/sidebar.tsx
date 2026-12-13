@@ -14,8 +14,9 @@ import { viewLabel } from "~/lib/format";
 import { getApp, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { useReminders } from "~/lib/reminders";
-import { aiAllowed, aiFeaturesOffered, followupsOffered, todayOffered } from "~/lib/ai";
-import { toggleAsk } from "~/lib/palette-open";
+import { aiFeaturesOffered, followupsOffered, todayOffered } from "~/lib/ai";
+import { askReachable, toggleAsk } from "~/lib/palette-open";
+import { useSetup } from "~/lib/first-run";
 import { isMac } from "~/lib/select";
 import { openPeople } from "~/lib/people";
 import { useFollowups } from "~/state/followups";
@@ -392,10 +393,11 @@ function ComposePill() {
 /**
  * Plan 432: Ask's row in the footer (Rules' place until then), its key beside it: the way to find Ask without knowing
  * ⇧⌘K. It runs what the key runs, so the two never answer differently (Ask, Pro's offer on Ask, or the snack). Shown
- * wherever AI may run at all; a local build with Dev mode's AI off has no Ask to reach.
+ * wherever AI may run, and where it's off but Pro is on offer (a demo, a local build with Dev mode's AI off: the owner).
  */
 function AskRow() {
-  const shown = useApp((s) => aiAllowed(s));
+  const setupOpen = useSetup((st) => st.open);
+  const shown = useApp((s) => askReachable(s, setupOpen));
   const offer = useAskOffer((s) => s.open);
   const row = useRef<HTMLButtonElement>(null);
   if (!shown) return <span className="flex-1" />;
