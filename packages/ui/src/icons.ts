@@ -132,6 +132,7 @@ export { TextAlignCenter } from "./iconset/generated/TextAlignCenter";
 export { TextAlignEnd } from "./iconset/generated/TextAlignEnd";
 export { TextAlignStart } from "./iconset/generated/TextAlignStart";
 export { TextQuote } from "./iconset/generated/TextQuote";
+export { TextQuoted } from "./iconset/generated/TextQuoted";
 export { Trash2 } from "./iconset/generated/Trash2";
 export { TriangleAlert } from "./iconset/generated/TriangleAlert";
 export { Underline } from "./iconset/generated/Underline";

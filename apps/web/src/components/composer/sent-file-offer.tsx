@@ -7,7 +7,7 @@ import { focusDraft } from "~/lib/compose";
 import { calendarDay } from "~/lib/format";
 import { attachSentFile, dismissSentFile, refreshSentFile, type SentFileOffer } from "~/lib/sent-file-offer";
 import { openFile, openFileLabel } from "../attachments";
-import { OfferAction, OfferClose } from "./offer-line";
+import { OfferAction, OfferClose, OfferDot, OfferEnd } from "./offer-line";
 
 /** "Sent to Ana · Oct 15", "· Today", "· Yesterday": who, then the day */
 function sentTo(name: string, date: number): [string, string] {
@@ -35,51 +35,59 @@ export function SentFileOfferRow({ draftKey, accountId, offer, className }: { dr
   };
   const rowOf = (el: Element) => el.closest("[data-testid=compose-sent-file]");
   return (
-    // on the body's content line (its padding), as the attachments' chips are
+    // in the body's padding, its chip's edge on the chevron column below
     <div role="group" aria-label={t("compose.sentFile.offer")} data-testid="compose-sent-file" className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 pb-2 text-xs text-muted-foreground", className)}>
       <button
         type="button"
         aria-label={openFileLabel(choice.file)}
         data-testid="compose-sent-file-open"
         onClick={() => void openFile({ accountId, messageId: choice.message.messageId, a: choice.file }).then(() => refreshSentFile(draftKey, accountId, offer))}
-        className="group/file flex max-w-56 min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        // its edge on "Show quoted text"'s chevron column under it and the line above Send's glyph (their -ml-1): the row's
+        // content line is theirs (rating round 2)
+        className="group/file -ml-1 flex max-w-56 min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Chip dot={<Paperclip className="size-3.5 shrink-0 text-muted-foreground" />} className="shrink group-hover/file:bg-accent">
           {filename}
         </Chip>
       </button>
-      <span className="flex max-w-full min-w-0 items-center gap-2">
+      <span className="flex max-w-full min-w-0 items-center">
         {/* to whom gives way (a long address), never the day */}
         <span className="flex min-w-0 items-center" data-testid="compose-sent-file-when">
           <span className="min-w-0 truncate">{who}</span>
           <span className="shrink-0 whitespace-pre">
-            {" "}<span aria-hidden className="mx-0.5">·</span>{" "}{when}
+            {" "}<OfferDot />{" "}{when}
           </span>
         </span>
-        {/* spaced as the dot before it (a space and 2 px each side): the row's gap less 2 px */}
-        <span aria-hidden className="-mx-0.5">·</span>
-        <span className="flex shrink-0 items-center gap-2">
-          <OfferAction
-            aria-label={t("compose.sentFile.attachName", { name: filename })}
-            aria-busy={busy}
-            disabled={busy}
-            // a keyboard Attach that fails keeps its place on the button
-            focusableWhenDisabled
-            data-testid="compose-sent-file-attach"
-            onClick={(e) => {
-              const row = rowOf(e.currentTarget);
-              void attachSentFile(draftKey, offer).then((joined) => { if (joined) back(row); });
-            }}
-          >
-            {t("compose.sentFile.attach")}
-          </OfferAction>
-          <OfferClose
-            label={t("compose.sentFile.dismiss", { name: filename })}
-            data-testid="compose-sent-file-dismiss"
-            onClick={(e) => {
-              const row = rowOf(e.currentTarget);
-              if (dismissSentFile(draftKey, offer.source)) back(row);
-            }}
+        {/* " · Attach ×", as the line above Send ends (rating round 2): plain spaced dots, the × right after the action */}
+        <span className="shrink-0 whitespace-pre">
+          {" "}
+          <OfferEnd
+            action={
+              <OfferAction
+                aria-label={t("compose.sentFile.attachName", { name: filename })}
+                aria-busy={busy}
+                disabled={busy}
+                // a keyboard Attach that fails keeps its place on the button
+                focusableWhenDisabled
+                data-testid="compose-sent-file-attach"
+                onClick={(e) => {
+                  const row = rowOf(e.currentTarget);
+                  void attachSentFile(draftKey, offer).then((joined) => { if (joined) back(row); });
+                }}
+              >
+                {t("compose.sentFile.attach")}
+              </OfferAction>
+            }
+            close={
+              <OfferClose
+                label={t("compose.sentFile.dismiss", { name: filename })}
+                data-testid="compose-sent-file-dismiss"
+                onClick={(e) => {
+                  const row = rowOf(e.currentTarget);
+                  if (dismissSentFile(draftKey, offer)) back(row);
+                }}
+              />
+            }
           />
         </span>
       </span>

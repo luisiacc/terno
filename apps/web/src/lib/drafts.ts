@@ -1,4 +1,4 @@
-import { parseAddressList, signatureBlock, signatureImageHash, withChecks, type Address } from "@terno/core";
+import { parseAddressList, signatureBlock, signatureImageHash, withChecks, withoutChecks, type Address } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { Draft, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { create } from "zustand";
@@ -789,6 +789,14 @@ export function setDraftChecks(key: string, add: import("@terno/core").DraftChec
   if (!d || d.sending || draftEditsHeld()) return false;
   setDraftMeta(key, { checks: withChecks(d.checks, add) });
   return get(key)?.checks !== d.checks;
+}
+
+/** …and taken out again: an Undo of × (rating round 2). Only what it names, so a later dismissal stays. */
+export function unsetDraftChecks(key: string, remove: import("@terno/core").DraftChecks): boolean {
+  const d = get(key);
+  if (!d || d.sending || draftEditsHeld()) return false;
+  setDraftMeta(key, { checks: withoutChecks(d.checks, remove) });
+  return true;
 }
 
 function setDraftMeta(key: string, patch: Partial<Pick<LocalDraft, "uiState" | "checks">>): void {

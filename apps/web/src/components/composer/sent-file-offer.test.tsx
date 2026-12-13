@@ -98,7 +98,7 @@ it("a reply to “can you send me the proposal again?” offers the one file sen
   // the year and time zone the test runs in (Codex's code review)
   const day = calendarDay(sentBefore().date);
   const when = "date" in day ? day.date : day.day === "today" ? "Today" : "Yesterday";
-  expect(line()?.textContent).toBe(`Proposal_v3.pdfSent to Ana · ${when}·Attach`);
+  expect(line()?.textContent).toBe(`Proposal_v3.pdfSent to Ana · ${when} · Attach`);
   expect(host!.querySelector("[data-testid=compose-sent-file-open] [data-slot=chip]")?.textContent).toBe("Proposal_v3.pdf");
   expect(host!.querySelector("[data-testid=compose-sent-file-when]")?.textContent).toBe(`Sent to Ana · ${when}`);
   // a long address gives way, never the day: the name truncates in a box of its own (Codex's code review)
@@ -308,7 +308,7 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
     const key = await open(thread("Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci"));
     await settle();
     expect(asked).toEqual([{ accountId: 1, replyTo: 3, threadId: 7, asked: ASKED, text: "Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci", files: [{ messageId: 30, partId: 40 }] }]);
-    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdfSent to Ana · .+·Attach$/);
+    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdfSent to Ana · .+ · Attach$/);
     await act(async () => { editDraft(key, { bodyText: "Voilà", bodyHtml: "<p>Voilà</p>" }); });
     expect(looks).toBe(1);
     expect(asked).toHaveLength(1);

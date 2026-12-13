@@ -87,6 +87,12 @@ test.describe("inline reply, reply-all, forward", () => {
       await page.getByTestId("compose-quote").click();
       await expect(composer(page)).toContainText("Forwarded message");
       await page.getByTestId("compose-to").fill("esto no es un correo");
+      // a chip first: pressed while still typed, it becomes one on the press, its line moving Send down a row under the
+      // pointer before the release (the reply's end in view, its foot not stuck to the window's edge)
+      await page.getByTestId("compose-to").press("Enter");
+      // (and the reply kept in view as it grew: a forced click doesn't wait for the page to settle)
+      await expect(page.getByTestId("compose-field-problem")).toBeVisible();
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       // it reads as unavailable, and a click still says why (plan 158: force, as Playwright won't click aria-disabled)
       await page.getByTestId("compose-send").click({ force: true });
       // Send says which entry isn't an address, at its field, and shows it: its chip selected (plan 34)
@@ -793,9 +799,9 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await expect(offer).toHaveText(/^Proposal_v3\.pdf\s*Sent to Ana · .+\s*·\s*Attach$/);
     await expect(offer).toHaveAccessibleName("A file you sent before");
     await expect(page.getByTestId("compose-sent-file-open")).toHaveAccessibleName(/^Open Proposal_v3\.pdf/);
-    // the chip on the body's content line, the row above the quote's
-    const [chip, para, row, quote] = [await page.getByTestId("compose-sent-file-open").boundingBox(), await page.getByTestId("compose-body").locator("p").first().boundingBox(), await offer.boundingBox(), await page.getByTestId("compose-quote").boundingBox()];
-    expect(Math.abs(chip!.x - para!.x)).toBeLessThan(1);
+    // the chip's edge on the quote toggle's column, its chevron's, the row above the quote's (rating round 2)
+    const [chip, chevron, row, quote] = [await page.getByTestId("compose-sent-file-open").boundingBox(), await page.getByTestId("compose-quote").locator("svg").first().boundingBox(), await offer.boundingBox(), await page.getByTestId("compose-quote").boundingBox()];
+    expect(Math.abs(chip!.x - chevron!.x)).toBeLessThan(1);
     expect(row!.y + row!.height).toBeLessThanOrEqual(quote!.y + 1);
     expect(row!.height).toBeLessThan(34);
     // the Cc offer (Bob) on the quote's line, ending where Discard does, as it does alone
@@ -852,11 +858,27 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await page.getByRole("button", { name: "Remove Proposal_v3.pdf" }).click();
     await expect(page.getByTestId("draft-attachment")).toHaveCount(0);
     await expect(offer).toBeVisible();
+    // the file mentioned while the offer stands: one line about it, the offer's, not plan 433's too (rating round 2)
+    await page.getByTestId("compose-body").evaluate((el) => { const s = getSelection()!; s.selectAllChildren(el.querySelector("p")!); s.collapseToEnd(); });
+    await page.keyboard.type(" I’ve attached it.");
+    await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");
+    await expect(composer(page).getByTestId("before-send")).toHaveCount(0);
     await page.getByTestId("compose-sent-file-dismiss").focus();
     await expect(page.getByTestId("compose-sent-file-dismiss")).toHaveAccessibleName("Don’t suggest Proposal_v3.pdf");
     await page.keyboard.press("Enter");
     await expect(offer).toHaveCount(0);
     await expect(page.getByTestId("compose-body")).toBeFocused();
+    await expect(composer(page).getByTestId("before-send")).toHaveAttribute("data-kind", "attachment");
+    // never silent: a snack says so, and its Undo brings the offer back (rating round 2); (the dock shown again: the
+    // first scenario's stabilize() hid it for its screenshot and axe)
+    await page.evaluate(() => document.querySelectorAll("style").forEach((s) => s.textContent?.includes("snack-dock]:not") && s.remove()));
+    const hidden = page.locator("[data-testid=snack]").filter({ hasText: "Won’t suggest Proposal_v3.pdf for this draft" });
+    await expect(hidden).toBeVisible();
+    await hidden.getByTestId("snack-action").click();
+    await expect(offer).toBeVisible();
+    await expect(composer(page).getByTestId("before-send")).toHaveCount(0);
+    await page.getByTestId("compose-sent-file-dismiss").click();
+    await expect(offer).toHaveCount(0);
   });
   await scenario("the same ask in Spam offers nothing", async () => {
     await freshNoDrafts(page, server);

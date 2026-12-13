@@ -33,6 +33,11 @@ async function deliver(server: DevServerFixture, m: IncomingMessage) {
   await server.backend.syncAccount(m.accountId);
 }
 
+/** The caret at the end of the reply's text (End doesn't move it on macOS). */
+async function toEnd(page: Page) {
+  await page.getByTestId("compose-body").evaluate((el) => { (el as HTMLElement).focus(); const s = getSelection()!; s.selectAllChildren(el); s.collapseToEnd(); });
+}
+
 async function openConversation(page: Page) {
   await page.getByTestId("thread-row").filter({ hasText: SUBJECT }).first().dispatchEvent("mousedown");
   await expect(page.getByTestId("reader-subject")).toHaveText(SUBJECT);
@@ -91,7 +96,14 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await page.getByTestId("compose-cc").press("Enter");
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
     await expect(line(page).locator("[data-kind-icon]")).toHaveAttribute("data-kind-icon", "quote");
-    await expect(line(page).getByTestId("before-send-text")).toHaveText("Cy will see the earlier messages quoted in this reply");
+    // a bar beside lines, as a quote is drawn: straight strokes only (rating round 2: the quote marks' curves read "66")
+    expect(await line(page).locator("[data-kind-icon] path").evaluateAll((ps) => ps.every((p) => /^[ML\d.\s]+$/.test(p.getAttribute("d") ?? "")))).toBe(true);
+    // Ana's message alone is quoted: "the earlier message" (rating round 2)
+    await expect(line(page).getByTestId("before-send-text")).toHaveText("Cy will see the earlier message quoted in this reply");
+    // one line's end, both lines alike: " · Remove quoted text ×", the × right after the action (rating round 2)
+    const [fixBox, xBox] = [(await line(page).getByTestId("before-send-fix").boundingBox())!, (await line(page).getByTestId("before-send-dismiss").boundingBox())!];
+    expect(xBox.x - (fixBox.x + fixBox.width)).toBeGreaterThanOrEqual(0);
+    expect(xBox.x - (fixBox.x + fixBox.width)).toBeLessThan(4);
     await line(page).getByTestId("before-send-fix").click();
     await expect(line(page)).toHaveCount(0);
     await expect(body).toBeFocused();
@@ -106,6 +118,8 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(composer(page)).toContainText("Quoted text removed");
     await composer(page).getByRole("button", { name: "Add it back" }).click();
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    // its place passes to the toggle that takes it, never the page (rating round 2)
+    await expect(composer(page).getByTestId("compose-quote")).toBeFocused();
     // the quote's own Remove: the caret back in the text, so ⌘Z reaches it there too (Codex's code review)
     await composer(page).getByTestId("compose-quote").click();
     await composer(page).getByTestId("compose-quote-remove").click();
@@ -124,7 +138,28 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await expect(line(page)).toHaveAttribute("data-kind", "quote");
   });
 
-  await scenario("× says what it does, named and as a tooltip; it and Read it hit 24 px tall; it dismisses the line for this draft, kept through a reload", async () => {
+  await scenario("at 1100 × 700 with a five-line reply, the line coming keeps the quote's row clear of the Send foot; wrapped, its dot goes with its action", async () => {
+    const size = page.viewportSize()!;
+    const cy = page.getByTestId("compose-cc-field").getByTestId("recipient-chip");
+    await cy.click();
+    await cy.locator("[data-chip-remove]").click();
+    await expect(line(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await toEnd(page);
+    for (const l of ["Two more things.", "The room is booked.", "Lunch is at one.", "Bring the deck."]) { await page.keyboard.press("Enter"); await page.keyboard.type(l); }
+    await page.getByTestId("compose-cc").fill("Cy Park <cy@outside.example>");
+    await page.getByTestId("compose-cc").press("Enter");
+    await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    const foot = composer(page).locator("[data-draft-foot]");
+    await expect.poll(async () => { const [q, f] = [(await composer(page).getByTestId("compose-quote").boundingBox())!, (await foot.boundingBox())!]; return q.y + q.height <= f.y + 0.5; }).toBe(true);
+    // narrow enough to wrap: the dot stays on the action's line, never alone at the end of the first
+    await page.setViewportSize({ width: 760, height: 700 });
+    const [dot, fix] = [(await line(page).locator("[data-offer-end] > span[aria-hidden]").first().boundingBox())!, (await line(page).getByTestId("before-send-fix").boundingBox())!];
+    expect(Math.abs(dot.y + dot.height / 2 - (fix.y + fix.height / 2))).toBeLessThan(2);
+    await page.setViewportSize(size);
+  });
+
+  await scenario("× says what it does, named and as a tooltip; it and Read it are 24 px tall in their own boxes; it hides the line for this draft with an Undo, kept through a reload", async () => {
     const x = line(page).getByTestId("before-send-dismiss");
     await expect(x).toHaveAccessibleName("Don’t show this again for this draft");
     await x.hover();
@@ -133,9 +168,17 @@ test("plan 433: a reply that came in, quoted history reaching someone new and a 
     await page.mouse.move(0, 0);
     await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0);
     for (const [name, target] of [["×", x], ["Read it", line(page).getByTestId("before-send-fix")]] as const) expect(await hits24(target), name).toBe(true);
+    expect((await x.boundingBox())!.width).toBeGreaterThanOrEqual(24);
+    // never silent: a snack says so, and its Undo brings the line back (rating round 2)
     await x.click();
     await expect(line(page)).toHaveCount(0);
     await expect(body).toBeFocused();
+    const hidden = page.locator("[data-testid=snack]").filter({ hasText: "Hidden for this draft" });
+    await expect(hidden).toBeVisible();
+    await hidden.getByTestId("snack-action").click();
+    await expect(line(page)).toHaveAttribute("data-kind", "quote");
+    await x.click();
+    await expect(line(page)).toHaveCount(0);
     await expect(composer(page).getByTestId("draft-status")).toHaveText("Saved");
     await page.reload();
     await page.locator("[data-ready]").waitFor();

@@ -161,6 +161,9 @@ export const ICONS = {
   TextAlignEnd: "TextAlignRightIcon",
   TextAlignStart: "TextAlignLeftIcon",
   TextQuote: "QuoteUpIcon",
+  // plan 433 (after UI rating round 2): quoted history, a bar beside lines, as a reply's quote is drawn (the quote
+  // marks read as "66" at 13 px)
+  TextQuoted: "LeftToRightBlockQuoteIcon",
   Trash2: "Delete02Icon",
   TriangleAlert: "Alert02Icon",
   Underline: "TextUnderlineIcon",

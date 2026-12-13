@@ -669,6 +669,7 @@ export async function hits24(target: Locator): Promise<boolean> {
   return target.evaluate((el) => {
     const r = el.getBoundingClientRect(), x = r.left + r.width / 2, mid = r.top + r.height / 2;
     const hits = (y: number) => { const at = document.elementFromPoint(x, y); return !!at && (at === el || el.contains(at)); };
-    return hits(mid - 11.5) && hits(mid + 11.5);
+    // the element's own box, as a probe reads it, not only a pseudo-element past it (UI rating round 2)
+    return r.height >= 23.5 && hits(mid - 11.5) && hits(mid + 11.5);
   });
 }

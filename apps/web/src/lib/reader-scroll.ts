@@ -119,25 +119,36 @@ function caretRoom(el: HTMLElement, top: number): number {
  * scroll offset as the reader shrinks, so a composer whose end was in view slid under the window's edge, its Send foot
  * (sticky) over its To row. While its end was in view (as last seen: a scroll, or a change of the reader's size or of
  * its column's, which a reply opening or growing is), a shrink brings it back in view as its opening did, never past
- * its own top. Sizes and scrolls are watched: no timer, nothing per frame.
+ * its own top. So does the reply growing itself (rating round 2): a line appearing above Send made the foot taller over
+ * "Show quoted text". Something growing above it (a message opened by Read it) isn't the reply's growth, and its own
+ * scroll stands. Sizes and scrolls are watched: no timer, nothing per frame.
  */
 export function keepComposerOnResize(scroller: HTMLElement, pad = 16): () => void {
   const composer = () => scroller.querySelector<HTMLElement>("[data-testid=draft-slot] form[data-testid=composer]");
   const endInView = (el: HTMLElement) => el.getBoundingClientRect().bottom <= scroller.getBoundingClientRect().bottom - coverOf(scroller).covered + 1;
   let was = false;
   let height = scroller.clientHeight, width = scroller.clientWidth;
+  // the reply watched for its own growth, and its height as last seen
+  let seen: HTMLElement | null = null, tall = 0;
   const look = () => {
     const el = composer();
     was = !!el && endInView(el);
+    if (el !== seen) {
+      if (seen) watch.unobserve(seen);
+      seen = el;
+      if (el) watch.observe(el);
+    }
+    tall = el?.offsetHeight ?? 0;
   };
   const resized = () => {
     const el = composer();
     // (the column's own change, alone, only refreshes what was seen; a narrower window counts: lines wrap, the reply
     // grows under the foot, Codex's code review)
     const shrank = scroller.clientHeight < height || scroller.clientWidth < width;
+    const grew = !!el && el === seen && el.offsetHeight > tall;
     height = scroller.clientHeight;
     width = scroller.clientWidth;
-    if (el && shrank && was && !endInView(el)) {
+    if (el && (shrank || grew) && was && !endInView(el)) {
       const { covered, coveredTop } = coverOf(scroller);
       const r = el.getBoundingClientRect(), s = scroller.getBoundingClientRect();
       const overflow = r.bottom - (s.bottom - pad - covered);
@@ -149,8 +160,8 @@ export function keepComposerOnResize(scroller: HTMLElement, pad = 16): () => voi
     }
     look();
   };
-  look();
   const watch = new ResizeObserver(resized);
+  look();
   watch.observe(scroller);
   const column = scroller.querySelector("[data-reader-column]");
   if (column) watch.observe(column);

@@ -8,7 +8,8 @@ import { useApp } from "~/state/app";
 import { useThreads } from "~/state/threads";
 import { fileAskOffered } from "./ai";
 import { attachStoredFiles } from "./attachments";
-import { setDraftChecks, type LocalDraft } from "./drafts";
+import { type LocalDraft } from "./drafts";
+import { hideForDraft } from "./hide-for-draft";
 
 /**
  * Plan 434: "Can you send me the proposal again?" A reply to it offers the one file the user sent the asker, as one
@@ -327,9 +328,13 @@ export function useSentFileOffer(d: LocalDraft | undefined, threadId: number | n
   return { choice, name, source: source.id, threadId };
 }
 
-/** × : saved with the draft for the message whose ask it answered (false: the draft can't change now, e.g. sending) */
-export function dismissSentFile(draftKey: string, source: number): boolean {
-  return setDraftChecks(draftKey, { sentFile: [source] });
+/**
+ * × : saved with the draft for the message whose ask it answered (the owner: kept per draft), said in a snack with an Undo
+ * that brings the row back (rating round 2). False: the draft can't change now, e.g. sending.
+ */
+export function dismissSentFile(draftKey: string, offer: Pick<SentFileOffer, "source" | "choice">): boolean {
+  const name = offer.choice.file.filename;
+  return hideForDraft(draftKey, { sentFile: [offer.source] }, { done: t("compose.sentFile.hidden", { name }), undo: t("compose.sentFile.undoHide", { name }) });
 }
 
 /** The same part found again after its message's files were read again (row ids change): by what it is, and its place among twins. */

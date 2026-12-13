@@ -393,6 +393,14 @@ export function DraftTail({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
 function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
   const [show, setShow] = useState(false);
   const id = useId();
+  // "Add it back" goes as the quote comes back: its place passes to the toggle that takes it, never the page (rating round 2)
+  const toToggle = useRef(false);
+  const included = d.includeQuote;
+  useEffect(() => {
+    if (!toToggle.current || !included) return;
+    toToggle.current = false;
+    document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(id)}"]`)?.focus();
+  }, [included, id]);
   // the asides wrap one by one at the far end (justify-end); their right edge (pr-5: the padding and 1.5 more) on the
   // fields' and the foot's controls, not the body's padding (plan 353)
   if (!d.quotedText) return aside ? <div className="flex grow flex-wrap items-center justify-end gap-x-3 pr-5 pb-1 pl-3.5">{aside}</div> : null;
@@ -402,7 +410,7 @@ function Quote({ d, aside }: { d: LocalDraft; aside?: ReactNode }) {
         <span className="mr-auto">
           {richT("compose.quote.removed", {
             include: (text) => (
-              <Button variant="link-secondary" className="text-xs" onClick={() => editDraft(d.key, { includeQuote: true })}>
+              <Button variant="link-secondary" className="text-xs" data-testid="compose-quote-include" onClick={() => { toToggle.current = editDraft(d.key, { includeQuote: true }); }}>
                 {text}
               </Button>
             ),
@@ -723,7 +731,7 @@ export function DraftSlot({ threadId, draftKey, replyTo, replyAll = true, accoun
             {/* plan 333: a line about snippets, when it's time (nothing otherwise) */}
             <SnippetsTip key={d.key} d={d} />
             {/* plan 433: one line when something is almost certainly wrong (not from Review drafts, which holds it) */}
-            {!recovering && <BeforeSend d={d} threadId={threadId} reader />}
+            {!recovering && <BeforeSend d={d} threadId={threadId} reader fileOffered={!!sentFile} />}
             <div className="@container/foot flex flex-wrap items-center gap-1 px-2.5 pt-2 pb-2.5">
               <SendOrAsk d={d} onSend={(at) => void send(at)}>
                 <SendButton d={d} onSend={(at) => void send(at)} className="mr-1.5 @max-[31rem]/foot:mr-0" />
