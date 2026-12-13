@@ -156,5 +156,17 @@ describe("plan 446, the release eval's findings", () => {
     expect(plan("remind me tomorrow at 10 about Ana's email on the contract", "Ana", "tomorrow at 10")).toBe(false);
     expect(plan("recuérdame mañana a las 9 el correo de Sira", "Sira", "mañana a las 9")).toBe(false);
   });
-});
 
+  it("a Spanish sentence that names the person first is a task shape; a question about someone isn't", () => {
+    for (const t of ["a Nikhil reenvíale lo de Clara y el bar del teatro", "A Ana escríbele que el lunes me va bien", "a María José contéstale que sí"]) expect(routeAskInput(t, desk), t).toBe("task");
+    for (const t of ["a Nikhil le escribí el lunes", "a qué hora reenvíale", "a nikhil reenvíale"]) expect(isTaskShape(t), t).toBe(false);
+  });
+
+  it("an article the model adds, or splits off a contraction, is dropped: the words after it are the user's", () => {
+    const sentence = "recuérdame mañana a las 10 el correo de Mariana del menú junto a la caja";
+    expect(spanOf(sentence, "el menú junto a la caja")).toEqual({ text: "menú junto a la caja", start: sentence.indexOf("menú"), end: sentence.length });
+    expect(spanOf("reply to Jo about invoice 12", "the invoice 12")?.text).toBe("invoice 12");
+    // the words after the article must still be theirs
+    expect(spanOf(sentence, "el menú del día")).toBeNull();
+  });
+});

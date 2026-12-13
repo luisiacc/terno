@@ -30,6 +30,8 @@ const TASK_SHAPES: readonly RegExp[] = [
   new RegExp(`${POLITE}(?:escr[ií]bele|escr[ií]beles|resp[oó]ndele|responde|contesta|cont[eé]stale|m[aá]ndale\\s+un\\s+correo)\\s+(?:a\\s+)?\\S`, "iu"),
   // forward…
   new RegExp(`${POLITE}(?:forward|reenv[ií]a|reenviar|reenv[ií]ale)\\s+\\S`, "iu"),
+  // a Nikhil reenvíale…, a Ana escríbele…: the person first, then the verb that points back at them
+  new RegExp(`${POLITE}[Aa]\\s+[\\p{Lu}][\\p{L}'’-]*(?:\\s+[\\p{Lu}][\\p{L}'’-]*)?\\s+(?:reenv[ií]ale|escr[ií]bele|resp[oó]ndele|cont[eé]stale|m[aá]ndale)\\s+\\S`, "u"),
 ];
 
 /** remind me…/recuérdame…, but never "remind me what…", "recuérdame qué…": those are questions about mail. */
@@ -132,7 +134,10 @@ export function spanOf(sentence: string, words: string | null | undefined): Span
   const after = word.test(want.at(-1)!) ? "(?![\\p{L}\\p{N}_%+@-]|\\.[\\p{L}\\p{N}])" : "";
   const re = new RegExp(before + want.split(/\s+/).map(escape).join("\\s+") + after, "iu");
   const m = re.exec(fold(sentence));
-  return m ? { text: sentence.slice(m.index, m.index + m[0].length), start: m.index, end: m.index + m[0].length } : null;
+  if (m) return { text: sentence.slice(m.index, m.index + m[0].length), start: m.index, end: m.index + m[0].length };
+  // an article the model added or split off a contraction ("el menú" out of "del menú"): the words after it are theirs
+  const bare = /^(?:the|a|an|el|la|los|las|un|una)\s+(\S.*)$/iu.exec(want);
+  return bare ? spanOf(sentence, bare[1]) : null;
 }
 
 /** Deleting, or anything like it, in the same sentence as a task: nothing runs (§4's last row). */

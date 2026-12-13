@@ -7,14 +7,14 @@ import type { StructuredTask } from "./ladder";
  * the user's words into roles; code finds the people, the account, the email and the time, so nothing it writes picks
  * an address, an account or a thread. Frozen and versioned: any change to the words below bumps the version.
  */
-export const ASK_TASK_PROMPT_VERSION = 1;
+export const ASK_TASK_PROMPT_VERSION = 2;
 const TASK_MAX_TOKENS = 1200;
 
 const SYSTEM = `You turn one sentence someone typed into their email app into a plan for one task: writing a new email, replying to one, forwarding one, or setting a reminder on one. You see no mail. The app looks up the people, the account to send from, the email meant and the time from your plan, so you only copy the person's own words into it.
 
 Return:
 - "exit": "task" for one of those four; "question" when they want to know something about their mail; "filing" when they want something done to their mail in general (archive, delete, mark, star, move or label it, clean up); "unsupported" for anything else, or several tasks at once.
-- "mode": "new", "reply", "forward" or "remind" for a task; null otherwise. Writing to someone is "new" unless they say to reply or answer an email of theirs.
+- "mode": "new", "reply", "forward" or "remind" for a task; null otherwise. Writing to someone is "new" unless they say to reply to them, answer them or get back to them ("get back to Ana about the venue", "contéstale a Ana"): that is "reply", to an email of theirs.
 - "people": each person they name, as their exact words ("Sam Estrein", "ana@acme.com", "mi jefa"), with "role": "to" for who a new email or a forward goes to; "sourceSender" for whose email is replied to, forwarded or reminded about ("Ana's last email").
 - "indirect": when they point at a person by what they sent instead of naming them ("whoever sent the Acme invoice", "quien me mandó la factura"): their exact words and the role; else null.
 - "from": their exact words naming one of their own accounts to send from ("from my work account", "desde luis@acme.com"); else null.
