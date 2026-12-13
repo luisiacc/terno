@@ -79,4 +79,29 @@ export const HeaderActions = memo(function HeaderActions({ search = false, compo
   );
 });
 
+/**
+ * Plan 438 (owner): an X at the bar's start that closes what the page shows (Ask's conversation), where a pushed screen has
+ * its Back. iOS's own glass button; a plain one in Android's start slot.
+ */
+export const HeaderClose = memo(function HeaderClose({ onPress }: { onPress: () => void }) {
+  const p = usePalette();
+  if (Platform.OS === "ios")
+    return (
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button icon={sfSymbol("close")} accessibilityLabel={t("common.close")} onPress={onPress} />
+      </Stack.Toolbar>
+    );
+  return (
+    <Stack.Screen
+      options={{
+        headerLeft: () => (
+          <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("common.close")} hitSlop={8} onPress={onPress}>
+            <Icon name="close" size={22} color={p.accent} />
+          </Pressable>
+        ),
+      }}
+    />
+  );
+});
+
 const styles = StyleSheet.create({ row: { flexDirection: "row", alignItems: "center", gap: 20 } });

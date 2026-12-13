@@ -26,7 +26,7 @@ vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => "c" }));
 vi.mock("./icon", () => ({ Icon: "Icon", sfSymbol: (n: string) => `sf:${n}` }));
 vi.mock("./kit", () => ({ ripple: () => ({}) }));
 
-const { HeaderActions } = await import("./header-actions");
+const { HeaderActions, HeaderClose } = await import("./header-actions");
 type Props = Parameters<typeof HeaderActions>[0];
 const render = (props: Props) => (HeaderActions as unknown as { type: (p: Props) => ReactElement }).type(props);
 
@@ -90,6 +90,28 @@ describe("plan 438: a screen's own buttons", () => {
     const screen = render({ actions }) as ReactElement<{ options: { headerRight: () => ReactElement } }>;
     const presses = [...elements(screen.props.options.headerRight())].filter((e) => e.type === "Pressable");
     expect(presses.map((b) => b.props.accessibilityLabel)).toEqual(["New", "Past"]);
+    h.os = "ios";
+  });
+});
+
+describe("plan 438: an X at the bar's start", () => {
+  const renderClose = (props: { onPress: () => void }) => (HeaderClose as unknown as { type: (p: { onPress: () => void }) => ReactElement }).type(props);
+
+  it("iOS: a named xmark at the start, closing what's shown", () => {
+    const pressed = vi.fn();
+    const bar = renderClose({ onPress: pressed }) as ReactElement<{ placement: string }>;
+    expect(bar.props.placement).toBe("left");
+    const button = [...elements(bar)].find((e) => e.type === "ToolbarButton")!;
+    expect([button.props.icon, button.props.accessibilityLabel]).toEqual(["sf:close", t("common.close")]);
+    (button.props.onPress as () => void)();
+    expect(pressed).toHaveBeenCalledOnce();
+  });
+
+  it("Android: the same in the bar's start slot", () => {
+    h.os = "android";
+    const screen = renderClose({ onPress: () => {} }) as ReactElement<{ options: { headerLeft: () => ReactElement } }>;
+    const press = [...elements(screen.props.options.headerLeft())].find((e) => e.type === "Pressable")!;
+    expect(press.props.accessibilityLabel).toBe(t("common.close"));
     h.os = "ios";
   });
 });

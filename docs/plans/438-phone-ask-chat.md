@@ -177,3 +177,11 @@ Tests:
   - `leftConversation` and `openedFromPast`, including a first answer's id, a deletion, and an open the page didn't see;
   - `openPast` counted per session.
 - `routes.test.ts`: the room is a row, read from the committed layout, and scrolled to at once, following until it holds.
+
+## After landing: an X to close
+
+The owner (2026-12-12) asked for a button at the top left, as other pages have Back, "it should just close it, maybe have an X instead".
+
+- While the page shows anything, an X sits at the bar's start (`HeaderClose`): iOS's own glass button, or a plain icon in Android's start slot, named "Close". It closes the conversation and leaves the empty page, keyboard down.
+- The X does what New Question did, so New Question's bar button is gone: one control, not two. The past questions stay at the bar's end.
+- Seen on the simulator: a three-turn conversation reopened landed 10 pt under the bar, because its earlier rows are measured only as they come near. The scroll now follows its question until a drag, the X, a send or another conversation takes the page, and moves only when the question moved.

@@ -144,9 +144,13 @@ describe("Ask as a chat (plan 438)", () => {
   it("has no big title on either page, so the chat starts under the bar (5)", () => {
     expect(ask).not.toMatch(/LargeBarTitle/);
   });
-  it("puts New Question and past questions in the bar, never in a ⋯ of one or two (Neon's review)", () => {
+  it("puts the past questions in the bar, never in a ⋯ (Neon's review), and an X at its start that closes the conversation (owner)", () => {
     expect(ask).toMatch(/<HeaderActions settings actions=\{actions\} \/>/);
     expect(ask).not.toMatch(/more=/);
+    expect(ask).toMatch(/\{!empty && <HeaderClose onPress=\{close\} \/>\}/);
+    expect(ask).toMatch(/const close = useCallback\(\(\) => \{\n\s+Keyboard\.dismiss\(\);\n\s+session\.reset\(\);/);
+    // the X is New Question's way: one control, not two
+    expect(ask).not.toMatch(/mobile\.ask\.new/);
   });
   it("makes the room under the last turn a row FlashList scrolls to, read from its committed layout, at once (Astra's code review, 1, 6 and 7)", () => {
     expect(ask).not.toMatch(/ListFooterComponent/);
@@ -156,7 +160,9 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).toMatch(/const offset = row\.y \+ \(index === 0 \? 0 : LEAD\);/);
     expect(ask).toMatch(/if \(offset > l\.getChildContainerDimensions\(\)\.height - page \+ 1\) return;/);
     expect(ask).toMatch(/scrollToOffset\(\{ offset, animated: false \}\)/);
-    // a conversation just opened is measured after its first, estimated layout: the scroll follows until it holds
-    expect(ask).toMatch(/if \(want\.at !== undefined && Math\.abs\(want\.at - offset\) <= 1\) return void \(pending\.current = null\);/);
+    // a conversation just opened is measured after its first, estimated layout, its earlier rows as they come near: the
+    // scroll follows its question, moving only when it moved, until a drag takes the page
+    expect(ask).toMatch(/if \(want\.at !== undefined && Math\.abs\(want\.at - offset\) <= 1\) return;/);
+    expect(ask).toMatch(/onScrollBeginDrag=\{leave\}/);
   });
 });

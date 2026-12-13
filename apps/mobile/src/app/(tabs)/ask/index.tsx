@@ -7,8 +7,8 @@ import { formatNumber, t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
 import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, tapSource, type AskItem } from "../../../lib/ask";
@@ -23,7 +23,7 @@ import { Answer, Working } from "../../../ui/ask-answer";
 import { AskIcon } from "../../../ui/ask-icon";
 import { barTitled } from "../../../ui/bar-title";
 import { Empty } from "../../../ui/empty";
-import { HeaderActions, type HeaderAction } from "../../../ui/header-actions";
+import { HeaderActions, HeaderClose, type HeaderAction } from "../../../ui/header-actions";
 import { Icon } from "../../../ui/icon";
 import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
 import { overlayStack } from "../../../ui/overlay-stack";
@@ -99,24 +99,16 @@ type ListItem = AskItem | typeof ROOM;
  * over the tab bar. The conversation is the phone's one (`lib/ask`), so a source read and Back finds it as it was; one
  * deleted meanwhile (here, or elsewhere) leaves the empty page in its place. A question sent goes to the top of the page
  * once, the answer streaming under it without the page following (a drag cancels it), and room under the last turn lets
- * it get there; a conversation opened from the past ones shows its last question at the top. The bar has New Question and
- * the past ones, a tap each.
+ * it get there; a conversation opened from the past ones shows its last question at the top. The bar has an X that closes
+ * the conversation, at its start, and the past ones at its end.
  */
 function AskPage() {
   const p = usePalette();
   const router = useRouter();
   const { session, state } = useAsk();
   const items = useMemo(() => askItems(state), [state]);
-  const field = useRef<TextInputInstance>(null);
-  const asked = state.turns.length > 0;
-  // New Question empties the page and takes the keyboard (never on arrival: the tab opens on what's there)
-  // each one tap in the bar, never a ⋯ of one or two (Neon's review): New Question joins once there's something to leave,
-  // to the left, so past questions never move under the thumb
+  // the past questions, a tap in the bar (never a ⋯ of one: Neon's review)
   const actions = useMemo((): HeaderAction[] => {
-    const fresh = () => {
-      session.reset();
-      field.current?.focus();
-    };
     // the keyboard put away first: iOS brings it back on the way back, over the conversation just opened
     const history: HeaderAction = {
       key: "askHistory",
@@ -127,8 +119,13 @@ function AskPage() {
         router.push(ASK_HISTORY_ROUTE as Href);
       },
     };
-    return asked ? [{ key: "new", label: t("mobile.ask.new"), icon: "compose", onPress: fresh }, history] : [history];
-  }, [asked, session, router]);
+    return [history];
+  }, [router]);
+  // the X at the bar's start closes what's on the page, for the empty page (owner, plan 438): where other pages have Back
+  const close = useCallback(() => {
+    Keyboard.dismiss();
+    session.reset();
+  }, [session]);
   const { bottom } = useSafeAreaInsets();
   // the page starts under the tab root's opaque bar: the keyboard's overlap is measured from there
   const header = useHeaderHeight();
@@ -154,10 +151,10 @@ function AskPage() {
   // the page once it's laid out and the room under it lets it; a conversation opened from the past ones, its last
   // question. Read from FlashList's own committed layout, never a row's onLayout, which a recycled row may not send again
   // (Astra's code review, 1, 5 and 6). At once, never animated: a native scroll takes longer than the motion cap (7).
-  // A drag, New Question or another conversation drops it.
+  // A drag, the X or another conversation drops it.
   const list = useRef<FlashListRef<ListItem>>(null);
-  // `at`: where it last scrolled. A conversation just opened is laid out first from estimates, then measured, so the scroll
-  // follows until two commits agree
+  // `at`: where it last scrolled. A conversation just opened is laid out from estimates, and its rows above are measured
+  // only as they come near, so the scroll follows its question until you take the page (a drag, the X, a send, another)
   const pending = useRef<({ kind: "request"; id: string } | { kind: "last" }) & { at?: number } | null>(null);
   const leave = () => void (pending.current = null);
   const [room, setRoom] = useState(0);
@@ -188,11 +185,11 @@ function AskPage() {
     const offset = row.y + (index === 0 ? 0 : LEAD);
     // the room's row laid out at its new height first: FlashList stops a scroll at its rows' end (Astra's code review, 5)
     if (offset > l.getChildContainerDimensions().height - page + 1) return;
-    if (want.at !== undefined && Math.abs(want.at - offset) <= 1) return void (pending.current = null);
+    if (want.at !== undefined && Math.abs(want.at - offset) <= 1) return;
     pending.current = { ...want, at: offset };
     l.scrollToOffset({ offset, animated: false });
   };
-  // what the field holds belongs to the conversation shown: New Question or another opened starts it empty, a first
+  // what the field holds belongs to the conversation shown: the X or another opened starts it empty, a first
   // answer's id doesn't (Astra's code review, 3); one opened from the past ones shows its last question (4)
   const [visit, setVisit] = useState(0);
   const shown = useRef({ conversationId: state.conversationId, opens: pastOpens(session) });
@@ -234,6 +231,7 @@ function AskPage() {
   const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice;
   return (
     <>
+      {!empty && <HeaderClose onPress={close} />}
       <HeaderActions settings actions={actions} />
       <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
         <FlashList
@@ -264,12 +262,10 @@ function AskPage() {
             item.kind === "room" ? <View style={{ height: room }} /> : <Row item={item} top={index === 0} onRetry={() => session.retry()} onOlder={() => session.searchOlder()} onSource={openSource} onCite={cite} />
           }
         />
-        {/* what's typed belongs to this conversation: New Question, another opened, or another Space's Ask starts the
-            field empty (Astra's code review, 4). The same field throughout, never a new one, so New Question's focus
-            lands on the field that stays */}
+        {/* what's typed belongs to this conversation: the X, another opened, or another Space's Ask starts the field
+            empty (Astra's code review, 4). The same field throughout, never a new one, so its focus is never lost */}
         <Composer
           conversation={followUpKey(session, visit)}
-          field={field}
           bottom={bottom}
           first={state.turns.length === 0}
           running={!!state.running}
@@ -371,7 +367,7 @@ function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; 
  * keyboard while it's up (Android's tab screens end above their bar). Its height lifts the snack over it while the page
  * is shown (`overlayStack`'s foot).
  */
-function Composer({ conversation, field, bottom, first, running, busy, full, notice, onSend, onStop }: { conversation: string; field: RefObject<TextInputInstance | null>; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean; onStop: () => void }) {
+function Composer({ conversation, bottom, first, running, busy, full, notice, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; onSend: (question: string) => boolean; onStop: () => void }) {
   const p = usePalette();
   const [text, setText] = useState("");
   // another conversation empties it; before the refill, so a stopped question's words still come back (Astra's code review, 4)
@@ -397,7 +393,6 @@ function Composer({ conversation, field, bottom, first, running, busy, full, not
     <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: keyboard ? 8 : 12 + under, backgroundColor: p.bg }]}>
       <View style={[styles.box, { backgroundColor: p.fill, borderColor: p.hair }]}>
         <TextInput
-          ref={field}
           accessibilityLabel={first ? t("ai.ask.title") : t("ask.followUp")}
           value={text}
           onChangeText={setText}
