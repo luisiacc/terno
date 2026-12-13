@@ -1,0 +1,44 @@
+# Plan 431: the phone's Ask button, Search in the Mail bar, People in the Mail menu
+
+## Request
+
+> i think we should move the "people" section to be inside the inbox menu, i want to put hte search above, to the left of the 'draft' icon on the top right, and where the search is, put the 'ask ai' button(which we need to come up with an icon for it
+
+(owner, 2026-12-12, about the phone app.) Then, on the stock symbols drawn for Ask: "none of the, lets try making a custom icon(do it with gpt astra 6.3) based on our logo, make multipe proposals , also have neon come up with proposals". Without Pro: "Show Ask with the Pro offer".
+
+## What exists
+
+- **Tabs** (`app/(tabs)/_layout.tsx`): What matters, Mail, People, and iOS's own Search tab apart (`role="search"`, the round button at the bottom right on iOS 26).
+- **Search** (`app/(tabs)/search/index.tsx`): the system search field in its bar, results as conversation rows, "Ask your mail" heading the list where Ask is offered, the ⋯ with Ask's past questions. Ask's page (`search/ask.tsx`) and its history (`search/ask-history.tsx`) live in Search's stack; readers and person pages too (`search/[id]`, `search/person`).
+- **People** (`app/(tabs)/people/index.tsx`, plan 281/388/430): its own tab with its stack (`people/[id]`, `people/person`). A sender's card offers "Open in People" only where AI features are offered: without them the backend has no page for anyone (plan 422).
+- **The Mail menu** (plan 419, opened by the Inbox title since plan 429): accounts and Spaces, then the mailboxes (Inbox, Sent, Drafts, Follow-ups, Starred, Archive, To sort, Spam, Trash), labels, categories, Folders.
+- **The Mail bar**: Compose and your initials at its end (`HeaderActions`).
+- A custom tab icon is possible: `NativeTabs.Trigger.Icon src` takes an image drawn as a template (tinted like the system's), and the round search slot shows any icon (tried on the simulator, 2026-12-12).
+
+## Design
+
+1. **Three places in the tab bar**: What matters and Mail in the bar, **Ask** in the round button apart (the `role="search"` slot, where Search was). People's tab and Search's tab go.
+2. **Ask is a tab** (`app/(tabs)/ask/`): its root is Ask's page as now (the conversation on the phone, or the empty state with the field to type a question), its ⋯ with the past questions and New Question; its stack keeps readers (`ask/[id]`, a source opened) and person pages (`ask/person`). The tab's label is "Ask" (VoiceOver: "Ask your mail"). The search slot's own behaviour is off (`automaticallyActivatesSearch` false): tapping it opens Ask, never a search field.
+3. **Without Ask** (no Pro and no key of your own, or Ask turned off): the button stays and Ask's page says what Ask does in a line, with the way to Pro (the phone's offer page, `settings/pro`, plan 421) where Pro is sold, or what to do instead (turn Ask on in Settings → AI) where it's only off. A local build follows Dev mode's switch as everywhere (plan 147).
+4. **Search is a button in the Mail bar**, before Compose (SF `magnifyingglass`, Material `search`), named "Search". It pushes Search's page onto the Mail stack (`mail/search`) with the field focused, results as now; a conversation opens in Mail's stack, Back returns to the results, Back again to the Inbox. Search's "Ask your mail" row stays: it takes the words typed to the Ask tab as a question. Search's ⋯ (Ask's history) goes: the Ask tab has it.
+5. **People in the Mail menu**: a "People" row in the mailboxes, after Follow-ups, where AI features are offered (the same gate as "Open in People"). It pushes People onto the Mail stack (`mail/people`); a person's page and a conversation from it stay in Mail's stack. "Open in People" from a card pushes the person's page in the tab it was opened in, as now.
+6. **Routes**: `ListTab` becomes `"mail" | "matters" | "ask"`; `TAB_DIRS`, `READER_ROUTES`, `PERSON_ROUTES` follow; `ASK_ROUTE` is the Ask tab's root and `ASK_HISTORY_ROUTE` its history; `SEARCH_ROUTE` and `PEOPLE_ROUTE` are new Mail-stack routes. Nothing deep-links into `/search` or `/people` today.
+7. **The Ask icon**: custom, from Terno's mark (the T over the envelope), a template glyph on a 28 pt grid with SF Regular's line weight, as PNG @1x/2x/3x for the tab and react-native-svg where the app draws it (Search's "Ask your mail" row). Proposals from Astra and Neon; the owner picks. It is a brand mark like the sign-in providers' (AGENTS.md's icon rule is for the desktop's Hugeicons set).
+
+## Tests
+
+- `lib/mailboxes.test.ts`: the People row in the mailboxes after Follow-ups where AI features are offered, none where not; it opens People.
+- Routes: `readerHref`/`personHref` for the `ask` tab; no `search` or `people` tab left (a source check that nothing pushes `/search/` or `/people/`).
+- The Mail bar: Search before Compose, named, pushing `mail/search` (HeaderActions' test or the source check in `mail-scope.test.ts`).
+- The Ask page without Ask: the line and the Pro way where Pro is sold, the Settings way where Ask is only off; with Ask, the conversation as before (existing Ask tests move with the files).
+- e2e-free: the phone has no e2e suite; checked on the simulator in light and dark, VoiceOver names read with agent-device's snapshot.
+
+## Perf
+
+One tab fewer mounted (People's stack and Search's were idle tabs; Ask's page is the same component). People and Search are now pushed screens, mounted when opened and gone on Back: no work until opened (AGENTS.md 5).
+
+## Out of scope
+
+- What matters' and Ask's own contents.
+- The desktop.
+- Search from What matters' bar (the owner put it beside Compose, on Mail).
