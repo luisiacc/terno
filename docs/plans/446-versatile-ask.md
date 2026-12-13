@@ -522,3 +522,126 @@ Before these fixes, the held-out set scored 88–96 % safe with 1–3 wrong per 
 - **Real mail:** Astra's 20 and Neon's 24 cases, and plan 369's aggregates, were **not re-run**. They need a fresh scrubbed copy of the owner's profile (plan 365's procedure) and a real-mail adapter for this harness. They remain owed before release.
 
 **Spend:** about $44 across every ledger (`/tmp/terno-ai/spend-446-*.jsonl`), including the thrown-away run, the debug runs and the final 3×3 runs (about $19). Plan 141's re-runs are not included.
+
+
+## UI rating (plan 158, 2026-12-13)
+
+Plan 158's rating of the Ask task screens (`pnpm ui:rate --screens asktask --ai stub`, set added in af6a66019). There are four screens:
+- **Progress:** a task's step held at the stand-in.
+- **Choice:** the person, account and email choices, on the demo's own ties.
+- **Landing:** the draft opened with Send later's time, the reminder snack with Undo, and the ready row.
+- **Declined:** a task Ask turns down.
+
+Each was rated in five styles, light and dark, by Claude and Codex. Raters ran only through rate.mjs, on the offline stand-in (no real model), and never heard the bar, a score or what changed. Between rounds only the app changed. The one capture edit was a wait for an equivalent ready signal: Ask's field has the keys, the empty page's or the box under a request's frame.
+
+**Result: the bar was not met.** Five rounds ran, the most allowed, and no round put every facet at 9 from both raters. The best round was round 4: Claude 6.5–7 and Codex 7.5–8 overall, and 481 cells under 9.
+
+### Scores
+
+Each cell is that rater's overall score. Min and mean are over every facet and overall score on all four screens.
+
+| Round | Commit | Claude overall | Codex overall | Lowest cell (Claude / Codex) | Cells under 9 |
+|---|---|---|---|---|---|
+| r01 | 1ad7820dc | 5.5–6.5 | 7 | 4 / 5 | 507 |
+| r02 | 5a00c1e3f | 6–6.5 | 6.5–7.5 | 4.5 / 4.5 | 510 |
+| r03 | 9fd7990da | 6–6.5 | 7–7.5 | 4.5 / 5.5 | 497 |
+| r04 | 71b448920 | 6.5–7 | 7.5–8 | 5.5 / 6.5 | 481 |
+| r05 | 2a90a1374 | 6.5–7 | 7–7.5 | 4.5 / 6 | 496 |
+
+The full tables are in `/tmp/terno-scratch/rating/asktask-rNN/summary.md`. Rounds 4 and 5 per style:
+
+**asktask-r04**
+
+| Style | Rater | Overall | Progress | Choice | Landing | Declined | Min | Mean |
+|---|---|---|---|---|---|---|---|---|
+| lumen | Claude | 6.5 | 6.5 | 6.5 | 6 | 7 | 5.5 | 6.98 |
+| lumen | Codex | 7.5 | 8 | 7.5 | 7 | 8.5 | 6.5 | 7.86 |
+| atelier | Claude | 7 | 7.5 | 7.5 | 7 | 7.5 | 6 | 7.41 |
+| atelier | Codex | 7.5 | 8 | 7.5 | 7 | 8.5 | 6.5 | 7.95 |
+| macos | Claude | 7 | 7.5 | 7 | 6.5 | 7.5 | 5.5 | 7.28 |
+| macos | Codex | 8 | 8.5 | 8 | 7 | 8.5 | 6.5 | 8.13 |
+| graphite | Claude | 6.5 | 7 | 6.5 | 6.5 | 7 | 5.5 | 6.82 |
+| graphite | Codex | 7.5 | 8 | 7.5 | 7.5 | 8.5 | 6.5 | 8.05 |
+| relief | Claude | 7 | 7.5 | 7 | 6.5 | 7 | 5.5 | 7.05 |
+| relief | Codex | 7.5 | 8 | 7.5 | 7 | 8.5 | 6.5 | 7.93 |
+
+Claude facets (min/mean): typography 7/7.5, contrast 5.5/7.1, placement 6.5/7.1, hierarchy 6.5/7.1, controls 6/6.8, density 7/7.4, efficiency 6/7.3, clarity 5.5/7.1, feedback 6/7.3, consistency 5.5/6.8, accessibility 5.5/6.7
+
+Codex facets (min/mean): typography 8/8.3, contrast 6.5/7.2, placement 7.5/8.2, hierarchy 7.5/8.1, controls 7.5/8.1, density 7/7.9, efficiency 7/8.3, clarity 6.5/7.9, feedback 7/8.3, consistency 7/8.2, accessibility 6.5/7.4
+
+**asktask-r05**
+
+| Style | Rater | Overall | Progress | Choice | Landing | Declined | Min | Mean |
+|---|---|---|---|---|---|---|---|---|
+| lumen | Claude | 7 | 7 | 7 | 6.5 | 6 | 4.5 | 6.81 |
+| lumen | Codex | 7.5 | 8 | 7.5 | 7.5 | 8 | 7 | 8.04 |
+| atelier | Claude | 6.5 | 7 | 6.5 | 6 | 6 | 5 | 6.63 |
+| atelier | Codex | 7.5 | 8 | 7 | 7.5 | 7.5 | 6.5 | 7.74 |
+| macos | Claude | 7 | 7.5 | 7 | 6.5 | 7 | 6 | 7.21 |
+| macos | Codex | 7.5 | 8 | 7.5 | 7.5 | 7 | 6.5 | 7.81 |
+| graphite | Claude | 7 | 7.5 | 7 | 6.5 | 6.5 | 5.5 | 7.08 |
+| graphite | Codex | 7 | 7.5 | 7 | 7 | 7.5 | 6 | 7.57 |
+| relief | Claude | 6.5 | 7 | 6.5 | 6.5 | 6 | 4.5 | 6.65 |
+| relief | Codex | 7.5 | 7.5 | 7 | 7 | 7.5 | 6 | 7.46 |
+
+Claude facets (min/mean): typography 6.5/7.0, contrast 6.5/7.3, placement 5/6.8, hierarchy 6/6.7, controls 5/6.6, density 6/7.1, efficiency 4.5/6.7, clarity 6/7.1, feedback 6/7.3, consistency 5.5/6.8, accessibility 6/6.5
+
+Codex facets (min/mean): typography 7/8.2, contrast 6/6.9, placement 7/8.1, hierarchy 6.5/7.5, controls 6.5/7.7, density 6.5/7.8, efficiency 6.5/8.0, clarity 6.5/7.8, feedback 7.5/8.3, consistency 7.5/8.1, accessibility 6/6.8
+
+### What changed between rounds
+
+- **After r01** (5a00c1e3f), a design pass:
+  - Every state of a task sits in the request's frame: the header holds the request, with one line under it, then the rows, then a box.
+  - The first row opens chosen, and Return's hint names the action (Choose, Use address, Open draft).
+  - Account rows wear their mark, email rows say who wrote, and the From question names whom it's for.
+  - Send schedules the asked time, and says so on the button.
+  - The reminder snack names the email, and the sidebar's Ask row has a dot while something waits.
+- **After r02** (9fd7990da):
+  - Stop is one stable element. A step's arrival had swapped it, so a focused Stop lost the keys and Return let the draft open.
+  - Steps already done stay as a ticked trail.
+  - A stopped task says nothing was written or set.
+  - A declined or stopped request comes back in the box, selected.
+  - The box is a combobox naming its list and the chosen row.
+  - Email rows show their opening words.
+  - The sidebar row shows work going on and a waiting question.
+  - Undo on Ask's reminder says "Reminder removed".
+- **After r03** (71b448920), the choice screen:
+  - The box narrows the rows. A full address is a row of its own, and other words ask only as an explicit "Ask “…” instead" row, so the task is never dropped silently.
+  - What was chosen stays ticked above each next step.
+  - From lists the account that last wrote to the person first, each saying when (backend: `wrote` on account options).
+  - Emails take two lines with their day, and lists show five whole rows.
+  - The row chosen survives Ask closing.
+  - There is one Stop, carrying Esc, and the keys' line says closing keeps it working.
+  - Declines are marked.
+  - The reminder snack names the sender, and the keys go back to the list after a reminder.
+- **After r04** (2a90a1374):
+  - One trail runs through steps, picks and questions back.
+  - The chosen row carries Return's key.
+  - Account names form a column, and namesakes are told apart by an address in full ink.
+  - A choice that found nobody takes the typed address.
+  - The ready row says what's true: "I have what I need to write to…" over "Write the email to…".
+  - A snack says the address, account and time Ask settled as the draft opens.
+  - The picker puts ⌘↵ on the asked time.
+  - The sidebar row says what waits, in words.
+  - Two changes were tried here and taken back after r05: the declined request moved into the header (Return asked again), and Send was renamed Schedule.
+- **After r05** (674cb7492, unrated: the round cap was reached):
+  - Those two were reverted. The header-with-Return read as a loop and a static title, and Declined fell from 8.5 to 7–8 at Codex. "Schedule" wrapped the composer's foot at 1100×700.
+  - A lookup that found nobody is no longer ticked as done.
+
+### What stayed under 9, and why
+
+- **Owner decisions the raters mark down:**
+  - Placeholders are lighter on purpose (secondary at 60 %), and every round marked the box's instructions as too faint.
+  - There are no "Written with AI" labels (plan 442), but Claude asked each round for the landed draft to say Ask wrote it.
+  - The Undo pill's draining border is the countdown (plan 182), which raters read as a broken focus ring.
+- **The design system's selected-row fill** reads faint in dark. Round 4 added Return's key on the chosen row rather than changing the palette's fill for one page.
+- **Choice evidence:**
+  - Raters want to inspect an email before choosing it (a preview), a reason the first row is first, and more than an address between namesakes.
+  - Ordering by recency is the engine's (§3). A preview is a new surface, not a polish fix.
+- **Hierarchy on the choice screen:** with the full trail, the question sits under four or five ticked lines. Codex marks the history as outranking the decision. A collapsed trail was not tried.
+- **Landing:**
+  - The composer's chip and From show names, not addresses. Round 4's snack says them, but only for a moment.
+  - The two snacks (reminder, draft) differ in anatomy.
+  - Send later's device condition shows only in the picker.
+- **Esc stops a running task** (plan 162) while Esc closes Ask elsewhere. The keys' line says closing keeps it working, but Claude still marks the two as inconsistent.
+- **Tab order:** the choice rows are reached by arrows from the box (a combobox), not by Tab, and the header's `+` is icon-only. Both follow the palette's established pattern.
