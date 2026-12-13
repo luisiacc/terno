@@ -27,6 +27,14 @@ public class TernoFeedbackModule: Module {
       MainActor.assumeIsolated { FeedbackHaptics.shared.prepare(kind) }
     }.runOnQueue(.main)
 
+    /**
+     * going back, as the stack starts taking the screen in front away (plan 437 §12): felt (`haptic`) and heard (`sound`,
+     * at `volume`) now if a pop is under way, as a swipe is let go and goes on, or not at all; `none` leaves it to JS
+     */
+    AsyncFunction("back") { (sound: String?, volume: Double, haptic: String?) -> String in
+      MainActor.assumeIsolated { FeedbackBack.start(sound: sound, volume: Float(volume), haptic: haptic) }
+    }.runOnQueue(.main)
+
     /** a feedback felt: an impact's style, `selection`, or a notification's `success`, `warning` or `error` */
     AsyncFunction("impact") { (kind: String) in
       MainActor.assumeIsolated { FeedbackHaptics.shared.fire(kind) }

@@ -45,7 +45,11 @@ final class FeedbackSounds: @unchecked Sendable {
 
   /** from its start, at `volume`; one already sounding starts again (the newest wins), another sound plays over it */
   func play(_ name: String, volume: Float) {
-    let asked = current()
+    play(name, volume: volume, since: current())
+  }
+
+  /** a play asked for earlier (as a swipe began) and made now: never if a stop came between (Codex's code review of §12, 4) */
+  func play(_ name: String, volume: Float, since asked: Int) {
     queue.async {
       guard let player = self.player(name), asked == self.current() else { return }
       player.volume = volume
@@ -83,7 +87,8 @@ final class FeedbackSounds: @unchecked Sendable {
     }
   }
 
-  private func current() -> Int {
+  /** the stops so far, for a play asked for now and made later */
+  func current() -> Int {
     lock.lock()
     defer { lock.unlock() }
     return generation

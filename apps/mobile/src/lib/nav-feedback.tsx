@@ -1,12 +1,24 @@
 import { useFocusEffect, useRoute } from "expo-router";
 import { useCallback, useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { BackHandler } from "react-native";
-import { uiSounds } from "../host/ui-sounds";
+import { feedbackNative } from "../../modules/terno-feedback";
+import { UI_VOLUME, uiSounds } from "../host/ui-sounds";
 import { isBack } from "./feedback";
-import { haptic, readyHaptic } from "./haptics";
+import { haptic, nativeHaptic } from "./haptics";
 
 /** the screens showing a conversation, for real (never a preview), by route key: leaving one by Back sounds */
 const conversations = new Set<string>();
+
+/** what the module took on of a going back: its haptic, its sound */
+interface Took {
+  haptic: boolean;
+  sound: boolean;
+}
+/**
+ * Plan 437 §12: the screens whose going back the module was asked for as the pop started, by route key: what it took on
+ * (felt and heard then, or as a swipe is let go), or null when it left it all for when the screen has gone (`none`)
+ */
+const startedBack = new Map<string, Promise<Took | null>>();
 
 /** a `GO_BACK` is the person's only just after they asked for it: the next one within this long */
 const BY_HAND_FOR = 600;
@@ -41,6 +53,7 @@ interface Events {
   addListener(type: "focus" | "blur", listener: () => void): () => void;
   addListener(type: "removed", listener: (e: { data?: { action: { type: string; source?: unknown } } }) => void): () => void;
   addListener(type: "transitionStart", listener: (e: { data?: { closing?: boolean } }) => void): () => void;
+  addListener(type: "gestureCancel", listener: () => void): () => void;
   isFocused(): boolean;
 }
 
@@ -51,8 +64,8 @@ interface Events {
  * to the end of the task (the router's own advice; a navigator's `screenListeners` never hear it: the route is no longer
  * in its state). While in front it hears Android's Back key first (a handler added after the router's runs before it).
  * The stack starting to take it away while it's still the focused one (the native back button's tap, the edge swipe's
- * start; a push or a JS back has already moved the focus) readies the back's haptic, which may then never come (a swipe
- * let go): plan 437 §11.
+ * start, a tab switch; a push or a JS back has already moved the focus) asks the module to feel and hear the back as
+ * the pop starts (`backStarting`, plan 437 §12).
  */
 export function ScreenFeedback({ navigation, route, children }: { navigation: unknown; route: { key: string }; children: ReactNode }): ReactElement {
   const events = navigation as Events;
@@ -71,12 +84,15 @@ export function ScreenFeedback({ navigation, route, children }: { navigation: un
       events.addListener("focus", () => front(true)),
       events.addListener("blur", () => front(false)),
       events.addListener("removed", (e) => screenLeft(key, e.data?.action, focused)),
-      events.addListener("transitionStart", (e) => e.data?.closing && events.isFocused() && readyHaptic("back")),
+      events.addListener("transitionStart", (e) => e.data?.closing && events.isFocused() && backStarting(key)),
+      // a swipe let go and sprung back: the module felt nothing, and the screen's next going is its own
+      events.addListener("gestureCancel", () => startedBack.delete(key)),
     ];
     return () =>
       queueMicrotask(() => {
         offs.forEach((off) => off());
         backKey?.remove();
+        startedBack.delete(key);
       });
   }, [events, key]);
   return children as ReactElement;
@@ -95,9 +111,43 @@ export const feltLayout = ({ navigation, route, children }: { navigation: unknow
  */
 export function screenLeft(key: string, action: { type: string; source?: unknown } | undefined, focused: boolean): void {
   const conversation = conversations.delete(key);
+  const started = startedBack.get(key);
+  startedBack.delete(key);
   if (!focused || !isBack(action, key, action?.type === "GO_BACK" && takeByHand(key))) return;
-  haptic.back();
-  if (conversation) uiSounds.back();
+  // what the module didn't take on, if it may be now: a conversation that loaded during the swipe sounds (Codex's code
+  // review of §12, 5); the module's answer is long in (the pop's animation is between), but waited for all the same
+  const felt = (took: Took | null) => {
+    if (!took?.haptic) haptic.back();
+    if (conversation && !took?.sound) uiSounds.back();
+  };
+  if (started) void started.then(felt);
+  else felt(null);
+}
+
+/**
+ * Plan 437 §12: the stack has started taking the focused screen `key` away natively (the back button, an edge swipe, a
+ * tab tapped again; a tab switch too, which the module tells apart). On iOS the module looks at UIKit's own transition:
+ * a pop under way is felt (and a conversation heard) now, a swipe as it's let go and goes on, never one that springs
+ * back; otherwise (`none`) it's left for when the screen has gone, as without the module. Whether it counts at all is
+ * still `isBack`'s: the native pop the router then hears names this screen, so it does.
+ */
+function backStarting(key: string): void {
+  const native = feedbackNative;
+  if (!native) return;
+  const feel = nativeHaptic("back");
+  const sound = conversations.has(key) ? uiSounds.nativeBack() : null;
+  if (!feel && !sound) return;
+  const took = { haptic: !!feel, sound: !!sound };
+  let asked: Promise<Took | null>;
+  try {
+    asked = native.back(sound, UI_VOLUME, feel).then(
+      (how) => (how === "none" ? null : took),
+      () => null,
+    );
+  } catch {
+    return;
+  }
+  startedBack.set(key, asked);
 }
 
 /** an opening felt later than this after the screen came in is no longer with the tap: none (Codex's review of §11, 10) */

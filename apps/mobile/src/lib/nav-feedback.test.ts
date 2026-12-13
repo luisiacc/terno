@@ -11,13 +11,33 @@ const h = vi.hoisted(() => ({
   // the reader's focus effects, run as the router would: on each focus, with their cleanups on blur
   focusEffects: [] as (() => void | (() => void))[],
   backKey: [] as (() => boolean)[],
+  // plan 437 §12: the iOS module, what it was asked as a pop started and how it answers; Haptics and Sounds on
+  module: true,
+  asked: [] as unknown[][],
+  answer: "none" as string,
+  // an answer held back until the test gives it (`h.answer = "later"`)
+  later: null as ((how: string) => void) | null,
+  fail: null as ((why: Error) => void) | null,
+  haptics: true,
+  sounds: true,
+}));
+vi.mock("../../modules/terno-feedback", () => ({
+  get feedbackNative() {
+    return h.module ? { back: (...args: unknown[]) => (h.asked.push(args), h.answer === "throw" ? Promise.reject(new Error("gone")) : h.answer === "later" ? new Promise((r, f) => void ((h.later = r), (h.fail = f))) : Promise.resolve(h.answer)) } : null;
+  },
 }));
 vi.mock("./haptics", () => ({
   haptic: { open: () => void h.felt.push("open"), back: () => void h.felt.push("back") },
-  readyHaptic: (name: string) => void h.felt.push(`ready:${name}`),
+  nativeHaptic: (name: string) => (h.haptics && name === "back" ? "soft" : null),
 }));
 vi.mock("../host/ui-sounds", () => ({
-  uiSounds: { open: () => void h.heard.push("open"), back: () => void h.heard.push("back"), warm: () => void h.heard.push("warm") },
+  UI_VOLUME: 0.6,
+  uiSounds: {
+    open: () => void h.heard.push("open"),
+    back: () => void h.heard.push("back"),
+    warm: () => void h.heard.push("warm"),
+    nativeBack: () => (h.sounds ? "back-wood" : null),
+  },
 }));
 vi.mock("expo-router", () => ({ useRoute: () => ({ key: h.key }), useFocusEffect: (f: () => void) => void h.focusEffects.push(f) }));
 vi.mock("react-native", () => ({
@@ -84,6 +104,8 @@ beforeEach(() => {
   h.focusEffects.length = 0;
   h.backKey.length = 0;
   h.key = "reader-1";
+  Object.assign(h, { module: true, answer: "none", haptics: true, sounds: true });
+  h.asked.length = 0;
   // what an earlier test left showing is forgotten (a screen gone, not in front)
   screenLeft("reader-1", undefined, false);
 });
@@ -135,7 +157,7 @@ describe("plan 437 §7: leaving a screen", () => {
   it("each screen listens through its own navigation, tracks being in front, hears Android's Back key while in front, and keeps listening to the end of the task", async () => {
     const nav = navigation(true);
     ScreenFeedback({ navigation: nav, route: { key: "page" }, children: null });
-    expect([...nav.listeners.keys()].sort()).toEqual(["blur", "focus", "removed", "transitionStart"]);
+    expect([...nav.listeners.keys()].sort()).toEqual(["blur", "focus", "gestureCancel", "removed", "transitionStart"]);
     expect(h.backKey).toHaveLength(1);
     nav.listeners.get("blur")!();
     expect(h.backKey).toHaveLength(0);
@@ -152,19 +174,128 @@ describe("plan 437 §7: leaving a screen", () => {
     expect([nav.listeners.size, h.backKey.length]).toEqual([0, 0]);
   });
 
-  it("plan 437 §11: the stack starting to take away the screen in front (the native back button, a swipe begun) readies the back, never feels it; a push over it or a screen coming in doesn't; the chosen sounds are warmed as a screen mounts", () => {
-    const nav = navigation(true);
-    ScreenFeedback({ navigation: nav, route: { key: "page" }, children: null });
+  it("the chosen sounds are warmed as a screen mounts", () => {
+    ScreenFeedback({ navigation: navigation(true), route: { key: "page" }, children: null });
     expect(h.heard).toEqual(["warm"]);
-    const start = nav.listeners.get("transitionStart")!;
-    start({ data: { closing: false } });
-    start({ data: { closing: true } });
-    // a swipe let go: nothing more
-    expect(h.felt).toEqual(["ready:back"]);
-    // pushed over: the router moved the focus first
+  });
+});
+
+describe("plan 437 §12: going back felt and heard as it starts", () => {
+  /** the reader, shown and in front, with its stand-in navigation */
+  function reader() {
+    h.refs.clear();
+    opened();
+    h.felt.length = 0;
+    h.heard.length = 0;
+    const nav = navigation(true);
+    ScreenFeedback({ navigation: nav, route: { key: "reader-1" }, children: null });
+    return { nav, start: (closing: boolean) => nav.listeners.get("transitionStart")!({ data: { closing } }), removed: () => nav.listeners.get("removed")!({ data: { action: POP } }) };
+  }
+  const settled = () => new Promise((r) => setTimeout(r, 0));
+
+  it("the stack starting to take the conversation away asks the module, with the chosen sound and the back's haptic; a pop under way it took is never felt again when the page has gone", async () => {
+    h.answer = "now";
+    const { start, removed } = reader();
+    start(true);
+    expect(h.asked).toEqual([["back-wood", 0.6, "soft"]]);
+    await settled();
+    removed();
+    await settled();
+    expect([h.felt, h.heard]).toEqual([[], ["warm"]]);
+  });
+
+  it("a swipe: the module feels it as it's let go and goes on; one let go and sprung back leaves the screen's next going its own", async () => {
+    h.answer = "swipe";
+    const { start, removed } = reader();
+    start(true);
+    await settled();
+    removed();
+    await settled();
+    expect(h.felt).toEqual([]);
+    // again, a swipe sprung back, then the bottom bar's Back
+    const again = reader();
+    again.start(true);
+    await settled();
+    again.nav.listeners.get("gestureCancel")!();
+    backByHand("reader-1");
+    again.nav.listeners.get("removed")!({ data: { action: GO_BACK } });
+    expect([h.felt, h.heard.filter((x) => x !== "warm")]).toEqual([["back"], ["back"]]);
+  });
+
+  it("no pop under way (a tab switch): nothing as the tab switches away and back; a real Back later is felt and heard when the page has gone (Codex's code review of §12, 7)", async () => {
+    const { nav, start, removed } = reader();
+    start(true);
+    nav.listeners.get("blur")!();
+    nav.listeners.get("focus")!();
+    await settled();
+    expect([h.felt, h.heard.filter((x) => x !== "warm")]).toEqual([[], []]);
+    // a sheet, or a build that can't tell: the page gone, as before
+    start(true);
+    await settled();
+    removed();
+    await settled();
+    expect([h.felt, h.heard.filter((x) => x !== "warm")]).toEqual([["back"], ["back"]]);
+  });
+
+  it("the module's answer coming after the page has gone still decides: taken, nothing more; none or failed, felt and heard once (Codex's code reviews of §12, 6; 5)", async () => {
+    for (const [how, once] of [["now", []], ["swipe", []], ["taken", []], ["none", ["back"]], ["fail", ["back"]]] as const) {
+      h.answer = "later";
+      const { start, removed } = reader();
+      start(true);
+      removed();
+      await settled();
+      expect([h.felt, h.heard.filter((x) => x !== "warm")]).toEqual([[], []]);
+      if (how === "fail") h.fail!(new Error("gone"));
+      else h.later!(how);
+      await settled();
+      expect([how, h.felt, h.heard.filter((x) => x !== "warm")]).toEqual([how, once, once]);
+    }
+  });
+
+  it("what the module didn't take on is done when the page has gone, if it may be then: a conversation that loaded during the swipe sounds (Codex's code review of §12, 5)", async () => {
+    h.answer = "swipe";
+    const nav = navigation(true);
+    ScreenFeedback({ navigation: nav, route: { key: "reader-1" }, children: null });
+    nav.listeners.get("transitionStart")!({ data: { closing: true } });
+    expect(h.asked).toEqual([[null, 0.6, "soft"]]);
+    // loads while the finger is down
+    h.refs.clear();
+    opened();
+    h.felt.length = 0;
+    h.heard.length = 0;
+    nav.listeners.get("removed")!({ data: { action: POP } });
+    await settled();
+    expect([h.felt, h.heard]).toEqual([[], ["back"]]);
+  });
+
+  it("not asked for a screen coming in, one already out of focus (pushed over, or a JS back), with Haptics and Sounds off, or without the module; any other screen is felt only", async () => {
+    const { nav, start } = reader();
+    start(false);
     nav.focused = false;
-    start({ data: { closing: true } });
-    expect(h.felt).toEqual(["ready:back"]);
+    start(true);
+    nav.focused = true;
+    Object.assign(h, { haptics: false, sounds: false });
+    start(true);
+    h.module = false;
+    Object.assign(h, { haptics: true, sounds: true });
+    start(true);
+    expect(h.asked).toEqual([]);
+    h.module = true;
+    const page = navigation(true);
+    ScreenFeedback({ navigation: page, route: { key: "page" }, children: null });
+    page.listeners.get("transitionStart")!({ data: { closing: true } });
+    expect(h.asked).toEqual([[null, 0.6, "soft"]]);
+    screenLeft("reader-1", undefined, false);
+  });
+
+  it("the module failing is the old way: felt and heard when the page has gone", async () => {
+    h.answer = "throw";
+    const { start, removed } = reader();
+    start(true);
+    await settled();
+    removed();
+    await settled();
+    expect([h.felt, h.heard.filter((x) => x !== "warm")]).toEqual([["back"], ["back"]]);
   });
 });
 

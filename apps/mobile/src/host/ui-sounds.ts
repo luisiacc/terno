@@ -9,7 +9,8 @@ import { BACK_FILES, OPEN_FILES } from "./ui-sound-files";
 const FREED_AFTER = 1200;
 /** nothing reads a player's status: its timer (which on Android wakes for as long as the player lives) as rare as it goes */
 const STATUS_EVERY = 60_000;
-const VOLUME = 0.6;
+/** every UI sound's volume, the module's too */
+export const UI_VOLUME = 0.6;
 
 /** the session set once, before the first sound: until then iOS's default would stop the person's music */
 let session: Promise<boolean> | null = null;
@@ -43,6 +44,15 @@ export const uiSounds = {
     sounded(`back-${chosen}`, BACK_FILES[chosen]);
   },
   /**
+   * Plan 437 §12: the chosen back sound's name, for the module to play at its own moment (going back, as the pop starts),
+   * if it may sound now: the module there, the app in front, Sounds on. Null otherwise.
+   */
+  nativeBack(): string | null {
+    if (!feedbackNative || !audible()) return null;
+    watch();
+    return `back-${feedbackRecord.get().back}`;
+  },
+  /**
    * The chosen pair loaded and readied on iOS, so even the first opening only starts its sound: as the first screen
    * mounts, and again as Sounds comes back on or a choice changes (nothing otherwise)
    */
@@ -73,7 +83,7 @@ function sounded(name: string, source: number | undefined): void {
     return;
   }
   try {
-    feedbackNative.play(name, VOLUME);
+    feedbackNative.play(name, UI_VOLUME);
   } catch {
     // silence
   }
@@ -108,7 +118,7 @@ async function play(source: number | undefined): Promise<void> {
     sub = player.addListener("playbackStatusUpdate", (status) => {
       if (status.didJustFinish) free(player);
     });
-    player.volume = VOLUME;
+    player.volume = UI_VOLUME;
     // a play asked for before it has loaded starts once it has, on both platforms (no wait for `isLoaded` here)
     player.play();
   } catch {

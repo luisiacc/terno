@@ -255,6 +255,19 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     expect(h.asked).toEqual(["keep:open-glass,back-wood", "keep:open-felt,back-wood"]);
   });
 
+  it("plan 437 §12: the chosen back sound's name for the module to play as a pop starts, only when it may sound now; nothing played here", async () => {
+    const ui = await sounds();
+    const asked = [ui.nativeBack()];
+    h.native = native();
+    asked.push(ui.nativeBack());
+    h.sounds = false;
+    asked.push(ui.nativeBack());
+    h.sounds = true;
+    h.state = "background";
+    asked.push(ui.nativeBack());
+    expect([asked, h.asked]).toEqual([[null, "back-wood", null, null], []]);
+  });
+
   it("launched with Sounds off: nothing readied, and turning it on readies the pair (Codex's code review of §11, 6)", async () => {
     h.native = native();
     h.sounds = false;

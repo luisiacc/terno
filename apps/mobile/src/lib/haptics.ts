@@ -81,6 +81,16 @@ export function readyHaptic(name: keyof typeof haptic): void {
   feedbackNative.prepare(kind).catch(() => {});
 }
 
+/**
+ * Plan 437 §12: the iOS kind of a moment the module will feel at its own moment (going back, as the pop starts), if it
+ * may be felt now: the module there, the app in front, Haptics on. Null otherwise (JS then feels it itself, if at all).
+ */
+export function nativeHaptic(name: keyof typeof haptic): HapticKind | null {
+  const kind = kinds.get(name);
+  if (!feedbackNative || !kind || AppState.currentState !== "active" || !feedbackRecord.get().haptics) return null;
+  return kind;
+}
+
 /** a moment felt again sooner than this is the same moment (a double-fired callback, two lists hearing one act) */
 const BEAT = 60;
 const last = new Map<string, number>();

@@ -133,4 +133,20 @@ describe("plan 399 §5: one haptic vocabulary", () => {
     (await import("./haptics")).readyHaptic("pop");
     expect(h.calls).toEqual(["ready:light", "ready:soft"]);
   });
+
+  it("plan 437 §12: the back's kind for the module to feel at the pop's start, only when it may be felt now; never felt here", async () => {
+    h.os = "ios";
+    h.native = true;
+    const { nativeHaptic } = await import("./haptics");
+    const asked = [nativeHaptic("back")];
+    h.haptics = false;
+    asked.push(nativeHaptic("back"));
+    h.haptics = true;
+    h.state = "background";
+    asked.push(nativeHaptic("back"));
+    h.state = "active";
+    h.native = false;
+    asked.push(nativeHaptic("back"));
+    expect([asked, h.calls]).toEqual([["soft", null, null, null], []]);
+  });
 });
