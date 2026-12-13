@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitTextQuote } from "./quote";
+import { quoteHoldsHistory, splitTextQuote } from "./quote";
 
 describe("trailing quoted history in plain text", () => {
   it("splits a reply from the quoted history under it, with its attribution line", () => {
@@ -52,5 +52,21 @@ describe("trailing quoted history in plain text", () => {
     for (const [rule, from] of [["-----Messaggio originale-----", "Da: Ana <ana@x.it>"], ["-----Mensagem original-----", "De: Ana <ana@x.pt>"], ["-----Oorspronkelijk bericht-----", "Van: Ana <ana@x.nl>"]]) {
       expect(splitTextQuote(`Ok.\n\n${rule}\n${from}\nTesto`).main, rule).toBe("Ok.");
     }
+  });
+});
+
+describe("quoteHoldsHistory (plan 433, rating round 2)", () => {
+  const head = "On Mon, Dec 7, 2026 at 9:00 AM, Ana wrote:";
+  it("one message quoted: no", () => {
+    expect(quoteHoldsHistory(`${head}\n> Here's the plan for Thursday.\n>\n> Ana`)).toBe(false);
+  });
+  it("its own quote below it: yes", () => {
+    expect(quoteHoldsHistory(`${head}\n> Sounds good.\n>\n> On Sun, Ben wrote:\n>> Thursday?`)).toBe(true);
+  });
+  it("an Outlook header and what follows: yes", () => {
+    expect(quoteHoldsHistory(`${head}\n> Sounds good.\n>\n> ________________________________\n> From: Ben Ito <ben@x.example>\n> Sent: Sunday\n> Thursday?`)).toBe(true);
+  });
+  it("nothing quoted: no", () => {
+    expect(quoteHoldsHistory("")).toBe(false);
   });
 });

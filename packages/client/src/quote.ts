@@ -64,3 +64,13 @@ export function splitTextQuote(text: string, keep?: (history: readonly string[])
   if (!main.trim()) return none;
   return { main, quoted: lines.slice(cut).join("\n").trim() };
 }
+
+/**
+ * Plan 433 (rating round 2): whether a reply's quote carries more than the one message it answers. The quote is
+ * `quoteFor`'s: its attribution line, then that message's lines after "> ". Below it, a quoted line of its own (">> ")
+ * or history a mail program set out (an Outlook header and what follows) is an earlier message.
+ */
+export function quoteHoldsHistory(quote: string): boolean {
+  const inner = quote.split("\n").slice(1).map((l) => (l.startsWith("> ") ? l.slice(2) : l.startsWith(">") ? l.slice(1) : l));
+  return inner.some(quoted) || splitTextQuote(inner.join("\n")).quoted !== "";
+}
