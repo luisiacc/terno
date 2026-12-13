@@ -159,7 +159,8 @@ export async function editScheduled(draftId: number): Promise<boolean> {
 
 /** A new moment (Send now: this one); a snack says when, with Undo back to the one before. */
 export async function rescheduleScheduled(draftId: number, sendAt: number, now = false): Promise<void> {
-  const before = useScheduled.getState().byDraft.get(draftId)?.sendAt;
+  const was = useScheduled.getState().byDraft.get(draftId);
+  const before = was?.sendAt;
   if (now) primeSendSound();
   try {
     await client.call("scheduled.reschedule", { draftId, sendAt, ...(now && { now: true as const }) });
@@ -174,7 +175,8 @@ export async function rescheduleScheduled(draftId: number, sendAt: number, now =
     return;
   }
   const undo = before === undefined ? undefined : registerUndo(() => client.call("scheduled.reschedule", { draftId, sendAt: before }).then(() => undefined));
-  snack.success(t("sendLater.scheduled", { when: reminderWhen(sendAt) }), undo && { action: { label: t("common.undo"), name: t("sendLater.undoReschedule"), undo } });
+  // its condition stays with it, and says so as when it was first scheduled (Codex's code review)
+  snack.success(t(was?.unlessReply ? "sendLater.scheduledUnlessReply" : "sendLater.scheduled", { when: reminderWhen(sendAt) }), undo && { action: { label: t("common.undo"), name: t("sendLater.undoReschedule"), undo } });
 }
 
 /** How long "Sending…" stays for a result that isn't coming soon (offline, a long retry): a send's own deadline. Its result takes the dock whenever it comes. */

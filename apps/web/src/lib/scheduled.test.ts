@@ -138,3 +138,15 @@ it("plan 435: a send stopped by a reply is said plainly (who replied, where the 
   expect(scheduledLabel({ sendAt: at, unlessReply: true }, "Ana")).toMatch(/^Scheduled to Ana, sends .+ unless they reply$/);
   expect(scheduledLabel({ sendAt: at, unlessReply: true }, "Ana", true)).toMatch(/^Scheduled on another device to Ana, sends .+ unless they reply$/);
 });
+
+it("plan 435 (Codex's code review): a new time for a reply that waits for an answer keeps saying so", async () => {
+  const { rescheduleScheduled } = await import("./scheduled");
+  const { resetSnacks, useSnack } = await import("./snack");
+  resetSnacks();
+  mocks.call.mockImplementation(async () => ({ ok: true }));
+  applyScheduled({ items: [{ ...item(41), mode: "reply", threadId: 3, unlessReply: true }], failed: [] });
+  await rescheduleScheduled(41, Date.now() + 86_400_000);
+  expect(useSnack.getState().current?.message).toMatch(/^Will send .+ unless they reply$/);
+  applyScheduled({ items: [], failed: [] });
+  resetSnacks();
+});
