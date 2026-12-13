@@ -19,7 +19,8 @@ import { Backend, plaintextCipher } from "../backend";
 import type { IncomingMessage } from "@terno/store";
 import type { ComposeSendParams } from "../scheduled";
 import { RecordsEngine } from "./engine";
-import { SCHED_KIND, SCHED_PART_KIND } from "./kinds/scheduled";
+import { SCHED_IF_KIND, SCHED_KIND, SCHED_PART_KIND } from "./kinds/scheduled";
+import { msg, threadOf } from "@terno/store/conformance";
 import { FakeShare } from "./testing/fake-share";
 import { ACCOUNT, access, shareKeys, yieldTurn } from "./testing/fixtures";
 import { ShareTransport, TimeSync } from "./transport";
@@ -721,6 +722,91 @@ describe("plan 371, Astra's review: never twice, never after a cancel or an edit
     await B.backend.scheduledSync.wake();
     expect((await B.backend.scheduled.refresh()).elsewhere).toEqual([expect.objectContaining({ sendId, unsure: true })]);
     expect(await B.sends()).toEqual([]);
+  });
+});
+
+describe("plan 435: only if they haven't replied, across devices", () => {
+  const bobsQuestion = { rfcMessageId: "q@people.test", providerMsgId: "q", providerThreadId: "t1", subject: "Lunch", date: NOW - 48 * HOUR };
+  const bobsReply = { rfcMessageId: "r@people.test", providerMsgId: "r", providerThreadId: "t1", inReplyTo: "q@people.test", references: ["q@people.test"], subject: "Re: Lunch", date: NOW + 10 * 60_000 };
+  /** mail into a Mac's store as a pass brings it; `told`: the scheduler hears of it (as notifyChanged tells it) */
+  const arrive = async (m: Mac, clock: { now: number }, over: Partial<IncomingMessage>, told = true) => {
+    const r = await m.store.sync.ingest([msg({ accountId: m.gmail.id, from: bob, to: [{ name: "Ana", email: ANA }], ...over })], { applyFilters: false, now: clock.now, classifier: null });
+    if (told) m.backend.notifyChanged(r.touched);
+    return r.inserted[0]!;
+  };
+  /** both Macs hold Bob's question; A schedules a reply that goes only if he doesn't answer first */
+  async function conditional() {
+    const p = await pair();
+    const { clock, A, B } = p;
+    for (const m of [A, B]) vi.spyOn(m.backend as unknown as { syncInBackground(id: number): void }, "syncInBackground").mockImplementation(() => {});
+    const source = await arrive(A, clock, bobsQuestion);
+    await arrive(B, clock, bobsQuestion);
+    const d = (await A.store.drafts.save({ accountId: A.gmail.id, threadId: await threadOf(A.store, "q"), mode: "reply", inReplyToMessageId: source, to: [bob], cc: [], subject: "Re: Lunch", bodyText: "Still on?" }, clock.now))!;
+    const params = { accountId: A.gmail.id, to: [bob], cc: [], bcc: [], subject: "Re: Lunch", bodyText: "Still on?", inReplyToMessageId: source, draftId: d.id, draftGeneration: d.generation ?? "", draftRevision: d.revision } as ComposeSendParams & { draftId: number; draftGeneration: string; draftRevision: number };
+    expect(await A.backend.scheduled.schedule(params, NOW + HOUR, false, true)).toBe("ok");
+    const sendId = await published(p.share, A, B);
+    return { ...p, draftId: d.id, sendId };
+  }
+
+  it("travels as its own kind (a build from before never holds it), and the other Mac lists it with its condition", async () => {
+    const { share, B, sendId } = await conditional();
+    expect(share.ofKind(SCHED_IF_KIND)).toHaveLength(1);
+    expect(share.ofKind(SCHED_KIND)).toHaveLength(0);
+    expect((await B.backend.scheduled.refresh()).elsewhere).toEqual([expect.objectContaining({ sendId, unlessReply: true })]);
+  });
+
+  it("the other Mac claims it only once its own mail was checked since its time", async () => {
+    const { share, clock, B, sendId } = await conditional();
+    clock.now = NOW + HOUR;
+    await B.backend.scheduledSync.wake();
+    expect(await B.sends()).toEqual([]);
+    expect(share.sends.get(sendId)).toMatchObject({ state: "scheduled" });
+    B.backend.mailChecked(B.gmail.id, NOW + HOUR - 1);
+    await B.backend.scheduledSync.wake();
+    expect(await B.sends()).toEqual([]);
+    B.backend.mailChecked(B.gmail.id, clock.now);
+    await vi.waitFor(async () => expect(await B.sends()).toHaveLength(1));
+  });
+
+  it("the other Mac sees the reply: cancelled on the object for every device; the scheduling Mac gets its draft back saying who replied", async () => {
+    const { share, clock, A, B, draftId, sendId } = await conditional();
+    await arrive(B, clock, bobsReply);
+    clock.now = NOW + HOUR;
+    // its time: B asks for a check of its mail first, and the pass that ends finds the reply
+    await B.backend.scheduledSync.wake();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "scheduled" });
+    B.backend.mailChecked(B.gmail.id, clock.now);
+    await vi.waitFor(() => expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" }));
+    await vi.waitFor(async () => expect(await B.store.sharedSends.list()).toEqual([]));
+    // A has the reply too, synced but not yet looked at: the tombstone makes it ask the object, and it says who replied
+    await arrive(A, clock, bobsReply, false);
+    await B.flush();
+    await A.engine.pull();
+    await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toBeNull());
+    expect((await A.store.drafts.list()).map((d) => d.id)).toContain(draftId);
+    expect(await A.store.settings.get("scheduled:failed", [])).toEqual([expect.objectContaining({ draftId, kind: "replied", who: "Bob" })]);
+    expect([...(await A.sends()), ...(await B.sends())]).toEqual([]);
+  });
+
+  it("the scheduling Mac sees the reply first: cancelled on the object, the draft back with who replied; the other Mac never claims it", async () => {
+    const { share, clock, A, B, draftId, sendId } = await conditional();
+    await arrive(A, clock, bobsReply);
+    await vi.waitFor(() => expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" }));
+    await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toBeNull());
+    expect(await A.store.settings.get("scheduled:failed", [])).toEqual([expect.objectContaining({ draftId, kind: "replied", who: "Bob" })]);
+    clock.now = NOW + HOUR;
+    B.backend.mailChecked(B.gmail.id, clock.now);
+    await B.backend.scheduledSync.wake();
+    expect([...(await A.sends()), ...(await B.sends())]).toEqual([]);
+  });
+
+  it("Don't send on a conditional one never says someone replied", async () => {
+    const { share, clock, A, draftId, sendId } = await conditional();
+    // the reply is here but not looked at yet; the person cancels it themselves
+    await arrive(A, clock, bobsReply, false);
+    expect(await A.client.call("scheduled.cancel", { draftId })).toEqual({ ok: true });
+    expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" });
+    expect(await A.store.settings.get("scheduled:failed", [])).toEqual([]);
   });
 });
 
