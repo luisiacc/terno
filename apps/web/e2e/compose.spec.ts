@@ -792,11 +792,11 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
   ], { applyFilters: false, now: E2E_NOW, classifier: null });
   const askThread = touched[touched.length - 1]!;
   const offer = page.getByTestId("compose-sent-file");
-  await scenario("the owner's pick C1: its own row under the body, above the quote's line: the file's chip, to whom and when, Attach, ×; “Add Bob to Cc” alone at the quote row's far end", async () => {
+  await scenario("the owner's pick C1: its own row under the body, above the quote's line: the file's chip, who asked and when it went, Attach, ×; “Add Bob to Cc” alone at the quote row's far end", async () => {
     await selectThread(page, askThread, 'subject:"Board meeting"');
     await focusList(page);
     await page.keyboard.press("r");
-    await expect(offer).toHaveText(/^Proposal_v3\.pdf\s*Sent to Ana · .+\s*·\s*Attach$/);
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf\s*Ana asked for this · sent .+\s*·\s*Attach$/);
     await expect(offer).toHaveAccessibleName("A file you sent before");
     await expect(page.getByTestId("compose-sent-file-open")).toHaveAccessibleName(/^Open Proposal_v3\.pdf/);
     // the chip's edge on the quote toggle's column, its chevron's, the row above the quote's (rating round 2)
@@ -900,7 +900,7 @@ test("plan 434: a reply to “can you send me the proposal again?” offers the 
     await selectThread(page, askThread, 'subject:"Board meeting"');
     await focusList(page);
     await page.keyboard.press("r");
-    await expect(offer).toHaveText(/^Proposal_v3\.pdf\s*Enviado a Ana · .+\s*·\s*Adjuntar$/);
+    await expect(offer).toHaveText(/^Proposal_v3\.pdf\s*Ana lo pidió · enviado .+\s*·\s*Adjuntar$/);
     await expect(offer).toHaveAccessibleName("Un archivo que enviaste antes");
     const card = (await composer(page).boundingBox())!;
     expect(await composer(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);

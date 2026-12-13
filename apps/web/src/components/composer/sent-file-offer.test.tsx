@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 434: the reply's "Proposal.pdf  Sent to Ana · Mar 12 · Attach ×" row (the owner's pick C1: its own row). One backend look per opened reply, none
+ * Plan 434: the reply's "Proposal.pdf  Ana asked for this · sent Mar 12 · Attach ×" row (the owner's pick C1: its own row). One backend look per opened reply, none
  * without an ask or for mail that can't ask; Attach joins the file (fetching it first when it isn't on the device), the
  * chip's removal brings the line back, × puts it away, and focus goes back to the text only from the line itself.
  */
@@ -94,13 +94,13 @@ const click = async (testId: string) => { await act(async () => { (host!.querySe
 
 it("a reply to “can you send me the proposal again?” offers the one file sent to the asker, from one look", async () => {
   const key = await open(thread("Hi! Could you send me the proposal again? Thanks"));
-  // the chip, then to whom and when, then Attach (the × is named, not worded); the day as the app writes it, whatever
+  // the chip, then who asked and when it went, then Attach (the × is named, not worded); the day as the app writes it, whatever
   // the year and time zone the test runs in (Codex's code review)
   const day = calendarDay(sentBefore().date);
-  const when = "date" in day ? day.date : day.day === "today" ? "Today" : "Yesterday";
-  expect(line()?.textContent).toBe(`Proposal_v3.pdfSent to Ana · ${when} · Attach`);
+  const when = "date" in day ? `sent ${day.date}` : day.day === "today" ? "sent today" : "sent yesterday";
+  expect(line()?.textContent).toBe(`Proposal_v3.pdfAna asked for this · ${when} · Attach`);
   expect(host!.querySelector("[data-testid=compose-sent-file-open] [data-slot=chip]")?.textContent).toBe("Proposal_v3.pdf");
-  expect(host!.querySelector("[data-testid=compose-sent-file-when]")?.textContent).toBe(`Sent to Ana · ${when}`);
+  expect(host!.querySelector("[data-testid=compose-sent-file-when]")?.textContent).toBe(`Ana asked for this · ${when}`);
   // a long address gives way, never the day: the name truncates in a box of its own (Codex's code review)
   const [who, dayPart] = [...host!.querySelector("[data-testid=compose-sent-file-when]")!.children];
   expect(who!.className).toContain("truncate");
@@ -308,7 +308,7 @@ describe("plan 434's revision: where AI is offered, a model reads the ask", () =
     const key = await open(thread("Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci"));
     await settle();
     expect(asked).toEqual([{ accountId: 1, replyTo: 3, threadId: 7, asked: ASKED, text: "Bonjour Ana ici. Pourriez-vous me renvoyer la proposition ? Merci", files: [{ messageId: 30, partId: 40 }] }]);
-    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdfSent to Ana · .+ · Attach$/);
+    expect(line()?.textContent).toMatch(/^Proposal_v3\.pdfAna asked for this · sent .+ · Attach$/);
     await act(async () => { editDraft(key, { bodyText: "Voilà", bodyHtml: "<p>Voilà</p>" }); });
     expect(looks).toBe(1);
     expect(asked).toHaveLength(1);

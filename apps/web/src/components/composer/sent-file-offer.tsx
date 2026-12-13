@@ -9,15 +9,19 @@ import { attachSentFile, dismissSentFile, refreshSentFile, type SentFileOffer } 
 import { openFile, openFileLabel } from "../attachments";
 import { OfferAction, OfferClose, OfferDot, OfferEnd } from "./offer-line";
 
-/** "Sent to Ana · Oct 15", "· Today", "· Yesterday": who, then the day */
-function sentTo(name: string, date: number): [string, string] {
+/**
+ * "Ana asked for this · sent Oct 15" ("sent today", "sent yesterday"): why it's offered, then when it went. Raters read
+ * "Sent to Ana" beside the chip as a file already attached; the owner chose words over a different chip (UI rating round 2).
+ */
+function askedFor(name: string, date: number): [string, string] {
   const day = calendarDay(date);
-  return [t("compose.sentFile.sentTo", { name }), "day" in day ? t(day.day === "today" ? "date.today" : "date.yesterday") : day.date];
+  const when = "day" in day ? t(day.day === "today" ? "compose.sentFile.sentToday" : "compose.sentFile.sentYesterday") : t("compose.sentFile.sentOn", { date: day.date });
+  return [t("compose.sentFile.asked", { name }), when];
 }
 
 /**
  * Plan 434 (the owner's pick C1): the file you sent before, on a row of its own under the body, above the quote's line:
- * the file as the composer's own attachment chip, when and to whom it went, Attach, and ×. The chip opens the file as
+ * the file as the composer's own attachment chip, who asked for it and when it went, Attach, and ×. The chip opens the file as
  * the reader does; Attach adds it to the draft; × puts the row away for this draft. Attach and × look as plan 433's
  * line's do (`offer-line.tsx`). Narrow, it wraps calmly: the chip first, then the rest whole, its words cut before its
  * actions. Focus goes back to the text only while it was on the row (or nowhere): someone who moved on keeps their place.
@@ -26,7 +30,7 @@ export function SentFileOfferRow({ draftKey, accountId, offer, className }: { dr
   const busy = useAttachmentUploads((s) => s.keys.has(draftKey));
   const { choice, name } = offer;
   const filename = choice.file.filename;
-  const [who, when] = sentTo(name, choice.message.date);
+  const [who, when] = askedFor(name, choice.message.date);
   const back = (row: Element | null) => {
     const active = document.activeElement;
     if (active && active !== document.body && !row?.contains(active)) return;
@@ -51,7 +55,7 @@ export function SentFileOfferRow({ draftKey, accountId, offer, className }: { dr
         </Chip>
       </button>
       <span className="flex max-w-full min-w-0 items-center">
-        {/* to whom gives way (a long address), never the day */}
+        {/* who asked gives way (a long address), never the day */}
         <span className="flex min-w-0 items-center" data-testid="compose-sent-file-when">
           <span className="min-w-0 truncate">{who}</span>
           <span className="shrink-0 whitespace-pre">

@@ -507,3 +507,10 @@ The council set's second rating (`/tmp/terno-scratch/rating/council-r02`). Each 
 - **The row's end is plan 433's** (`OfferEnd`): "Sent to Ana · Oct 15 · Attach ×", with every dot spaced, the × right after Attach, and the dot kept with Attach when the row wraps.
 - **× says what it did and can be undone:** "Won't suggest Proposal_v3.pdf for this draft", with Undo, saved with the draft as before (`dismissSentFile` through `hideForDraft`).
 - **One line about a missing file, not two:** while this row shows, plan 433's "You mention an attachment…" waits (see plan 433's After UI rating round 2).
+
+## The owner's call after rating round 2: words, not a new chip
+
+Raters read the row's chip beside "Sent to Ana" as a file already attached, and asked why it was offered. Of the three choices (new words, an outlined or dashed chip, or leaving it), the owner chose new words. The chip, Attach and × don't change.
+
+- **The row now reads "Ana asked for this · sent Oct 15"** ("sent today" and "sent yesterday" for those days). In Spanish it is "Ana lo pidió · enviado el 15 oct" ("enviado hoy", "enviado ayer"). The new keys are `compose.sentFile.asked`, `sentOn`, `sentToday` and `sentYesterday`; `compose.sentFile.sentTo` is gone. The day still never gives way, and a long name still truncates first.
+- The asker is always someone the file went to, since the offer only looks at files sent to them. So "sent" needs no "to Ana".
