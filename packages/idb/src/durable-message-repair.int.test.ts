@@ -66,8 +66,9 @@ async function mailbox(kind: "SQL" | "IndexedDB") {
       return Response.json({ historyId: additions.length ? terminal : base, ...(additions.length && start === base ? { history: [{ id: terminal, messagesAdded: additions.map((id) => ({ message: { id } })), messagesDeleted: historyDeleted.map(id=>({message:{id}})) }] } : {}) });
     }
     const id = path.slice("/messages/".length), format = url.searchParams.get("format");
-    // plan 267: opening the repairs list asks which message each is (Gmail's parse of its Subject and From)
-    if (path.startsWith("/messages/") && format === "metadata" && url.searchParams.getAll("metadataHeaders").join() === "Subject,From" && url.searchParams.get("fields") === "id,internalDate,payload/headers") {
+    // plan 267: opening the repairs list asks which message each is (Gmail's parse of its Subject and From);
+    // plan 320 §4.7: and To and X-Terno-Join, to leave a hidden join message out
+    if (path.startsWith("/messages/") && format === "metadata" && url.searchParams.getAll("metadataHeaders").join() === "Subject,From,To,X-Terno-Join" && url.searchParams.get("fields") === "id,internalDate,payload/headers") {
       metadataReads.push(id);
       return messages.has(id) ? Response.json({ id, internalDate: "1700000000000", payload: { headers: [{ name: "Subject", value: `Synthetic ${id}` }, { name: "From", value: "Sender <sender@example.test>" }] } }) : Response.json({}, { status: 404 });
     }
