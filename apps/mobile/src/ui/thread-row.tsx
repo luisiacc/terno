@@ -1,7 +1,7 @@
 import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
 import { actLeaves, swipeActs, type ListPlace } from "@terno/client/thread-actions";
-import type { ThreadAction, ThreadSummary } from "@terno/core";
+import type { RowMatch, ThreadAction, ThreadSummary } from "@terno/core";
 import type { PhoneSenderLine, PreviewLines } from "@terno/core/rpc";
 import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
@@ -14,9 +14,10 @@ import { metrics, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
 import { Icon } from "./icon";
+import { marked, markStyle } from "./marked";
 import { useOwnedMenu } from "./menu-store";
 import { RowStill } from "./row-surface";
-import { threadRowText, type ThreadRowText } from "./row-text";
+import { threadRowText, type RowSearch, type ThreadRowText } from "./row-text";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
 import { ACT, actOn, threadMenu } from "./thread-menu";
 
@@ -38,9 +39,10 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
  * screen). With `acts` it swipes (leading: read or unread; trailing: More, and Archive, or Delete, Restore, Not spam by
  * where it is) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
  * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam). An `inert` row (the last
- * search's, shown while the new one's are asked) is drawn and nothing more.
+ * search's, shown while the new one's are asked) is drawn and nothing more. A search's row (plan 428) has its question's
+ * `match`, its words marked, and the `excerpt` it matched in when its own words don't show why it's there.
  */
-export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = false }: { thread: ThreadSummary; tab: ListTab; acts?: RowActs; inert?: boolean }) {
+export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = false, match = null, excerpt }: { thread: ThreadSummary; tab: ListTab; acts?: RowActs; inert?: boolean; match?: RowMatch | null; excerpt?: string | undefined }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -74,11 +76,12 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = fa
   const preview = boot?.settings.phonePreviewLines ?? 2;
   const sender = boot?.settings.phoneSenderLine ?? "above";
   // once a render: the name and the look are the same words (Astra's plan 386 code review, 5)
-  const text = threadRowText(thread, preview);
+  const search: RowSearch | null = match ? { match, excerpt } : null;
+  const text = threadRowText(thread, preview, search);
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
       <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} text={text} preview={preview} sender={sender} />
+        <ThreadRowView thread={thread} text={text} sender={sender} match={match} />
       </ContextRow>
     </SwipeRow>
   );
@@ -87,11 +90,13 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = fa
 /**
  * The row's look from its conversation and its words alone (plan 386): the live row draws it inside its swipe and menu, the
  * onboarding's and Settings' previews still. Props only: no router, client or boot. The unread dot sits in the gutter on
- * the first line, whichever that is, so every text edge stays on the margin.
+ * the first line, whichever that is, so every text edge stays on the margin. `match`: a search's words, marked in the
+ * sender's name, the subject and the line under it (plan 428); the line itself is `text`'s.
  */
-export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: { thread: ThreadSummary; text: ThreadRowText; preview?: PreviewLines; sender?: PhoneSenderLine }) {
+export function ThreadRowView({ thread, text, sender = "above", match = null }: { thread: ThreadSummary; text: ThreadRowText; sender?: PhoneSenderLine; match?: RowMatch | null }) {
   const p = usePalette();
-  const { from, date, subject } = text;
+  const { from, date, subject, preview: line } = text;
+  const mark = match ? markStyle(p) : MARKLESS;
   // at the accessibility text sizes the paperclip and date take a line of their own under the name, so a long date never
   // squeezes the name out on a narrow phone (Astra's plan 427 code review, 1); the count stays by the name, whose it is
   // (under it, "6 Dec 10" read as a date)
@@ -102,7 +107,7 @@ export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: {
       {sender === "above" && dot}
       <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} size={FACE} />
       <Text numberOfLines={1} style={[styles.text, styles.from, { color: p.byline }, thread.unread && styles.medium]}>
-        {from}
+        {marked(from, match?.from, mark)}
       </Text>
       {thread.messageCount > 1 && (
         <Text numberOfLines={1} style={[styles.small, styles.keep, { color: p.byline }]}>
@@ -119,7 +124,7 @@ export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: {
       </Text>
     </>
   );
-  const under = sender === "below" && { marginTop: preview > 0 && thread.snippet.trim() !== "" ? 7 : 4 };
+  const under = sender === "below" && { marginTop: line ? 7 : 4 };
   const byline = stacked ? (
     <View style={under}>
       <View style={styles.byline}>{name}</View>
@@ -138,12 +143,13 @@ export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: {
         {sender === "below" && dot}
         <Text numberOfLines={1} style={[styles.text, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.bold]}>
           {thread.starred ? <Text style={{ color: p.star }}>★ </Text> : null}
-          {subject}
+          {/* "No subject" is the row's words, not the mail's: never marked */}
+          {marked(subject, thread.subject.trim() ? match?.subject : undefined, mark)}
         </Text>
       </View>
-      {preview > 0 && thread.snippet.trim() !== "" && (
-        <Text numberOfLines={preview} style={[styles.snippet, { color: p.snippet }, { marginTop: sender === "above" ? 2 : 3 }]}>
-          {thread.snippet}
+      {line && (
+        <Text numberOfLines={line.lines} style={[styles.snippet, { color: p.snippet }, { marginTop: sender === "above" ? 2 : 3 }]}>
+          {marked(line.text, match?.body, mark)}
         </Text>
       )}
       {sender === "below" && byline}
@@ -155,11 +161,12 @@ export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: {
 export function ThreadRowStill({ thread, preview = 2, sender = "above" }: { thread: ThreadSummary; preview?: PreviewLines; sender?: PhoneSenderLine }) {
   return (
     <RowStill style={styles.row} first>
-      <ThreadRowView thread={thread} text={threadRowText(thread, preview)} preview={preview} sender={sender} />
+      <ThreadRowView thread={thread} text={threadRowText(thread, preview)} sender={sender} />
     </RowStill>
   );
 }
 
+const MARKLESS = {};
 /** the sender line's face: small enough that the name, not the circle, leads */
 const FACE = 20;
 const DOT = 7;

@@ -33,12 +33,20 @@ export function accountScope(source: PageSource | null): string {
 
 /**
  * What a screen asking `key` of `client` shows of what it holds (Astra's review 4; step 2's, 12). `keep` keeps the last
- * question's rows only within the same accounts: another space's never show (plan 382, Astra's review, 12).
+ * question's rows only within the same accounts: another space's never show (plan 382, Astra's review, 12). `of`: the
+ * question the rows shown answer (a kept list's is the last one's: plan 428 marks them with their own words).
  */
-export function pagedShown(held: Held | null, client: object, key: string | null, keep: boolean, scope = ""): PagedState & { list: PagedThreads | null; stale: boolean } {
+export function pagedShown(held: Held | null, client: object, key: string | null, keep: boolean, scope = ""): PagedState & { list: PagedThreads | null; stale: boolean; of: string | null } {
   const mine = held !== null && held.client === client;
-  if (mine && !held.ended && held.key === key) return { ...held.state, list: held.list, stale: false };
-  return keep && mine && key !== null && held.scope === scope ? { ...held.state, loading: true, list: null, stale: true } : { ...START, list: null, stale: false };
+  if (mine && !held.ended && held.key === key) return { ...held.state, list: held.list, stale: false, of: key };
+  return keep && mine && key !== null && held.scope === scope ? { ...held.state, loading: true, list: null, stale: true, of: held.key } : { ...START, list: null, stale: false, of: null };
+}
+
+/** Plan 428: the words a list's question searched for (`of`, a source's key); null for a mailbox's or none */
+export function searchOf(key: string | null): string | null {
+  if (key === null) return null;
+  const source = JSON.parse(key) as PageSource;
+  return "search" in source ? source.search.query : null;
 }
 
 /** What the provider shows for `client`: only its own snapshot, its own live store, and its own failure */

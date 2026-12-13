@@ -27,6 +27,7 @@
     "./devices": "./src/devices.ts",
     "./draft-fields": "./src/draft-fields.ts",
     "./draft-session": "./src/draft-session.ts",
+    "./excerpts": "./src/excerpts.ts",
     "./feed": "./src/feed.ts",
     "./first-run-pro-sample": "./src/first-run-pro-sample.ts",
     "./first-run-sample": "./src/first-run-sample.ts",

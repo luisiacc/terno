@@ -13,18 +13,30 @@ const h = vi.hoisted(() => {
   const asked: number[] = [];
   /** while set, answers wait here until the test lets them go */
   const held: { on: boolean; go: (() => void)[] } = { on: false, go: [] };
+  /** plan 428: what the excerpts ask was for, what it answers, and each row's last props and renders */
+  const excerptAsks: number[][] = [];
   return {
     renders: 0,
     rows: [] as number[],
     inert: [] as boolean[],
     asked,
     held,
+    excerptAsks,
+    excerpts: {} as Record<number, string>,
+    viewable: null as null | ((e: { viewableItems: { item: unknown; index: number }[] }) => void),
+    rowProps: new Map<number, { match: unknown; excerpt: string | undefined }>(),
+    rowRenders: new Map<number, number>(),
     setIds: (next: number[]) => (ids = next),
     emit: (p: unknown) => listeners.forEach((l) => l(p)),
     client: {
-      call: () => {
+      call: (method: string, params: { threadIds?: number[] }) => {
+        if (method === "threads.excerpts") {
+          const threadIds = params.threadIds!;
+          excerptAsks.push(threadIds);
+          return Promise.resolve({ excerpts: threadIds.flatMap((id) => (h.excerpts[id] ? [{ threadId: id, text: h.excerpts[id] }] : [])) });
+        }
         asked.push(1);
-        const answer = { items: ids.map((id) => ({ id })), nextCursor: null };
+        const answer = { items: ids.map((id) => ({ id, fromName: "Ana", fromEmail: "ana@example.com", subject: "Hello", snippet: "See you soon" })), nextCursor: null };
         if (held.on) return new Promise((r) => held.go.push(() => r(answer)));
         return Promise.resolve(answer);
       },
@@ -41,8 +53,9 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
 }));
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: (p: { data: { id: number }[]; ListHeaderComponent?: ReactNode; renderItem: (x: { item: { id: number }; index: number }) => ReactNode }) => {
+  FlashList: (p: { data: { id: number }[]; ListHeaderComponent?: ReactNode; onViewableItemsChanged?: typeof h.viewable; renderItem: (x: { item: { id: number }; index: number }) => ReactNode }) => {
     h.renders++;
+    h.viewable = p.onViewableItemsChanged ?? null;
     h.rows = p.data.map((x) => x.id);
     return createElement("ul", null, p.ListHeaderComponent, p.data.map((item, index) => createElement("li", { key: item.id }, p.renderItem({ item, index }))));
   },
@@ -55,11 +68,14 @@ vi.mock("./empty", () => ({ Empty: () => null }));
 vi.mock("./failed-line", () => ({ FailedLine: () => null }));
 vi.mock("./list-motion", () => ({ useFlashListMotion: () => ({ current: null }) }));
 vi.mock("./swipe-open", () => ({ swipeOpen: { closeAny() {} } }));
-vi.mock("./thread-row", () => ({
-  ThreadRow: (p: { thread: { id: number }; inert: boolean }) => {
+vi.mock("./thread-row", async () => ({
+  // memoized as the real row is, so a test can count which rows render
+  ThreadRow: (await import("react")).memo((p: { thread: { id: number }; inert: boolean; match?: unknown; excerpt?: string }) => {
     h.inert.push(p.inert);
+    h.rowProps.set(p.thread.id, { match: p.match, excerpt: p.excerpt });
+    h.rowRenders.set(p.thread.id, (h.rowRenders.get(p.thread.id) ?? 0) + 1);
     return createElement("span", null, p.thread.id);
-  },
+  }),
 }));
 
 const { ThreadList } = await import("./thread-list");
@@ -84,6 +100,11 @@ beforeEach(() => {
   h.held.on = false;
   h.held.go.length = 0;
   h.setIds([1, 2]);
+  h.excerptAsks.length = 0;
+  h.excerpts = {};
+  h.viewable = null;
+  h.rowProps.clear();
+  h.rowRenders.clear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -140,3 +161,64 @@ describe("a pill's list out of sight (plan 425)", () => {
     expect(h.inert.every((x) => x)).toBe(true);
   });
 });
+
+describe("a search's rows show why they're there (plan 428)", () => {
+  const search = (query: string, keep = false) => createElement(ThreadList, { source: { search: { query } }, tab: "search", label: "Search", empty: "None", keep });
+  const onScreen = (ids: number[]) => act(() => h.viewable!({ viewableItems: ids.map((id, index) => ({ item: { id }, index })) }));
+  const window = () => act(async () => await new Promise((r) => setTimeout(r, 160)));
+  const wordsOf = (id: number) => (h.rowProps.get(id)?.match as { subject: { words: string[] }[] } | null)?.subject[0]?.words;
+
+  it("marks with its words, asks the sentence for the rows on screen that don't show them, and only those rows draw again", async () => {
+    await act(async () => root.render(search("invoice")));
+    await settle();
+    expect(wordsOf(1)).toEqual(["invoice"]);
+    expect(h.rowProps.get(1)!.match).toBe(h.rowProps.get(2)!.match);
+    h.excerpts = { 1: "The invoice is attached." };
+    await onScreen([1, 2]);
+    const before = { 1: h.rowRenders.get(1)!, 2: h.rowRenders.get(2)! };
+    await window();
+    await settle();
+    expect(h.excerptAsks).toEqual([[1, 2]]);
+    expect(h.rowProps.get(1)!.excerpt).toBe("The invoice is attached.");
+    expect(h.rowProps.get(2)!.excerpt).toBeUndefined();
+    // an excerpt for row 1 only: row 1 draws again, row 2 doesn't (Codex review, 7)
+    expect(h.rowRenders.get(1)).toBe(before[1] + 1);
+    expect(h.rowRenders.get(2)).toBe(before[2]);
+  });
+
+  it("rows already on screen are asked about once their question's rows come, without a scroll (the same indices)", async () => {
+    await act(async () => root.render(search("invoice")));
+    await settle();
+    await onScreen([1, 2]);
+    await window();
+    await settle();
+    h.setIds([3, 4]);
+    await act(async () => root.render(search("receipt")));
+    await settle();
+    await window();
+    await settle();
+    expect(h.excerptAsks).toEqual([[1, 2], [3, 4]]);
+    expect(wordsOf(3)).toEqual(["receipt"]);
+  });
+
+  it("rows kept while the new words are asked keep their own question's marks and ask nothing", async () => {
+    await act(async () => root.render(search("invoice", true)));
+    await settle();
+    h.held.on = true;
+    await act(async () => root.render(search("receipt", true)));
+    await onScreen([1, 2]);
+    await window();
+    expect(wordsOf(1)).toEqual(["invoice"]);
+    expect(h.excerptAsks).toEqual([]);
+  });
+
+  it("a mailbox's rows: no marks, nothing asked", async () => {
+    await act(async () => root.render(list(true)));
+    await settle();
+    await onScreen([1, 2]);
+    await window();
+    expect(h.rowProps.get(1)!.match).toBeNull();
+    expect(h.excerptAsks).toEqual([]);
+  });
+});
+

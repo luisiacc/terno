@@ -13,7 +13,7 @@ import { useShown } from "./use-shown";
  * Plan 425: out of sight (`active` false: a pill not chosen; or its screen not in front) it notes changes and asks once
  * when it's back. One made out of sight is made paused: its first page comes, and nothing more (Codex code review, 5).
  */
-export function usePaged(source: PageSource | null, keep = false, active = true): PagedState & { list: PagedThreads | null; stale: boolean } {
+export function usePaged(source: PageSource | null, keep = false, active = true): PagedState & { list: PagedThreads | null; stale: boolean; of: string | null } {
   const client = useClient();
   const shown = useShown() && active;
   const key = source === null ? null : JSON.stringify(source);

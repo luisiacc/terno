@@ -48,6 +48,8 @@ export type Palette = {
   danger: string;
   /** a warm glyph (kit.css --star, Atelier's): a clear What matters' sun (plan 424) */
   star: string;
+  /** plan 428: a search's words on a result row, under the ink at semibold (the desktop's star tint, opaque): 13:1 light, 8.5:1 dark */
+  mark: string;
   /**
    * The swipe actions' fills, under white words: iOS Mail's own hues (Read blue, Archive purple, Delete red, Done green,
    * Later indigo, More grey), each deepened until white reads over 5:1. The same in light and dark, as iOS's are.
@@ -91,6 +93,7 @@ const light: Palette = {
   sentence: "#6c6a62",
   danger: "#c13e2e",
   star: "#b56439",
+  mark: "#ecd8ce",
   swipe: SWIPE,
   scrim: "#00000052",
   aiCard: "#f2f1eea6",
@@ -124,6 +127,7 @@ const dark: Palette = {
   sentence: "#b8b8b8",
   danger: "#f76d6e",
   star: "#f3b94c",
+  mark: "#4e4024",
   swipe: SWIPE,
   scrim: "#0000008a",
   aiCard: "#4bb6f20d",

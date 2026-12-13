@@ -6,6 +6,7 @@ import { historySentence, historyWhen, todaySentence, todayWhen } from "@terno/c
 import type { TodayHistoryItem } from "@terno/core";
 import { t } from "@terno/i18n";
 import { describe, expect, it } from "vitest";
+import { rowMatchOf } from "@terno/core";
 import { feedRowText, threadRowText } from "./row-text";
 
 /**
@@ -19,7 +20,7 @@ describe("a conversation row's words", () => {
     for (const thread of s.inbox) {
       const from = thread.fromName || thread.fromEmail;
       const date = listDate(thread.lastDate);
-      expect(threadRowText(thread)).toEqual({ from, date, subject: thread.subject, label: threadLabel({ ...thread, from, date }) });
+      expect(threadRowText(thread)).toEqual({ from, date, subject: thread.subject, preview: thread.snippet.trim() ? { text: thread.snippet, lines: 2 } : null, label: threadLabel({ ...thread, from, date }) });
     }
   });
 
@@ -36,6 +37,34 @@ describe("a conversation row's words", () => {
       expect(x.subject).toBe(t("common.noSubject"));
       expect(x.label).toBe(threadLabel({ ...s.inbox[2]!, from: x.from, date: x.date, subject: t("common.noSubject"), snippet: "" }));
     }
+  });
+});
+
+describe("a search result's line (plan 428)", () => {
+  const thread = { ...s.inbox[0]!, subject: "Lunch", snippet: "Hi all, a long note before the word we searched for, which is invoice, and more after it." };
+  const search = (query: string, excerpt?: string) => ({ match: rowMatchOf(query)!, excerpt });
+
+  it("is the sentence it matched in when there is one, from near its match, for the eye and VoiceOver alike", () => {
+    const x = threadRowText(thread, 2, search("budget", "We went over the budget for the trip."));
+    expect(x.preview).toEqual({ text: "We went over the budget for the trip.", lines: 2 });
+    expect(x.label).toContain("We went over the budget");
+    expect(x.label).not.toContain("Hi all");
+  });
+
+  it("is the preview from near its first match when the preview holds it", () => {
+    const one = threadRowText(thread, 1, search("invoice"));
+    expect(one.preview!.lines).toBe(1);
+    expect(one.preview!.text.startsWith("…")).toBe(true);
+    expect(one.preview!.text.indexOf("invoice")).toBeLessThanOrEqual(13);
+    expect(one.label).toContain(one.preview!.text);
+  });
+
+  it("with previews off: one line only when it says why the row is here", () => {
+    expect(threadRowText(thread, 0, search("invoice")).preview).toMatchObject({ lines: 1 });
+    expect(threadRowText(thread, 0, search("budget", "The budget is attached.")).preview).toEqual({ text: "The budget is attached.", lines: 1 });
+    // the subject says it: no line, as the setting asks
+    expect(threadRowText(thread, 0, search("lunch")).preview).toBeNull();
+    expect(threadRowText(thread, 0).preview).toBeNull();
   });
 });
 

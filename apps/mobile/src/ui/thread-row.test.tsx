@@ -9,7 +9,7 @@ vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
 let boot: { settings: { phonePreviewLines: 0 | 1 | 2; phoneSenderLine?: "above" | "below" } } | null = null;
 vi.mock("../lib/boot", () => ({ useBoot: () => boot }));
-vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {}, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread" }), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {}, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread", mark: "mark" }), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => 1 }));
 vi.mock("./icon", () => ({ Icon: "Icon" }));
 vi.mock("./context-row", () => ({ ContextRow: "ContextRow" }));
@@ -24,6 +24,7 @@ vi.mock("./row-text", async (actual) => {
 
 const { ThreadRow, ThreadRowView } = await import("./thread-row");
 const { threadRowText } = await import("./row-text");
+const { rowMatchOf } = await import("@terno/core");
 
 /** the elements under `node`, depth first */
 function* elements(node: ReactNode): Generator<ReactElement<Record<string, unknown>>> {
@@ -190,3 +191,27 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
     }
   });
 });
+
+describe("a search result's marks (plan 428)", () => {
+  const thread = { ...onboardingSample().inbox[0]!, fromName: "Ana Ruiz", subject: "Invoice for March", snippet: "The invoice is attached, Ana" };
+  /** the marked words the view draws, in order */
+  const marks = (query: string | null, over: Partial<typeof thread> = {}) => {
+    const t = { ...thread, ...over };
+    const match = query ? rowMatchOf(query) : null;
+    const view = ThreadRowView({ thread: t, text: threadRowText(t, 2, match ? { match } : null), match });
+    return [...elements(view)].filter((e) => e.type === "Text" && (e.props.style as { backgroundColor?: string } | undefined)?.backgroundColor === "mark").map((e) => e.props.children);
+  };
+
+  it("marks the query's words where the row shows them: the sender's name, the subject, the line under it", () => {
+    expect(marks("invoice")).toEqual(["Invoice", "invoice"]);
+    expect(marks("ana")).toEqual(["Ana", "Ana"]);
+    expect(marks("from:ana")).toEqual(["Ana"]);
+  });
+
+  it("never marks the row's own No subject, and draws plain text with no search", () => {
+    expect(marks("no", { subject: "", snippet: "" })).toEqual([]);
+    const view = ThreadRowView({ thread, text: threadRowText(thread), match: null });
+    expect([...elements(view)].some((e) => e.type === "Text" && e.props.children === thread.snippet)).toBe(true);
+  });
+});
+

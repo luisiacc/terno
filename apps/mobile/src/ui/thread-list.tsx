@@ -1,11 +1,14 @@
 import type { PageSource } from "@terno/client/paged";
 import type { ListPlace } from "@terno/client/thread-actions";
-import { FlashList } from "@shopify/flash-list";
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { rowMatchOf, type ThreadSummary } from "@terno/core";
+import { FlashList, type ViewToken } from "@shopify/flash-list";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { t } from "@terno/i18n";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Freeze } from "react-freeze";
 import { useClient } from "../client-context";
+import { searchOf } from "../lib/client-scope";
+import { useExcerpts } from "../lib/use-excerpts";
 import { usePaged } from "../lib/use-paged";
 import { checkForMail, usePull } from "../lib/use-pull";
 import type { ListTab } from "../routes";
@@ -31,15 +34,42 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * stays) and the list notes changes instead of asking; the freeze is under `usePaged`, so the pause still reaches it, and
  * under the list's `Sight`, so a timer in its header hears it too (Codex code review, 8). `inert`: the rows shown aren't
  * for the words typed now (Search before its new words are asked): seen, never opened or acted on (code review, 4).
+ * Plan 428: a search's rows show why they're there, by the question they answer (kept rows by theirs): its words marked,
+ * and for a row whose own words don't show it, the sentence it matched in, asked for the rows on screen.
  */
 export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, active = true, inert = false }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; active?: boolean; inert?: boolean }) {
   const p = usePalette();
   const [sight] = useState(listSight);
   useEffect(() => sight.set(active), [sight, active]);
   const client = useClient();
-  const { items, loading, error, list, stale } = usePaged(source, keep, active);
+  const { items, loading, error, list, stale, of } = usePaged(source, keep, active);
   const still = stale || inert;
+  // plan 428: one match per question the rows answer
+  const query = useMemo(() => searchOf(of), [of]);
+  const match = useMemo(() => (query ? rowMatchOf(query) : null), [of, query]);
+  const excerpts = useExcerpts(match ? of : null, query, match, ROW_WORDS);
+  // the rows on screen, by index (FlashList reports none when rows change under the same indices): never React state
+  const seen = useRef<{ first: number; last: number } | null>(null);
+  const latest = useRef<{ items: readonly ThreadSummary[]; asking: boolean; want: (rows: readonly ThreadSummary[]) => void }>({ items, asking: false, want: excerpts.want });
+  const wantSeen = useCallback(() => {
+    const r = seen.current;
+    const { items: rows, asking, want } = latest.current;
+    if (r && asking) want(rows.slice(r.first, r.last + 1));
+  }, []);
+  useEffect(() => {
+    latest.current = { items, asking: match !== null && !still && active, want: excerpts.want };
+    wantSeen();
+  }, [items, match, still, active, excerpts.want, wantSeen]);
+  const onViewable = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken<ThreadSummary>[] }) => {
+      const at = viewableItems.flatMap((v) => (v.index === null || v.index === undefined ? [] : [v.index]));
+      seen.current = at.length ? { first: Math.min(...at), last: Math.max(...at) } : null;
+      wantSeen();
+    },
+    [wantSeen],
+  );
   const acts = useMemo<RowActs | undefined>(() => (place && list ? { place, list } : undefined), [place, list]);
+  const extra = useMemo(() => ({ acts, match, byThread: excerpts.byThread }), [acts, match, excerpts.byThread]);
   // a row archived or brought back by Undo: the rows below glide into place (list-motion)
   const flash = useFlashListMotion<(typeof items)[number]>();
   const pull = usePull(async () => {
@@ -62,7 +92,9 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
         style={{ backgroundColor: p.bg }}
         contentContainerStyle={styles.content}
         data={items}
-        extraData={acts}
+        extraData={extra}
+        onViewableItemsChanged={onViewable}
+        viewabilityConfig={VIEWABLE}
         keyExtractor={(x) => String(x.id)}
         onEndReached={() => list?.more()}
         onEndReachedThreshold={1}
@@ -83,12 +115,17 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
           )
         }
         ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
-        renderItem={({ item }) => <ThreadRow thread={item} tab={tab} {...(acts ? { acts } : {})} inert={still} />}
+        renderItem={({ item }) => <ThreadRow thread={item} tab={tab} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={excerpts.byThread.get(item.id)} />}
       />
     </Freeze>
     </SightContext.Provider>
   );
 }
+
+/** plan 428: a row on screen as soon as half of it shows (no wait for a touch, no dwell: the asker has its own window) */
+const VIEWABLE = { itemVisiblePercentThreshold: 50, minimumViewTime: 0, waitForInteraction: false };
+/** what a phone row shows (what explains it): the sender's name or address, the subject, the preview */
+const ROW_WORDS = (t: ThreadSummary) => [t.fromName || t.fromEmail, t.subject, t.snippet];
 
 const styles = StyleSheet.create({
   arriving: { marginTop: 14 },

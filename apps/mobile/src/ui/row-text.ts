@@ -2,7 +2,7 @@ import { faceOf, itemWho, type FeedRow } from "@terno/client/feed";
 import { initials, listDate } from "@terno/client/format";
 import { threadLabel } from "@terno/client/thread-label";
 import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone } from "@terno/client/today-sentence";
-import type { ThreadSummary } from "@terno/core";
+import { matchFocus, matchParts, type RowMatch, type ThreadSummary } from "@terno/core";
 import type { PreviewLines } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 
@@ -15,18 +15,44 @@ export interface ThreadRowText {
   from: string;
   date: string;
   subject: string;
+  /** the line under the subject and how many lines it may take; null: none */
+  preview: { text: string; lines: number } | null;
   /** the row's whole name for a screen reader (`threadLabel`) */
   label: string;
 }
 
-/** With `preview` 0 (the phone's setting, plan 423) the row shows no preview, so its name says none either */
-export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2): ThreadRowText {
+/** A search's result (plan 428): its question's marks, and the sentence it matched in when its own words don't show it */
+export interface RowSearch {
+  match: RowMatch;
+  excerpt?: string | undefined;
+}
+
+/** how far into its line a search's first match may stand (characters: kept short, so it shows at large text sizes too) */
+const LEAD = { one: 12, two: 40 };
+
+/**
+ * With `preview` 0 (the phone's setting, plan 423) the row shows no preview, so its name says none either. In a search
+ * (plan 428) the line is the sentence it matched in when there is one, else the preview, from near its first match; with
+ * previews off, a result still has the one line that says why it's there (that sentence, or a preview holding a match).
+ * The eye and VoiceOver get the same line (Codex review of plan 428, 8).
+ */
+export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2, search?: RowSearch | null): ThreadRowText {
   const date = listDate(thread.lastDate);
   const from = thread.fromName || thread.fromEmail;
   // what the row shows is what it says: "No subject" for none, no preview for a blank one (Astra's plan 427 code review, 2)
   const subject = thread.subject.trim() === "" ? t("common.noSubject") : thread.subject;
-  const snippet = preview === 0 || thread.snippet.trim() === "" ? "" : thread.snippet;
-  return { from, date, subject, label: threadLabel({ ...thread, from, date, subject, snippet, starred: thread.starred, hasAttachments: thread.hasAttachments }) };
+  const line = previewLine(thread, preview, search ?? null);
+  return { from, date, subject, preview: line, label: threadLabel({ ...thread, from, date, subject, snippet: line?.text ?? "", starred: thread.starred, hasAttachments: thread.hasAttachments }) };
+}
+
+function previewLine(thread: ThreadSummary, preview: PreviewLines, search: RowSearch | null): ThreadRowText["preview"] {
+  const snippet = thread.snippet.trim() === "" ? null : thread.snippet;
+  if (!search) return preview > 0 && snippet ? { text: snippet, lines: preview } : null;
+  const { match, excerpt } = search;
+  const said = excerpt?.trim() ? excerpt : preview > 0 || (snippet && matchParts(snippet, match.body)) ? snippet : null;
+  if (!said) return null;
+  const lines = preview > 0 ? preview : 1;
+  return { text: matchFocus(said, match.body, lines === 1 ? LEAD.one : LEAD.two), lines };
 }
 
 export interface FeedLineText {

@@ -12,9 +12,10 @@ describe("a screen's data is its client's", () => {
   const held: Held = { list: {} as PagedThreads, client: a, key: "k", scope: "", state, ended: false };
 
   it("12: a list's rows and handle, kept or live, only for the client that gave them", () => {
-    expect(pagedShown(held, a, "k", false)).toMatchObject({ items: state.items, list: held.list, stale: false });
-    expect(pagedShown(held, a, "other", true)).toMatchObject({ items: state.items, list: null, stale: true });
-    expect(pagedShown(held, b, "k", false)).toMatchObject({ items: [], list: null, stale: false });
+    expect(pagedShown(held, a, "k", false)).toMatchObject({ items: state.items, list: held.list, stale: false, of: "k" });
+    // plan 428: kept rows say whose question they answer (their marks are theirs)
+    expect(pagedShown(held, a, "other", true)).toMatchObject({ items: state.items, list: null, stale: true, of: "k" });
+    expect(pagedShown(held, b, "k", false)).toMatchObject({ items: [], list: null, stale: false, of: null });
     expect(pagedShown(held, b, "k", true)).toMatchObject({ items: [], list: null, stale: false });
   });
 
