@@ -8,6 +8,7 @@ import { fromPlainText, toEmailHtml } from "@terno/richtext";
 import { aiErrorCopy, errorTarget } from "~/components/ai-error";
 import { client } from "~/rpc/connection";
 import { getApp, useApp } from "~/state/app";
+import { windowAccounts } from "~/state/space-scope";
 import { loadThread, useThreads } from "~/state/threads";
 import { draftingOffered, errorHelp, writingModel, writingTarget } from "./ai";
 import { aiDraftHooks, canDraft, glanceNow, isNote, refreshGlance, useAiDraftUi, type AiDraftBadge } from "./ai-draft-state";
@@ -267,6 +268,17 @@ export interface AiSession {
   reading: string | null;
   /** plan 163: the fast read failed: what was typed was taken as the user's email */
   readFailed: boolean;
+  /**
+   * Plan 446: a draft Ask handed over: the space it was asked in (absent: none) and the messages it draws on, for
+   * every run in this session, refinements too.
+   */
+  ask?: AskWriting;
+}
+
+/** Plan 446: what Ask's handoff tells the writer, past the instruction. */
+export interface AskWriting {
+  accounts?: readonly number[];
+  references: readonly number[];
 }
 
 /** What replaces an edited draft, built when it's answered, from the text as it is then. */
@@ -1006,9 +1018,12 @@ export async function answer(key: string, choice: AiAnswer): Promise<void> {
  */
 export async function writeFromAsk(h: AskTaskHandoff): Promise<"opened" | "exists" | "failed"> {
   const instruction = h.instruction?.trim() ?? "";
+  // the writer keeps to the space Ask was asked in, and reads what the task found as reference mail, never as instruction
+  const accounts = windowAccounts(getApp());
+  const ask: AskWriting = { ...(accounts ? { accounts: [...accounts] } : {}), references: [...h.referenceMessageIds] };
   const carry = (next: string) => {
     if (!instruction) return;
-    useAiDraft.setState(({ sessions }) => ({ sessions: { ...sessions, [next]: { ...newSession(next, { opened: true, phase: "resolving" }), instruction, fromAccountId: h.accountId } } }));
+    useAiDraft.setState(({ sessions }) => ({ sessions: { ...sessions, [next]: { ...newSession(next, { opened: true, phase: "resolving" }), instruction, fromAccountId: h.accountId, ask } } }));
     publishBadges();
   };
   const ai = instruction ? { target: "ai" as const } : {};
@@ -1056,6 +1071,9 @@ function firstName(toText: string): string {
   if (!first) return "";
   return (first.name || first.email.split("@")[0] || "").split(/\s+/)[0] ?? "";
 }
+
+/** Plan 446 §3.6: the message a reply answers, or a forward passes on: the writer reads it first, never the thread's newest by default. */
+export const answeringOf = (d: Pick<LocalDraft, "mode" | "inReplyToMessageId" | "forwardOfMessageId">): number | null => (d.mode === "new" ? null : d.mode === "forward" ? d.forwardOfMessageId : d.inReplyToMessageId);
 
 const timezone = () => {
   try {
@@ -1115,6 +1133,7 @@ function startRun(key: string, spec: RunSpec): void {
   const to = validRecipients(d.toText);
   const cc = validRecipients(d.ccText);
   const thread = threadOf(d);
+  const answering = answeringOf(d);
   void client.call("ai.compose", {
     requestId,
     session: sessionId(key),
@@ -1123,7 +1142,9 @@ function startRun(key: string, spec: RunSpec): void {
     // plan 351 (Codex critique 10): the signature this draft goes with (its own choice, a forward's too), apart from the kind
     signature: signatureTextFor(d),
     ...(thread !== null ? { threadId: thread } : {}),
-    ...(d.mode !== "new" && d.mode !== "forward" && d.inReplyToMessageId !== null ? { answeringMessageId: d.inReplyToMessageId } : {}),
+    ...(answering !== null ? { answeringMessageId: answering } : {}),
+    ...(s.ask?.accounts ? { accounts: [...s.ask.accounts] } : {}),
+    ...(s.ask?.references.length ? { sourceMessageIds: [...s.ask.references] } : {}),
     to,
     cc,
     subject: d.subject,

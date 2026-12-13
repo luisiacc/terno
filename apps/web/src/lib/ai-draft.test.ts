@@ -210,6 +210,33 @@ describe("plan 211: an account with AI off", () => {
   });
 });
 
+describe("plan 446: what the writer is told", () => {
+  it("a forward is written about the message it forwards, a reply about the one it answers, a new message about none", async () => {
+    const forward = createDraft({ ...newFields(1), mode: "forward", threadId: 7, forwardOfMessageId: 5, inReplyToMessageId: null, toText: "Jo <jo@example.test>", subject: "Fwd: Contract", bodyText: "" });
+    editor(forward);
+    await store.openRow({ key: forward });
+    store.setInstruction(forward, "");
+    await store.submit(forward);
+    await tick();
+    expect(last("ai.compose").params).toMatchObject({ kind: "new", threadId: 7, answeringMessageId: 5 });
+    expect(store.answeringOf({ mode: "reply", inReplyToMessageId: 3, forwardOfMessageId: null })).toBe(3);
+    expect(store.answeringOf({ mode: "new", inReplyToMessageId: null, forwardOfMessageId: null })).toBeNull();
+  });
+
+  it("a draft from Ask keeps its space and reference mail for every run, refinements too; others send neither", async () => {
+    const { key } = await writing();
+    expect(last("ai.compose").params.accounts).toBeUndefined();
+    expect(last("ai.compose").params.sourceMessageIds).toBeUndefined();
+    last("ai.compose").resolve(done("First."));
+    await tick();
+    store.useAiDraft.setState(({ sessions }) => ({ sessions: { ...sessions, [key]: { ...sessions[key]!, ask: { accounts: [1], references: [11, 12] } } } }));
+    store.refine(key, "shorter");
+    expect(last("ai.compose").params).toMatchObject({ accounts: [1], sourceMessageIds: [11, 12], answeringMessageId: 3 });
+    // the instruction stays the user's words: what it draws on never travels inside it
+    expect(last("ai.compose").params.instruction).toBe("Shorter. Keep every fact and commitment.");
+  });
+});
+
 describe("the stream", () => {
   it("stays out of the document and the draft: deltas are only the preview's, until one commit", async () => {
     const { key, c } = await writing();
