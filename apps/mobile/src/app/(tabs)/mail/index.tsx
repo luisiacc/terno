@@ -122,7 +122,7 @@ const PillList = memo(function PillList({ pill, reads, arriving, active }: { pil
   const source = useMemo(() => ({ list: { view: "inbox" as const, ...reads, ...(pill === "promotions" ? { tab: "promotions" as const } : { part: pill }) } }), [pill, reads]);
   const place = useMemo<ListPlace>(() => ({ view: "inbox", accountId: reads.accountId ?? null, categoryId: null, reviewCategoryId: null, folder: null, query: "", ...(pill === "promotions" ? { gmailTab: "promotions" } : { inboxPart: pill }) }), [pill, reads]);
   const label = t(pill === "main" ? "view.inbox" : pill === "newsletters" ? "mobile.mail.newsletters" : pill === "promotions" ? "view.tab.promotions" : "mobile.mail.all");
-  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? CONNECTION : null} lines={false} active={active} />;
+  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? CONNECTION : null} active={active} />;
 });
 
 const CONNECTION = <ConnectionLine />;

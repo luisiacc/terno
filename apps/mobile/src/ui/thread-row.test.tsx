@@ -3,13 +3,14 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 // the row's surroundings as plain stand-ins: the test reads the elements a render returns, nothing is mounted
-vi.mock("react-native", () => ({ StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
+vi.mock("react-native", () => ({ Platform: { OS: "ios" }, StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
-let boot: { settings: { phonePreviewLines: 0 | 1 | 2 } } | null = null;
+let boot: { settings: { phonePreviewLines: 0 | 1 | 2; phoneSenderLine?: "above" | "below" } } | null = null;
 vi.mock("../lib/boot", () => ({ useBoot: () => boot }));
-vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {} }), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {}, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread" }), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => 1 }));
+vi.mock("./icon", () => ({ Icon: "Icon" }));
 vi.mock("./context-row", () => ({ ContextRow: "ContextRow" }));
 vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("./row-surface", () => ({ RowStill: "RowStill" }));
@@ -90,5 +91,72 @@ describe("a conversation row's preview lines (plan 423)", () => {
     expect(none.label).not.toContain(none.thread.snippet);
     expect(none.label).toContain(none.thread.subject);
     expect(drawn(1).label).toContain(none.thread.snippet);
+  });
+});
+
+describe("a conversation row at one size, the sender above or below (plan 427)", () => {
+  const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
+  const base = onboardingSample().inbox[0]!;
+  /** the row as a list draws it with the phone's sender line at `sender` (undefined: not set yet) */
+  const drawn = (over: Partial<typeof base>, sender?: "above" | "below", lines: 0 | 1 | 2 = 2) => {
+    boot = { settings: { phonePreviewLines: lines, ...(sender ? { phoneSenderLine: sender } : {}) } };
+    const thread = { ...base, snippet: "Can we move it to Thursday?", subject: "Thursday", fromName: "Maya Chen", ...over };
+    const tree = render({ thread, tab: "mail", acts: undefined });
+    boot = null;
+    const view = [...elements(tree)].find((e) => e.type === ThreadRowView)!;
+    const look = ThreadRowView(view.props as Parameters<typeof ThreadRowView>[0]) as ReactElement<{ children: ReactNode[] }>;
+    // the row's blocks top to bottom: the sender line, the subject, the preview, in the order drawn
+    const blocks = (look.props.children as ReactNode[]).filter(isValidElement) as ReactElement<Record<string, unknown>>[];
+    const order = blocks.map((b) => {
+      const texts = [...elements(b)].filter((e) => e.type === "Text").map((e) => e.props.children);
+      return texts.includes(thread.fromName) ? "sender" : texts.flat().includes(thread.subject) ? "subject" : texts.includes(thread.snippet) ? "preview" : "?";
+    });
+    const all = [...elements(look)];
+    const text = (s: string) => all.find((e) => e.type === "Text" && ([e.props.children].flat() as unknown[]).includes(s))!;
+    return { order, all, text, tree, thread };
+  };
+
+  it("puts the sender line on top unless the setting says the bottom (on top before it's read)", () => {
+    expect(drawn({}, "above").order).toEqual(["sender", "subject", "preview"]);
+    expect(drawn({}, "below").order).toEqual(["subject", "preview", "sender"]);
+    expect(drawn({}).order).toEqual(["sender", "subject", "preview"]);
+    expect(drawn({}, "below", 0).order).toEqual(["subject", "sender"]);
+  });
+
+  it("draws no empty preview line for a message with no text (Neon's critique, 7)", () => {
+    expect(drawn({ snippet: "  " }, "below").order).toEqual(["subject", "sender"]);
+    expect(drawn({ snippet: "" }, "above").order).toEqual(["sender", "subject"]);
+  });
+
+  it("draws subject and sender at one size, told apart by tone, the preview a point smaller", () => {
+    const { text, thread } = drawn({ unread: true }, "above");
+    const style = (s: string) => Object.assign({}, ...([text(s).props.style].flat(3).filter(Boolean) as object[])) as { fontSize: number; color: string; fontWeight?: string };
+    expect(style(thread.subject).fontSize).toBe(15);
+    expect(style(thread.fromName).fontSize).toBe(15);
+    expect(style(thread.snippet).fontSize).toBe(14);
+    expect([style(thread.subject).color, style(thread.fromName).color, style(thread.snippet).color]).toEqual(["ink", "byline", "snippet"]);
+    expect(style(thread.subject).fontWeight).toBe("600");
+    const read = drawn({ unread: false }, "above");
+    const readSubject = Object.assign({}, ...([read.text(read.thread.subject).props.style].flat(3).filter(Boolean) as object[])) as { color: string; fontWeight?: string };
+    expect([readSubject.color, readSubject.fontWeight]).toEqual(["inkRead", undefined]);
+  });
+
+  it("shows the count as a bare number only past one message, the paperclip only with attachments", () => {
+    const many = drawn({ messageCount: 6, hasAttachments: true });
+    expect(many.all.some((e) => e.type === "Text" && e.props.children === "6")).toBe(true);
+    expect(many.all.filter((e) => e.type === "Icon").map((e) => e.props.name)).toEqual(["attachment"]);
+    const one = drawn({ messageCount: 1, hasAttachments: false });
+    expect(one.all.some((e) => e.type === "Text" && e.props.children === "1")).toBe(false);
+    expect(one.all.some((e) => e.type === "Icon")).toBe(false);
+  });
+
+  it("marks unread with one dot, on the first line whichever it is, and never draws a hairline", () => {
+    const dots = (r: ReturnType<typeof drawn>) => r.all.filter((e) => e.type === "View" && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread"));
+    expect(dots(drawn({ unread: true }, "above"))).toHaveLength(1);
+    expect(dots(drawn({ unread: true }, "below"))).toHaveLength(1);
+    expect(dots(drawn({ unread: false }, "below"))).toHaveLength(0);
+    // the row's surface draws its hairline unless it's first: a conversation row is always drawn as first
+    const surface = [...elements(drawn({}).tree)].find((e) => e.type === "ContextRow")!;
+    expect(surface.props.first).toBe(true);
   });
 });

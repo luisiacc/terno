@@ -2,17 +2,18 @@ import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
 import { actLeaves, swipeActs, type ListPlace } from "@terno/client/thread-actions";
 import type { ThreadAction, ThreadSummary } from "@terno/core";
-import type { PreviewLines } from "@terno/core/rpc";
+import type { PhoneSenderLine, PreviewLines } from "@terno/core/rpc";
 import { formatNumber, t } from "@terno/i18n";
 import { useRouter } from "expo-router";
 import { memo } from "react";
-import { StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { Platform, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { newCategoryHref, readerHref, type ListTab } from "../routes";
-import { markOf, metrics, usePalette, type Palette } from "../theme";
+import { metrics, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
+import { Icon } from "./icon";
 import { useOwnedMenu } from "./menu-store";
 import { RowStill } from "./row-surface";
 import { threadRowText, type ThreadRowText } from "./row-text";
@@ -29,15 +30,17 @@ export interface RowActs {
 const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || action === "spam" ? p.swipe.trash : action === "archive" ? p.swipe.archive : action === "markRead" || action === "markUnread" ? p.swipe.read : p.swipe.back);
 
 /**
- * One conversation in a list (design 02-inbox): avatar, sender and date, subject, and the preview's lines the phone's
- * setting asks (Settings → General → Preview, plan 423: none, one or two; every list of conversations alike). It opens in the
- * stack of the tab it's listed in (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel`. With
- * `acts` it swipes (leading: read or unread; trailing: More, and Archive, or Delete, Restore, Not spam by where it is)
- * and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts its place
- * offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam). An `inert` row (the last search's,
- * shown while the new one's are asked) is drawn and nothing more.
+ * One conversation in a list (plan 427, the owner's pick of fifteen layouts): its sender line (a small face, the name, the
+ * count, a paperclip, the date) over the subject or under the preview by the phone's setting (Settings → General → List),
+ * the subject at the sender's size and told apart by tone alone, then the preview's lines the setting asks (plan 423: none,
+ * one or two). No hairlines between rows, in every list of conversations. It opens in the stack of the tab it's listed in
+ * (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel` (sender first whatever the order on
+ * screen). With `acts` it swipes (leading: read or unread; trailing: More, and Archive, or Delete, Restore, Not spam by
+ * where it is) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
+ * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam). An `inert` row (the last
+ * search's, shown while the new one's are asked) is drawn and nothing more.
  */
-export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, inert = false }: { thread: ThreadSummary; tab: ListTab; first: boolean; acts?: RowActs; inert?: boolean }) {
+export const ThreadRow = memo(function ThreadRow({ thread, tab, acts, inert = false }: { thread: ThreadSummary; tab: ListTab; acts?: RowActs; inert?: boolean }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -69,12 +72,13 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   };
   const more = menu ? () => openMenu(menu) : null;
   const preview = boot?.settings.phonePreviewLines ?? 2;
+  const sender = boot?.settings.phoneSenderLine ?? "above";
   // once a render: the name and the look are the same words (Astra's plan 386 code review, 5)
   const text = threadRowText(thread, preview);
   return (
     <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
-      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} text={text} preview={preview} />
+      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
+        <ThreadRowView thread={thread} text={text} preview={preview} sender={sender} />
       </ContextRow>
     </SwipeRow>
   );
@@ -82,68 +86,80 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
 
 /**
  * The row's look from its conversation and its words alone (plan 386): the live row draws it inside its swipe and menu, the
- * onboarding's preview still (two preview lines, as before the setting). Props only: no router, client or boot.
+ * onboarding's and Settings' previews still. Props only: no router, client or boot. The unread dot sits in the gutter on
+ * the first line, whichever that is, so every text edge stays on the margin.
  */
-export function ThreadRowView({ thread, text, preview = 2 }: { thread: ThreadSummary; text: ThreadRowText; preview?: PreviewLines }) {
+export function ThreadRowView({ thread, text, preview = 2, sender = "above" }: { thread: ThreadSummary; text: ThreadRowText; preview?: PreviewLines; sender?: PhoneSenderLine }) {
   const p = usePalette();
   const { from, date, subject } = text;
+  const dot = thread.unread ? <View style={[styles.dot, { backgroundColor: p.unread }]} /> : null;
+  const byline = (
+    <View style={[styles.byline, sender === "below" && { marginTop: preview > 0 && thread.snippet.trim() !== "" ? 7 : 4 }]}>
+      {sender === "above" && dot}
+      <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} size={FACE} />
+      <Text numberOfLines={1} style={[styles.text, styles.from, { color: p.byline }, thread.unread && styles.medium]}>
+        {from}
+      </Text>
+      {thread.messageCount > 1 && (
+        <Text numberOfLines={1} style={[styles.small, styles.keep, { color: p.byline }]}>
+          {formatNumber(thread.messageCount)}
+        </Text>
+      )}
+      {thread.hasAttachments && <Icon name="attachment" size={12} color={p.byline} />}
+      <Text numberOfLines={1} style={[styles.small, styles.keep, styles.date, { color: p.byline }]}>
+        {date}
+      </Text>
+    </View>
+  );
   return (
-    <View style={styles.line}>
-      {thread.unread && <View style={[styles.unread, { backgroundColor: p.unread }]} />}
-      <Avatar initials={initials(from)} color={colorOf(thread.fromEmail || from)} />
-      <View style={styles.main}>
-        <View style={styles.l1}>
-          <Text numberOfLines={1} style={[styles.from, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.bold]}>
-            {from}
-          </Text>
-          {thread.messageCount > 1 && (
-            <View style={[styles.count, { backgroundColor: p.fill }]}>
-              <Text style={[styles.countText, { color: p.ink2 }]}>{formatNumber(thread.messageCount)}</Text>
-            </View>
-          )}
-          <Text style={[styles.date, { color: p.ink2 }]}>{date}</Text>
-        </View>
-        <Text numberOfLines={1} style={[styles.subject, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.medium]}>
-          {thread.starred ? <Text style={{ color: markOf(p, "amber") }}>★ </Text> : null}
+    <View>
+      {sender === "above" && byline}
+      <View style={sender === "above" && styles.subjectUnder}>
+        {sender === "below" && dot}
+        <Text numberOfLines={1} style={[styles.text, { color: thread.unread ? p.ink : p.inkRead }, thread.unread && styles.bold]}>
+          {thread.starred ? <Text style={{ color: p.star }}>★ </Text> : null}
           {subject}
         </Text>
-        {preview > 0 && (
-          <Text numberOfLines={preview} style={[styles.snippet, { color: p.ink2 }]}>
-            {thread.snippet}
-          </Text>
-        )}
       </View>
+      {preview > 0 && thread.snippet.trim() !== "" && (
+        <Text numberOfLines={preview} style={[styles.snippet, { color: p.snippet }, { marginTop: sender === "above" ? 2 : 3 }]}>
+          {thread.snippet}
+        </Text>
+      )}
+      {sender === "below" && byline}
     </View>
   );
 }
 
-/** The row as a picture (plan 386's previews): the live row's surface and look, nothing to press or say */
-export function ThreadRowStill({ thread, first }: { thread: ThreadSummary; first: boolean }) {
+/** The row as a picture (plan 386's onboarding preview, plan 427's in Settings): the live row's surface and look, nothing to press or say */
+export function ThreadRowStill({ thread, preview = 2, sender = "above" }: { thread: ThreadSummary; preview?: PreviewLines; sender?: PhoneSenderLine }) {
   return (
-    <RowStill style={styles.row} first={first}>
-      <ThreadRowView thread={thread} text={threadRowText(thread)} />
+    <RowStill style={styles.row} first>
+      <ThreadRowView thread={thread} text={threadRowText(thread, preview)} preview={preview} sender={sender} />
     </RowStill>
   );
 }
 
-const PAD_TOP = 12;
-const DOT = 8;
+/** the sender line's face: small enough that the name, not the circle, leads */
+const FACE = 20;
+const DOT = 7;
+/** SF's tracking on iOS; Roboto keeps its own (type-scale.ts, plan 384) */
+const track = (sf: number) => (Platform.OS === "ios" ? sf : 0);
 
 const styles = StyleSheet.create({
-  row: { paddingTop: PAD_TOP, paddingBottom: 13, paddingHorizontal: metrics.gutter },
-  line: { flexDirection: "row", gap: 12 },
-  // on the avatar's middle, in the gutter
-  unread: { position: "absolute", left: -14, top: (metrics.face - DOT) / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
-  main: { flex: 1, minWidth: 0 },
-  l1: { flexDirection: "row", alignItems: "baseline", gap: 6 },
-  from: { flex: 1, fontSize: 17, lineHeight: 22, letterSpacing: -0.41 },
+  row: { paddingTop: 11, paddingBottom: 12, paddingHorizontal: metrics.gutter },
+  // subject and sender at one size (iOS's subhead), a point over the preview: tone, not size, tells them apart
+  text: { fontSize: 15, lineHeight: 20, letterSpacing: track(-0.24) },
   bold: { fontWeight: "600" },
   medium: { fontWeight: "500" },
-  date: { fontSize: 15, lineHeight: 20 },
-  // grows with Dynamic Type: the pill's height follows its text, never clips it
-  count: { minWidth: 19, minHeight: 18, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 999, alignSelf: "center", alignItems: "center", justifyContent: "center" },
-  countText: { fontSize: 12, fontWeight: "500" },
-  subject: { fontSize: 15, lineHeight: 20, letterSpacing: -0.24, marginTop: 1 },
-  snippet: { fontSize: 15, lineHeight: 20, letterSpacing: -0.24, marginTop: 1 },
+  byline: { flexDirection: "row", alignItems: "center", gap: 7 },
+  from: { flexShrink: 1 },
+  small: { fontSize: 13, lineHeight: 18, fontVariant: ["tabular-nums"] },
+  // the count and the date never wrap or give way: the name does (Neon's critique, 11)
+  keep: { flexShrink: 0 },
+  date: { marginStart: "auto", paddingStart: 5 },
+  subjectUnder: { marginTop: 4 },
+  snippet: { fontSize: 14, lineHeight: 19, letterSpacing: track(-0.12) },
+  // in the gutter, centred on the first line whatever its height (Dynamic Type)
+  dot: { position: "absolute", start: -(metrics.gutter + DOT) / 2, top: "50%", marginTop: -DOT / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
 });
-

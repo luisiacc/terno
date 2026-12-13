@@ -17,6 +17,10 @@ describe("threadLabel", () => {
     expect(threadLabel({ ...row, unread: false, messageCount: 1 })).toBe("Marta Ruiz, Lease, 8:47, Please sign it.");
   });
 
+  it("says the star and the paperclip the row shows (plan 427)", () => {
+    expect(threadLabel({ ...row, starred: true, hasAttachments: true })).toBe("Marta Ruiz, unread, 3 messages, starred, Lease, 8:47, has attachments, Please sign it.");
+  });
+
   it("speaks the active language", () => {
     setLocale("es", es);
     expect(threadLabel(row)).toBe(`Marta Ruiz, ${es["list.row.unread"]}, 3 mensajes, Lease, 8:47, Please sign it.`);

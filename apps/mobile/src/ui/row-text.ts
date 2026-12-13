@@ -23,7 +23,7 @@ export interface ThreadRowText {
 export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2): ThreadRowText {
   const date = listDate(thread.lastDate);
   const from = thread.fromName || thread.fromEmail;
-  return { from, date, subject: thread.subject || t("common.noSubject"), label: threadLabel({ ...thread, from, date, snippet: preview === 0 ? "" : thread.snippet }) };
+  return { from, date, subject: thread.subject || t("common.noSubject"), label: threadLabel({ ...thread, from, date, snippet: preview === 0 ? "" : thread.snippet, starred: thread.starred, hasAttachments: thread.hasAttachments }) };
 }
 
 export interface FeedLineText {

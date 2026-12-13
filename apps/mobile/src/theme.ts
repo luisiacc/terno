@@ -38,6 +38,10 @@ export type Palette = {
   onAccent: string;
   unread: string;
   ai: string;
+  /** plan 427: a conversation row's sender line (face, name, count, date): a step under the subject's ink, AA on the row and its pressed fill (6.8 / 6.1:1 light, 9.5 / 7.5:1 dark) */
+  byline: string;
+  /** plan 427: a row's preview, the lightest of its three tones, AA on the row and its pressed fill (5.2 / 4.6:1 light, 6.0 / 4.7:1 dark) */
+  snippet: string;
   /** What matters' sentences: calmer than the ink (plan 324's feed-sentence; kit.css --sentence), 5.4:1 light, 9:1 dark */
   sentence: string;
   /** a missed item's when (kit.css --danger), over 5:1 on the page */
@@ -81,6 +85,8 @@ const light: Palette = {
   tab: "#245da5",
   onAccent: "#ffffff",
   unread: "#1e3553",
+  byline: "#5e5b53",
+  snippet: "#706d64",
   ai: "#4668e2",
   sentence: "#6c6a62",
   danger: "#c13e2e",
@@ -112,6 +118,8 @@ const dark: Palette = {
   tab: "#4bb6f2",
   onAccent: "#161616",
   unread: "#4bb6f2",
+  byline: "#bdbdbd",
+  snippet: "#959595",
   ai: "#7498ff",
   sentence: "#b8b8b8",
   danger: "#f76d6e",

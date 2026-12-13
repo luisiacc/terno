@@ -171,8 +171,8 @@ export function IntroPager() {
 function InboxPreview({ sample, rows }: { sample: OnboardingSample; rows: number }) {
   return (
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {sample.inbox.slice(0, rows).map((thread, i) => (
-        <ThreadRowStill key={thread.id} thread={thread} first={i === 0} />
+      {sample.inbox.slice(0, rows).map((thread) => (
+        <ThreadRowStill key={thread.id} thread={thread} />
       ))}
     </View>
   );
