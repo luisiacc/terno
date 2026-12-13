@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Plan 423: Settings → General's Preview (`app/settings/general.tsx`; a test can't sit in `app`, where every file is a
+ * Plans 423, 427: Settings → General's Preview and List (`app/settings/general.tsx`; a test can't sit in `app`, where every file is a
  * route), rendered by hand as the elements it returns: its rows as stand-ins, the boot and its save given here.
  */
 const h = vi.hoisted(() => ({
@@ -13,7 +13,10 @@ const h = vi.hoisted(() => ({
   errors: [] as string[],
 }));
 
-vi.mock("react-native", () => ({ Linking: { openSettings: async () => {} }, Platform: { OS: "ios", Version: "18.0" }, ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s } }));
+vi.mock("react-native", () => ({ Linking: { openSettings: async () => {} }, Platform: { OS: "ios", Version: "18.0" }, ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s }, View: "View" }));
+// the live preview's sample rows are worked out once (useMemo); here, a render is a call
+vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useMemo: <T,>(f: () => T) => f() }));
+vi.mock("../ui/thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
 vi.mock("expo-router", () => ({ Stack: { Screen: "Screen" } }));
 vi.mock("../host/lifecycle-native", () => ({ lifecycleNative: () => null }));
 vi.mock("../lib/boot", () => ({
@@ -39,12 +42,27 @@ function* elements(node: ReactNode): Generator<ReactElement<Record<string, unkno
 
 const WORDS = [t("settings.appearance.preview.none"), t("settings.appearance.preview.one"), t("settings.appearance.preview.two")];
 
-/** Preview's rows as the page draws them with the phone's setting at `lines` */
-function previewRows(lines: 0 | 1 | 2) {
-  // the desktop's own is never the phone's here, so a page reading it would tick the wrong row (Codex's code review, 2)
-  h.boot = { settings: { phonePreviewLines: lines, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: "auto", firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true }, accounts: [], devAi: null };
+/** Preview's rows as the page draws them with the phone's setting at `lines` (and its sender line at `sender`) */
+function previewRows(lines: 0 | 1 | 2, sender: "above" | "below" = "above") {
+  page(lines, sender);
   const section = [...elements(General())].find((e) => e.type === "Section" && e.props.title === t("settings.appearance.preview"))!;
   return [...elements(section.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; first: boolean; accessory: { kind: string; on: boolean }; onPress: () => void }>[];
+}
+
+function page(lines: 0 | 1 | 2, sender: "above" | "below") {
+  // the desktop's own is never the phone's here, so a page reading it would tick the wrong row (Codex's code review, 2)
+  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: "auto", firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true }, accounts: [], devAi: null };
+}
+
+/** Sender's two rows, and the live preview's rows as drawn, with the phone's settings at `sender` and `lines` */
+function listSection(sender: "above" | "below", lines: 0 | 1 | 2 = 2) {
+  page(lines, sender);
+  const tree = [...elements(General())];
+  const rows = [...elements(tree.find((e) => e.type === "Section" && e.props.title === t("mobile.settings.sender"))!.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; first: boolean; accessory: { kind: string; on: boolean }; onPress: () => void }>[];
+  const list = tree.find((e) => e.type === "Section" && e.props.title === t("mobile.settings.list"))!;
+  const preview = [...elements(list.props.children as ReactNode)].find((e) => typeof e.type === "function")!;
+  const drawn = [...elements((preview.type as (p: object) => ReactNode)(preview.props))].filter((e) => e.type === "ThreadRowStill") as ReactElement<{ thread: { unread: boolean }; preview: number; sender: string }>[];
+  return { rows, drawn };
 }
 
 beforeEach(() => {
@@ -71,5 +89,26 @@ describe("Settings → General → Preview (plan 423)", () => {
     h.ok = false;
     previewRows(2)[1]!.props.onPress();
     await vi.waitFor(() => expect(h.errors).toEqual([t("mobile.settings.saveFailed")]));
+  });
+});
+
+describe("Settings → General → List (plan 427)", () => {
+  it("offers the sender on top or at the bottom, the phone's choice ticked", () => {
+    const { rows } = listSection("below");
+    expect(rows.map((r) => r.props.label)).toEqual([t("mobile.settings.sender.above"), t("mobile.settings.sender.below")]);
+    expect(rows.map((r) => r.props.accessory.on)).toEqual([false, true]);
+    expect(listSection("above").rows.map((r) => r.props.accessory.on)).toEqual([true, false]);
+  });
+
+  it("a press saves the sender's place", () => {
+    listSection("above").rows[1]!.props.onPress();
+    expect(h.saved).toEqual([{ phoneSenderLine: "below" }]);
+  });
+
+  it("draws an unread row and a read one with the choices as they stand, so a change shows at once", () => {
+    const { drawn } = listSection("below", 1);
+    expect(drawn.map((r) => r.props.thread.unread)).toEqual([true, false]);
+    expect(drawn.map((r) => [r.props.sender, r.props.preview])).toEqual([["below", 1], ["below", 1]]);
+    expect(listSection("above", 0).drawn.map((r) => [r.props.sender, r.props.preview])).toEqual([["above", 0], ["above", 0]]);
   });
 });
