@@ -101,8 +101,6 @@ export interface AppState {
   /** "Crear filtro desde este remitente…", Ajustes → Filtros → Editar: what the filter builder opens with (an id edits that filter) */
   /** `note`: what the builder says beside its count, opened from a sentence's preview (plan 161) */
   filterPrefill: { id?: number; name: string; rule: FilterRule; enabled?: boolean; source?: Filter["source"]; auto?: boolean; returnTo?: "settings"; note?: string } | null;
-  /** plan 432: what Pro's offer dialog opened on (Ask's way in where no AI runs); null, the general offer */
-  proOfferOn: "ask" | null;
   /** plan 24: in the List layout, the selected conversation is the page (not just the list's cursor); Split ignores it */
   readerOpen: boolean;
 
@@ -197,7 +195,6 @@ export const useApp = create<AppState>(() => ({
   scope: null,
   menuOpen: false,
   filterPrefill: null,
-  proOfferOn: null,
   // List starts on its list: only an explicit open (or a reload on a conversation) shows one (plan 24, R7)
   readerOpen: false,
   compose: null,

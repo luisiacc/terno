@@ -1,11 +1,11 @@
 /** Plans 297 and 298: where Pro is offered after setup: the sidebar box above the footer, and Settings → My Account; plan 432: Ask's row. */
 import { E2E_CHECKOUT } from "./constants";
-import { axeBothModes, expect, fresh, test } from "./fixtures";
+import { axeBothModes, expect, fresh, focusList, test } from "./fixtures";
 
 test.describe("Pro's offer", () => {
   test.use({ backendOptions: { pro: true, ownerClaims: true } });
 
-  test("offers Pro above the footer, on Ask's row and in My Account, opens the checkout, and once dismissed stays gone", async ({ app: page, server }) => {
+  test("offers Pro above the footer and in My Account, opens the checkout, and once dismissed stays gone", async ({ app: page, server }) => {
     const box = page.getByTestId("pro-offer");
     await expect(page.getByTestId("sidebar")).toBeVisible();
 
@@ -66,27 +66,6 @@ test.describe("Pro's offer", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId("pro-offer-get")).toBeFocused();
-    // plan 432: with an AI, Ask's row in the footer opens Ask, its key beside it
-    const askRow = page.getByTestId("open-ask");
-    await expect(askRow).toHaveAccessibleName("Ask your mail");
-    await expect(askRow).toContainText("⇧⌘K");
-    await askRow.click();
-    await expect(page.getByTestId("palette-input")).toBeFocused();
-    await page.keyboard.press("Escape");
-    // with none, the row and ⇧⌘K open Pro's offer on Ask: Ask chosen, drawn, its own title and line
-    // (a dev-origin change isn't pushed to this window: it reads it on a reload)
-    await server.backend.server.invoke("settings.update", { ai: { provider: "none" } }, { clientId: "e2e", origin: "dev" });
-    await fresh(page);
-    await askRow.click();
-    await expect(dialog.getByRole("heading", { name: "Ask your mail with Pro" })).toBeVisible();
-    await expect(dialog).toContainText("Ask anything about your email and get the answer, with the messages it came from.");
-    await expect(preview).toHaveAttribute("data-feature", "ask");
-    await page.keyboard.press("Escape");
-    await expect(askRow).toBeFocused();
-    await page.keyboard.press("ControlOrMeta+Shift+k");
-    await expect(dialog.getByRole("heading", { name: "Ask your mail with Pro" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
     // plan 307: monthly first, yearly chosen in it; Get Pro opens that checkout and the dialog closes
     await page.getByTestId("pro-offer-get").click();
     await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
@@ -99,11 +78,6 @@ test.describe("Pro's offer", () => {
     await expect(dialog).toHaveCount(0);
     // with a checkout open, the box's Get Pro goes to My Account, which carries the purchase on (the Codex critique #1)
     await page.getByTestId("pro-offer-get").click();
-    await expect(page.getByTestId("settings-dialog")).toBeVisible();
-    await expect(dialog).toHaveCount(0);
-    // plan 432 (the Codex critique #1): and so does Ask's row
-    await page.keyboard.press("Escape");
-    await askRow.click();
     await expect(page.getByTestId("settings-dialog")).toBeVisible();
     await expect(dialog).toHaveCount(0);
 
@@ -128,6 +102,57 @@ test.describe("Pro's offer", () => {
     await page.reload();
     await expect(page.getByTestId("sidebar")).toBeVisible();
     await expect(box).toHaveCount(0);
+  });
+
+  // plan 432, the owner's pick (Claude 3): Ask's row, its key beside it; with no AI, Pro's offer for Ask grows from it
+  test("Ask's row opens Ask; with no AI, row and ⇧⌘K grow Pro's offer for Ask from it, whose Get Pro opens the checkout; then My Account", async ({ app: page, server }) => {
+    const row = page.getByTestId("open-ask");
+    const offer = page.getByTestId("ask-offer");
+    await expect(row).toHaveAccessibleName("Ask your mail");
+    await expect(row).toContainText("⇧⌘K");
+    await row.click();
+    await expect(page.getByTestId("palette-input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    // (a dev-origin change isn't pushed to this window: it reads it on a reload)
+    await server.backend.server.invoke("settings.update", { ai: { provider: "none" } }, { clientId: "e2e", origin: "dev" });
+    await fresh(page);
+    await row.click();
+    await expect(offer.getByRole("heading", { name: "Ask your mail with Pro" })).toBeVisible();
+    await expect(offer).toContainText("Ask anything about your email and get the answer, with the messages it came from.");
+    // the worked answer, shown and not used: no copy row, nothing to tab to
+    await expect(offer.getByTestId("ask-offer-sample")).toContainText("Lumio Energy");
+    await expect(offer.getByTestId("ask-offer-sample")).toHaveAttribute("inert", "");
+    await expect(offer.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await expect(row).toHaveAttribute("aria-expanded", "true");
+    // nothing behind it dims or goes inert: it grows above the row, inside the window
+    const [o, r] = await Promise.all([offer.boundingBox(), row.boundingBox()]);
+    expect(o!.y + o!.height).toBeLessThanOrEqual(r!.y);
+    expect(o!.y).toBeGreaterThanOrEqual(0);
+    await axeBothModes(page, "[data-testid=ask-offer]");
+    // Esc closes it, back on the row; the row's second press closes it, and a click elsewhere
+    await page.keyboard.press("Escape");
+    await expect(offer).toHaveCount(0);
+    await expect(row).toBeFocused();
+    await row.click();
+    await expect(offer).toBeVisible();
+    await row.click();
+    await expect(offer).toHaveCount(0);
+    await focusList(page);
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await expect(offer).toBeVisible();
+    await page.getByTestId("sidebar").getByRole("button", { name: /^Inbox/ }).click();
+    await expect(offer).toHaveCount(0);
+    // Get Pro opens that checkout and it closes
+    await row.click();
+    await offer.getByTestId("pro-interval-year").click();
+    await offer.getByTestId("first-run-get-pro").click();
+    await expect.poll(() => server.opened).toEqual([E2E_CHECKOUT]);
+    expect(server.cloud!.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year", tier: "pro", revision: 1 });
+    await expect(offer).toHaveCount(0);
+    // a purchase under way: the row goes to My Account, which carries it on (the Codex critique #1)
+    await row.click();
+    await expect(page.getByTestId("plan-pending")).toBeVisible();
+    await expect(offer).toHaveCount(0);
   });
 
   // plan 308: Pro+ switched on from the admin, no app update: chosen where Pro is bought; a subscriber's way up

@@ -67,7 +67,7 @@ function ProOfferBox() {
           </div>
         ))}
       </div>
-      <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={(e) => (underway ? openSettings("account") : openProOffer(null, e.currentTarget))}>
+      <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={(e) => (underway ? openSettings("account") : openProOffer(e.currentTarget))}>
         {t("pro.box.get")}
         <ArrowRight data-icon="inline-end" aria-hidden />
       </Button>

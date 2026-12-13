@@ -4,6 +4,7 @@ import { getApp, setApp, type AppState } from "~/state/app";
 import { aiAllowed, askOffered, askReady } from "./ai";
 import { useSetup } from "./first-run";
 import { offerEligible, openProOffer, purchaseUnderway } from "./pro-offer";
+import { toggleAskOffer } from "./ask-offer";
 import { openSettings } from "./settings-place";
 import { snack } from "./snack";
 import { draftKeyOf } from "./draft-commands";
@@ -126,7 +127,8 @@ export function toggleAsk(opener?: HTMLElement | null): void {
   if (way !== "ask") {
     if (!getApp().settings || getApp().dialog !== null) return;
     if (way === "account") return openSettings("account");
-    if (way === "offer") return openProOffer("ask", opener);
+    // the owner's pick: grown from the sidebar's row (always there in the window; else Pro's offer dialog)
+    if (way === "offer") return void (toggleAskOffer() || openProOffer(opener));
     return askUnavailable();
   }
   if (getApp().dialog === "palette") {

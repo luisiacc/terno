@@ -143,7 +143,6 @@ export function App() {
   const ready = useApp((s) => s.ready);
   const fatal = useApp((s) => s.fatal);
   const dialog = useApp((s) => s.dialog);
-  const proOfferOn = useApp((s) => s.proOfferOn);
   const fresh = useApp((s) => s.ready && s.accounts.length === 0 && !s.owner && !s.demo);
   const setup = useShowsSetup(fresh) && ready;
   const many = useApp((s) => s.scope !== null || s.checked.size >= 2);
@@ -305,8 +304,7 @@ export function App() {
       <FirstScreenAsk />
       {dialog === "firstScreen" && <FirstScreenDialog />}
       {/* plan 348: Pro's offer from the sidebar's box (and Dev Stuff) */}
-      {/* plan 432: keyed by what it opened on, so Dev Stuff over Ask's offer starts the general one */}
-      {dialog === "proOffer" && <ProOfferDialog key={proOfferOn ?? "general"} />}
+      {dialog === "proOffer" && <ProOfferDialog />}
       {setup && dialog === null && <FirstRun />}
       {/* inside the settings sheet it opens over the sheet (a nested dialog) */}
       {dialog !== "settings" && <ReportPreview />}

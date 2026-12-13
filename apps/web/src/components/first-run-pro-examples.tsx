@@ -197,8 +197,11 @@ const Followups: ProExample = ({ sample, design }) => {
   );
 };
 
-/** Ask your mail (ask-page.tsx): the question in its header, the answer with its citations, and the sources under it. */
-const Ask: ProExample = ({ sample }) => {
+/**
+ * Ask your mail (ask-page.tsx): the question in its header, the answer with its citations, and the sources under it.
+ * Plan 432: also the sidebar's offer for Ask, there without the answer's Copy and provenance row (`actions`).
+ */
+export function AskSample({ sample, actions = true }: { sample: ProSample; actions?: boolean }) {
   const { question, answer, sources, model, at } = sample.ask;
   return (
     <section className="flex flex-col bg-popover text-popover-foreground">
@@ -211,10 +214,12 @@ const Ask: ProExample = ({ sample }) => {
         <section className="space-y-1.5">
           <h3 className="sr-only">{question}</h3>
           <AnswerTextView text={answer} sources={sources} queries={[]} views={{}} visited={new Set()} />
-          <div className="flex items-center gap-1 pt-0.5 text-xs text-muted-foreground">
-            <AiCopyButton className="-ms-2" text={() => answer} failed={t("ask.copyFailed")} testId="first-run-ask-copy" />
-            <AiProvenance model={model} at={at} testId="first-run-ask-provenance" className="ml-auto" />
-          </div>
+          {actions && (
+            <div className="flex items-center gap-1 pt-0.5 text-xs text-muted-foreground">
+              <AiCopyButton className="-ms-2" text={() => answer} failed={t("ask.copyFailed")} testId="first-run-ask-copy" />
+              <AiProvenance model={model} at={at} testId="first-run-ask-provenance" className="ml-auto" />
+            </div>
+          )}
         </section>
       </div>
       <div className="border-t border-border/60 px-1.5 pb-1.5">
@@ -229,7 +234,9 @@ const Ask: ProExample = ({ sample }) => {
       </div>
     </section>
   );
-};
+}
+
+const Ask: ProExample = ({ sample }) => <AskSample sample={sample} />;
 
 export const PRO_EXAMPLES: Record<ProFeature, ProExample> = {
   whatMatters: WhatMatters,

@@ -58,13 +58,13 @@ export const purchaseUnderway = (s: Pick<AppState, "plan">): boolean => (s.plan.
 export const proOfferFrom: { focus: HTMLElement | null } = { focus: null };
 
 /**
- * Plan 432: the one way to open Pro's offer dialog: on a feature (Ask's way in where no AI runs) or the general offer
- * (the sidebar box, Dev Stuff). `opener` is what the keys go back to; none given, what has them now.
+ * Plan 432: the one way to open Pro's offer dialog (the sidebar box, Dev Stuff, Ask's way in where its row isn't on
+ * screen). `opener` is what the keys go back to; none given, what has them now.
  */
-export function openProOffer(on: AppState["proOfferOn"] = null, opener?: HTMLElement | null): void {
+export function openProOffer(opener?: HTMLElement | null): void {
   const at = opener ?? document.activeElement;
   proOfferFrom.focus = at instanceof HTMLElement && at !== document.body ? at : null;
-  setApp({ dialog: "proOffer", proOfferOn: on });
+  setApp({ dialog: "proOffer" });
 }
 
 /** Pro's price as the user's language writes it ("$15", "15 US$"). */

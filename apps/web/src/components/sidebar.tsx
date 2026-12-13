@@ -34,6 +34,8 @@ import { ConnectionPill } from "./connection-pill";
 import { SignInMarker, SignInNotice } from "./sign-in-notice";
 import { UpdatePill } from "./update-pill";
 import { ProOfferCard, ProUpgradePrompt } from "./pro-offer-card";
+import { AskOfferPopover } from "./ask-offer-popover";
+import { useAskOffer } from "~/lib/ask-offer";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSquares } from "./space-squares";
@@ -394,26 +396,34 @@ function ComposePill() {
  */
 function AskRow() {
   const shown = useApp((s) => aiAllowed(s));
+  const offer = useAskOffer((s) => s.open);
+  const row = useRef<HTMLButtonElement>(null);
   if (!shown) return <span className="flex-1" />;
   const keys = shortcutsFor("ask.open", undefined, isMac)[0];
   return (
-    <Button
-      data-testid="open-ask"
-      variant="ghost"
-      size="sm"
-      aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
-      className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground"
-      onClick={(e) => toggleAsk(e.currentTarget)}
-    >
-      <Sparkles className="text-sidebar-glyph" />
-      <span className="min-w-0 flex-1 truncate text-left">{t("sidebar.ask")}</span>
-      {/* the key is said by aria-keyshortcuts, not read into the name */}
-      {keys && (
-        <span aria-hidden className="shrink-0">
-          <Shortcut keys={keys} />
-        </span>
-      )}
-    </Button>
+    <>
+      <Button
+        ref={row}
+        data-testid="open-ask"
+        aria-expanded={offer || undefined}
+        variant="ghost"
+        size="sm"
+        aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
+        className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground"
+        onClick={(e) => toggleAsk(e.currentTarget)}
+      >
+        <Sparkles className="text-sidebar-glyph" />
+        <span className="min-w-0 flex-1 truncate text-left">{t("sidebar.ask")}</span>
+        {/* the key is said by aria-keyshortcuts, not read into the name */}
+        {keys && (
+          <span aria-hidden className="shrink-0">
+            <Shortcut keys={keys} />
+          </span>
+        )}
+      </Button>
+      {/* plan 432: with no AI, Pro's offer for Ask grows from the row */}
+      <AskOfferPopover row={row} />
+    </>
   );
 }
 

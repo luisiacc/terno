@@ -68,3 +68,15 @@ Codex (read-only, against `728894310`) raised 12 points; all are accepted and ov
 10. **Rules from ⌘K returns focus** to what was focused before the palette when it closes; e2e covers it.
 11. **Every caller of `open-filters` moves**, not only the e2e clicks: `scripts/ui-rating/capture.mjs`, `apps/desktop/scripts/demo-ai-prepare.mjs`, `apps/site/shots/ai-shots.ts`; visual baselines with the footer are refreshed.
 12. **The Pro e2e sets `provider: "none"`** for the offer's assertions, checks the row and ⇧⌘K before buying, buys from one of them, then checks both go to My Account while the purchase is pending.
+
+## The offer's look: the owner's pick
+
+The owner (2026-12-12): "go ahead with 'ask your mail', and proceed to implement this, also i want to see multiple proposals of the screen upselling the pro plan with the ask ai (get gpt 6.3 astra to do some proposals too)". Six proposals, three from GPT 6.3 Astra (Ask's palette, a popover over the row, three questions to try) and three from Claude (Ask's palette typing itself, thirty search results beside one answer, a popover from the row with nothing dimmed). The owner: "i want claude 3". This overrides design §3's second case and §4:
+
+- **A popover grown from the row** (`AskOfferPopover`, `components/ask-offer-popover.tsx`), 400 px, above it, start-aligned; nothing behind it dims or goes inert. Open state in `lib/ask-offer.ts` (`useAskOffer`, `toggleAskOffer`), as the reader's bell keeps its popover's.
+- **Inside:** Ask's title and line (`pro.askOffer.title`, `pro.askOffer.description`) with BoardUI's close ×; one worked answer on the setup's sample mail, drawn by `AskSample` (the setup's Ask example, without its Copy and provenance row), on the tint, inert and hidden from assistive tech; "Sample mail. With Pro, Ask answers from yours." (`pro.askOffer.sample`); the setup's buy block (`ProBuy`: Monthly/Yearly, Get Pro → `checkout()`, the refund, privacy and checkout lines).
+- **Closing:** Esc, ×, a click elsewhere, the row's second press, ⇧⌘K again; Get Pro once the browser has the checkout; Pro or a purchase starting meanwhile. Focus goes back to the row. A press on the row isn't an outside press (it would close and reopen it).
+- **The row's `aria-expanded`** is set while it's open.
+- **No dialog on Ask.** The sidebar is always in the window (its width is clamped, never hidden), so `proOfferOn` and the dialog's Ask title went; where the row couldn't be found, ⇧⌘K opens the general offer dialog. `openProOffer(opener?)` stays the one way to open that dialog.
+
+Tests: `pro-offer.spec.ts` has its own test for the row: Ask with an AI; with none, the popover from the row and from ⇧⌘K, its title, line and inert sample, above the row and inside the window, axe light and dark, Esc back on the row, the second press, a click elsewhere, Get Pro (yearly) opening the checkout and closing it, then the row going to My Account.
