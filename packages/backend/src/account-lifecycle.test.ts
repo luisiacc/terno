@@ -178,6 +178,8 @@ describe.each(["SQL", "IndexedDB"] as const)("%s account lifetime: X06 / S16 / S
 
   it("removal fences provider construction already waiting on account configuration", async () => {
     const t = await setup(kind);
+    // the start reads every account's configuration too (plan 351's old signatures): the gated read is the provider's own
+    await t.backend.ready;
     const waiting = t.gate();
     const read = t.backend.store.accounts.config.bind(t.backend.store.accounts);
     const config = vi.spyOn(t.backend.store.accounts, "config").mockImplementationOnce(async (id) => { await waiting.promise; return read(id); });
