@@ -36,21 +36,21 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 - **Words** (en / es), people named by first name as plan 353 does ("Ana and Ben", "Ana and 2 others"; "Ana y Ben", "Ana y 2 más"; full names when two share a first name):
   - "Ben replied 3 minutes ago · Read it" / "Ben respondió hace 3 minutos · Leer"
   - "You mention an attachment, but nothing is attached · Attach a file" / "Mencionas un adjunto, pero no hay nada adjunto · Adjuntar un archivo"
-  - "Ana wasn't on the earlier messages quoted below · Remove quoted text" / "Ana no estaba en los mensajes anteriores citados abajo · Quitar el texto citado" (plural: "weren't" / "no estaban").
+  - "Ana wasn't on the earlier messages quoted below · Remove quoted text" / "Ana no estaba en los mensajes anteriores citados abajo · Quitar la cita (the quote toggle's own `compose.quote.remove`)" (plural: "weren't" / "no estaban").
   - The time is `Intl.RelativeTimeFormat` ("just now", "3 minutes ago", "yesterday"). It's worked out at each render, and refreshed once a minute only while a "replied" line under an hour old is on screen.
 - **Ink:** the sentence in `text-muted-foreground`, the action BoardUI's Link Button (`Button variant="link-secondary"`, `text-xs`), the × the existing `CloseButton` (`size="2xs"`, named "Dismiss" / "Ocultar este aviso"). No icon (the foot's lines have none), no box, no wash.
 - **Live, never blocking.** The line follows the draft as it changes; Send is never stopped and nothing opens. Undo send (plan 182) stays the net. Not while sending, or in Review drafts' recovery. The words are said once by a polite live region as a line appears or changes kind, never per keystroke.
 
 ### The fixes
 
-- **Read it:** focus goes back to the text with its caret where it was (`controllerFor(key).focus("keep")`, which doesn't scroll), then the reader reveals the first of the replies (opens it, scrolls to it, rings it), and that one is noted as seen in the draft's checks. Read state is left alone (plan 225's). With more than one, the line moves on to the next. Inline composer only: the pinned card and the new message have no conversation in the reader to show it in.
+- **Read it:** focus goes back to the text with its caret where it was (`controllerFor(key).focus("keep")`, which doesn't scroll), then the reader reveals the first of the replies (opens it, scrolls to it, rings it), and every reply the line named is noted as seen in the draft's checks: the line said "Ben and Cy replied", and one Read it answers it, so it doesn't come back for Cy. Read state is left alone (plan 225's). Inline composer only: the pinned card and the new message have no conversation in the reader to show it in.
 - **Attach a file:** focus goes back to the text first, then `draftCommands(key).attach()` presses the composer's own file picker; when the picker closes, focus is in the text whether a file came or not. A file added ends the finding.
 - **Remove quoted text:** `editDraft(key, { includeQuote: false })`, then focus back to the text. The quote row says "Quoted text removed · Add it back", which undoes it.
 - **×:** the finding is dismissed for this draft (the replies' message ids, the newcomers' addresses, or the attachment flag), then focus back to the text. A later different finding (another reply, another new person) still shows.
 
 ### Kept with the draft
 
-`checks` on the draft: `{ replied?: number[]; quote?: string[]; attachment?: true }` (`draftChecksSchema` in core, bounded: 200 ids, 200 addresses). Stored as `drafts.checks_json` (SQL v99, `ALTER TABLE drafts ADD COLUMN checks_json TEXT`, shape only; IndexedDB reads an absent one as none, no version change), checked by the store on write and read (an invalid one reads as none), through `drafts.save` (absent keeps what's stored, null clears) and `Draft.checks`. In the renderer `setDraftChecks(key, checks)` saves it as `setDraftUi` saves open/collapsed: with the draft, not as an authored edit (a reply with only a dismissal is still an empty reply and goes when closed).
+`checks` on the draft: `{ replied?: number[]; quote?: string[]; attachment?: true }` (`draftChecksSchema` in core, bounded: 200 ids, 500 addresses). Stored as `drafts.checks_json` (SQL v99, `ALTER TABLE drafts ADD COLUMN checks_json TEXT`, shape only; IndexedDB reads an absent one as none, no version change), checked by the store on write and read (an invalid one reads as none), through `drafts.save` (absent keeps what's stored, null clears) and `Draft.checks`. In the renderer `setDraftChecks(key, checks)` saves it as `setDraftUi` saves open/collapsed: with the draft, not as an authored edit (a reply with only a dismissal is still an empty reply and goes when closed).
 
 ### Code
 
@@ -89,7 +89,7 @@ Each takes plain data and returns a finding or nothing. No AI, no requests.
 Codex read the plan against the code (12 points). Taken:
 
 1. **The quote reached the source's people, not the whole conversation's.** `quoteFor` quotes the source message alone (with whatever history it carried), so the baseline is the source's From, To, Cc and Reply-To. Someone from an earlier message who wasn't on the source is new. Test.
-2. **Read it doesn't mark the conversation read.** `markRead` is per conversation and would clear replies it never opened. Read it reveals the first reply and notes that one as seen in the draft's checks; the line moves on to the next. Test with two replies.
+2. **Read it doesn't mark the conversation read.** `markRead` is per conversation and would clear replies it never opened. Read it reveals the first reply and notes the replies the line named as seen in the draft's checks (built as the first one only, then widened: the line names them together, so stepping through them one Read it at a time read as the line refusing to go). Unit tests with two replies.
 3. **What the line claims.** "Unread and after the source" is "a reply you haven't read, newer than what you're answering": it also covers replying to an older message past an unread newer one, which is worth the line. Ties follow the reader's `(date, id)` order. Kept unread as "not seen": plan 225 reads only on showing.
 4. **The attachment scan doesn't wait for a save.** A save in flight makes the next one wait, so `d.bodyText` can lag well past 5 s. The scan reads the editor's text through its own change subscription, 800 ms after a pause (as the AI glance does at 150 ms), and `d.bodyText` only when the editor isn't there.
 6. **The dismissals never fail a save.** The app keeps only the newest 200 ids and 500 addresses before writing; the store's schema has the same bounds and reads anything else as none. Test over the cap.
