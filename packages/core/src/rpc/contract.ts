@@ -1909,6 +1909,23 @@ export const contract = {
     }),
     { timeoutMs: 30_000 },
   ),
+  /**
+   * Plan 434 (revision), renderer-only: which of the files the user sent a reply's asker their message asks for (`index`
+   * into `files`), read by a small model. The files are named by id: the backend reads them through the store's own rule.
+   */
+  "ai.fileAsk": m<{ index: number | null }>()(
+    z
+      .object({
+        accountId: id,
+        replyTo: id,
+        threadId: id,
+        /** what the asker wrote, without the history they quote */
+        text: z.string().min(1).max(4000),
+        files: z.array(z.object({ messageId: id, partId: id }).strict()).min(1).max(20),
+      })
+      .strict(),
+    { timeoutMs: 30_000 },
+  ),
   /** Lets a session's snapshot go (the draft closed, the strip went). */
   "ai.composeEnd": m<{ ok: true }>()(z.object({ session: z.string().min(1).max(64) })),
   /**

@@ -34,6 +34,7 @@ import { NoContactsSource } from "./icons/contact-photos";
 import { countFolder, createFolder, deleteFolder, favoriteFolder, renameFolder } from "./folders";
 import { oauthClientFor } from "./oauth-clients";
 import { beginGoogleRemoval, googleGrantOf, removalMark, removedSince, revokesSettled, withdrawGoogleGrant } from "./google-revoke";
+import { FileAsks } from "./file-ask";
 
 /** How long a recipient lookup waits for the index's first build (then answers with what it has: nothing). */
 const FIRST_BUILD_WAIT_MS = 250;
@@ -159,6 +160,8 @@ export function createHandlers(b: Backend): Handlers {
     sentFilesTurn = run.catch(() => {});
     try { return await run; } finally { sentFileCalls--; }
   };
+  // plan 434 (revision): the model's reading of which file a reply's asker means, the renderer's alone, two at a time
+  const fileAsks = new FileAsks(b);
   // plan 185: agents read files on their own budget (two calls at once), never taking the user's
   let agentAttachmentCalls = 0;
   const agentAttachmentCall = async <T,>(origin: string, work: () => Promise<T>): Promise<T> => {
@@ -2235,6 +2238,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     "ai.resolveIntent": (p, ctx) => b.writing.resolveIntent(p, ctx.clientId),
     "ai.readDraft": (p, ctx) => b.writing.readDraft(p, ctx.clientId),
+    "ai.fileAsk": (p, ctx) => fileAsks.pick(p, ctx.origin),
     "writing.activate": async () => {
       await b.writing.learner.activate();
       return { ok: true };
