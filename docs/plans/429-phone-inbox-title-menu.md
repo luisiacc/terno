@@ -31,3 +31,15 @@ Nothing new: one control fewer in the bar. The title is memoized as before and r
 
 - The menu's contents and order.
 - Other screens' titles (a mailbox pushed over the Inbox keeps its Back and title).
+
+## Revisions after the Neon critique
+
+Neon (gemini-4-neon) raised seven points; all but one changed the build:
+
+1. **The target is the bar item's own frame.** iOS hit-tests a toolbar view inside its bounds, so a slop past them never lands: the button has `minHeight` 44 (48 on Android), its text centred, 8 pt after the chevron, and no `hitSlop`.
+2. **Memoized with its bar item.** `InboxTitle` renders its own `BarTitle`, so a pill switch or a count doesn't hand the navigator a new header item (plan 425); `onPress` stays a stable callback.
+3. **RTL.** The card sits at `start: 12` and grows from the start corner (`transformOrigin` is physical, so it follows `I18nManager.isRTL`); the title pads its start, not its left.
+4. **Text size.** The bar doesn't grow with Dynamic Type, so its two lines are capped as UIKit caps its own bar titles (1.15×, 1.2× on Android); the title's width is what Compose and you leave (`width − 160`, at least the old 170), and the title shrinks before the chevron.
+5. **Android's ripple**, with the fade on iOS only (plan 384 §4), as every other control.
+6. **The chevron**: 13 pt beside the 20 pt title (18 on Android, whose glyph has wide padding), pointing up while the menu is open, since the title stays in sight over it. No animation.
+7. **A new scope is spoken**: once the menu closes on an account or Space, VoiceOver hears "Inbox, Acme Studio". (The nested accessible view it warned of doesn't exist: nothing inside the button is its own element, and a test holds that.)

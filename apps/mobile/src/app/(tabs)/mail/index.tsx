@@ -17,9 +17,9 @@ import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, TO_SORT_ROUTE } from "../../../routes";
 import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
-import { BarTitle, barTitled } from "../../../ui/bar-title";
+import { barTitled } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
-import { InboxTitle } from "../../../ui/inbox-title";
+import { announceScope, InboxTitle } from "../../../ui/inbox-title";
 import { MailboxMenu } from "../../../ui/mailbox-menu";
 import { PillTabs } from "../../../ui/pill-tabs";
 import { ThreadList } from "../../../ui/thread-list";
@@ -56,7 +56,10 @@ export default function Inbox() {
   // a tab left for another closes the menu (it's this screen's)
   useFocusEffect(useCallback(() => () => setMenu(false), []));
   const onRow = (row: MenuRow) => {
-    if (row.kind === "scope") return scope.choose(row.choice);
+    if (row.kind === "scope") {
+      scope.choose(row.choice);
+      return announceScope(t("view.inbox"), row.label);
+    }
     if (row.kind === "folders") return router.push(FOLDERS_ROUTE as Href);
     if (row.open === "drafts" || row.open === "followups" || row.open === "toSort") return router.push(PAGES[row.open] as Href);
     // Inbox is this screen
@@ -69,11 +72,10 @@ export default function Inbox() {
   // navigator's header), and a list not chosen renders nothing
   const compose = useMemo(() => ({ accountId: scope.accountId }), [scope.accountId]);
   const openMenu = useCallback(() => setMenu(true), []);
-  const titled = useMemo(() => <InboxTitle title={title} scope={scope.label} open={menu} onPress={openMenu} />, [title, scope.label, menu, openMenu]);
   return (
     <>
       <Stack.Screen options={barTitled(title, p)} />
-      <BarTitle>{titled}</BarTitle>
+      <InboxTitle title={title} scope={scope.label} open={menu} onPress={openMenu} />
       <HeaderActions compose={compose} settings />
       <View style={[styles.page, { backgroundColor: p.bg }]}>
         {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} />}
