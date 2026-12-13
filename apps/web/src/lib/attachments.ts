@@ -81,13 +81,16 @@ export function attachFilesInTurn(key: string, files: readonly File[] | Promise<
   return run;
 }
 
-async function attachFilesNow(key: string, files: readonly File[], o: { contentIds?: readonly (string | null)[]; placed?: (refs: AttachmentRef[]) => void }): Promise<boolean> {
+/**
+ * One draft's file work at a time: "Adding attachments…" while it runs (Send waits for it), and `current` throws once the
+ * draft is gone, sent, in recovery, on another account or replaced by another draft meanwhile. False when it can't start.
+ */
+async function withDraftFiles(key: string, work: (draft: LocalDraft, current: (readBody?: boolean) => LocalDraft) => Promise<boolean>): Promise<boolean> {
   const draft = materialize(key);
-  if (!draft || draft.sending || draft.recovery || useAttachmentUploads.getState().keys.has(key) || !files.length) return false;
+  if (!draft || draft.sending || draft.recovery || useAttachmentUploads.getState().keys.has(key)) return false;
   if (!getApp().accounts.some((a) => a.id === draft.accountId)) { snack.error(t("errors.accountGone")); return false; }
   useAttachmentUploads.setState((s) => ({ keys: new Set([...s.keys, key]) }));
-  const staged: AttachmentRef[] = [];
-  let adopted = false, cancelled = false;
+  let cancelled = false;
   let target = { id: draft.id, generation: draft.generation };
   const unsubscribe = useDrafts.subscribe((s) => {
     const live = s.drafts[key];
@@ -103,66 +106,106 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
     return live;
   };
   try {
-    // plan 293 (CASA 5.2.1): on a Gmail account, a file Gmail won't send (its type, an archive holding one, a protected
-    // archive, a program by its content) is said and left out; the others still attach, each with its own content id
-    // (one file at a time, and none when the batch is past what a message carries: it's refused for its size below, and
-    // opening every archive of a refused batch at once could take more memory than the window has; Codex code review #3)
-    const total = files.reduce((n, f) => n + f.size, 0);
-    if (getApp().accounts.find((a) => a.id === draft.accountId)?.kind === "gmail" && total <= MAX_ATTACHMENT_BYTES) {
-      const refusals: (string | null)[] = [];
-      for (const f of files) refusals.push(await gmailRefusal(fileSource(f)));
-      if (refusals.some(Boolean)) {
-        snack.error(refusals.filter(Boolean).join(" "));
-        const kept = files.flatMap((_, i) => (refusals[i] ? [] : [i]));
-        const placed = o.placed;
-        files = kept.map((i) => files[i]!);
-        o = {
-          ...(o.contentIds && { contentIds: kept.map((i) => o.contentIds![i] ?? null) }),
-          // the caller's placement reads refs by its own files' places: each staged ref goes back to its file's (Codex code review #6)
-          ...(placed && { placed: (refs: AttachmentRef[]) => {
-            const aligned: AttachmentRef[] = [];
-            refs.forEach((r, k) => { aligned[kept[k]!] = r; });
-            placed(aligned);
-          } }),
-        };
-        if (!files.length) return false;
-      }
-    }
-    // plan 76: one file mail can't carry at all is named, with the limit (nothing to remove would help)
-    const huge = fileTooLarge(files);
-    if (huge) throw new Error(huge);
-    const sources = files.map(fileSource);
-    const incoming = sources.map((f, i) => incomingRef(f, o.contentIds?.[i] ?? null));
-    // plan 76: images taken out of the text are kept for Undo, until a drop needs their room
-    const spare = outOfText(draft.attachments ?? [], materialize(key)?.bodyHtml);
-    if (spare.length && !await draftAttachmentBudget({ ...fieldsOf(draft), attachments: [...(draft.attachments ?? []), ...incoming] })) {
-      editDraft(key, { attachments: (current(true).attachments ?? []).filter((a) => !spare.some((x) => x.assetId === a.assetId)) });
-    }
-    // plan 76: typing while the budget is checked doesn't refuse the files: it is checked again against what is there now
-    const admitted = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: [...(d.attachments ?? []), ...incoming] }));
-    if (!admitted) throw new Error(t("attachments.tooLarge"));
-    const held = (ref: AttachmentRef) => Object.values(useDrafts.getState().drafts).some((d) => d.attachments?.some((a) => a.assetId === ref.assetId));
-    staged.push(...await stageFiles(client, draft.accountId, sources, { ...(o.contentIds && { contentIds: o.contentIds }), check: () => { current(); }, held }));
-    const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: mergeAttachmentRefs(d.attachments ?? [], staged) }));
-    if (!fits) throw new Error(t("attachments.tooLarge"));
-    const live = current(true);
-    if (!editDraft(key, { attachments: mergeAttachmentRefs(live.attachments ?? [], staged) })) throw new Error(t("attachments.unavailable"));
-    adopted = true;
-    o.placed?.(staged);
-    await flushDraft(key);
-    return true;
-  } catch (error) {
-    if (!adopted) for (const ref of staged) {
-      if (Object.values(useDrafts.getState().drafts).some((d) => d.attachments?.some((a) => a.assetId === ref.assetId))) continue;
-      await client.call("attachments.discard", { accountId: draft.accountId, assetId: ref.assetId }).catch(() => {});
-    }
-    if (useDrafts.getState().drafts[key]) snack.error(error instanceof Error ? error.message : t("attachments.unavailable"));
-    return adopted;
+    return await work(draft, current);
   } finally {
     unsubscribe();
     unsubscribeAccount();
     useAttachmentUploads.setState((s) => { const keys = new Set(s.keys); keys.delete(key); return { keys }; });
   }
+}
+
+async function attachFilesNow(key: string, files: readonly File[], o: { contentIds?: readonly (string | null)[]; placed?: (refs: AttachmentRef[]) => void }): Promise<boolean> {
+  if (!files.length) return false;
+  return withDraftFiles(key, async (draft, current) => {
+    const staged: AttachmentRef[] = [];
+    let adopted = false;
+    try {
+      // plan 293 (CASA 5.2.1): on a Gmail account, a file Gmail won't send (its type, an archive holding one, a protected
+      // archive, a program by its content) is said and left out; the others still attach, each with its own content id
+      // (one file at a time, and none when the batch is past what a message carries: it's refused for its size below, and
+      // opening every archive of a refused batch at once could take more memory than the window has; Codex code review #3)
+      const total = files.reduce((n, f) => n + f.size, 0);
+      if (getApp().accounts.find((a) => a.id === draft.accountId)?.kind === "gmail" && total <= MAX_ATTACHMENT_BYTES) {
+        const refusals: (string | null)[] = [];
+        for (const f of files) refusals.push(await gmailRefusal(fileSource(f)));
+        if (refusals.some(Boolean)) {
+          snack.error(refusals.filter(Boolean).join(" "));
+          const kept = files.flatMap((_, i) => (refusals[i] ? [] : [i]));
+          const placed = o.placed;
+          files = kept.map((i) => files[i]!);
+          o = {
+            ...(o.contentIds && { contentIds: kept.map((i) => o.contentIds![i] ?? null) }),
+            // the caller's placement reads refs by its own files' places: each staged ref goes back to its file's (Codex code review #6)
+            ...(placed && { placed: (refs: AttachmentRef[]) => {
+              const aligned: AttachmentRef[] = [];
+              refs.forEach((r, k) => { aligned[kept[k]!] = r; });
+              placed(aligned);
+            } }),
+          };
+          if (!files.length) return false;
+        }
+      }
+      // plan 76: one file mail can't carry at all is named, with the limit (nothing to remove would help)
+      const huge = fileTooLarge(files);
+      if (huge) throw new Error(huge);
+      const sources = files.map(fileSource);
+      const incoming = sources.map((f, i) => incomingRef(f, o.contentIds?.[i] ?? null));
+      // plan 76: images taken out of the text are kept for Undo, until a drop needs their room
+      const spare = outOfText(draft.attachments ?? [], materialize(key)?.bodyHtml);
+      if (spare.length && !await draftAttachmentBudget({ ...fieldsOf(draft), attachments: [...(draft.attachments ?? []), ...incoming] })) {
+        editDraft(key, { attachments: (current(true).attachments ?? []).filter((a) => !spare.some((x) => x.assetId === a.assetId)) });
+      }
+      // plan 76: typing while the budget is checked doesn't refuse the files: it is checked again against what is there now
+      const admitted = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: [...(d.attachments ?? []), ...incoming] }));
+      if (!admitted) throw new Error(t("attachments.tooLarge"));
+      const held = (ref: AttachmentRef) => Object.values(useDrafts.getState().drafts).some((d) => d.attachments?.some((a) => a.assetId === ref.assetId));
+      staged.push(...await stageFiles(client, draft.accountId, sources, { ...(o.contentIds && { contentIds: o.contentIds }), check: () => { current(); }, held }));
+      const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: mergeAttachmentRefs(d.attachments ?? [], staged) }));
+      if (!fits) throw new Error(t("attachments.tooLarge"));
+      const live = current(true);
+      if (!editDraft(key, { attachments: mergeAttachmentRefs(live.attachments ?? [], staged) })) throw new Error(t("attachments.unavailable"));
+      adopted = true;
+      o.placed?.(staged);
+      await flushDraft(key);
+      return true;
+    } catch (error) {
+      if (!adopted) for (const ref of staged) {
+        if (Object.values(useDrafts.getState().drafts).some((d) => d.attachments?.some((a) => a.assetId === ref.assetId))) continue;
+        await client.call("attachments.discard", { accountId: draft.accountId, assetId: ref.assetId }).catch(() => {});
+      }
+      if (useDrafts.getState().drafts[key]) snack.error(error instanceof Error ? error.message : t("attachments.unavailable"));
+      return adopted;
+    }
+  });
+}
+
+/**
+ * Plan 434: files already kept on this device (a message's) join a draft, as picked files do once staged: the budget
+ * checked against the draft as it is when the check ends, then the draft saved. `resolve` finds their refs (it may ask
+ * the mail server for the bytes first: "Adding attachments…" shows meanwhile); `still` is asked right before they join,
+ * and false leaves the draft as it is, saying nothing. Nothing is discarded on a failure: the files are the message's.
+ */
+export async function attachStoredFiles(key: string, resolve: (draft: LocalDraft) => Promise<AttachmentRef[]>, still: (d: LocalDraft) => boolean = () => true): Promise<boolean> {
+  const finish = beginDraftWork();
+  if (!finish) return false;
+  try {
+    return await withDraftFiles(key, async (draft, current) => {
+      try {
+        const refs = await resolve(draft);
+        const merged = (d: LocalDraft) => mergeAttachmentRefs(d.attachments ?? [], refs);
+        const fits = await settledBudget(() => current(true), (d) => draftAttachmentBudget({ ...fieldsOf(d), attachments: merged(d) }));
+        if (!fits) throw new Error(t("attachments.tooLarge"));
+        const live = current(true);
+        if (!still(live)) return false;
+        if (!editDraft(key, { attachments: merged(live) })) throw new Error(t("attachments.unavailable"));
+        await flushDraft(key);
+        return true;
+      } catch (error) {
+        if (useDrafts.getState().drafts[key]) snack.error(error instanceof Error ? error.message : t("attachments.unavailable"));
+        return false;
+      }
+    });
+  } finally { finish(); }
 }
 
 /**
