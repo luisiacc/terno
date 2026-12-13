@@ -206,10 +206,13 @@ function ScheduledRow({ s, handOver }: { s: ScheduledInfo; handOver: React.RefOb
           }
         >
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          {/* the recipients give way first, then the subject, all of it: when it goes, and its condition, read whole (the UI
-              rating); only a list at its narrowest with a long date cuts the time itself, last (Codex's code review) */}
-          <span className="relative min-w-0 shrink-999 truncate font-medium">{scheduledSubject(s)}</span>
-          <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
+          {/* the subject and the recipients take only the room left (no basis of their own), the recipients giving way
+              first: when it goes, and its condition, read whole (the UI rating), and only a list at its narrowest with a
+              long date cuts the time itself (Codex's code review). A share of the shrink would cut it by a sliver */}
+          <span className="relative flex min-w-0 flex-1 items-center gap-2">
+            <span className="min-w-0 shrink truncate font-medium">{scheduledSubject(s)}</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
+          </span>
           <span className={cn("relative min-w-0 truncate text-xs tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
             {scheduledWhen(s)}
           </span>
@@ -239,8 +242,10 @@ function ElsewhereRow({ e, handOver }: { e: ScheduledElsewhere; handOver: React.
           }
         >
           <Clock className="relative size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="relative min-w-0 shrink-999 truncate font-medium">{e.subject || t("common.noSubject")}</span>
-          <span className="relative min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
+          <span className="relative flex min-w-0 flex-1 items-center gap-2">
+            <span className="min-w-0 shrink truncate font-medium">{e.subject || t("common.noSubject")}</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">{t("sendLater.elsewhere")}</span>
+          </span>
           <span className={cn("relative min-w-0 truncate text-xs tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-elsewhere-when">{scheduledWhen(e)}</span>
         </PopoverTrigger>
       )}
@@ -271,9 +276,11 @@ function ScheduledItem({ s, choose }: { s: ScheduledInfo; choose: (s: ScheduledI
     // named by what it shows (subject, recipients, when): a label of its own wouldn't match it (axe)
     <DropdownMenuItem data-testid="strip-scheduled" data-draft-id={s.draftId} onClick={() => choose(s)}>
       <Clock aria-hidden />
-      {/* as the row: the subject gives way all the way before the time does (Codex's code review) */}
-      <span className="min-w-0 shrink-999 truncate">{scheduledSubject(s)}</span>
-      <span className={cn(ITEM_REST, "text-muted-foreground")}>{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
+      {/* as the row: the subject and recipients take the room left, the time read whole (Codex's code review) */}
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="min-w-0 shrink truncate">{scheduledSubject(s)}</span>
+        <span className={cn(ITEM_REST, "text-muted-foreground")}>{recipients ? t("compose.strip.to", { recipients }) : t("compose.strip.none")}</span>
+      </span>
       <span className={cn("min-w-0 truncate text-xs font-normal tabular", s.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="strip-scheduled-when">
         {scheduledWhen(s)}
       </span>
@@ -285,8 +292,10 @@ function ElsewhereItem({ e, choose }: { e: ScheduledElsewhere; choose: (e: Sched
   return (
     <DropdownMenuItem data-testid="strip-elsewhere" onClick={() => choose(e)}>
       <Clock aria-hidden />
-      <span className="min-w-0 shrink-999 truncate">{e.subject || t("common.noSubject")}</span>
-      <span className={cn(ITEM_REST, "text-muted-foreground")}>{t("sendLater.elsewhere")}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="min-w-0 shrink truncate">{e.subject || t("common.noSubject")}</span>
+        <span className={cn(ITEM_REST, "text-muted-foreground")}>{t("sendLater.elsewhere")}</span>
+      </span>
       <span className={cn("min-w-0 truncate text-xs font-normal tabular", e.unsure ? "text-destructive-ink" : "text-muted-foreground")}>{scheduledWhen(e)}</span>
     </DropdownMenuItem>
   );

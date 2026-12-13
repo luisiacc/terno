@@ -232,7 +232,8 @@ test.describe("send later", () => {
       await page.setViewportSize({ width, height: 800 });
       await expect(when).toHaveText("Tomorrow at 8:00 AM · unless they reply");
       // whole: nothing cut off, and inside the row; it's the subject that ends in "…"
-      expect(await when.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      // (to the sub-pixel: a sliver short shows the ellipsis, which scrollWidth's whole pixels don't see)
+      expect(await when.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width - el.getBoundingClientRect().width; })).toBeLessThanOrEqual(0.01);
       const [w, row] = [(await when.boundingBox())!, (await scheduled(page).boundingBox())!];
       expect(w.x + w.width).toBeLessThanOrEqual(row.x + row.width);
       expect(await scheduled(page).locator("span.font-medium").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
