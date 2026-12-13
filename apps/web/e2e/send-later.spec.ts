@@ -51,7 +51,7 @@ async function newMessage(page: Page, subject: string) {
 }
 
 test.describe("send later", () => {
-  test("send later: the clock, ⌘⇧↵ and Custom, a time that has passed", async ({ app: page }) => {
+  test("send later: the clock, ⌘⇧↵ and Custom, a time that has passed", async ({ app: page, server }) => {
     await scenario("the clock: Tomorrow at 8:00 schedules it, the strip shows it at its time, Undo brings the draft back", async () => {
       await newMessage(page, "Standup notes");
       // its first open too: the choices come with the popover, no empty box first
@@ -135,6 +135,8 @@ test.describe("send later", () => {
       await page.getByTestId("send-later-popover").getByTestId("send-later-tomorrow").click();
       await expect(page.getByTestId("drafts-strip")).toContainText(/scheduled|Budget/);
       await openScheduled(page);
+      // a new message has nobody to wait for: its menu has no Don't send if they reply (plan 435, the owner's pick B1)
+      await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-unless-reply-switch")).toHaveCount(0);
       await page.getByTestId("scheduled-popover").getByTestId("send-later-edit").click();
       await expect(scheduled(page)).toHaveCount(0);
       await expect(page.getByTestId("composer")).toBeVisible();
@@ -196,8 +198,38 @@ test.describe("send later", () => {
       await expect(scheduled(page).getByTestId("strip-scheduled-when")).toHaveText("Tomorrow at 8:00 AM · unless they reply");
       await scheduled(page).click();
       await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-current")).toHaveText("Sends tomorrow at 8:00 AM unless they reply");
-      // a scheduled one's condition is set: changed by Edit message, never by a switch here
-      await expect(page.getByTestId("scheduled-popover").getByTestId("send-later-unless-reply-switch")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      // the owner's pick B1: the scheduled reply's own menu (the reader's line) turns its condition in place, between the
+      // times and Edit message; the menu stays open, and its header, the reader's line and the strip follow
+      await page.getByTestId("reader-scheduled").click();
+      const menu = page.getByTestId("scheduled-popover");
+      const own = menu.getByTestId("send-later-unless-reply-switch");
+      await expect(own).toHaveAttribute("aria-checked", "true");
+      await expect(own).toHaveAccessibleName("Don’t send if they reply");
+      // reached with the arrows: ↑ from Edit message
+      await menu.getByTestId("send-later-edit").focus();
+      await page.keyboard.press("ArrowUp");
+      await expect(own).toBeFocused();
+      await page.keyboard.press("Space");
+      await expect(own).toHaveAttribute("aria-checked", "false");
+      await expect(menu).toBeVisible();
+      await expect(menu.getByTestId("send-later-current")).toHaveText("Sends tomorrow at 8:00 AM");
+      await expect(page.getByTestId("reader-scheduled")).toContainText("Reply scheduled·Tomorrow at 8:00 AM");
+      await expect(page.getByTestId("reader-scheduled")).not.toContainText("unless they reply");
+      await expect.poll(async () => (await server.backend.store.scheduled.list()).map((x) => x.unlessAfter)).toEqual([null]);
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        expect((await wcag(page, "[data-testid=scheduled-popover]").analyze()).violations).toEqual([]);
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await own.click();
+      await expect(own).toHaveAttribute("aria-checked", "true");
+      await expect(menu.getByTestId("send-later-current")).toHaveText("Sends tomorrow at 8:00 AM unless they reply");
+      await expect(page.getByTestId("reader-scheduled")).toContainText("Reply scheduled·Tomorrow at 8:00 AM·unless they reply");
+      await expect.poll(async () => (await server.backend.store.scheduled.list()).map((x) => x.unlessAfter === null)).toEqual([false]);
+      // the remembered choice for the next reply is the composer's own: the switch here left it as it was
+      expect(await page.evaluate(() => localStorage.getItem("terno:send-unless-reply"))).toBe("1");
       await page.keyboard.press("Escape");
 
       // remembered on this device for the next reply; a new message never offers it

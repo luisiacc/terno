@@ -157,6 +157,32 @@ export async function editScheduled(draftId: number): Promise<boolean> {
   return true;
 }
 
+/** one send as this window lists it, replaced */
+function replaceItem(next: ScheduledInfo): void {
+  const items = useScheduled.getState().items.map((s) => (s.draftId === next.draftId ? next : s));
+  useScheduled.setState({ items, byDraft: new Map(items.map((s) => [s.draftId, s])) });
+}
+
+/**
+ * Plan 435 (the owner's pick B1): a scheduled reply's Don't send if they reply, turned in its own menu. Shown at once
+ * (the switch, the menu's header, the reader's line and the strip follow, as the backend will say it: turned off, nor
+ * is it held for a check); put back as it was, with a word, if it's refused.
+ */
+export async function setScheduledUnlessReply(draftId: number, on: boolean): Promise<void> {
+  const was = useScheduled.getState().byDraft.get(draftId);
+  if (!was || !!was.unlessReply === on) return;
+  const { unlessReply: _on, checking: _held, ...rest } = was;
+  const next: ScheduledInfo = on ? { ...rest, unlessReply: true } : rest;
+  replaceItem(next);
+  try {
+    await client.call("scheduled.unlessReply", { draftId, on });
+  } catch (error) {
+    // unless the backend's list has spoken since
+    if (useScheduled.getState().byDraft.get(draftId) === next) replaceItem(was);
+    snack.error(t("sendLater.unlessReplyFailed"), { description: errorText(error) });
+  }
+}
+
 /** A new moment (Send now: this one); a snack says when, with Undo back to the one before. */
 export async function rescheduleScheduled(draftId: number, sendAt: number, now = false): Promise<void> {
   const was = useScheduled.getState().byDraft.get(draftId);

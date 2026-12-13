@@ -157,6 +157,7 @@ const es = {
   "sendLater.openDraft": "Abrir borrador",
   "sendLater.editFailed": "No se pudo desprogramar el mensaje",
   "sendLater.rescheduleFailed": "No se pudo cambiar cuándo se envía",
+  "sendLater.unlessReplyFailed": "No se pudo cambiar si espera una respuesta",
   "sendLater.scheduleFailed": "No se pudo programar: {error}",
   "sendLater.item": "Programado para {recipients}, se envía {when}",
   "sendLater.reader": "Respuesta programada",

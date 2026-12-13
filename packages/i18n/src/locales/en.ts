@@ -164,6 +164,7 @@ const en = {
   "sendLater.openDraft": "Open draft",
   "sendLater.editFailed": "Couldn’t unschedule the message",
   "sendLater.rescheduleFailed": "Couldn’t change when it sends",
+  "sendLater.unlessReplyFailed": "Couldn’t change whether it waits for a reply",
   "sendLater.scheduleFailed": "Couldn’t schedule: {error}",
   "sendLater.item": "Scheduled to {recipients}, sends {when}",
   "sendLater.reader": "Reply scheduled",

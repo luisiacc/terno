@@ -12,6 +12,29 @@ import { setUnlessReply, useUnlessReply } from "~/lib/send-later";
 import { reminderWhen } from "~/lib/when";
 import { dayText, useWhen, WhenFields } from "./when-fields";
 
+/** a choice's row: a menu's, lit in the menu's highlight on hover and focus (the picker remaps the accent) */
+const CHOICE = "flex h-8 w-full items-center gap-3 rounded-md px-2 text-left text-sm outline-none hover:bg-accent/50 hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground [&>svg]:size-[1.15em] [&>svg]:shrink-0 [&>svg]:text-muted-foreground hover:*:[svg]:text-accent-foreground focus:*:[svg]:text-accent-foreground";
+
+/**
+ * Plan 435: "Don't send if they reply" and its switch, set off by a hairline. The whole row is the switch's label: a
+ * click anywhere on it turns it, as a menu's checkbox item would. The keyboard's place on it shows as on the times
+ * above (their focus: highlight), arrowed or tabbed, in every style. The composer's picker (the remembered choice,
+ * taken with the time) and a scheduled reply's own (that send's condition, turned in place: the owner's pick B1).
+ */
+function UnlessReplyRow({ checked, onCheckedChange }: { checked: boolean; onCheckedChange: (on: boolean) => void }) {
+  const id = useId();
+  return (
+    <>
+      <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />
+      <label className={cn(CHOICE, "cursor-default has-focus:bg-accent has-focus:text-accent-foreground has-focus:*:[svg]:text-accent-foreground")} data-testid="send-later-unless-reply-row">
+        <Reply aria-hidden />
+        <span id={id} className="min-w-0 flex-1 truncate">{t("sendLater.unlessReply")}</span>
+        <Switch size="sm" data-send-later-choice data-testid="send-later-unless-reply-switch" aria-labelledby={id} checked={checked} onCheckedChange={(on) => onCheckedChange(on)} />
+      </label>
+    </>
+  );
+}
+
 const timeOf = (ms: number) => new Intl.DateTimeFormat(getLocale() === "en" ? "en-US" : getLocale(), getLocale() === "en" ? { hour: "numeric", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" }).format(ms);
 
 /**
@@ -22,16 +45,17 @@ const timeOf = (ms: number) => new Intl.DateTimeFormat(getLocale() === "en" ? "e
  * portaled out of a composer whose submit would send at once. ↑/↓ move
  * through the choices; `done` closes whatever holds it. For a reply (`reply`,
  * plan 435) one more: Don't send if they reply, remembered on this device and
- * taken with the time picked (`onPick`'s second argument).
+ * taken with the time picked (`onPick`'s second argument). For a scheduled
+ * reply (`onUnlessReply`, the owner's pick B1) the same row turns that send's
+ * own condition, in place: the menu stays open and its header follows.
  */
-export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done }: { current?: ScheduledInfo; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; sendKeys?: string; reply?: boolean; done: () => void }) {
+export function SendLaterPicker({ current, onPick, onEdit, onUnlessReply, sendKeys, reply, done }: { current?: ScheduledInfo; onPick: (at: number | "now", opts: { unlessReply: boolean }) => void; onEdit?: () => void; onUnlessReply?: (on: boolean) => void; sendKeys?: string; reply?: boolean; done: () => void }) {
   const nowTap = useSendTap("click");
   const tomorrow = sendLaterTomorrow(new Date());
   const [picking, setPicking] = useState(false);
   const when = useWhen(current?.sendAt && current.sendAt > Date.now() ? current.sendAt : tomorrow);
   const listRef = useRef<HTMLDivElement>(null);
   const pastId = useId();
-  const unlessId = useId();
   const unlessOn = useUnlessReply((s) => s.on);
   const unlessReply = reply === true && unlessOn;
   // the moment can pass while the picker stays open: Schedule looks at the clock again (and shows why it refused)
@@ -55,7 +79,7 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done
     items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   };
 
-  const choice = "flex h-8 w-full items-center gap-3 rounded-md px-2 text-left text-sm outline-none hover:bg-accent/50 hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground [&>svg]:size-[1.15em] [&>svg]:shrink-0 [&>svg]:text-muted-foreground hover:*:[svg]:text-accent-foreground focus:*:[svg]:text-accent-foreground";
+  const choice = CHOICE;
   return (
     // its rows are a menu's: lit in the menu's highlight as a menu panel's are (MENU_PANEL), never the accent, which is
     // the popover itself in some palettes (Gruvbox's and Catppuccin's darks; Codex's code review)
@@ -120,18 +144,8 @@ export function SendLaterPicker({ current, onPick, onEdit, sendKeys, reply, done
             </Button>
           </div>
         )}
-        {reply && (
-          <>
-            <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />
-            {/* the whole row is the switch's label: a click anywhere on it turns it, as a menu's checkbox item would. The
-                keyboard's place on it shows as on the times above (their focus: highlight), arrowed or tabbed, in every style */}
-            <label className={cn(choice, "cursor-default has-focus:bg-accent has-focus:text-accent-foreground has-focus:*:[svg]:text-accent-foreground")} data-testid="send-later-unless-reply-row">
-              <Reply aria-hidden />
-              <span id={unlessId} className="min-w-0 flex-1 truncate">{t("sendLater.unlessReply")}</span>
-              <Switch size="sm" data-send-later-choice data-testid="send-later-unless-reply-switch" aria-labelledby={unlessId} checked={unlessOn} onCheckedChange={(on) => setUnlessReply(on)} />
-            </label>
-          </>
-        )}
+        {reply && <UnlessReplyRow checked={unlessOn} onCheckedChange={setUnlessReply} />}
+        {current && onUnlessReply && <UnlessReplyRow checked={!!current.unlessReply} onCheckedChange={onUnlessReply} />}
         {onEdit && (
           <>
             <div className="my-1 h-(--hairline-w) bg-hairline" aria-hidden />

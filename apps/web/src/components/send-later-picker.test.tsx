@@ -84,3 +84,35 @@ it("plan 435: a scheduled conditional send says so in the one short form, and wh
   await act(async () => root.unmount());
   host.remove();
 });
+
+it("plan 435 (the owner's pick B1): a scheduled reply's own menu turns its condition in place: the switch shows that send's, the menu stays open, the remembered choice is left alone", async () => {
+  const { useUnlessReply } = await import("~/lib/send-later");
+  localStorage.clear();
+  useUnlessReply.setState({ on: false });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const done = vi.fn(), onUnlessReply = vi.fn(), onPick = vi.fn();
+  const current = { draftId: 1, sendAt: Date.now() + 3_600_000, accountId: 1, threadId: 3, mode: "reply" as const, to: [], subject: "Lunch", error: null, retryAt: null, unlessReply: true as const };
+  await act(async () => root.render(<SendLaterPicker current={current} onPick={onPick} onEdit={() => {}} onUnlessReply={onUnlessReply} done={done} />));
+  const sw = host.querySelector<HTMLElement>("[data-testid=send-later-unless-reply-switch]")!;
+  expect(sw.getAttribute("aria-checked")).toBe("true");
+  // between the times and Edit message
+  const order = [...host.querySelectorAll("[data-testid^=send-later-]")].map((el) => el.getAttribute("data-testid"));
+  expect(order.indexOf("send-later-custom")).toBeLessThan(order.indexOf("send-later-unless-reply-row"));
+  expect(order.indexOf("send-later-unless-reply-row")).toBeLessThan(order.indexOf("send-later-edit"));
+  await act(async () => sw.click());
+  expect(onUnlessReply).toHaveBeenCalledWith(false);
+  expect(done).not.toHaveBeenCalled();
+  expect(localStorage.getItem("terno:send-unless-reply")).toBeNull();
+  // the header follows what the send says
+  const { unlessReply: _, ...plain } = current;
+  await act(async () => root.render(<SendLaterPicker current={plain} onPick={onPick} onEdit={() => {}} onUnlessReply={onUnlessReply} done={done} />));
+  expect(host.querySelector("[data-testid=send-later-current]")?.textContent).toMatch(/^Sends .+ AM$|^Sends .+ PM$/);
+  expect(sw.getAttribute("aria-checked")).toBe("false");
+  // without the handler (a new message, a forward, a cancel waiting), none
+  await act(async () => root.render(<SendLaterPicker current={plain} onPick={onPick} onEdit={() => {}} done={done} />));
+  expect(host.querySelector("[data-testid=send-later-unless-reply-switch]")).toBeNull();
+  await act(async () => root.unmount());
+  host.remove();
+});

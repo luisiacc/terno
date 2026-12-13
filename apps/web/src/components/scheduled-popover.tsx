@@ -4,7 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/po
 import { Ban, Clock } from "@terno/ui/icons";
 import { Fragment, useState, type RefObject } from "react";
 import { reminderWhen } from "~/lib/when";
-import { cancelElsewhere, editScheduled, rescheduleScheduled, scheduledLabel, scheduledParts, useScheduled } from "~/lib/scheduled";
+import { cancelElsewhere, editScheduled, rescheduleScheduled, scheduledLabel, scheduledParts, setScheduledUnlessReply, useScheduled } from "~/lib/scheduled";
 import { SendLaterPicker } from "./send-later-picker";
 
 /**
@@ -24,6 +24,8 @@ export function ScheduledPopover({ s, align, children, open: given, onOpenChange
           done={() => setOpen(false)}
           onPick={(at) => void (at === "now" ? rescheduleScheduled(s.draftId, Date.now(), true) : rescheduleScheduled(s.draftId, at))}
           onEdit={() => void editScheduled(s.draftId)}
+          // plan 435 (the owner's pick B1): a reply's condition, turned here; not while its cancel waits
+          onUnlessReply={(s.mode === "reply" || s.mode === "replyAll") && !s.cancelling ? (on) => void setScheduledUnlessReply(s.draftId, on) : undefined}
         />
       </PopoverContent>
     </Popover>

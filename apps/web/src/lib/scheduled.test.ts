@@ -150,3 +150,27 @@ it("plan 435 (Codex's code review): a new time for a reply that waits for an ans
   applyScheduled({ items: [], failed: [] });
   resetSnacks();
 });
+
+it("plan 435 (the owner's pick B1): the condition turned in a scheduled reply's menu shows at once (off: nor held for a check), and is put back with a word when refused", async () => {
+  const { setScheduledUnlessReply } = await import("./scheduled");
+  const { resetSnacks, useSnack } = await import("./snack");
+  resetSnacks();
+  let answer: () => void = () => {};
+  mocks.call.mockImplementation((method: string) => (method === "scheduled.unlessReply" ? new Promise<{ ok: true }>((r) => { answer = () => r({ ok: true }); }) : Promise.resolve({ ok: true })));
+  applyScheduled({ items: [{ ...item(51), mode: "reply", threadId: 3, unlessReply: true, checking: true }], failed: [] });
+  const off = setScheduledUnlessReply(51, false);
+  expect(useScheduled.getState().byDraft.get(51)).not.toHaveProperty("unlessReply");
+  expect(useScheduled.getState().byDraft.get(51)).not.toHaveProperty("checking");
+  expect(mocks.call).toHaveBeenLastCalledWith("scheduled.unlessReply", { draftId: 51, on: false });
+  answer();
+  await off;
+  mocks.call.mockImplementation(async (method: string) => {
+    if (method === "scheduled.unlessReply") throw new Error("This message is no longer scheduled.");
+    return { ok: true };
+  });
+  await setScheduledUnlessReply(51, true);
+  expect(useScheduled.getState().byDraft.get(51)?.unlessReply).toBeUndefined();
+  expect(useSnack.getState().current?.message).toBe("Couldn’t change whether it waits for a reply");
+  applyScheduled({ items: [], failed: [] });
+  resetSnacks();
+});
