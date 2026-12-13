@@ -581,24 +581,28 @@ test("contrast: axe's color-contrast rule passes on every tab in the palettes ne
     }
   }
   // a switch that's on: its thumb stands out from the track (3:1) where the primary is near white, as in Graphite's and
-  // Atelier's dark (the thumb was white on white); axe doesn't read it, the thumb has no words
+  // Atelier's dark (the thumb was white on white); axe doesn't read it, the thumb has no words. Read off the screen: the
+  // thumb's top and foot (its gradient's two ends, either side of the chip) against the track left of it
   await setMode(server, page, { theme: "dark", darkTheme: "graphite-dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "graphite-dark");
+  await page.addStyleTag({ content: "[data-slot=switch],[data-slot=switch-thumb]{transition:none!important}" });
   await page.getByTestId("open-settings").click();
   await show(page, "appearance");
   const on = page.getByRole("switch", { name: "Always load remote images" });
   if ((await on.getAttribute("aria-checked")) !== "true") await on.click();
   await expect(on).toHaveAttribute("aria-checked", "true");
-  // the computed fills, as the canvas draws them (oklch in, #rrggbb out)
-  const fills = await on.evaluate((track) => {
-    const ctx = document.createElement("canvas").getContext("2d")!;
-    const hex = (el: Element) => {
-      ctx.fillStyle = getComputedStyle(el).backgroundColor;
-      ctx.fillRect(0, 0, 1, 1);
-      return `#${Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3), (v) => v.toString(16).padStart(2, "0")).join("")}`;
-    };
-    return [hex(track.querySelector('[data-slot="switch-thumb"]')!), hex(track)];
-  });
-  expect(contrast(fills[0]!, fills[1]!)).toBeGreaterThanOrEqual(3);
+  const track = (await on.boundingBox())!;
+  const thumb = (await on.locator('[data-slot="switch-thumb"]').boundingBox())!;
+  const cx = thumb.x + thumb.width / 2 - track.x;
+  const png = (await on.screenshot()).toString("base64");
+  const [top, foot, bare] = await page.evaluate(async ({ png, width, points }) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    const scale = bitmap.width / width;
+    return points.map(([px, py]) => `#${Array.from(ctx.getImageData(Math.round(px * scale), Math.round(py * scale), 1, 1).data.slice(0, 3), (v) => v.toString(16).padStart(2, "0")).join("")}`);
+  }, { png, width: track.width, points: [[cx, thumb.y - track.y + 4], [cx, thumb.y - track.y + thumb.height - 4], [4, track.height / 2]] });
+  for (const [where, fill] of [["top", top!], ["foot", foot!]]) expect(contrast(fill, bare!), `the thumb's ${where} (${fill}) on the track (${bare})`).toBeGreaterThanOrEqual(3);
 });
 
 test.describe("at the minimum window size (980×600), and a wide one", () => {
