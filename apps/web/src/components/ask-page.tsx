@@ -311,7 +311,7 @@ function CommandNotice({ echo = true }: { /** plan 162: not under the field that
  */
 function PaddedChoice() {
   const choice = useAsk((s) => s.choice !== null);
-  return choice ? <div className="px-[18px] py-2"><TaskChoice /></div> : null;
+  return choice ? <div className="px-[18px] pt-3 pb-1"><TaskChoice /></div> : null;
 }
 
 function PaddedNotice() {
@@ -423,22 +423,34 @@ function TaskChoice() {
   const held = useAsk((s) => s.choice);
   if (!held) return null;
   const { choice } = held;
+  // the words only: its options are rows of the page's list (ChoiceOptions), where a listbox's children must be options
   return (
     <section className="space-y-1.5" data-testid="ask-choice" data-kind={choice.kind}>
       <h3 className="text-xs font-medium text-muted-foreground" data-testid="ask-question">{held.question}</h3>
       <p className="text-sm" data-testid="ask-choice-lead">{choiceLead(choice)}</p>
-      {choice.options.length > 0 && (
-        <CommandGroup forceMount value="ask-choice" className="-mx-3 p-0">
-          {choice.options.map((o) => (
-            <CommandItem key={o.id} forceMount value={`choice\u0000${o.id}`} data-testid="ask-choice-option" onSelect={() => answerChoice({ optionId: o.id })}>
-              <span className="truncate">{o.title}</span>
-              {o.detail && o.detail !== o.title && <CommandDescription>{o.detail}</CommandDescription>}
-            </CommandItem>
-          ))}
-        </CommandGroup>
-      )}
-      {choice.allowEmail && choice.options.length > 0 && <p className="text-xs text-muted-foreground">{t("ask.task.choice.typeAddress")}</p>}
     </section>
+  );
+}
+
+/** Under the choice's rows: another address may be typed in the field instead. */
+function ChoiceHint() {
+  const shown = useAsk((s) => s.choice !== null && s.choice.choice.allowEmail && s.choice.choice.options.length > 0);
+  return shown ? <p className="px-[18px] pb-2.5 text-xs text-muted-foreground" data-testid="ask-choice-type">{t("ask.task.choice.typeAddress")}</p> : null;
+}
+
+/** A task's choice, as rows of the list Ask shows: ↑↓ and Return pick, like a source. */
+function ChoiceOptions() {
+  const choice = useAsk((s) => s.choice?.choice);
+  if (!choice?.options.length) return null;
+  return (
+    <CommandGroup forceMount value="ask-choice">
+      {choice.options.map((o) => (
+        <CommandItem key={o.id} forceMount value={`choice\u0000${o.id}`} data-testid="ask-choice-option" onSelect={() => answerChoice({ optionId: o.id })}>
+          <span className="truncate">{o.title}</span>
+          {o.detail && o.detail !== o.title && <CommandDescription>{o.detail}</CommandDescription>}
+        </CommandItem>
+      ))}
+    </CommandGroup>
   );
 }
 
@@ -1031,6 +1043,8 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
   }, [peek]);
   const sourceCount = running ? 0 : (last?.sources.length ?? 0);
   const sources = sourceCount > 0;
+  // plan 446: a task's question back takes the sources' place under the conversation until it's answered
+  const choiceShown = useAsk((s) => (s.choice?.choice.options.length ?? 0) > 0);
   // plan 161, pass 3: the history is a quiet control at the end of the keys' line, not a row of its own (plan 270: New
   // question went up beside the question)
   const where: Where = peek ? "peek" : titleFocused ? (retitled && enabled ? "titleChanged" : "title") : walking && chosen !== null ? "walking" : "asking";
@@ -1077,7 +1091,13 @@ function Conversation({ onBack, onClose, onNew }: { onBack: () => void; onClose:
               <OlderLimit />
             </div>
           </div>
-          {last && sources && !running && (
+          {choiceShown ? (
+            <CommandList label={t("ask.task.choice.rows")} data-testid="ask-choice-list" className="max-h-[8.375rem] shrink-0 overflow-y-auto border-t border-border/60 px-1.5 pt-1.5 pb-1.5">
+              <ChoiceOptions />
+            </CommandList>
+          ) : null}
+          {choiceShown && <ChoiceHint />}
+          {!choiceShown && last && sources && !running && (
             // plan 162 (after ai162-r05): always on screen, three whole rows under their count (28 px heading, 32 px rows,
             // 2 px gaps, 6 px foot); more scroll here, the heading staying, and ↑↓ bring the chosen row whole into view
             <CommandList ref={sourcesRef} onScroll={(e) => keep({ sourcesTop: e.currentTarget.scrollTop })} label={t("ask.sources")} data-testid="ask-sources" className="max-h-[8.375rem] shrink-0 overflow-y-auto border-t border-border/60 px-1.5 pt-0 pb-1.5 **:[[cmdk-group-heading]]:top-0">
@@ -1103,6 +1123,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
   const running = useAsk((s) => s.running);
   const error = useAsk((s) => s.error);
   const notice = useAsk((s) => s.notice);
+  const choosing = useAsk((s) => s.choice !== null);
   const query = value.trim();
   const busy = running !== null || error !== null;
   // plan 162 (after ai162-r01): a request that found nothing, or failed, keeps its words in the field, selected, to change
@@ -1139,12 +1160,13 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
         </div>
       )}
       {/* kept while there are words, empty and unpadded: the field's combobox points at it (Codex review) */}
+      {!busy && <PaddedChoice />}
       {!busy && (
         <CommandList label={t("palette.results")} className={cn(query && !notice && "p-0")}>
           <PaddedNotice />
-          <PaddedChoice />
+          <ChoiceOptions />
           <ReadyDraft />
-          {!query && (
+          {!query && !choosing && (
             <CommandGroup value="ask-actions" forceMount>
               <CommandItem forceMount value="ask-history" data-testid="ask-history-row" onSelect={() => setPalettePage("askHistory")}>
                 <Clock /> {t("palette.askHistory")}
@@ -1153,6 +1175,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
           )}
         </CommandList>
       )}
+      {!busy && <ChoiceHint />}
       <AskHints where="empty" sources={0} end={query && !busy ? <HistoryLink esc={false} /> : undefined} />
     </>
   );

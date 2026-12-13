@@ -10,7 +10,7 @@ import { getApp, setApp, useApp } from "~/state/app";
 import { toggleAsk } from "~/lib/palette-open";
 import { useAppearance } from "~/lib/appearance";
 import { installFocusIntent } from "~/lib/focus-intent";
-import { focusAfterDialog, messageFocusTarget } from "~/lib/focus-message";
+import { dialogGone, focusAfterDialog, messageFocusTarget } from "~/lib/focus-message";
 import { forgetPinnedAnswer } from "~/lib/pinned-ask-state";
 import { leaveNewDraft } from "~/lib/compose";
 import { writeFromAsk } from "~/lib/ai-draft";
@@ -231,6 +231,8 @@ function settleTask(r: Extract<AiAskResult, { status: "choice" | "handoff" | "un
   if (r.status === "unsupported") return useAsk.setState({ running: null, notice: { question, text: t(REFUSED[r.reason]) }, usedAt: Date.now() });
   if (r.status === "reminded") {
     useAsk.setState({ running: null, usedAt: Date.now() });
+    // done: Ask steps aside, as for a draft, so the snack's Undo is in reach
+    if (getApp().dialog === "palette") closePalette();
     const row = r.reminded.reminder;
     return announceSet([row], [], row.dueAt, row.kind);
   }
@@ -248,11 +250,19 @@ function settleTask(r: Extract<AiAskResult, { status: "choice" | "handoff" | "un
 export function openTaskDraft(handoff: AskTaskHandoff, question: string): void {
   useAsk.setState({ readyDraft: null });
   closePalette();
-  void writeFromAsk(handoff).then((landed) => {
-    if (landed === "failed") useAsk.setState({ notice: { question, text: t("ask.task.failed") } });
-    // the conversation's own draft is the user's: it opens as it was, and Ask writes nothing over it
-    else if (landed === "exists") snack(t("ask.task.draftExists"));
-  }, () => useAsk.setState({ notice: { question, text: t("ask.task.failed") } }));
+  const failed = () => {
+    // Ask is closed by now: said where the user is, the words kept in Ask for another go
+    useAsk.setState({ notice: { question, text: t("ask.task.failed") } });
+    snack.error(t("ask.task.failed"));
+  };
+  // the composer takes focus: only once the palette has gone and handed its own back, which would cancel it
+  void dialogGone()
+    .then((gone) => (gone ? writeFromAsk(handoff) : "failed"))
+    .then((landed) => {
+      if (landed === "failed") failed();
+      // the conversation's own draft is the user's: it opens as it was, and Ask writes nothing over it
+      else if (landed === "exists") snack(t("ask.task.draftExists"));
+    }, failed);
 }
 
 /** Plan 446: the answer to a task's choice: a pick, or (when it allows one) a typed address. */

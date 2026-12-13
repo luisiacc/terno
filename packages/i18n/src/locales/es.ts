@@ -3995,6 +3995,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "ask.task.choice.nobody": "No encontré a {words} en tu correo. Escribe su dirección abajo.",
   "ask.task.choice.from": "¿Desde qué cuenta lo envío?",
   "ask.task.choice.source": "¿A qué correo te refieres?",
+  "ask.task.choice.rows": "Opciones",
   "ask.task.choice.typeAddress": "O escribe su dirección",
   "ask.task.openDraft": "Abrir el borrador para {name}",
   "ask.task.several": "Por ahora puedo escribir a una persona cada vez. Vuelve a pedirlo con un solo nombre.",

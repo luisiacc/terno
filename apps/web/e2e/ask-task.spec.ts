@@ -1,0 +1,97 @@
+/**
+ * Plan 446 in the page, on the offline fake model: a sentence in Ask becomes a filled draft, a question back when code
+ * can't decide alone, or a reminder with Undo. Nothing here reaches a real provider.
+ */
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import type { IncomingMessage } from "@terno/store";
+import { E2E_NOW } from "./constants";
+import { expect, fresh, focusList, test, type DevServerFixture } from "./fixtures";
+
+const dev = { clientId: "setup", origin: "dev" as const };
+const SHOTS = process.env.ASK_TASK_SHOTS;
+const snackWith = (page: Page, text: string | RegExp) => page.locator("[data-testid=snack]").filter({ hasText: text });
+
+let unique = 0;
+function message(accountId: number, o: { from: { name: string; email: string }; to: { name: string; email: string }; subject: string; body: string; at: number; mine?: boolean }): IncomingMessage {
+  const key = `ask-task-${++unique}`;
+  return {
+    accountId, providerMsgId: key, providerThreadId: `thread-${key}`, rfcMessageId: `<${key}@ask-task.test>`, inReplyTo: null, references: [],
+    from: o.from, to: [o.to], cc: [], bcc: [], subject: o.subject, date: o.at, snippet: o.body.slice(0, 80), bodyText: o.body, bodyHtml: null, bodyState: "full", listId: null,
+    isRead: true, isStarred: false, inInbox: !o.mine, isSent: !!o.mine, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 800,
+  };
+}
+
+/** Sam Esterin at two addresses (the owner's typo case), Ana with a contract, all on the first account. */
+async function seed(page: Page, server: DevServerFixture) {
+  const { accounts } = (await server.backend.server.invoke("app.bootstrap", {}, dev)) as { accounts: { id: number; email: string }[] };
+  const a = accounts[0]!;
+  const me = { name: "Luis Cordero", email: a.email };
+  await server.backend.store.sync.ingest(
+    [
+      message(a.id, { from: me, to: { name: "Sam Esterin", email: "sam@northbridge.example" }, subject: "Kickoff", body: "Good to meet you today.", at: E2E_NOW - 5 * 86_400_000, mine: true }),
+      message(a.id, { from: me, to: { name: "Sam Esterin", email: "sam.esterin@home.example" }, subject: "Weekend", body: "See you Saturday.", at: E2E_NOW - 4 * 86_400_000, mine: true }),
+      message(a.id, { from: { name: "Ana Ruiz", email: "ana@ruiz.example" }, to: me, subject: "Lease contract", body: "Here is the lease contract for you to sign.", at: E2E_NOW - 3_600_000 }),
+    ],
+    { applyFilters: false, now: E2E_NOW, classifier: null },
+  );
+  await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
+  await fresh(page);
+}
+
+async function ask(page: Page, text: string) {
+  await focusList(page);
+  await page.keyboard.press("ControlOrMeta+Shift+k");
+  await expect(page.getByTestId("palette-input")).toBeFocused();
+  await page.getByTestId("palette-input").fill(text);
+  await page.keyboard.press("Enter");
+}
+
+test.describe("Ask does tasks (plan 446)", () => {
+  test("a typo asks which Sam, the pick opens a filled draft; a reminder is set with Undo; a reply opens on the email found", async ({ app: page, server }) => {
+    await seed(page, server);
+
+    // the owner's sentence, typo and all: both of Sam Esterin's addresses are offered, never picked
+    await ask(page, "write a draft for an email for sam estrein saying we will give him an update this week");
+    const choice = page.getByTestId("ask-choice");
+    await expect(choice).toBeVisible();
+    await expect(choice).toHaveAttribute("data-kind", "person");
+    await expect(page.getByTestId("ask-choice-lead")).toHaveText("I couldn’t find sam estrein. Did you mean:");
+    const options = page.getByTestId("ask-choice-option");
+    await expect(options).toHaveCount(2);
+    await expect(options.filter({ hasText: "sam@northbridge.example" })).toHaveCount(1);
+    await expect(options.filter({ hasText: "sam.esterin@home.example" })).toHaveCount(1);
+    const axe = await new AxeBuilder({ page }).include("[role=dialog]").analyze();
+    expect(axe.violations).toEqual([]);
+    if (SHOTS) {
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.getByRole("dialog").screenshot({ path: `${SHOTS}/choice-${scheme}.png` });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await options.filter({ hasText: "sam@northbridge.example" }).click();
+    // Ask closes, and a new message to that address opens, written from the user's words
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(async () => JSON.stringify(await server.backend.store.drafts.list())).toContain("sam@northbridge.example");
+    await expect(page.getByTestId("compose-body").first()).toContainText("we will give him an update this week");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/draft-light.png` });
+    await page.getByTestId("compose-discard").first().click();
+    await expect.poll(async () => (await server.backend.store.drafts.list()).length).toBe(0);
+
+    // a clear time on one clear email: set at once, the usual snack and Undo
+    await ask(page, "remind me tomorrow at 10 about the lease contract");
+    await expect(snackWith(page, "I'll remind you tomorrow at 10:00 AM")).toBeVisible();
+    await expect.poll(async () => (await server.backend.store.reminders.list()).length).toBe(1);
+    await page.getByTestId("snack-action").click();
+    await expect.poll(async () => (await server.backend.store.reminders.list()).length).toBe(0);
+
+    // a reply: the email the search found from the person named, answered in its own conversation
+    await ask(page, "reply to Ana's email about the lease contract saying I'll sign it Monday");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(async () => (await server.backend.store.drafts.list()).length).toBe(1);
+    await expect.poll(async () => JSON.stringify(await server.backend.store.drafts.list())).toContain("ana@ruiz.example");
+    await expect(page.getByTestId("compose-body").first()).toContainText("I'll sign it Monday");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/reply-light.png` });
+  });
+});

@@ -51,3 +51,30 @@ export function focusAfterDialog(target: () => HTMLElement | null, wanted: () =>
   };
   watch.observe(document.body, { childList: true, subtree: true });
 }
+
+/**
+ * Plan 446: once a closing dialog has gone and handed focus back, for what takes focus next (a composer, whose focus a
+ * late hand-back would cancel). It waits on the page changing (no polling); false if it never went.
+ */
+export function dialogGone(): Promise<boolean> {
+  const gone = () => getApp().dialog === null && !document.querySelector("[role=dialog]");
+  // the hand-back lands in the frame after the dialog goes
+  const settled = (done: (ok: boolean) => void) => requestAnimationFrame(() => done(true));
+  return new Promise((resolve) => {
+    if (gone()) return settled(resolve);
+    const watch = new MutationObserver(() => {
+      if (!gone()) return;
+      stop();
+      settled(resolve);
+    });
+    const timer = setTimeout(() => {
+      stop();
+      resolve(false);
+    }, FOCUS_WAIT_MS);
+    const stop = () => {
+      watch.disconnect();
+      clearTimeout(timer);
+    };
+    watch.observe(document.body, { childList: true, subtree: true });
+  });
+}

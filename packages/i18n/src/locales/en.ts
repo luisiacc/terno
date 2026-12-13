@@ -4058,6 +4058,7 @@ It contains none of your mail, contacts, settings or keys.
   "ask.task.choice.nobody": "I couldn’t find {words} in your mail. Type their address below.",
   "ask.task.choice.from": "Which account should it come from?",
   "ask.task.choice.source": "Which email do you mean?",
+  "ask.task.choice.rows": "Choices",
   "ask.task.choice.typeAddress": "Or type their address",
   "ask.task.openDraft": "Open the draft to {name}",
   "ask.task.several": "I can write to one person at a time for now. Ask again with one name.",
