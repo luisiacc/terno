@@ -4,7 +4,7 @@ import { answerWithoutCitations, cleanAnswer, type AskTurn } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { lookingSaid } from "../lib/ask";
+import { lookingSaid, runningTrail } from "../lib/ask";
 import { useCopied } from "../lib/copy";
 import { answerPieces, LIVE_TICK_MS, liveBlocks, liveDone, liveMoving, livePieces, liveStep, liveText, revealsIn, type Live, type Reveal } from "../lib/live-answer";
 import { metrics, usePalette } from "../theme";
@@ -103,7 +103,8 @@ function Runs({ text, onCite, count }: { text: string; onCite: (n: number) => vo
 /**
  * What streams, where the answer will stand and as it will stand (its paragraphs, lists, bold and citation marks, which
  * open their sources once it's done), the words let out at an even pace and each step's faint at first (`live-answer`),
- * or, while none have come, what it's doing on the answer's first line. Stop is the composer's.
+ * or, while none have come, what it's doing on the answer's first line: a task's step in the user's own words, its steps
+ * done and what was chosen ticked above it (plan 448, the desktop's trail). Stop is the composer's.
  */
 export function Working({ running }: { running: AskRunning }) {
   const p = usePalette();
@@ -116,14 +117,30 @@ export function Working({ running }: { running: AskRunning }) {
       {shown ? (
         <Blocks text={shown} line={(words, at) => <LiveLine words={words} at={at} reveals={revealsIn(live.reveals, at, words.length)} />} />
       ) : (
-        // the words first, on the gutter where the answer's start; the spinner after them (Astra's council)
-        <View accessible accessibilityLiveRegion="polite" style={styles.looking}>
-          <Text style={[type.subhead, { color: p.ink2 }]}>{lookingSaid(running)}</Text>
-          {!reduced && <ActivityIndicator size="small" color={p.snippet} />}
-        </View>
+        <>
+          <Trail lines={runningTrail(running)} />
+          {/* the words first, on the gutter where the answer's start; the spinner after them (Astra's council) */}
+          <View accessible accessibilityLiveRegion="polite" style={styles.looking}>
+            <Text style={[type.subhead, styles.lookingText, { color: p.ink2 }]}>{lookingSaid(running)}</Text>
+            {!reduced && <ActivityIndicator size="small" color={p.snippet} />}
+          </View>
+        </>
       )}
     </View>
   );
+}
+
+/** Plan 448: a task's steps done and what was chosen on the way, ticked, so each step reads as building on the last */
+export function Trail({ lines }: { lines: readonly string[] }) {
+  const p = usePalette();
+  return lines.map((line, i) => (
+    <View key={i} style={styles.trail}>
+      <Icon name="check" size={14} color={p.snippet} />
+      <Text numberOfLines={1} style={[type.subhead, styles.lookingText, { color: p.ink2 }]}>
+        {line}
+      </Text>
+    </View>
+  ));
 }
 
 /** a line of the streaming answer: a line done fading draws once, however long the answer streams under it */
@@ -193,4 +210,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   note: { marginTop: 4 },
   looking: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 25 },
+  lookingText: { flexShrink: 1 },
+  // the check on the words' line, the line's words where the running line's start (Astra's council: the gutter)
+  trail: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 25 },
 });

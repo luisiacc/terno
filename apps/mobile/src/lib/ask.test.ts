@@ -213,3 +213,37 @@ describe("plan 431 (Astra's code review, 4): the question field belongs to its s
     expect(followUpKey(home, 7)).not.toBe(followUpKey(work, 7));
   });
 });
+
+describe("Ask's tasks on the page (plan 448)", () => {
+  const base: AskState = { conversationId: null, turns: [], sources: {}, running: null, opening: false, error: null, notice: null, choice: null, landing: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false, gone: 0, saved: 0 };
+  const choice = { kind: "person" as const, label: "sam", suggested: true, options: [{ id: "a", title: "Sam Estrein", detail: "sam@x.test" }], allowEmail: true, token: "tok" };
+  const handoff = { mode: "new" as const, accountId: 1, to: [{ name: "Sam Estrein", email: "sam@x.test" }], sourceMessageId: null, threadId: null, instruction: "thanks", sendAt: null, referenceMessageIds: [], accounts: null };
+
+  it("a choice is its request, the trail and what it asks, then its options, each a row; none of the last turn's lines under it", () => {
+    const turn = { id: 5, conversationId: 9, kind: "question", question: "Flight?", answer: null, status: "not_found", sources: [], queries: [], model: "m", provider: "p", createdAt: 1, checks: { unlinked: false, unsupported: [] } } as unknown as AskTurn;
+    const items = askItems({ ...base, turns: [turn], choice: { question: "Email sam a thank-you", choice, done: [{ phase: "lookingUp", words: "sam" }] } });
+    expect(items.map((i) => i.kind)).toEqual(["question", "question", "choice", "option"]);
+    expect(items[2]).toMatchObject({ lead: "I couldn’t find sam. Did you mean:", trail: ["Looking up sam"] });
+    expect(items[3]).toMatchObject({ key: "o:tok:a", option: choice.options[0], of: "person" });
+    // the same choice draws again only where it changed
+    const again = askItems({ ...base, turns: [turn], choice: { question: "Email sam a thank-you", choice, done: [{ phase: "lookingUp", words: "sam" }] } });
+    expect(sameItem(items[2]!, again[2]!)).toBe(true);
+    expect(sameItem(items[3]!, again[3]!)).toBe(true);
+  });
+
+  it("a landing that waits is a line with its way, under its request", () => {
+    const items = askItems({ ...base, landing: { question: "Email Sam a thank-you", handoff } });
+    expect(items).toEqual([
+      { kind: "question", key: "q:landing", text: "Email Sam a thank-you" },
+      { kind: "landing", key: "landing", text: "I have what I need to write to Sam Estrein.", action: "Write the email to Sam Estrein" },
+    ]);
+    expect(askItems({ ...base, landing: { question: "Remind me", remind: { threadId: 7, at: null } } })[1]).toMatchObject({ text: "Your reminder needs a time.", action: "Choose when to be reminded" });
+  });
+
+  it("a task's step says what it's doing in the user's words; a refusal's request goes back in the field", () => {
+    const running = { requestId: "r1", question: "Email sam", text: "", chunks: [], searchingOlder: false, older: null, reading: null, step: { phase: "lookingUp" as const, words: "sam" }, done: [] };
+    expect(lookingSaid(running)).toBe("Looking up sam…");
+    expect(refill("", { question: "Email Sam and Ana", text: "x", edit: true })).toBe("Email Sam and Ana");
+    expect(refill("typed", { question: "Email Sam and Ana", text: "x", edit: true })).toBe("typed");
+  });
+});

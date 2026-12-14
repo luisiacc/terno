@@ -1,5 +1,5 @@
 import { localized } from "@terno/client/account-status";
-import { composeRequest, localTimezone, writeInstruction, type WriteTone } from "@terno/client/ai-write";
+import { composeRequest, localTimezone, writeInstruction, type WriteScope, type WriteTone } from "@terno/client/ai-write";
 import { validRecipients } from "@terno/client/draft-fields";
 import type { DraftSession } from "@terno/client/draft-session";
 import type { RpcLike } from "@terno/client/rpc";
@@ -111,6 +111,8 @@ export class WriteSession {
   private undone: Undone | null = null;
   /** the prepared reply this draft was opened from, and how to give it back */
   private link: (() => void) | null = null;
+  /** plan 448: Ask's task this draft was opened for: its space and reference mail */
+  private scope: WriteScope | null = null;
 
   constructor(
     private readonly rpc: RpcLike,
@@ -139,6 +141,14 @@ export class WriteSession {
     this.link = back;
   }
 
+  /**
+   * Plan 448 (Codex 7): the draft was opened for Ask's task: every run of it (a refinement, Try Again too) keeps to the
+   * space the task was asked in and reads its reference mail, never every account.
+   */
+  forTask(scope: WriteScope): void {
+    this.scope = scope;
+  }
+
   /** false: not now (already writing, the composer closed, or the AI isn't offered for this draft) */
   write(ask: WriteAsk, now: WriteNow): boolean {
     if (this.ended || this.writing || this.draft.isFrozen || !now.offered) return false;
@@ -157,6 +167,7 @@ export class WriteSession {
       ...(ask.decision ? { decision: ask.decision } : {}),
       signature: now.signature,
       timezone: (this.o.timezone ?? localTimezone)(),
+      ...(this.scope ? { scope: this.scope } : {}),
     });
     this.rpc.call("ai.compose", params).then(
       (result) => {

@@ -51,6 +51,18 @@ describe("Write with AI in the composer (plan 380 §5)", () => {
     expect(s.write.write({ said: "again", tone: null}, on())).toBe(false);
   });
 
+  it("a draft opened for Ask's task keeps to its space and reads its reference mail on every run, Try Again too (plan 448, Codex 7)", async () => {
+    const s = setup();
+    s.write.forTask({ accounts: [2], references: [8] });
+    s.write.write({ said: "thank them", tone: null }, on());
+    const runs = () => s.calls.filter((c) => c.method === "ai.compose").map((c) => c.params);
+    expect(runs()[0]).toMatchObject({ accounts: [2], sourceMessageIds: [8] });
+    s.refuse({ code: "INTERNAL", message: "x" });
+    await settle();
+    expect(s.write.retry(on())).toBe(true);
+    expect(runs()[1]).toMatchObject({ accounts: [2], sourceMessageIds: [8] });
+  });
+
   it("the answer replaces the body and fills an empty subject; one Undo brings back what the user wrote, and it's recorded as written", async () => {
     const s = setup({ mode: "new", threadId: null, subject: "", bodyText: "my notes", inReplyToMessageId: null });
     s.write.write({ said: "", tone: null}, on());

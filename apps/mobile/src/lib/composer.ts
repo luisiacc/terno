@@ -1,6 +1,9 @@
+import type { DraftFields } from "@terno/client/draft-fields";
 import { DraftSession } from "@terno/client/draft-session";
 import type { RpcLike } from "@terno/client/rpc";
+import type { AskedAt } from "@terno/client/send-later";
 import type { Account } from "@terno/core";
+import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { WriteSession } from "./ai-write";
 import { composeStart, type ComposeRequest } from "./compose-open";
@@ -24,7 +27,19 @@ export interface ComposerOpen {
   missing: string[];
   /** the space it was opened in: its From offers that space's accounts (plan 382, Astra's review, 7) */
   within: readonly number[] | null;
+  /**
+   * plan 448: the time Ask's sentence asked it to go at. Exact, Send itself schedules it (said under the bar); a guess
+   * is only the first of Send later's times. Never sent on its own.
+   */
+  asked: AskedAt | null;
 }
+
+/** Plan 448: what Ask's task opening came to: opened, a draft the conversation already has (left as it is), or nothing */
+export type TaskOpened = "opened" | { exists: Draft } | "noAccount" | "busy" | "failed";
+
+/** a draft the conversation already has: on the thread, or answering or forwarding one of its messages */
+export const draftOnConversation = (drafts: readonly Draft[], threadId: number, messageIds: readonly number[]): Draft | null =>
+  drafts.find((d) => d.threadId === threadId || [d.inReplyToMessageId, d.forwardOfMessageId, d.replyContext?.sourceId].some((id) => id != null && messageIds.includes(id))) ?? null;
 
 export type Closed = "discarded" | "kept" | "deleted" | "sent";
 
@@ -63,6 +78,17 @@ const writing = (): boolean => current?.write.writing ?? false;
 const held = (open: ComposerOpen): boolean => open.session.isFrozen || attaching || open.write.writing;
 
 const back = (open: ComposerOpen, problem: string): void => publish({ ...open, id: nextId++, problem });
+
+/** the composer opened: its draft's session and its Write, the sheet's from now */
+function begin(rpc: RpcLike, start: NonNullable<ReturnType<typeof composeStart>>, o: { asked?: AskedAt | null; problem?: string | null } = {}): void {
+  const session = start.stored ? DraftSession.fromStored(rpc, start.stored, start.fields) : new DraftSession(rpc, start.fields);
+  const write = new WriteSession(rpc, session, { uuid: () => globalThis.crypto.randomUUID() });
+  // its writing holds the sheet: the host hears when it starts and ends
+  write.subscribe(() => {
+    if (current?.write === write) for (const l of listeners) l();
+  });
+  publish({ id: nextId++, session, write, problem: o.problem ?? null, missing: start.missing, within: start.within, asked: o.asked ?? null });
+}
 const bump = (): void => {
   touched++;
   for (const l of listeners) l();
@@ -92,14 +118,31 @@ export const composer = {
       bump();
       said(closed);
     }
-    const session = start.stored ? DraftSession.fromStored(rpc, start.stored, start.fields) : new DraftSession(rpc, start.fields);
-    const write = new WriteSession(rpc, session, { uuid: () => globalThis.crypto.randomUUID() });
-    // its writing holds the sheet: the host hears when it starts and ends
-    write.subscribe(() => {
-      if (current?.write === write) for (const l of listeners) l();
-    });
-    publish({ id: nextId++, session, write, problem: null, missing: start.missing, within: start.within });
+    begin(rpc, start);
     return true;
+  },
+  /**
+   * Plan 448: Ask's task opens a composer only while none is open (it never takes the place of one the user is writing),
+   * and a reply or forward (`createOnly`) never over a draft the conversation already has: that one's returned, left as
+   * it is (Codex 8). A drafts list that can't be read opens nothing. `say`: what the composer says at its top as it
+   * opens (a reply's people who aren't the one asked for).
+   */
+  async openTask(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null, o: { asked: AskedAt | null; createOnly?: { threadId: number; messageIds: readonly number[] }; say?: (fields: DraftFields) => string | null }): Promise<TaskOpened> {
+    const start = composeStart(req, accounts, within);
+    if (!start) return "noAccount";
+    await settled();
+    if (current) return "busy";
+    if (o.createOnly) {
+      const drafts = await rpc.call("drafts.list", {}).catch(() => null);
+      if (!drafts) return "failed";
+      const exists = draftOnConversation(drafts, o.createOnly.threadId, o.createOnly.messageIds);
+      if (exists) return { exists };
+      // one opened meanwhile (or a close still settling) is the user's
+      await settled();
+      if (current) return "busy";
+    }
+    begin(rpc, start, { asked: o.asked, problem: o.say?.(start.fields) ?? null });
+    return "opened";
   },
   /** pulled down, or Close's Save: the draft kept (or gone, with nothing in it); back with why when it couldn't be stored */
   close(open: ComposerOpen): Promise<void> {

@@ -63,6 +63,22 @@ describe("what opens the phone's composer (plan 397 §4)", () => {
     expect(composeStart({ kind: "reply", detail: detail() }, [accounts[0]!])).toBeNull();
   });
 
+  it("Ask's task (plan 448): a strict From is that account or nothing; a pinned message is the one answered, or nothing opens", () => {
+    // strict: the account it named, never the Inbox's first in its place, and only inside the space
+    expect(composeStart({ kind: "new", accountId: 1, strict: true }, accounts)!.fields.accountId).toBe(1);
+    expect(composeStart({ kind: "new", accountId: 99, strict: true }, accounts)).toBeNull();
+    expect(composeStart({ kind: "new", accountId: 1, strict: true }, accounts, [2])).toBeNull();
+    // two messages: the pinned (older) one is what the reply answers, to its sender
+    const ana = { name: "Ana", email: "ana@acme.studio" };
+    const two = detail();
+    two.messages.push({ id: 4, accountId: 2, isSent: false, from: ana, to: [me], cc: [], subject: "Propuesta", date: 2, bodyText: "Yo también", snippet: "", attachments: [] } as never);
+    expect(composeStart({ kind: "reply", detail: two }, accounts)!.fields).toMatchObject({ inReplyToMessageId: 4, toText: "Ana <ana@acme.studio>" });
+    expect(composeStart({ kind: "reply", detail: two, sourceId: 3 }, accounts)!.fields).toMatchObject({ inReplyToMessageId: 3, toText: "Yuki <yuki@acme.studio>" });
+    expect(composeStart({ kind: "forward", detail: two, sourceId: 3 }, accounts)!.fields).toMatchObject({ forwardOfMessageId: 3 });
+    // a pinned message the thread doesn't have: never the newest in its place (Codex 3)
+    expect(composeStart({ kind: "reply", detail: two, sourceId: 99 }, accounts)).toBeNull();
+  });
+
   it("Reply all only when it reaches someone Reply doesn't", () => {
     expect(offersReplyAll(detail(), accounts)).toBe(false);
     expect(offersReplyAll(detail([{ name: "Ana", email: "ana@acme.studio" }]), accounts)).toBe(true);

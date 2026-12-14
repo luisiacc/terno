@@ -9,8 +9,13 @@ import type { Draft } from "@terno/core/rpc";
  * forward of the conversation read (`replyFields`), or a stored draft as it was kept.
  */
 export type ComposeRequest =
-  | { kind: "new"; accountId?: number | null; to?: string; subject?: string; body?: string }
-  | { kind: "reply" | "replyAll" | "forward"; detail: ThreadDetail }
+  /** `strict` (plan 448: Ask's task): from that account or nothing, never the Inbox's first in its place */
+  | { kind: "new"; accountId?: number | null; to?: string; subject?: string; body?: string; strict?: boolean }
+  /**
+   * `sourceId` (plan 448): the message it answers or forwards, pinned (it must be one of the thread's), not the newest;
+   * `to`: a forward's people (its own To is empty)
+   */
+  | { kind: "reply" | "replyAll" | "forward"; detail: ThreadDetail; sourceId?: number; to?: string }
   | { kind: "draft"; draft: Draft };
 
 export interface ComposeStart {
@@ -43,7 +48,8 @@ export function fromChoices(accounts: readonly Account[], within: readonly numbe
 export function composeStart(req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null = null): ComposeStart | null {
   if (req.kind === "draft") return { fields: draftFields(req.draft), stored: req.draft, missing: [], within };
   if (req.kind === "new") {
-    const account = newMessageAccount(within ? accounts.filter((a) => within.includes(a.id)) : accounts, req.accountId);
+    const offered = within ? accounts.filter((a) => within.includes(a.id)) : accounts;
+    const account = req.strict ? (offered.find((a) => a.id === req.accountId) ?? null) : newMessageAccount(offered, req.accountId);
     if (!account) return null;
     const to = req.to?.trim() ?? "";
     return {
@@ -56,11 +62,15 @@ export function composeStart(req: ComposeRequest, accounts: readonly Account[], 
   // a reply is from the conversation's own account
   const account = accounts.find((a) => a.id === req.detail.thread.accountId);
   if (!account) return null;
+  // a pinned message that isn't in the thread read answers nothing: never the thread's newest in its place (Codex 3)
+  const pinned = req.sourceId === undefined ? undefined : req.detail.messages.find((m) => m.id === req.sourceId);
+  if (req.sourceId !== undefined && !pinned) return null;
   const identities = accounts.map((a) => a.email);
-  const fields = replyFields(req.kind, req.detail, account, { identities });
+  const fields = replyFields(req.kind, req.detail, account, { identities, ...(pinned ? { sourceId: pinned.id } : {}) });
   if (req.kind !== "forward") return { fields, stored: null, missing: [], within };
-  // the files the message shows (not the pictures in its text) that have no bytes here
-  const source = answered(req.detail, identitiesIn(req.detail, [account.email, ...identities]));
+  if (req.to?.trim()) fields.toText = req.to.trim();
+  // the files the message shows (not the pictures in its text) that have no bytes here: the pinned one's, if pinned
+  const source = pinned ?? answered(req.detail, identitiesIn(req.detail, [account.email, ...identities]));
   const missing = messageParts(source.bodyHtml, source.attachments).files.filter((a) => !a.assetId).map((a) => attachmentFilename(a.filename));
   return { fields, stored: null, missing, within };
 }

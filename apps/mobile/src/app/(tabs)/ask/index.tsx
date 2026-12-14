@@ -1,19 +1,26 @@
+import { draftingOffered } from "@terno/client/ai-offer";
 import { appleOfferView } from "@terno/client/apple-purchase";
-import { canAsk, sourcesOf, type AskState } from "@terno/client/ask-session";
-import { listDate } from "@terno/client/format";
-import type { AskSourceRef, AskSourceView } from "@terno/core";
-import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
+import { canAsk, sourcesOf, type AskLanding, type AskState } from "@terno/client/ask-session";
+import { initials, listDate } from "@terno/client/format";
+import { resolveSignature } from "@terno/client/signature-choice";
+import type { AskChoiceOption, AskSourceRef, AskSourceView, AskTaskReminded } from "@terno/core";
+import { ASK_QUESTION_MAX, ASK_TURNS_MAX, isFullEmail } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useFocusEffect, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from "react-native";
+import { AppState, Keyboard, KeyboardAvoidingView, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
-import { askedAt, askItems, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, sameItem, tapSource, toEndShown, type AskItem } from "../../../lib/ask";
+import { useClient } from "../../../client-context";
+import { askedAt, askItems, askSessionLive, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, sameItem, tapSource, toEndShown, wroteDay, type AskItem } from "../../../lib/ask";
+import { landAsk } from "../../../lib/ask-land";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
+import { composer } from "../../../lib/composer";
+import { draftToOpen } from "../../../lib/draft-open";
+import { remindedSaid } from "../../../lib/reminders";
 import { haptic } from "../../../lib/haptics";
 import { useKeyboardShown } from "../../../lib/keyboard";
 import { arrivedOnAsk } from "../../../lib/tab-feedback";
@@ -21,9 +28,10 @@ import { useMailbox } from "../../../lib/mailbox-context";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
 import { ASK_HISTORY_ROUTE, readerHref } from "../../../routes";
-import { metrics, usePalette } from "../../../theme";
-import { Answer, Working } from "../../../ui/ask-answer";
+import { markOf, metrics, usePalette } from "../../../theme";
+import { Answer, Trail, Working } from "../../../ui/ask-answer";
 import { AskIcon } from "../../../ui/ask-icon";
+import { Avatar, colorOf } from "../../../ui/avatar";
 import { barTitled } from "../../../ui/bar-title";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions, HeaderClose, type HeaderAction } from "../../../ui/header-actions";
@@ -31,6 +39,7 @@ import { Icon } from "../../../ui/icon";
 import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
 import { overlayStack } from "../../../ui/overlay-stack";
 import { useReduceMotion } from "../../../ui/reduce-motion";
+import { openRemindSheet } from "../../../ui/remind-sheet";
 import { snack } from "../../../ui/snack-store";
 import { type } from "../../../ui/type";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -190,6 +199,61 @@ function AskPage() {
   const retry = useCallback(() => session.retry(), [session]);
   const older = useCallback(() => session.searchOlder(), [session]);
   const stop = useCallback(() => session.stop(), [session]);
+  // plan 448: what a task lands on, acted on here: the composer, filled, or the reminder sheet; a reminder set, said
+  const client = useClient();
+  const boot = useBoot();
+  const bootNow = useRef(boot);
+  useLayoutEffect(() => {
+    bootNow.current = boot;
+  });
+  const land = useCallback(
+    (landing: AskLanding) => {
+      Keyboard.dismiss();
+      haptic.act();
+      if ("remind" in landing) return openRemindSheet(client, landing.remind.threadId, landing.remind.at);
+      const b = bootNow.current;
+      const accounts = b?.accounts ?? [];
+      const offer = { devAi: b?.devAi ?? null, settings: b?.settings ?? null, accounts };
+      const scope = landing.handoff.accounts;
+      void landAsk(landing.handoff, {
+        rpc: client,
+        accounts,
+        now: (fields) => ({ offered: draftingOffered(offer, fields.accountId), signature: resolveSignature(fields, accounts, b?.signatures ?? null)?.text ?? null }),
+        still: () => askSessionLive(session),
+      }).then((landed) => {
+        // it couldn't be done: said under the request, its words back in the field for another go
+        if (landed.kind === "said") return session.note(landing.question, landed.text);
+        if (landed.kind !== "exists") return;
+        // the conversation's own draft is the user's: offered as it's stored now, never written over (Codex 8)
+        snack.showWith(t("mobile.ask.draftWaiting"), t("common.open"), async () => {
+          const next = draftToOpen(await client.call("drafts.list", {}).catch(() => null), landed.draft.id);
+          if (next.kind === "open") await composer.open(client, { kind: "draft", draft: next.draft }, bootNow.current?.accounts ?? [], scope, { idle: true });
+        });
+      });
+    },
+    [client, session],
+  );
+  const reminded = useCallback(
+    (r: AskTaskReminded) => {
+      const said = remindedSaid(client, r, (text) => void snack.show(text));
+      haptic.act();
+      snack.show(said.text, said.undo);
+    },
+    [client],
+  );
+  // in front: this page focused, the app active and no composer over it; else a landing waits for a tap (Codex 9)
+  useEffect(() => session.host({ showing: () => navigation.isFocused() && AppState.currentState === "active" && !composer.current(), land, reminded }), [session, navigation, land, reminded]);
+  const takeLanding = useCallback(() => {
+    const landing = session.takeLanding();
+    if (landing) land(landing);
+  }, [session, land]);
+  const choose = useCallback((optionId: string) => {
+    if (!session.choose({ optionId })) return;
+    haptic.act();
+    Keyboard.dismiss();
+    const requestId = session.state().running?.requestId;
+    pending.current = requestId ? { kind: "request", id: requestId } : null;
+  }, [session]);
   // plan 400 (Astra's review, 22), every question since plan 438: the one just sent, by its request, goes to the top of
   // the page once it's laid out and the room under it lets it; a conversation opened from the past ones, its last
   // question. Read from FlashList's own committed layout, never a row's onLayout, which a recycled row may not send again
@@ -327,8 +391,11 @@ function AskPage() {
     wasRunning.current = !!state.running;
   }, [state.running]);
   const send = useCallback((question: string) => {
-    if (!canAsk(session.state(), question)) return false;
-    if (!session.ask(question)) return false;
+    // plan 448: a full address answers a choice that takes one; anything else is a new question, which ends the choice
+    const held = session.state().choice;
+    const answered = held?.choice.allowEmail && isFullEmail(question.trim()) ? session.choose({ email: question }) : null;
+    if (answered === false) return false;
+    if (answered === null && (!canAsk(session.state(), question) || !session.ask(question))) return false;
     haptic.act();
     // the answer gets the page (Neon's review)
     Keyboard.dismiss();
@@ -339,7 +406,9 @@ function AskPage() {
   const data = useMemo((): ListItem[] => (items.length ? [...items, ROOM] : items), [items]);
   const keyboard = useKeyboardShown();
   const reduced = useReduceMotion();
-  const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice;
+  const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice && !state.choice && !state.landing;
+  // plan 448: the field while a choice is open: an address it takes, or (otherwise) something else to ask
+  const choiceField = state.choice ? (state.choice.choice.allowEmail ? (state.choice.choice.options.length ? "orAddress" : "address") : "ask") : null;
   return (
     <>
       {!empty && <HeaderClose onPress={close} />}
@@ -374,7 +443,7 @@ function AskPage() {
             ) : null
           }
           renderItem={({ item, index }) =>
-            item.kind === "room" ? <View style={{ height: room + CONTENT_END }} /> : <Row item={item} top={index === 0} onRetry={retry} onOlder={older} onSource={openSource} onCite={cite} />
+            item.kind === "room" ? <View style={{ height: room + CONTENT_END }} /> : <Row item={item} top={index === 0} onRetry={retry} onOlder={older} onSource={openSource} onCite={cite} onChoose={choose} onLanding={takeLanding} />
           }
         />
         {/* what's typed belongs to this conversation: the X, another opened, or another Space's Ask starts the field
@@ -391,7 +460,8 @@ function AskPage() {
           <Composer
             conversation={followUpKey(session, visit)}
             bottom={bottom}
-            first={state.turns.length === 0 && !state.running}
+            first={state.turns.length === 0 && !state.running && !state.choice}
+            choice={choiceField}
             running={!!state.running}
             busy={state.opening}
             full={state.turns.length >= ASK_TURNS_MAX}
@@ -406,10 +476,10 @@ function AskPage() {
   );
 }
 
-type RowProps = { item: AskItem; top: boolean; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void };
+type RowProps = { item: AskItem; top: boolean; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void; onChoose: (optionId: string) => void; onLanding: () => void };
 
 /** a row draws again only when it changed (`sameItem`), never for a word streamed under it: its handlers never change */
-const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite }: RowProps) {
+const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite, onChoose, onLanding }: RowProps) {
   const p = usePalette();
   switch (item.kind) {
     case "question":
@@ -443,6 +513,27 @@ const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite }:
           <Pill label={t("ask.older.servers")} icon="history" onPress={onOlder} />
         </View>
       );
+    case "choice":
+      // plan 448: the trail so far, then what it asks, where the answer would stand
+      return (
+        <View style={styles.choice}>
+          <Trail lines={item.trail} />
+          <Text accessibilityRole="header" style={[type.body, styles.lead, { color: p.ink }]}>
+            {item.lead}
+          </Text>
+        </View>
+      );
+    case "option":
+      return <OptionRow option={item.option} of={item.of} onPress={() => onChoose(item.option.id)} />;
+    case "landing":
+      return (
+        <View style={styles.status}>
+          <Text style={[type.subhead, { color: p.ink2 }]}>{item.text}</Text>
+          <View style={styles.retry}>
+            <Pill filled label={item.action} onPress={onLanding} />
+          </View>
+        </View>
+      );
     case "status":
       return (
         <View style={styles.status}>
@@ -456,6 +547,43 @@ const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite }:
       );
   }
 }, (was, now) => was.top === now.top && sameItem(was.item, now.item));
+
+/**
+ * Plan 448: one of a choice's options, in the source rows' shape (no dividers, 48 pt at least): a person with their tinted
+ * face and address; an account with its diamond, its address and when it last wrote to them; an email with its subject
+ * and day over who wrote it and its opening words. A tap answers the choice.
+ */
+function OptionRow({ option: o, of, onPress }: { option: AskChoiceOption; of: "person" | "from" | "source"; onPress: () => void }) {
+  const p = usePalette();
+  const boot = useBoot();
+  const account = o.accountId === undefined ? undefined : boot?.accounts.find((a) => a.id === o.accountId);
+  const when = o.at !== undefined ? listDate(o.at) : o.wrote !== undefined ? t("ask.task.choice.wrote", { day: wroteDay(o.wrote) }) : null;
+  const under = of === "source" ? [o.detail, o.snippet].filter(Boolean).join(" · ") : o.detail !== o.title ? o.detail : "";
+  return (
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[o.title, under, when].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [styles.source, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
+      {of === "person" ? (
+        <Avatar initials={initials(o.title || o.detail)} color={colorOf(o.detail || o.title)} size={32} />
+      ) : of === "from" ? (
+        <View style={styles.mark}>
+          <View style={[styles.diamond, { backgroundColor: markOf(p, account?.color) }]} />
+        </View>
+      ) : null}
+      <View style={styles.sourceMain}>
+        <View style={styles.l1}>
+          <Text numberOfLines={1} style={[type.subhead, styles.from, { color: p.ink }]}>
+            {o.title}
+          </Text>
+          {o.at !== undefined && when ? <Text style={[type.footnote, { color: p.snippet }]}>{when}</Text> : null}
+        </View>
+        {under || (o.wrote !== undefined && when) ? (
+          <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
+            {[under, o.at === undefined ? when : null].filter(Boolean).join(" · ")}
+          </Text>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
 
 /**
  * A source as a quiet mail row: its number as the answer cites it, in a small round tile, then who and when over the
@@ -497,7 +625,7 @@ function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; 
  * keyboard while it's up (Android's tab screens end above their bar). Its height lifts the snack over it while the page
  * is shown (`overlayStack`'s foot).
  */
-const Composer = memo(function Composer({ conversation, bottom, first, running, busy, full, notice, focus, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; focus: number; onSend: (question: string) => boolean; onStop: () => void }) {
+const Composer = memo(function Composer({ conversation, bottom, first, running, busy, full, notice, choice, focus, onSend, onStop }: { conversation: string; bottom: number; first: boolean; running: boolean; busy: boolean; full: boolean; notice: AskState["notice"]; choice: "address" | "orAddress" | "ask" | null; focus: number; onSend: (question: string) => boolean; onStop: () => void }) {
   const p = usePalette();
   // Stop tapped: it fades at once, while the answer's end comes back from the Mac or the phone's engine (Neon's council);
   // still a button, so a stop that didn't reach the engine can be tapped again (Astra's code review, 2)
@@ -532,13 +660,15 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
   const send = () => {
     if (can && onSend(text)) setText("");
   };
-  const placeholder = full ? t("mobile.ask.turnLimit") : first ? t("ask.placeholder") : t("ask.followUp");
+  const placeholder = full ? t("mobile.ask.turnLimit") : choice === "address" ? t("mobile.ask.typeAddress") : choice === "orAddress" ? t("mobile.ask.orTypeAddress") : choice === "ask" ? t("ask.task.field") : first ? t("ask.placeholder") : t("ask.followUp");
+  // plan 448 (Codex 11): an address answers on Return as on Send; otherwise Return adds a line
+  const address = choice === "address" || choice === "orAddress";
   return (
     <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: keyboard ? 8 : 12 + under, backgroundColor: p.bg }]}>
       <View style={[styles.box, { backgroundColor: p.fill, borderColor: p.hair }]}>
         <TextInput
           ref={field}
-          accessibilityLabel={first ? t("ai.ask.title") : t("ask.followUp")}
+          accessibilityLabel={choice ? placeholder : first ? t("ai.ask.title") : t("ask.followUp")}
           value={text}
           onChangeText={setText}
           placeholder={placeholder}
@@ -546,7 +676,10 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
           editable={!full}
           maxLength={ASK_QUESTION_MAX}
           multiline
-          submitBehavior="newline"
+          submitBehavior={address ? "submit" : "newline"}
+          onSubmitEditing={address ? send : undefined}
+          autoCapitalize={address ? "none" : "sentences"}
+          autoCorrect={!address}
           // five lines, then it scrolls: the platform's own line at the system's text size (Astra's code review, 8)
           style={[type.body, styles.field, { color: p.ink, maxHeight: 5 * (type.body.lineHeight ?? 22) * PixelRatio.getFontScale() + 2 * FIELD_PAD }]}
         />
@@ -595,6 +728,11 @@ const styles = StyleSheet.create({
   retry: { flexDirection: "row", marginTop: 8 },
   source: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingVertical: 6, paddingHorizontal: metrics.gutter },
   firstSource: { marginTop: 8 },
+  choice: { paddingHorizontal: metrics.gutter, paddingTop: 16, paddingBottom: 6 },
+  lead: { fontWeight: "500" },
+  // a diamond in a face's box, so the names start where a face's row's do
+  mark: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  diamond: { width: 9, height: 9, borderRadius: 1.5, transform: [{ rotate: "45deg" }] },
   n: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   nText: { fontSize: 12, fontWeight: "600" },
   sourceMain: { flex: 1, minWidth: 0 },

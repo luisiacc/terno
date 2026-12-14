@@ -2,7 +2,7 @@ import { draftingOffered } from "@terno/client/ai-offer";
 import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
 import { changeFrom, emptyMessage, sendDraft } from "@terno/client/send-draft";
-import { canWaitForReply, type Later } from "@terno/client/send-later";
+import { canWaitForReply, sendsAt, type Later } from "@terno/client/send-later";
 import { reminderWhen } from "@terno/client/when";
 import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/signature-choice";
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
@@ -417,6 +417,16 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const tools = composerTools(screenWidth, offered);
   const more = () => pick(undefined, [{ key: "write", label: t("aiDraft.button"), onPress: () => setSheet(true) }, ...attachChoices.map((c): MenuEntry => ({ key: c.label, label: c.label, onPress: c.run }))]);
 
+  /**
+   * Plan 448: the time Ask's sentence named exactly, while it's ahead, is what Send schedules (a guess is only offered in
+   * Send later); looked at again as Send is pressed, so one gone by sends as Send does
+   */
+  const exactAt = sendsAt(open.asked, Date.now());
+  const askedLater = (): Later | undefined => {
+    const at = sendsAt(open.asked, Date.now());
+    return at !== null ? { at } : undefined;
+  };
+
   const openLater = () => {
     if (held) return;
     // the sheet sits at the page's foot: the keyboard would cover its times (Codex review 5)
@@ -468,13 +478,16 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
               <Icon name="attachment" size={18} color={p.ink} />
             </Pressable>
           )}
-          <SendButton ref={sendButton} sending={sending} held={held} onSend={() => void send()} onLater={openLater} />
+          <SendButton ref={sendButton} sending={sending} held={held} label={exactAt !== null ? t("sendLater.asked", { when: reminderWhen(exactAt) }) : undefined} onSend={() => void send(false, askedLater())} onLater={openLater} />
         </View>
         {/* by Send, never at the top of a long draft scrolled away (plan 400, Astra's review 15) */}
         {problem ? (
           <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.subhead, styles.problem, { color: p.danger }]}>
             {problem}
           </Text>
+        ) : exactAt !== null ? (
+          // plan 448: the time Ask's sentence named is what Send does, said by it (the desktop's Send says it on itself)
+          <Text style={[type.footnote, styles.tip, { color: p.ink2 }]}>{t("mobile.compose.sendsAt", { when: reminderWhen(exactAt) })}</Text>
         ) : tip ? (
           <Text style={[type.footnote, styles.tip, { color: p.ink2 }]}>{t("mobile.sendLater.tip")}</Text>
         ) : null}
@@ -627,7 +640,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
           </KeyboardBar>
         ) : null}
       </View>
-      {laterShown ? <SendLaterSheet reply={canWaitForReply(f)} onLater={pickLater} onNow={sendNow} onClose={closeLater} /> : null}
+      {laterShown ? <SendLaterSheet reply={canWaitForReply(f)} asked={open.asked} onLater={pickLater} onNow={sendNow} onClose={closeLater} /> : null}
       {writeShown ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} words={f.bodyText.trim().length > 0} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={closeSheet} /> : null}
     </View>
   );

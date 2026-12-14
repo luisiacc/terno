@@ -13,7 +13,8 @@ import { useRpc } from "../lib/use-rpc";
 import { metrics, usePalette } from "../theme";
 import { useMenuSheetClose } from "./action-sheet";
 import { useOwnedMenu } from "./menu-store";
-import { pickOnAndroid, PickWhen, UnlessReplyRow } from "./send-later";
+import { UnlessReplyRow } from "./send-later";
+import { pickOnAndroid, PickWhen } from "./sheet-rows";
 import { snack } from "./snack-store";
 import { type } from "./type";
 

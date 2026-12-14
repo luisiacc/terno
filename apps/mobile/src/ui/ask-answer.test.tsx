@@ -32,7 +32,7 @@ const { Working } = await import("./ask-answer");
 
 let root: Root;
 let host: HTMLDivElement;
-const running = (text: string) => ({ requestId: "r1", question: "When?", text, chunks: [], searchingOlder: false, older: null, reading: null });
+const running = (text: string) => ({ requestId: "r1", question: "When?", text, chunks: [], searchingOlder: false, older: null, reading: null, step: null, done: [] });
 const draw = (text: string) => act(() => root.render(createElement(Working, { running: running(text) })));
 /** words drawn faint: an ink with an alpha */
 const faint = () => [...host.querySelectorAll("span")].filter((s) => /^#[0-9a-f]{8}$/i.test(s.dataset.ink ?? ""));

@@ -200,7 +200,8 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).toMatch(/onScrollEndDrag=\{scrollEnded\}\n\s+onMomentumScrollEnd=\{scrollEnded\}/);
     // a commit before the page has drawn the question just sent keeps it to bring up
     expect(ask).toMatch(/if \(want\.kind === "last" \|\| session\.state\(\)\.running\?\.requestId !== want\.id\) pending\.current = null;/);
-    expect(ask).toMatch(/first=\{state\.turns\.length === 0 && !state\.running\}/);
+    // plan 448: a task's question back isn't a first question either
+    expect(ask).toMatch(/first=\{state\.turns\.length === 0 && !state\.running && !state\.choice\}/);
     expect(ask).toMatch(/if \(view\?\.state === "gone" \|\| tapping\.current\) return;/);
     // an answer's Copied is its own, never a recycled cell's; Stop stays a button after it's tapped (Astra's code review, 6 and 2)
     expect(ask).toMatch(/<Answer key=\{item\.turn\.id\} turn=\{item\.turn\}/);

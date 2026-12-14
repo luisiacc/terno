@@ -1,7 +1,8 @@
-import { createAskSession, sourcesOf, type AskRunning, type AskSession, type AskState } from "@terno/client/ask-session";
-import { listDate } from "@terno/client/format";
+import { createAskSession, sourcesOf, type AskLanding, type AskRunning, type AskSession, type AskState } from "@terno/client/ask-session";
+import { choiceLead, stepText, trailText } from "@terno/client/ask-task-words";
+import { dayDate, listDate } from "@terno/client/format";
 import type { RpcLike } from "@terno/client/rpc";
-import type { AskSourceRef, AskSourceView, AskTurn } from "@terno/core";
+import type { AskChoice, AskChoiceOption, AskSourceRef, AskSourceView, AskTurn } from "@terno/core";
 import { t } from "@terno/i18n";
 
 /**
@@ -26,6 +27,9 @@ export function askSession(client: RpcLike, accounts?: readonly number[]): AskSe
   return held.session;
 }
 
+/** plan 448 (Codex 9): still the conversation the phone holds (not let go for another mailbox or space) */
+export const askSessionLive = (session: AskSession): boolean => held.session === session;
+
 /** another mailbox opens: the conversation, its stream and its events go */
 export function clearAsk(): void {
   armed = null;
@@ -48,7 +52,13 @@ export type AskItem =
   | { kind: "running"; key: string; running: AskRunning }
   /** `retry`: Try Again, which asks once more what failed (`session.retry`) */
   | { kind: "status"; key: string; text: string; retry?: true }
-  | { kind: "older"; key: string };
+  | { kind: "older"; key: string }
+  /** plan 448: a task's question back: its trail so far, then what it asks */
+  | { kind: "choice"; key: string; lead: string; trail: readonly string[] }
+  /** plan 448: one of its options, a row of its own (a tap answers it) */
+  | { kind: "option"; key: string; option: AskChoiceOption; of: AskChoice["kind"] }
+  /** plan 448: a task's landing that came while Ask wasn't in front, with the way to it */
+  | { kind: "landing"; key: string; text: string; action: string };
 
 export function askItems(s: AskState): AskItem[] {
   const items: AskItem[] = [];
@@ -65,6 +75,19 @@ export function askItems(s: AskState): AskItem[] {
     }
   });
   const last = s.turns.at(-1);
+  // a task's question back, under its request: the last turn's own lines (nothing found, older mail) are old news by now
+  if (s.choice && !s.running) {
+    const { question, choice, done } = s.choice;
+    items.push({ kind: "question", key: `q:choice:${choice.token}`, text: question });
+    items.push({ kind: "choice", key: `choice:${choice.token}`, lead: choiceLead(choice), trail: done.map(trailText) });
+    choice.options.forEach((option) => items.push({ kind: "option", key: `o:${choice.token}:${option.id}`, option, of: choice.kind }));
+    return items;
+  }
+  if (s.landing && !s.running) {
+    items.push({ kind: "question", key: "q:landing", text: s.landing.question });
+    items.push({ kind: "landing", key: "landing", ...landingWords(s.landing) });
+    return items;
+  }
   if (s.running) {
     // a follow-up's question heads its answer; Search older mail is the last question's, already there
     if (!s.running.searchingOlder) items.push({ kind: "question", key: `q:${s.running.requestId}`, text: s.running.question });
@@ -114,7 +137,31 @@ export function sameItem(a: AskItem, b: AskItem): boolean {
       return a.running === (b as typeof a).running;
     case "older":
       return true;
+    case "choice":
+      return a.lead === (b as typeof a).lead && a.trail.length === (b as typeof a).trail.length && a.trail.every((x, i) => x === (b as typeof a).trail[i]);
+    case "option":
+      return a.option === (b as typeof a).option;
+    case "landing":
+      return a.text === (b as typeof a).text && a.action === (b as typeof a).action;
   }
+}
+
+/** when an account last wrote to them, as a day: "today", "yesterday", "Dec 3" (the desktop's) */
+export function wroteDay(ms: number, now = Date.now()): string {
+  const day = new Date(now);
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  if (ms >= start) return t("date.today").toLowerCase();
+  if (ms >= new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1).getTime()) return t("date.yesterday").toLowerCase();
+  return dayDate(ms, now);
+}
+
+/** a landing's line and its way (the desktop's ReadyDraft words): a draft to write, or a reminder's time to choose */
+export function landingWords(l: AskLanding): { text: string; action: string } {
+  if ("remind" in l) return { text: t("ask.task.readyRemind"), action: t("ask.task.pickReminder") };
+  // a handoff always names whom it's for
+  const who = l.handoff.to[0];
+  const name = who ? who.name || who.email : "";
+  return { text: t("ask.task.readyDraft", { name }), action: t("ask.task.openDraft", { name }) };
 }
 
 /**
@@ -167,8 +214,9 @@ export const leftConversation = (was: Shown, now: Shown): boolean => now.opens !
 /** Plan 438 (Astra's code review, 4): a past conversation opened since the last one shown at its last question, now on the page */
 export const openedFromPast = (shownAt: number, now: Pick<AskState, "opening" | "turns"> & { opens: number }): boolean => now.opens !== shownAt && !now.opening && now.turns.length > 0;
 
-/** what a running answer says while no words have come: reading N, looking in older mail (how far), or looking */
+/** what a running answer says while no words have come: a task's step, reading N, looking in older mail (how far), or looking */
 export function lookingSaid(running: AskRunning): string {
+  if (running.step) return stepText(running.step);
   if (running.reading !== null) return t("ask.reading", { count: running.reading });
   if (running.searchingOlder) return running.older ? t("ask.older.progress", { done: running.older.done, total: running.older.total }) : t("ask.older.looking");
   return t("ask.looking");
@@ -176,9 +224,12 @@ export function lookingSaid(running: AskRunning): string {
 
 /**
  * The field after a stop before the first word: the question back in it, so it isn't lost (Astra's review of steps 5 and
- * 6, 12), unless something else was typed since.
+ * 6, 12), unless something else was typed since; a task that wasn't done too (plan 448), to change and send again.
  */
-export const refill = (field: string, notice: AskState["notice"]): string => (notice?.stopped && !field.trim() ? notice.question : field);
+export const refill = (field: string, notice: AskState["notice"]): string => ((notice?.stopped || notice?.edit) && !field.trim() ? notice.question : field);
+
+/** plan 448: a task's trail while it runs: the steps done and what was chosen, each a line */
+export const runningTrail = (running: AskRunning): string[] => running.done.map(trailText);
 
 /** a source tapped once while in Spam or Trash, by its conversation's session: the next tap on it opens it */
 let armed: { session: AskSession; messageId: number } | null = null;
