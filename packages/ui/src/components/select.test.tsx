@@ -53,7 +53,7 @@ describe("Select", () => {
 
   // plan 460: its list opened from the keyboard is there at once; a pointer's still springs in
   it("opened by a key its list is still; by the pointer it moves", async () => {
-    const open = async (how: (trigger: HTMLElement) => void) => {
+    const open = async (how: (trigger: HTMLElement) => void | Promise<void>) => {
       const host = document.createElement("div");
       document.body.append(host);
       const root = createRoot(host);
@@ -80,17 +80,22 @@ describe("Select", () => {
       };
       const trigger = host.querySelector<HTMLElement>("[role=combobox]")!;
       act(() => trigger.focus());
-      await act(async () => how(trigger));
+      await act(async () => await how(trigger));
+      // open, not only mounted (Base UI mounts a closed select's list on focus)
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
       const list = document.querySelector("[data-testid=list]");
       expect(list).not.toBeNull();
+      expect(list!.hasAttribute("data-open")).toBe(true);
       return /\banimate-in\b/.test(list!.className);
     };
     expect(await open((t) => void t.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })))).toBe(false);
     cleanup?.();
     expect(
-      await open((t) => {
+      await open(async (t) => {
         t.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }));
         t.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 1 }));
+        // (a mouse press opens it on the next frame)
+        await new Promise((r) => requestAnimationFrame(() => r(undefined)));
       }),
     ).toBe(true);
   });

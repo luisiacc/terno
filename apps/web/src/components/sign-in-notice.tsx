@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { clearAttemptError, needsGoogleScript, noticeAccounts, prepareGoogle, putOff, sendOnly, useSignIn } from "~/lib/sign-in";
 import { useApp } from "~/state/app";
 import SignInPanel from "./sign-in-panel";
+import { useOpenedByKey } from "~/lib/input-way";
 
 /** on the web, Google's script before the click: an account needs it now */
 function usePrepare(accounts: readonly Account[]): void {
@@ -45,6 +46,8 @@ export function SignInNotice() {
 
 function Notice({ accounts }: { accounts: Account[] }) {
   const [open, setOpen] = useState(false);
+  // plan 460 (Codex code review): opened by the app too (a parked send's Sign in), each opening reads how, a key or not
+  const still = useOpenedByKey(open);
   const card = useRef<HTMLDivElement>(null);
   const request = useSignIn((s) => s.request);
   usePrepare(accounts);
@@ -95,7 +98,7 @@ function Notice({ accounts }: { accounts: Account[] }) {
           </PopoverTrigger>
           {/* off the card, not the line inside it: its edge on the card's, the popover's 8 px clear of its hairline. On the
               left the card's own inset from the window is the margin (plan 160's 12 px would push it off the card's line) */}
-          <PopoverContent anchor={card} side="top" align="start" collisionPadding={COLLISION} className="max-h-(--available-height) w-80 max-w-(--available-width) gap-3 overflow-y-auto" data-testid="sign-in-popover" data-sign-in-ui>
+          <PopoverContent still={still} anchor={card} side="top" align="start" collisionPadding={COLLISION} className="max-h-(--available-height) w-80 max-w-(--available-width) gap-3 overflow-y-auto" data-testid="sign-in-popover" data-sign-in-ui>
             <SignInPanel accounts={accounts} onLater={later} />
           </PopoverContent>
         </Popover>
@@ -123,6 +126,8 @@ export function openSignInMarker(account: Account): void {
  */
 export function SignInMarker({ account }: { account: Account }) {
   const [open, setOpen] = useState(false);
+  // plan 460 (Codex code review): opened by the account menu's Sign In Again… too, each opening reads how, a key or not
+  const still = useOpenedByKey(open);
   // plan 106: the account menu's Sign In Again… opens this one; only while it's here (nothing waits for a later one)
   useEffect(() => {
     const show = () => setOpen(true);
@@ -164,6 +169,7 @@ export function SignInMarker({ account }: { account: Account }) {
         <TooltipContent side="right">{label}</TooltipContent>
       </Tooltip>
       <PopoverContent
+        still={still}
         side="right"
         align="start"
         sideOffset={8}

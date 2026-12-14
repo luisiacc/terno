@@ -6,6 +6,7 @@ import { Fragment, useRef, useState, type RefObject } from "react";
 import { reminderWhen } from "~/lib/when";
 import { cancelElsewhere, editScheduled, rescheduleScheduled, scheduledLabel, scheduledParts, setScheduledUnlessReply, useScheduled } from "~/lib/scheduled";
 import { useHoldsKeys } from "~/lib/holds-keys";
+import { useOpenedByKey } from "~/lib/input-way";
 import { SendLaterPicker } from "./send-later-picker";
 
 /**
@@ -17,12 +18,14 @@ export function ScheduledPopover({ s, align, children, open: given, onOpenChange
   const open = given ?? own;
   const setOpen = (next: boolean) => (onOpenChange ?? setOwn)(next);
   useHoldsKeys(open);
+  // plan 460 (Codex code review): opened by its owner (a menu's row chosen), it mounts open, so its root never hears how
+  const keyed = useOpenedByKey(open);
   // opens on the menu itself, no row lit: Send now is never a Return away on a reply held on purpose (rating round 2)
   const start = useRef<HTMLElement | null>(null);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {children?.(open)}
-      <PopoverContent side="bottom" align={align} sideOffset={4} anchor={anchor} finalFocus={finalFocus} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="scheduled-popover" aria-label={t("sendLater.title")}>
+      <PopoverContent still={given === undefined ? undefined : keyed} side="bottom" align={align} sideOffset={4} anchor={anchor} finalFocus={finalFocus} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="scheduled-popover" aria-label={t("sendLater.title")}>
         <SendLaterPicker
           start={start}
           current={s}
@@ -47,10 +50,12 @@ export function ElsewherePopover({ e, align, children, open: given, onOpenChange
   const open = given ?? own;
   const setOpen = (next: boolean) => (onOpenChange ?? setOwn)(next);
   useHoldsKeys(open);
+  // plan 460 (Codex code review): opened by its owner (a menu's row chosen), it mounts open, so its root never hears how
+  const keyed = useOpenedByKey(open);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {children?.(open)}
-      <PopoverContent side="bottom" align={align} sideOffset={4} anchor={anchor} finalFocus={finalFocus} className="w-72 gap-2 rounded-menu p-1.5" data-testid="elsewhere-popover" aria-label={t("sendLater.elsewhere")}>
+      <PopoverContent still={given === undefined ? undefined : keyed} side="bottom" align={align} sideOffset={4} anchor={anchor} finalFocus={finalFocus} className="w-72 gap-2 rounded-menu p-1.5" data-testid="elsewhere-popover" aria-label={t("sendLater.elsewhere")}>
         <div className="flex flex-col gap-0.5 px-2 pt-1">
           <p className="text-xs text-muted-foreground">{t("sendLater.elsewhere")}</p>
           <p className="text-xs text-muted-foreground" data-testid="elsewhere-when">

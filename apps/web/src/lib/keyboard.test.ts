@@ -33,6 +33,8 @@ vi.mock("~/rpc/connection", () => ({
   },
 }));
 vi.mock("~/components/thread-list", () => ({ listScroller: {}, focusSearch() {} }));
+const keyed = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/input-way", async (actual) => ({ ...(await actual<typeof import("~/lib/input-way")>()), markKeyed: keyed }));
 vi.mock("~/components/snack-dock", () => ({ focusDock: () => false, inDock: () => false, dockCameFrom: () => null }));
 vi.mock("~/components/thread-menu", () => ({ openMenuForSelection() {} }));
 vi.mock("~/components/category-snackbar", () => ({ snackbarControls: { current: null } }));
@@ -363,6 +365,19 @@ describe("Help's commands (plan 333)", () => {
     expect(useTips.getState().pending).toBeNull();
     delete w.ternoDesktop;
     uninstall();
+  });
+});
+
+describe("a desktop menu's command (plan 460, the Codex code review)", () => {
+  it("counts as a key: ⌘P's command after a click opens the sheet at once, though its key comes later or never", () => {
+    let menu!: (command: string) => void;
+    (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
+    const uninstall = installKeyboard();
+    keyed.mockClear();
+    menu("list.toggleUnread");
+    expect(keyed).toHaveBeenCalledOnce();
+    uninstall();
+    delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
   });
 });
 

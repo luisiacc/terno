@@ -662,6 +662,8 @@ test.describe("People's filter and People in a focused account (plan 287)", () =
       await page.getByTestId("people-filter-custom").focus();
       await page.keyboard.press("Enter");
       await expect(picker).toBeVisible();
+      // plan 460 (Codex code review #3): by Enter it's there at once (a click, below, moves it in)
+      await expect(picker).not.toHaveClass(/\banimate-in\b/);
       await expect(dayButton(0)).toBeFocused();
       await expect(dayButton(0)).toHaveAttribute("aria-label", /^Today, \w+day, October 22, 2026/);
       await expect(picker).toContainText("Last email between");
@@ -689,6 +691,7 @@ test.describe("People's filter and People in a focused account (plan 287)", () =
       await openMenu(page);
       await expect(page.getByTestId("people-filter-custom")).toHaveAttribute("aria-checked", "true");
       await page.getByTestId("people-filter-custom").click();
+      await expect(picker).toHaveClass(/\banimate-in\b/);
       await expect(dayButton(-3)).toBeFocused();
       await expect(page.getByTestId("people-range-said")).toContainText("3 days");
       await dayButton(-6).click();

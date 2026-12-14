@@ -256,3 +256,24 @@ digest's Escape, from the app and from a designed mail's frame, starts no transi
 8. "Pick a date…" from a menu opens a picker the app controls: both added (tasks and follow-ups).
 9. Selects through their root; ⌘P's print sheet added.
 10. "Checked and kept" corrected (animations at `--motion-base`; setup's 240 ms; the located message's 2 s ring).
+
+### Changes after the Codex code review (third pass)
+
+1. A mail frame whose document is replaced (its pictures loaded, its quote opened) kept its window but lost the
+   listeners: they're now on the frame's document, once per document (`installInputWay(doc)`).
+2. Desktop ⌘P: the menu's command can arrive before the key, after a click. Every menu command now counts as a key
+   (`markKeyed()` in `keyboard.ts`'s `onCommand`, beside `keyUsed`).
+3. People's Custom range… by Enter: its picker (`people-range.tsx`) is opened by the menu, so it latches the key
+   (`useOpenedByKey(open)`).
+4. The drafts strip's scheduled sends (this device's and others'), opened by their owner already open, latch the key.
+5. The sign-in popovers (the sidebar's notice and an account's marker), opened by the app too (a parked send's Sign in,
+   the account menu's Sign in again…), read each opening: by a key at once, by the pointer moving, whatever opened them
+   last.
+6. Not changed: an answer pinned over a pinned one replaces it in the same card, which never re-entered (before this
+   plan either); the card enters once per pin.
+7. The Select test now checks the list is open (`aria-expanded`, `data-open`) before its motion; the pointer's press
+   opens it a frame later.
+8. The listener test counts registrations, per document, and a second document in the same frame.
+
+Each has a test that fails without its fix (unit: input-way, keyboard, scheduled-popover; e2e: people-view,
+account-menu).

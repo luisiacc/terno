@@ -10,19 +10,26 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 /** how recent a key must be to have opened what's mounting (a press answers within a frame or two; a busy one later) */
 const KEYED_MS = 1000;
 let keyedAt = Number.NEGATIVE_INFINITY;
-/** the windows listened to: the app's, and each mail frame's (its keys never reach the app's window) */
-const heard = new WeakSet<Window>();
+/** what's listened to: the app's window, and each mail frame's document (its keys never reach the app's window; a frame
+ * whose document is replaced, its pictures loaded or its quote opened, gets a new one to listen to) */
+const heard = new WeakSet<EventTarget>();
 
-export function installInputWay(win: Window = window): void {
-  if (heard.has(win)) return;
-  heard.add(win);
+export function installInputWay(target: Window | Document = window): void {
+  if (heard.has(target)) return;
+  heard.add(target);
   // capture: a handler that stops a key (the list's j/k, the composer's shortcuts) must not hide it from here
-  win.addEventListener("keydown", (e) => {
-    if (!MODIFIERS.has(e.key)) keyedAt = performance.now();
+  target.addEventListener("keydown", (e) => {
+    if (!MODIFIERS.has((e as KeyboardEvent).key)) keyedAt = performance.now();
   }, true);
-  win.addEventListener("pointerdown", () => {
+  target.addEventListener("pointerdown", () => {
     keyedAt = Number.NEGATIVE_INFINITY;
   }, true);
+}
+
+/** A command from the desktop's menu (an accelerator, or its item chosen in the menu bar) counts as a key: the app's
+ * window may hear the key after the command, or never */
+export function markKeyed(): void {
+  keyedAt = performance.now();
 }
 
 /** Whether a key, just now, is what's opening the surface asking. */

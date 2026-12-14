@@ -3,6 +3,7 @@ import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { Popover, PopoverContent, PopoverFooter, PopoverTitle } from "@terno/ui/components/popover";
 import { useRef, useState, type RefObject } from "react";
+import { useOpenedByKey } from "~/lib/input-way";
 import { setPeopleFilter } from "~/lib/people";
 import { dayKey, dayOf, FIRST_DAY, rangeDays, rangeLabel, type PeopleRange } from "~/lib/people-filter";
 import { usePeople } from "~/state/people";
@@ -19,6 +20,8 @@ const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 export function PeopleRangePicker({ open, onOpenChange, anchor }: { open: boolean; onOpenChange: (open: boolean) => void; anchor: RefObject<HTMLButtonElement | null> }) {
   const popup = useRef<HTMLDivElement>(null);
   const [opening, setOpening] = useState(0);
+  // plan 460 (Codex code review): Custom range… chosen by Enter opens it at once (the menu opens it, so its root never hears how)
+  const still = useOpenedByKey(open);
   const [shown, setShown] = useState(open);
   if (open !== shown) {
     setShown(open);
@@ -37,6 +40,7 @@ export function PeopleRangePicker({ open, onOpenChange, anchor }: { open: boolea
     >
       <PopoverContent
         ref={popup}
+        still={still}
         anchor={anchor}
         align="end"
         // (the keyboard is put on a day once it's shown, above)

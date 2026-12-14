@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { installInputWay, openedByKey, useOpenedByKey } from "./input-way";
+import { installInputWay, markKeyed, openedByKey, useOpenedByKey } from "./input-way";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -28,18 +28,31 @@ describe("what opened a surface: a key or a pointer (plan 460)", () => {
     expect(openedByKey()).toBe(false);
   });
 
-  it("a key in a mail's frame counts (its keys never reach the app's window); listening twice counts it once", () => {
-    const frame = document.createElement("iframe");
-    document.body.append(frame);
-    const inner = frame.contentWindow!;
-    installInputWay(inner);
-    installInputWay(inner);
+  it("a key in a mail's frame counts (its keys never reach the app's window); each document is listened to once, a new one in the same frame too", () => {
+    const listened = (doc: Document) => {
+      const spy = vi.spyOn(doc, "addEventListener");
+      installInputWay(doc);
+      installInputWay(doc);
+      const n = spy.mock.calls.length;
+      spy.mockRestore();
+      return n;
+    };
+    const first = document.implementation.createHTMLDocument("mail");
+    expect(listened(first)).toBe(2); // its keydown and its pointerdown, once
+    // its pictures loaded: the frame gets a new document
+    const second = document.implementation.createHTMLDocument("mail");
+    expect(listened(second)).toBe(2);
     press();
-    inner.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    second.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(openedByKey()).toBe(true);
-    inner.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    second.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect(openedByKey()).toBe(false);
-    frame.remove();
+  });
+
+  it("a desktop menu's command counts as a key (its key may come after it, or never)", () => {
+    press();
+    markKeyed();
+    expect(openedByKey()).toBe(true);
   });
 
   it("a key long ago didn't open what arrives now (a notification, a mailto: link)", () => {

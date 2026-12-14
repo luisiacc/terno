@@ -39,6 +39,7 @@ import { snackbarControls } from "~/components/category-snackbar";
 import { setListFilter, toggleUnreadFilter } from "~/lib/unread";
 import { openProOffer } from "~/lib/pro-offer";
 import { useAskOffer } from "~/lib/ask-offer";
+import { markKeyed } from "~/lib/input-way";
 import { closePage, currentPage, goBack, goForward, listLayout, openThread, readerShown, uncoverList } from "~/lib/page";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -514,7 +515,9 @@ export function installKeyboard(): () => void {
     if (command === "dev.showProOffer") return void openProOffer();
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
-    // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's)
+    // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's): what they open is there at once
+    // (plan 460, the Codex code review: ⌘P's command may come before its key, after a click)
+    markKeyed();
     keyUsed(command);
     // (Edit → Find's: the same check as their keys)
     if (DECIDES[command]) return void DECIDES[command]();

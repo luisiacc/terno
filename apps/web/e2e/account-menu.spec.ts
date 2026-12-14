@@ -44,10 +44,26 @@ test.describe("the account menu", () => {
       await server.backend.syncAccount(b!);
       // the row has its key; the menu opens the same panel beside it
       await expect(page.getByTestId(`sign-in-marker-${b}`)).toBeVisible();
+      const popover = page.getByTestId("sign-in-popover");
+      // plan 460 (Codex code review #5): the key opens it at once, from its marker or the menu's Sign in again…
+      await page.getByTestId(`sign-in-marker-${b}`).focus();
+      await page.keyboard.press("Enter");
+      await expect(popover).toBeVisible();
+      await expect(popover).not.toHaveClass(/\banimate-in\b/);
+      await page.keyboard.press("Escape");
+      await expect(popover).toHaveCount(0);
+      await openMenu(page, b!);
+      await page.getByTestId("account-menu-sign-in").focus();
+      await page.keyboard.press("Enter");
+      await expect(popover).toBeVisible();
+      await expect(popover).not.toHaveClass(/\banimate-in\b/);
+      await page.keyboard.press("Escape");
+      await expect(popover).toHaveCount(0);
       await openMenu(page, b!);
       await page.getByTestId("account-menu-sign-in").click();
-      const popover = page.getByTestId("sign-in-popover");
       await expect(popover).toBeVisible();
+      // and chosen with the pointer it moves in, though a key opened it last
+      await expect(popover).toHaveClass(/\banimate-in\b/);
       await expect.poll(() => popover.evaluate((el) => el.contains(document.activeElement))).toBe(true);
       // a right-click in the panel is its own (paste into the password), never the account menu (Codex code review round 6)
       await popover.click({ button: "right" });

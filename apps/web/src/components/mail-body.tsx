@@ -492,7 +492,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         };
         d.addEventListener("keydown", onNavKey);
         // plan 460: a key or a press in the mail counts as the window's do (what Escape opens from here is there at once)
-        if (d.defaultView) installInputWay(d.defaultView);
+        installInputWay(d);
         d.addEventListener("mouseup", forwardMouseNav, true);
         // a press in the mail is a press in the reader (its own capture never sees this document)
         d.addEventListener("pointerdown", chooseOpenThread, true);
