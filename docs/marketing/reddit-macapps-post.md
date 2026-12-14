@@ -41,7 +41,7 @@ Waiting:
 - [ ] **Pro's new price on the site, in the app and on the server** ($11.99 a month, $94.99 a year). Until it lands, the site and blog say $15 and $144, and the post must match whatever terno.app says on the day. The Creem products need the owner.
 - [ ] **The numbers for the Electron paragraph** (memory at rest across every process, cold launch to a usable inbox, keystroke to search results), measured on the shipping build with a real-sized mailbox.
 - [ ] **The video**: 15–20 s of "What matters", plus a beat of search.
-- [ ] **Copy link to this email** (its own thread). Once it lands, reply "already done" if someone asks.
+- [ ] **Copy link to this email** landed on main (plan 458, `fd1ad8525`) and ships in the next release. Before posting, paste one link into Apple Notes and one into a to-do app, and check that a click opens the email. Then reply "already done" if someone asks.
 - [ ] **Invitation answers** (its own thread). If they land, drop that line from "Not done yet".
 - [ ] Read the sub's current rules and flair list in a browser (our fetcher is blocked from Reddit). Pick the pricing flair that fits "free app, optional subscription" (likely Free or Freemium). Not `[OS]`: BSL is source-available, not open source, and someone will say so.
 - [ ] Look at the Dock icon in macOS 26's dark and tinted modes (`resources/icon.icon` has no dark specialization). Draw one only if the automatic one looks wrong.
@@ -152,7 +152,7 @@ Left out on purpose: that Apple knows its model is bad or that its own staff avo
 | A wider, adjustable reading pane (SteveJoubs) | Panes resize by dragging (`pane-handle.tsx`). | Nothing. Check the reader has no hard maximum width that defeats the drag, then say so in a reply if asked. |
 | Read status from Mac to phone (SteveJoubs) | Read, archive and folders sync through the provider, so any phone mail app stays in step. | Nothing for now. Keep it true for our own iPhone app (plan 376 engine). |
 | A dark-friendly app icon (SteveJoubs) | `resources/icon.icon` (Icon Composer) has no dark or tinted specializations, so macOS 26 makes its own. | Look at the Dock icon in dark and tinted modes, and draw a dark variant if the automatic one looks wrong. Small. |
-| Copy a link to an email and paste it into Notes, a CRM or a to-do app (MulayamChaddi, with follow-up replies) | `terno://message/<Message-ID>` links exist and open the email (plan 201), but only agents hand them out. | **Being built** in its own thread: "Copy link to this email" in the menus and ⌘K. |
+| Copy a link to an email and paste it into Notes, a CRM or a to-do app (MulayamChaddi, with follow-up replies) | `terno://message/<Message-ID>` links exist and open the email (plan 201), but only agents hand them out. | **Built** (plan 458): "Copy link to this message" and "Copy link to conversation" in the menus and ⌘K. Plain text is the bare `terno://` link; rich text is the link titled with the subject. Not hand-tested in Notes yet. |
 | Google Workspace and Google for Education (mac_gregor) | Works: Gmail OAuth, app verified by Google, CASA passed. Workspace admin blocks are explained (plan 28). | Say it in the post. |
 | Android (elshan_) | None. iPhone coming in late December or early January. | Note the demand; promise nothing. |
 | Folders in the sidebar, drag an email onto any folder (Roost's first thread) | Folders with unread counts and actions (plans 105, 107), and drag onto categories. | Check that dragging a conversation onto a provider folder works for every kind of account. |
