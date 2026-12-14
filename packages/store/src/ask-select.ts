@@ -13,16 +13,17 @@ import { normalizeText, type AskFind, type AskFindKind } from "@terno/core";
 export const GAP = "\n…\n";
 /** A line longer than this is cut at its sentences: mail made from HTML is often one line. */
 const LINE_MAX = 240;
-/** Lines one email is scored on; past them it's read as it was. */
-const LINES_MAX = 4000;
 /** A short line beside a chosen one comes with it: a label ("Tracking number:") or what qualifies an amount. */
 const NEIGHBOUR_MAX = 160;
 /** One sender's emails are compared when there are this many in the reading. */
 const GROUP_MIN = 3;
 /** What an email starts with, when it isn't boilerplate: it says what the email is. */
 const OPENING_MAX = 160;
-/** The work between two yields. */
+/** The work between two yields, and how many lines between two looks at the clock. */
 const SLICE_MS = 8;
+const LINES_A_LOOK = 256;
+/** Distinct lines worked out once for the whole reading (a template's recur in every email); past it, each time. */
+const CACHE_MAX = 4096;
 
 const SCORE = { find: 8, shape: 6, near: 10, query: 2, slot: 10, unique: 3, constant: -2, boilerplate: -6, qualifier: 4, anyShape: 2 } as const;
 
@@ -46,10 +47,12 @@ export interface Selected {
 }
 
 interface LineMeta {
-  /** normalized, spaces collapsed: what's compared between emails */
+  /** normalized, spaces collapsed: what a phrase is looked for in */
   key: string;
-  /** the key with its numbers gone: a template's line */
-  skeleton: string;
+  /** the key's hash, and its hash with the numbers gone (a template's line): what's compared between emails */
+  keyHash: number;
+  skeletonHash: number;
+  hasDigit: boolean;
   tokens: ReadonlySet<string>;
   boilerplate: boolean;
   /** says what qualifies an amount: a refund, a currency */
@@ -104,45 +107,68 @@ function matcherOf(word: string): Matcher | null {
 }
 const matches = (m: Matcher, line: LineMeta) => line.tokens.has(m.first) && (!m.phrase || m.phrase.test(line.key));
 
+/** FNV-1a: one sender's lines are counted by hash, so a reading of many distinct lines holds numbers, not text. */
+function hashOf(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+}
+
+function metaOf(raw: string): LineMeta {
+  const key = normalizeText(raw).replace(/\s+/g, " ");
+  const clean = raw.replace(URL, " ");
+  const tokens = new Set(key.split(NOT_WORD).filter(Boolean));
+  return { key, keyHash: hashOf(key), skeletonHash: hashOf(key.replace(/\d+/g, "#")), hasDigit: /\d/.test(key), tokens, boilerplate: BOILERPLATE.test(key) || clean.trim().length < raw.length / 2, qualifier: [...tokens].some((t) => QUALIFIERS.has(t)), clean };
+}
+
+/** A pause the slicer allows; false: stopped. */
+type Breathe = () => Promise<boolean>;
+
 /**
  * The text's lines: each newline, each sentence and each wide break inside one (mail made from HTML is often one line,
  * its blocks set apart by runs of spaces), so one template's sentences are the same lines in every email; a piece still
- * past 240 is cut at a space. None is empty or only punctuation.
+ * past 240 is cut at a space near its end. None is empty or only punctuation. Null: stopped.
  */
-function linesOf(text: string, seen: Map<string, LineMeta>): Line[] {
+async function linesOf(text: string, cache: Map<string, LineMeta>, breathe: Breathe): Promise<Line[] | null> {
   const out: Line[] = [];
-  const push = (start: number, end: number) => {
-    while (start < end && /\s/u.test(text[start]!)) start++;
-    while (end > start && /\s/u.test(text[end - 1]!)) end--;
-    if (start >= end) return;
-    while (end - start > LINE_MAX) {
-      const space = text.lastIndexOf(" ", start + LINE_MAX);
-      const cut = space > start + LINE_MAX / 4 ? space : start + LINE_MAX;
-      push(start, cut);
-      start = cut;
-      while (start < end && /\s/u.test(text[start]!)) start++;
-    }
+  const isSpace = (i: number) => /\s/u.test(text[i]!);
+  const add = (start: number, end: number) => {
     const raw = text.slice(start, end);
-    if (!/[\p{L}\p{N}].*[\p{L}\p{N}]|[\p{N}]/u.test(raw) || out.length >= LINES_MAX) return;
-    // one template's lines recur in every email: each is worked out once
-    let meta = seen.get(raw);
+    if (!/[\p{L}\p{N}].*[\p{L}\p{N}]|[\p{N}]/u.test(raw)) return;
+    // one template's lines recur in every email: each is worked out once, within a bound
+    let meta = cache.get(raw);
     if (!meta) {
-      const key = normalizeText(raw).replace(/\s+/g, " ");
-      const clean = raw.replace(URL, " ");
-      const tokens = new Set(key.split(NOT_WORD).filter(Boolean));
-      meta = { key, skeleton: skeletonOf(key), tokens, boilerplate: BOILERPLATE.test(key) || clean.trim().length < raw.length / 2, qualifier: [...tokens].some((t) => QUALIFIERS.has(t)), clean };
-      seen.set(raw, meta);
+      meta = metaOf(raw);
+      if (cache.size < CACHE_MAX) cache.set(raw, meta);
     }
     out.push({ start, end, meta, score: 0 });
+  };
+  const push = (start: number, end: number) => {
+    while (start < end && isSpace(start)) start++;
+    while (end > start && isSpace(end - 1)) end--;
+    while (end - start > LINE_MAX) {
+      // a space in the piece's last three quarters, looked for there only: text with none is cut where it stands (Codex review)
+      let cut = start + LINE_MAX;
+      while (cut > start + LINE_MAX / 4 && text[cut] !== " ") cut--;
+      if (cut <= start + LINE_MAX / 4) cut = start + LINE_MAX;
+      add(start, cut);
+      start = cut;
+      while (start < end && isSpace(start)) start++;
+    }
+    if (start < end) add(start, end);
   };
   // a sentence's end, a run of three spaces or more, or a hair or zero-width space: where a block ends
   const BREAK = /[.!?;](?=\s)|\n|[ \t]{3,}|[\u200a\u200b\u2009]+/gu;
   let at = 0;
+  let looked = 0;
   for (const m of text.matchAll(BREAK)) {
-    if (out.length >= LINES_MAX) break;
     const end = /[.!?;]/u.test(m[0]) ? m.index + 1 : m.index;
     push(at, end);
     at = m.index + m[0].length;
+    if (out.length - looked >= LINES_A_LOOK) {
+      looked = out.length;
+      if (!(await breathe())) return null;
+    }
   }
   push(at, text.length);
   return out;
@@ -173,23 +199,22 @@ export function passageOf(text: string, words: readonly string[], headChars = 40
   return from === headChars ? head + around : head + GAP + around;
 }
 
-const skeletonOf = (key: string) => key.replace(/\d+/g, "#");
-
 interface Group {
   size: number;
-  /** a line's key: in how many of the group's emails */
-  exact: Map<string, number>;
-  /** the key with its numbers gone: a template's line */
-  skeleton: Map<string, number>;
+  /** a line's hash: in how many of the group's emails */
+  exact: Map<number, number>;
+  /** the hash with its numbers gone: a template's line */
+  skeleton: Map<number, number>;
 }
 
 /**
- * Every item's passage, in order; null when stopped. Linear in the text: the lines are scored once, and each email's
- * are ranked among themselves (a few hundred at most).
+ * Every item's passage, in order; null when stopped. Linear in the text: one sender's emails are counted line by line
+ * first, then each email's lines are scored and chosen from, and let go before the next (Codex review: nothing of a
+ * reading's lines is held across it but counts).
  */
 export async function selectPassages(items: readonly SelectItem[], find: AskFind | null, o: { yieldTo?: () => Promise<void>; signal?: { readonly aborted: boolean } } = {}): Promise<Selected[] | null> {
   let last = performance.now();
-  const breathe = async () => {
+  const breathe: Breathe = async () => {
     if (o.signal?.aborted) return false;
     if (o.yieldTo && performance.now() - last > SLICE_MS) {
       await o.yieldTo();
@@ -200,37 +225,38 @@ export async function selectPassages(items: readonly SelectItem[], find: AskFind
   const findMatchers = (find?.words ?? []).flatMap((w) => matcherOf(w) ?? []);
   const shape = find && find.kind !== "text" ? find.kind : null;
   const anyShape = (line: LineMeta, known: string) => shapeIn(line, "code", known) || shapeIn(line, "amount", known) || shapeIn(line, "date", known);
+  const cache = new Map<string, LineMeta>();
 
-  // what each email holds, and what one sender's emails share
-  const lines: Line[][] = [];
-  const seen = new Map<string, LineMeta>();
+  // what one sender's emails share
   const groups = new Map<string, Group>();
-  const groupOf = new Map<string, number>();
-  for (const item of items) groupOf.set(item.group, (groupOf.get(item.group) ?? 0) + 1);
+  const sizes = new Map<string, number>();
+  for (const item of items) sizes.set(item.group, (sizes.get(item.group) ?? 0) + 1);
   for (const item of items) {
+    const size = sizes.get(item.group)!;
+    if (size < GROUP_MIN) continue;
     if (!(await breathe())) return null;
-    const own = item.text.length > item.cap ? linesOf(item.text, seen) : [];
-    lines.push(own);
-    if ((groupOf.get(item.group) ?? 0) < GROUP_MIN) continue;
-    const group = groups.get(item.group) ?? { size: groupOf.get(item.group)!, exact: new Map(), skeleton: new Map() };
+    const group = groups.get(item.group) ?? { size, exact: new Map(), skeleton: new Map() };
     groups.set(item.group, group);
     // the lines of an email that's read whole are compared too: it's of the template
-    const keys = new Map<string, string>();
-    for (const { meta } of own.length ? own : linesOf(item.text, seen)) keys.set(meta.key, meta.skeleton);
-    for (const [key, skeleton] of keys) {
+    const lines = await linesOf(item.text, cache, breathe);
+    if (!lines) return null;
+    const own = new Map<number, number>();
+    for (const { meta } of lines) own.set(meta.keyHash, meta.skeletonHash);
+    for (const [key, skeleton] of own) {
       group.exact.set(key, (group.exact.get(key) ?? 0) + 1);
       group.skeleton.set(skeleton, (group.skeleton.get(skeleton) ?? 0) + 1);
     }
   }
 
   const out: Selected[] = [];
-  for (const [index, item] of items.entries()) {
+  for (const item of items) {
     if (!(await breathe())) return null;
     if (item.text.length <= item.cap) {
       out.push({ text: item.text, part: false });
       continue;
     }
-    const own = lines[index]!;
+    const own = await linesOf(item.text, cache, breathe);
+    if (!own) return null;
     if (!own.length) {
       out.push({ text: item.text.slice(0, item.cap), part: true });
       continue;
@@ -243,6 +269,7 @@ export async function selectPassages(items: readonly SelectItem[], find: AskFind
     const constantAt = group ? Math.max(2, Math.ceil(group.size / 2)) : Infinity;
     const finds = own.map((line) => findMatchers.filter((m) => matches(m, line.meta)).length);
     for (const [i, { meta: line }] of own.entries()) {
+      if (i % LINES_A_LOOK === LINES_A_LOOK - 1 && !(await breathe())) return null;
       const hasShape = shape ? shapeIn(line, shape, known) : false;
       let score = SCORE.find * Math.min(2, finds[i]!) + SCORE.query * Math.min(2, queryMatchers.filter((m) => matches(m, line)).length);
       if (hasShape) score += SCORE.shape;
@@ -251,11 +278,11 @@ export async function selectPassages(items: readonly SelectItem[], find: AskFind
       if (hasShape && (finds[i]! || finds[i - 1] || finds[i + 1])) score += SCORE.near;
       const wanted = shape ? hasShape : anyShape(line, known);
       if (group) {
-        const exact = group.exact.get(line.key) ?? 0;
+        const exact = group.exact.get(line.keyHash) ?? 0;
         if (exact >= constantAt) score += SCORE.constant;
         // a template's line whose value changes from email to email: the value is what this email says (Codex review:
         // what's wanted outranks what merely varies, such as a delivery window's dates)
-        else if (/\d/.test(line.key) && (group.skeleton.get(line.skeleton) ?? 0) >= 2) score += wanted ? SCORE.slot : SCORE.unique;
+        else if (line.hasDigit && (group.skeleton.get(line.skeletonHash) ?? 0) >= 2) score += wanted ? SCORE.slot : SCORE.unique;
         else score += SCORE.unique;
       }
       // what qualifies an amount (a refund, a currency) stays with it
@@ -268,7 +295,11 @@ export async function selectPassages(items: readonly SelectItem[], find: AskFind
   return out;
 }
 
-/** The email's best lines within its share, each with its short neighbours, then what's nearest them, in its order. */
+/**
+ * The email's best line and its likeliest neighbour first, then what it opens with, the other good lines with theirs,
+ * and what's nearest them, in its order. What a line adds is counted exactly as it will be joined (Codex review): a
+ * line beside a chosen one adds what lies between them, one apart adds a gap.
+ */
 function choose(item: SelectItem, own: Line[]): Selected {
   const ranked = own.map((_, i) => i).filter((i) => own[i]!.score > 0).sort((a, b) => own[b]!.score - own[a]!.score || a - b);
   if (!ranked.length) {
@@ -277,13 +308,29 @@ function choose(item: SelectItem, own: Line[]): Selected {
   }
   const chosen = new Set<number>();
   let size = 0;
-  const cost = (i: number) => own[i]!.end - own[i]!.start + GAP.length;
+  const delta = (i: number) => {
+    const before = chosen.has(i - 1);
+    const after = chosen.has(i + 1);
+    if (before && after) return own[i + 1]!.start - own[i - 1]!.end - GAP.length;
+    if (before) return own[i]!.end - own[i - 1]!.end;
+    if (after) return own[i + 1]!.start - own[i]!.start;
+    return own[i]!.end - own[i]!.start + (chosen.size ? GAP.length : 0);
+  };
   const add = (i: number) => {
-    if (i < 0 || i >= own.length || chosen.has(i) || size + cost(i) > item.cap) return false;
+    if (i < 0 || i >= own.length || chosen.has(i)) return false;
+    const cost = delta(i);
+    if (size + cost > item.cap) return false;
     chosen.add(i);
-    size += cost(i);
+    size += cost;
     return true;
   };
+  const short = (i: number) => i >= 0 && i < own.length && !own[i]!.meta.boilerplate && own[i]!.end - own[i]!.start <= NEIGHBOUR_MAX;
+  // a line, and its short neighbours, the one that says more first (a failed payment beside its amount; Codex review)
+  const withNeighbours = (i: number) => {
+    if (!add(i)) return;
+    for (const n of [i - 1, i + 1].filter(short).sort((a, b) => own[b]!.score - own[a]!.score)) add(n);
+  };
+  withNeighbours(ranked[0]!);
   // what it is: its first lines that aren't boilerplate
   let opening = Math.min(OPENING_MAX, Math.floor(item.cap * 0.15));
   for (const [i, line] of own.entries()) {
@@ -291,11 +338,12 @@ function choose(item: SelectItem, own: Line[]): Selected {
     if (line.end - line.start > opening || !add(i)) break;
     opening -= line.end - line.start;
   }
-  const short = (i: number) => i >= 0 && i < own.length && !own[i]!.meta.boilerplate && own[i]!.end - own[i]!.start <= NEIGHBOUR_MAX;
-  for (const i of ranked) {
-    if (!add(i)) continue;
-    if (short(i - 1)) add(i - 1);
-    if (short(i + 1)) add(i + 1);
+  for (const i of ranked.slice(1)) withNeighbours(i);
+  // the best line alone is past the share: the stretch of it that fits
+  if (!chosen.size) {
+    const best = own[ranked[0]!]!;
+    const from = Math.max(0, Math.min(best.start, best.end - item.cap));
+    return { text: item.text.slice(from, from + item.cap), part: true };
   }
   // the room left: what lies nearest the chosen lines, as a window around them would
   const distance = own.map(() => Infinity);
@@ -305,25 +353,14 @@ function choose(item: SelectItem, own: Line[]): Selected {
   for (let i = own.length - 1; i >= 0; i--) distance[i] = chosen.has(i) ? ((seen = i), 0) : Math.min(distance[i]!, seen - i);
   for (const i of own.map((_, i) => i).filter((i) => !chosen.has(i) && !own[i]!.meta.boilerplate).sort((a, b) => distance[a]! - distance[b]! || a - b)) add(i);
 
-  // the stretches, in the email's order; what's whitespace between two lines side by side is the email's own
+  // the stretches, in the email's order; what lies between two lines side by side is the email's own
   const order = [...chosen].sort((a, b) => a - b);
-  const assemble = (picked: number[]) => {
-    const runs: string[] = [];
-    let from = picked[0]!;
-    for (let k = 1; k <= picked.length; k++) {
-      if (k < picked.length && picked[k] === picked[k - 1]! + 1) continue;
-      runs.push(item.text.slice(own[from]!.start, own[picked[k - 1]!]!.end));
-      from = picked[k]!;
-    }
-    return runs.join(GAP);
-  };
-  let picked = order;
-  let text = assemble(picked);
-  // whitespace between lines can outgrow the estimate: the least of what was taken goes first
-  while (text.length > item.cap && picked.length > 1) {
-    const worst = picked.reduce((w, i) => (own[i]!.score < own[w]!.score ? i : w), picked[0]!);
-    picked = picked.filter((i) => i !== worst);
-    text = assemble(picked);
+  const runs: string[] = [];
+  let from = order[0]!;
+  for (let k = 1; k <= order.length; k++) {
+    if (k < order.length && order[k] === order[k - 1]! + 1) continue;
+    runs.push(item.text.slice(own[from]!.start, own[order[k - 1]!]!.end));
+    from = order[k]!;
   }
-  return { text: text.slice(0, item.cap), part: true };
+  return { text: runs.join(GAP), part: true };
 }

@@ -25,6 +25,9 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
   // plan 453: 600 long notices from one template, each code past its first thousands of characters
   const notice = (i: number) => msg({ accountId, subject: `zzship order ${i}`, providerMsgId: `ask-ship-${i}`, from: { name: "Shop", email: "orders@shop.perf.test" }, date: now - 86_400_000 * 10 - i * 1000, bodyText: `Shop\n\nUnsubscribe https://shop.perf.test/u?id=${i}\n\n${"Explore fast delivery items. Local | 80.9% in 6 days. See more items. ".repeat(80)} The tracking number is GFUS0108${String(7700000000 + i)}. Order ID: PO-${i}. Office: 725 Example Ave, Santa Monica, CA 90401.` });
   await store.sync.ingest(Array.from({ length: 600 }, (_, i) => notice(i)), { applyFilters: false, now, classifier: null });
+  // a body of one word 400,000 characters long, its code at the end: cut where it stands, in linear time
+  const unbrokenMail = await store.sync.ingest([msg({ accountId, subject: "zzunbroken", providerMsgId: "ask-unbroken", bodyText: `${"a".repeat(400_000)}\nTracking number: GFUS1234567890.`, date: now - 86_400_000 * 20 })], { applyFilters: false, now, classifier: null });
+  const unbroken = await threadIdOf(unbrokenMail.inserted[0]!);
   o.log(`a 5,000-message thread, a captured body and 600 notices written in ${(performance.now() - seedStart).toFixed(0)} ms`);
 
   await limits.settled?.();
@@ -85,6 +88,8 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
   expect(shipped.messages).toHaveLength(600);
   for (const m of shipped.messages) expect(m.text).toMatch(/GFUS0108\d{10}/);
   const allNotices = await timed(3, notices);
+  const inUnbroken = await store.ask.passages({ threadIds: [unbroken], queries: [search({ terms: ["zzunbroken"] })], maxMessages: 30, maxChars: ASK_MAX_CHARS, find });
+  expect(inUnbroken.messages[0]!.text).toContain("GFUS1234567890");
 
   const write = (i: number): AskTurnWrite => ({ conversationId: null, kind: "question", question: `q${i}`, answer: "a".repeat(2000), status: "answered", sources: [], queries: [{ terms: ["x"] }], checks: { unlinked: false, unsupported: [] }, accountIds: [accountId], model: "m", provider: "p", promptVersion: 1, now: now + i, clearGeneration: store.ask.history.clearGeneration() });
   let n = 0;
@@ -121,8 +126,11 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
     await question([{ terms: ["zzlease"] }]);
     // plan 369: and while every match of a broad word is read
     await every([{ terms: ["thanks"] }]);
+    // plan 453 (Codex review): and while 600 long notices are read for their code, and a body with no space in it
+    await notices();
+    await store.ask.passages({ threadIds: [unbroken], queries: [search({ terms: ["zzunbroken"] })], maxMessages: 30, maxChars: ASK_MAX_CHARS, find });
     ticking = false;
-    o.log(`Ask: the longest hold during a read of the long thread, and of every match in it ${worst.toFixed(1)} ms`);
+    o.log(`Ask: the longest hold during a read of the long thread, of every match in it, of 600 notices and of an unbroken body ${worst.toFixed(1)} ms`);
     expect(worst).toBeLessThanOrEqual(limits.stallMs * o.budget);
   }
 }

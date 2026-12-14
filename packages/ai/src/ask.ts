@@ -30,6 +30,8 @@ export const ASK_MESSAGE_OVERHEAD_CHARS = 720;
 /** A message's sender and subject, each: headers have no length of their own. */
 const ASK_HEADER_CHARS = 300;
 const CHARS_PER_TOKEN = 4;
+/** What the <shown> line can add past the prompt the budget was measured on: its offer and the oldest date. */
+const SHOWN_SLACK_CHARS = 600;
 /** Below this there's nothing left to answer from. */
 const MIN_PROMPT_TOKENS = 250;
 
@@ -267,6 +269,14 @@ type AnswerPromptInput = Pick<AnswerFromMailInput, "question" | "language" | "to
 const mailBlock = (m: AskMaterial) => `<mail id="${m.label}" from="${attribute(m.from)}" date="${m.date}" subject="${attribute(m.subject)}"${m.own ? ' author="the person asking"' : ""}${m.part ? ' read="in part"' : ""}>\n${askData(m.text)}\n</mail>`;
 const earlierBlock = (earlier: readonly { question: string; answer: string }[]) => (earlier.length ? `<earlier>\n${earlier.map((t) => `<turn>\nQ: ${askData(t.question)}\nA: ${askData(t.answer)}\n</turn>`).join("\n")}\n</earlier>\n\n` : "");
 
+/**
+ * Plan 453 (Codex review): what one message's block costs in the prompt beside its text, as `fitAskPrompt` counts it,
+ * at its longest label and with its in-part mark: the passages share what's left after every message's own.
+ */
+export function askHeaderChars(m: Pick<AskMaterial, "from" | "subject" | "own">): number {
+  return mailBlock({ label: `m${ASK_ALL_MESSAGES}`, from: m.from.slice(0, ASK_HEADER_CHARS), date: "2026-01-01", subject: m.subject.slice(0, ASK_HEADER_CHARS), own: m.own, text: "", part: true }).length + 2;
+}
+
 /** What the answer may ask for, said where it reads what it was shown. */
 function offered(offer: AskMoreOffer | undefined): string {
   const ways = [offer?.all ? "<more>all</more> to read every message that matched" : "", offer?.search ? "<more>what to look for</more> to search again" : ""].filter(Boolean);
@@ -297,13 +307,14 @@ export function askBudget(contextTokens: number | null, fixedChars: number, reac
     const outputTokens = Math.min(ASK_ALL_ANSWER_MAX_TOKENS, Math.ceil(window / 3));
     const input = Math.max(MIN_PROMPT_TOKENS, Math.min(ASK_ALL_INPUT_TOKENS, window - outputTokens - Math.ceil(ASK_ANSWER_RULES.length / CHARS_PER_TOKEN)));
     const room = input * CHARS_PER_TOKEN - fixedChars;
-    return { outputTokens, passageChars: Math.max(400, Math.floor(room * 0.8)), maxMessages: ASK_ALL_MESSAGES, promptChars: room + fixedChars };
+    // plan 453 (Codex review): passages and their headers, each message's own (`askHeaderChars`), share the room
+    return { outputTokens, passageChars: Math.max(400, room - SHOWN_SLACK_CHARS), maxMessages: ASK_ALL_MESSAGES, promptChars: room + fixedChars };
   }
   if (contextTokens === null) return { outputTokens: ASK_ANSWER_MAX_TOKENS, passageChars: full, maxMessages: reach === "all" ? 60 : 30, promptChars: Infinity };
   const outputTokens = Math.min(ASK_ANSWER_MAX_TOKENS, Math.ceil(contextTokens / 3));
   const room = Math.max(MIN_PROMPT_TOKENS, contextTokens - outputTokens - Math.ceil(ASK_ANSWER_RULES.length / CHARS_PER_TOKEN)) * CHARS_PER_TOKEN - fixedChars;
   const maxMessages = Math.max(1, Math.min(30, Math.floor(room / (ASK_MESSAGE_OVERHEAD_CHARS + 800))));
-  return { outputTokens, passageChars: Math.max(400, Math.min(full, room - maxMessages * ASK_MESSAGE_OVERHEAD_CHARS)), maxMessages, promptChars: room + fixedChars };
+  return { outputTokens, passageChars: Math.max(400, Math.min(full, room - SHOWN_SLACK_CHARS)), maxMessages, promptChars: room + fixedChars };
 }
 
 /**

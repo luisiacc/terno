@@ -1,6 +1,6 @@
 import { ASK_ANSWER_MAX, ASK_CONVERSATIONS_MAX, ASK_SOURCES_MAX, ASK_TURNS_MAX, buildAskSearch, type AskPlanQuery } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { ASK_HEAD_CHARS, ASK_MAX_CHARS, ASK_PASSAGE_SHORT, type AskTurnWrite } from "../ask";
+import { ASK_HEAD_CHARS, ASK_MAX_CHARS, ASK_PASSAGE_MIN, type AskTurnWrite } from "../ask";
 import type { MailStore } from "../mail-store";
 import type { IncomingMessage } from "../types";
 import { msg, threadOf, withAccounts } from "./fixtures";
@@ -65,11 +65,11 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         expect(best.omitted).toBe(true);
         const read: number[] = [];
         // a budget with room for 41 short windows and no more
-        const all = await passages([thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 41 * ASK_PASSAGE_SHORT, onReading: (n) => read.push(n) });
+        const all = await passages([thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 41 * 1200, onReading: (n) => read.push(n) });
         expect(all.messages.map((m) => m.messageId)).toEqual([...ids.reverse(), old.id]);
         expect(read).toEqual([41]);
         expect(all.omitted).toBe(false);
-        for (const m of all.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_PASSAGE_SHORT);
+        for (const m of all.messages) expect(m.text.length).toBeLessThanOrEqual(1200);
       });
 
       it("a few matches read as far as the best few would: a code past 1,200 characters, the word found in the head", async () => {
@@ -131,9 +131,15 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         // none clipped by the total: the last holds its word as the first does
         expect(tight.messages.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(20 * 1300);
         for (const m of tight.messages) expect(m.text).toMatch(/receipt \d+/);
-        // a small window's 1,300 a message, less 720 of headers, leaves only the short window
-        const small = await passages(threads, [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 20 * 1300, messageOverheadChars: 720 });
-        for (const m of small.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_PASSAGE_SHORT);
+        // plan 453 (Codex review): each message's headers come out of the budget first, so all twenty still fit, shorter
+        const small = await passages(threads, [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 20 * 1300, headerChars: () => 720 });
+        expect(small.messages).toHaveLength(20);
+        expect(small.messages.reduce((n, m) => n + m.text.length + 720, 0)).toBeLessThanOrEqual(20 * 1300);
+        for (const m of small.messages) expect(m.text).toMatch(/receipt \d+/);
+        // past what fits with a line each, the rest are left out and said to be, never cut to nothing
+        const tiny = await passages(threads, [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 5 * (720 + ASK_PASSAGE_MIN), headerChars: () => 720 });
+        expect(tiny.messages).toHaveLength(5);
+        expect(tiny.omitted).toBe(true);
       });
 
       it("one email in two accounts is read once, before any place is taken, and its copy isn't missing", async () => {

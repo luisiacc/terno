@@ -1,4 +1,4 @@
-import { AiError, ASK_MESSAGE_OVERHEAD_CHARS, ASK_PROMPT_VERSION, askBudget, answerPrompt, fitAskPrompt, fitPlanEarlier, type AiTasks, type AskMaterial, type AskMoreOffer, type AskMoreRequest } from "@terno/ai";
+import { AiError, ASK_PROMPT_VERSION, askBudget, askHeaderChars, answerPrompt, fitAskPrompt, fitPlanEarlier, type AiTasks, type AskMaterial, type AskMoreOffer, type AskMoreRequest } from "@terno/ai";
 import {
   ASK_QUESTION_MAX,
   ASK_SOURCES_MAX,
@@ -142,12 +142,15 @@ function coalescer(send: (text: string) => void): { push(text: string): void; fl
 }
 
 /** Each message's words as the reader sees them, with a label to cite. */
+/** A sender as the answer reads it. */
+const fromOf = (m: { fromName: string; fromEmail: string }) => (m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail);
+
 function materialOf(messages: readonly AskSource[], timezone: string): { material: AskMaterial[]; labels: Map<string, number> } {
   const labels = new Map<string, number>();
   const material = messages.map((m, i) => {
     const label = `m${i + 1}`;
     labels.set(label, i);
-    return { label, from: m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail, date: dayIn(m.date, timezone), subject: m.subject, own: m.own, text: m.text, ...(m.part ? { part: true } : {}) };
+    return { label, from: fromOf(m), date: dayIn(m.date, timezone), subject: m.subject, own: m.own, text: m.text, ...(m.part ? { part: true } : {}) };
   });
   return { material, labels };
 }
@@ -344,15 +347,18 @@ export class AskService {
           const again = await planner.planAsk({ ...planInput, lookFor: { hint: request.hint, tried: reading.queries } }, signal);
           if (again.kind === "command") return null;
           const next = validAskQueries(again.queries, now);
-          // plan 453 (Codex review): words that say better where the fact is read the same mail again, found anew or not
+          // plan 453 (Codex review): words that say better where the fact is, or a plan that now reads every match, read
+          // what was found again, at that depth, when the new search finds nothing of its own
           const nextFind = again.find ?? reading.find ?? null;
-          const reread = nextFind && JSON.stringify(nextFind) !== JSON.stringify(reading.find ?? null) ? { ...reading, find: nextFind } : null;
-          if (!next.length) return reread;
           const nextReach: AskReach = reading.reach === "all" || askReachOf(again.reach) === "all" ? "all" : "best";
-          const hit = await this.search(next.map((v) => v.search), entry, nextReach);
-          if (!hit.ids.length) return reread;
+          const promoted = nextReach === "all" && reading.reach !== "all";
+          const hit = next.length ? await this.search(next.map((v) => v.search), entry, nextReach) : { ids: [], capped: false };
           // Codex review: promoted to every match, the first searches are read to the same depth, not left at their best few
-          const before = nextReach === "all" && reading.reach !== "all" ? await this.search(reading.searches, entry, "all") : { ids: reading.threadIds, capped: reading.capped };
+          const before = promoted ? await this.search(reading.searches, entry, "all") : { ids: reading.threadIds, capped: reading.capped };
+          if (!hit.ids.length) {
+            if (!promoted && JSON.stringify(nextFind) === JSON.stringify(reading.find ?? null)) return null;
+            return { ...reading, threadIds: before.ids, capped: before.capped, reach: nextReach, find: nextFind };
+          }
           // what the new search found leads; what the first found stays in reach
           return { threadIds: [...new Set([...hit.ids, ...before.ids])], searches: [...next.map((v) => v.search), ...reading.searches], queries: [...next.map((v) => v.plan), ...reading.queries], capped: hit.capped || before.capped, reach: nextReach, find: nextFind };
         };
@@ -435,7 +441,7 @@ export class AskService {
     const budget = askBudget(ai.contextTokens, fixedChars, reading.reach, ai.providerId);
     // a long reading says so while it reads: every match, or the second round
     const onReading = all || o.round ? (count: number) => this.b.server.emitTo(o.clientId, "aiAsk", { requestId: o.p.requestId, reading: count }) : undefined;
-    const passages = await store.ask.passages({ threadIds: reading.threadIds, queries: reading.searches, first: o.first, maxMessages: all ? budget.maxMessages : Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: all ? budget.passageChars : Math.min(ASK_MAX_CHARS, budget.passageChars), reach: reading.reach, messageOverheadChars: ASK_MESSAGE_OVERHEAD_CHARS, find: reading.find ?? null, signal, ...(onReading ? { onReading } : {}) });
+    const passages = await store.ask.passages({ threadIds: reading.threadIds, queries: reading.searches, first: o.first, maxMessages: all ? budget.maxMessages : Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: all ? budget.passageChars : Math.min(ASK_MAX_CHARS, budget.passageChars), reach: reading.reach, headerChars: (m) => askHeaderChars({ from: fromOf(m), subject: m.subject, own: m.own }), find: reading.find ?? null, signal, ...(onReading ? { onReading } : {}) });
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     for (const m of passages.messages) o.entry.accounts.add(m.accountId);
     // plan 211: an account whose AI went off since the search: nothing of it leaves

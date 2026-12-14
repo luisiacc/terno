@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { selectPassages, type SelectItem } from "./ask-select";
 
 /**
@@ -102,5 +102,54 @@ describe("each email shows its fact (plan 453)", () => {
     await selectPassages(notices.map((n) => item(n, 640)), TRACKING, { yieldTo: async () => void yields++ });
     // the slicer's budget is time: a crowded machine yields more, never none over 600 bodies
     expect(yields).toBeGreaterThan(0);
+  });
+});
+
+describe("plan 453, after Codex's code review", () => {
+  const one = async (text: string, cap: number, find: Parameters<typeof selectPassages>[1] = TRACKING, header = "") => (await selectPassages([{ text, group: "a@x.test", words: [], header, cap }], find))![0]!;
+
+  it("a failed payment stays beside its amount, ahead of what the email opens with", async () => {
+    const text = `Your receipt\n${"Details about your plan and its renewal ".repeat(5).slice(0, 150)}\nAmount: $15.99\nPayment failed because your card has expired and needs to be updated.\n${"Thanks for being with us. ".repeat(20)}`;
+    const out = await one(text, 240, { words: ["amount"], kind: "amount" });
+    expect(out.text).toContain("$15.99");
+    expect(out.text).toContain("Payment failed");
+    expect(out.text.length).toBeLessThanOrEqual(240);
+  });
+
+  it("the best line fits a passage its own size: a gap is only between two stretches", async () => {
+    const line = `Tracking number GFUS01087712855553 ${"x".repeat(240)}`.slice(0, 240);
+    const text = `${"y".repeat(240)} ${line} ${"z".repeat(240)} ${"w".repeat(240)}`;
+    const out = await one(text, 240);
+    expect(out.text).toContain("GFUS01087712855553");
+    expect(out.text.length).toBeLessThanOrEqual(240);
+  });
+
+  it("a fact past four thousand lines is read", async () => {
+    const out = await one(`${"Item description.\n".repeat(4000)}Tracking number: GFUS1234567890.`, 600);
+    expect(out.text).toContain("GFUS1234567890");
+  });
+
+  it("text with no space to cut at is cut where it stands, and still read", async () => {
+    const out = await one(`${"a".repeat(100_000)}\nTracking number: GFUS1234567890.`, 600);
+    expect(out.text).toContain("GFUS1234567890");
+  });
+
+  it("stops inside one long email, not only between emails", async () => {
+    // a clock a millisecond on at every look: the slicer's turn comes by lines read, not by how fast this machine is
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now++);
+    onTestFinished(() => clock.mockRestore());
+    const signal = { aborted: false };
+    let yields = 0;
+    const text = `${"Item description number one.\n".repeat(20_000)}Tracking number: GFUS1234567890.`;
+    const out = await selectPassages([{ text, group: "a@x.test", words: [], header: "", cap: 600 }], TRACKING, {
+      signal,
+      yieldTo: async () => {
+        if (++yields === 1) signal.aborted = true;
+      },
+    });
+    // a single email's lines alone give the slicer its turns; a stop there is a stop
+    expect(yields).toBe(1);
+    expect(out).toBeNull();
   });
 });

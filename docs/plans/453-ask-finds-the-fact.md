@@ -159,3 +159,60 @@ Taken narrowly:
 Not here:
 
 11. **The space scope on Search older mail is an existing bug** (`apps/web/src/lib/ask.ts` sends no window accounts on `ai.askOlder`, and the backend checks the replayed turn without the current scope). It is fixed on its own, with its own test, before this series.
+
+## As built
+
+- **The mark is `read="in part"`**, not `part="yes"`: it says what it means to the model in the words of the rule beside it. `<shown>` is unchanged. Each block says whether it is in part, and `<shown>` keeps saying only whether more mail matched; a count of in-part emails there told the answer nothing the blocks don't.
+- **The planner's `find`** is a required nullable field (`askFindOf` in `packages/core`): words deduped, clipped to 12 of 60 characters each, an unknown kind read as `text`, nothing usable null. Search older mail passes none and reads by its queries' words, as before.
+- **Selection** (`packages/store/src/ask-select.ts`), per email whose text is longer than its share:
+  - Lines split at every newline, sentence end, run of three spaces and hair or zero-width space, and a piece over 240 characters is cut at a space near its end.
+  - Scores:
+    - each `find` word on the line +8 (two at most);
+    - the wanted shape +6, or any shape +2 when no kind is given;
+    - the shape beside a `find` word, on its line or the next, +10;
+    - a search word the headers don't already say +2;
+    - in a group of three or more emails from one sender: a line in half of them −2; a template line whose numbers vary +10 when it holds what's wanted, +3 when not; a line of its own +3;
+    - a qualifier (refund, failed, currency) +4 for money or no kind;
+    - boilerplate −6.
+  - A code is never a date, a ZIP+4 or a value the subject or sender already shows.
+  - Choosing:
+    1. The best line, with its likeliest short neighbour first.
+    2. The opening (non-boilerplate, at most 15% of the share).
+    3. The other good lines with theirs.
+    4. What lies nearest them.
+  - Each addition is counted exactly as it will be joined. With no line worth anything, it reads the start and the stretch around the word, as before.
+- **Reading** (`packages/store/src/ask.ts`):
+  - Each email takes its header cost (`headerChars`, from the answer's own block, `askHeaderChars`) and then at least 240 characters. Those that don't fit at that are left out and counted as omitted.
+  - What's left after the headers is shared, up to 2,400 an email.
+  - Bodies are read in whole parts up to an email's fair share of the 4 MB of work, and every part read is chosen from.
+  - Mail past the work's limit, or with no text, shows its snippet and is in part.
+  - `omitted` now means only that matches went unread or the search stopped at its limit.
+- **Budget** (`askBudget`): passages and their headers share the room after the fixed prompt, less 600 for the `<shown>` line's offer and date. This replaces "80% of the room" for every match and "less 720 a message" for the best few.
+- **The space scope on Search older mail** (point 11 of the critique) is fixed in its own commit. The window sends its space's accounts on `ai.askOlder`. A turn that drew on mail outside the space is refused there (`errors.ai.askOutsideSpace`), never searched again.
+
+## Eval
+
+- **Offline, no model** (`select` phase, on a sanitized copy of the owner's mailbox in `~/.terno-evals/ask-mail-453`):
+  - The cases are the four Temu questions, `temu.json`: the owner's own question, its Spanish twin, one order's code, and the delivered packages.
+  - The searches are frozen as the bad turn wrote them, and the mail is 44 matched notices holding 31 (email, code) pairs.
+  - Before: 5 of 8 codes. After: 8 of 8, 31/31 pairs, with or without the planner's `find`, at the app's share and at 640 an email.
+  - The order question at 640 without `find` shows 2 of its 4 emails' copies of the code; it is still answered.
+  - No code ever showed in an email that doesn't hold it.
+- **Live** (`run` then `grade`, Haiku plans, Sonnet answers): all four right. The owner's question lists all eight codes with their dates. Spend: $0.95 on a fresh ledger.
+
+## What Codex's code review found
+
+Codex made 12 points; all were taken, each with a test that fails without its fix:
+
+1. **A stored body is charged whole** against the 4 MB of work, as before plan 453, and a captured one stops at the work's limit.
+2. **Every part read is chosen from.** A fact at 21,600 characters of a 32 KB part was being cut at 16 KB.
+3. **Text with no space** is cut where it stands. The search back for a space was quadratic.
+4. **Bounded memory.** One sender's lines are counted by hash, distinct lines are cached up to 4,096, and an email's lines are let go before the next.
+5. **The best line and its likeliest neighbour go first**, ahead of the opening, so "Payment failed" stays beside its amount.
+6. **A passage's size is counted exactly** as it is joined. A 240-character best line fits a 240 share, and the trimming loop is gone.
+7. **The selector yields inside one email** (every 256 lines). The perf gate's stall measurement now covers 600 notices and a 400,000-character body with no space.
+8. **Headers come out first** (`headerChars`, `askHeaderChars`). Ten notices with long headers in a 4k window all fit.
+9. **A body stored in part is in part**, and snippets past the work's limit no longer say more matched.
+10. **No line limit**: a code after line 4,000 is read.
+11. **A search again that finds nothing new, but now needs every match**, reads every match of the first search.
+12. **The offline eval counts (email, code) pairs**, frozen before fitting, with emails left out in the denominator and the in-part mark in the prompt.

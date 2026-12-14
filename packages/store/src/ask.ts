@@ -16,8 +16,6 @@ export const ASK_AROUND_CHARS = 2000;
 export const ASK_MESSAGES_MAX = 30;
 /** Plan 453: one email's passage at most, whatever the reach; the budget's share decides below it. */
 export const ASK_PASSAGE_MAX = ASK_HEAD_CHARS + ASK_AROUND_CHARS;
-/** Plan 369: a passage reading every match never falls below this while its share allows: a receipt and its amount. */
-export const ASK_PASSAGE_SHORT = 1200;
 /** Plan 453: below this a passage holds less than a line. */
 export const ASK_PASSAGE_MIN = 240;
 export const ASK_MAX_CHARS = 24_000 * 4;
@@ -26,8 +24,6 @@ const PER_THREAD = 6;
 /** How much of one message is read, and of all of them together: past it the rest are their snippets, `incomplete`. */
 const READ_MESSAGE_CHARS = 512 * 1024;
 const READ_TOTAL_CHARS = 4 * 1024 * 1024;
-/** What's kept of one read to choose from, at least: a part already read is never thrown away below this. */
-const KEEP_MIN_CHARS = 16 * 1024;
 /** How much mail one query checks for its whole predicate, past what its index can answer. */
 export const ASK_MATCH_MESSAGES = 6000;
 /** Captured bodies' prepared parts one query scans, newest first (32 KB each). */
@@ -47,8 +43,11 @@ export interface AskPassageRequest {
   workParts?: number;
   /** plan 369: `all` reads every match, newest first, shorter; default `best`, the best few a thread at a time */
   reach?: AskReach;
-  /** what each message costs in the prompt beside its text (headers, label): a passage grows only into what's left */
-  messageOverheadChars?: number;
+  /**
+   * Plan 453 (Codex review): what a message costs in the prompt beside its text (its headers, its label). Given, `maxChars`
+   * holds them too: each one's comes out before the passages share what's left, so no message is left out by the fit.
+   */
+  headerChars?: (m: Pick<AskHeader, "fromName" | "fromEmail" | "subject" | "own">) => number;
   /** plan 453: what fact the answer is, so the right part of each email is read */
   find?: AskFind | null;
   /** how many it's about to read, once that's known and before any body is */
@@ -104,12 +103,12 @@ export interface AskPassageIo {
 }
 
 /**
- * Plan 453: a body up to `limit` (whole parts: a part read is kept), the whole read's work counted in `budget`. `cut`:
- * the body goes on past what's here.
+ * Plan 453: a body up to `limit` in whole parts, every part read kept, and what the store handed over counted in
+ * `budget` (a stored string comes whole: all of it counts, as it always did; Codex review). `cut`: the body goes on.
  */
 async function readText(source: string | BodyPartSource, limit: number, budget: { left: number }, signal?: { readonly aborted: boolean }): Promise<{ text: string; cut: boolean }> {
   if (typeof source === "string") {
-    budget.left -= Math.min(source.length, limit);
+    budget.left -= source.length;
     return source.length > limit ? { text: source.slice(0, limit), cut: true } : { text: source, cut: false };
   }
   let text = "";
@@ -119,7 +118,7 @@ async function readText(source: string | BodyPartSource, limit: number, budget: 
       text += part;
       budget.left -= part.length;
       // what follows isn't read to find out whether there is any: stopping here says there may be
-      if (text.length >= limit) return { text, cut: true };
+      if (text.length >= limit || budget.left <= 0) return { text, cut: true };
     }
   } finally {
     source.close?.();
@@ -142,6 +141,8 @@ const emailOf = (m: AskHeader): string => (m.rfcMessageId?.trim() ? `rfc:${m.rfc
 export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Promise<AskPassages> {
   const all = req.reach === "all";
   let incomplete = false;
+  // a search that stopped at its work's limit may have missed matches: only that says more match than were read
+  let matchIncomplete = false;
   const threadIds = req.threadIds;
   const wordsOf = new Map<number, Set<string>>();
   const byThread = new Map<number, number[]>();
@@ -150,6 +151,7 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
       if (req.signal?.aborted) return { messages: [], incomplete: true };
       const found = await io.matching(query, threadIds, req.signal, req.workParts ?? ASK_MATCH_PARTS);
       incomplete ||= found.incomplete;
+      matchIncomplete ||= found.incomplete;
       const words = askQueryWords(query);
       for (const { id, threadId } of found.ids) {
         const list = byThread.get(threadId) ?? [];
@@ -219,14 +221,20 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
     const words = wordsOf.get(id);
     if (words) wordsOf.set(picked[held]!, new Set([...(wordsOf.get(picked[held]!) ?? []), ...words]));
   }
-  // plan 453: a passage shorter than a line says nothing: past what fits at that, the rest are left out and said to be
-  const chosen = picked.slice(0, Math.min(req.maxMessages, Math.max(1, Math.floor(req.maxChars / ASK_PASSAGE_MIN))));
+  // plan 453: each takes its headers and at least a line; past what fits at that, the rest are left out and said to be
+  const headerOf = (id: number) => req.headerChars?.(headers.get(id)!) ?? 0;
+  let headerTotal = 0;
+  let count = 0;
+  for (const id of picked.slice(0, req.maxMessages)) {
+    const cost = headerOf(id);
+    if (count && headerTotal + cost + (count + 1) * ASK_PASSAGE_MIN > req.maxChars) break;
+    headerTotal += cost;
+    count++;
+  }
+  const chosen = picked.slice(0, count);
   req.onReading?.(chosen.length);
-
-  // plan 453: each email's share of the passages, after its headers (Codex review of 4eb8c7d2f); never above what the
-  // best few read, and never below a receipt's while the share allows
-  const share = chosen.length ? Math.floor(req.maxChars / chosen.length) : 0;
-  const cap = Math.min(ASK_PASSAGE_MAX, share >= ASK_PASSAGE_SHORT ? Math.max(ASK_PASSAGE_SHORT, share - (req.messageOverheadChars ?? 0)) : share);
+  // what's left after the headers, shared; never above what the best few read
+  const cap = chosen.length ? Math.min(ASK_PASSAGE_MAX, Math.floor(Math.max(0, req.maxChars - headerTotal) / chosen.length)) : 0;
   // the bodies first, each up to its fair part of what's left to read, then what to show of each, chosen across them all
   const budget = { left: READ_TOTAL_CHARS };
   const read: ({ text: string; cut: boolean } | null)[] = [];
@@ -241,9 +249,8 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
       if (source !== null) {
         const limit = Math.min(READ_MESSAGE_CHARS, Math.max(cap, Math.floor(budget.left / (chosen.length - k))));
         const r = await readText(source, limit, budget, req.signal);
-        const visible = withoutQuotes(r.text);
-        const keep = Math.max(limit, KEEP_MIN_CHARS);
-        got = visible.length > keep ? { text: visible.slice(0, keep), cut: true } : { text: visible, cut: r.cut };
+        // every part read is chosen from: a fact in it is never thrown away (Codex review)
+        got = { text: withoutQuotes(r.text), cut: r.cut || m.bodyState === "partial" };
       }
     }
     read.push(got);
@@ -258,6 +265,7 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
   const messages: AskSource[] = [];
   for (const [k, id] of chosen.entries()) {
     const m = headers.get(id)!;
+    chars += headerOf(id);
     const left = req.maxChars - chars;
     if (left <= 0) break;
     const chose = read[k] ? selected[k]! : null;
@@ -276,7 +284,8 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
     const m = headers.get(id);
     return !!m && (m.spam || m.trash || m.draft);
   };
-  const omitted = incomplete || [...byThread.values()].some((ids) => ids.some((id) => !shown(id) && !gone(id)));
+  // Codex review: mail read from its snippet is said per email (`part`), never as more matching
+  const omitted = matchIncomplete || [...byThread.values()].some((ids) => ids.some((id) => !shown(id) && !gone(id)));
   return { messages, incomplete, omitted };
 }
 

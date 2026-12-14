@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { AskMoreOffer } from "./ask";
 import { ASK_ANSWER_MAX } from "@terno/core";
-import { ASK_ALL_ANSWER_MAX_TOKENS, machineSum, answerFilter, answerPrompt, askBudget, ASK_ALL_INPUT_TOKENS, ASK_ALL_MESSAGES, ASK_ANSWER_RULES, ASK_HINT_MAX, cleanAnswer, countLabels, fitAskPrompt, fitPlanEarlier, planAskPrompt, planAskTask } from "./ask";
+import { ASK_ALL_ANSWER_MAX_TOKENS, machineSum, answerFilter, answerPrompt, askBudget, askHeaderChars, ASK_ALL_INPUT_TOKENS, ASK_ALL_MESSAGES, ASK_ANSWER_RULES, ASK_HINT_MAX, cleanAnswer, countLabels, fitAskPrompt, fitPlanEarlier, planAskPrompt, planAskTask } from "./ask";
 import { createAi } from "./tasks";
 import { fakeTransport } from "./fake";
 import type { ProviderConfig } from "./types";
@@ -320,5 +320,19 @@ describe("what the answer is, so the right part is read (plan 453)", () => {
     const fitted = fitAskPrompt(input, room)!;
     expect(fitted.material[0]!.part).toBe(true);
     expect(answerPrompt({ ...input, ...fitted }).length).toBeLessThanOrEqual(room);
+  });
+});
+
+describe("plan 453, after Codex's code review: headers come out first", () => {
+  it("in a 4k window, ten notices with long senders and subjects all fit, each passage sharing what their headers leave", () => {
+    const material = Array.from({ length: 10 }, (_, i) => ({ label: `m${i + 1}`, from: `${"Shop Customer Service Team ".repeat(3).slice(0, 60)} <orders${i}@shop.example>`, date: "2026-12-08", subject: `Your package is on its way and the tracking number from GOFO is now available for order PO-211-1622792228927${i}`.padEnd(140, "."), own: false, text: "" }));
+    const input = { question: "what are my tracking numbers?", today: "2026-12-14", material: [], found: { count: 10, capped: false } };
+    const budget = askBudget(4096, answerPrompt(input).length, "all", "ollama");
+    const headers = material.reduce((n, m) => n + askHeaderChars(m), 0);
+    const each = Math.floor((budget.passageChars - headers) / material.length);
+    expect(each).toBeGreaterThanOrEqual(240);
+    const full = material.map((m) => ({ ...m, text: "x".repeat(each) }));
+    const fitted = fitAskPrompt({ ...input, material: full }, budget.promptChars)!;
+    expect(fitted.material).toHaveLength(10);
   });
 });

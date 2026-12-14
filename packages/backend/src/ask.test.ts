@@ -905,4 +905,17 @@ describe("what the answer is reaches the reading (plan 453)", () => {
     expect(model.answers).toHaveLength(2);
     expect(seen).toEqual([null, TRACKING]);
   });
+
+  it("a search again that finds nothing new but needs every match reads every match of the first (Codex review)", async () => {
+    const { backend, model, account, ask } = await setup();
+    await backend.ingestSliced(Array.from({ length: 35 }, (_, i) => msg({ accountId: account.id, date: NOW - 86_400_000 * (i + 1), from: { name: "Greenway", email: "office@greenway.test" }, subject: `Lease invoice ${i}`, bodyText: `Lease invoice ${i}: 10.00 charged.`, providerMsgId: `inv-${i}` })), true);
+    let n = 0;
+    model.answer = () => (n++ === 0 ? { text: "<more>lease invoices</more>", stop: "end" } : { text: "I found <count>m1-m35</count> invoices [m1].\n<status>answered</status>", stop: "end" });
+    model.plan = (_req, i) => (i === 0 ? [query({ terms: ["lease"] })] : { reach: "all", queries: [query({ terms: ["zznothing"] })] });
+    const r = done(await ask("How many lease invoices did I get?"));
+    const mails = (k: number) => promptText(model.answers[k]!.messages[0]!.content).match(/<mail id=/g)?.length ?? 0;
+    expect(mails(0)).toBe(30);
+    expect(mails(1)).toBe(35);
+    expect(r.turn!.reach).toBe("all");
+  });
 });
