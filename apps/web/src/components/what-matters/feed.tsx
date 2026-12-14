@@ -532,8 +532,11 @@ export function Item({ row, sentence, also, meta, when, tone, task, open, cursor
         <>
           {/* plan 324 (the owner, after landing): Done and Later in words at the row's end, on the first line, in place of
               when, over the row's own fill (a long sentence tucks under them, never rewrapping under the pointer); siblings
-              of the open button in the row, so D and B find their row from the focus (Codex's critique, 7) */}
-          <span data-testid="wm-controls" className={cn("absolute end-0 top-2.5 flex h-[1lh] items-center gap-1 rounded-e-xl ps-8 pe-2 text-base opacity-0 transition-opacity duration-fast", CONTROLS_FILL, SHOWN)}>
+              of the open button in the row, so D and B find their row from the focus (Codex's critique, 7). The fill and its
+              fade lie behind them, apart: a mask clips what stands outside its box, and a 24 px button is taller than most
+              designs' line (the owner: Done's outline lost its top) */}
+          <span data-testid="wm-controls" className={cn("absolute end-0 top-2.5 isolate flex h-[1lh] items-center gap-1 ps-8 pe-2 text-base opacity-0 transition-opacity duration-fast", SHOWN)}>
+            <span aria-hidden data-testid="wm-controls-fill" className={cn("absolute inset-0 -z-10 rounded-e-xl", CONTROLS_FILL)} />
             <DoneButton rowId={row.id} task={task} describedBy={textId} />
             <LaterButton rowId={row.id} task={task} describedBy={textId} />
           </span>

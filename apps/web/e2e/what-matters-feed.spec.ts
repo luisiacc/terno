@@ -646,8 +646,23 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
       expect(done.x).toBeGreaterThan(row.x + row.width / (beside ? 3 : 2));
       // centred on the sentence's first line
       for (const b of [done, later]) expect(Math.abs(b.y + b.height / 2 - (sentence.y + line / 2))).toBeLessThanOrEqual(2);
+      // whole: nothing between them and the row that masks or clips is smaller than they are (the owner: the backdrop's fade
+      // mask, a line high, cut off the top of Done's outline, 24 px)
+      for (const id of ["wm-done", "wm-later"]) {
+        const cut = await deposit.getByTestId(id).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          for (let a = el.parentElement; a && a.dataset.testid !== "wm-item"; a = a.parentElement) {
+            const style = getComputedStyle(a);
+            if (style.maskImage === "none" && style.clipPath === "none" && style.overflow === "visible") continue;
+            const r = a.getBoundingClientRect();
+            if (box.top < r.top || box.bottom > r.bottom || box.left < r.left || box.right > r.right) return a.dataset.testid ?? a.className;
+          }
+          return null;
+        });
+        expect(cut, id).toBeNull();
+      }
       // over the row's own fill, faded in over the words before them
-      expect(await deposit.getByTestId("wm-controls").evaluate((el) => getComputedStyle(el).backgroundImage)).toContain("linear-gradient");
+      expect(await deposit.getByTestId("wm-controls-fill").evaluate((el) => getComputedStyle(el).backgroundImage)).toContain("linear-gradient");
     };
     for (const language of ["en", "es"] as const) {
       await server.backend.server.invoke("settings.update", { language }, dev);
