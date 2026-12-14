@@ -22,12 +22,12 @@ import {
 } from "./menu-styles"
 import { FLOAT_INSET } from "../lib/float-inset"
 import { isQuiet, uiFeedback } from "../lib/ui-feedback"
-import { keyboardOpened, StillMenu } from "../lib/still-menu"
+import { keyboardOpened, StillPopup } from "../lib/still-popup"
 
 function ContextMenu({ onOpenChange, ...props }: ContextMenuPrimitive.Root.Props) {
   const [still, setStill] = React.useState(false)
   return (
-    <StillMenu.Provider value={still}>
+    <StillPopup.Provider value={still}>
       <ContextMenuPrimitive.Root
         data-slot="context-menu"
         onOpenChange={(open, details) => {
@@ -40,7 +40,7 @@ function ContextMenu({ onOpenChange, ...props }: ContextMenuPrimitive.Root.Props
         }}
         {...props}
       />
-    </StillMenu.Provider>
+    </StillPopup.Provider>
   )
 }
 
@@ -78,7 +78,7 @@ function ContextMenuContent({
     ContextMenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionAvoidance"
   >) {
-  const still = React.useContext(StillMenu)
+  const still = React.useContext(StillPopup)
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Positioner
@@ -153,7 +153,7 @@ function ContextMenuSub({ onOpenChange, ...props }: ContextMenuPrimitive.Submenu
   // plan 460: its own way in: →, Enter or Space on its row is still, a pointer resting there moves, whatever opened the menu
   const [still, setStill] = React.useState(false)
   return (
-    <StillMenu.Provider value={still}>
+    <StillPopup.Provider value={still}>
       <ContextMenuPrimitive.SubmenuRoot
         data-slot="context-menu-sub"
         onOpenChange={(open, details) => {
@@ -162,7 +162,7 @@ function ContextMenuSub({ onOpenChange, ...props }: ContextMenuPrimitive.Submenu
         }}
         {...props}
       />
-    </StillMenu.Provider>
+    </StillPopup.Provider>
   )
 }
 

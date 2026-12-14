@@ -26,7 +26,8 @@ function Spinner({
       {...props}
     >
       <span aria-hidden className="absolute inset-0 rounded-full bg-current/15" style={{ maskImage: RING, WebkitMaskImage: RING }} />
-      <span aria-hidden className="absolute inset-0 animate-spin">
+      {/* plan 460: a turn in 750 ms, not Tailwind's second: the same wait reads as quicker */}
+      <span aria-hidden className="absolute inset-0 animate-spin [animation-duration:750ms]">
         <span className="absolute inset-0" style={{ background: "conic-gradient(transparent 70deg, currentColor 360deg)", maskImage: RING, WebkitMaskImage: RING }} />
         {/* the arc's rounded head, at its leading end */}
         <span className="absolute top-0 left-1/2 size-1/8 -translate-x-1/2 rounded-full bg-current" />

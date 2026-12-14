@@ -4,9 +4,23 @@ import * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"
 import { FLOAT_INSET } from "../lib/float-inset"
+import { keyboardOpened, StillPopup } from "../lib/still-popup"
 
-function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />
+function Popover({ onOpenChange, ...props }: PopoverPrimitive.Root.Props) {
+  // plan 460: opened from the keyboard (Enter or Space on its trigger), it's there at once
+  const [still, setStill] = React.useState(false)
+  return (
+    <StillPopup.Provider value={still}>
+      <PopoverPrimitive.Root
+        data-slot="popover"
+        onOpenChange={(open, details) => {
+          if (open) setStill(keyboardOpened(details.event))
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </StillPopup.Provider>
+  )
 }
 
 function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
@@ -24,16 +38,19 @@ function PopoverContent({
   sideOffset = 8,
   anchor,
   collisionPadding = FLOAT_INSET,
-  still = false,
+  still: stillProp,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionPadding"
   > & {
-    /** plan 460: opened by a key, it's there at once and goes at once (the caller knows how it was opened) */
+    /** plan 460: opened by a key, it's there at once and goes at once. By default as its root heard it open; one the app
+     * opens itself (a shortcut setting `open`) says so here */
     still?: boolean
   }) {
+  const opened = React.useContext(StillPopup)
+  const still = stillProp ?? opened
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner

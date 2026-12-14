@@ -4,7 +4,7 @@ import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
 import { FLOAT_INSET } from "../lib/float-inset"
-import { keyboardOpened, StillMenu } from "../lib/still-menu"
+import { keyboardOpened, StillPopup } from "../lib/still-popup"
 import { ChevronRight as ChevronRightIcon, Check as CheckIcon } from "@terno/ui/icons"
 import {
   MENU_GROUP,
@@ -27,7 +27,7 @@ function DropdownMenu({ onOpenChange, ...props }: MenuPrimitive.Root.Props) {
   // plan 460: opened from the keyboard (Enter, Space or ↓ on its trigger), it's there at once
   const [still, setStill] = React.useState(false)
   return (
-    <StillMenu.Provider value={still}>
+    <StillPopup.Provider value={still}>
       <MenuPrimitive.Root
         data-slot="dropdown-menu"
         onOpenChange={(open, details) => {
@@ -36,7 +36,7 @@ function DropdownMenu({ onOpenChange, ...props }: MenuPrimitive.Root.Props) {
         }}
         {...props}
       />
-    </StillMenu.Provider>
+    </StillPopup.Provider>
   )
 }
 
@@ -69,7 +69,7 @@ function DropdownMenuContent({
      */
     still?: boolean
   }) {
-  const opened = React.useContext(StillMenu)
+  const opened = React.useContext(StillPopup)
   const still = stillProp ?? opened
   return (
     <MenuPrimitive.Portal>
@@ -140,7 +140,7 @@ function DropdownMenuSub({ onOpenChange, ...props }: MenuPrimitive.SubmenuRoot.P
   // plan 460: its own way in, as ContextMenuSub's
   const [still, setStill] = React.useState(false)
   return (
-    <StillMenu.Provider value={still}>
+    <StillPopup.Provider value={still}>
       <MenuPrimitive.SubmenuRoot
         data-slot="dropdown-menu-sub"
         onOpenChange={(open, details) => {
@@ -149,7 +149,7 @@ function DropdownMenuSub({ onOpenChange, ...props }: MenuPrimitive.SubmenuRoot.P
         }}
         {...props}
       />
-    </StillMenu.Provider>
+    </StillPopup.Provider>
   )
 }
 

@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { Copy, Ellipsis, Reply, Search, SquarePen, Users } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { isQuiet, uiFeedback } from "@terno/ui/lib/ui-feedback";
-import { keyboardOpened } from "@terno/ui/lib/still-menu";
+import { keyboardOpened } from "@terno/ui/lib/still-popup";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { composeLanding, type ComposeLanding } from "~/lib/compose";
 import type { ThreadPerson } from "~/lib/thread-overview";

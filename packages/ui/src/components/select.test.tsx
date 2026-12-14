@@ -50,4 +50,48 @@ describe("Select", () => {
     // "E" is English, "Es" Español
     expect(onValueChange.mock.calls.map((c) => c[0])).toEqual(["en", "es", "es"]);
   });
+
+  // plan 460: its list opened from the keyboard is there at once; a pointer's still springs in
+  it("opened by a key its list is still; by the pointer it moves", async () => {
+    const open = async (how: (trigger: HTMLElement) => void) => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      await act(async () =>
+        root.render(
+          <Select value="system" items={ITEMS}>
+            <SelectTrigger aria-label="Language">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent data-testid="list">
+              {ITEMS.map((i) => (
+                <SelectItem key={i.value} value={i.value}>
+                  {i.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>,
+        ),
+      );
+      cleanup = () => {
+        act(() => root.unmount());
+        host.remove();
+        cleanup = null;
+      };
+      const trigger = host.querySelector<HTMLElement>("[role=combobox]")!;
+      act(() => trigger.focus());
+      await act(async () => how(trigger));
+      const list = document.querySelector("[data-testid=list]");
+      expect(list).not.toBeNull();
+      return /\banimate-in\b/.test(list!.className);
+    };
+    expect(await open((t) => void t.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })))).toBe(false);
+    cleanup?.();
+    expect(
+      await open((t) => {
+        t.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }));
+        t.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 1 }));
+      }),
+    ).toBe(true);
+  });
 });

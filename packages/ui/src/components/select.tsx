@@ -4,10 +4,25 @@ import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "cn"
 import { FLOAT_INSET } from "../lib/float-inset"
+import { keyboardOpened, StillPopup } from "../lib/still-popup"
 import { ChevronDown as ChevronDownIcon, ChevronUp as ChevronUpIcon } from "@terno/ui/icons"
 import { MENU_GROUP, MENU_LABEL, MENU_MOTION, MENU_PANEL, MENU_ROW, MENU_SEPARATOR } from "./menu-styles"
 
-const Select = SelectPrimitive.Root
+function Select<Value, Multiple extends boolean | undefined = false>({ onOpenChange, ...props }: SelectPrimitive.Root.Props<Value, Multiple>) {
+  // plan 460: opened from the keyboard (Space, Enter or an arrow on its trigger), its list is there at once
+  const [still, setStill] = React.useState(false)
+  return (
+    <StillPopup.Provider value={still}>
+      <SelectPrimitive.Root<Value, Multiple>
+        onOpenChange={(open, details) => {
+          if (open) setStill(keyboardOpened(details.event))
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </StillPopup.Provider>
+  )
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (
@@ -74,6 +89,7 @@ function SelectContent({
     SelectPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
   >) {
+  const still = React.useContext(StillPopup)
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -90,7 +106,7 @@ function SelectContent({
           data-slot="select-content"
           // BoardUI's select (plan 125): the menu's panel 4 px below the trigger, at least as wide, rather than over it
           data-align-trigger={alignItemWithTrigger}
-          className={cn("relative isolate z-50 w-auto min-w-(--anchor-width) data-[align-trigger=true]:animate-none", MENU_PANEL, MENU_MOTION, className)}
+          className={cn("relative isolate z-50 w-auto min-w-(--anchor-width) data-[align-trigger=true]:animate-none", MENU_PANEL, !still && MENU_MOTION, className)}
           {...props}
         >
           <SelectScrollUpButton />
