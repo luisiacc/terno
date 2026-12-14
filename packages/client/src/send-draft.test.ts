@@ -287,3 +287,47 @@ describe("Astra's code review of plan 385 §5", () => {
     expect(calls[2]![1]).toEqual({ accountId: 1, assetId: "sig-cccc" });
   });
 });
+
+describe("plan 449: Send later from the phone", () => {
+  beforeAll(() => setLocale("en", en));
+
+  it("schedules on the stored revision, held for nothing, Don't send if they reply only when asked", async () => {
+    const { rpc, calls } = store();
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "Tomorrow, then" });
+    expect(await sendDraft(rpc, s, { holdSeconds: 10, signature: null, now: () => 1_000, later: { at: 90_000 } })).toEqual({ kind: "scheduled", draftId: 7, at: 90_000, unlessReply: false });
+    expect(calls.map((c) => c[0])).toEqual(["drafts.save", "compose.schedule"]);
+    expect(calls[1]![1]).toMatchObject({ draftId: 7, draftGeneration: "g1", draftRevision: 1, sendAt: 90_000, authoredText: "Tomorrow, then" });
+    expect(calls[1]![1]).not.toHaveProperty("unlessReply");
+    expect(calls[1]![1]).not.toHaveProperty("holdSeconds");
+    const r = store();
+    const reply = new DraftSession(r.rpc, fields({ mode: "reply", threadId: 3, inReplyToMessageId: 9 }));
+    reply.edit({ bodyText: "Yes" });
+    expect(await sendDraft(r.rpc, reply, { holdSeconds: null, signature: null, now: () => 1_000, later: { at: 90_000, unlessReply: true } })).toMatchObject({ kind: "scheduled", unlessReply: true });
+    expect(r.calls[1]![1]).toMatchObject({ unlessReply: true });
+  });
+
+  it("Codex 2: a time gone by is refused before anything is stored, and again if it passed while storing", async () => {
+    const { rpc, calls } = store();
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "x" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: null, now: () => 5_000, later: { at: 5_000 } })).toEqual({ kind: "failed", message: "Pick a time in the future." });
+    expect(calls).toHaveLength(0);
+    let clock = 1_000;
+    const slow = { call: async (m: string, p: Record<string, unknown>) => { clock = 6_000; return rpc.call(m as never, p as never); } } as unknown as RpcLike;
+    const t2 = new DraftSession(slow, fields());
+    t2.edit({ bodyText: "x" });
+    expect(await sendDraft(slow, t2, { holdSeconds: null, signature: null, now: () => clock, later: { at: 5_000 } })).toEqual({ kind: "failed", message: "Pick a time in the future." });
+    expect(calls.map((c) => c[0])).toEqual(["drafts.save"]);
+    // thawed: it can be edited and sent again
+    expect(t2.edit({ bodyText: "y" })).toBe(true);
+  });
+
+  it("a refusal thaws the draft and says it couldn't schedule, with the backend's why", async () => {
+    const { rpc } = store("compose.schedule");
+    const s = new DraftSession(rpc, fields());
+    s.edit({ bodyText: "x" });
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: null, now: () => 1_000, later: { at: 90_000 } })).toEqual({ kind: "failed", message: "Couldn’t schedule: offline" });
+    expect(s.edit({ bodyText: "y" })).toBe(true);
+  });
+});

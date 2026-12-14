@@ -1,20 +1,6 @@
 import { create } from "zustand";
 
-/**
- * What Send later asked for (plan 94): a time, and for a reply (plan 435) whether a reply that comes first stops it.
- * Taken as it was picked, through every question Send may ask before it goes.
- */
-export interface Later {
-  at: number;
-  unlessReply?: boolean;
-}
-
-/**
- * Plan 435: a draft that can wait for an answer: a reply, still in its conversation (sent from another account it has
- * none: Terno would never see the answer there)
- */
-export const canWaitForReply = (d: { mode: string; inReplyToMessageId?: number | null; threadId: number | null }): boolean =>
-  (d.mode === "reply" || d.mode === "replyAll") && d.inReplyToMessageId != null && d.threadId !== null;
+export { canWaitForReply, type Later } from "@terno/client/send-later";
 
 /** Plan 435: "Don't send if they reply", remembered on this device (off, the default, isn't stored). */
 const STORAGE_KEY = "terno:send-unless-reply";

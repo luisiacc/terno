@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canWaitForReply, loadUnlessReply, saveUnlessReply } from "./send-later";
+import { loadUnlessReply, saveUnlessReply } from "./send-later";
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -25,10 +25,3 @@ describe("Don't send if they reply, remembered on this device (plan 435)", () =>
   });
 });
 
-it("only a reply still in its conversation can wait for an answer (sent from another account it has none: Codex code review #1)", () => {
-  expect(canWaitForReply({ mode: "reply", inReplyToMessageId: 9, threadId: 3 })).toBe(true);
-  expect(canWaitForReply({ mode: "replyAll", inReplyToMessageId: 9, threadId: 3 })).toBe(true);
-  expect(canWaitForReply({ mode: "reply", inReplyToMessageId: 9, threadId: null })).toBe(false);
-  expect(canWaitForReply({ mode: "forward", inReplyToMessageId: null, threadId: 3 })).toBe(false);
-  expect(canWaitForReply({ mode: "new", inReplyToMessageId: null, threadId: null })).toBe(false);
-});

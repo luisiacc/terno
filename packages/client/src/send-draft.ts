@@ -5,6 +5,7 @@ import { mergeAttachmentRefs } from "./compose-fields";
 import { recipientProblem, sendBody, sendHtml, validRecipients, type DraftFields } from "./draft-fields";
 import type { DraftSession } from "./draft-session";
 import type { RpcLike } from "./rpc";
+import type { Later } from "./send-later";
 import type { ResolvedSignature } from "./signature-choice";
 import { discardStaged, signatureAttachments } from "./signature-list";
 
@@ -24,7 +25,9 @@ export type SendOutcome =
   /** held for its window: Undo (`scheduled.cancel` with `draftId`) until `goesAt` */
   | { kind: "held"; draftId: number; goesAt: number; windowMs: number }
   /** on its way (Undo send off, or no room to hold it) */
-  | { kind: "sent" };
+  | { kind: "sent" }
+  /** plan 449: scheduled for `at` (Undo: `scheduled.cancel` with `draftId`) */
+  | { kind: "scheduled"; draftId: number; at: number; unlessReply: boolean };
 
 /** No message in it: no text, no file. A forward always carries one, the message it forwards (plan 158) */
 export function emptyMessage(d: Pick<DraftFields, "mode" | "bodyText" | "attachments">): boolean {
@@ -145,8 +148,12 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * reply sent untouched is stored first (6); a stored revision the store no longer has makes the draft gone, to keep as
  * a copy (11).
  */
-export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSeconds: UndoSendSeconds | null; signature: SentSignature | null; now?: () => number }): Promise<SendOutcome> {
+export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSeconds: UndoSendSeconds | null; signature: SentSignature | null; now?: () => number; /** plan 449: scheduled for then, not sent */ later?: Later }): Promise<SendOutcome> {
   if (session.isFrozen) return { kind: "failed", message: t("compose.cantChangeNow") };
+  const clock = o.now ?? Date.now;
+  // plan 449 (Codex 2): a time gone by is refused before anything is stored, and again just before it's scheduled
+  const past = () => o.later !== undefined && o.later.at <= clock();
+  if (past()) return { kind: "failed", message: t("remind.past") };
   session.freeze();
   const d = session.fields;
   const problem = recipientProblem(d);
@@ -169,10 +176,21 @@ export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSe
   if (!stored || !stored.generation) return unsaved();
   const params = { ...sendParams(session.fields, o.signature), draftId: stored.id, draftGeneration: stored.generation, draftRevision: stored.revision };
   try {
+    if (o.later) {
+      if (past()) {
+        session.thaw();
+        return { kind: "failed", message: t("remind.past") };
+      }
+      // asked for, it's asked of the backend, which refuses a draft that can no longer wait (Codex 3: never dropped silently)
+      const unlessReply = o.later.unlessReply === true;
+      await rpc.call("compose.schedule", { ...params, sendAt: o.later.at, ...(unlessReply && { unlessReply: true }) });
+      session.sent();
+      return { kind: "scheduled", draftId: stored.id, at: o.later.at, unlessReply };
+    }
     if (o.holdSeconds !== null) {
       const windowMs = o.holdSeconds * 1000;
       // taken before the backend's clock starts, so the window shown never outlasts its own (plan 182)
-      const goesAt = (o.now ?? Date.now)() + windowMs;
+      const goesAt = clock() + windowMs;
       const hold = await rpc.call("compose.hold", { ...params, holdSeconds: o.holdSeconds });
       session.sent();
       return hold.held ? { kind: "held", draftId: stored.id, goesAt, windowMs } : { kind: "sent" };
@@ -186,6 +204,6 @@ export async function sendDraft(rpc: RpcLike, session: DraftSession, o: { holdSe
       session.lose();
       return { kind: "unsaved", message: t("compose.recovery.sendBlocked") };
     }
-    return { kind: "failed", message: t("compose.sendFailed", { error: message(error) }) };
+    return { kind: "failed", message: t(o.later ? "sendLater.scheduleFailed" : "compose.sendFailed", { error: message(error) }) };
   }
 }

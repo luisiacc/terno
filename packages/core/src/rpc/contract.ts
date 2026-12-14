@@ -856,6 +856,11 @@ export interface ScheduledInfo {
   unlessReply?: true;
   /** plan 435: its time came and it waits for its account's mail to be checked first (never sent on what was known before) */
   checking?: true;
+  /**
+   * plan 449 (Codex 5): shared, and changed here since the server last took it (a new time made offline): until it does,
+   * another device may still send the time it has
+   */
+  publishing?: true;
 }
 /** Plan 371: a send another device scheduled, kept here too (it may send from here at its time); it can be cancelled, never edited */
 export interface ScheduledElsewhere {

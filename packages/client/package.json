@@ -57,6 +57,7 @@
     "./rules": "./src/rules.ts",
     "./sender-icons": "./src/sender-icons.ts",
     "./send-draft": "./src/send-draft.ts",
+    "./send-later": "./src/send-later.ts",
     "./signature-choice": "./src/signature-choice.ts",
     "./signature-image": "./src/signature-image.ts",
     "./storage-view": "./src/storage-view.ts",

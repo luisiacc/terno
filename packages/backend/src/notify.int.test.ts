@@ -432,6 +432,29 @@ describe("plan 381: a background check on the phone", () => {
     await expect(check).resolves.toEqual({ finished: false });
   });
 
+  it("plan 449 (Codex 8): a send that came due while the phone slept goes in the check, and one a pass cleared too, before the ops go quiet", async () => {
+    const sent: string[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, async sync() {}, async execute(op) { if (op.kind === "send") sent.push(String((op.payload as { subject?: string }).subject)); }, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, providers, away: true });
+    const accountId = createAccount(sqlDb(t.backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" }).id;
+    await t.backend.start();
+    const schedule = async (subject: string) => {
+      const d = (await t.client.call("drafts.save", { accountId, threadId: null, mode: "new", to: [{ name: "", email: "ana@friends.com" }], cc: [], subject, bodyText: "Hi" }))!;
+      await t.client.call("compose.schedule", { accountId, to: [{ name: "", email: "ana@friends.com" }], subject, bodyText: "Hi", draftId: d.id, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: Date.now() + 150 });
+    };
+    await schedule("Due");
+    // a reply that goes only if nobody answers: due, it waits for its account's mail to be checked (plan 435)
+    const r = await t.backend.store.sync.ingest([mail(accountId, { from: { name: "Ana", email: "ana@friends.com" }, subject: "Contract", providerThreadId: "t-ana", rfcMessageId: "q@friends.com" })], { applyFilters: false, now: Date.now(), classifier: null });
+    t.backend.notifyChanged(r.touched);
+    const [thread] = (await t.backend.store.threads.list({ view: "inbox", limit: 5 })).items;
+    const source = (await t.backend.store.threads.get(thread!.id))!.messages[0]!.id;
+    const d = (await t.client.call("drafts.save", { accountId, threadId: thread!.id, mode: "reply", inReplyToMessageId: source, to: [{ name: "Ana", email: "ana@friends.com" }], cc: [], subject: "Re: Contract", bodyText: "Any news?" }))!;
+    await t.client.call("compose.schedule", { accountId, to: [{ name: "Ana", email: "ana@friends.com" }], subject: "Re: Contract", bodyText: "Any news?", inReplyToMessageId: source, draftId: d.id, draftGeneration: d.generation!, draftRevision: d.revision, sendAt: Date.now() + 150, unlessReply: true });
+    await new Promise((r) => setTimeout(r, 250));
+    await expect(t.backend.backgroundCheck({ until: until() })).resolves.toEqual({ finished: true });
+    expect(sent.sort()).toEqual(["Due", "Re: Contract"]);
+  });
+
   it("Astra's review, 6: iOS's expiry ends the check's waits at once, unfinished; one expired before it began does nothing", async () => {
     let release!: () => void;
     const hanging = new Promise<void>((r) => (release = r));

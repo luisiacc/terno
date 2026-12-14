@@ -1610,7 +1610,14 @@ export class BackendCore {
       behind.abort(new DOMException("The background check ended", "AbortError"));
       for (const id of owned) void this.providers.get(id)?.then((provider) => provider?.suspend?.(), () => {});
     };
-    const all = Promise.all(passes).then(() => true);
+    // plan 449 (Codex 8): what's due goes before the drain: once the passes are in, the scheduled sends are looked at
+    // again (a reply's check a pass just cleared) and the worker has its turn with what this check queued, by drainFrom
+    const all = Promise.all(passes).then(async () => {
+      if (this.stopped || signal?.aborted) return true;
+      await this.scheduled.refresh().catch(() => undefined);
+      await this.workerSettled(Math.max(0, drainFrom - performance.now()));
+      return true;
+    });
     // no send left talking to its server when iOS suspends the app (it would come back unknown): the worker goes quiet
     // once the passes are in or at drainFrom, whichever is first, with the drain's time still ahead (Neon's review, 4;
     // Astra's, 4), and stays quiet until the next wake or the front; the passes themselves may go on to settleBy

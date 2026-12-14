@@ -249,12 +249,18 @@ export class ScheduledSync implements ScheduledShare {
   async decorate(snapshot: ScheduledSnapshot, list: readonly ScheduledSend[]): Promise<ScheduledSnapshot> {
     const standing = this.host.standing();
     const devices = standing === "paired" || standing === "lapsed";
-    const items = snapshot.items.map((item) => {
-      const s = list.find((x) => x.draftId === item.draftId);
-      const view = s?.syncId ? this.views.get(s.syncId) : undefined;
-      const unsure = !!view && isUnsure(view.state);
-      return { ...item, ...(devices && !s?.syncId && { here: true as const }), ...(unsure && { unsure: true as const }), ...(!unsure && s?.cancelAt != null && { cancelling: true as const }) };
-    });
+    const items = await Promise.all(
+      snapshot.items.map(async (item) => {
+        const s = list.find((x) => x.draftId === item.draftId);
+        const view = s?.syncId ? this.views.get(s.syncId) : undefined;
+        const unsure = !!view && isUnsure(view.state);
+        const cancelling = !unsure && s?.cancelAt != null;
+        // plan 449 (Codex 5): a change the server hasn't taken yet: another device may still send the revision it has
+        const row = s?.syncId && !unsure && !cancelling ? await this.host.store.scheduled.get(s.draftId) : null;
+        const publishing = !!row && row.syncRev !== row.pubRev;
+        return { ...item, ...(devices && !s?.syncId && { here: true as const }), ...(unsure && { unsure: true as const }), ...(cancelling && { cancelling: true as const }), ...(publishing && { publishing: true as const }) };
+      }),
+    );
     const elsewhere = (await this.host.store.sharedSends.list()).flatMap((row) => {
       const v = readSched(row.recordJson);
       const view = this.views.get(row.sendId);

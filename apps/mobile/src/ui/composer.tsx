@@ -312,6 +312,9 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     } else if (out.kind === "sent") {
       haptic.success();
       composer.sent(open);
+    } else if (out.kind === "scheduled") {
+      haptic.act();
+      composer.sent(open);
     } else {
       haptic.error();
       setSending(false);
