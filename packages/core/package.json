@@ -18,7 +18,8 @@
     "./attachment-open": "./src/attachment-open.ts",
     "./color": "./src/color.ts",
     "./mailto": "./src/mailto.ts",
-    "./text": "./src/text.ts"
+    "./text": "./src/text.ts",
+    "./ics-fixtures": "./src/ics-fixtures.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

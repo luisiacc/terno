@@ -1,4 +1,4 @@
-import { DATED_ITEMS_MAX, DATED_KINDS, DATED_OPEN_SHOWN, saysDay, withoutZoneNote, ZONE_NOTE, type DatedKind, type DatedWall } from "@terno/core";
+import { DATED_ITEMS_MAX, DATED_KINDS, DATED_OPEN_SHOWN, IANA_NAME, instantsAt, regionClock, saysDay, withoutZoneNote, zoneClock, ZONE_NOTE, type DatedKind, type DatedWall } from "@terno/core";
 import { z } from "zod";
 import { CONSEQUENCE, heldStake, orphanedConsequence } from "./dated-stake";
 import type { StructuredTask } from "./ladder";
@@ -453,17 +453,6 @@ const KINDS: ReadonlySet<string> = new Set(DATED_KINDS);
 const isKind = (kind: string): kind is DatedKind => KINDS.has(kind);
 const blankToNull = (value: string | null) => (value?.trim() ? value.trim() : null);
 
-const IANA_NAME = /^(?:[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+|UTC)$/;
-
-/** An instant's wall clock in `zone`, read as if it were UTC: `Date.UTC` of what a clock there shows. Throws for a zone the runtime doesn't know. */
-function wallClock(zone: string): (ms: number) => number {
-  const f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-  return (ms) => {
-    const p = Object.fromEntries(f.formatToParts(ms).map((x) => [x.type, x.value]));
-    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
-  };
-}
-
 /**
  * The instant a clock in `zone` shows `due` at `time`; null for a malformed day or time, or a zone that isn't a region the
  * runtime knows. Plan 210 (iteration 4, revision 10): checked by reading it back on that clock, with one stated policy for a
@@ -476,24 +465,17 @@ export function instantIn(due: string, time: string, zone: string): number | nul
   const t = /^(\d{1,2}):(\d{2})$/.exec(time);
   // a region's name, never an abbreviation: the runtime takes "IST" and "CST" as one place each, the ambiguity the prompt keeps out
   if (!d || !t || !IANA_NAME.test(zone)) return null;
-  let there: (ms: number) => number;
-  try {
-    there = wallClock(zone);
-  } catch {
-    return null;
-  }
+  const there = regionClock(zone);
+  if (!there) return null;
   const wall = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]));
-  // the clock's offset a day either side: on any day one of them is its offset at the instant, and both are in an overlap;
   // what reads back as the wall time is that instant, the earlier of two, and none in a gap
-  const day = 86_400_000;
-  const fits = [wall - (there(wall - day) - (wall - day)), wall - (there(wall + day) - (wall + day))].filter((ms) => there(ms) === wall);
-  return fits.length ? Math.min(...fits) : null;
+  return instantsAt(wall, there)[0] ?? null;
 }
 
 /** An instant's day and time on a clock in `zone`; null for a zone the runtime doesn't know ("Europe/Barcelona" looks like one). */
 function wallIn(ms: number, zone: string): { due: string; time: string } | null {
   try {
-    const iso = new Date(wallClock(zone)(ms)).toISOString();
+    const iso = new Date(zoneClock(zone)(ms)).toISOString();
     return { due: iso.slice(0, 10), time: iso.slice(11, 16) };
   } catch {
     return null;
