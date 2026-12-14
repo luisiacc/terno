@@ -53,6 +53,9 @@ export class AccountStatus {
     this.state = upgradedSecretFailure({ ...options.initial });
     this.secretStored = !!this.state.lastErrorSecret;
     if (this.state.status === "syncing") this.state = { ...this.state, status: this.state.lastError ? "error" : "idle", progress: null };
+    // plan 451: nor any retry: what the last run stored (a retry running, or one at a time this run has no timer for, which
+    // would read "Reconnecting…" once it passed) reads offline with Retry Now until the start's pass decides
+    if (this.state.connection) this.state = { ...this.state, connection: { state: "offline", retryAt: null } };
     if (this.state.authRequired) {
       const failure = { message: this.state.lastError ?? "", i18n: this.state.lastErrorI18n, secretFailure: this.state.lastErrorSecret };
       if (this.state.authScope === "send") this.send = { scope: "send", failure };

@@ -402,6 +402,44 @@ export interface HostInfo {
   storage?: string;
 }
 
+/**
+ * Plan 451: what the backend's syncing is doing and did lately, copied from the phone's connection line by a long press
+ * for a report. Memory only, and nothing of the mail: account ids and kinds, states, steps, times and catalog keys.
+ */
+export interface SyncDetails {
+  at: number;
+  /** the backend's word on the network, its reconnect count, and Google's request slots in flight */
+  online: boolean;
+  epoch: number;
+  providerPending: number;
+  providerAvailable: boolean;
+  /** the provider requests in flight and the last ones to end: start, endpoint kind, HTTP status or failure name */
+  requests: {
+    inFlight: { startedAt: number; endpoint: string; answered: number | null }[];
+    recent: { startedAt: number; ms: number; endpoint: string; outcome: number | string }[];
+  };
+  /** the host's last network words, oldest first */
+  network: { at: number; online: boolean; reason: string }[];
+  accounts: {
+    id: number;
+    kind: string;
+    status: string;
+    connection: { state: string; retryAt: number | null } | null;
+    /** the error's catalog key, never its text */
+    error: string | null;
+    paused: boolean;
+    ready: boolean;
+    retry: { at: number | null; failures: number; waiting: boolean };
+    /** a pass runs (`syncing`), one more is asked after it (`again`), or one waits for Google's admission */
+    syncing: boolean;
+    again: boolean;
+    admission: boolean;
+    /** a pass shows here until its run settles, with the outcome it said meanwhile */
+    running: { startedAt: number; step: string; stepAt: number; quick: boolean; said: string | null }[];
+    passes: { startedAt: number; endedAt: number; step: string; outcome: string; quick: boolean }[];
+  }[];
+}
+
 export interface Bootstrap {
   host: HostInfo;
   accounts: Account[];
@@ -2035,6 +2073,8 @@ export const contract = {
    * or after a bound, with how many of their accounts ended in an error or offline.
    */
   "sync.now": m<{ ok: true; failed?: number }>()(z.object({ accountId: id.optional(), reason: z.enum(["user", "focus"]).default("user"), wait: z.boolean().optional() })),
+  /** plan 451: the syncing's details for a report (the phone's connection line, long-pressed). Renderer-only. */
+  "sync.details": m<SyncDetails>()(empty),
   /**
    * Plan 191, agents only: wait up to `waitSeconds` for new mail on one account whose sender has `from` and subject
    * has `subject` in it (any case; neither: any), outside Spam and Trash. Ends at the first such mail, or with none.

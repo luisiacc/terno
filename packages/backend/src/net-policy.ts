@@ -41,7 +41,18 @@ export interface NetworkPolicy {
   fetchProvider(policy: ProviderRequests, descriptor: RequestDescriptor): typeof fetch;
   providerPending(): number;
   providerAvailable(admission?: RequestDescriptor["admission"]): boolean;
+  /** plan 451: the provider requests in flight and how the last ones went, for `sync.details` (no URL, only the endpoint) */
+  providerRequests(): ProviderRequestsSeen;
 }
+
+export interface ProviderRequestsSeen {
+  inFlight: { startedAt: number; endpoint: string; answered: number | null }[];
+  /** the last ones to answer or fail, oldest first: the HTTP status, or how it failed (`TimeoutError`, `AbortError`, …) */
+  recent: { startedAt: number; ms: number; endpoint: string; outcome: number | string }[];
+}
+
+/** plan 451: provider requests remembered for `sync.details` */
+const RECENT_REQUESTS = 12;
 
 export type LookupAll = (host: string) => Promise<{ address: string; family: number }[]>;
 
@@ -188,6 +199,13 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
 
   let providerPending = 0;
   let backgroundPending = 0, foregroundPending = 0;
+  // plan 451: what `sync.details` shows of the requests (memory only, bounded)
+  const inFlight = new Set<{ startedAt: number; endpoint: string; answered: number | null }>();
+  const recent: ProviderRequestsSeen["recent"] = [];
+  const seen = (entry: { startedAt: number; endpoint: string }, outcome: number | string) => {
+    recent.push({ startedAt: entry.startedAt, ms: Date.now() - entry.startedAt, endpoint: entry.endpoint, outcome });
+    if (recent.length > RECENT_REQUESTS) recent.shift();
+  };
   const available = (admission?: RequestDescriptor["admission"]) => providerPending < 64 && (admission === "background" ? backgroundPending < 62 : admission ? foregroundPending < 2 : true);
   const availability = () => [available(), available("background"), available("reader")].join();
   /**
@@ -297,6 +315,7 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
     assert,
     providerPending: () => providerPending,
     providerAvailable: available,
+    providerRequests: () => ({ inFlight: [...inFlight].map((r) => ({ ...r })), recent: recent.map((r) => ({ ...r })) }),
     fetchProvider(policy, descriptor) {
       return (input, init) => {
         // Snapshot mutable init/Headers/body before the first asynchronous policy step.
@@ -325,10 +344,13 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
               providerPending++;
               if (descriptor.admission === "background") backgroundPending++;
               else if (descriptor.admission) foregroundPending++;
+              const entry = { startedAt: Date.now(), endpoint: String(descriptor.request.endpoint), answered: null as number | null };
+              inFlight.add(entry);
               let released = false;
               const free = give = () => {
                 if (released) return;
                 released = true;
+                inFlight.delete(entry);
                 request.signal.removeEventListener("abort", settle);
                 const before = availability();
                 providerPending--;
@@ -344,6 +366,8 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
                 sent = baseFetch(request, { redirect: "error" });
               } catch (error) { free(); throw error; }
               return sent.then((response) => {
+                entry.answered = response.status;
+                seen(entry, response.status);
                 const done = () => { over = true; settle(); };
                 if (!observed) request.signal.addEventListener("abort", settle, { once: true });
                 // Hold the native body until admission publishes or rejects the response; a bodyless one is over.
@@ -351,6 +375,7 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
                 else done();
                 return response;
               }, (error: unknown) => {
+                seen(entry, error instanceof Error || error instanceof DOMException ? error.name : "failed");
                 free();
                 throw error;
               });

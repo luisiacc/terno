@@ -9,8 +9,8 @@ import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
 import { isOAuthKind, hasRecipient, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
-import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type Transport } from "@terno/core/rpc";
-import { L } from "@terno/i18n";
+import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type SyncDetails, type Transport } from "@terno/core/rpc";
+import { hasKey, L } from "@terno/i18n";
 import { AWAITING_AUTH, FlagObservationError, isFolderOp, oneFolderPerMessage, operationFlagFields, type FlagObservation, type ClassifierInput, type ForwardFiling, type IncomingMessage, type MailStore, type OpRow, type Platform, type ProviderStore } from "@terno/store";
 import type { ImapAccountConfig, SentCopyHooks } from "@terno/mail";
 import { IncomingPipeline, throttled, ProviderIdentityError, ProviderCooldownError, ProviderAuthError, ProviderError, RequestNotDispatchedError, type IncomingProcessor, type MailProvider, type ProviderRegistry, type RequestDescriptor, type MailAdmission, type SendPayload, type SyncSink } from "@terno/mail/portable";
@@ -20,6 +20,7 @@ import { ProService } from "./cloud/pro";
 import type { ProAccess } from "./pro/types";
 import type { TrustedKey } from "@terno/cloud-protocol";
 import { Connectivity, type ConnectivityOptions, type NetReason } from "./connectivity";
+import { SyncTrace } from "./sync-trace";
 import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
 import { AgentSearches } from "./agent-searches";
 import { AGENT_ARRIVALS_MAX, AgentMailWaits, AgentWaitBusyError, type AgentWaitMatch, type AgentWaitResult } from "./agent-mail-waits";
@@ -373,6 +374,8 @@ export class BackendCore {
   private statusNotification: Promise<void> | null = null;
   private statusDirty = false;
   private readonly syncing = new Map<number, Promise<void>>();
+  /** plan 451: what the passes and the network did lately, for `sync.details` */
+  readonly syncTrace = new SyncTrace(() => this.now());
   /** plan 107 (Codex R2): an account's folder change in flight (it opens when done; one queued behind it replaces it) */
   private readonly folderChanges = new Map<number, Promise<void>>();
   /** plan 107 (Codex code review round 10 #4): an account's folder list and the favorites that follow it, written one at a time */
@@ -1464,8 +1467,10 @@ export class BackendCore {
       // plan 25: one that needs a sign-in isn't asked at every poll (a refused login, again and again, locks
       // accounts out); signing in again lifts it, and recheckSignIn tries the saved password at moments the user would
       // plan 263 (Codex code review #1): one account's failed read (removed meanwhile) doesn't end the others' poll
+      // plan 451 (Codex critique 1): nor behind a pass still running: queued, it would start the moment a failing pass ended
+      // and pass over the retry's backoff (a read times out at 60 s, the poll comes every 40); the next poll looks again
       try {
-        if (!this.connectivity.pending(account.id) && !(await this.accountStatus(account.id)).signInRequired) this.syncInBackground(account.id);
+        if (!this.connectivity.pending(account.id) && !this.syncing.has(account.id) && !(await this.accountStatus(account.id)).signInRequired) this.syncInBackground(account.id);
       } catch (error) { if (this.stopped) return; captureError(error, { code: "sync.failed" }); }
     }
   }
@@ -1809,6 +1814,7 @@ export class BackendCore {
   /** The host's word on the network: desktop's main (a route or address change, a wake), the web page (online/offline). */
   networkChanged(online: boolean, reason: NetReason): void {
     if (this.stopped) return;
+    this.syncTrace.network(online, reason);
     // plan 87: a timer runs late across sleep: a wake looks at once (sync or not)
     if (reason === "wake") {
       // plan 320 §4.5: a paired Mac pulls its devices' records on waking
@@ -1887,6 +1893,33 @@ export class BackendCore {
       if (accountId !== null && account.id !== accountId) continue;
       void this.recheckSignIn(account.id, reason);
     }
+  }
+
+  /** Plan 451: the syncing's details for a report (`sync.details`), from memory: nothing of the mail. */
+  async syncDetails(): Promise<SyncDetails> {
+    const trace = this.syncTrace.snapshot();
+    const accounts: SyncDetails["accounts"] = [];
+    for (const account of await this.store.accounts.list()) {
+      const state = (await this.accountStatus(account.id)).project();
+      const kept = trace.accounts.get(account.id);
+      accounts.push({
+        id: account.id,
+        kind: account.kind,
+        status: state.status,
+        // field by field, and only a catalog key for the error: nothing stored beside them comes along (Codex critique 12)
+        connection: state.connection ? { state: String(state.connection.state), retryAt: typeof state.connection.retryAt === "number" ? state.connection.retryAt : null } : null,
+        error: state.lastErrorI18n && hasKey(state.lastErrorI18n.key) ? state.lastErrorI18n.key : null,
+        paused: this.requests.get(account.id)?.paused ?? false,
+        ready: this.requestsReady(account.id),
+        retry: { at: this.connectivity.retryAt(account.id), failures: this.connectivity.failures(account.id), waiting: this.connectivity.pending(account.id) },
+        syncing: this.syncing.has(account.id),
+        again: this.syncAgain.has(account.id),
+        admission: this.admissionSync.has(account.id),
+        running: kept?.running ?? [],
+        passes: kept?.passes ?? [],
+      });
+    }
+    return { at: this.now(), online: this.connectivity.online, epoch: this.connectivity.epoch, providerPending: this.net.providerPending(), providerAvailable: this.net.providerAvailable(), requests: this.net.providerRequests(), network: trace.network, accounts };
   }
 
   /**
@@ -3222,6 +3255,7 @@ export class BackendCore {
       this.signIns.delete(accountId);
     }
     this.connectivity.untrack(accountId);
+    if (options.remove) this.syncTrace.forget(accountId);
     this.attention.forget(accountId);
     this.unwatch.get(accountId)?.();
     this.unwatch.delete(accountId);
@@ -3393,9 +3427,17 @@ export class BackendCore {
    * and publishes nothing. One already running isn't followed by another: the running pass reads the same mail.
    */
   syncAccount(accountId: number, captureRetry?: { locator: import("@terno/core").CaptureLocator; revision: number; check(): void }, o: { quick?: boolean; signal?: AbortSignal } = {}): Promise<void> {
-    if (this.stopped || this.requests.get(accountId)?.paused) return Promise.resolve();
+    if (this.stopped) return Promise.resolve();
+    // plan 451: a pass refused before it began says so in the trace
+    if (this.requests.get(accountId)?.paused) {
+      this.syncTrace.refused(accountId, "paused", o.quick === true);
+      return Promise.resolve();
+    }
     const life = this.lifetime(accountId);
-    if (!this.current(life)) return Promise.resolve();
+    if (!this.current(life)) {
+      this.syncTrace.refused(accountId, "gone", o.quick === true);
+      return Promise.resolve();
+    }
     const running = this.syncing.get(accountId);
     if (running && o.quick) return Promise.resolve();
     if (running && !captureRetry) {
@@ -3406,7 +3448,10 @@ export class BackendCore {
     let status: AccountStatus | undefined;
     let statusRun: ReturnType<AccountStatus["begin"]> | undefined;
     const setState = (patch: Partial<AccountSyncState>) => statusRun?.update(patch) ?? Promise.resolve();
+    // plan 451: the pass's steps and its one end, for `sync.details` (an end not said below is settled with the run)
+    const traced = this.syncTrace.begin(accountId, o.quick === true);
     const work = async () => {
+      traced.step("status");
       captureRetry?.check();
       // before the provider: a provider made from older credentials never passes for the new ones (Codex code review #1)
       const credentials = this.credentialsOf(accountId);
@@ -3420,6 +3465,7 @@ export class BackendCore {
       if (o.quick && (!this.quickAdmitted(accountId) || !quickHealthy(status.project()))) return;
       const authority = this.statusAuthority(life);
       statusRun = status.begin(authority);
+      traced.step("provider");
       const provider = await this.provider(accountId);
       if (!provider || !this.current(life)) return;
       // an account that syncs is one whose failures are counted (dropAccount untracks it)
@@ -3598,10 +3644,13 @@ export class BackendCore {
           if (o.quick && !this.quickAdmitted(accountId)) return void (await statusRun.end({}));
           if (!o.quick) await setState({ status: "syncing", ...(wasDown && { connection: { state: "reconnecting", retryAt: null } }) });
           checkCurrent();
+          traced.step("observation");
           observation = await this.accountWrite(life, () => this.store.sync.beginObservation(accountId, { authoritativeFlags: provider.flagSnapshots === true, signal: life.abort.signal }));
           checkCurrent();
+          traced.step("mail");
           await provider.sync(sink);
           checkCurrent();
+          traced.step("folders");
           // plan 68: the account's own folders (Gmail's labels), only when they may have changed; a failure waits for the next pass
           try {
             // plan 176: a quick check leaves the folders (labels met and unknown) to the ordinary pass
@@ -3622,6 +3671,7 @@ export class BackendCore {
           if (this.current(life)) void this.hiddenJoinKnock(accountId).catch(() => {});
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
+        traced.step("finishing");
         breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
         void this.forwardHomes.passDone(accountId, passStartedAt, newMail).catch(() => {});
         // plan 435: what came before this pass began is here now (a quick pass, or one cut by going offline, isn't counted,
@@ -3635,6 +3685,7 @@ export class BackendCore {
           // and it keeps its probe (succeeded() just cleared it; nothing else would try it again)
           // plan 102 (Codex review): a first sync paused between chunks stays one here too (no "synced at" yet)
           await setState({ status: "offline", ...(!(more && before?.syncState.lastSyncAt === null) && { lastSyncAt: this.now() }), connection: { state: "offline", retryAt: this.connectivity.probeLater(accountId) } });
+          traced.say("ok");
           // plan 211 (revision 9): a first sync that ended offline is synced too
           this.mailHere(accountId);
           return;
@@ -3649,6 +3700,7 @@ export class BackendCore {
         // plan 176: a quick check only ever runs on a synced, healthy account, which it leaves as it found it
         if (o.quick) await statusRun.end({ status: "idle", lastError: null, lastErrorI18n: null, connection: null });
         else await statusRun.end({ ...(firstChunk ? { status: "syncing" as const } : { status: "idle" as const, lastSyncAt: this.now() }), lastError: null, lastErrorI18n: null, connection: null, progress: kept });
+        traced.say("ok");
         if (!firstChunk) this.mailHere(accountId);
         // the card hears the end too (a sync done: nothing left to show)
         // (only an account that showed some: a regular poll sends nothing)
@@ -3674,7 +3726,10 @@ export class BackendCore {
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         // plan 387: closed at a background check's end: no failure, the account says what it said before the pass,
         // and the next wake or the front checks again
-        if (o.signal?.aborted) return void (await statusRun?.end({ status: before?.syncState.status ?? "idle", connection: before?.syncState.connection ?? null }));
+        if (o.signal?.aborted) {
+          traced.say("background");
+          return void (await statusRun?.end({ status: before?.syncState.status ?? "idle", connection: before?.syncState.connection ?? null }));
+        }
         const error = caught instanceof FlagObservationError ? new FlagConnectionError() : caught;
         const message = error instanceof Error ? error.message : String(error);
         const lastErrorI18n = textRef((error as { i18n?: unknown } | null)?.i18n) ?? null;
@@ -3692,16 +3747,19 @@ export class BackendCore {
         const throttle = error instanceof ProviderError && error.httpResponse && throttled(error.httpResponse.request, error.httpResponse.status, error.httpResponse.retryAfter.kind === "value");
         if (error instanceof ProviderCooldownError || (this.requests.has(accountId) && error instanceof ProviderError && (throttle || (error.httpResponse?.status === 403 && (error.retryable || this.requests.get(accountId)?.paused))))) {
           this.connectivity.succeeded(accountId);
+          traced.say("cooldown");
           await status.constrain(authority, { message, i18n: lastErrorI18n }, () => !this.requestsReady(accountId));
           await statusRun.end({ status: "error", lastError: message, lastErrorI18n, connection: null });
           return;
         }
         if (error instanceof FlagConnectionError) {
           // no retry schedule: the poll, or offline the probe the pass's end leaves it (plan 263)
+          traced.say("error");
           await statusRun.end({ status: "error", lastError: message, lastErrorI18n, connection: null });
           return;
         }
         if (!retryable) {
+          traced.say("error");
           const auth = error instanceof ProviderAuthError;
           // plan 25: refused with the credentials a sign-in has since replaced: it says nothing, the next pass decides
           if (auth && credentials !== this.credentialsOf(accountId)) return void this.syncAgain.add(accountId);
@@ -3718,7 +3776,8 @@ export class BackendCore {
         }
         const retry = this.connectivity.failed(accountId, epoch);
         // a pass our own reconnect cut short doesn't count: the pass that follows the change decides
-        if (!retry) return;
+        if (!retry) return void traced.say("not-counted");
+        traced.say("retry");
         breadcrumb("sync", "sync.retry", { accountKind, attempt: retry.failures, delayMs: retry.at - this.now() });
         // a blip is retried quietly (2 s later); the second failure in a row, or the host offline, is honest about it
         const down = wasDown || retry.failures >= 2 || !this.connectivity.online;
@@ -3727,7 +3786,10 @@ export class BackendCore {
     };
     // plan 107: a pass never overlaps a folder change of its account
     const gated = () => this.afterFolderChange(accountId, work);
-    const run = (running ? running.then(gated) : gated()).catch((error: unknown) => {
+    const run = (running ? running.then(gated) : gated()).then(() => traced.settle(false), (error: unknown) => {
+      traced.settle(true);
+      throw error;
+    }).catch((error: unknown) => {
       if (error !== life.abort.signal.reason) throw error;
     }).finally(() => {
       if (this.syncing.get(accountId) !== run) return;

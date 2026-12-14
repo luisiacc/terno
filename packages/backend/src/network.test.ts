@@ -513,3 +513,94 @@ describe("plan 263: every pass leaves its account a way to sync again", () => {
     expect(t.providers.get(id)!.watches).toBe(0);
   });
 });
+
+describe("plan 451: sync.details", () => {
+  it("shows a pass held at its mail with one more asked behind it, the network's words, then how it ended", async () => {
+    const t = await setup({ accounts: 1 });
+    await t.backend.start();
+    const [a] = t.ids as [number];
+    await expect.poll(() => t.state(a).status).toBe("idle");
+    const p = t.providers.get(a)!;
+    let open!: () => void;
+    p.gate = new Promise((r) => (open = r));
+    const held = t.backend.syncAccount(a);
+    void t.backend.syncAccount(a);
+    t.backend.networkChanged(true, "wake");
+    await expect.poll(async () => (await t.client.call("sync.details", {})).accounts[0]?.running[0]?.step).toBe("mail");
+    const during = await t.client.call("sync.details", {});
+    expect(during).toMatchObject({ online: true, providerPending: 0, network: [{ online: true, reason: "wake" }] });
+    expect(during.accounts[0]).toMatchObject({ id: a, kind: "imap", syncing: true, again: true, paused: false, ready: true });
+    p.gate = null;
+    open();
+    await held;
+    await expect.poll(async () => (await t.client.call("sync.details", {})).accounts[0]!.syncing).toBe(false);
+    const after = await t.client.call("sync.details", {});
+    expect(after.accounts[0]!.running).toEqual([]);
+    expect(after.accounts[0]!.passes.map((pass) => pass.outcome)).toContain("ok");
+  });
+
+  it("names a retryable failure's retry and one a reconnect came during as not counted", async () => {
+    const t = await setup({ accounts: 1 });
+    await t.backend.start();
+    const [a] = t.ids as [number];
+    await expect.poll(() => t.state(a).status).toBe("idle");
+    const p = t.providers.get(a)!;
+    p.up = false;
+    await t.backend.syncAccount(a);
+    const outcomes = async () => (await t.client.call("sync.details", {})).accounts[0]!.passes.map((pass) => pass.outcome);
+    await expect.poll(outcomes).toContain("retry");
+    let open!: () => void;
+    p.gate = new Promise((r) => (open = r));
+    await expect.poll(async () => (await t.client.call("sync.details", {})).accounts[0]?.running[0]?.step, { timeout: 3000 }).toBe("mail");
+    // a wake's reconnect during the pass: its failure isn't counted, and the pass the reconnect asks for decides
+    t.backend.networkChanged(true, "wake");
+    await tick(60);
+    p.gate = null;
+    open();
+    await expect.poll(outcomes).toContain("not-counted");
+  });
+
+  it("carries no address, name or error text: only a catalog key, and the connection's own fields", async () => {
+    const t = await setup({ accounts: 1 });
+    const [a] = t.ids as [number];
+    const secret = "someone@example.com";
+    sqlDb(t.backend.store).run(
+      "UPDATE accounts SET sync_state = ? WHERE id = ?",
+      JSON.stringify({ status: "offline", syncedSince: null, bodiesPending: 0, lastSyncAt: null, lastError: secret, lastErrorI18n: { key: secret, params: { to: secret } }, connection: { state: "offline", retryAt: null, note: secret } }),
+      a,
+    );
+    const details = JSON.stringify(await t.client.call("sync.details", {}));
+    expect(details).not.toContain(secret);
+    expect(details).not.toContain("example.com");
+    expect(JSON.parse(details).accounts[0]).toMatchObject({ error: null, connection: { state: "offline", retryAt: null } });
+  });
+
+  it("is the app's alone: an agent's or a dev connection's call is refused", async () => {
+    const t = await setup({ accounts: 1 });
+    await expect(t.backend.server.invoke("sync.details", {}, { clientId: "agent", origin: "mcp" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(t.backend.server.invoke("sync.details", {}, { clientId: "dev", origin: "dev" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("plan 451 (Codex critique 1): the poll and a slow failing pass", () => {
+  it("a poll during a running pass queues nothing: a failure waits its retry's backoff, never a pass at once", async () => {
+    const t = await setup({ syncIntervalMs: 40, accounts: 1 });
+    await t.backend.start();
+    const [a] = t.ids as [number];
+    await expect.poll(() => t.state(a).status).toBe("idle");
+    const p = t.providers.get(a)!;
+    let open!: () => void;
+    p.gate = new Promise((r) => (open = r));
+    await expect.poll(() => t.backend.syncTrace.snapshot().accounts.get(a)?.running[0]?.step, { timeout: 2000 }).toBe("mail");
+    // several polls go by while the pass hangs (a read that times out at 60 s, the poll every 40 s)
+    await tick(200);
+    const during = p.syncs;
+    p.up = false;
+    p.gate = null;
+    open();
+    await expect.poll(() => t.backend.syncTrace.snapshot().accounts.get(a)!.passes.at(-1)?.outcome).toBe("retry");
+    // the retry is 150 ms (±20 %) away: nothing runs before it
+    await tick(80);
+    expect(p.syncs).toBe(during);
+  });
+});

@@ -163,3 +163,11 @@ it("plan 293 (Codex review #1): a refusal saved by 0.1.11 under its old per-caus
   // anything else is left as it was
   expect(old("errors.gmail.revoked").project()).toMatchObject({ lastError: "old words", lastErrorI18n: { key: "errors.gmail.revoked" } });
 });
+
+it("plan 451: a start reads what the last run stored of the connection as offline, with no retry time this run lacks", () => {
+  const at = (connection: { state: "offline" | "reconnecting"; retryAt: number | null }) =>
+    new AccountStatus({ initial: { ...initial, status: "syncing", connection }, generation: () => 1, write: async () => {}, changed() {} }).project();
+  // a retry that was running (a spinner with nothing behind it) and a retry time no timer in this run owns ("Reconnecting…" once past)
+  expect(at({ state: "reconnecting", retryAt: null })).toMatchObject({ status: "idle", connection: { state: "offline", retryAt: null } });
+  expect(at({ state: "offline", retryAt: Date.now() - 86_400_000 })).toMatchObject({ connection: { state: "offline", retryAt: null } });
+});

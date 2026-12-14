@@ -2316,6 +2316,11 @@ export function createHandlers(b: Backend): Handlers {
       if (wait) return { ok: true as const, failed: await b.passesEnded(accountId ?? null) };
       return { ok: true as const };
     },
+    "sync.details": (_p, ctx) => {
+      // i18n-ignore: never shown; agents get no view of the syncing
+      if (ctx.origin !== "renderer") throw new RpcError("FORBIDDEN", "For the app only.");
+      return b.syncDetails();
+    },
     "sync.agentWait": ({ accountId, from, subject, waitSeconds }, ctx) => {
       // i18n-ignore: never shown; the renderer has no use for it
       if (ctx.origin !== "mcp") throw new RpcError("FORBIDDEN", "For agents only.");
