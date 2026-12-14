@@ -5,11 +5,11 @@ import { Badge } from "@terno/ui/components/badge";
 import { Button } from "@terno/ui/components/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { CloseButton } from "@terno/ui/components/close-button";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Textarea } from "@terno/ui/components/textarea";
 import { Plus } from "@terno/ui/icons";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { providerLabel } from "~/lib/ai";
 import { snack } from "~/lib/snack";
 import { imeKey } from "~/lib/ime-escape";
@@ -482,15 +482,19 @@ function OwnProfiles({ items, onChanged, onReset, total, reveal }: { items: Writ
             </SelectTrigger>
             <SelectContent>
               {/* plan 162 (after ai162-r01): grouped by whose, each language under it (ten in one flat list) */}
-              {[...new Set(shownList.map((p) => scopeTitle(p, accounts)))].map((who) => (
-                <SelectGroup key={who}>
-                  <SelectLabel>{who}</SelectLabel>
-                  {shownList.filter((p) => scopeTitle(p, accounts) === who).map((p) => (
-                    <SelectItem key={profileKey(p)} value={profileKey(p)}>
-                      {label(p)}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
+              {/* plan 458's follow-up: a separator before each later group, as the AI provider's picker has */}
+              {[...new Set(shownList.map((p) => scopeTitle(p, accounts)))].map((who, i) => (
+                <Fragment key={who}>
+                  {i > 0 && <SelectSeparator />}
+                  <SelectGroup>
+                    <SelectLabel>{who}</SelectLabel>
+                    {shownList.filter((p) => scopeTitle(p, accounts) === who).map((p) => (
+                      <SelectItem key={profileKey(p)} value={profileKey(p)}>
+                        {label(p)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </Fragment>
               ))}
             </SelectContent>
           </Select>
