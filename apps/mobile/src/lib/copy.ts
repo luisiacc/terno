@@ -33,9 +33,10 @@ export const SAID_FOR = 1500;
 
 /**
  * A line that copies: `copy` copies, then `said` is "Copied" (or "Couldn't copy") for `SAID_FOR`, for the line to show in
- * place of its words. Nothing is said after the line has gone.
+ * place of its words. Nothing is said after the line has gone. `failed` says "Couldn't copy" when what was to be copied
+ * couldn't be had (plan 451: the connection's details, asked of the engine).
  */
-export function useCopied(): { said: string | null; copy: (text: string) => void } {
+export function useCopied(): { said: string | null; copy: (text: string) => void; failed: () => void } {
   const [said, setSaid] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = useRef(true);
@@ -46,13 +47,16 @@ export function useCopied(): { said: string | null; copy: (text: string) => void
       if (timer.current) clearTimeout(timer.current);
     };
   }, []);
-  const copy = (text: string) => {
-    void copyText(text).then((done) => {
-      if (!alive.current) return;
-      setSaid(t(done ? "mobile.copied" : "mobile.copyFailed"));
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setSaid(null), SAID_FOR);
-    });
+  const say = (done: boolean) => {
+    if (!alive.current) return;
+    setSaid(t(done ? "mobile.copied" : "mobile.copyFailed"));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setSaid(null), SAID_FOR);
   };
-  return { said, copy };
+  const copy = (text: string) => void copyText(text).then(say);
+  const failed = () => {
+    AccessibilityInfo.announceForAccessibility(t("mobile.copyFailed"));
+    say(false);
+  };
+  return { said, copy, failed };
 }

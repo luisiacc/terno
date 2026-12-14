@@ -1,4 +1,5 @@
 import { connectionLine } from "@terno/client/connection";
+import { syncFacts } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useContext, useEffect, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
@@ -71,12 +72,13 @@ function Line({ accounts }: { accounts: NonNullable<ReturnType<typeof useBoot>>[
   const now = useNow(counting?.retryAt != null && !counting.reconnecting);
   const line = connectionLine(accounts, now);
   const shown = useShown();
-  const { said, copy } = useCopied();
-  // what this line was drawn from beside the backend's own view: a screen that missed a change shows up as a difference
+  const { said, copy, failed } = useCopied();
+  // what this line was drawn from beside the backend's own view (a screen that missed a change shows up as a difference),
+  // known values only (Codex code review 3); details that can't be had say so, the clipboard left as it was (review 9)
   const copyDetails = () =>
     void client.call("sync.details", {}).then(
-      (details) => copy(JSON.stringify({ shown: { at: Date.now(), accounts: accounts.map((a) => ({ id: a.id, status: a.syncState.status, connection: a.syncState.connection ?? null })) }, details }, null, 2)),
-      () => {},
+      (details) => copy(JSON.stringify({ shown: { at: Date.now(), accounts: accounts.map((a) => ({ id: a.id, ...syncFacts(a.syncState) })) }, details }, null, 2)),
+      failed,
     );
   // the state, said to VoiceOver as it changes (iOS reads no live region); the countdown ticks silently (Astra's review, 15)
   const title = line?.title ?? null;
@@ -85,15 +87,18 @@ function Line({ accounts }: { accounts: NonNullable<ReturnType<typeof useBoot>>[
   return (
     <View style={[styles.line, { borderBottomColor: p.hair }]}>
       {line.reconnecting ? <ActivityIndicator size="small" /> : <Icon name="offline" size={14} color={p.ink2} />}
+      {/* one element for VoiceOver: the state (a summary, its words only) with the copy as its action (Codex code review 10) */}
       <Pressable
         style={styles.words}
+        accessibilityRole="summary"
+        accessibilityLabel={said ?? line.title}
         onLongPress={copyDetails}
         accessibilityActions={[{ name: "copyDetails", label: t("connection.copyDetails") }]}
         onAccessibilityAction={(e) => {
           if (e.nativeEvent.actionName === "copyDetails") copyDetails();
         }}
       >
-        <Text accessibilityRole="summary" numberOfLines={1} style={[type.footnote, styles.title, { color: p.ink }]}>
+        <Text numberOfLines={1} style={[type.footnote, styles.title, { color: p.ink }]}>
           {said ?? line.title}
         </Text>
         {line.when && (
