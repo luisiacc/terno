@@ -83,15 +83,16 @@ export function ProWelcome({ held }: { held: boolean }) {
 }
 
 /**
- * The purchase worked: a big green check on soft green rings, popping in (within the motion cap; none when motion is
- * reduced or off). Decorative: the title says it. (The sparkles around it went: the owner, 2026-12-07.)
+ * The purchase worked: a big green check on soft green rings, popping in on the spring at setup's 240 ms (plan 460: a
+ * rare moment, the owner's exception to the cap as setup's is; none when motion is reduced or off). Decorative: the
+ * title says it. (The sparkles around it went: the owner, 2026-12-07.)
  */
 function WelcomePicture() {
   return (
     <div aria-hidden data-testid="pro-welcome-picture" className="relative flex h-36 items-center justify-center overflow-hidden rounded-lg bg-success/8">
       <div className="absolute size-48 rounded-full bg-success/8" />
       <div className="absolute size-30 rounded-full bg-success/12" />
-      <div className="relative flex size-18 items-center justify-center rounded-full bg-success-ink text-background shadow-lg animate-in zoom-in-50 fade-in-0 duration-base ease-motion">
+      <div className="relative flex size-18 items-center justify-center rounded-full bg-success-ink text-background shadow-lg animate-in zoom-in-[0.8] fade-in-0 duration-(--motion-setup) ease-spring">
         <Check className="size-9 [--icon-line:3px]" />
       </div>
     </div>

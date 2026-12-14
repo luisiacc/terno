@@ -293,6 +293,14 @@ const ROW_SHAPE = "before:absolute before:inset-y-px before:right-2 before:left-
 const SWAP = "transition-[opacity,scale,visibility,color,background-color,border-color] duration-slow";
 /** what gives way to the box while a selection is being made (the list's data-many) */
 const SWAP_AWAY = "group-data-many/list:invisible group-data-many/list:scale-50 group-data-many/list:opacity-0 group-data-many/list:ease-exit";
+/** the box, out of sight until it's called for: it grows in with the spring */
+const PICK_SWAP = cn(SWAP, "invisible scale-50 opacity-0 ease-exit group-data-many/list:visible group-data-many/list:scale-100 group-data-many/list:opacity-100 group-data-many/list:ease-spring");
+/**
+ * Plan 460: List's slot answers every row the pointer crosses, so its dot and box trade places by a quick fade alone (no
+ * scale, no spring); a selection starting there fades too. Visibility rides it, so a fading mark is still drawn.
+ */
+const FADE = "transition-[opacity,visibility,color,background-color,border-color] duration-fast";
+const PICK_FADE = cn(FADE, "invisible opacity-0 group-data-many/list:visible group-data-many/list:opacity-100");
 /** j/k's place among several checked rows, and the row a menu is for: the focus ring, inside the shape */
 export const ROW_OUTLINE = "inset 0 0 0 2px var(--ring)";
 
@@ -600,12 +608,12 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   // off makes it instant). Visibility rides the transition, so the leaving one stays drawn until it has faded. The row is the
   // option and `x` its key: this is for the pointer, and says nothing the row doesn't (no control inside an option)
   const picking = pick && interactive && included === undefined;
-  const pickBox = (className: string) => (
+  const pickBox = (className: string, swap: string = PICK_SWAP) => (
     <CheckboxMark
       data-testid="row-pick"
       data-row-control
       checked={checked}
-      className={cn(SWAP, "invisible scale-50 opacity-0 ease-exit group-data-many/list:visible group-data-many/list:scale-100 group-data-many/list:opacity-100 group-data-many/list:ease-spring", className)}
+      className={cn(swap, className)}
       // no row press (no cursor move, no drag), no text selected by ⇧; the keys go to the list, as a row's press sends
       // them (x and Esc act on what was checked, not on a search field), without scrolling it
       onMouseDown={(e) => {
@@ -664,8 +672,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   // takes its place (one mark per slot)
   const slot = picking && classic && (
     <span data-testid="row-pick-slot" className={cn("relative flex w-6 shrink-0 items-center justify-center", line ? "self-stretch" : "h-(--type-row-from-leading) self-start")}>
-      {thread.unread && <span data-testid="row-unread-dot" className={cn("size-2 rounded-full bg-unread", SWAP, "ease-spring group-hover/row:invisible group-hover/row:scale-50 group-hover/row:opacity-0 group-hover/row:ease-exit", SWAP_AWAY)} />}
-      {pickBox("absolute inset-0 m-auto group-hover/row:visible group-hover/row:scale-100 group-hover/row:opacity-100 group-hover/row:ease-spring")}
+      {thread.unread && <span data-testid="row-unread-dot" className={cn("size-2 rounded-full bg-unread", FADE, "group-hover/row:invisible group-hover/row:opacity-0 group-data-many/list:invisible group-data-many/list:opacity-0")} />}
+      {pickBox("absolute inset-0 m-auto group-hover/row:visible group-hover/row:opacity-100", PICK_FADE)}
     </span>
   );
   /** the marks' column, or the slot that holds them */

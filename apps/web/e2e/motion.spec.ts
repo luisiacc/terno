@@ -603,6 +603,90 @@ test.describe("motion", () => {
   });
 });
 
+/** Plan 460: every element an animation or transition ran on, by its nearest test id or slot, frame by frame. */
+async function watchMoves(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __moves: Set<string>; __movesStop: boolean };
+    w.__moves = new Set();
+    w.__movesStop = false;
+    const tick = () => {
+      for (const a of document.getAnimations()) {
+        const el = (a.effect as KeyframeEffect | null)?.target as Element | null;
+        const at = el?.closest("[data-testid], [data-slot]");
+        w.__moves.add(`${(a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty}@${at?.getAttribute("data-testid") ?? at?.getAttribute("data-slot")}`);
+      }
+      if (!w.__movesStop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+const movesSeen = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const w = window as unknown as { __moves: Set<string>; __movesStop: boolean };
+    w.__movesStop = true;
+    return [...w.__moves];
+  });
+/** whether the keyed snack inside the card rises as it enters (tw-animate's slide), or only fades */
+const snackRises = (page: Page) => page.locator("[data-testid=snack] > div").first().evaluate((el) => /\bslide-in-from-/.test(el.className));
+
+test.describe("plan 460: what a key opens is there at once; a click still moves it in", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("⌘K's palette, c's new message, and a snack replacing a snack", async ({ app: page }) => {
+    await scenario("⌘K: the palette and its scrim open and close with no animation", async () => {
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect((await movesSeen(page)).filter((m) => /dialog-(content|overlay)/.test(m))).toEqual([]);
+    });
+    await scenario("c: the new message is simply there; a click on New message still brings it up", async () => {
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("c");
+      await expect(page.getByTestId("composer")).toBeVisible();
+      expect((await movesSeen(page)).filter((m) => m.endsWith("@composer"))).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("composer")).toHaveCount(0);
+      await watchMoves(page);
+      await page.getByTestId("compose-button").or(page.getByTestId("reader-compose")).locator("visible=true").first().click();
+      await expect(page.getByTestId("composer")).toBeVisible();
+      expect((await movesSeen(page)).filter((m) => m.endsWith("@composer")).length).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("composer")).toHaveCount(0);
+    });
+    await scenario("e, e: the first snack rises with its card; the one replacing it only fades in where it stands", async () => {
+      await focusList(page);
+      await page.keyboard.press("e");
+      await expect(page.getByTestId("snack")).toContainText(/archived/i);
+      expect(await snackRises(page)).toBe(true);
+      await page.keyboard.press("e");
+      await expect.poll(() => page.getByTestId("snack").getAttribute("data-tone")).not.toBeNull();
+      expect(await snackRises(page)).toBe(false);
+    });
+  });
+});
+
+test.describe("plan 460: List's page by a key or a click", () => {
+  test.use({ reducedMotion: "no-preference", layout: "list" });
+
+  test("Enter opens the conversation at once; a click on a row still slides it in", async ({ app: page }) => {
+    await focusList(page);
+    await watchMoves(page);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("list-page")).toBeVisible();
+    expect((await movesSeen(page)).filter((m) => m.endsWith("@list-page"))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+    await watchMoves(page);
+    await rows(page).nth(1).click();
+    await expect(page.getByTestId("list-page")).toBeVisible();
+    expect((await movesSeen(page)).filter((m) => m.endsWith("@list-page")).length).toBeGreaterThan(0);
+  });
+});
+
 test.describe("plan 271: What matters' rows move as the Inbox's do", () => {
   test.use({ reducedMotion: "no-preference", backendOptions: { network: true }, today: true });
 
