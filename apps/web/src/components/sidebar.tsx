@@ -316,7 +316,7 @@ function NavItem({
             aria-hidden
             data-slot="nav-disclosure"
             className={cn(
-              "size-3 shrink-0 text-muted-foreground transition-[transform,opacity] duration-fast ease-motion",
+              "size-3 shrink-0 text-muted-foreground transition-[rotate,opacity] duration-fast ease-motion",
               expanded ? "rotate-90" : "opacity-0 group-hover:opacity-100 group-focus-reveal:opacity-100",
             )}
           />

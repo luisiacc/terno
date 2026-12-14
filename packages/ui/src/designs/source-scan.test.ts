@@ -113,3 +113,60 @@ describe("designs reach every surface (plan 15)", () => {
     expect(scan()).toEqual([]);
   });
 });
+
+/**
+ * Plan 460 (Codex review #6): Tailwind 4's scale-*, rotate-* and translate-* set the separate `scale`, `rotate` and
+ * `translate` properties, so a transition that lists `transform` doesn't animate them: the press, the turn or the slide
+ * snaps. A transition list naming `transform` beside one of those utilities (within a few lines: one cn() call) has to
+ * name the property itself.
+ */
+function transformOnly(): string[] {
+  const hits: string[] = [];
+  for (const dir of SCANNED) {
+    for (const file of files(dir)) {
+      const lines = readFileSync(join(ROOT, file), "utf8").split("\n");
+      lines.forEach((line, i) => {
+        for (const m of line.matchAll(/transition-\[([^\]]*)\]/g)) {
+          const listed = m[1]!.split(",");
+          if (!listed.includes("transform")) continue;
+          const near = lines.slice(Math.max(0, i - 3), i + 4).join("\n");
+          for (const prop of ["scale", "rotate", "translate"]) {
+            if (!listed.includes(prop) && new RegExp(`(?:^|[\\s":])-?${prop}-(?:[xy]-)?[\\w[.(/-]`).test(near)) hits.push(`${file}:${i + 1} ${m[0]} moves ${prop}-*: list ${prop}`);
+          }
+        }
+      });
+    }
+  }
+  return hits;
+}
+
+describe("transitions name what moves (plan 460)", () => {
+  it("a scale-, rotate- or translate- utility is never transitioned through `transform` alone", () => {
+    expect(transformOnly()).toEqual([]);
+  });
+});
+
+/**
+ * Plan 460 (Codex review #8): `transition-all` faded a control dimming as it became unavailable; a list naming its
+ * properties has to name opacity where the control dims (disabled:, data-disabled: opacity-*), or the dim snaps.
+ */
+function dimsUnfaded(): string[] {
+  const hits: string[] = [];
+  for (const dir of SCANNED) {
+    for (const file of files(dir)) {
+      readFileSync(join(ROOT, file), "utf8")
+        .split("\n")
+        .forEach((line, i) => {
+          if (!/(?:^|[\s"])(?:data-)?disabled:opacity-/.test(line)) return;
+          for (const m of line.matchAll(/transition-\[([^\]]*)\]/g)) if (!m[1]!.split(",").includes("opacity")) hits.push(`${file}:${i + 1} ${m[0]} dims when disabled: list opacity`);
+        });
+    }
+  }
+  return hits;
+}
+
+describe("an unavailable control dims smoothly (plan 460)", () => {
+  it("a transition list beside disabled:opacity-* names opacity", () => {
+    expect(dimsUnfaded()).toEqual([]);
+  });
+});

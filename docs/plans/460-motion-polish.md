@@ -92,3 +92,24 @@ filing pill's reversed curve (Codex's 12), which only followed from it.
 
 The pictures come from a throwaway spec (not committed) that slows animations to 5 % through CDP and films each change,
 on main and on this branch, plus a per-frame opacity trace of a closing menu at full speed.
+
+## What the Codex code review changed
+
+1. **A press at a swatch's hovered edge was lost**: grown to 110 % under the pointer, it gave to 95 % and left it, so the
+   release landed outside and no colour was chosen. Its hit area runs 3 px past it (`after:-inset-[3px]`). Test:
+   `motion.spec.ts`, pressed at 12.6 px from the centre and held until it gives (fails without the fix).
+2. The keyboard tests looked once more two frames after the surface showed (a mount seen before its first frame hadn't
+   started its animation). All four fail on main.
+3. The snack test waits for the keyed content to be a new element, and checks it fades without rising.
+4. **The Pro welcome stays past the cap**, as the owner asked for it; flagged again to the owner when this landed.
+5. **A snack said in Settings while the window's was up lost its rise**: any two snacks in a row counted as a
+   replacement. A replacement is in the same card now (`inRoom` kept with the sequence). Test: archive, then Forget icons
+   in Settings (fails without the fix).
+6. **The same Tailwind 4 mistake elsewhere**: Undo's countdown pill and a space's square transitioned `transform` for a
+   `scale-*`, the sidebar's and the first sync's disclosures for a `rotate-*`; each names its property now. Guard:
+   `source-scan.test.ts` refuses a `transition-[…transform…]` beside a scale/rotate/translate utility without the property
+   (a few lines' window: one cn() call; the space squares' scale sits farther, fixed by hand).
+7. Review's reject × has never shown a press (its button is a clear overlay over the drawn mark): left as it was.
+8. **Disabled controls snapped dim**: `transition-all` used to fade the Switch's and Toggle's `disabled:opacity-50`. Their
+   lists name opacity, as do the radio card's, the swatch's and the countdown pill's. Guard: `source-scan.test.ts`
+   refuses a transition list beside `disabled:`/`data-disabled:opacity-*` that doesn't name opacity.

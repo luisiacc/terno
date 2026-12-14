@@ -95,7 +95,7 @@ export function FirstSyncPill() {
           <ChevronDown
             aria-hidden
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,transform] duration-fast ease-motion group-hover:opacity-100 group-has-[:focus-visible]:opacity-100",
+              "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,rotate] duration-fast ease-motion group-hover:opacity-100 group-has-[:focus-visible]:opacity-100",
               open && "rotate-180 opacity-100",
             )}
           />

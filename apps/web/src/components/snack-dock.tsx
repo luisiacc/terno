@@ -251,10 +251,11 @@ export function SnackDock({ over }: { /** what it stands over: List's rows, or a
 
   // the list keeps room for the dock below its last row (plan 232: in a room, the room's scroller does)
   const open = current !== null;
-  // plan 460: a snack taking an open one's place (e, e, e) fades in where it stands; one arriving rises with its card
+  // plan 460: a snack taking an open one's place in the same card (e, e, e) fades in where it stands; one arriving rises
+  // with its card, a room's too (its card mounts open: the last snack, in the window's card, wasn't there)
   const seq = current?.seq;
-  const [arrival, setArrival] = useState({ seq, replaced: false });
-  if (seq !== arrival.seq) setArrival({ seq, replaced: arrival.seq !== undefined && seq !== undefined });
+  const [arrival, setArrival] = useState({ seq, inRoom, replaced: false });
+  if (seq !== arrival.seq) setArrival({ seq, inRoom, replaced: arrival.seq !== undefined && seq !== undefined && arrival.inRoom === inRoom });
   useLayoutEffect(() => {
     const el = cardRef.current;
     if (!el) return;

@@ -104,7 +104,7 @@ export function CountdownPill({ label, name, onClick, shortcut, disabled, busy, 
       onClick={onClick}
       className={cn(
         // BoardUI's toast action is the secondary button: the card fill over a contact shadow, its border the ring's track
-        "countdown-pill relative inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-card pl-2.5 text-xs font-medium whitespace-nowrap text-foreground shadow-xs transition-[background-color,transform] duration-fast hover:bg-muted active:scale-[0.97] disabled:opacity-60 aria-busy:opacity-100",
+        "countdown-pill relative inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-card pl-2.5 text-xs font-medium whitespace-nowrap text-foreground shadow-xs transition-[background-color,scale,opacity] duration-fast hover:bg-muted active:scale-[0.97] disabled:opacity-60 aria-busy:opacity-100",
         shortcut ? "pr-1" : "pr-2.5",
         className,
       )}

@@ -117,7 +117,7 @@ function RadioCard({ className, onClick, onFocus, ...props }: RadioPrimitive.Roo
     <RadioPrimitive.Root
       data-slot="radio-card"
       className={cn(
-        "group/radio relative flex cursor-pointer rounded-xl border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) text-left text-foreground shadow-(--depth-raised) transition-[border-color,box-shadow] outline-none select-none data-unchecked:hover:border-(--depth-edge-firm) focus-visible:ring-2 focus-visible:ring-ring data-checked:border-primary data-checked:shadow-[0_0_0_1px_var(--primary)] data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "group/radio relative flex cursor-pointer rounded-xl border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) text-left text-foreground shadow-(--depth-raised) transition-[border-color,box-shadow,opacity] outline-none select-none data-unchecked:hover:border-(--depth-edge-firm) focus-visible:ring-2 focus-visible:ring-ring data-checked:border-primary data-checked:shadow-[0_0_0_1px_var(--primary)] data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className
       )}
       {...props}

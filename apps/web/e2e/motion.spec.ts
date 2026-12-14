@@ -606,28 +606,34 @@ test.describe("motion", () => {
 /** Plan 460: every element an animation or transition ran on, by its nearest test id or slot, frame by frame. */
 async function watchMoves(page: Page) {
   await page.evaluate(() => {
-    const w = window as unknown as { __moves: Set<string>; __movesStop: boolean };
+    const w = window as unknown as { __moves: Set<string>; __movesStop: boolean; __movesTake: () => void };
     w.__moves = new Set();
     w.__movesStop = false;
-    const tick = () => {
+    w.__movesTake = () => {
       for (const a of document.getAnimations()) {
         const el = (a.effect as KeyframeEffect | null)?.target as Element | null;
         const at = el?.closest("[data-testid], [data-slot]");
         w.__moves.add(`${(a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty}@${at?.getAttribute("data-testid") ?? at?.getAttribute("data-slot")}`);
       }
+    };
+    const tick = () => {
+      w.__movesTake();
       if (!w.__movesStop) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
 }
+/** Two more frames, then a last look (a mount seen before its first frame hasn't started its animation yet; Codex review #2). */
 const movesSeen = (page: Page): Promise<string[]> =>
-  page.evaluate(() => {
-    const w = window as unknown as { __moves: Set<string>; __movesStop: boolean };
+  page.evaluate(async () => {
+    const w = window as unknown as { __moves: Set<string>; __movesStop: boolean; __movesTake: () => void };
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    w.__movesTake();
     w.__movesStop = true;
     return [...w.__moves];
   });
-/** whether the keyed snack inside the card rises as it enters (tw-animate's slide), or only fades */
-const snackRises = (page: Page) => page.locator("[data-testid=snack] > div").first().evaluate((el) => /\bslide-in-from-/.test(el.className));
+/** how the keyed snack inside the card enters: fading, rising (tw-animate's slide), both or neither */
+const snackEntry = (page: Page) => page.locator("[data-testid=snack] > div").first().evaluate((el) => ({ fades: /\bfade-in-0\b/.test(el.className) && /\banimate-in\b/.test(el.className), rises: /\bslide-in-from-/.test(el.className) }));
 
 test.describe("plan 460: what a key opens is there at once; a click still moves it in", () => {
   test.use({ reducedMotion: "no-preference" });
@@ -661,10 +667,46 @@ test.describe("plan 460: what a key opens is there at once; a click still moves 
       await focusList(page);
       await page.keyboard.press("e");
       await expect(page.getByTestId("snack")).toContainText(/archived/i);
-      expect(await snackRises(page)).toBe(true);
+      expect(await snackEntry(page)).toEqual({ fades: true, rises: true });
+      // the keyed content is a new element once the second archive has landed (Codex review #3)
+      await page.locator("[data-testid=snack] > div").first().evaluate((el) => el.setAttribute("data-first", ""));
       await page.keyboard.press("e");
-      await expect.poll(() => page.getByTestId("snack").getAttribute("data-tone")).not.toBeNull();
-      expect(await snackRises(page)).toBe(false);
+      await expect(page.locator("[data-testid=snack] > div[data-first]")).toHaveCount(0);
+      await expect(page.getByTestId("snack")).toContainText(/archived/i);
+      expect(await snackEntry(page)).toEqual({ fades: true, rises: false });
+    });
+    await scenario("a colour swatch grows on hover and gives when pressed: a press at its hovered edge still chooses it (Codex review #1)", async () => {
+      await page.getByTestId("open-settings").click();
+      await page.getByTestId("tab-accounts").click();
+      await page.getByRole("button", { name: /^Personal/ }).click();
+      const id = await page.locator("[data-testid^=account-color-][aria-checked=false]").first().getAttribute("data-testid");
+      const swatch = page.getByTestId(id!);
+      await swatch.scrollIntoViewIfNeeded();
+      const b = (await swatch.boundingBox())!;
+      const [cx, cy] = [b.x + b.width / 2, b.y + b.height / 2];
+      await page.mouse.move(cx, cy);
+      await expect.poll(() => swatch.evaluate((el) => getComputedStyle(el).scale)).toBe("1.1");
+      // inside it at 110 %, outside it at 95 %
+      await page.mouse.move(cx + 12.6, cy);
+      await expect.poll(() => swatch.evaluate((el) => getComputedStyle(el).scale)).toBe("1.1");
+      await page.mouse.down();
+      // held as a click is held: the press has given it to 95 %
+      await expect.poll(() => swatch.evaluate((el) => getComputedStyle(el).scale)).toBe("0.95");
+      await page.mouse.up();
+      await expect(swatch).toHaveAttribute("aria-checked", "true");
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+    });
+    await scenario("a snack said in Settings while the window's is up rises with Settings' card: it replaces nothing there (Codex review #5)", async () => {
+      await focusList(page);
+      await page.keyboard.press("e");
+      await expect(page.getByTestId("snack")).toContainText(/archived/i);
+      await page.getByTestId("open-settings").click();
+      await page.getByTestId("tab-appearance").click();
+      await page.getByTestId("forget-icons").click();
+      await expect(page.getByTestId("snack-room-dock").getByTestId("snack")).toBeVisible();
+      expect(await snackEntry(page)).toEqual({ fades: true, rises: true });
+      await page.keyboard.press("Escape");
     });
   });
 });

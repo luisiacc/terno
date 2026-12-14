@@ -24,7 +24,7 @@ import { NewSpaceForm } from "./settings/spaces-tab";
 const PITCH = 26;
 
 const SQUARE = cn(
-  "flex size-5.5 shrink-0 items-center justify-center rounded-md border text-2xs font-semibold outline-none transition-[background-color,color,border-color,transform] duration-fast",
+  "flex size-5.5 shrink-0 items-center justify-center rounded-md border text-2xs font-semibold outline-none transition-[background-color,color,border-color,scale] duration-fast",
   "border-border text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
   "aria-pressed:border-transparent aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground aria-pressed:shadow-(--depth-nav)",
   "data-lifted:z-10 data-lifted:transition-none",
