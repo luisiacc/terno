@@ -27,14 +27,14 @@ interface Model {
   /** the model each request went to, by what it was (plan 365) */
   sentTo: [string, string][];
   /** queries by call, or a function of the request; plan 369: with how much to read */
-  plan: (req: CompletionRequest, n: number) => unknown[] | { reach: string; queries: unknown[]; kind?: string } | Promise<unknown[] | { reach: string; queries: unknown[]; kind?: string }>;
+  plan: (req: CompletionRequest, n: number) => unknown[] | { reach: string; queries: unknown[]; kind?: string; find?: unknown } | Promise<unknown[] | { reach: string; queries: unknown[]; kind?: string; find?: unknown }>;
   answer: (req: CompletionRequest) => Promise<Completion> | Completion;
   /** with `streaming`: the answer in parts, as a provider streams it */
   stream?: (req: CompletionRequest) => AsyncIterable<StreamEvent>;
 }
 
 const query = (o: Record<string, unknown> = {}) => ({ terms: [], anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null, ...o });
-const planOf = (plan: unknown[] | { reach: string; queries: unknown[]; kind?: string }): Completion => ({ text: JSON.stringify({ kind: "question", ...(Array.isArray(plan) ? { reach: "best", queries: plan } : plan) }), stop: "end" });
+const planOf = (plan: unknown[] | { reach: string; queries: unknown[]; kind?: string; find?: unknown }): Completion => ({ text: JSON.stringify({ kind: "question", ...(Array.isArray(plan) ? { reach: "best", queries: plan } : plan) }), stop: "end" });
 
 async function setup(o: { cloud?: boolean; provider?: "fake" | "none"; streaming?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-ask-"));
@@ -867,5 +867,42 @@ describe("plan 211 (Codex code review): Ask's provenance and its plan", () => {
     expect(model.plans[0]!.signal?.aborted).toBe(true);
     planned();
     expect(await asking).toMatchObject({ details: { aiErrorKind: "cancelled" } });
+  });
+});
+
+describe("what the answer is reaches the reading (plan 453)", () => {
+  const TRACKING = { words: ["tracking number", "número de seguimiento"], kind: "code" };
+  const finds = (backend: Awaited<ReturnType<typeof setup>>["backend"]) => {
+    const seen: unknown[] = [];
+    const passages = backend.store.ask.passages.bind(backend.store.ask);
+    backend.store.ask.passages = async (req) => (seen.push(req.find ?? null), passages(req));
+    return seen;
+  };
+
+  it("the first reading chooses by the planner's find, and a widened plan's find replaces it", async () => {
+    const { backend, model, put, ask } = await setup();
+    await put({ subject: "Shipped", bodyText: `${"Shop more deals today. ".repeat(200)}The tracking number is GFUS01087712855553.` });
+    const seen = finds(backend);
+    model.plan = () => ({ reach: "best", find: TRACKING, queries: [query({ terms: ["shipped"] })] });
+    done(await ask("What's my tracking number?"));
+    expect(seen).toEqual([TRACKING]);
+    expect(promptText(model.answers[0]!.messages[0]!.content)).toContain("GFUS01087712855553");
+    // nothing found: the second plan's words are what's read by
+    const wider = { words: ["guía"], kind: "code" };
+    model.plan = (_req, n) => (n === 1 ? { reach: "best", find: TRACKING, queries: [query({ terms: ["zznothing"] })] } : { reach: "best", find: wider, queries: [query({ terms: ["shipped"] })] });
+    done(await ask("What's my tracking number?"));
+    expect(seen.at(-1)).toEqual(wider);
+  });
+
+  it("asked to search again, better words read the same mail again even when the new search finds nothing", async () => {
+    const { backend, model, put, ask } = await setup();
+    await put({ subject: "Shipped", bodyText: "Your parcel is on its way. Tracking number: GFUS01087712855553." });
+    const seen = finds(backend);
+    let n = 0;
+    model.answer = () => (n++ === 0 ? { text: "<more>tracking number</more>", stop: "end" } : { text: "GFUS01087712855553 [m1]\n<status>answered</status>", stop: "end" });
+    model.plan = (_req, i) => (i === 0 ? { reach: "best", find: null, queries: [query({ terms: ["shipped"] })] } : { reach: "best", find: TRACKING, queries: [query({ terms: ["zznothing"] })] });
+    done(await ask("What's my tracking number?"));
+    expect(model.answers).toHaveLength(2);
+    expect(seen).toEqual([null, TRACKING]);
   });
 });

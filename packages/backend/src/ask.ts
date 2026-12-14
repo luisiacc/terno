@@ -20,6 +20,7 @@ import {
   type AiErrorKind,
   type AskCheck,
   type AskOlderOffer,
+  type AskFind,
   type AskPlanQuery,
   type AskReach,
   type AskSourceRef,
@@ -146,7 +147,7 @@ function materialOf(messages: readonly AskSource[], timezone: string): { materia
   const material = messages.map((m, i) => {
     const label = `m${i + 1}`;
     labels.set(label, i);
-    return { label, from: m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail, date: dayIn(m.date, timezone), subject: m.subject, own: m.own, text: m.text };
+    return { label, from: m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail, date: dayIn(m.date, timezone), subject: m.subject, own: m.own, text: m.text, ...(m.part ? { part: true } : {}) };
   });
   return { material, labels };
 }
@@ -163,6 +164,8 @@ interface Reading {
   queries: AskPlanQuery[];
   capped: boolean;
   reach: AskReach;
+  /** plan 453: what the answer is, so the right part of each email is read; null: the search's words and shapes decide */
+  find?: AskFind | null;
 }
 
 /** What an answer has shown so far, and the sources its numbers point at. */
@@ -306,6 +309,7 @@ export class AskService {
         queries = valid.map((v) => v.plan);
         // plan 369: how much of what matches to read, as the planner judged the question
         reach = askReachOf(plan.reach);
+        let find: AskFind | null = plan.find;
         if (!valid.length) {
           const turn = await write("failed", { answer: null, sources: [], checks: { unlinked: false, unsupported: [] } });
           return { status: "failed", turn, error: { kind: "invalid_output", message: L("errors.ai.askNoPlan").message, i18n: { key: "errors.ai.askNoPlan" } }, older: await this.offer(valid.map((v) => v.plan), now, scope) };
@@ -314,7 +318,10 @@ export class AskService {
         if (!found.ids.length) {
           // one more plan, told it found nothing: at most two before an answer
           await this.stillThere(destination, signal);
-          const wider = validAskQueries((await planner.planAsk({ ...planInput, foundNothing: queries }, signal)).queries, now);
+          const widened = await planner.planAsk({ ...planInput, foundNothing: queries }, signal);
+          const wider = validAskQueries(widened.queries, now);
+          // plan 453: what the answer is doesn't change with the search; a widened plan's own word goes first
+          find = widened.find ?? find;
           if (wider.length) {
             valid = wider;
             queries = wider.map((v) => v.plan);
@@ -337,16 +344,19 @@ export class AskService {
           const again = await planner.planAsk({ ...planInput, lookFor: { hint: request.hint, tried: reading.queries } }, signal);
           if (again.kind === "command") return null;
           const next = validAskQueries(again.queries, now);
-          if (!next.length) return null;
+          // plan 453 (Codex review): words that say better where the fact is read the same mail again, found anew or not
+          const nextFind = again.find ?? reading.find ?? null;
+          const reread = nextFind && JSON.stringify(nextFind) !== JSON.stringify(reading.find ?? null) ? { ...reading, find: nextFind } : null;
+          if (!next.length) return reread;
           const nextReach: AskReach = reading.reach === "all" || askReachOf(again.reach) === "all" ? "all" : "best";
           const hit = await this.search(next.map((v) => v.search), entry, nextReach);
-          if (!hit.ids.length) return null;
+          if (!hit.ids.length) return reread;
           // Codex review: promoted to every match, the first searches are read to the same depth, not left at their best few
           const before = nextReach === "all" && reading.reach !== "all" ? await this.search(reading.searches, entry, "all") : { ids: reading.threadIds, capped: reading.capped };
           // what the new search found leads; what the first found stays in reach
-          return { threadIds: [...new Set([...hit.ids, ...before.ids])], searches: [...next.map((v) => v.search), ...reading.searches], queries: [...next.map((v) => v.plan), ...reading.queries], capped: hit.capped || before.capped, reach: nextReach };
+          return { threadIds: [...new Set([...hit.ids, ...before.ids])], searches: [...next.map((v) => v.search), ...reading.searches], queries: [...next.map((v) => v.plan), ...reading.queries], capped: hit.capped || before.capped, reach: nextReach, find: nextFind };
         };
-        const reading: Reading = { threadIds: found.ids, searches: valid.map((v) => v.search), queries, capped: found.capped, reach };
+        const reading: Reading = { threadIds: found.ids, searches: valid.map((v) => v.search), queries, capped: found.capped, reach, find };
         return await this.answer({ p, clientId, signal, ai, destination, entry, reading, first: [], earlier, before, today, question, clearGeneration, stream, older: () => this.offer(queries, now, scope), more, onReading: (r) => ((queries = r.queries), (reach = r.reach)) });
       } catch (error) {
         return await this.failed(error, { signal, entry, stream, write, ai, queries, now, scope });
@@ -425,7 +435,7 @@ export class AskService {
     const budget = askBudget(ai.contextTokens, fixedChars, reading.reach, ai.providerId);
     // a long reading says so while it reads: every match, or the second round
     const onReading = all || o.round ? (count: number) => this.b.server.emitTo(o.clientId, "aiAsk", { requestId: o.p.requestId, reading: count }) : undefined;
-    const passages = await store.ask.passages({ threadIds: reading.threadIds, queries: reading.searches, first: o.first, maxMessages: all ? budget.maxMessages : Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: all ? budget.passageChars : Math.min(ASK_MAX_CHARS, budget.passageChars), reach: reading.reach, messageOverheadChars: ASK_MESSAGE_OVERHEAD_CHARS, signal, ...(onReading ? { onReading } : {}) });
+    const passages = await store.ask.passages({ threadIds: reading.threadIds, queries: reading.searches, first: o.first, maxMessages: all ? budget.maxMessages : Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: all ? budget.passageChars : Math.min(ASK_MAX_CHARS, budget.passageChars), reach: reading.reach, messageOverheadChars: ASK_MESSAGE_OVERHEAD_CHARS, find: reading.find ?? null, signal, ...(onReading ? { onReading } : {}) });
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     for (const m of passages.messages) o.entry.accounts.add(m.accountId);
     // plan 211: an account whose AI went off since the search: nothing of it leaves

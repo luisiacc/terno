@@ -290,3 +290,35 @@ describe("reading what the question needs (plan 369)", () => {
     expect(prompt).toContain('[{"terms":["dentist"]}]');
   });
 });
+
+describe("what the answer is, so the right part is read (plan 453)", () => {
+  const plan = (find: unknown) => createAi(config, { transport: { complete: async () => ({ text: JSON.stringify({ kind: "question", reach: "all", find, queries: [{ terms: ["x"], anyOf: [], from: null, to: null, subject: null, after: null, before: null, hasAttachment: null }] }), stop: "end" }) } }).planAsk({ question: "q", today: "2026-12-14", timezone: "UTC", accounts: [], categories: [] }, signal);
+
+  it("the planner says what the answer is; a find it can't use is none or text, never a failed plan", async () => {
+    expect(await plan({ words: [" tracking number ", "tracking number", "número de seguimiento"], kind: "code" })).toMatchObject({ reach: "all", find: { words: ["tracking number", "número de seguimiento"], kind: "code" } });
+    expect((await plan({ words: Array.from({ length: 30 }, (_, i) => `w${i}${"x".repeat(100)}`), kind: "amount" })).find).toMatchObject({ kind: "amount", words: expect.any(Array) });
+    const long = (await plan({ words: Array.from({ length: 30 }, (_, i) => `w${i}${"x".repeat(100)}`), kind: "amount" })).find!;
+    expect(long.words).toHaveLength(12);
+    for (const w of long.words) expect(w.length).toBeLessThanOrEqual(60);
+    expect((await plan({ words: ["total"], kind: "weather" })).find).toEqual({ words: ["total"], kind: "text" });
+    for (const nothing of [undefined, null, "code", { words: [] }, { words: [7], kind: "nope" }]) expect((await plan(nothing)).find).toBeNull();
+    expect((await plan({ words: [], kind: "date" })).find).toEqual({ words: [], kind: "date" });
+    const schema = z.toJSONSchema(planAskTask({ question: "q", today: "2026-12-14", timezone: "UTC", accounts: [], categories: [] }).schema!.zod) as { required: string[] };
+    expect(schema.required).toContain("find");
+  });
+
+  it("an email shown in part says so, and the answer may not call it lacking", () => {
+    const prompt = answerPrompt({ question: "tracking?", today: "2026-12-14", material: [{ ...material("GFUS01087712855553"), part: true }, material("whole", "m2")] });
+    expect(prompt).toMatch(/<mail id="m1"[^\n]* read="in part">\n/);
+    expect(prompt).not.toMatch(/<mail id="m2"[^\n]* read="in part">\n/);
+    expect(ASK_ANSWER_RULES).toContain('read="in part"');
+  });
+
+  it("an email the prompt itself has to cut is marked in part too, and still fits", () => {
+    const input = { question: "q", today: "2026-12-14", material: [material("word ".repeat(2000))] };
+    const room = answerPrompt({ ...input, material: [material("")] }).length + 600;
+    const fitted = fitAskPrompt(input, room)!;
+    expect(fitted.material[0]!.part).toBe(true);
+    expect(answerPrompt({ ...input, ...fitted }).length).toBeLessThanOrEqual(room);
+  });
+});
