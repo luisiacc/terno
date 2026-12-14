@@ -42,6 +42,8 @@ export interface AskPassageRequest {
   workParts?: number;
   /** plan 369: `all` reads every match, newest first, shorter; default `best`, the best few a thread at a time */
   reach?: AskReach;
+  /** what each message costs in the prompt beside its text (headers, label): an `all` window grows only into what's left */
+  messageOverheadChars?: number;
   /** how many it's about to read, once that's known and before any body is */
   onReading?: (count: number) => void;
 }
@@ -108,6 +110,9 @@ function locate(text: string, words: readonly string[]): number {
   return normalized.length === text.length ? at : Math.floor((at / normalized.length) * text.length);
 }
 
+/** Between a passage's head and a window apart from it. */
+const GAP = "\n…\n";
+
 /** The start of a message, and the stretch around the first word it was found by. */
 export function passageOf(text: string, words: readonly string[], headChars = ASK_HEAD_CHARS, aroundChars = ASK_AROUND_CHARS): string {
   const head = text.slice(0, headChars);
@@ -117,7 +122,7 @@ export function passageOf(text: string, words: readonly string[], headChars = AS
   const from = Math.max(headChars, at - half);
   if (from >= text.length) return head;
   const around = text.slice(from, from + aroundChars);
-  return from === headChars ? head + around : `${head}\n…\n${around}`;
+  return from === headChars ? head + around : head + GAP + around;
 }
 
 /**
@@ -254,8 +259,9 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
   const headChars = all ? ASK_ALL_HEAD_CHARS : ASK_HEAD_CHARS;
   // the short window is for a long read: eight shipping notices fit whole, and one cut at 1,200 lost its tracking code
   // (the word found was the sender's, in the head); a few matches read as much as the best few would
-  const share = chosen.length ? Math.floor(req.maxChars / chosen.length) : 0;
-  const aroundChars = all ? Math.max(ASK_ALL_AROUND_CHARS, Math.min(ASK_AROUND_CHARS, share - headChars)) : ASK_AROUND_CHARS;
+  // (Codex review) a share is what's left after the message's headers and the gap, so a wider window never costs a message
+  const share = chosen.length ? Math.floor(req.maxChars / chosen.length) - (req.messageOverheadChars ?? 0) : 0;
+  const aroundChars = all ? Math.max(ASK_ALL_AROUND_CHARS, Math.min(ASK_AROUND_CHARS, share - headChars - GAP.length)) : ASK_AROUND_CHARS;
   let chars = 0;
   const messages: AskSource[] = [];
   for (const id of chosen) {

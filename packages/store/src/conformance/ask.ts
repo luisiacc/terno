@@ -85,6 +85,24 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         for (const m of all.messages) expect(m.text).toMatch(/GFUS0000\d/);
       });
 
+      it("a wider window never costs a message: the gap and each message's headers come out of its share (Codex review)", async () => {
+        const { put, passages } = await setup();
+        const threads: number[] = [];
+        for (let i = 0; i < 20; i++) {
+          // the word past the head, so its window stands apart, after the gap
+          const r = await put({ subject: `Receipt ${i}`, providerMsgId: `gap-${i}`, rfcMessageId: `gap-${i}@x.test`, bodyText: `${"x ".repeat(750)}receipt ${i} ${"y ".repeat(1000)}` });
+          threads.push(r.thread);
+        }
+        const tight = await passages(threads, [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 20 * 1300 });
+        expect(tight.messages).toHaveLength(20);
+        // none clipped by the total: the last reads as the first does
+        expect(new Set(tight.messages.map((m) => m.text.length)).size).toBe(1);
+        for (const m of tight.messages) expect(m.text).toMatch(/receipt \d+/);
+        // a small window's 1,300 a message, less 720 of headers, leaves only the short window
+        const small = await passages(threads, [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 20 * 1300, messageOverheadChars: 720 });
+        for (const m of small.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_ALL_HEAD_CHARS + ASK_ALL_AROUND_CHARS + 3);
+      });
+
       it("one email in two accounts is read once, before any place is taken, and its copy isn't missing", async () => {
         const { store, accounts, passages } = await setup(2);
         const [a, b] = accounts as [number, number];

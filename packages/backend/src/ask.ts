@@ -1,4 +1,4 @@
-import { AiError, ASK_PROMPT_VERSION, askBudget, answerPrompt, fitAskPrompt, fitPlanEarlier, type AiTasks, type AskMaterial, type AskMoreOffer, type AskMoreRequest } from "@terno/ai";
+import { AiError, ASK_MESSAGE_OVERHEAD_CHARS, ASK_PROMPT_VERSION, askBudget, answerPrompt, fitAskPrompt, fitPlanEarlier, type AiTasks, type AskMaterial, type AskMoreOffer, type AskMoreRequest } from "@terno/ai";
 import {
   ASK_QUESTION_MAX,
   ASK_SOURCES_MAX,
@@ -425,7 +425,7 @@ export class AskService {
     const budget = askBudget(ai.contextTokens, fixedChars, reading.reach, ai.providerId);
     // a long reading says so while it reads: every match, or the second round
     const onReading = all || o.round ? (count: number) => this.b.server.emitTo(o.clientId, "aiAsk", { requestId: o.p.requestId, reading: count }) : undefined;
-    const passages = await store.ask.passages({ threadIds: reading.threadIds, queries: reading.searches, first: o.first, maxMessages: all ? budget.maxMessages : Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: all ? budget.passageChars : Math.min(ASK_MAX_CHARS, budget.passageChars), reach: reading.reach, signal, ...(onReading ? { onReading } : {}) });
+    const passages = await store.ask.passages({ threadIds: reading.threadIds, queries: reading.searches, first: o.first, maxMessages: all ? budget.maxMessages : Math.min(ASK_MESSAGES_MAX, budget.maxMessages), maxChars: all ? budget.passageChars : Math.min(ASK_MAX_CHARS, budget.passageChars), reach: reading.reach, messageOverheadChars: ASK_MESSAGE_OVERHEAD_CHARS, signal, ...(onReading ? { onReading } : {}) });
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
     for (const m of passages.messages) o.entry.accounts.add(m.accountId);
     // plan 211: an account whose AI went off since the search: nothing of it leaves
