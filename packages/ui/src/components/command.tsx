@@ -72,6 +72,8 @@ function CommandDialog({
         )}
         showCloseButton={showCloseButton}
         finalFocus={finalFocus}
+        // plan 460: ⌘K, many times a day: there and gone at once, as a launcher is
+        still
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>

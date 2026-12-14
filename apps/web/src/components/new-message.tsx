@@ -6,8 +6,9 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-button";
 import { cn } from "@terno/ui/lib/utils";
 import { Trash2 } from "@terno/ui/icons";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Later } from "~/lib/send-later";
+import { openedByKey } from "~/lib/input-way";
 import { registerUndo, snack } from "~/lib/snack";
 import { composeFocusPending, finishComposeFocus, leaveNewDraft, leaveNewDraftWithFocus, resumeTarget, sendDraft, showNewDraft } from "~/lib/compose";
 import { discardDraft, restoreDiscarded, useDrafts } from "~/lib/drafts";
@@ -52,6 +53,8 @@ export function NewMessage() {
   const sendWatches = useRef(new Set<() => void>());
   const formatId = useId();
   const focusGeneration = useRef(0);
+  // plan 460: opened by c, it's there at once; a click still brings it up
+  const [still] = useState(openedByKey);
 
   useEffect(() => () => { for (const stop of sendWatches.current) stop(); }, []);
   // a new message: suggestions get ready (once per session)
@@ -100,7 +103,7 @@ export function NewMessage() {
       data-testid="composer"
       data-draft-key={key}
       data-mode="new"
-      className="@container flex h-full min-h-0 flex-col bg-background animate-in fade-in-0 slide-in-from-bottom-1 duration-base"
+      className={cn("@container flex h-full min-h-0 flex-col bg-background", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
       {...drop.handlers}
       onSubmit={(e) => {
         e.preventDefault();

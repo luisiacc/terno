@@ -1,0 +1,25 @@
+/**
+ * Plan 460: what a key opened appears at once (a keyboard act never animates: it would trail the key); what a click
+ * opened still moves in. The user's last act, a key or a pointer, and when. A surface asks once, as it mounts. Only a
+ * key just now counts, so what arrives later with no input of its own (a notification's click, a mailto: link) still
+ * moves in.
+ */
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+/** how recent a key must be to have opened what's mounting (a press answers within a frame or two; a busy one later) */
+const KEYED_MS = 1000;
+let keyedAt = Number.NEGATIVE_INFINITY;
+
+export function installInputWay(win: Window = window): void {
+  // capture: a handler that stops a key (the list's j/k, the composer's shortcuts) must not hide it from here
+  win.addEventListener("keydown", (e) => {
+    if (!MODIFIERS.has(e.key)) keyedAt = performance.now();
+  }, true);
+  win.addEventListener("pointerdown", () => {
+    keyedAt = Number.NEGATIVE_INFINITY;
+  }, true);
+}
+
+/** Whether a key, just now, is what's opening the surface asking. */
+export function openedByKey(now: number = performance.now()): boolean {
+  return now - keyedAt < KEYED_MS;
+}

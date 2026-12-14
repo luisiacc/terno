@@ -24,16 +24,23 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
 }
 
+/** The scrim's fade in and out (plan 460: none for a still dialog) */
+const OVERLAY_MOTION = "duration-base data-closed:duration-fast data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+/** The panel's: a small grow on the drawer's curve, a quick fade out */
+const DIALOG_MOTION = "duration-slow ease-drawer data-closed:duration-fast data-closed:ease-exit data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] data-closed:animate-out data-closed:fade-out-0"
+
 function DialogOverlay({
   className,
+  still,
   ...props
-}: DialogPrimitive.Backdrop.Props) {
+}: DialogPrimitive.Backdrop.Props & { still?: boolean }) {
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
         // a moved dialog keeps it (plan 129, revised): the dim is what holds attention on the dialog
-        "fixed inset-0 isolate z-50 bg-overlay duration-base data-closed:duration-fast data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-50 bg-overlay",
+        !still && OVERLAY_MOTION,
         className
       )}
       {...props}
@@ -60,6 +67,8 @@ type DialogSurfaceProps = DialogPrimitive.Popup.Props & {
   closeClassName?: string
   /** Plan 129: the user can drag it aside, and it stays there for the session under this id. Its margin and DialogHeader are the handles; mark others `data-dialog-handle`. */
   movable?: string
+  /** Plan 460: opens and closes at once, scrim and panel (what the keyboard opens many times a day: the palette) */
+  still?: boolean
 }
 
 /** Inside the portal, so it mounts with each opening (a dialog's host may stay mounted between them). */
@@ -69,18 +78,20 @@ function DialogSurface({
   showCloseButton = true,
   closeClassName,
   movable,
+  still,
   ...props
 }: DialogSurfaceProps) {
   const move = useDialogMove(movable)
   return (
     <>
-      <DialogOverlay />
+      <DialogOverlay still={still} />
       <DialogPrimitive.Popup
         render={(elementProps, state) => <ModalHostPopup open={state.open} elementProps={elementProps} />}
         data-slot="dialog-content"
         data-close={showCloseButton || undefined}
         className={cn(
-          "group/dialog fixed top-[calc(50%+var(--dialog-shift,0px))] left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-6 text-sm text-popover-foreground shadow-modal duration-slow ease-drawer data-closed:duration-fast data-closed:ease-exit outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] data-closed:animate-out data-closed:fade-out-0",
+          "group/dialog fixed top-[calc(50%+var(--dialog-shift,0px))] left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-6 text-sm text-popover-foreground shadow-modal outline-none sm:max-w-sm",
+          !still && DIALOG_MOTION,
           className
         )}
         {...props}

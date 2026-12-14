@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { TooltipProvider } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Announcer } from "~/lib/announce";
 import { installListSpeech } from "~/lib/list-speech";
 import { reviewDrafts, useDraftRecovery } from "~/lib/draft-recovery-ui";
@@ -14,6 +14,7 @@ import { onFiled, undoFiled } from "~/lib/categorize";
 import { installFiledPills, withdrawFiledPills } from "~/lib/filed-pill";
 import { registerUndo } from "~/lib/snack";
 import { installKeyboard } from "~/lib/keyboard";
+import { openedByKey } from "~/lib/input-way";
 import { installCategoryTips } from "~/lib/category-tips";
 import { installSnippetsTip } from "~/lib/snippets-tip";
 import { installShortcutNudges } from "~/lib/shortcut-nudge";
@@ -116,7 +117,8 @@ function Fatal({ message }: { message: string }) {
  * List's page (plan 24): the conversation or a new message, over the list,
  * which stays mounted underneath (inert, unpainted) so Back finds it exactly
  * as it was. Keyed by nothing: moving between conversations never remounts it
- * (and never animates); only coming from the list fades it in.
+ * (and never animates); only coming from the list fades it in, and only by a click
+ * (plan 460: Enter's page is there at once).
  */
 /** List's compose page: the new message, or (plan 182) the one just sent from it, through its Undo window */
 function ComposePage() {
@@ -131,8 +133,9 @@ function PageLayer({ page }: { page: "thread" | "compose" }) {
   // plan 115: and of the pinned draft over it (plan 165: and the pinned answer)
   const pinnedInset = usePinnedInset(page === "compose");
   const inset = bottomInset(snackInset, pinnedInset);
+  const [still] = useState(openedByKey);
   return (
-    <div data-testid="list-page" data-page={page} className="pane-card-clip absolute inset-0 z-[5] flex flex-col bg-background animate-in fade-in-0 slide-in-from-right-1 duration-base" style={inset ? { paddingBottom: inset } : undefined}>
+    <div data-testid="list-page" data-page={page} className={cn("pane-card-clip absolute inset-0 z-[5] flex flex-col bg-background", !still && "animate-in fade-in-0 slide-in-from-right-1 duration-base")} style={inset ? { paddingBottom: inset } : undefined}>
       <PaneBoundary area="reader" resetKey={selectedId} readerThreadId={page === "thread" ? selectedId : null}>
         {page === "compose" ? <ComposePage /> : <Reader />}
       </PaneBoundary>
