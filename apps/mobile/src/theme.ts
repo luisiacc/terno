@@ -12,13 +12,15 @@ export interface SwipeFills {
   trash: string;
   /** back where it was: Restore, Not spam, Move to Inbox */
   back: string;
+  /** plan 455: Star or Unstar */
+  star: string;
   done: string;
   later: string;
   more: string;
 }
 
-/** white over each at least 5:1 (#1463D6 5.6, #8A3FD1 5.7, #D1281D 5.2, #1A7F37 5.1, #5856D6 5.7, #6E6E73 5.1) */
-const SWIPE: SwipeFills = { read: "#1463D6", archive: "#8A3FD1", trash: "#D1281D", back: "#1A7F37", done: "#1A7F37", later: "#5856D6", more: "#6E6E73" };
+/** white over each at least 5:1 (#1463D6 5.6, #8A3FD1 5.7, #D1281D 5.2, #1A7F37 5.1, #A35A00 5.2, #5856D6 5.7, #6E6E73 5.1) */
+const SWIPE: SwipeFills = { read: "#1463D6", archive: "#8A3FD1", trash: "#D1281D", back: "#1A7F37", star: "#A35A00", done: "#1A7F37", later: "#5856D6", more: "#6E6E73" };
 
 export type Palette = {
   bg: string;

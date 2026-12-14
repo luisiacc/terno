@@ -7,16 +7,18 @@ let fontScale = 1;
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View", useWindowDimensions: () => ({ fontScale }) }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
-let boot: { settings: { phonePreviewLines: 0 | 1 | 2; phoneSenderLine?: "above" | "below" } } | null = null;
+let boot: { settings: { phonePreviewLines: 0 | 1 | 2; phoneSenderLine?: "above" | "below"; phoneSwipeRight?: string; phoneSwipeLeft?: string } } | null = null;
 vi.mock("../lib/boot", () => ({ useBoot: () => boot }));
-vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {}, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread", mark: "mark" }), markOf: () => "", metrics: { gutter: 20, cardInset: 16, face: 40 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ swipe: { read: "fill:read", archive: "fill:archive", trash: "fill:trash", back: "fill:back", star: "fill:star", more: "fill:more" }, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread", mark: "mark" }), markOf: () => "", metrics: { gutter: 20, cardInset: 16, face: 40 } }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => 1 }));
 vi.mock("./icon", () => ({ Icon: "Icon" }));
 vi.mock("./context-row", () => ({ ContextRow: "ContextRow" }));
 vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("./row-surface", () => ({ RowStill: "RowStill", RowCard: "RowCard" }));
 vi.mock("./swipe-row", () => ({ SwipeRow: "SwipeRow" }));
-vi.mock("./thread-menu", () => ({ ACT: new Proxy({}, { get: () => ({ icon: "archive", label: "common.undo" }) }), actOn() {}, threadMenu: () => [] }));
+// each act told apart by its glyph (its name), and what a swipe runs is heard (plan 455, Codex's critique, 10)
+const actOn = vi.fn();
+vi.mock("./thread-menu", () => ({ ACT: new Proxy({}, { get: () => ({ icon: "archive", label: "actions.archive" }) }), actIcon: (_: unknown, a: string) => `icon:${a}`, actOn: (...a: unknown[]) => actOn(...a), threadMenu: () => [{ key: "markRead", label: "Read" }] }));
 vi.mock("./row-text", async (actual) => {
   const m = await actual<typeof import("./row-text")>();
   return { ...m, threadRowText: vi.fn(m.threadRowText) };
@@ -306,5 +308,63 @@ describe("a conversation row's website icon (plan 445)", () => {
 
   it("never for spam, nor for someone writing as a person", () => {
     for (const over of [{ inSpam: true }, { hasSpam: true }, { spamHeld: true }, { person: true }]) expect(icon({ icons: true }, over), JSON.stringify(over)).toBe(false);
+  });
+});
+
+describe("each way swipes what Settings → Motions set (plan 455)", () => {
+  const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
+  const inbox = { view: "inbox", query: "", folder: null, categoryId: null, reviewCategoryId: null };
+  const sample = { ...onboardingSample().inbox[0]!, unread: true, starred: false, inInbox: true, inTrash: false, inSpam: false };
+  type Act = { color: string; icon: string; label: string; leaves: boolean; destructive: boolean; run: () => void } | null;
+  const swipe = (o: { right?: string; left?: string; thread?: object; place?: object; list?: object | null } = {}) => {
+    boot = { settings: { phonePreviewLines: 2, phoneSwipeRight: o.right, phoneSwipeLeft: o.left } as never };
+    const tree = render({ thread: { ...sample, ...o.thread }, tab: "mail", first: true, acts: { place: { ...inbox, ...o.place }, list: o.list === undefined ? {} : o.list } }) as ReactElement<Record<string, unknown>>;
+    boot = null;
+    const all = [...elements(tree)];
+    const row = all.find((e) => e.type === "SwipeRow")!.props as { id: string; leading: Act; trailing: Act; more: unknown };
+    return { ...row, context: all.find((e) => e.type === "ContextRow")!.props };
+  };
+
+  it("by default, as before: Read leading, Archive trailing that takes the row out", () => {
+    const { leading, trailing } = swipe();
+    expect([leading!.icon, leading!.color, leading!.label, leading!.leaves]).toEqual(["icon:markRead", "fill:read", "Read", false]);
+    expect([trailing!.icon, trailing!.color, trailing!.leaves]).toEqual(["icon:archive", "fill:archive", true]);
+  });
+
+  it("swapped, each side does the other's act, and runs it on this conversation", () => {
+    actOn.mockClear();
+    const { leading, trailing } = swipe({ right: "archive", left: "read" });
+    expect([leading!.icon, leading!.leaves, trailing!.icon, trailing!.leaves]).toEqual(["icon:archive", true, "icon:markRead", false]);
+    leading!.run();
+    trailing!.run();
+    expect(actOn.mock.calls.map((c) => [(c[0] as { id: number }).id, c[1]])).toEqual([[sample.id, "archive"], [sample.id, "markRead"]]);
+  });
+
+  it("Delete is red and firm; Star is its own fill and word, Unstar once starred", () => {
+    const { leading, trailing } = swipe({ right: "star", left: "trash" });
+    expect([leading!.color, leading!.label, leading!.destructive]).toEqual(["fill:star", "Star", false]);
+    expect([trailing!.color, trailing!.destructive, trailing!.leaves]).toEqual(["fill:trash", true, true]);
+    expect(swipe({ right: "star", thread: { starred: true } }).leading!.label).toBe("Unstar");
+  });
+
+  it("Star leaves the lists it takes a row out of, and nothing leaves a search or a page with no list (Codex's critique, 6)", () => {
+    expect(swipe({ right: "star", thread: { starred: true }, place: { view: "starred" } }).leading!.leaves).toBe(true);
+    expect(swipe({ right: "star", place: { inboxPart: "newsletters" } }).leading!.leaves).toBe(true);
+    expect(swipe({ right: "star" }).leading!.leaves).toBe(false);
+    expect(swipe({ left: "archive", place: { query: "invoice" } }).trailing!.leaves).toBe(false);
+    expect(swipe({ left: "archive", list: null }).trailing!.leaves).toBe(false);
+  });
+
+  it("None takes that way's swipe away; the menu and VoiceOver's acts stay", () => {
+    const { leading, trailing, context } = swipe({ right: "none", left: "none" });
+    expect([leading, trailing]).toEqual([null, null]);
+    expect(context.menu).toEqual([{ key: "markRead", label: "Read" }]);
+    expect(context.actions).toEqual([{ name: "markRead", label: "Read" }]);
+  });
+
+  it("a change of the settings is a new swipe (an open row never keeps a side that's gone: Codex's critique, 3); a value it doesn't know is the default", () => {
+    expect(swipe().id).toBe(`${sample.id}:read:archive`);
+    expect(swipe({ left: "none" }).id).toBe(`${sample.id}:read:none`);
+    expect(swipe({ right: "snooze" }).id).toBe(`${sample.id}:read:archive`);
   });
 });

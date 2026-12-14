@@ -1,7 +1,7 @@
 import { initials } from "@terno/client/format";
 import type { PagedThreads } from "@terno/client/paged";
 import { iconsAllowedForThread } from "@terno/client/sender-icons";
-import { actLeaves, swipeActs, type ListPlace } from "@terno/client/thread-actions";
+import { actLeaves, swipeActs, swipeChoice, type ListPlace } from "@terno/client/thread-actions";
 import { senderParts, type RowMatch, type ThreadAction, type ThreadSummary } from "@terno/core";
 import type { PhoneSenderLine, PreviewLines } from "@terno/core/rpc";
 import { formatNumber, t } from "@terno/i18n";
@@ -20,7 +20,7 @@ import { useOwnedMenu } from "./menu-store";
 import { RowCard, RowStill } from "./row-surface";
 import { threadRowText, type RowSearch, type ThreadRowText } from "./row-text";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
-import { ACT, actOn, threadMenu } from "./thread-menu";
+import { ACT, actIcon, actOn, threadMenu } from "./thread-menu";
 
 /** Where a list's rows are and what holds them while an act runs: a row acts through its list (plan 397 §2) */
 export interface RowActs {
@@ -29,7 +29,14 @@ export interface RowActs {
 }
 
 /** a swipe's fill by what it does (iOS Mail's hues: theme's \`swipe\`) */
-const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || action === "spam" ? p.swipe.trash : action === "archive" ? p.swipe.archive : action === "markRead" || action === "markUnread" ? p.swipe.read : p.swipe.back);
+const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || action === "spam" ? p.swipe.trash : action === "archive" ? p.swipe.archive : action === "markRead" || action === "markUnread" ? p.swipe.read : action === "star" || action === "unstar" ? p.swipe.star : p.swipe.back);
+
+/** a swipe's button has a word's room: Read, Unread, Restore (iOS Mail's), Star, Unstar (plan 455); the rest are the menu's words */
+const SWIPE_WORD = { markRead: "mobile.swipe.read", markUnread: "mobile.swipe.unread", moveToInbox: "mobile.swipe.restore", star: "mobile.swipe.star", unstar: "mobile.swipe.unstar" } as const satisfies Partial<Record<ThreadAction, string>>;
+const swipeWord = (action: ThreadAction): string => (action in SWIPE_WORD ? t(SWIPE_WORD[action as keyof typeof SWIPE_WORD]) : t(ACT[action]!.label));
+
+/** a swipe's button for an act on this conversation, as drawn: the live row's and Settings → Motions' picture (plan 455) */
+export const swipeLook = (thread: ThreadSummary, action: ThreadAction, p: Palette): Pick<SwipeAct, "color" | "icon" | "label"> => ({ color: swipeColor(action, p), icon: actIcon(thread, action), label: swipeWord(action) });
 
 /**
  * One conversation in a list (plan 427, the owner's pick of fifteen layouts): its sender line (a small face, the name, the
@@ -39,8 +46,8 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
  * after plan 427 had none), in every list of conversations, or with `card` it's a card of its own (plan 454: the phone's
  * setting, which its list reads). It opens in the stack of the tab it's listed in
  * (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel` (sender first whatever the order on
- * screen). With `acts` it swipes (leading: read or unread; trailing: More, and Archive, or Delete, Restore, Not spam by
- * where it is) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
+ * screen). With `acts` it swipes each way as Settings → Motions set it (plan 455: by default leading read or unread;
+ * trailing More, and Archive, or Delete, Restore, Not spam by where it is: `swipeActs`) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
  * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam). An `inert` row (the last
  * search's, shown while the new one's are asked) is drawn and nothing more. A search's row (plan 428) has its question's
  * `match`, its words marked, and the `excerpt` it matched in when its own words don't show why it's there. `icons`: the
@@ -56,18 +63,20 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const act = (action: ThreadAction) => acts && actOn(thread, action, { client, boot, place: acts.place, list: acts.list });
   const openMenu = useOwnedMenu(thread.id);
 
+  const ways = { right: swipeChoice(boot?.settings.phoneSwipeRight, "right"), left: swipeChoice(boot?.settings.phoneSwipeLeft, "left") };
   let menu: MenuEntry[] | null = null;
   let leading: SwipeAct | null = null;
   let trailing: SwipeAct | null = null;
   if (acts && !inert) {
-    const swipe = swipeActs(thread);
+    // plan 455: each way's act as the phone's Settings → Motions set it
+    const swipe = swipeActs(thread, ways);
     // slides off only where its list takes it out at once (and puts it back if the act fails); a page with no list (a
     // person's conversations) keeps the row, so a failed Delete never leaves it off screen (Astra's code review of plan 399, 2)
     const leaves = (action: ThreadAction) => acts.list !== null && actLeaves(acts.place, action);
-    // a swipe's button has a word's room: Read, Unread, Restore (iOS Mail's)
-    const short = (action: ThreadAction) => (action === "markRead" ? t("mobile.swipe.read") : action === "markUnread" ? t("mobile.swipe.unread") : action === "moveToInbox" ? t("mobile.swipe.restore") : t(ACT[action]!.label));
-    leading = { color: swipeColor(swipe.leading, p), icon: ACT[swipe.leading]!.icon, label: short(swipe.leading), run: () => act(swipe.leading), leaves: leaves(swipe.leading), destructive: swipe.leading === "trash" };
-    trailing = { color: swipeColor(swipe.trailing, p), icon: thread.inTrash ? "restore" : ACT[swipe.trailing]!.icon, label: short(swipe.trailing), run: () => act(swipe.trailing), leaves: leaves(swipe.trailing), destructive: swipe.trailing === "trash" };
+    const side = (action: ThreadAction | null): SwipeAct | null =>
+      action && { ...swipeLook(thread, action, p), run: () => act(action), leaves: leaves(action), destructive: action === "trash" };
+    leading = side(swipe.leading);
+    trailing = side(swipe.trailing);
     menu = threadMenu(thread, { client, boot, place: acts.place, list: acts.list, newCategory: (id) => router.push(newCategoryHref(id)) });
   }
   const voice = menu?.map((m) => ({ name: m.key, label: m.label }));
@@ -83,7 +92,8 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const search: RowSearch | null = match ? { match, excerpt } : null;
   const text = threadRowText(thread, preview, search);
   const row = (
-    <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more} inset={card ? metrics.gutter : 0}>
+    // a change of the ways' settings is a new swipe: a row left open never keeps a side that's gone (Codex's critique, 3)
+    <SwipeRow id={`${thread.id}:${ways.right}:${ways.left}`} leading={leading} trailing={trailing} more={more} inset={card ? metrics.gutter : 0}>
       <ContextRow href={inert ? null : href} menu={menu} style={card ? styles.card : styles.row} first={first} hair="text" card={card} label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
         <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} inset={card ? metrics.cardInset : metrics.gutter} />
       </ContextRow>

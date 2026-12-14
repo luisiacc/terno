@@ -1,0 +1,84 @@
+import type { SettingsChange } from "@terno/client/boot";
+import { onboardingSample } from "@terno/client/onboarding-sample";
+import { swipeActs, swipeChoice } from "@terno/client/thread-actions";
+import { PHONE_SWIPE_ACTS, type PhoneSwipeAct } from "@terno/core/rpc";
+import { t } from "@terno/i18n";
+import { Stack } from "expo-router";
+import { useMemo } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useBoot, useChangeSettings } from "../../lib/boot";
+import { usePalette } from "../../theme";
+import { Row, Section } from "../../ui/grouped";
+import { Loading } from "../../ui/kit";
+import { snack } from "../../ui/snack-store";
+import { SwipeOpenStill } from "../../ui/swipe-row";
+import { swipeLook, ThreadRowStill } from "../../ui/thread-row";
+
+/**
+ * Settings → Motions (plan 455, the owner's name): what a conversation's swipe does each way, the phone's own. Each way: a
+ * picture of a row resting open that way (the act's button, with More beside a left swipe's, as a short swipe leaves it),
+ * then the choices: Read or unread, Archive, Delete, Star or unstar, None. A tap shows at once and is put back if it can't
+ * be saved (the live bootstrap's `changeSettings`). The pictures are hidden from VoiceOver; each choice is named with its
+ * way, since both groups hold the same words (Codex's critique, 12).
+ */
+export default function Motions() {
+  const boot = useBoot();
+  const save = useChangeSettings();
+  if (!boot) {
+    return (
+      <>
+        <Stack.Screen options={{ title: t("mobile.motions.title") }} />
+        <Loading label={t("mobile.motions.title")} />
+      </>
+    );
+  }
+  const s = boot.settings;
+  const change = (patch: SettingsChange) =>
+    void save(patch).then((ok) => {
+      if (!ok) snack.error(t("mobile.settings.saveFailed"));
+    });
+  const ways = { right: swipeChoice(s.phoneSwipeRight, "right"), left: swipeChoice(s.phoneSwipeLeft, "left") };
+  return (
+    <>
+      <Stack.Screen options={{ title: t("mobile.motions.title") }} />
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
+        {WAYS.map(({ way, key, title, note }) => (
+          <Section key={way} title={t(title)} note={t(note)}>
+            <SwipePicture way={way} ways={ways} preview={s.phonePreviewLines} sender={s.phoneSenderLine} />
+            {PHONE_SWIPE_ACTS.map((choice) => (
+              <Row key={choice} first={false} label={t(CHOICE_WORD[choice])} name={t("mobile.motions.choice", { way: t(title), choice: t(CHOICE_WORD[choice]) })} accessory={{ kind: "check", on: ways[way] === choice }} onPress={() => change({ [key]: choice })} />
+            ))}
+          </Section>
+        ))}
+      </ScrollView>
+    </>
+  );
+}
+
+/** right is the row's leading side, left its trailing one */
+const WAYS = [
+  { way: "right", key: "phoneSwipeRight", title: "mobile.motions.right", note: "mobile.motions.right.note" },
+  { way: "left", key: "phoneSwipeLeft", title: "mobile.motions.left", note: "mobile.motions.left.note" },
+] as const;
+
+const CHOICE_WORD = { read: "mobile.motions.read", archive: "actions.archive", trash: "actions.trash", star: "mobile.motions.star", none: "mobile.motions.none" } as const satisfies Record<PhoneSwipeAct, string>;
+
+/** the sample mailbox's unread row, open the way it swipes, with the button the choice gives it there (none: at rest) */
+function SwipePicture({ way, ways, preview, sender }: { way: "right" | "left"; ways: { right: PhoneSwipeAct; left: PhoneSwipeAct }; preview: 0 | 1 | 2; sender: "above" | "below" }) {
+  const p = usePalette();
+  const thread = useMemo(() => onboardingSample().inbox.find((x) => x.unread) ?? onboardingSample().inbox[0]!, []);
+  const acts = swipeActs(thread, ways);
+  const action = way === "right" ? acts.leading : acts.trailing;
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.picture}>
+      <SwipeOpenStill side={way === "right" ? 1 : -1} act={action && swipeLook(thread, action, p)} more={way === "left" ? p.swipe.more : null}>
+        <ThreadRowStill thread={thread} first preview={preview} sender={sender} />
+      </SwipeOpenStill>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { paddingBottom: 40 },
+  picture: { overflow: "hidden" },
+});

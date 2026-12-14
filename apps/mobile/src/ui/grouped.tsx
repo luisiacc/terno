@@ -51,9 +51,10 @@ type Accessory = { kind: "next" } | { kind: "open" } | { kind: "check"; on: bool
  * (`next`), a web page (`open`), is chosen (`check`) or a switch. A switch row is the switch for the screen reader.
  * `tone`: an act rather than a setting, its label in the accent (Add Account) or the danger ink (Remove Account).
  * `disabled`: an act that can't be done now (Remove… with nothing chosen): a disabled button to a screen reader, its
- * label dimmed (plan 383, Neon's review 8).
+ * label dimmed (plan 383, Neon's review 8). `name`: what a screen reader calls it when the label alone needs its group's
+ * words (plan 455: two groups of the same choices).
  */
-export function Row({ icon, lead, label, lines = [], value, accessory = { kind: "none" }, first, onPress, hint, tone, disabled = false, trailing }: { icon?: IconName; lead?: ReactNode; label: string; lines?: readonly Line[]; value?: string; accessory?: Accessory; first: boolean; onPress?: () => void; hint?: string; tone?: "accent" | "danger"; disabled?: boolean; trailing?: TrailingSwitch }) {
+export function Row({ icon, lead, label, name, lines = [], value, accessory = { kind: "none" }, first, onPress, hint, tone, disabled = false, trailing }: { icon?: IconName; lead?: ReactNode; label: string; name?: string; lines?: readonly Line[]; value?: string; accessory?: Accessory; first: boolean; onPress?: () => void; hint?: string; tone?: "accent" | "danger"; disabled?: boolean; trailing?: TrailingSwitch }) {
   const p = usePalette();
   const [pressed, setPressed] = useState(false);
   const toggle = accessory.kind === "switch";
@@ -67,7 +68,7 @@ export function Row({ icon, lead, label, lines = [], value, accessory = { kind: 
       }
     : onPress;
   const press = disabled ? undefined : toggle ? (accessory.disabled ? undefined : () => accessory.onChange(!accessory.on)) : choose;
-  const label_ = [label, ...lines.map((l) => l.text)].join(", ");
+  const label_ = [name ?? label, ...lines.map((l) => l.text)].join(", ");
   const body = (
     <>
       {!first && !trailing && <View style={[styles.hair, { left: inset, backgroundColor: p.hair }]} />}

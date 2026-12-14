@@ -26,3 +26,7 @@ it("plan 454: a card holds the row's every tone at AA, pressed too, stands off i
     expect(contrast(p.accent, p.pill)).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+it("plan 455: every swipe's fill, Star's among them, holds its white word at AA in both modes", () => {
+  for (const p of Object.values(palettes)) for (const fill of Object.values(p.swipe)) expect(contrast("#ffffff", fill)).toBeGreaterThanOrEqual(4.5);
+});

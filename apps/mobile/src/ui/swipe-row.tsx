@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, Easing, interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
@@ -36,9 +36,9 @@ export interface SwipeAct {
 }
 
 /** a button's room: its rounded face and half the gap on each side */
-const BUTTON = 76;
+export const BUTTON = 76;
 /** the gap between buttons, and round them */
-const GAP = 6;
+export const GAP = 6;
 /** settling open or shut after a finger: no overshoot past the buttons, the release's speed carried on */
 const SETTLE = { duration: 260, dampingRatio: 1, overshootClamping: true } as const;
 /** a leaving row's way off: quick, decelerating (iOS's strong ease-out) */
@@ -231,17 +231,51 @@ function Button({ act, x, armed, side, reduced, onPress }: { act: SwipeAct; x: S
   });
   return (
     <Pressable {...ripple({ hair: ON_FILL_PRESSED })} onPress={onPress} style={styles.slot}>
-      {({ pressed }) => (
-        <View style={[styles.face, side === 1 ? styles.towardRight : styles.towardLeft, { backgroundColor: act.color }, showsPressed(pressed) && styles.pressed]}>
-          <Animated.View style={[styles.words, reveal]}>
-            <Icon name={act.icon} size={21} color={metrics.onFill} />
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.text}>
-              {act.label}
-            </Text>
-          </Animated.View>
+      {({ pressed }) => <SwipeFace color={act.color} icon={act.icon} label={act.label} toward={side === 1 ? "right" : "left"} pressed={pressed} words={reveal} />}
+    </Pressable>
+  );
+}
+
+/**
+ * A swipe's button as drawn: its rounded face in the act's fill, its glyph and word (`words`: the live row's reveal),
+ * held toward the row's edge. The live row and Settings → Motions' picture (plan 455) draw this one.
+ */
+export function SwipeFace({ color, icon, label, toward, pressed = false, words }: { color: string; icon: IconName; label: string; toward?: "right" | "left"; pressed?: boolean; words?: ComponentProps<typeof Animated.View>["style"] }) {
+  return (
+    <View style={[styles.face, toward === "right" ? styles.towardRight : toward === "left" ? styles.towardLeft : null, { backgroundColor: color }, showsPressed(pressed) && styles.pressed]}>
+      <Animated.View style={[styles.words, words]}>
+        <Icon name={icon} size={21} color={metrics.onFill} />
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.text}>
+          {label}
+        </Text>
+      </Animated.View>
+    </View>
+  );
+}
+
+/**
+ * A row resting open on one side (`side`: 1 leading, -1 trailing), still: the act's button, with More beside a trailing
+ * one, in the room the row leaves, as a short swipe leaves it. A picture (plan 455's Settings → Motions); no act: the row
+ * as it rests.
+ */
+export function SwipeOpenStill({ side, act, more, children }: { side: 1 | -1; act: Pick<SwipeAct, "color" | "icon" | "label"> | null; more: string | null; children: ReactNode }) {
+  const room = act ? (side === 1 ? BUTTON + GAP : BUTTON * (more ? 2 : 1) + GAP) : 0;
+  return (
+    <View style={styles.clip}>
+      {act && (
+        <View style={[styles.side, side === 1 ? styles.left : styles.right, { width: room }]}>
+          {side === -1 && more && (
+            <View style={styles.moreSlot}>
+              <SwipeFace color={more} icon="more" label={t("threadMenu.more")} />
+            </View>
+          )}
+          <View style={styles.slot}>
+            <SwipeFace {...act} toward={side === 1 ? "right" : "left"} />
+          </View>
         </View>
       )}
-    </Pressable>
+      <View style={{ transform: [{ translateX: side * room }] }}>{children}</View>
+    </View>
   );
 }
 
@@ -259,16 +293,7 @@ function MoreButton({ x, armed, color, reduced, onPress }: { x: SharedValue<numb
   return (
     <Animated.View style={[styles.moreRoom, room]}>
       <Pressable {...ripple({ hair: ON_FILL_PRESSED })} onPress={onPress} style={styles.moreSlot}>
-        {({ pressed }) => (
-          <View style={[styles.face, { backgroundColor: color }, showsPressed(pressed) && styles.pressed]}>
-            <Animated.View style={[styles.words, reveal]}>
-              <Icon name="more" size={21} color={metrics.onFill} />
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.text}>
-                {t("threadMenu.more")}
-              </Text>
-            </Animated.View>
-          </View>
-        )}
+        {({ pressed }) => <SwipeFace color={color} icon="more" label={t("threadMenu.more")} pressed={pressed} words={reveal} />}
       </Pressable>
     </Animated.View>
   );
