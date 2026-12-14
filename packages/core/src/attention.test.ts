@@ -194,6 +194,9 @@ describe("verification codes (plan 335)", () => {
     const n = codeNotice(m);
     expect(n).toMatchObject({ id: "code-7", kind: "code", count: 1, threadId: 70, accountId: 2, messageId: 7, expiresAt: m.date + CODE_MAX_AGE, code: "482913", senders: ["GitHub"], subject: "", snippet: "" });
     expect(noticeText(n)).toEqual({ title: "482 913", subtitle: "GitHub verification code", body: "" });
+    // plan 452: four together, eight 4+4
+    expect(noticeText({ ...n, code: "4829" }).title).toBe("4829");
+    expect(noticeText({ ...n, code: "48291307" }).title).toBe("4829 1307");
     expect(noticeText({ ...n, senders: [""] }).subtitle).toBe("Verification code");
     const hidden = redact(n);
     expect(hidden).not.toHaveProperty("code");

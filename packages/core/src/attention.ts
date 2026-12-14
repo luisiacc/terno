@@ -4,7 +4,7 @@
  * of it is worded. Pure: the backend decides when, main and the page show.
  */
 import { t } from "@terno/i18n";
-import { codeExpiry, codeFresh } from "./codes";
+import { codeExpiry, codeFresh, groupCode } from "./codes";
 import { addressKey, automatedLevel } from "./people";
 import { leadScreen, type FirstScreen } from "./first-screen";
 import type { Counts } from "./types";
@@ -232,12 +232,12 @@ export function noticeText(n: MailNotice): { title: string; subtitle: string; bo
     const from = n.senderCount <= 1 ? a : n.senderCount === 2 ? t("notify.from.two", { a, b }) : t("notify.from.many", { a, b, count: n.senderCount - 2 });
     return { title, subtitle: "", body: from };
   }
-  // plan 335 (the owner's pick of three, seen live): the digits lead, spaced 3+3 to read (Copy takes them without), then
+  // plan 335 (the owner's pick of three, seen live): the digits lead, spaced 3+3 (4+4 for eight, plan 452) to read (Copy takes them without), then
   // whose code it is; redacted, only that a code came
   if (n.kind === "code") {
     if (!n.code) return { title: t("notify.code"), subtitle: "", body: "" };
     const sender = n.senders[0];
-    return { title: `${n.code.slice(0, 3)} ${n.code.slice(3)}`, subtitle: sender ? t("notify.codeFrom", { sender }) : t("notify.code"), body: "" };
+    return { title: groupCode(n.code), subtitle: sender ? t("notify.codeFrom", { sender }) : t("notify.code"), body: "" };
   }
   // plan 145: how many, and never who or what
   if (n.kind === "brief") return { title: t("notify.brief", { count: n.count }), subtitle: "", body: "" };

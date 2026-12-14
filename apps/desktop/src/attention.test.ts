@@ -223,9 +223,12 @@ describe("the brief (plan 145)", () => {
 });
 
 describe("plan 335: a code's notification, with Copy", () => {
-  it("validation: six ASCII digits, one message with its thread, account and expiry; the native id is the message's", () => {
+  it("validation: four, six or eight ASCII digits, one message with its thread, account and expiry; the native id is the message's", () => {
     expect(parseCode("482913")).toBe("482913");
-    for (const bad of ["48291", "4829134", "４８２９１３", "48291a", 482913, null]) expect(parseCode(bad)).toBeNull();
+    // plan 452: four and eight digits too
+    expect(parseCode("4829")).toBe("4829");
+    expect(parseCode("48291307")).toBe("48291307");
+    for (const bad of ["482", "48291", "4829134", "482913071", "４８２９１３", "48291a", 482913, null]) expect(parseCode(bad)).toBeNull();
     expect(parseNotice(codeOf())).toEqual(codeOf());
     expect(parseNotice({ ...codeOf(), id: "anything" })).toMatchObject({ id: "code-7" });
     expect(parseNotice(redact(codeOf()))).toMatchObject({ kind: "code", senders: [] });
@@ -247,6 +250,17 @@ describe("plan 335: a code's notification, with Copy", () => {
     expect(t.timers.size).toBe(0);
     n!.emit("action", { actionIndex: 0 });
     expect(t.copied).toHaveLength(1);
+  });
+
+  it("plan 452: a four- or eight-digit code shows grouped to read and copies whole", () => {
+    for (const [code, title] of [["4829", "4829"], ["48291307", "4829 1307"]] as const) {
+      const t = setup();
+      t.a.notify({ ...codeOf(), code }, code);
+      const [n] = FakeNotification.made;
+      expect(n!.options).toMatchObject({ title });
+      n!.emit("action", { actionIndex: 0 });
+      expect(t.copied).toEqual([code]);
+    }
   });
 
   it("redacted: no digits in the text, Copy still copies them", () => {

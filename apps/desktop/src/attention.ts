@@ -20,7 +20,8 @@ export const MAX_LIVE = 20;
 export const MAX_LIVE_CODES = 10;
 /** plan 335: a code notice's native id: delivered ones from an earlier run are found by it */
 export const CODE_ID_PREFIX = "code-";
-const CODE = /^[0-9]{6}$/;
+/** plan 452: four, six or eight digits */
+const CODE = /^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$/;
 
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const text = (v: unknown, max = MAX_TEXT): string | null => (typeof v === "string" ? v.slice(0, max) : null);
@@ -30,7 +31,7 @@ export function parseBadge(v: unknown): number | null {
   return Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null;
 }
 
-/** Plan 335: a code's digits from the backend (six ASCII digits), or null. */
+/** Plan 335: a code's digits from the backend (four, six or eight ASCII digits, plan 452), or null. */
 export function parseCode(v: unknown): string | null {
   return typeof v === "string" && CODE.test(v) ? v : null;
 }

@@ -1,6 +1,6 @@
 import { CODE_NOT_LABELS, CODE_NOT_WORDS, CODE_WORDS, LOCALE_IDS } from "@terno/i18n";
 import { describe, expect, it } from "vitest";
-import { CODE_MAX_AGE, codeFresh, findCode, namesCode } from "./codes";
+import { CODE_MAX_AGE, codeFresh, findCode, groupCode, namesCode } from "./codes";
 
 const text = (body: string, subject = "Hello") => findCode(subject, body);
 
@@ -48,6 +48,7 @@ describe("verification codes (plan 72)", () => {
   it("is not fooled by other six-digit numbers", () => {
     expect(text("code 12345")).toBeNull();
     expect(text("code 1234567")).toBeNull();
+    expect(text("code 123456789")).toBeNull();
     expect(text("Promo code: $123456")).toBeNull();
     expect(text("code: 123,456.00")).toBeNull();
     expect(text("code: 12.123456")).toBeNull();
@@ -108,14 +109,7 @@ describe("verification codes (plan 72)", () => {
 
 
 
-  it("stays linear on long or hostile text", () => {
-    // Codex review round 2: every code against every word was quadratic
-    for (const hostile of ["code 123456;".repeat(20_000), " ".repeat(200_000), "1 ".repeat(100_000), `code ${"1 ".repeat(100_000)}`, "<".repeat(200_000)]) {
-      const start = performance.now();
-      findCode(hostile, hostile);
-      expect(performance.now() - start).toBeLessThan(250);
-    }
-  });
+  // the linearity checks are in codes.perf.test.ts (a wall-clock assertion belongs in a perf gate)
 
   // Codex review round 4: a list snippet runs the body's lines together
   it("ignores quoted history in a snippet too", () => {
@@ -199,6 +193,161 @@ describe("verification codes (plan 72)", () => {
     expect(text("Usa este código para confirmar tu cuenta:\n\n482913")).toBe("482913");
     // the subject's one-candidate rule no longer counts a labelled number
     expect(findCode("Your sign-in code", "Order 777888 is on its way.\n\nEnter 482913 to continue")).toBe("482913");
+  });
+
+  describe("four and eight digits (plan 452)", () => {
+    it("finds them right beside a word that announces them, in English and Spanish", () => {
+      expect(text("Your code is 4829")).toBe("4829");
+      expect(text("Your Uber code: 4829. Never share it.")).toBe("4829");
+      expect(text("Tu código de verificación es 4829")).toBe("4829");
+      expect(text("Use code 0042 to sign in")).toBe("0042");
+      expect(text("4829 is your verification code")).toBe("4829");
+      expect(text("Your verification code\n\n\n      4829\n\nIt expires in 10 minutes.")).toBe("4829");
+      expect(text("Your code is below.\n\n4829\n")).toBe("4829");
+      expect(text("Your code: 4 8 2 9")).toBe("4829");
+      expect(text("Your code: 4829\n1. Open the app\n2. Enter it")).toBe("4829");
+      expect(text("Your code is 48291307")).toBe("48291307");
+      expect(text("Your code: 4829 1307")).toBe("48291307");
+      expect(text("Tu código: 4829-1307")).toBe("48291307");
+      expect(text("Your code: 4 8 2 9 1 3 0 7")).toBe("48291307");
+      expect(findCode("4829 is your Uber code", "Hi")).toBe("4829");
+      expect(findCode("Your sign-in code", "Hi,\n\nEnter this to continue:\n\n48291307\n\nThanks")).toBe("48291307");
+    });
+
+    it("only near the word: 40 characters at most, whitespace runs counted as one", () => {
+      expect(text(`code${" lorem".repeat(10)} 4829`)).toBeNull();
+      expect(text(`code ${"a".repeat(38)} 4829`)).toBe("4829");
+      expect(text(`code ${"a".repeat(40)} 4829`)).toBeNull();
+      expect(text(`code${"\n".repeat(5_000)}4829`)).toBe("4829");
+      expect(text(`code${" lorem".repeat(10)} 48291307`)).toBeNull();
+      // six digits keep plan 261's rule: anywhere
+      expect(text(`code${" lorem".repeat(40)} 482913`)).toBe("482913");
+    });
+
+    it("never a year, a date or a time", () => {
+      expect(text("Your code is 2026")).toBeNull();
+      expect(text("Enter your code. © 2026 Acme")).toBeNull();
+      expect(text("Your code expires December 31, 2026")).toBeNull();
+      expect(text("Your code expires at 1730")).toBeNull();
+      expect(text("Your code works until 1730 UTC")).toBeNull();
+      expect(text("Tu código vence a las 1730")).toBeNull();
+      expect(text("Your code expires 20261213")).toBeNull();
+      expect(text("Your code expires 13122026")).toBeNull();
+      expect(text("Code valid 2025-2026")).toBeNull();
+      // (Codex code review) each shape on its own, no time word to help
+      for (const date of ["20261213", "13122026", "12132026", "2025-2026", "2025 2026"]) expect(text(`Your code: ${date}`), date).toBeNull();
+      expect(text("Your code: 48291307")).toBe("48291307");
+      expect(text("Your code: 2 0 2 6")).toBeNull();
+    });
+
+    it("never an amount, a quantity, a card's last four, a phone, an address or an id", () => {
+      expect(text("Security code required for $ 1250")).toBeNull();
+      expect(text("Código de seguridad para ₡5000")).toBeNull();
+      expect(text("Your code is worth 1250 USD")).toBeNull();
+      expect(text("Your code gives 1250 points")).toBeNull();
+      expect(text("Código válido por 5000 colones")).toBeNull();
+      expect(text("Your code: 1250 %")).toBeNull();
+      expect(text("Your code expires in 1440 minutes")).toBeNull();
+      expect(text("Security code for the card ending in 4242")).toBeNull();
+      expect(text("Security code for Visa ****4242")).toBeNull();
+      expect(text("Security code for card •••• 4242")).toBeNull();
+      expect(text("Código de seguridad de tu tarjeta terminada en 4242")).toBeNull();
+      expect(text("Didn't ask for a code? Call 6012 3456")).toBeNull();
+      expect(text("Customer code 4829")).toBeNull();
+      expect(text("Código de cliente 4829")).toBeNull();
+      expect(text("Your code is 4829-AB")).toBeNull();
+      expect(text("Code ID: 48291307")).toBeNull();
+      expect(text("Your code is in the app. Suite 1200")).toBeNull();
+      expect(text("Card code 1234 5678 9012 3456")).toBeNull();
+      expect(text("Your code: 4829\n1307")).toBeNull();
+      expect(text("Your code: 4829  1307")).toBeNull();
+      expect(text("Your code: 48 29")).toBeNull();
+      expect(text("Your code: 48291")).toBeNull();
+    });
+
+    it("not across another number, a time word or a sentence's end", () => {
+      expect(text("Your code arrives in 2 minutes: 4829")).toBeNull();
+      expect(text("We sent your code. Order 4829 ships today")).toBeNull();
+      expect(text("Your code is on its way! 4829 people use Acme")).toBeNull();
+    });
+
+    it("never displaces a six-digit code, nor a lone footer number", () => {
+      expect(text("Your code expires at 1700 UTC. Enter 482913 to continue.")).toBe("482913");
+      expect(findCode("Your code expires at 1700", "Enter 482913 to continue")).toBe("482913");
+      expect(findCode("Your sign-in code", "Hi,\n\nEnter 482913 to continue.\n\nSupport:\n6012 3456")).toBe("482913");
+      expect(findCode("Your sign-in code", "Hi,\n\nEnter 482913 to continue.\n\n© 2026 Acme · Suite 1200")).toBe("482913");
+      // the subject's rule takes a four- or eight-digit number only alone on its line, and only when it's the only one
+      expect(findCode("Your sign-in code", "Enter 4829 to continue.")).toBeNull();
+      expect(findCode("Your sign-in code", "Enter this:\n\n4829\n\nOr this:\n6012 3456")).toBeNull();
+      // a phone its label names is no candidate, so the code above it is the only one
+      expect(findCode("Your sign-in code", "Enter this:\n\n4829\n\nCall us:\n6012 3456")).toBe("4829");
+      expect(findCode("Your sign-in code", "Enter this:\n\n4829\n\nThanks")).toBe("4829");
+    });
+
+    it("a snippet cut inside a number gives nothing", () => {
+      expect(text("Your code: 4829…")).toBeNull();
+      expect(text("Your code: 4829 1…")).toBeNull();
+      // (Codex code review) after a separator, and six digits that may be the start of eight
+      expect(text("Your code: 4829-…")).toBeNull();
+      expect(text("Your code: 4829 …")).toBeNull();
+      expect(text("Your code: 482913…")).toBeNull();
+    });
+
+    // Codex code review
+    it("leaves six-digit codes as they were: a nearer card ending, amount, account or reference never wins", () => {
+      expect(text("Use this code to verify your phone number: 482913")).toBe("482913");
+      expect(text("Your verification code for Apple ID: 482913")).toBe("482913");
+      expect(text("Your security code for Visa XXXX 4242 is 482913")).toBe("482913");
+      expect(text("Your code for card 4242 is 482913")).toBe("482913");
+      expect(text("Your code for a purchase of USD 1250 is 482913")).toBe("482913");
+      expect(text("Your security code for your account 4242 is 482913")).toBe("482913");
+      expect(text("Tu código de seguridad para la cuenta 4242 es 482913")).toBe("482913");
+      expect(text("Your verification code is 482913. Reference code: 8912")).toBe("482913");
+    });
+
+    it("alone, those numbers are no code either", () => {
+      expect(text("Your code for card 4242")).toBeNull();
+      expect(text("Your code for USD 1250")).toBeNull();
+      expect(text("Your code for your account 4242")).toBeNull();
+      expect(text("Reference code: 8912")).toBeNull();
+      expect(findCode("Your code", "Your code expires at\n1730")).toBeNull();
+      expect(findCode("Your verification code", "Contact support:\n6012 3456")).toBeNull();
+      expect(text("Your code: 4829\n    1307")).toBeNull();
+      expect(text("Your code:\n4\n8\n2\n9\n1")).toBeNull();
+    });
+
+    // Codex code review, round 2
+    it("round 2: masks with a hyphen, greetings, transaction ids, verification targets, contact footers, spaced hyphens", () => {
+      expect(findCode("Your verification code for Visa ****-4242", "Your code is 482913.")).toBe("482913");
+      expect(findCode("Your verification code", "Dear Customer\n\nCode: 482913\n\nDo not share it.")).toBe("482913");
+      expect(text("Your verification code is 4829. Transaction ID: 777888.")).toBe("4829");
+      expect(text("Use this code to verify your phone number: 4829")).toBe("4829");
+      expect(findCode("Your sign-in code", "Need help? Call us:\n6012 3456")).toBeNull();
+      expect(findCode("Tu código de acceso", "¿Ayuda? Llámanos:\n6012 3456")).toBeNull();
+      expect(text("Your code: 4829-\n1307")).toBeNull();
+      expect(text("Your code: 4829 - 1307")).toBeNull();
+      // a phrase still wraps over one line break
+      expect(text("Ship to Calle 5, postal\ncode: 110001")).toBeNull();
+    });
+
+    it("emphasis is no card mask", () => {
+      expect(text("Your one-time code is **4829**")).toBe("4829");
+      expect(text("Your code is *4829*")).toBe("4829");
+    });
+
+    it("names four- and eight-digit codes, never after a label that makes them another number", () => {
+      expect(namesCode("Enter 4829 to continue", "4829")).toBe(true);
+      expect(namesCode("Enter 4829 1307", "48291307")).toBe(true);
+      expect(namesCode("Enter 4 8 2 9", "4829")).toBe(true);
+      expect(namesCode("Enter 48291307", "4829")).toBe(false);
+      expect(namesCode("Please sign contract 4829 today", "4829")).toBe(false);
+      expect(namesCode("Please pay 4829 USD today", "4829")).toBe(false);
+      expect(namesCode("Approve 4829-AB today", "4829")).toBe(false);
+    });
+
+    it("groups them to read", () => {
+      expect([groupCode("4829"), groupCode("482913"), groupCode("48291307")]).toEqual(["4829", "482 913", "4829 1307"]);
+    });
   });
 
   it("names a code only with a word that announces one (plan 243)", () => {
