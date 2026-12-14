@@ -4,7 +4,7 @@ import { splitTextQuote } from "@terno/client/quote";
 import { spamConversation } from "@terno/client/remote-consent";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { messageParts, type AttachmentInfo, type MessageDetail, type ThreadDetail } from "@terno/core";
-import type { Draft } from "@terno/core/rpc";
+import type { Draft, ScheduledInfo } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
@@ -37,6 +37,10 @@ import { ReaderTop } from "../ui/reader-top";
 import { useReduceMotion } from "../ui/reduce-motion";
 import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
+import { useHeldBackTurn, useScheduledMenu } from "../ui/scheduled-menu";
+import { draftToOpen } from "../lib/draft-open";
+import { scheduledLabel } from "../lib/scheduled";
+import { reminderShort } from "@terno/client/when";
 import { useHidesTabBar } from "../ui/tab-bar";
 import { useOwnedMenu, type MenuEntry } from "../ui/menu-store";
 import { MessageHeader } from "../ui/message-header";
@@ -104,7 +108,12 @@ export function Reader({ tab }: { tab: ListTab }) {
   // its drafts, read again as a composer closes (no event says the phone's own saves: Astra's step 4 review, 5, 15), or a
   // change to this conversation (a send), never to every other one a download brings (plan 425)
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
-  const { data: allDrafts, error: draftsError } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", threadsChanged([threadId])], touched);
+  // plan 449 §5: its scheduled replies and forwards, read only while it's open; its drafts read again as one is scheduled
+  // or comes back (a cancel says no `drafts`: Codex 7)
+  const scheduledSnap = useRpc("scheduled.list", valid && !preview ? {} : null, ["scheduled"]).data;
+  const scheduledHere = useMemo(() => (scheduledSnap?.items ?? []).filter((s) => s.threadId === threadId).sort((a, b) => a.sendAt - b.sendAt), [scheduledSnap, threadId]);
+  const heldBack = useHeldBackTurn(scheduledSnap);
+  const { data: allDrafts, error: draftsError } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", threadsChanged([threadId])], touched + heldBack);
   const drafts = useMemo(() => (allDrafts ?? []).filter((d) => d.threadId === threadId).sort((a, b) => b.updatedAt - a.updatedAt), [allDrafts, threadId]);
   // the AI card prepares nothing until it knows whether there's a draft here (a list that couldn't be read says none)
   const draftsRead = allDrafts !== undefined || draftsError !== null;
@@ -156,7 +165,7 @@ export function Reader({ tab }: { tab: ListTab }) {
         </>
       ) : (
         <>
-          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} inert={preview} bare={bare} drafts={drafts} draftsRead={draftsRead} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} inert={preview} bare={bare} drafts={drafts} draftsRead={draftsRead} scheduled={scheduledHere} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
           {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} back={bare ? back : null} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => exit(false), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
@@ -223,7 +232,7 @@ function Toolbar({ data, draft, ai, within, back, acts: given }: { data: ThreadD
  * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out, and kept there while what's above
  * it grows, until the user takes the scroll view (plan 400, Astra's review, 13: `readerAnchor`).
  */
-function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; inert: boolean; bare: boolean; drafts: readonly Draft[]; draftsRead: boolean; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, scheduled, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; inert: boolean; bare: boolean; drafts: readonly Draft[]; draftsRead: boolean; scheduled: readonly ScheduledInfo[]; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -264,6 +273,12 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
   const reached = (y: number) => to(anchor.placed(y, inset));
   // plan 445: a message's sender icon, as the desktop's reader: never in spam, never for someone writing as a person (your
   // own, or a person conversation's mail that isn't from a list: plan 158)
+  // as stored now (Codex 7): one since scheduled, sent or deleted opens nothing, and says so
+  const openDraft = async (id: number) => {
+    const next = draftToOpen(await client.call("drafts.list", {}).catch(() => null), id);
+    if (next.kind === "open") void composer.open(client, { kind: "draft", draft: next.draft }, boot?.accounts ?? [], ids);
+    else snack.error(t(next.kind === "gone" ? "mobile.drafts.gone" : "mobile.drafts.openFailed"));
+  };
   const icon = (m: MessageDetail) => !spam && m.isSpam !== true && !m.isSent && !(thread.person === true && m.listId === null);
   return (
     <PersonMenuOwner.Provider value={cards}>
@@ -292,7 +307,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
             key={d.id}
             accessibilityRole="button"
             accessibilityLabel={`${t("compose.draft")}, ${d.bodyText.trim()}`}
-            onPress={() => void composer.open(client, { kind: "draft", draft: d }, boot?.accounts ?? [], ids)}
+            onPress={() => void openDraft(d.id)}
             style={({ pressed }) => [styles.message, styles.draft, { borderTopColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
           >
             <Text style={[styles.draftLabel, { color: p.danger }]}>{t("compose.draft")}</Text>
@@ -301,8 +316,33 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, ai
             </Text>
           </Pressable>
         ))}
+        {scheduled.map((s) => (
+          <ScheduledLine key={s.draftId} send={s} />
+        ))}
       </ScrollView>
     </PersonMenuOwner.Provider>
+  );
+}
+
+/** Plan 449 §5: a reply or forward of this conversation scheduled here: one quiet line, its menu on a tap */
+function ScheduledLine({ send }: { send: ScheduledInfo }) {
+  const p = usePalette();
+  const { ids } = useSpace();
+  const menu = useScheduledMenu(send.draftId, ids);
+  return (
+    <Pressable
+      {...ripple(p)}
+      accessibilityRole="button"
+      accessibilityLabel={scheduledLabel(send)}
+      onPress={() => menu.open(send)}
+      style={({ pressed }) => [styles.message, styles.draft, styles.scheduled, { borderTopColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
+    >
+      <Icon name="later" size={15} color={send.error || send.unsure ? p.danger : p.accent} />
+      <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
+        <Text style={[styles.draftLabel, { color: send.error || send.unsure ? p.danger : p.accent }]}>{t("sendLater.reader")}</Text>
+        {` · ${reminderShort(send.sendAt)}${send.unlessReply ? ` · ${t("sendLater.unlessReplyStrip")}` : ""}`}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -429,6 +469,7 @@ const styles = StyleSheet.create({
   fade: { position: "absolute", top: 0, left: 0, right: 0 },
   draft: { borderTopWidth: StyleSheet.hairlineWidth, gap: 2 },
   draftLabel: { ...type.subhead, fontWeight: type.headline.fontWeight },
+  scheduled: { flexDirection: "row", alignItems: "center", gap: 8 },
   // top-aligned: the sender's line stays where it is as the snippet under it goes and comes (plan 400, Astra's review, 14)
   snippet: { ...type.subhead, marginTop: 2 },
   body: { marginTop: 14 },

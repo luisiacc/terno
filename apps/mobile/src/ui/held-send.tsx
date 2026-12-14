@@ -7,7 +7,7 @@ import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { heldSend, undoHeldSend, type HeldSend } from "../lib/held-send";
-import { watchScheduledFailures } from "../lib/scheduled-failures";
+import { failureText, watchScheduledFailures, watchSendOps } from "../lib/scheduled-failures";
 import { usePalette } from "../theme";
 import { snack } from "./snack-store";
 import { ripple } from "./kit";
@@ -28,18 +28,23 @@ export function HeldSendPill() {
   const client = useClient();
   const boot = useBoot();
   const accounts = boot?.accounts;
-  // one that couldn't go is back in Drafts: said, with Open draft (Astra's step 4 review, 8)
+  // one that couldn't go is back in Drafts: said, with Open draft (Astra's step 4 review, 8), one at a time, each seen
+  // before the next (plan 449, Codex 9); a reply that came first stopped it, which isn't a failure
   useEffect(
     () =>
       watchScheduledFailures(client, (f) => {
         heldSend.done(f.draftId);
-        snack.errorWith(t("sendLater.failed", { subject: f.subject || t("compose.untitled") }), t("sendLater.openDraft"), async () => {
+        const { text, error } = failureText(f);
+        const open = async () => {
           const draft = (await client.call("drafts.list", {})).find((d) => d.id === f.draftId);
           if (draft) await composer.open(client, { kind: "draft", draft }, accounts ?? []);
-        });
+        };
+        return snack.gone(error ? snack.errorWith(text, t("sendLater.openDraft"), open) : snack.showWith(text, t("sendLater.openDraft"), open));
       }),
     [client, accounts],
   );
+  // a queued send that then failed, may not have gone, or waits for a sign-in (plan 449, Codex 9)
+  useEffect(() => watchSendOps(client, (text, error) => (error ? snack.error(text) : void snack.show(text))), [client]);
   const foot = useOverlayFoot();
   const lift = useStackLift("held");
   const reduced = useReduceMotion();

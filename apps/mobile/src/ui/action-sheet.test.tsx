@@ -140,4 +140,10 @@ describe("plan 422: what waits for the sheet to go (Codex's critique, 3)", () =>
     await act(async () => h.dismiss?.());
     expect(h.did).toEqual(["head"]);
   });
+
+  it("plan 449: a head alone is a sheet (a picker, a send being cancelled), with Cancel; nothing at all is none", async () => {
+    expect(menuSheet.open([])).toBeNull();
+    await act(async () => void menuSheet.open([], undefined, createElement(Head)));
+    expect(names()).toEqual(["In the head", "Cancel"]);
+  });
 });

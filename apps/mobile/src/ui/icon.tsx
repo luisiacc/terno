@@ -8,6 +8,7 @@ const ICONS = {
   check: { ios: "checkmark", android: "check" },
   done: { ios: "checkmark.circle", android: "check_circle" },
   later: { ios: "clock", android: "schedule" },
+  tomorrow: { ios: "sunrise", android: "wb_twilight" },
   remove: { ios: "minus.circle", android: "do_not_disturb_on" },
   open: { ios: "arrow.up.right.square", android: "open_in_new" },
   newsletters: { ios: "newspaper", android: "newspaper" },

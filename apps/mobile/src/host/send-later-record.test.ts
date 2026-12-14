@@ -40,3 +40,13 @@ it("plan 449: Don't send if they reply is off until turned on, kept across launc
   for (const k of disk.keys()) disk.set(k, "{not json");
   expect((await launch()).unlessReply()).toBe(false);
 });
+
+it("plan 449: the hold-Send tip is shown once, whatever the switch does", async () => {
+  const first = await launch();
+  expect(first.tipShown()).toBe(false);
+  first.setUnlessReply(true);
+  first.markTipShown();
+  const next = await launch();
+  expect(next.tipShown()).toBe(true);
+  expect(next.unlessReply()).toBe(true);
+});

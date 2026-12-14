@@ -1,7 +1,9 @@
 import type { RpcLike } from "@terno/client/rpc";
-import { reminderShort, reminderWhen } from "@terno/client/when";
+import { sendLaterChoices } from "@terno/client/send-later";
+import { dayDate, reminderShort, reminderTime, reminderWhen } from "@terno/client/when";
 import type { Draft, ScheduledInfo, ScheduledSnapshot } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
+import type { MenuEntry } from "../ui/menu-store";
 
 /**
  * Plan 449 §4: this phone's own scheduled sends, as Drafts and the reader show them, and what's done to one: a new time
@@ -144,3 +146,30 @@ export function setScheduledUnlessReply(rpc: RpcLike, draftId: number, on: boole
   void mine.finally(() => changing.get(draftId) === mine && changing.delete(draftId));
   return mine;
 }
+
+/** Tomorrow's row's words: "Tomorrow at 8:00 AM", its day under it */
+export const tomorrowWords = (at: number, now = Date.now()) => ({ label: t("sendLater.tomorrow", { time: reminderTime(at) }), subtitle: dayDate(at, now) });
+
+/** a reply that can wait for an answer, as far as a scheduled send shows (the backend refuses, with why, otherwise) */
+export const scheduledReply = (s: Pick<ScheduledInfo, "mode" | "threadId">): boolean => (s.mode === "reply" || s.mode === "replyAll") && s.threadId !== null;
+
+/** what a menu opened for a send says, changed or not */
+export function scheduledEntries(s: ScheduledInfo, now: number, acts: { sendNow: () => void; at: (at: number) => void; pick: () => void; edit: () => void }): MenuEntry[] {
+  if (s.cancelling) return [];
+  const choices = sendLaterChoices(now, { current: s.sendAt });
+  const tomorrow = tomorrowWords(choices.tomorrow, now);
+  return [
+    { key: "now", label: t("sendLater.now"), icon: "send", onPress: acts.sendNow },
+    { key: "tomorrow", label: tomorrow.label, subtitle: tomorrow.subtitle, icon: "tomorrow", onPress: () => acts.at(choices.tomorrow) },
+    // iOS's picker is a sheet of its own, opened once this one has gone; Android's dialogs, likewise
+    { key: "pick", label: t("dated.pickDate"), icon: "calendar", onPress: acts.pick, after: true },
+    { key: "edit", label: t("sendLater.edit"), icon: "pen", onPress: acts.edit, after: true },
+  ];
+}
+
+/** the send in the latest snapshot; before one is read, the send as it was opened; null once it's gone */
+export const live = (data: ScheduledSnapshot | undefined, shown: ScheduledInfo): ScheduledInfo | null => (data ? (data.items.find((x) => x.draftId === shown.draftId) ?? null) : shown);
+
+/** the drafts a snapshot holds back (scheduled, or back from a failed send): a cancel says no `drafts`, so a list of drafts reads again when they change (Codex 7) */
+export const heldBackKey = (snapshot: ScheduledSnapshot | undefined): string =>
+  [...(snapshot?.items ?? []).map((s) => `s${s.draftId}`), ...(snapshot?.failed ?? []).map((f) => `f${f.draftId}`)].sort().join();

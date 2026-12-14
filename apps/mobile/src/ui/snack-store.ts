@@ -36,23 +36,42 @@ const publish = (s: SnackShown | null) => {
 };
 
 export const snack = {
-  show(text: string, run?: (() => Promise<unknown>) | null): void {
-    publish({ id: nextId++, text, ...(run ? { undo: createUndo(run) } : {}) });
+  /** each says its id: what waits for it to go (`gone`) */
+  show(text: string, run?: (() => Promise<unknown>) | null): number {
+    const id = nextId++;
+    publish({ id, text, ...(run ? { undo: createUndo(run) } : {}) });
+    return id;
   },
   error(text: string, retry?: Undo): void {
     publish({ id: nextId++, text, error: true, ...(retry ? { undo: retry, retry: true } : {}) });
   },
   /** an error with its own way on (Open draft), run once */
-  errorWith(text: string, action: string, run: () => Promise<unknown>): void {
-    publish({ id: nextId++, text, error: true, undo: createUndo(run), action });
+  errorWith(text: string, action: string, run: () => Promise<unknown>): number {
+    const id = nextId++;
+    publish({ id, text, error: true, undo: createUndo(run), action });
+    return id;
   },
   /** plan 382: words with an Undo made elsewhere (a deleted snippet's, from the shared list) */
   offer(text: string, undo: Undo): void {
     publish({ id: nextId++, text, undo });
   },
   /** news with a way to it (a device added: Open Devices), run once */
-  showWith(text: string, action: string, run: () => Promise<unknown>): void {
-    publish({ id: nextId++, text, undo: createUndo(run), action });
+  showWith(text: string, action: string, run: () => Promise<unknown>): number {
+    const id = nextId++;
+    publish({ id, text, undo: createUndo(run), action });
+    return id;
+  },
+  /** plan 449 (Codex 9): resolves once that snack is no longer shown (its time ran out, it was replaced or dismissed) */
+  gone(id: number): Promise<void> {
+    if (current?.id !== id) return Promise.resolve();
+    return new Promise((resolve) => {
+      const l = () => {
+        if (current?.id === id) return;
+        listeners.delete(l);
+        resolve();
+      };
+      listeners.add(l);
+    });
   },
   /** a failure after part of the act was stored: says so, with that part's Undo (Astra's step 2 review, 5) */
   failedWithUndo(text: string, run: () => Promise<unknown>): void {

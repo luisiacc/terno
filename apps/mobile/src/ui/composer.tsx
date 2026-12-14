@@ -2,6 +2,8 @@ import { draftingOffered } from "@terno/client/ai-offer";
 import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
 import { changeFrom, emptyMessage, sendDraft } from "@terno/client/send-draft";
+import { canWaitForReply, type Later } from "@terno/client/send-later";
+import { reminderWhen } from "@terno/client/when";
 import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/signature-choice";
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
 import { formatBytes } from "@terno/client/format";
@@ -19,6 +21,8 @@ import { fromChoices } from "../lib/compose-open";
 import { composer, type ComposerOpen } from "../lib/composer";
 import { haptic } from "../lib/haptics";
 import { heldSend, sentTo } from "../lib/held-send";
+import { takeBackScheduled, takeBackText } from "../lib/scheduled";
+import { sendLaterRecord } from "../host/send-later-record";
 import { commitFields, type RecipientName } from "../lib/recipient-entry";
 import { sentSignature } from "../lib/sent-signature";
 import { useSignaturePictures } from "../lib/signature-pictures";
@@ -36,6 +40,7 @@ import { snack } from "./snack-store";
 import { type } from "./type";
 import { useReduceMotion } from "./reduce-motion";
 import { WriteSheet } from "./write-sheet";
+import { SendButton, SendLaterSheet } from "./send-later";
 import { ModalPage } from "./modal-page";
 
 composer.sayWith((closed) => {
@@ -120,30 +125,45 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const [said, setSaid] = useState("");
   const [tone, setTone] = useState<WriteTone | null>(null);
   const offered = draftingOffered({ devAi: boot?.devAi ?? null, settings: boot?.settings ?? null, accounts }, f.accountId);
-  const sheetShown = sheet && !held && offered;
+  const writeShown = sheet && !held && offered;
+  // plan 449 §3 (Codex 10): Send later's sheet, the composer's own as Write's is; one of the two at a time
+  const [later, setLater] = useState(false);
+  const laterShown = later && !held && !writeShown;
+  const sheetShown = writeShown || laterShown;
   const writeButton = useRef<HostInstance>(null);
-  /** the sheet went by the user's hand: the screen reader goes back to Write */
-  const refocus = useRef(false);
+  const sendButton = useRef<HostInstance>(null);
+  /** the sheet went by the user's hand: the screen reader goes back to what opened it (Write, or Send) */
+  const refocus = useRef<"write" | "send" | null>(null);
   const closeSheet = useCallback(() => {
-    refocus.current = true;
+    refocus.current = "write";
     setSheet(false);
   }, []);
+  const closeLater = useCallback(() => {
+    refocus.current = "send";
+    setLater(false);
+  }, []);
+  // plan 449 §3: "Hold Send to send it later", once on this phone, in the first composer that opens
+  const [tip] = useState(() => !sendLaterRecord.tipShown());
+  useEffect(() => {
+    if (tip) sendLaterRecord.markTipShown();
+  }, [tip]);
   // the gate closed under it (Pro ended, the account's AI turned off): it goes
   useEffect(() => {
     if (!offered) setSheet(false);
   }, [offered]);
   useEffect(() => {
-    back.current = sheetShown ? () => (closeSheet(), true) : null;
+    back.current = writeShown ? () => (closeSheet(), true) : laterShown ? () => (closeLater(), true) : null;
     onInner(sheetShown);
     return () => {
       back.current = null;
       onInner(false);
     };
-  }, [back, sheetShown, closeSheet, onInner]);
+  }, [back, writeShown, laterShown, sheetShown, closeSheet, closeLater, onInner]);
   useEffect(() => {
     if (sheetShown || !refocus.current) return;
-    refocus.current = false;
-    if (writeButton.current) AccessibilityInfo.sendAccessibilityEvent(writeButton.current, "focus");
+    const to = refocus.current === "send" ? sendButton.current : writeButton.current;
+    refocus.current = null;
+    if (to) AccessibilityInfo.sendAccessibilityEvent(to, "focus");
   }, [sheetShown]);
   // the AI changed the draft (its words, an Undo): what's on screen follows
   useEffect(() => write.subscribe(() => setF(session.fields)), [write, session]);
@@ -282,7 +302,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     return session.fields;
   };
 
-  const send = async (confirmed = false) => {
+  /** `later` (plan 449, Codex 1): Send later's choice, taken as it was picked through every question on the way */
+  const send = async (confirmed = false, later?: Later) => {
     if (held) return;
     const d = commitRecipients();
     const bad = recipientProblem(d);
@@ -296,14 +317,14 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     if (!confirmed && emptyMessage(d)) {
       Alert.alert(t("compose.emptySend.question"), undefined, [
         { text: t("common.cancel"), style: "cancel" },
-        { text: t("common.send"), onPress: () => void send(true) },
+        { text: t("common.send"), onPress: () => void send(true, later) },
       ]);
       return;
     }
     setSending(true);
     composer.setBusy(open, true);
     const settings = boot?.settings;
-    const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature });
+    const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature, ...(later && { later }) });
     // held for Undo is an act taken (a tap); sent at once is the outcome itself (plan 399 §5)
     if (out.kind === "held") {
       haptic.act();
@@ -315,6 +336,15 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     } else if (out.kind === "scheduled") {
       haptic.act();
       composer.sent(open);
+      const draftId = out.draftId;
+      snack.show(t(out.unlessReply ? "sendLater.scheduledUnlessReply" : "sendLater.scheduled", { when: reminderWhen(out.at) }), async () => {
+        // reopened only if no other composer opened since (held-send's rule)
+        const before = composer.generation();
+        const r = await takeBackScheduled(client, draftId, (draft) => (composer.generation() === before ? composer.open(client, { kind: "draft", draft }, accounts, open.within) : Promise.resolve(false)));
+        const said = takeBackText(r);
+        if (said?.error) snack.error(said.text);
+        else if (said) snack.show(said.text);
+      });
     } else {
       haptic.error();
       setSending(false);
@@ -387,6 +417,21 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const tools = composerTools(screenWidth, offered);
   const more = () => pick(undefined, [{ key: "write", label: t("aiDraft.button"), onPress: () => setSheet(true) }, ...attachChoices.map((c): MenuEntry => ({ key: c.label, label: c.label, onPress: c.run }))]);
 
+  const openLater = () => {
+    if (held) return;
+    haptic.held();
+    setLater(true);
+  };
+  // the sheet goes, then the send it chose (Send's own checks and questions, the time with them)
+  const pickLater = (chosen: Later) => {
+    setLater(false);
+    void send(false, chosen);
+  };
+  const sendNow = () => {
+    setLater(false);
+    void send();
+  };
+
   return (
     <View style={[styles.sheet, { backgroundColor: p.bg }]}>
       {/* under Write's sheet, nothing here is read out or reached (it's modal) */}
@@ -421,15 +466,15 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
               <Icon name="attachment" size={18} color={p.ink} />
             </Pressable>
           )}
-          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("common.send")} accessibilityState={{ busy: sending, disabled: held }} disabled={held} hitSlop={6} onPress={() => void send()} style={[styles.round, { backgroundColor: p.accent }, held && !sending && styles.dim]}>
-            {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
-          </Pressable>
+          <SendButton ref={sendButton} sending={sending} held={held} onSend={() => void send()} onLater={openLater} />
         </View>
         {/* by Send, never at the top of a long draft scrolled away (plan 400, Astra's review 15) */}
         {problem ? (
           <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.subhead, styles.problem, { color: p.danger }]}>
             {problem}
           </Text>
+        ) : tip ? (
+          <Text style={[type.footnote, styles.tip, { color: p.ink2 }]}>{t("mobile.sendLater.tip")}</Text>
         ) : null}
         {/* the keyboard follows the finger down on iOS (plan 400, Astra's review 16) */}
         <ScrollView ref={page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"} automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.page, bodyFocused && styles.pageOverBar]}>
@@ -580,7 +625,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
           </KeyboardBar>
         ) : null}
       </View>
-      {sheetShown ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} words={f.bodyText.trim().length > 0} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={closeSheet} /> : null}
+      {laterShown ? <SendLaterSheet reply={canWaitForReply(f)} onLater={pickLater} onNow={sendNow} onClose={closeLater} /> : null}
+      {writeShown ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} words={f.bodyText.trim().length > 0} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={closeSheet} /> : null}
     </View>
   );
 }
@@ -630,6 +676,7 @@ const styles = StyleSheet.create({
   pageOverBar: { paddingBottom: 40 + KEYBOARD_BAR_HEIGHT },
   signatureChoice: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: metrics.gutter, marginTop: 6 },
   problem: { marginHorizontal: metrics.gutter, marginVertical: 8 },
+  tip: { marginHorizontal: metrics.gutter, marginTop: 2, marginBottom: 6, textAlign: "right" },
   gone: { marginHorizontal: metrics.gutter, marginVertical: 8, gap: 8, alignItems: "flex-start" },
   field: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginLeft: metrics.gutter, paddingRight: metrics.gutter, borderBottomWidth: StyleSheet.hairlineWidth },
   grow: { flex: 1 },

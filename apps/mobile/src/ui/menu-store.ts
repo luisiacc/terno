@@ -42,7 +42,8 @@ const publish = (m: MenuShown | null) => {
 export const menuSheet = {
   /** shows it; the id closes it when what opened it is gone (Astra's review, 8) */
   open(entries: MenuEntry[], title?: string, head?: ReactNode): number | null {
-    if (!entries.length) return null;
+    // a head alone is a sheet too (plan 449: a scheduled send's picker, or one being cancelled: only what it says)
+    if (!entries.length && !head) return null;
     const id = nextId++;
     publish({ id, entries, ...(title ? { title } : {}), ...(head ? { head } : {}) });
     return id;

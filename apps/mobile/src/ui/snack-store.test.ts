@@ -70,3 +70,20 @@ describe("plan 379 §1: another mailbox opened", () => {
     expect(snack.current()).toBeNull();
   });
 });
+
+describe("plan 449 (Codex 9): waiting for a snack to go", () => {
+  it("resolves once it's replaced or dismissed, at once for one already gone", async () => {
+    const id = snack.show("Couldn’t send “Plans” as scheduled.");
+    let gone = false;
+    void snack.gone(id).then(() => void (gone = true));
+    await settle();
+    expect(gone).toBe(false);
+    const next = snack.show("Archived");
+    await settle();
+    expect(gone).toBe(true);
+    snack.dismiss(next);
+    let at = false;
+    await snack.gone(next).then(() => void (at = true));
+    expect(at).toBe(true);
+  });
+});

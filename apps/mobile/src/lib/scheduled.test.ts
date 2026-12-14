@@ -1,7 +1,7 @@
 import type { RpcLike } from "@terno/client/rpc";
 import type { Draft, ScheduledInfo } from "@terno/core/rpc";
 import { describe, expect, it, vi } from "vitest";
-import { ownSoonest, rescheduleScheduled, scheduledLabel, scheduledNote, scheduledWhen, sendScheduledNow, setScheduledUnlessReply, takeBackScheduled, takeBackText } from "./scheduled";
+import { heldBackKey, live, ownSoonest, rescheduleScheduled, scheduledEntries, scheduledReply, tomorrowWords, scheduledLabel, scheduledNote, scheduledWhen, sendScheduledNow, setScheduledUnlessReply, takeBackScheduled, takeBackText } from "./scheduled";
 
 const NOW = new Date(2026, 11, 13, 9, 0).getTime();
 const HOUR = 3_600_000;
@@ -119,5 +119,48 @@ describe("plan 449: this phone's scheduled sends", () => {
     expect(order).toEqual(["start true", "end true", "start false", "end false"]);
     expect(await setScheduledUnlessReply(rpc({ "scheduled.unlessReply": fail("BAD_REQUEST", "Only a reply can wait for an answer.") }).r, 5, true)).toBe("Only a reply can wait for an answer.");
     expect(await setScheduledUnlessReply(rpc({ "scheduled.unlessReply": new Error("offline") }).r, 6, true)).toBe("Couldn’t change whether it waits for a reply");
+  });
+});
+
+describe("plan 449 §4: a scheduled send's menu", () => {
+  const acts = () => ({ sendNow: vi.fn(), at: vi.fn(), pick: vi.fn(), edit: vi.fn() });
+
+  it("offers Send now, Tomorrow at 8:00 AM, Pick a date… and Edit message; what opens a sheet or the composer waits for this one to go", () => {
+    const a = acts();
+    const entries = scheduledEntries(item(), NOW, a);
+    expect(entries.map((e) => e.key)).toEqual(["now", "tomorrow", "pick", "edit"]);
+    expect(entries.filter((e) => e.after).map((e) => e.key)).toEqual(["pick", "edit"]);
+    const tomorrow = entries[1]!;
+    expect(tomorrow).toMatchObject(tomorrowWords(new Date(2026, 11, 14, 8, 0).getTime(), NOW));
+    expect(tomorrow.label).toBe("Tomorrow at 8:00 AM");
+    tomorrow.onPress!();
+    expect(a.at).toHaveBeenCalledWith(new Date(2026, 11, 14, 8, 0).getTime());
+  });
+
+  it("while it's cancelling it offers nothing (Codex 6)", () => {
+    expect(scheduledEntries(item({ cancelling: true }), NOW, acts())).toEqual([]);
+  });
+
+  it("the switch is a reply's that's still in its conversation", () => {
+    expect(scheduledReply(item({ mode: "reply", threadId: 9 }))).toBe(true);
+    expect(scheduledReply(item({ mode: "replyAll", threadId: 9 }))).toBe(true);
+    expect(scheduledReply(item({ mode: "reply", threadId: null }))).toBe(false);
+    expect(scheduledReply(item({ mode: "forward", threadId: 9 }))).toBe(false);
+  });
+
+  it("its head follows the snapshot: the send as opened until one is read, then as it is, and gone once it's left", () => {
+    const shown = item();
+    expect(live(undefined, shown)).toBe(shown);
+    expect(live({ items: [item({ sendAt: NOW + 5 * HOUR })], failed: [] }, shown)!.sendAt).toBe(NOW + 5 * HOUR);
+    expect(live({ items: [], failed: [] }, shown)).toBeNull();
+  });
+
+  it("a list of drafts reads again when a draft is scheduled or comes back, not when a time changes (Codex 7)", () => {
+    const a = heldBackKey({ items: [item({ draftId: 2 }), item({ draftId: 1 })], failed: [] });
+    expect(heldBackKey({ items: [item({ draftId: 1, sendAt: NOW + 9 * HOUR }), item({ draftId: 2 })], failed: [] })).toBe(a);
+    expect(heldBackKey({ items: [item({ draftId: 1 })], failed: [] })).not.toBe(a);
+    // one that couldn't go is a draft again
+    expect(heldBackKey({ items: [item({ draftId: 1 })], failed: [{ id: "f", draftId: 2, subject: "", kind: "failed", message: "" } as never] })).not.toBe(a);
+    expect(heldBackKey(undefined)).toBe("");
   });
 });
