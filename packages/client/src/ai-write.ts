@@ -49,15 +49,28 @@ export interface ComposeAsk {
   /** the text of the signature it goes with; null: none */
   signature: string | null;
   timezone: string;
+  /** plan 448: Ask's task, the whole writing session long (Codex 7): the space it keeps to, and the mail it reads as reference */
+  scope?: WriteScope;
 }
 
+/** Plan 446/448: a task's writing: its space's accounts (null: every account) and the messages it draws on */
+export interface WriteScope {
+  accounts: readonly number[] | null;
+  references: readonly number[];
+}
+
+/** the message a draft answers: a reply's, or a forward's (plan 448: the desktop's `answeringOf`); a new one answers none */
+export const answeringOf = (d: Pick<DraftFields, "mode" | "inReplyToMessageId" | "forwardOfMessageId">): number | null => (d.mode === "new" ? null : d.mode === "forward" ? d.forwardOfMessageId : d.inReplyToMessageId);
+
 /**
- * `ai.compose`'s request for a draft as it stands: who it's for, its subject, the conversation and the message it answers,
- * its files by name, and the words already in it as what the author means to say (`draft`).
+ * `ai.compose`'s request for a draft as it stands: who it's for, its subject, the conversation and the message it answers
+ * (a forward's too), its files by name, the words already in it as what the author means to say (`draft`), and a task's
+ * space and reference mail.
  */
 export function composeRequest(d: DraftFields, ask: ComposeAsk): ParamsOf<"ai.compose"> {
   const kind = composeKind(d.mode);
   const written = d.bodyText.trim();
+  const answering = answeringOf(d);
   return {
     requestId: ask.requestId,
     session: ask.session,
@@ -65,7 +78,9 @@ export function composeRequest(d: DraftFields, ask: ComposeAsk): ParamsOf<"ai.co
     kind,
     signature: ask.signature,
     ...(d.threadId !== null ? { threadId: d.threadId } : {}),
-    ...(kind === "reply" && d.inReplyToMessageId !== null ? { answeringMessageId: d.inReplyToMessageId } : {}),
+    ...(answering !== null ? { answeringMessageId: answering } : {}),
+    ...(ask.scope?.accounts ? { accounts: [...ask.scope.accounts] } : {}),
+    ...(ask.scope?.references.length ? { sourceMessageIds: [...ask.scope.references] } : {}),
     to: validRecipients(d.toText),
     cc: validRecipients(d.ccText),
     subject: d.subject,

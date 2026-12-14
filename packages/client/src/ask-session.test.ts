@@ -43,7 +43,7 @@ describe("a space's Ask (plan 382, Astra's review, 2)", () => {
     const f = fake({ "ai.askHistory": [], "ai.askSources": {} });
     const s = createAskSession(f.rpc, { newId: ids(), timezone: () => "UTC", accounts: [2, 3] });
     s.ask("When is my flight?");
-    expect(f.pending("ai.ask").params).toEqual({ requestId: "r1", question: "When is my flight?", timezone: "UTC", accounts: [2, 3] });
+    expect(f.pending("ai.ask").params).toEqual({ requestId: "r1", question: "When is my flight?", timezone: "UTC", tasks: true, accounts: [2, 3] });
     f.pending("ai.ask").resolve(done(turn()));
     await flush();
     s.ask("And the hotel?");
@@ -65,7 +65,7 @@ describe("Ask's turns from its events (plan 380 §6)", () => {
     const f = fake({ "ai.askSources": { 1: { state: "ok", threadId: 10 }, 2: { state: "trash", threadId: 20 } } });
     const s = createAskSession(f.rpc, { newId: ids(), timezone: () => "Europe/Madrid" });
     expect(s.ask("  When is my flight? ")).toBe(true);
-    expect(f.pending("ai.ask").params).toEqual({ requestId: "r1", question: "When is my flight?", timezone: "Europe/Madrid" });
+    expect(f.pending("ai.ask").params).toEqual({ requestId: "r1", question: "When is my flight?", timezone: "Europe/Madrid", tasks: true });
     f.emit("aiAsk", { requestId: "r1", text: "Mon" });
     f.emit("aiAsk", { requestId: "other", text: "not mine" });
     f.emit("aiAsk", { requestId: "r1", text: "day", reading: 12 });
@@ -82,14 +82,14 @@ describe("Ask's turns from its events (plan 380 §6)", () => {
     expect(f.calls.filter((c) => c.method === "ai.ask")[1]!.params).toMatchObject({ requestId: "r2", conversationId: 9 });
   });
 
-  it("a sentence that's something to do runs nothing and says the phone answers questions only", async () => {
+  it("a filing (plan 143) runs nothing and says it's on the computer (plan 448)", async () => {
     const f = fake();
     const s = createAskSession(f.rpc, { newId: ids() });
     s.ask("Archive everything from Amazon");
     f.pending("ai.ask").resolve({ status: "command" });
     await flush();
     expect(s.state().running).toBeNull();
-    expect(s.state().notice?.text).toMatch(/answers questions/);
+    expect(s.state().notice?.text).toMatch(/on your computer/);
     expect(f.calls.map((c) => c.method)).toEqual(["ai.ask"]);
   });
 
@@ -265,5 +265,134 @@ describe("Ask's turns from its events (plan 380 §6)", () => {
 
   it("names each source once", () => {
     expect(sourcesOf(turn()).map((x) => x.messageId)).toEqual([1, 2]);
+  });
+});
+
+describe("Ask's tasks (plan 448)", () => {
+  const handoff = { mode: "new" as const, accountId: 1, to: [{ name: "Sam Estrein", email: "sam@x.test" }], sourceMessageId: null, threadId: null, instruction: "thank them", sendAt: null, referenceMessageIds: [], accounts: null };
+  const reminded = { reminder: { threadId: 7, dueAt: 9, kind: "always" as const, createdAt: 1 }, subject: "Lease" } as never;
+  const choice = { kind: "person" as const, label: "sam", suggested: false, options: [{ id: "a", title: "Sam Estrein", detail: "sam@x.test" }, { id: "b", title: "Sam Ortiz", detail: "sam@y.test" }], allowEmail: true, token: "tok" };
+  const hosted = (s: ReturnType<typeof createAskSession>, showing = true) => {
+    const seen: { land: unknown[]; reminded: unknown[] } = { land: [], reminded: [] };
+    s.host({ showing: () => showing, land: (l) => seen.land.push(l), reminded: (r) => seen.reminded.push(r) });
+    return seen;
+  };
+
+  it("names each step in the user's own words, the ones it left as a trail", () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    s.ask("Email sam estrein a thank-you");
+    f.emit("aiAsk", { requestId: "r1", phase: "understanding" });
+    f.emit("aiAsk", { requestId: "r1", phase: "lookingUp", labelSpan: { start: 6, end: 17 } });
+    // a question's own search isn't a task's step
+    f.emit("aiAsk", { requestId: "r1", phase: "searching" });
+    expect(s.state().running).toMatchObject({ step: { phase: "lookingUp", words: "sam estrein" }, done: [{ phase: "understanding", words: null }] });
+  });
+
+  it("a choice keeps the trail; picking one asks ai.askChoose with a fresh request, and what was picked joins the trail", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    s.ask("Email sam a thank-you");
+    f.emit("aiAsk", { requestId: "r1", phase: "lookingUp", labelSpan: { start: 6, end: 9 } });
+    f.pending("ai.ask").resolve({ status: "choice", choice });
+    await flush();
+    expect(s.state()).toMatchObject({ running: null, choice: { question: "Email sam a thank-you", choice, done: [{ phase: "lookingUp", words: "sam" }] } });
+    // an option it didn't offer, or an address where none is typed, answers nothing
+    expect(s.choose({ optionId: "zz" })).toBe(false);
+    expect(s.choose({ email: "not an address" })).toBe(false);
+    expect(s.choose({ optionId: "b" })).toBe(true);
+    expect(f.pending("ai.askChoose").params).toEqual({ requestId: "r2", token: "tok", selection: { optionId: "b" } });
+    expect(s.state().choice).toBeNull();
+    expect(s.state().running?.done.at(-1)).toEqual({ picked: "To Sam Ortiz · sam@y.test" });
+    expect(s.choose({ optionId: "a" })).toBe(false);
+  });
+
+  it("a typed address answers a choice that allows one; a gone token is said, the request back in the field", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    s.ask("Email sam a thank-you");
+    f.pending("ai.ask").resolve({ status: "choice", choice });
+    await flush();
+    s.choose({ email: " sam@z.test " });
+    const call = f.pending("ai.askChoose");
+    expect(call.params.selection).toEqual({ email: "sam@z.test" });
+    call.reject({ code: "NOT_FOUND", message: "x", i18n: { key: "errors.ai.askChoiceGone" } });
+    await flush();
+    expect(s.state()).toMatchObject({ running: null, error: null, notice: { question: "Email sam a thank-you", text: "That choice is no longer open. Ask again.", edit: true } });
+  });
+
+  it("a handoff lands at once while Ask is in front, else waits to be taken once", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    let showing = true;
+    const land: unknown[] = [];
+    s.host({ showing: () => showing, land: (l) => land.push(l), reminded: () => {} });
+    s.ask("Email Sam a thank-you");
+    f.pending("ai.ask").resolve({ status: "handoff", handoff });
+    await flush();
+    expect(land).toEqual([{ question: "Email Sam a thank-you", handoff }]);
+    expect(s.state()).toMatchObject({ running: null, landing: null });
+    showing = false;
+    s.ask("Remind me about the lease");
+    f.calls.filter((c) => c.method === "ai.ask")[1]!.resolve({ status: "pickReminder", threadId: 7, at: null });
+    await flush();
+    expect(land).toHaveLength(1);
+    expect(s.state().landing).toEqual({ question: "Remind me about the lease", remind: { threadId: 7, at: null } });
+    expect(s.takeLanding()).toEqual({ question: "Remind me about the lease", remind: { threadId: 7, at: null } });
+    expect(s.takeLanding()).toBeNull();
+    expect(s.state().landing).toBeNull();
+  });
+
+  it("a stopped task's late landing opens nothing and says so; its reminder set is still said, after New Question too", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    const seen = hosted(s);
+    s.ask("Email Sam a thank-you");
+    f.emit("aiAsk", { requestId: "r1", phase: "writing" });
+    s.stop();
+    f.pending("ai.ask").resolve({ status: "handoff", handoff });
+    await flush();
+    expect(seen.land).toEqual([]);
+    expect(s.state()).toMatchObject({ running: null, landing: null, notice: { text: "Stopped. Nothing was written or set.", stopped: true } });
+    s.ask("Remind me about the lease tomorrow");
+    s.reset();
+    f.calls.filter((c) => c.method === "ai.ask")[1]!.resolve({ status: "reminded", reminded });
+    await flush();
+    expect(seen.reminded).toEqual([reminded]);
+  });
+
+  it("a task stopped before its result says nothing was done; a refusal says why with the request back in the field", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    s.ask("Email Sam and Ana");
+    f.emit("aiAsk", { requestId: "r1", phase: "understanding" });
+    f.pending("ai.ask").reject({ code: "CANCELLED" });
+    await flush();
+    expect(s.state().notice).toEqual({ question: "Email Sam and Ana", text: "Stopped. Nothing was written or set.", stopped: true });
+    s.ask("Email Sam and Ana");
+    f.calls.filter((c) => c.method === "ai.ask")[1]!.resolve({ status: "unsupported", reason: "several" });
+    await flush();
+    expect(s.state().notice).toEqual({ question: "Email Sam and Ana", text: "I can write to one person at a time for now. Ask again with one name.", edit: true });
+  });
+
+  it("a landing that couldn't be done is said under its request, which goes back in the field", () => {
+    const s = createAskSession(fake().rpc, { newId: ids() });
+    s.note("Reply to Sam's email", "That conversation is no longer here, so nothing was set.");
+    expect(s.state().notice).toEqual({ question: "Reply to Sam's email", text: "That conversation is no longer here, so nothing was set.", edit: true });
+    // nothing is said over a request under way
+    s.ask("Q");
+    s.note("x", "y");
+    expect(s.state().notice).toBeNull();
+  });
+
+  it("a reminder set with no page there is said once one is", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    s.ask("Remind me about the lease tomorrow");
+    f.pending("ai.ask").resolve({ status: "reminded", reminded });
+    await flush();
+    const seen = hosted(s);
+    expect(seen.reminded).toEqual([reminded]);
+    expect(hosted(s).reminded).toEqual([]);
   });
 });

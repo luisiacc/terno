@@ -23,6 +23,9 @@ export interface AskedAt {
   exact: boolean;
 }
 
+/** Plan 448: what Send itself does with a time a sentence asked: schedules an exact one while it's ahead; a guess, or one gone by, isn't Send's */
+export const sendsAt = (asked: AskedAt | null | undefined, now: number): number | null => (asked?.exact && asked.at > now ? asked.at : null);
+
 /**
  * Plan 449 §2: what Send later offers, the composer's and a scheduled send's alike. `asked`: the sentence's time while
  * it's ahead; `nowToo`: Send now is offered too, since with an exact asked time Send itself schedules it (Codex 12);

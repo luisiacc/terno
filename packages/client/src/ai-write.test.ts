@@ -33,6 +33,16 @@ describe("Write's request (plan 380 §5, the desktop's ai.compose rules)", () =>
     expect(composeRequest(fields({ mode: "forward" }), ask)).toMatchObject({ kind: "new", needsSubject: false });
   });
 
+  it("a forward answers the message it forwards; Ask's task carries its space and reference mail (plan 448)", () => {
+    expect(composeRequest(fields({ mode: "forward", inReplyToMessageId: null, forwardOfMessageId: 51 }), ask)).toMatchObject({ kind: "new", answeringMessageId: 51 });
+    const r = composeRequest(fields(), { ...ask, scope: { accounts: [2], references: [8, 9] } });
+    expect(r).toMatchObject({ accounts: [2], sourceMessageIds: [8, 9] });
+    // every account, and nothing to read: neither is sent
+    const plain = composeRequest(fields(), { ...ask, scope: { accounts: null, references: [] } });
+    expect(plain).not.toHaveProperty("accounts");
+    expect(plain).not.toHaveProperty("sourceMessageIds");
+  });
+
   it("names the files attached, never the signature's own pictures", () => {
     const attachments = [{ assetId: "a", filename: "lease.pdf", mime: "application/pdf", size: 1 }, { assetId: "b", filename: "logo.png", mime: "image/png", size: 1, contentId: signatureImageCid("0".repeat(32)) }];
     expect(composeRequest(fields({ attachments } as Partial<DraftFields>), ask).attachments).toEqual(["lease.pdf"]);

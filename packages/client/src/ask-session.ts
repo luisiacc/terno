@@ -1,14 +1,16 @@
-import type { AiAskResult, AiErrorKind, AskConversationSummary, AskOlderOffer, AskSourceRef, AskSourceView, AskTurn } from "@terno/core";
-import { ASK_QUESTION_MAX, ASK_TURNS_MAX } from "@terno/core";
+import type { AiAskResult, AiErrorKind, AskChoice, AskConversationSummary, AskOlderOffer, AskSourceRef, AskSourceView, AskTaskHandoff, AskTaskReminded, AskTaskPhase, AskTurn } from "@terno/core";
+import { ASK_QUESTION_MAX, ASK_TURNS_MAX, isFullEmail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { localized } from "./account-status";
+import { pickedText, REFUSED, STEPS_SHOWN, stepOf, type AskTrailItem } from "./ask-task-words";
 import type { RpcLike } from "./rpc";
 
 /**
  * Plan 380 §6: an Ask conversation as any host holds it, over its RPC connection and nothing else (no store, no React):
  * a question and its follow-ups, the answer streaming in by its `aiAsk` events, the sources it read, and Search older
- * mail. The desktop's palette (plan 141) keeps the same rules in its own store; this is the phone's. It answers
- * questions only: a sentence the backend reads as something to do (plan 143) says so and runs nothing.
+ * mail. The desktop's palette (plan 141) keeps the same rules in its own store; this is the phone's. Plan 448: it does
+ * plan 446's tasks too (a draft, a reply, a forward, a reminder): its steps in the user's own words, a question back
+ * (`choose`), and what a task lands on (`host`). Plan 143's filings stay on the computer: said, and nothing runs.
  */
 
 export interface AskRunning {
@@ -22,6 +24,23 @@ export interface AskRunning {
   older: { done: number; total: number } | null;
   /** plan 369: how many messages a long reading goes through */
   reading: number | null;
+  /** plan 448: a task's step as it really starts, in the user's own words; null: a question's, or none yet */
+  step: { phase: AskTaskPhase; words: string | null } | null;
+  /** plan 448: the steps it went through before this one, and what was chosen on the way (the last few) */
+  done: readonly AskTrailItem[];
+}
+
+/** Plan 448: what a task lands on: the composer, filled, or the reminder sheet on its conversation */
+export type AskLanding = { question: string; handoff: AskTaskHandoff } | { question: string; remind: { threadId: number; at: number | null } };
+
+/**
+ * Plan 448 §2 (Codex 9): the page that acts on a task's landing. `showing`: Ask is what's in front now; then a landing
+ * goes to `land` at once, else it waits as `landing` for a tap. `reminded`: a reminder set from a sentence, to say.
+ */
+export interface AskTaskHost {
+  showing(): boolean;
+  land(landing: AskLanding): void;
+  reminded(r: AskTaskReminded): void;
 }
 
 export interface AskState {
@@ -40,7 +59,11 @@ export interface AskState {
    * no answer and no failure: stopped before a word came (`stopped`: the question goes back in the field), or a sentence
    * that isn't a question
    */
-  notice: { question: string; text: string; stopped?: true } | null;
+  notice: { question: string; text: string; stopped?: true; edit?: true } | null;
+  /** plan 448: a task's question back, the trail under the request so far; `choose` answers it */
+  choice: { question: string; choice: AskChoice; done: readonly AskTrailItem[] } | null;
+  /** plan 448: a landing that came while Ask wasn't in front: a tap acts on it (`takeLanding`) */
+  landing: AskLanding | null;
   older: AskOlderOffer;
   /** some of the mail it read has no text yet */
   incomplete: boolean;
@@ -53,7 +76,7 @@ export interface AskState {
   saved: number;
 }
 
-const EMPTY: Omit<AskState, "gone" | "saved"> = { conversationId: null, turns: [], sources: {}, running: null, opening: false, error: null, notice: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false };
+const EMPTY: Omit<AskState, "gone" | "saved"> = { conversationId: null, turns: [], sources: {}, running: null, opening: false, error: null, notice: null, choice: null, landing: null, older: { kind: "none" }, incomplete: false, olderFound: null, olderPartial: false };
 
 export interface AskSession {
   state(): AskState;
@@ -64,8 +87,16 @@ export interface AskSession {
   searchOlder(): boolean;
   /** Try Again on a failure: what failed, asked once more (a question, or Search older mail for its turn) */
   retry(): boolean;
-  /** Stop: the backend stops, and the answer settles as stopped */
+  /** Stop: the backend stops, and the answer settles as stopped (a task's late result opens nothing) */
   stop(): void;
+  /** plan 448: the answer to a task's choice: a pick, or (where it allows one) a typed full address */
+  choose(selection: { optionId: string } | { email: string }): boolean;
+  /** plan 448: the landing waiting, taken once (it's cleared before anything is awaited) */
+  takeLanding(): AskLanding | null;
+  /** plan 448: the page that acts on landings and says reminders set; the latest wins. Returns how to let it go */
+  host(h: AskTaskHost): () => void;
+  /** plan 448: a landing that couldn't be done, said under its request, the words back in the field (while nothing else is under way) */
+  note(question: string, text: string): void;
   /**
    * a saved conversation, as it was. Until it's read, what's shown stays and nothing can be asked (`opening`); then it
    * replaces what's shown. `gone`: it was deleted; `failed`: it couldn't be read (both leave what's shown as it was);
@@ -128,15 +159,52 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
     for (const l of listeners) l();
   };
   const mine = (requestId: string) => state.running?.requestId === requestId;
+  /** plan 448: requests the user stopped: whatever they still bring back opens nothing (the desktop's 16) */
+  const stopped = new Set<string>();
+  let taskHost: AskTaskHost | null = null;
+  /** reminders set while no page was there to say them: said when one is */
+  const unsaid: AskTaskReminded[] = [];
+  const remindedNow = (r: AskTaskReminded) => {
+    if (disposed) return;
+    if (taskHost) taskHost.reminded(r);
+    else if (unsaid.push(r) > 4) unsaid.shift();
+  };
+
+  /**
+   * Plan 448: what a task came to. A choice replaces the running line, its trail kept; a refusal says why, the request
+   * back in the field; a reminder set is said with its Undo; a draft or a reminder's sheet opens at once if Ask is in
+   * front, else waits for a tap.
+   */
+  const settleTask = (r: Extract<AiAskResult, { status: "choice" | "handoff" | "unsupported" | "reminded" | "pickReminder" }>, requestId: string, question: string) => {
+    if (r.status === "reminded") {
+      set({ running: null });
+      return remindedNow(r.reminded);
+    }
+    // stopped on the way: nothing opens, and it says so (a reminder already set still does, above)
+    if (stopped.has(requestId)) return set({ running: null, notice: { question, text: t("mobile.ask.taskStopped"), stopped: true } });
+    if (r.status === "choice") {
+      const running = state.running;
+      // the step that led to it is done (one that found nobody isn't: ticked, it read as found, ask446-r05)
+      const done = [...(running?.done ?? []), ...(running?.step && r.choice.options.length ? [running.step] : [])].slice(-STEPS_SHOWN);
+      return set({ running: null, choice: { question, choice: r.choice, done } });
+    }
+    if (r.status === "unsupported") return set({ running: null, notice: { question, text: t(REFUSED[r.reason]), edit: true } });
+    const landing: AskLanding = r.status === "pickReminder" ? { question, remind: { threadId: r.threadId, at: r.at } } : { question, handoff: r.handoff };
+    if (taskHost?.showing()) {
+      set({ running: null });
+      return taskHost.land(landing);
+    }
+    set({ running: null, landing });
+  };
 
   const settle = async (call: Promise<AiAskResult>, requestId: string, question: string, older?: { conversationId: number; turnId: number }) => {
     try {
       const r = await call;
-      if (!mine(requestId)) return;
-      // plan 143's commands aren't on the phone: said, and nothing ran
-      if (r.status === "command") return set({ running: null, notice: { question, text: t("mobile.ask.questionsOnly") } });
-      // plan 446's tasks only come to a client that asks for them (`tasks`): the phone doesn't, so this never happens
-      if (!("turn" in r)) return set({ running: null, notice: { question, text: t("mobile.ask.questionsOnly") } });
+      // a reminder set is said whatever the page did meanwhile (New Question, Stop): it's set, and its Undo is the way back
+      if (!mine(requestId)) return void (r.status === "reminded" && remindedNow(r.reminded));
+      // plan 143's filings aren't on the phone: said, and nothing ran
+      if (r.status === "command") return set({ running: null, notice: { question, text: t("mobile.ask.filingsOnComputer") } });
+      if (!("turn" in r)) return settleTask(r, requestId, question);
       const turn = r.turn;
       const views = turn?.sources.length ? await rpc.call("ai.askSources", { messageIds: turn.sources.map((s) => s.messageId) }).catch(() => ({})) : {};
       if (!mine(requestId)) return;
@@ -158,22 +226,38 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       if (e.code === "TIMEOUT") void rpc.call("ai.cancel", { requestId }).catch(() => {});
       if (!mine(requestId)) return;
       const kind = e.details?.aiErrorKind;
-      if (e.code === "CANCELLED" || kind === "cancelled") return set({ running: null, notice: { question, text: t("mobile.ask.stoppedEarly"), ...(older ? {} : { stopped: true as const }) } });
+      // a task stopped says nothing was done (ask446-r02), its words back in the field
+      const task = state.running?.step != null;
+      if (e.code === "CANCELLED" || kind === "cancelled") return set({ running: null, notice: { question, text: t(task ? "mobile.ask.taskStopped" : "mobile.ask.stoppedEarly"), ...(older ? {} : { stopped: true as const }) } });
+      // a choice that's gone (answered elsewhere, or too old): said, the request back in the field to ask again
+      if (e.i18n?.key === "errors.ai.askChoiceGone") return set({ running: null, notice: { question, text: localized(e.message ?? "", e.i18n), edit: true } });
       set({ running: null, error: { question, message: localized(e.message ?? "", e.i18n) || t("mobile.ask.failed"), kind, ...(older ? { older } : {}) } });
     }
   };
 
   const start = (question: string, searchingOlder: boolean): string => {
     const requestId = newId();
-    set({ running: { requestId, question, text: "", chunks: [], searchingOlder, older: null, reading: null }, error: null, notice: null, olderFound: null, olderPartial: false });
+    set({ running: { requestId, question, text: "", chunks: [], searchingOlder, older: null, reading: null, step: null, done: [] }, error: null, notice: null, choice: null, landing: null, olderFound: null, olderPartial: false });
     return requestId;
   };
 
   const offs = [
-    rpc.on("aiAsk", ({ requestId, text, older, reading }) => {
+    rpc.on("aiAsk", ({ requestId, text, older, reading, phase, labelSpan }) => {
       const running = state.running;
       if (running?.requestId !== requestId) return;
-      set({ running: { ...running, ...(text ? { text: running.text + text, chunks: [...running.chunks, text] } : {}), ...(older ? { older } : {}), ...(reading !== undefined ? { reading } : {}) } });
+      // plan 448: a task's step names the user's own words, never mail's; the one it leaves joins the trail
+      const step = stepOf(running.question, phase, labelSpan);
+      const moved = step && running.step && (running.step.phase !== step.phase || running.step.words !== step.words);
+      set({
+        running: {
+          ...running,
+          ...(text ? { text: running.text + text, chunks: [...running.chunks, text] } : {}),
+          ...(older ? { older } : {}),
+          ...(reading !== undefined ? { reading } : {}),
+          ...(step ? { step } : {}),
+          ...(moved ? { done: [...running.done, running.step!].slice(-STEPS_SHOWN) } : {}),
+        },
+      });
     }),
     // deleted or cleared (here, on the desktop through sync, or its account removed): what showed it goes with it
     rpc.on("aiAskGone", ({ conversationIds }) => {
@@ -204,8 +288,38 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       const text = question.trim();
       if (disposed || !canAsk(state, text)) return false;
       const requestId = start(text, false);
-      void settle(rpc.call("ai.ask", { requestId, question: text, ...(state.conversationId !== null ? { conversationId: state.conversationId } : {}), timezone: timezone(), ...scope }), requestId, text);
+      // plan 448: this phone shows tasks
+      void settle(rpc.call("ai.ask", { requestId, question: text, ...(state.conversationId !== null ? { conversationId: state.conversationId } : {}), timezone: timezone(), tasks: true, ...scope }), requestId, text);
       return true;
+    },
+    choose(selection) {
+      const held = state.choice;
+      if (disposed || !held || state.running || state.opening) return false;
+      const answer = "email" in selection ? { email: selection.email.trim() } : selection;
+      if ("email" in answer && (!held.choice.allowEmail || !isFullEmail(answer.email))) return false;
+      if ("optionId" in answer && !held.choice.options.some((o) => o.id === answer.optionId)) return false;
+      const said = pickedText(held.choice, answer);
+      const requestId = start(held.question, false);
+      // the trail goes on under the request: what was chosen joins it
+      set({ running: { ...state.running!, done: [...held.done, ...(said ? [{ picked: said }] : [])].slice(-STEPS_SHOWN) } });
+      void settle(rpc.call("ai.askChoose", { requestId, token: held.choice.token, selection: answer }), requestId, held.question);
+      return true;
+    },
+    takeLanding() {
+      const landing = state.landing;
+      if (landing) set({ landing: null });
+      return landing;
+    },
+    note(question, text) {
+      if (disposed || state.running || state.choice || state.opening) return;
+      set({ notice: { question, text, edit: true }, landing: null });
+    },
+    host(h) {
+      taskHost = h;
+      for (const r of unsaid.splice(0)) h.reminded(r);
+      return () => {
+        if (taskHost === h) taskHost = null;
+      };
     },
     searchOlder() {
       const turn = state.turns.at(-1);
@@ -222,7 +336,10 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
     },
     stop() {
       const running = state.running;
-      if (running) void rpc.call("ai.cancel", { requestId: running.requestId }).catch(() => {});
+      if (!running) return;
+      stopped.add(running.requestId);
+      if (stopped.size > 16) stopped.delete(stopped.values().next().value!);
+      void rpc.call("ai.cancel", { requestId: running.requestId }).catch(() => {});
     },
     async open(conversationId) {
       const mineEra = ++era;
@@ -270,6 +387,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       session.stop();
       for (const off of offs) off();
       disposed = true;
+      taskHost = null;
       listeners.clear();
     },
   };

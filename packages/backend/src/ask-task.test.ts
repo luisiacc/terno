@@ -61,7 +61,13 @@ async function setup() {
   const ask = (question: string, o: { tasks?: boolean; accounts?: number[] } = {}) => client.call("ai.ask", { requestId: crypto.randomUUID(), question, timezone: "Europe/Madrid", tasks: o.tasks ?? true, ...(o.accounts ? { accounts: o.accounts } : {}) });
   const choose = (token: string, selection: { optionId: string } | { email: string }) => client.call("ai.askChoose", { requestId: crypto.randomUUID(), token, selection });
   const warm = () => backend.warmAutocomplete();
-  return { backend, client, model, work, home, put, sent, ask, choose, warm };
+  /** plan 448: another client of the same engine, as the phone's connects (its own id) */
+  const other = (clientId: string) => {
+    const [oc, os] = createMemoryTransportPair();
+    backend.connect(os, { clientId, origin: "renderer" });
+    return new RpcClient(oc);
+  };
+  return { backend, client, model, work, home, put, sent, ask, choose, warm, other };
 }
 
 const as = <S extends AiAskResult["status"]>(r: AiAskResult, status: S): Extract<AiAskResult, { status: S }> => {
@@ -156,7 +162,24 @@ describe("plan 446: a new email from a sentence", () => {
     expect(c).toMatchObject({ kind: "person", options: [] });
   });
 
-  it("a client that doesn't show tasks (the phone) gets today's Ask: the planner, never the task engine", async () => {
+  it("the phone's client gets the same choices and handoffs, and its choice is its own (plan 448)", async () => {
+    const t = await setup();
+    await t.sent(t.work.id, { name: "Sam Esterin", email: "sam@work.example" });
+    await t.sent(t.work.id, { name: "Sam Esterin", email: "sam.esterin@home.example" });
+    await t.warm();
+    t.model.task = () => task();
+    const phone = t.other("phone");
+    const ask = async () => as(await phone.call("ai.ask", { requestId: crypto.randomUUID(), question: SAM, timezone: "Europe/Madrid", tasks: true }), "choice").choice;
+    const c = await ask();
+    const pick = { optionId: c.options.find((o) => o.detail === "sam@work.example")!.id };
+    const r = as(await phone.call("ai.askChoose", { requestId: crypto.randomUUID(), token: c.token, selection: pick }), "handoff");
+    expect(r.handoff).toMatchObject({ accountId: t.work.id, to: [{ email: "sam@work.example" }] });
+    // another client can't answer the phone's
+    const again = await ask();
+    await expect(t.choose(again.token, { optionId: again.options[0]!.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("a client that doesn't show tasks gets today's Ask: the planner, never the task engine", async () => {
     const t = await setup();
     t.model.plan = () => ({ kind: "command", reach: "best", queries: [] });
     expect((await t.ask(SAM, { tasks: false })).status).toBe("command");
