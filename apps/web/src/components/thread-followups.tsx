@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { ArrowRight, CalendarClock, ChevronDown, Clock } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
+import { useOpenedByKey } from "~/lib/input-way";
 import { followupsOffered } from "~/lib/ai";
 import { useCanDraft } from "~/lib/ai-draft-state";
 import { laterPresets } from "~/lib/dated";
@@ -70,6 +71,8 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
   const laterRef = useRef<HTMLButtonElement>(null);
   // its own moment starts where the reminder's own picker does (plan 87): the next sensible moment, never one already past
   const [picking, setPicking] = useState(false);
+  // plan 460: "Pick date & time…" chosen by Enter opens its picker at once
+  const pickingStill = useOpenedByKey(picking);
   return (
     <div data-testid="followup-line" data-kind={row.kind} data-state={row.state} data-firm={theirs ? String(row.firm !== false) : undefined} data-arrived={arrived ?? undefined} className={cn(AI_CARD, AI_PAD)}>
       {/* the news first, at the text's size: it's what the card is */}
@@ -139,7 +142,7 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
           </DropdownMenuContent>
         </DropdownMenu>
         <Popover open={picking} onOpenChange={(open) => { setPicking(open); if (!open) laterRef.current?.focus({ preventScroll: true }); }}>
-          <PopoverContent anchor={laterRef} align="start" className="w-80" data-testid="followup-later-custom" aria-label={t("followup.later")}>
+          <PopoverContent still={pickingStill} anchor={laterRef} align="start" className="w-80" data-testid="followup-later-custom" aria-label={t("followup.later")}>
             <WhenForm
               start={defaultRemindAt(new Date())}
               testPrefix="followup-later"

@@ -235,9 +235,18 @@ test.describe("follow-ups (plan 142)", () => {
       await page.keyboard.press("Escape");
     });
     await scenario("plan 162: Later to any moment, through the reminder's own date and time", async () => {
+      // plan 460: chosen by Enter the picker is there at once; chosen with the pointer (below) it moves in
+      await page.getByTestId("followup-later").click();
+      await page.getByTestId("followup-later-pick").focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("followup-later-custom")).toBeVisible();
+      await expect(page.getByTestId("followup-later-custom")).not.toHaveClass(/\banimate-in\b/);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("followup-later-custom")).toHaveCount(0);
       await page.getByTestId("followup-later").click();
       await page.getByTestId("followup-later-pick").click();
       await expect(page.getByTestId("followup-later-custom")).toBeVisible();
+      await expect(page.getByTestId("followup-later-custom")).toHaveClass(/\banimate-in\b/);
       await expect(page.getByTestId("followup-later-date")).toBeVisible();
       await expect(page.getByTestId("followup-later-time")).toBeVisible();
       const before = (await server.backend.server.invoke("followups.list", {}, dev)) as { rows: { threadId: number; dueAt: number }[] };

@@ -10,8 +10,12 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
 /** how recent a key must be to have opened what's mounting (a press answers within a frame or two; a busy one later) */
 const KEYED_MS = 1000;
 let keyedAt = Number.NEGATIVE_INFINITY;
+/** the windows listened to: the app's, and each mail frame's (its keys never reach the app's window) */
+const heard = new WeakSet<Window>();
 
 export function installInputWay(win: Window = window): void {
+  if (heard.has(win)) return;
+  heard.add(win);
   // capture: a handler that stops a key (the list's j/k, the composer's shortcuts) must not hide it from here
   win.addEventListener("keydown", (e) => {
     if (!MODIFIERS.has(e.key)) keyedAt = performance.now();

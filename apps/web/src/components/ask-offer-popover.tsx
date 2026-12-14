@@ -3,6 +3,7 @@ import { t } from "@terno/i18n";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle } from "@terno/ui/components/popover";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useOpenedByKey } from "~/lib/input-way";
 import { useAskOffer } from "~/lib/ask-offer";
 import { checkout, purchaseUnderway, type ProInterval } from "~/lib/pro-offer";
 import { useApp } from "~/state/app";
@@ -19,6 +20,8 @@ import { proSample } from "./first-run-pro-sample";
 export function AskOfferPopover({ row }: { row: RefObject<HTMLElement | null> }) {
   const open = useAskOffer((s) => s.open);
   const setOpen = (next: boolean) => useAskOffer.setState({ open: next });
+  // plan 460: ⇧⌘K opens it at once (by setting `open`, which its root never hears); a click on its row still pops it
+  const still = useOpenedByKey(open);
   // the row gone (Pro no longer sold, AI turned on) takes it along: an open flag left behind keeps the mailbox's keys
   // from the list (keyboard.ts counts it as modal; the Codex code review)
   useEffect(() => () => useAskOffer.setState({ open: false }), []);
@@ -32,7 +35,7 @@ export function AskOfferPopover({ row }: { row: RefObject<HTMLElement | null> })
         setOpen(next);
       }}
     >
-      <PopoverContent side="top" align="start" sideOffset={6} anchor={row} finalFocus={row} className="max-h-(--available-height) w-[400px] max-w-(--available-width) gap-0 overflow-y-auto p-0" data-testid="ask-offer">
+      <PopoverContent still={still} side="top" align="start" sideOffset={6} anchor={row} finalFocus={row} className="max-h-(--available-height) w-[400px] max-w-(--available-width) gap-0 overflow-y-auto p-0" data-testid="ask-offer">
         {/* mounted only while it shows or fades out (the portal's own life): it fades with what it says, never empty */}
         <Offer close={() => setOpen(false)} />
       </PopoverContent>

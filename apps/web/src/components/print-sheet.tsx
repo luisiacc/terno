@@ -1,3 +1,4 @@
+import { openedByKey } from "~/lib/input-way";
 import { repliedTo } from "~/lib/inline-answers";
 import { captureUi, log } from "~/lib/diag";
 import { messageParts, type ThreadDetail } from "@terno/core";
@@ -85,6 +86,8 @@ export function PrintSheet() {
 }
 
 function Sheet({ target, onClose }: { target: PrintTarget; onClose: () => void }) {
+  // plan 460: mounted for each opening; ⌘P's is there at once, the toolbar's Print still moves in
+  const [still] = useState(openedByKey);
   // the cached copy shows at once; a fresh one (bodies downloaded since) replaces it
   const [detail, setDetail] = useState<ThreadDetail | undefined>(() => useThreads.getState().details.get(target.threadId));
   const [fetchFailed, setFetchFailed] = useState(false);
@@ -207,6 +210,7 @@ function Sheet({ target, onClose }: { target: PrintTarget; onClose: () => void }
 
   return (
     <DialogContent
+      still={still}
       initialFocus={primaryRef}
       // narrow (a small window, or zoomed in): preview above, options below, the sheet scrolls and the buttons stay in view;
       // the scroll padding keeps a focused control from landing under them

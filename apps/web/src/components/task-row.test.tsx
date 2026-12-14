@@ -3,6 +3,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { installInputWay } from "~/lib/input-way";
 import { useApp } from "~/state/app";
 import { TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskText, TaskTick, type TaskRowState } from "./task-row";
 
@@ -115,6 +116,47 @@ describe("TaskRow", () => {
     await act(async () => root!.render(row(true)));
     await act(async () => root!.render(<ul />));
     expect(useApp.getState().menuOpen).toBe(false);
+  });
+
+  it("plan 460: Pick a date chosen by Enter opens its picker at once; chosen by the pointer it moves in", async () => {
+    installInputWay(window);
+    const picker = async (how: (item: HTMLElement) => void) => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      await act(async () =>
+        root!.render(
+          <ul>
+            <TaskRow label="Pay the invoice" done={vi.fn()}>
+              <TaskMenu testPrefix="t" span={{ before: null, limit: null }} open acts={{ later: vi.fn(), hand: null, remove: vi.fn() }} />
+            </TaskRow>
+          </ul>,
+        ),
+      );
+      const later = document.querySelector<HTMLElement>("[data-testid=t-menu-later]")!;
+      await act(async () => later.focus());
+      await act(async () => void later.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+      await act(async () => how(document.querySelector<HTMLElement>("[data-testid=t-menu-later-pick]")!));
+      const custom = document.querySelector("[data-testid=t-later-custom]");
+      expect(custom).not.toBeNull();
+      const moves = /\banimate-in\b/.test(custom!.className);
+      act(() => root?.unmount());
+      root = null;
+      document.body.innerHTML = "";
+      return moves;
+    };
+    expect(
+      await picker((item) => {
+        item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        item.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      }),
+    ).toBe(false);
+    expect(
+      await picker((item) => {
+        item.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        item.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      }),
+    ).toBe(true);
   });
 
   it("a part outside a row says so", () => {

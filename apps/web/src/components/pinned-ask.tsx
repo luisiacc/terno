@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { ChevronDown, ChevronUp, Pin, AiMark } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { openedByKey } from "~/lib/input-way";
 import { useAsk, useVisited } from "~/lib/ask";
 import { focusAfterDialog } from "~/lib/focus-message";
 import { listDate } from "~/lib/format";
@@ -30,6 +31,8 @@ const answered = { focus: 0 };
  */
 export function PinnedAsk() {
   const pinned = usePinnedAsk((s) => s.pinned);
+  // plan 460: mounted for each pin; Ask's pin pressed by a key puts it there at once, a click slides it up
+  const [still] = useState(openedByKey);
   const collapsed = usePinnedAsk((s) => s.collapsed);
   const focusSeq = usePinnedAsk((s) => s.focus);
   const draftWidth = usePinned((s) => (s.key ? s.width : 0));
@@ -156,7 +159,7 @@ export function PinnedAsk() {
       data-collapsed={collapsed || undefined}
       style={{ right: place.right, bottom: place.bottom, width: place.width, maxHeight: collapsed ? undefined : place.maxHeight }}
       // past the reading pane it's over the list and its pane edge (z-20): above them; in the pane, the draft's level
-      className={cn("absolute flex flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover animate-in fade-in-0 slide-in-from-bottom-1 duration-base", place.past > 0 ? "z-[21]" : "z-[6]", !pane.width && "invisible")}
+      className={cn("absolute flex flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base", place.past > 0 ? "z-[21]" : "z-[6]", !pane.width && "invisible")}
       onKeyDown={(e) => {
         // a popup's keys (its menu, its provenance: portaled, React still bubbles them here) aren't the card's
         if (e.key !== "Escape" || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest("[data-popup-open]")) return;

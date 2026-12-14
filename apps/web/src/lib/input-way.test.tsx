@@ -28,6 +28,20 @@ describe("what opened a surface: a key or a pointer (plan 460)", () => {
     expect(openedByKey()).toBe(false);
   });
 
+  it("a key in a mail's frame counts (its keys never reach the app's window); listening twice counts it once", () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const inner = frame.contentWindow!;
+    installInputWay(inner);
+    installInputWay(inner);
+    press();
+    inner.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(openedByKey()).toBe(true);
+    inner.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(openedByKey()).toBe(false);
+    frame.remove();
+  });
+
   it("a key long ago didn't open what arrives now (a notification, a mailto: link)", () => {
     key("e");
     expect(openedByKey(performance.now() + 5000)).toBe(false);

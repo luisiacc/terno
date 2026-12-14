@@ -277,6 +277,8 @@ export function TaskMenu({ acts, span, testPrefix, open: openProp, onOpenChange,
     onOpenChange?.(next);
   };
   const [picking, setPickingOwn] = useState(false);
+  // plan 460: "Pick a date…" chosen by Enter opens its picker at once (the app opens it, so its root never hears how)
+  const pickingStill = useOpenedByKey(picking);
   const setPicking = (next: boolean) => {
     setPickingOwn(next);
     onPicking?.(next);
@@ -311,7 +313,7 @@ export function TaskMenu({ acts, span, testPrefix, open: openProp, onOpenChange,
             if (!next) back();
           }}
         >
-          <PopoverContent anchor={moreRef} align="end" className="w-80" data-testid={`${testPrefix}-later-custom`} aria-label={t("dated.later")}>
+          <PopoverContent still={pickingStill} anchor={moreRef} align="end" className="w-80" data-testid={`${testPrefix}-later-custom`} aria-label={t("dated.later")}>
             <WhenForm
               start={laterStart(span, now)}
               before={span.before}

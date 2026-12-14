@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { Trash2 } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { openedByKey } from "~/lib/input-way";
 import type { Later } from "~/lib/send-later";
 import { finishComposeFocus } from "~/lib/compose";
 import { sendDraft } from "~/lib/compose";
@@ -54,6 +55,8 @@ export function PinnedDraft({ overList, beside }: {
 }) {
   const key = usePinned((s) => s.key);
   const focusSeq = usePinned((s) => s.focus);
+  // plan 460: mounted for each pin; ⌘Z bringing a discarded one back puts it there at once, its pin button slides it up
+  const [still] = useState(openedByKey);
   const d = useDrafts((s) => (key ? s.drafts[key] : undefined));
   const accounts = useApp((s) => s.accounts);
   const draftFocus = useApp((s) => (key && s.draftFocus?.key === key ? s.draftFocus : null));
@@ -138,7 +141,7 @@ export function PinnedDraft({ overList, beside }: {
       data-draft-key={key}
       style={{ bottom, maxHeight: draftMaxHeight(bottom) }}
       // beside a pinned answer, 28.5 rem: its foot (27.25 rem) still holds Generate's word on one line (composer/ai-slot)
-      className={cn("absolute right-3 z-[6] flex flex-col", beside ? "w-[min(28.5rem,calc(100%-1.5rem))]" : "w-[min(32rem,calc(100%-1.5rem))]", "overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
+      className={cn("absolute right-3 z-[6] flex flex-col", beside ? "w-[min(28.5rem,calc(100%-1.5rem))]" : "w-[min(32rem,calc(100%-1.5rem))]", "overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
     >
       <form
         ref={rootRef}

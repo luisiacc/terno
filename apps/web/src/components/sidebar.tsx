@@ -357,11 +357,14 @@ function SectionTitle({ children, action }: { children: React.ReactNode; action?
   );
 }
 
-/** Atelier: "New message" as an outlined button at the top of the sidebar, its key beside it. */
+/**
+ * Atelier: "New message" as an outlined button at the top of the sidebar, its key beside it. Plan 460: it gives when
+ * pressed, as `Button` does (0.98); its hit area runs 4 px past it, so a press at its edge still lands once it's smaller.
+ */
 function ComposeOutline() {
   return (
     <div className="shrink-0 px-2 pb-3">
-      <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose flex h-9 w-full items-center gap-2.5 rounded-lg bg-card px-3 text-left text-foreground shadow-raised transition-[background-color,box-shadow] hover:bg-muted">
+      <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose relative flex h-9 w-full items-center gap-2.5 rounded-lg bg-card px-3 text-left text-foreground shadow-raised transition-[background-color,box-shadow,scale] hover:bg-muted press:scale-[0.98] after:absolute after:-inset-1">
         <SquarePen className="size-4 text-primary" />
         <span className="min-w-0 flex-1 truncate">{t("compose.newMessage")}</span>
         <Shortcut keys="c" />
@@ -373,6 +376,7 @@ function ComposeOutline() {
 /**
  * Lumen and Relief: "Compose" as a soft raised pill, modest beside the mail: the solid fill is for the one action of the task at
  * hand (Send, Archive). How far it stands up is the design's depth (plan 208: Relief's is the reference's rimmed Share pill).
+ * Plan 460: it presses as the outlined one does.
  */
 function ComposePill() {
   return (
@@ -380,7 +384,7 @@ function ComposePill() {
       <Tooltip>
         <TooltipTrigger
           render={
-            <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose flex h-9 w-full items-center gap-2.5 rounded-full border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) pr-3 pl-2 text-left text-foreground shadow-(--depth-raised) [text-shadow:var(--emboss)] transition-colors outline-none hover:border-(--depth-edge-firm) hover:bg-muted focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+            <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose relative flex h-9 w-full items-center gap-2.5 rounded-full border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) pr-3 pl-2 text-left text-foreground shadow-(--depth-raised) [text-shadow:var(--emboss)] transition-[color,background-color,border-color,scale] outline-none hover:border-(--depth-edge-firm) hover:bg-muted focus-visible:ring-2 focus-visible:ring-sidebar-ring press:scale-[0.98] after:absolute after:-inset-1">
               <span className="flex size-(--icon-nav) items-center justify-center text-muted-foreground">
                 <SquarePen className="size-(--icon-nav)" />
               </span>

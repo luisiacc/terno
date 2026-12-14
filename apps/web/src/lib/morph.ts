@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { motionMs, useAppearance } from "~/lib/appearance";
+import { openedByKey } from "~/lib/input-way";
 
 interface Transition {
   /** rejects when the browser skips the transition (a newer one, a duplicate name, a hidden window): the update runs anyway */
@@ -59,8 +60,16 @@ export function morph(update: () => void, pairs: readonly MorphPair[] = []): voi
     });
 }
 
-/** Plan 251: the layout changes between the digest's page and its list beside (Split only): the list glides across. */
-export const digestMorph = (update: () => void): void => (useAppearance.getState().layout === "list" ? update() : morph(update));
+/**
+ * Plan 251: the layout changes between the digest's page and its list beside (Split only): the list glides across. Plan
+ * 457: by a key (Enter on a row, Escape back) it's at once, ending a glide a click had started.
+ */
+export const digestMorph = (update: () => void): void => {
+  if (useAppearance.getState().layout === "list") return update();
+  if (!openedByKey()) return morph(update);
+  running?.skipTransition();
+  update();
+};
 
 /** Plan 281: resolves once the running morph (if any) has finished, so a change that follows doesn't cut it short. */
 export function morphSettled(): Promise<void> {

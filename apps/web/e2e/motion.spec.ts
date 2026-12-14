@@ -194,6 +194,8 @@ async function exerciseLoading(page: Page, server: DevServer) {
   await page.getByTestId("ai-prompt").fill("archiva los correos de uber.com");
   await page.getByTestId("ai-generate").click();
   await expect(page.getByTestId("ai-generate").locator(".animate-spin")).toBeVisible();
+  // plan 460: the arc turns in 750 ms (a quicker turn reads as a quicker wait)
+  if ((await page.locator("html").getAttribute("data-motion")) === "on") expect(await page.getByTestId("ai-generate").locator(".animate-spin").evaluate((el) => getComputedStyle(el).animationDuration)).toBe("0.75s");
   await frames(page);
   releaseAi();
   await page.keyboard.press("Escape");
@@ -873,6 +875,66 @@ test.describe("plan 460, second pass: what a key or typing opens is there at onc
       expect(moved(await movesSeen(page), /@nav-account-hidden-/)).toEqual([]);
     });
   });
+});
+
+test.describe("plan 460, third pass: what a key brings back or opens is there at once", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("a pinned draft ⌘Z brings back, the print sheet ⌘P opens", async ({ app: page }) => {
+    const moved = (seen: string[], re: RegExp) => seen.filter((m) => re.test(m));
+    await scenario("a draft pinned by its button slides up; z bringing it back after a discard puts it there at once", async () => {
+      await rows(page).first().click();
+      await focusList(page);
+      await page.keyboard.press("r");
+      await expect(page.getByTestId("compose-body")).toBeFocused();
+      await page.keyboard.type("Hola, lo reviso mañana.");
+      await watchMoves(page);
+      await page.getByTestId("composer").getByRole("button", { name: /^Pin/ }).click();
+      const card = page.getByTestId("pinned-draft");
+      await expect(card).toBeVisible();
+      expect(moved(await movesSeen(page), /@pinned-draft$/).length).toBeGreaterThan(0);
+      await card.getByRole("button", { name: /^(Discard|Delete)/ }).click();
+      await expect(card).toHaveCount(0);
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("z");
+      await expect(card).toBeVisible();
+      expect(moved(await movesSeen(page), /@pinned-draft$/)).toEqual([]);
+      await card.getByRole("button", { name: /^(Discard|Delete)/ }).click();
+      await expect(card).toHaveCount(0);
+    });
+    await scenario("⌘P: the print sheet is there at once; Print chosen with the pointer from More still moves it in", async () => {
+      await rows(page).nth(1).click();
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("ControlOrMeta+p");
+      await expect(page.getByTestId("print-sheet")).toBeVisible();
+      expect(moved(await movesSeen(page), /@print-sheet$/)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("print-sheet")).toHaveCount(0);
+      await page.getByTestId("action-more").click();
+      await watchMoves(page);
+      await page.getByTestId("action-print").click();
+      await expect(page.getByTestId("print-sheet")).toBeVisible();
+      expect(moved(await movesSeen(page), /@print-sheet$/).length).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("print-sheet")).toHaveCount(0);
+    });
+  });
+
+  for (const design of ["atelier", "lumen"] as const)
+    test.describe(design, () => {
+      test.use({ design });
+      test("the compose button gives under the press, and a press at its very edge still opens a message", async ({ app: page }) => {
+        const button = page.getByTestId("compose-button").locator("visible=true").first();
+        const box = (await button.boundingBox())!;
+        await page.mouse.move(box.x + 1, box.y + 1);
+        await page.mouse.down();
+        await expect.poll(() => button.evaluate((el) => getComputedStyle(el).scale)).toBe("0.98");
+        await page.mouse.up();
+        await expect(page.getByRole("form", { name: "New message" })).toBeVisible();
+      });
+    });
 });
 
 test.describe("plan 460: List's page by a key or a click", () => {

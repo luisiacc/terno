@@ -2,8 +2,11 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 let motion = 75;
-vi.mock("~/lib/appearance", () => ({ motionMs: () => motion }));
-const { morph } = await import("./morph");
+let layout = "split";
+let keyed = false;
+vi.mock("~/lib/appearance", () => ({ motionMs: () => motion, useAppearance: { getState: () => ({ layout }) } }));
+vi.mock("~/lib/input-way", () => ({ openedByKey: () => keyed }));
+const { digestMorph, morph } = await import("./morph");
 
 /** A scroller 0–300 (its foot bar's 60 as scroll padding) and rows laid at these tops, 40 tall. */
 function rows(tops: number[]): HTMLElement[] {
@@ -35,6 +38,8 @@ let pending: (() => void) | null;
 
 beforeEach(() => {
   motion = 75;
+  layout = "split";
+  keyed = false;
   calls = 0;
   skipped = 0;
   pending = null;
@@ -197,4 +202,32 @@ test("a transition the browser skips (another change, a duplicate name, a hidden
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
+});
+
+test("plan 460: digestMorph by a click glides; by a key it changes at once, and ends a glide a click started", async () => {
+  rows([0]);
+  const clicked = vi.fn();
+  digestMorph(clicked);
+  expect(calls).toBe(1);
+  pending!();
+  expect(clicked).toHaveBeenCalledOnce();
+  finish();
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r));
+  // nothing running now: a key still starts no transition
+  keyed = true;
+  const pressed = vi.fn();
+  digestMorph(pressed);
+  expect(pressed).toHaveBeenCalledOnce();
+  expect(calls).toBe(1);
+  // a click's glide under way, then a key: it's ended, the key's change goes at once
+  keyed = false;
+  digestMorph(vi.fn());
+  expect(calls).toBe(2);
+  keyed = true;
+  const after = vi.fn();
+  digestMorph(after);
+  expect(after).toHaveBeenCalledOnce();
+  expect(skipped).toBe(1);
+  finish();
 });

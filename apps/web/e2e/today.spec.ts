@@ -977,13 +977,35 @@ test.describe("What matters and its digest (plan 145)", () => {
       // another row from the column: no transition (only the reader changes)
       await page.locator("[data-place=column] [data-testid=digest-open]").nth(2).click();
       await expect(page.getByTestId("reader-subject")).not.toHaveText(subject);
-      // Esc: back, one transition more
-      await page.keyboard.press("Escape");
+      // the reader's ×: back, one transition more
+      await page.getByTestId("reader-close").click();
       await expect(page.locator("[data-testid=digest-page][data-place=column]")).toHaveCount(0);
       await expect(page.getByTestId("digest-page")).toBeVisible();
       await expect.poll(async () => (await transitions()).length).toBe(4);
       // and the names are gone once it's over
       await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-morph]")].some((el) => el.style.getPropertyValue("view-transition-name")))).toBe(false);
+      // plan 460: Esc goes back at once, no transition (a key is never animated)
+      await page.getByTestId("digest-open").nth(1).click();
+      await expect(page.locator("[data-testid=digest-page][data-place=column]")).toBeVisible();
+      await expect.poll(async () => (await transitions()).length).toBe(6);
+      // (once that glide is over: a key meanwhile ends it either way)
+      await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-morph]")].some((el) => el.style.getPropertyValue("view-transition-name")))).toBe(false);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-testid=digest-page][data-place=column]")).toHaveCount(0);
+      await expect(page.getByTestId("digest-page")).toBeVisible();
+      expect((await transitions()).length).toBe(6);
+      // and from inside a designed mail's frame (its keys reach the app only by forwarding)
+      const designed = (await page.getByTestId("digest-subject").nth(3).innerText()).trim();
+      sqlDb(server.backend.store).run("UPDATE message_bodies SET body_html = ? WHERE message_id IN (SELECT id FROM messages WHERE subject = ?)", "<p><a href=\"https://example.test/issue\">Designed issue</a></p>", designed);
+      await page.getByTestId("digest-open").nth(3).click();
+      await expect.poll(async () => (await transitions()).length).toBe(8);
+      await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-morph]")].some((el) => el.style.getPropertyValue("view-transition-name")))).toBe(false);
+      const link = page.getByTestId("message").last().locator("iframe").contentFrame().getByRole("link", { name: "Designed issue" });
+      await link.focus();
+      await expect(link).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-testid=digest-page][data-place=column]")).toHaveCount(0);
+      expect((await transitions()).length).toBe(8);
     });
   });
 

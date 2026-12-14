@@ -2,6 +2,7 @@ import { cidImageSources, type AttachmentInfo, type MessageDetail } from "@terno
 import DOMPurify from "dompurify";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { frameHeight, rememberHeight } from "~/lib/frame-heights";
+import { installInputWay } from "~/lib/input-way";
 import { createPortal, flushSync } from "react-dom";
 import FullMessage from "./full-message";
 import { FullMessageBoundary, useMailReaderView } from "./mail-reader-view";
@@ -490,6 +491,8 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           } else forwardNavKey(event);
         };
         d.addEventListener("keydown", onNavKey);
+        // plan 460: a key or a press in the mail counts as the window's do (what Escape opens from here is there at once)
+        if (d.defaultView) installInputWay(d.defaultView);
         d.addEventListener("mouseup", forwardMouseNav, true);
         // a press in the mail is a press in the reader (its own capture never sees this document)
         d.addEventListener("pointerdown", chooseOpenThread, true);

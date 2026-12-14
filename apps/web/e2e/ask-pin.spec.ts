@@ -116,6 +116,8 @@ test.describe("back to the answer, and the answer pinned (plan 165)", () => {
       await page.getByTestId("ask-pin").click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(card(page)).toBeVisible();
+      // plan 460: pinned with a click, it slides up into the corner
+      await expect(card(page)).toHaveClass(/\banimate-in\b/);
       await expect(card(page)).toHaveAccessibleName(`Pinned answer: ${question}`);
       await expect(page.getByTestId("pinned-ask-title")).toContainText(question);
       await expect(page.getByTestId("pinned-ask-body")).toBeFocused();
@@ -219,6 +221,14 @@ test.describe("back to the answer, and the answer pinned (plan 165)", () => {
       // the scroll ends lose its room
       await expect.poll(() => page.locator("[data-reader-scroller]").evaluate((el) => getComputedStyle(el).paddingBottom)).not.toBe("0px");
     });
+  });
+
+  test("plan 460: pinned by a key (Enter on the pin), the card is there at once", async ({ app: page, server }) => {
+    await answered(page, server);
+    await page.getByTestId("ask-pin").focus();
+    await page.keyboard.press("Enter");
+    await expect(card(page)).toBeVisible();
+    await expect(card(page)).not.toHaveClass(/\banimate-in\b/);
   });
 
   test("List: the card sits to the pinned draft's left at 1440 and in a narrow window; a source opened from the list's page keeps focus on the card", async ({ app: page, server }) => {
