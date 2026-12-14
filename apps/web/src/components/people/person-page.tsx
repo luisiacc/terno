@@ -3,14 +3,15 @@ import { formatNumber, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { Skeleton } from "@terno/ui/components/skeleton";
-import { ChevronLeft, Copy, SquarePen, Users } from "@terno/ui/icons";
+import { ChevronLeft, Copy, PinTop, SquarePen, Users } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { composeLanding } from "~/lib/compose";
 import { listDate } from "~/lib/format";
 import { leavePerson, morphName, notePagePlace, openFromPerson, pagePlaces, peopleFilter, peopleSolo, retryPage, takePageFocus } from "~/lib/people";
 import { PANE_TITLE, PANE_TITLE_TOP, READING_COLUMN } from "~/lib/pane-lines";
 import { getApp, setApp, useApp } from "~/state/app";
-import { usePeople } from "~/state/people";
+import { togglePersonPin } from "~/lib/people-pins";
+import { pinKeys, usePeople } from "~/state/people";
 import { useLayoutEffect, useRef, useState } from "react";
 import { SenderAvatar } from "../sender-avatar";
 import { copyAddress } from "../sender-menu-items";
@@ -150,6 +151,7 @@ function Body({ page }: { page: Page }) {
           <IconButton label={t("threadMenu.copyAddress")} data-testid="person-copy" onClick={() => copyAddress(page.email)}>
             <Copy />
           </IconButton>
+          <PersonPinButton personKey={page.key} email={page.email} name={page.name || page.email} />
         </div>
       </header>
       {/* plan 388: the brief, what's open between you in a sentence or two, made from the items below (no AI request) */}
@@ -237,5 +239,15 @@ function Body({ page }: { page: Page }) {
         )}
       </section>
     </>
+  );
+}
+
+/** Plan 456: pin them to People's top, or unpin; as the reader's Pin (plan 179): upright, in Star's yellow while pinned. */
+function PersonPinButton({ personKey, email, name }: { personKey: string; email: string; name: string }) {
+  const pinned = usePeople((s) => pinKeys(s.pins).includes(personKey));
+  return (
+    <IconButton label={t(pinned ? "actions.unpin" : "actions.pin")} shortcut="p" aria-pressed={pinned} data-testid="person-pin" onClick={() => void togglePersonPin(email, name)} className={cn(pinned && "text-star hover:text-star")}>
+      <PinTop className={cn(pinned && "fill-star")} />
+    </IconButton>
   );
 }

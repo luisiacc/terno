@@ -87,6 +87,55 @@ describe("the person being worked on", () => {
   });
 });
 
+describe("plan 456: people pinned to the top", () => {
+  const ana = open("ana@x.test", "Ana Ruiz", [waiting(1, "Phase 2")]);
+  const bo = open("bo@x.test", "Bo", [waiting(2, "Deck")]);
+  const marco = { name: "Marco Bell", email: "Marco@x.test", key: "marco@x.test", last: 5, written: true };
+  const list: PeopleList = { open: [ana, bo], everyone: [marco, { name: "Ana Ruiz", email: "ana@x.test", key: "ana@x.test", last: 3, written: true }], everyoneVersion: 1, index: "ready" };
+  const ids = (rows: ReturnType<typeof peopleRows>) => rows.map((r) => (r.kind === "heading" ? `#${r.id}` : r.key));
+
+  it("Pinned first, in the pins' order, under its heading; each once (out of Open and Everyone)", () => {
+    const pins = [{ email: "Marco@x.test", name: "Marco" }, { email: "ana@x.test", name: "Ana" }];
+    const read = { ...list, pinned: [{ key: "marco@x.test", email: "Marco@x.test", name: "Marco Bell", open: null }, { key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", open: ana }] };
+    const rows = peopleRows(read, "", null, null, "longest", pins);
+    expect(ids(rows)).toEqual(["#pinned", "marco@x.test", "ana@x.test", "#open", "bo@x.test"]);
+    // an open pinned person's row has what's open with them, as in Open
+    expect(rows[2]).toMatchObject({ open: ana, openCount: 1 });
+    // Open's count is of who it draws
+    expect(rows[3]).toMatchObject({ count: 1 });
+  });
+
+  it("a date filter doesn't empty a pinned row: what's open with them comes with the pin (the list's Open hasn't them)", () => {
+    const read: PeopleList = { ...list, open: [bo], pinned: [{ key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", open: ana }] };
+    const rows = peopleRows(read, "", null, null, "longest", [{ email: "ana@x.test", name: "" }]);
+    expect(rows[1]).toMatchObject({ key: "ana@x.test", open: ana });
+  });
+
+  it("pinned since the list was read: drawn from Open, Everyone, else the pin itself (its name, else its address)", () => {
+    const pins = [{ email: "bo@x.test", name: "" }, { email: "Marco@x.test", name: "" }, { email: "zoe@x.test", name: "Zoe" }, { email: "yan@x.test", name: "" }];
+    const rows = peopleRows(list, "", null, null, "longest", pins);
+    expect(ids(rows)).toEqual(["#pinned", "bo@x.test", "marco@x.test", "zoe@x.test", "yan@x.test", "#open", "ana@x.test"]);
+    expect(rows[1]).toMatchObject({ open: bo });
+    expect(rows[3]).toMatchObject({ name: "Zoe", open: null });
+    expect(rows[4]).toMatchObject({ name: "yan@x.test" });
+  });
+
+  it("one the list leaves out (your own address) isn't drawn; none while searching", () => {
+    const read = { ...list, pinned: [], pinnedOut: ["me@x.test"] };
+    expect(ids(peopleRows(read, "", null, null, "longest", [{ email: "me@x.test", name: "Me" }]))).toEqual(["#open", "ana@x.test", "bo@x.test", "#everyone", "marco@x.test"]);
+    const hits = { hits: [{ ...marco, open: 0 }], index: "ready" as const };
+    expect(ids(peopleRows(list, "mar", hits, null, "longest", [{ email: "Marco@x.test", name: "" }]))).toEqual(["marco@x.test"]);
+  });
+
+  it("a hold on a pinned person is no place in Open; a hold elsewhere counts Open as drawn", () => {
+    const pins = [{ email: "ana@x.test", name: "" }];
+    expect(ids(peopleRows(list, "", null, { key: "ana@x.test", index: 1 }, "longest", pins))).toEqual(["#pinned", "ana@x.test", "#open", "bo@x.test", "#everyone", "marco@x.test"]);
+    // Bo held at 0 of Open as drawn (Ana pinned out of it): still first after his item goes
+    const done = { ...list, open: [ana], everyone: [...list.everyone!, { name: "Bo", email: "bo@x.test", key: "bo@x.test", last: 1, written: true }] };
+    expect(ids(peopleRows(done, "", null, { key: "bo@x.test", index: 0 }, "longest", pins)).slice(0, 4)).toEqual(["#pinned", "ana@x.test", "#open", "bo@x.test"]);
+  });
+});
+
 describe("what a search matched", () => {
   it("each word at a word's start, accents and case aside", () => {
     expect(matchedParts("Andrés López", "lop")).toEqual([{ text: "Andrés ", hit: false }, { text: "Lóp", hit: true }, { text: "ez", hit: false }]);

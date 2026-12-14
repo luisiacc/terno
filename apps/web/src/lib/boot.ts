@@ -11,6 +11,7 @@ import { reconcileAccounts, rememberFocus, restoredFocus } from "~/lib/account-f
 import { installSpaces, restoredSpace, spaceAccounts } from "~/lib/spaces";
 import { reconcileAccountsUi } from "~/lib/account-ui-storage";
 import { followNewAccounts, followSettings as followSidebarAccounts } from "~/lib/sidebar-accounts";
+import { followPeoplePins } from "~/lib/people-pins";
 import { setSyncProgress } from "~/state/sync-progress";
 import { localized } from "~/lib/i18n";
 import { t } from "@terno/i18n";
@@ -81,6 +82,8 @@ export async function boot(): Promise<void> {
     rememberFocus();
     // plan 443: Accounts collapsed and the accounts kept in view, from the settings as they change; a new account opens it
     followSidebarAccounts();
+    // plan 456: the people pinned to People's top, as the settings change them (another window, another device)
+    followPeoplePins();
     followNewAccounts(b.accounts);
     // plan 326: spaces as the backend changes them, the active one remembered, its counts
     installSpaces();

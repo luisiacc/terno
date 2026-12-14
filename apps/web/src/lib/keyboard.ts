@@ -32,7 +32,7 @@ import { printCommand } from "~/lib/print-open";
 import { checkForUpdates } from "~/lib/updates";
 import { closeEmptySearch, focusRows, focusSearch, listScroller } from "~/components/thread-list";
 import { closeFeedConversation } from "~/lib/feed-pane";
-import { backToRow, clearPeopleSearch, closePersonConversation, focusPeopleSearch, leavePerson, movePerson, openPeople, personKeyAct, personWrite, returnFromPeople } from "~/lib/people";
+import { backToRow, clearPeopleSearch, closePersonConversation, focusPeopleSearch, leavePerson, movePerson, openPeople, personKeyAct, personWrite, pinPersonHere, returnFromPeople } from "~/lib/people";
 import { popupOpen } from "~/components/composer/controller";
 import { feedPlace, feedScroller, focusFeed, openFeedKeyRow } from "~/lib/feed-focus";
 import { snackbarControls } from "~/components/category-snackbar";
@@ -55,7 +55,7 @@ import { openFind, stepMatches } from "~/lib/reader-find";
 /** Toggles act once per press: no key repeat, and the desktop menu's echo of a key just handled is dropped. */
 // (plan 333: ⌘⇧K held down asks once: a repeat would open and close Ask, or stack its snack; Help → Command Palette shows
 // ⌘K as its accelerator, so the menu may echo the key, in either order: the second within ECHO_MS is dropped)
-const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open", "palette.open"]);
+const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open", "palette.open", "thread.pin"]);
 const ECHO_MS = 300;
 const lastKey = new Map<Command, number>();
 const lastMenu = new Map<Command, number>();
@@ -318,7 +318,8 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "thread.trash": () => void act("trash"),
   "thread.spam": () => void act("spam"),
   "thread.star": () => toggleStar(),
-  "thread.pin": () => hasTargets() && togglePin(),
+  // plan 456: in People, the person (a conversation open over their page keeps p for itself)
+  "thread.pin": () => (hasTargets() ? togglePin() : pinPersonHere()),
   "thread.markRead": () => void act("markRead"),
   "thread.markUnread": () => void act("markUnread"),
   "thread.toggleRead": () => toggleRead(),

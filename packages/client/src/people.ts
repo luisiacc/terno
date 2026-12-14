@@ -1,4 +1,4 @@
-import { inAllInbox, isPersonRequest, orderPeopleOpen, personItemAhead, personItemBack, personItemSince, type PeopleIndexState, type PeopleList, type PeopleOpenOrder, type PeopleSearch, type PersonEntry, type PersonItem, type PersonOpen, type PeopleFilter } from "@terno/core";
+import { inAllInbox, isPersonRequest, orderPeopleOpen, personItemAhead, personItemBack, personItemSince, personKey, type PersonPin, type PinnedPerson, type PeopleIndexState, type PeopleList, type PeopleOpenOrder, type PeopleSearch, type PersonEntry, type PersonItem, type PersonOpen, type PeopleFilter } from "@terno/core";
 import { t } from "@terno/i18n";
 import { laterChoices, laterPresets, taskOf } from "./dated";
 import { listDate } from "./format";
@@ -84,15 +84,17 @@ export interface PeopleHeld {
 
 /** One row of People's list: a heading, or a person (with what's open, or what the index knows of them). */
 export type PeopleRow =
-  | { kind: "heading"; id: "open" | "everyone" | "hits"; count: number }
+  | { kind: "heading"; id: "pinned" | "open" | "everyone" | "hits"; count: number }
   | { kind: "person"; id: string; key: string; email: string; name: string; last: number; open: PersonOpen | null; openCount: number };
 
 /**
- * The list's rows: the hits while something is typed (one section, no heading), else Open then Everyone, each under its
- * heading, a heading only over rows, Open in the order chosen. An Everyone entry's row is made once (the same object while
- * the entry is), so a reload that kept Everyone draws none of its rows again.
+ * The list's rows: the hits while something is typed (one section, no heading), else Pinned (plan 456), Open, then
+ * Everyone, each under its heading, a heading only over rows, Open in the order chosen. A pinned person shows once, in
+ * Pinned. An Everyone entry's row is made once (the same object while the entry is), and so is a pinned person's, so a
+ * reload that kept them draws none of their rows again. `pins`: the pins as the user has them now (a change shows at once,
+ * before the list read with it answers).
  */
-export function peopleRows(list: PeopleList | null, query: string, hits: PeopleSearch | null, held: PeopleHeld | null, order: PeopleOpenOrder): PeopleRow[] {
+export function peopleRows(list: PeopleList | null, query: string, hits: PeopleSearch | null, held: PeopleHeld | null, order: PeopleOpenOrder, pins: readonly PersonPin[] = NO_PINS): PeopleRow[] {
   const rows: PeopleRow[] = [];
   if (query.trim()) {
     if (!hits) return rows;
@@ -105,10 +107,18 @@ export function peopleRows(list: PeopleList | null, query: string, hits: PeopleS
     return rows;
   }
   if (!list) return rows;
-  const openRows: PeopleRow[] = orderedOpen(list.open, order).map((p) => ({ kind: "person", id: p.key, key: p.key, email: p.email, name: p.name, last: 0, open: p, openCount: p.items.length }));
+  const pinnedRows = pinRows(list, pins);
+  const pinned = new Set(pinKeys(pins));
+  const openRows: PeopleRow[] = openShown(list, order, pinned).map((p) => ({ kind: "person", id: p.key, key: p.key, email: p.email, name: p.name, last: 0, open: p, openCount: p.items.length }));
   const open = new Set(list.open.map((p) => p.key));
-  // the person being worked on stays where their row was (with nothing open now, it says so)
-  if (held) {
+  for (const key of pinned) open.add(key);
+  if (pinnedRows.length) {
+    rows.push({ kind: "heading", id: "pinned", count: pinnedRows.length });
+    rows.push(...pinnedRows);
+  }
+  // the person being worked on stays where their row was (with nothing open now, it says so); a pinned one has no place
+  // in Open to keep
+  if (held && !pinned.has(held.key)) {
     const at = openRows.findIndex((r) => r.id === held.key);
     const entry = list.everyone?.find((p) => p.key === held.key);
     const row = at >= 0 ? openRows.splice(at, 1)[0] : entry ? ({ kind: "person", id: entry.key, key: entry.key, email: entry.email, name: entry.name || entry.email, last: entry.last, open: { key: entry.key, email: entry.email, name: entry.name || entry.email, items: [], since: null }, openCount: 0 } as PeopleRow) : null;
@@ -119,7 +129,7 @@ export function peopleRows(list: PeopleList | null, query: string, hits: PeopleS
   }
   if (openRows.length) {
     // (who has only what's put off sits at Open's end, not counted with it)
-    rows.push({ kind: "heading", id: "open", count: openNow(list) });
+    rows.push({ kind: "heading", id: "open", count: openRows.filter((r) => r.kind === "person" && r.open?.since != null).length });
     rows.push(...openRows);
   }
   // Everyone holds the open people too, at their places (so one whose last item goes falls in there): left out here
@@ -130,6 +140,58 @@ export function peopleRows(list: PeopleList | null, query: string, hits: PeopleS
     rows.push(...everyone);
   }
   return rows;
+}
+
+const NO_PINS: readonly PersonPin[] = [];
+const pinKeysOf = new WeakMap<readonly PersonPin[], readonly string[]>();
+/** The pins' keys, in their order (once per pins list). */
+export function pinKeys(pins: readonly PersonPin[]): readonly string[] {
+  let keys = pinKeysOf.get(pins);
+  if (!keys) pinKeysOf.set(pins, (keys = pins.map((p) => personKey(p.email))));
+  return keys;
+}
+
+/**
+ * Open as the list draws it (plan 456): in the order chosen, the pinned left out (they're in Pinned). Where a held row's
+ * index is counted.
+ */
+export function openShown(list: PeopleList, order: PeopleOpenOrder, pinned: ReadonlySet<string>): readonly PersonOpen[] {
+  const open = orderedOpen(list.open, order);
+  return pinned.size && open.some((p) => pinned.has(p.key)) ? open.filter((p) => !pinned.has(p.key)) : open;
+}
+
+const pinnedRowOf = new WeakMap<object, PeopleRow>();
+/**
+ * Pinned's rows, in the pins' order: each as the list read them (what's open with them in this filter, whatever its date),
+ * else, pinned since that read, from Open or Everyone, else from the pin itself (named as it was pinned). One the list
+ * leaves out (your own address; a filter of no account) isn't drawn.
+ */
+function pinRows(list: PeopleList, pins: readonly PersonPin[]): PeopleRow[] {
+  if (!pins.length) return [];
+  const read = new Map((list.pinned ?? []).map((p) => [p.key, p]));
+  const out = new Set(list.pinnedOut ?? []);
+  const keys = pinKeys(pins);
+  const rows: PeopleRow[] = [];
+  pins.forEach((pin, i) => {
+    const key = keys[i]!;
+    if (out.has(key)) return;
+    const p = read.get(key);
+    if (p) return void rows.push(pinnedRow(p));
+    const o = list.open.find((x) => x.key === key);
+    if (o) return void rows.push({ kind: "person", id: key, key, email: o.email, name: o.name, last: 0, open: o, openCount: o.items.length });
+    const entry = list.everyone?.find((x) => x.key === key);
+    if (entry) return void rows.push(entryRow(entry));
+    let row = pinnedRowOf.get(pin);
+    if (!row) pinnedRowOf.set(pin, (row = { kind: "person", id: key, key, email: pin.email, name: pin.name || pin.email, last: 0, open: null, openCount: 0 }));
+    rows.push(row);
+  });
+  return rows;
+}
+
+function pinnedRow(p: PinnedPerson): PeopleRow {
+  let row = pinnedRowOf.get(p);
+  if (!row) pinnedRowOf.set(p, (row = { kind: "person", id: p.key, key: p.key, email: p.email, name: p.name || p.email, last: 0, open: p.open, openCount: p.open?.items.length ?? 0 }));
+  return row;
 }
 
 /** Open in the order chosen, sorted once per list and order (a hold taken or let go doesn't sort again). */

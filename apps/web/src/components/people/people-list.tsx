@@ -1,4 +1,4 @@
-import { PEOPLE_SEARCH_MAX } from "@terno/core";
+import { PEOPLE_SEARCH_MAX, shortcutsFor } from "@terno/core";
 import { t } from "@terno/i18n";
 import { peopleAllAccounts, windowAccountList } from "~/state/space-scope";
 import { Button } from "@terno/ui/components/button";
@@ -7,7 +7,11 @@ import { Shortcut } from "@terno/ui/components/shortcut";
 import { cn } from "@terno/ui/lib/utils";
 import { LIST_BAR_ROOM } from "~/lib/pane-lines";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuShortcut, ContextMenuTrigger } from "@terno/ui/components/context-menu";
+import { PinTop } from "@terno/ui/icons";
+import { togglePersonPin } from "~/lib/people-pins";
+import { isMac } from "~/lib/select";
 import { LIST_TITLE } from "~/lib/list-title";
 import { listDate } from "~/lib/format";
 import { askLastEmails, enterPerson, enterSearch, inputCount, listInScope, morphName, peopleList, peopleSolo, refreshPeople, searchPeople, selectPerson } from "~/lib/people";
@@ -15,8 +19,8 @@ import { renderProbe } from "~/lib/render-probe";
 import { installScrollHairline } from "~/lib/scroll-hairline";
 import { useAppearance } from "~/lib/appearance";
 import { useDesign } from "~/lib/design";
-import { useApp } from "~/state/app";
-import { indexOf, matchedParts, peopleRows, usePeople, type PeopleRow } from "~/state/people";
+import { setApp, useApp } from "~/state/app";
+import { indexOf, matchedParts, peopleRows, pinKeys, usePeople, type PeopleRow } from "~/state/people";
 import { Marked } from "../match-mark";
 import { SenderAvatar } from "../sender-avatar";
 import { personItemSince } from "@terno/core";
@@ -74,8 +78,9 @@ function PeopleList({ wide }: { wide: boolean }) {
   const hits = usePeople((s) => s.hits);
   const held = usePeople((s) => s.held);
   const order = usePeople((s) => s.order);
+  const pins = usePeople((s) => s.pins);
   const selected = useApp((s) => s.person);
-  const rows = useMemo(() => peopleRows(state, query, hits, held, order), [state, query, hits, held, order]);
+  const rows = useMemo(() => peopleRows(state, query, hits, held, order, pins), [state, query, hits, held, order, pins]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -253,7 +258,13 @@ function PeopleList({ wide }: { wide: boolean }) {
             const row = rows[v.index]!;
             return (
               <li key={v.key} ref={virtualizer.measureElement} data-index={v.index} aria-setsize={rows.length} aria-posinset={v.index + 1} className={cn("absolute inset-x-0 top-0", row.kind !== "heading" && ROW_GAP)} style={{ transform: `translateY(${v.start}px)` }}>
-                {row.kind === "heading" ? <Heading row={row} /> : <PersonRow row={row} selected={row.key === selected} tabbable={row.key === tabKey} query={searching ? query : ""} lastEmail={row.open === null ? lastEmails.get(row.key) : undefined} />}
+                {row.kind === "heading" ? (
+                  <Heading row={row} />
+                ) : (
+                  <PersonRowMenu row={row}>
+                    <PersonRow row={row} selected={row.key === selected} tabbable={row.key === tabKey} query={searching ? query : ""} lastEmail={row.open === null ? lastEmails.get(row.key) : undefined} />
+                  </PersonRowMenu>
+                )}
               </li>
             );
           })}
@@ -287,8 +298,45 @@ function PeopleList({ wide }: { wide: boolean }) {
 export function Heading({ row }: { row: Extract<PeopleRow, { kind: "heading" }> }) {
   return (
     <h2 data-testid="people-heading" data-kind={row.id} className="px-3 pt-5 pb-1.5 text-sm font-medium text-muted-foreground">
-      {t(row.id === "open" ? "people.section.open" : "people.section.everyoneYouWrite")}
+      {t(row.id === "pinned" ? "people.section.pinned" : row.id === "open" ? "people.section.open" : "people.section.everyoneYouWrite")}
     </h2>
+  );
+}
+
+/**
+ * Plan 456: a person's row's right-click menu (and ⇧F10's, plan 106): Pin to top, or Unpin. Only the live list's rows (the
+ * first-run sample's are pictures). A row scrolled away while its menu is open leaves the app's keys free.
+ */
+function PersonRowMenu({ row, children }: { row: Extract<PeopleRow, { kind: "person" }>; children: ReactNode }) {
+  const pinned = usePeople((s) => pinKeys(s.pins).includes(row.key));
+  const open = useRef(false);
+  useEffect(() => () => {
+    if (open.current) setApp({ menuOpen: false });
+  }, []);
+  const keys = shortcutsFor("thread.pin", undefined, isMac)[0];
+  return (
+    <ContextMenu
+      onOpenChange={(next) => {
+        open.current = next;
+        setApp({ menuOpen: next });
+      }}
+    >
+      {/* (around the row: a right-click or ⇧F10 on its button reaches it) */}
+      <ContextMenuTrigger data-context-menu render={<div />}>
+        {children}
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-52" data-testid="person-row-menu">
+        <ContextMenuItem data-testid={pinned ? "person-menu-unpin" : "person-menu-pin"} onClick={() => void togglePersonPin(row.email, row.name)}>
+          <PinTop className={cn(pinned && "fill-star text-star")} />
+          <span className="min-w-0 flex-1 truncate">{t(pinned ? "actions.unpin" : "actions.pin")}</span>
+          {keys && (
+            <ContextMenuShortcut>
+              <Shortcut keys={keys} />
+            </ContextMenuShortcut>
+          )}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

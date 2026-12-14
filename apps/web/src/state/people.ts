@@ -1,4 +1,4 @@
-import type { PeopleList, PeopleOpenOrder, PeopleSearch, PersonItem, PersonPage } from "@terno/core";
+import type { PeopleList, PeopleOpenOrder, PeopleSearch, PersonItem, PersonPage, PersonPin } from "@terno/core";
 import { peopleRows, type PeopleHeld, type PeopleRow } from "@terno/client/people";
 import { create } from "zustand";
 import { loadPeopleFilter, type PeopleFilterChoice } from "~/lib/people-filter";
@@ -44,12 +44,14 @@ export interface PeopleState {
   searchFailed: boolean;
   /** plan 354: Open's order (remembered on this device), applied where the rows are made */
   order: PeopleOpenOrder;
+  /** plan 456: the people pinned to the top as drawn (`lib/people-pins.ts` keeps them: the settings', a change shown at once) */
+  pins: readonly PersonPin[];
 }
 
-export const usePeople = create<PeopleState>(() => ({ list: null, query: "", hits: null, page: null, reading: null, failed: false, pageFailed: null, held: null, lastEmails: new Map(), lastRev: 0, laterPick: null, filter: loadPeopleFilter(), listScope: "", searchFailed: false, order: loadPeopleOrder() }));
+export const usePeople = create<PeopleState>(() => ({ list: null, query: "", hits: null, page: null, reading: null, failed: false, pageFailed: null, held: null, lastEmails: new Map(), lastRev: 0, laterPick: null, filter: loadPeopleFilter(), listScope: "", searchFailed: false, order: loadPeopleOrder(), pins: [] }));
 
-export { indexOf, matchedParts, openNow, orderedOpen, peopleRows, type PeopleRow } from "@terno/client/people";
+export { indexOf, matchedParts, openNow, openShown, orderedOpen, peopleRows, pinKeys, type PeopleRow } from "@terno/client/people";
 
-/** `peopleRows` of the state as it is now: what the list draws (Enter, j/k before the list has drawn). */
-export const peopleRowsNow = ({ list, query, hits, held, order }: PeopleState = usePeople.getState()): PeopleRow[] => peopleRows(list, query, hits, held, order);
+/** `peopleRows` of the state as it is now: what the list draws (Enter, j/k before the list has drawn), with the pins drawn. */
+export const peopleRowsNow = ({ list, query, hits, held, order, pins }: PeopleState = usePeople.getState()): PeopleRow[] => peopleRows(list, query, hits, held, order, pins);
 

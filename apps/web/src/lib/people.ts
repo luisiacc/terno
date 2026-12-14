@@ -11,10 +11,11 @@ import { focusReader } from "~/lib/pane-focus";
 import { noteOpen } from "~/lib/reminders";
 import { effectivePeopleFilter, savePeopleFilter, type PeopleFilterChoice } from "~/lib/people-filter";
 import { savePeopleOrder } from "~/lib/people-order";
+import { togglePersonPin } from "~/lib/people-pins";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
-import { orderedOpen, peopleRowsNow, usePeople, type PeopleRow } from "~/state/people";
+import { openShown, peopleRowsNow, pinKeys, usePeople, type PeopleRow } from "~/state/people";
 import { loadThread } from "~/state/threads";
 
 /**
@@ -96,9 +97,9 @@ export function setPeopleFilter(choice: PeopleFilterChoice): void {
  * new order; with nothing open now, where it was (so Open, and the keyboard on its heading, never go from under the user).
  */
 export function setPeopleOrder(order: PeopleOpenOrder): void {
-  const { order: was, held, list } = usePeople.getState();
+  const { order: was, held, list, pins } = usePeople.getState();
   if (was === order) return;
-  const at = held && list ? orderedOpen(list.open, order).findIndex((p) => p.key === held.key) : -1;
+  const at = held && list ? openShown(list, order, new Set(pinKeys(pins))).findIndex((p) => p.key === held.key) : -1;
   usePeople.setState({ order, held: held && (at >= 0 ? { key: held.key, index: at } : held) });
   savePeopleOrder(order);
 }
@@ -484,9 +485,12 @@ function shieldPointer(): void {
 /** The selected person's row is kept where it is in Open while they stay selected (an act may change their place). */
 function holdPerson(): void {
   const key = getApp().person;
-  const { list, held, order } = usePeople.getState();
+  const { list, held, order, pins } = usePeople.getState();
   if (key === null || held?.key === key || !list) return;
-  const index = orderedOpen(list.open, order).findIndex((p) => p.key === key);
+  // (Open as drawn: the pinned are in Pinned, which an act never reorders, plan 456)
+  const pinned = new Set(pinKeys(pins));
+  if (pinned.has(key)) return;
+  const index = openShown(list, order, pinned).findIndex((p) => p.key === key);
   if (index >= 0) usePeople.setState({ held: { key, index } });
 }
 
@@ -506,6 +510,27 @@ export function personKeyAct(action: "done" | "dismiss" | "later"): boolean {
     if (!more) return false;
     more.click();
   } else void actOnPersonItem(item, action);
+  return true;
+}
+
+/**
+ * Plan 456: p in People, with no conversation open over a page: the person the keyboard is on (a row), else the one
+ * selected, pinned to the top or unpinned. False when there's none.
+ */
+export function pinPersonHere(): boolean {
+  const s = getApp();
+  if (!s.people || s.selectedId !== null) return false;
+  const el = document.activeElement;
+  const onRow = el instanceof HTMLElement && el.dataset.testid === "person-row" ? el.dataset.key : undefined;
+  const key = onRow ?? s.person;
+  if (key == null) return false;
+  const row = (peopleList.rows?.() ?? peopleRowsNow()).find((r): r is Extract<PeopleRow, { kind: "person" }> => r.kind === "person" && r.key === key);
+  const page = usePeople.getState().page;
+  const who = row ? { email: row.email, name: row.name } : page?.key === key ? { email: page.email, name: page.name || page.email } : null;
+  if (!who) return false;
+  void togglePersonPin(who.email, who.name);
+  // (the keyboard stays with them: their row moves, and is drawn again where it lands)
+  if (onRow) afterDraw(() => void peopleList.toKey?.(key, true));
   return true;
 }
 
@@ -810,6 +835,11 @@ export function installPeople(): void {
   // People left, or another person chosen there: no way back to the conversation "Open in People" came from
   useApp.subscribe((s) => {
     if (cameFrom.at && (!s.people || s.person !== cameFrom.at.person)) cameFrom.at = null;
+  });
+  // plan 456: a pin changed (here, in another window, on another device): the list reads again, so a pinned person's row
+  // has what's open with them whatever its date
+  usePeople.subscribe((s, prev) => {
+    if (s.pins !== prev.pins && getApp().people) reread();
   });
   // plan 278's rules moved (who is a person): what People shows, read again
   client.on("personRules", () => {

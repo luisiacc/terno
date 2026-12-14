@@ -345,6 +345,65 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("person-page")).toBeVisible();
   });
 
+  await scenario("plan 456: pin people to the top: the row's menu, Undo, p on a row (what's open kept), the page's button, a reload, ⇧F10, axe", async () => {
+    const field = page.getByTestId("people-search");
+    const headings = page.getByTestId("people-heading");
+    // Marco, found by the search (far down Everyone): pinned from his hit, Pinned is first once the search is cleared,
+    // and he's in it once
+    await field.fill("marco");
+    await row(page, "Marco Bell").click({ button: "right" });
+    await page.getByTestId("person-menu-pin").click();
+    await field.fill("");
+    await expect(headings.first()).toHaveText("Pinned");
+    await expect(page.getByTestId("person-row").first()).toHaveAttribute("data-key", "marco@greenway.studio");
+    await expect(row(page, "Marco Bell")).toHaveCount(1);
+    await expect(page.getByTestId("snack").last()).toContainText("Pinned to the top");
+    // Undo: back in Everyone, no Pinned
+    await page.getByTestId("snack").last().getByRole("button", { name: /Undo/ }).click();
+    await expect(headings.first()).toHaveText("Open");
+    await expect(page.locator("[data-testid=people-heading][data-kind=pinned]")).toHaveCount(0);
+    // pinned again
+    await field.fill("marco");
+    await row(page, "Marco Bell").click({ button: "right" });
+    await page.getByTestId("person-menu-pin").click();
+    await field.fill("");
+    await expect(headings.first()).toHaveText("Pinned");
+    // p on Ana's row (she has something open): pinned, her row still says what's open, and the keyboard stays on it
+    await field.fill("ana r");
+    await row(page, "Ana Ruiz").focus();
+    await page.keyboard.press("p");
+    await expect(page.locator("[data-testid=person-row]:focus")).toHaveAttribute("data-key", "ana.ruiz@greenway.studio");
+    await expect(page.getByTestId("snack").last()).toContainText("Pinned to the top");
+    await field.fill("");
+    await expect(page.getByTestId("person-row").nth(0)).toHaveAttribute("data-key", "ana.ruiz@greenway.studio");
+    await expect(page.getByTestId("person-row").nth(1)).toHaveAttribute("data-key", "marco@greenway.studio");
+    await expect(row(page, "Ana Ruiz")).toHaveCount(1);
+    await expect(row(page, "Ana Ruiz")).not.toContainText(ana.email);
+    await axeBothModes(page, '[data-testid="people"]');
+    // ⇧F10 on the row: its menu, Unpin offered
+    await row(page, "Ana Ruiz").focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(page.getByTestId("person-menu-unpin")).toBeVisible();
+    await axeBothModes(page, '[data-testid="person-row-menu"]');
+    await page.keyboard.press("Escape");
+    // kept across a reload
+    await fresh(page);
+    await page.getByTestId("nav-people").click();
+    await expect(page.getByTestId("person-row").nth(0)).toHaveAttribute("data-key", "ana.ruiz@greenway.studio");
+    await expect(headings.first()).toHaveText("Pinned");
+    // the page's button says so and unpins
+    await row(page, "Marco Bell").click();
+    const button = page.getByTestId("person-pin");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(button).toHaveAccessibleName("Unpin");
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("person-row").nth(1)).not.toHaveAttribute("data-key", "marco@greenway.studio");
+    await row(page, "Ana Ruiz").click();
+    await page.getByTestId("person-pin").click();
+    await expect(page.locator("[data-testid=people-heading][data-kind=pinned]")).toHaveCount(0);
+  });
+
   await scenario("G P goes to People; Enter typed at once opens what's typed; Esc on a hit is the whole list again; C writes to the person", async () => {
     await page.getByTestId("nav-inbox").click();
     await page.keyboard.press("g");
