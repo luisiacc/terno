@@ -57,17 +57,20 @@ describe("plan 454: Back's edge is the screen's", () => {
 });
 
 describe("plan 455: a way set to None never starts the pan (Codex's code review, 1)", () => {
-  it("both ways: 14 pt either way starts it, nothing fails it", () => {
-    expect(panOffsets({ left: 82, right: 158 })).toEqual({ activeOffsetX: [-14, 14] });
+  it("both ways: 14 pt either way starts it, nothing sideways fails it", () => {
+    const both = panOffsets({ left: 82, right: 158 });
+    expect(both.activeOffsetX).toEqual([-14, 14]);
+    expect(both.failOffsetX[0]).toBeLessThan(-1000);
+    expect(both.failOffsetX[1]).toBeGreaterThan(1000);
   });
   it("one way: only it starts the pan, and 14 pt the other way fails it, so the list keeps the finger", () => {
     const rightOnly = panOffsets({ left: 82, right: 0 });
     expect(rightOnly.activeOffsetX[1]).toBe(14);
     expect(rightOnly.activeOffsetX[0]).toBeLessThan(-1000);
-    expect(rightOnly.failOffsetX![0]).toBe(-14);
-    expect(rightOnly.failOffsetX![1]).toBeGreaterThan(1000);
+    expect(rightOnly.failOffsetX[0]).toBe(-14);
+    expect(rightOnly.failOffsetX[1]).toBeGreaterThan(1000);
     const leftOnly = panOffsets({ left: 0, right: 158 });
     expect(leftOnly.activeOffsetX[0]).toBe(-14);
-    expect(leftOnly.failOffsetX![1]).toBe(14);
+    expect(leftOnly.failOffsetX[1]).toBe(14);
   });
 });

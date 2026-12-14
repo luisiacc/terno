@@ -24,10 +24,8 @@ export const backEdge = (inset: number): number => -Math.max(0, EDGE - inset);
  * finger (plan 455: Swipe left or right set to None, Codex's code review, 1) */
 export const START = 14;
 const NEVER = 1e5;
-export function panOffsets(s: Pick<SwipeSides, "left" | "right">): { activeOffsetX: [number, number]; failOffsetX?: [number, number] } {
-  const activeOffsetX: [number, number] = [s.right ? -START : -NEVER, s.left ? START : NEVER];
-  if (s.left && s.right) return { activeOffsetX };
-  return { activeOffsetX, failOffsetX: [s.right ? -NEVER : -START, s.left ? NEVER : START] };
+export function panOffsets(s: Pick<SwipeSides, "left" | "right">): { activeOffsetX: [number, number]; failOffsetX: [number, number] } {
+  return { activeOffsetX: [s.right ? -START : -NEVER, s.left ? START : NEVER], failOffsetX: [s.right ? -NEVER : -START, s.left ? NEVER : START] };
 }
 
 /** past this share of the row, letting go does the act */

@@ -106,9 +106,12 @@ function Swiped({ leading, trailing, more, inset = 0, children }: { leading?: Sw
     [commit],
   );
 
+  // plain keys: the worklets plugin refuses a spread in a gesture's config
+  const offsets = panOffsets({ left, right });
   const pan = usePanGesture({
     enabled: !gone,
-    ...panOffsets({ left, right }),
+    activeOffsetX: offsets.activeOffsetX,
+    failOffsetX: offsets.failOffsetX,
     failOffsetY: [-10, 10],
     // Back's edge, from the screen's (`inset`: how far in the row starts, a card's margin: plan 454)
     hitSlop: { left: backEdge(inset) },
