@@ -11,7 +11,10 @@ import { bodyPartText, type BodyPartSource } from "./body-parts";
 export const ASK_HEAD_CHARS = 400;
 export const ASK_AROUND_CHARS = 2000;
 export const ASK_MESSAGES_MAX = 30;
-/** Plan 369: reading every match, each message is shorter: a receipt says its amount near the top, a count needs only that it's there. */
+/**
+ * Plan 369: reading every match, each message is shorter when many must fit: a receipt says its amount near the top, a
+ * count needs only that it's there. The window grows to `ASK_AROUND_CHARS` as the budget allows.
+ */
 export const ASK_ALL_HEAD_CHARS = 600;
 export const ASK_ALL_AROUND_CHARS = 600;
 export const ASK_MAX_CHARS = 24_000 * 4;
@@ -162,7 +165,7 @@ const emailOf = (m: AskHeader): string => (m.rfcMessageId?.trim() ? `rfc:${m.rfc
  * the messages each query's whole predicate holds for (else the thread's newest), then each thread's newest for context;
  * with `all` (plan 369), every message that matched, newest first by date. One email in two accounts is read once, the
  * copy with text if one has it, before any place is taken (revision 3). Only stored visible text, with quotes removed:
- * the first 400 characters and up to 2,000 around a word (600 and 600 with `all`).
+ * the first 400 characters and up to 2,000 around a word (with `all`, 600 and what the budget gives each, 600 to 2,000).
  */
 export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Promise<AskPassages> {
   const all = req.reach === "all";
@@ -249,7 +252,10 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
 
   const budget = { left: READ_TOTAL_CHARS };
   const headChars = all ? ASK_ALL_HEAD_CHARS : ASK_HEAD_CHARS;
-  const aroundChars = all ? ASK_ALL_AROUND_CHARS : ASK_AROUND_CHARS;
+  // the short window is for a long read: eight shipping notices fit whole, and one cut at 1,200 lost its tracking code
+  // (the word found was the sender's, in the head); a few matches read as much as the best few would
+  const share = chosen.length ? Math.floor(req.maxChars / chosen.length) : 0;
+  const aroundChars = all ? Math.max(ASK_ALL_AROUND_CHARS, Math.min(ASK_AROUND_CHARS, share - headChars)) : ASK_AROUND_CHARS;
   let chars = 0;
   const messages: AskSource[] = [];
   for (const id of chosen) {

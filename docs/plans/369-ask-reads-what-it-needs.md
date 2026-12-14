@@ -152,3 +152,11 @@ Grades are by number: right, right but hedged ("at least" with the true number),
   | Not found | 3 | 2 | 5 / 3 |
   | Median time | 4.3 s | 4.4 s | the same |
 - **Cost.** An aggregate question costs about $0.07 against $0.04, because it reads more. The evals spent $18.88: aggregates $1.19, baseline $2.96, after $5.89, the 68 questions $5.62, judges $3.21.
+
+## Regression: a short list lost its codes (2026-12-13)
+
+The owner asked "get me all the recent temu tracking numbers they have sent me, from december only, give me a list with the tracking codes only and the date". On 2026-12-08 (prompt v9, the best few) the answer listed seven codes. On 2026-12-13 (v10) the planner read "a list" as `reach: "all"`, the same eight shipping notices were found, and the answer said they held no code.
+
+- **What happened.** Each `"all"` passage was its first 600 characters and 600 around the first word found. In Temu's notices that word is the sender's name, at character 72, inside the head, so the window added nothing past it: the passage ended at 1,200 and the code sits at about 1,234 ("El número de seguimiento asignado por GOFO es GFUS…"). Reading every match made eight emails shorter than reading the best few would.
+- **The fix.** The short window is for a long read only. `readPassages` gives each chosen message its share of `maxChars` and sizes the window to it, from 600 up to the 2,000 the best few get. 600 messages in 384k characters still read 600 each (the perf gate's numbers are unchanged); eight notices in the same room read 2,000 each.
+- **Tests.** A conformance case in both stores: three notices with the code past 1,200 characters and the searched word in the head, read with `"all"`, each passage holds its code (it fails without the fix). The 41-receipt case now states the budget that makes its windows short.

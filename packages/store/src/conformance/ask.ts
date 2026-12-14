@@ -48,7 +48,7 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
     const chain = (i: number, over: Partial<IncomingMessage>) => ({ subject: "Flat", providerMsgId: `t-${i}`, rfcMessageId: `t-${i}@x.test`, inReplyTo: i ? `t-${i - 1}@x.test` : null, references: i ? [`t-${i - 1}@x.test`] : [], date: NOW - 86_400_000 * (50 - i), ...over });
 
     describe("reading what the question needs (plan 369)", () => {
-      it("every match is read, past 30 and past six a thread, newest first by date, each shorter", async () => {
+      it("every match is read, past 30 and past six a thread, newest first by date, each shorter when many must fit", async () => {
         const { put, passages } = await setup();
         let thread = 0;
         const ids: number[] = [];
@@ -64,11 +64,25 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         expect(best.messages.length).toBeLessThanOrEqual(7);
         expect(best.omitted).toBe(true);
         const read: number[] = [];
-        const all = await passages([thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, onReading: (n) => read.push(n) });
+        // a budget with room for 41 short windows and no more
+        const all = await passages([thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 41 * (ASK_ALL_HEAD_CHARS + ASK_ALL_AROUND_CHARS), onReading: (n) => read.push(n) });
         expect(all.messages.map((m) => m.messageId)).toEqual([...ids.reverse(), old.id]);
         expect(read).toEqual([41]);
         expect(all.omitted).toBe(false);
         for (const m of all.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_ALL_HEAD_CHARS + ASK_ALL_AROUND_CHARS + 5);
+      });
+
+      it("a few matches read as far as the best few would: a code past 1,200 characters, the word found in the head", async () => {
+        const { put, passages } = await setup();
+        const threads: number[] = [];
+        for (let i = 0; i < 3; i++) {
+          // the shape of a Temu shipping notice: the sender's name up top, the code well past the head
+          const r = await put({ subject: `Order ${i} shipped`, providerMsgId: `ship-${i}`, rfcMessageId: `ship-${i}@x.test`, bodyText: `Temu ${"filler ".repeat(200)} Your tracking number is GFUS0000${i}. Track it in the app.` });
+          threads.push(r.thread);
+        }
+        const all = await passages(threads, [{ terms: ["temu"] }], { reach: "all", maxMessages: 600 });
+        expect(all.messages).toHaveLength(3);
+        for (const m of all.messages) expect(m.text).toMatch(/GFUS0000\d/);
       });
 
       it("one email in two accounts is read once, before any place is taken, and its copy isn't missing", async () => {
