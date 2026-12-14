@@ -1,0 +1,94 @@
+# Plan 460: motion polish (an Emil Kowalski pass)
+
+## The request
+
+> use /emil-design-eng skills to go thrue the entire desktop app and see what needs imrpovement
+
+then, on the audit's findings:
+
+> ok do those changes in a worktree and show me pictures of the before/after those changes for each change
+
+## What exists
+
+The motion system is already disciplined: one duration token (`--motion`, 0/50/75/100 ms), Motion Off and the OS's
+reduced motion honoured everywhere (globals.css), origin-aware menus and popovers (`origin-(--transform-origin)`), a
+0.98 press on `Button`, exits faster than entries, interruptible reflow, and navigation that never animates
+(`flash.ts`). The audit found refinements, not faults. Nothing here passes the 100 ms cap except the Pro welcome, which
+moves onto setup's existing exception (plan 306, 240 ms).
+
+## Design
+
+1. **The command palette never animates** (⌘K, opened hundreds of times a day). `DialogContent` takes `still`: neither
+   the panel nor its scrim gets the enter/exit classes, so Base UI mounts and unmounts it at once. `CommandDialog` passes
+   it; every other dialog keeps its motion.
+2. **Exits ease out.** `--motion-ease-in` (`cubic-bezier(0.4, 0, 1, 1)`, held the first frames, then snapped) becomes
+   `--motion-ease-out`, a strong ease-out (`cubic-bezier(0.23, 1, 0.32, 1)`); `--ease-exit` points at it, so menus,
+   popovers, dialogs, `Expand` and the row marks all leave at once rather than linger. The code chip's two uses of
+   the old token move with it.
+3. **The base curve is stronger**: `--motion-ease` from `cubic-bezier(0.2, 0.8, 0.2, 1)` to
+   `cubic-bezier(0.23, 1, 0.32, 1)`. Under a 75 ms cap the curve does all the work; more of the move lands in the first frame.
+4. **List's row hover swaps the unread dot and the checkbox by fading alone** (no scale, no spring, `--motion-fast`).
+   A pointer crossing the list fires it on every row. The scale and spring stay where they're rare: a selection
+   starting (`data-many`) and the avatar's own hover.
+5. **A snack replacing another fades in place.** The dock already slides in on its first appearance (its container's
+   transition); the keyed content no longer replays a slide on every replacement (`e e e`), only a fade.
+6. **What a key opened appears at once**: a new message (`c`) and List's page (Enter on a row). A small module,
+   `lib/input-way.ts`, keeps whether the user's last act was a key or a pointer (capture listeners, as `focus-ring.ts`);
+   the two surfaces read it once as they mount. A click still slides them in.
+7. **Tooltips after the first open with no fade**: `data-instant:animate-none` (Base UI marks a tooltip opened in the
+   provider's instant phase, or closed because a neighbour opened). The dead Radix `data-[state=delayed-open]` classes go.
+8. **`transition-all` names its properties** in `Badge` (drawn in every row), `Toggle` and `Switch`.
+9. **`CloseButton` presses in** (`scale-[0.96]`) as `Button` does; **a colour swatch presses in** (`scale-95`).
+10. **The radio's centre grows from half, fading** (`scale-50 opacity-0`), never from nothing.
+11. **The Pro welcome's check** starts at 0.8 on the spring, at setup's 240 ms (`--motion-setup`; 0 with motion off): a
+    rare celebration was over before it was seen at 75 ms.
+
+## Tests
+
+- `input-way.test.ts`: a key, then a pointer, then a key; modifiers alone change nothing.
+- `dialog` unit: `still` leaves no `animate-in`/`animate-out` on panel or scrim.
+- `motion.spec.ts` (e2e, real motion): ⌘K's palette starts no animation; `c` mounts the composer with no animation and a
+  click on New message still runs one; a second snack replacing a first starts no translate.
+- Existing unit tests for the touched components; typecheck and lint.
+- Pictures: a throwaway capture spec (not committed) slows animations to 5 % (CDP) and films each change before and after.
+
+## Performance
+
+No new work on a hot path: two capture listeners that write a module boolean; fewer animations overall. The row hover
+does less (opacity only).
+
+## Out of scope
+
+Height animations (Collapsible, Accordion, `Expand`): layout per frame, but at ≤ 100 ms on small content, and a
+transform can't stand in for height. Hover gating on `(hover: hover)`: touch only, web is low priority.
+
+## Revisions after the Codex review
+
+1. The Pro welcome past the cap: plan 306's exception is setup's alone. The owner asked for this change as proposed ("do
+   those changes", 2026-12-14), so the welcome takes setup's 240 ms; the comment says it's the owner's exception.
+2–3. **The radio change is dropped.** Both product radios (setup's layout choice, the palette cards) change the
+   appearance, which sets `data-theme-switching` and stops every transition: the centre never animates anywhere. The
+   slowed recording confirmed it (every frame identical). `controls.spec.ts` keeps asserting scale 0.
+4. List's slot has its own recipes (`FADE`, `PICK_FADE`); the avatar's keep `SWAP`/`PICK_SWAP`. A selection starting in
+   List's slot fades too, rather than mixing two durations on one element.
+5. The code chip keeps its choreography: `--motion-ease-in` stays, for it alone; only `--ease-exit` moves.
+6. ⌘K → Esc → R: `palette.spec.ts` runs unchanged against the still palette.
+7. Notifications and `mailto:` arrive with no input of their own: only a key within the last second counts
+   (`KEYED_MS`), so a shortcut long before never stills them.
+8. The e2e test presses a real row (pointerdown) for List's click path and checks List's page; `c` and the click are
+   checked on the composer.
+9. The snack test reads the keyed child's own slide, not the card's transition.
+10. A snack's first arrival keeps its slide (the room's card, which mounts open, still rises); only a replacement fades.
+11. `CloseButton` transitions `scale` and `opacity` (the draft's remove button drops its own `transition-opacity`).
+    **Button's press never animated:** its list named `transform`, and Tailwind 4's `scale-*` sets the `scale` property;
+    `scale` joins the list. The swatch's hover transitioned (`transition-transform` covers `scale`); it now names `scale`.
+12. The drag ghost reads `--motion-ease` (`motionToken`) instead of a copy of the curve.
+
+## What the pictures changed
+
+**The base curve stays.** Plotted, `cubic-bezier(0.2, 0.8, 0.2, 1)` and the proposed `cubic-bezier(0.23, 1, 0.32, 1)`
+are all but the same line: the motion ease already was a strong ease-out. Design 3 is withdrawn, and with it the
+filing pill's reversed curve (Codex's 12), which only followed from it.
+
+The pictures come from a throwaway spec (not committed) that slows animations to 5 % through CDP and films each change,
+on main and on this branch, plus a per-frame opacity trace of a closing menu at full speed.
