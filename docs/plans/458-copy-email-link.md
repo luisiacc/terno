@@ -113,3 +113,9 @@ Nothing runs until the item is chosen: the menus read what they already hold (`r
 3. **A conversation still loading gets its subject.** With neither the list's row nor the reader's details holding it (opened from a link or Ask), the title waits for the conversation's load inside the promised parts. Unit test: failed before.
 4. **The clipboard keeps what it had on failure**: the unit tests' clipboard only changes once every part arrives, and the "no link" and failed-lookup tests assert it's untouched.
 5. **The e2e no longer waits 15 s** on a "more messages" control three messages never show.
+
+## Follow-up: room above a section's label (the owner)
+
+> i tink we need a bit of margin above those mini title sections so everything doesn't look together
+
+The list row's More ▸ panel stacks "Similar mail" and "From <name>" right under the row before them, so a label read as one more row. A `Section` (`thread-menu.tsx`) that follows other rows now has 8 px above it (`not-first:mt-2` on its group); one that opens a panel has none. The label keeps its 2 px to its own rows, so it reads as theirs. Only this panel's sections: the other menus' labels follow a separator, which already gives them room. Checked in light and dark; `similar`, `person-rules`, `menu-corners`, `copy-mail-link`, `unsubscribe` and `selection` e2e pass.

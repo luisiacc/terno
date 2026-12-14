@@ -390,10 +390,13 @@ function SubRow({ icon, label, testId, variant, children }: { icon: ReactNode; l
   );
 }
 
-/** A panel's quiet section label; what's under it names itself (plan 158: the labels are small, the rows carry the words). */
+/**
+ * A panel's quiet section label; what's under it names itself (plan 158: the labels are small, the rows carry the words).
+ * After other rows it stands apart, so the label reads as the start of its own rows (the owner, plan 458's follow-up).
+ */
 function Section({ label, testId, children }: { label: string; testId?: string; children: ReactNode }) {
   return (
-    <ContextMenuGroup>
+    <ContextMenuGroup className="not-first:mt-2">
       <ContextMenuLabel data-testid={testId} className="h-6 truncate text-xs" title={label}>
         <span className="truncate">{label}</span>
       </ContextMenuLabel>
