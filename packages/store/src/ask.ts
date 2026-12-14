@@ -1,5 +1,8 @@
-import { ASK_ANSWER_MAX, ASK_QUERIES_JSON_MAX, ASK_SOURCE_HEADER_MAX, ASK_SOURCES_MAX, ASK_TITLE_MAX, askQueryWords, askReachOf, normalizeText, withoutQuotes, type AskCheck, type AskConversationSummary, type AskPlanQuery, type AskReach, type AskSourceRef, type AskTurn, type AskTurnStatus, type ResolvedSearch } from "@terno/core";
+import { ASK_ANSWER_MAX, ASK_QUERIES_JSON_MAX, ASK_SOURCE_HEADER_MAX, ASK_SOURCES_MAX, ASK_TITLE_MAX, askQueryWords, askReachOf, withoutQuotes, type AskCheck, type AskConversationSummary, type AskFind, type AskPlanQuery, type AskReach, type AskSourceRef, type AskTurn, type AskTurnStatus, type ResolvedSearch } from "@terno/core";
+import { selectPassages, type SelectItem } from "./ask-select";
 import { bodyPartText, type BodyPartSource } from "./body-parts";
+
+export { passageOf } from "./ask-select";
 
 /**
  * Plan 141: what Ask reads and keeps. Passages hold what a question needs from long mail (a lease clause may be in the
@@ -7,22 +10,24 @@ import { bodyPartText, type BodyPartSource } from "./body-parts";
  * machine only: not exported, not synced, not in search, not on MCP.
  */
 
-/** Rough tokens of 4 characters, as summaries size them. */
+/** What the best few read of one email: its start and the stretch around a word, or plan 453's chosen lines. */
 export const ASK_HEAD_CHARS = 400;
 export const ASK_AROUND_CHARS = 2000;
 export const ASK_MESSAGES_MAX = 30;
-/**
- * Plan 369: reading every match, each message is shorter when many must fit: a receipt says its amount near the top, a
- * count needs only that it's there. The window grows to `ASK_AROUND_CHARS` as the budget allows.
- */
-export const ASK_ALL_HEAD_CHARS = 600;
-export const ASK_ALL_AROUND_CHARS = 600;
+/** Plan 453: one email's passage at most, whatever the reach; the budget's share decides below it. */
+export const ASK_PASSAGE_MAX = ASK_HEAD_CHARS + ASK_AROUND_CHARS;
+/** Plan 369: a passage reading every match never falls below this while its share allows: a receipt and its amount. */
+export const ASK_PASSAGE_SHORT = 1200;
+/** Plan 453: below this a passage holds less than a line. */
+export const ASK_PASSAGE_MIN = 240;
 export const ASK_MAX_CHARS = 24_000 * 4;
 /** Messages one thread may hold of the 30, until every thread has had its turn. */
 const PER_THREAD = 6;
-/** How much of one message is read looking for a word, and of all of them together: past it the page says `incomplete`. */
+/** How much of one message is read, and of all of them together: past it the rest are their snippets, `incomplete`. */
 const READ_MESSAGE_CHARS = 512 * 1024;
 const READ_TOTAL_CHARS = 4 * 1024 * 1024;
+/** What's kept of one read to choose from, at least: a part already read is never thrown away below this. */
+const KEEP_MIN_CHARS = 16 * 1024;
 /** How much mail one query checks for its whole predicate, past what its index can answer. */
 export const ASK_MATCH_MESSAGES = 6000;
 /** Captured bodies' prepared parts one query scans, newest first (32 KB each). */
@@ -42,8 +47,10 @@ export interface AskPassageRequest {
   workParts?: number;
   /** plan 369: `all` reads every match, newest first, shorter; default `best`, the best few a thread at a time */
   reach?: AskReach;
-  /** what each message costs in the prompt beside its text (headers, label): an `all` window grows only into what's left */
+  /** what each message costs in the prompt beside its text (headers, label): a passage grows only into what's left */
   messageOverheadChars?: number;
+  /** plan 453: what fact the answer is, so the right part of each email is read */
+  find?: AskFind | null;
   /** how many it's about to read, once that's known and before any body is */
   onReading?: (count: number) => void;
 }
@@ -52,6 +59,8 @@ export interface AskSource extends AskSourceRef {
   text: string;
   /** what a follow-up cites when there's no text: its snippet */
   own: boolean;
+  /** plan 453: only part of the email is here (chosen lines, its snippet, or a read cut short) */
+  part?: boolean;
 }
 
 export interface AskPassages {
@@ -90,74 +99,32 @@ export interface AskPassageIo {
   headers(ids: readonly number[]): Promise<Map<number, AskHeader>>;
   /** the visible text; null: none here */
   text(messageId: number): Promise<string | BodyPartSource | null>;
-}
-
-const NOT_WORD = /[^\p{L}\p{N}]+/u;
-
-/**
- * Where a word starts in the raw text. NFKD can change a length, so a position through it is near enough for a window.
- * A phrase is its words side by side as search reads them, whatever lies between ("door code" holds "door: code").
- */
-function locate(text: string, words: readonly string[]): number {
-  const normalized = normalizeText(text);
-  let at = -1;
-  for (const word of words) {
-    const parts = normalizeText(word).split(NOT_WORD).filter(Boolean);
-    const i = parts.length > 1 ? normalized.search(new RegExp(parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^\\p{L}\\p{N}]+"), "u")) : normalized.indexOf(parts[0] ?? normalizeText(word));
-    if (i >= 0 && (at < 0 || i < at)) at = i;
-  }
-  if (at < 0) return -1;
-  return normalized.length === text.length ? at : Math.floor((at / normalized.length) * text.length);
-}
-
-/** Between a passage's head and a window apart from it. */
-const GAP = "\n…\n";
-
-/** The start of a message, and the stretch around the first word it was found by. */
-export function passageOf(text: string, words: readonly string[], headChars = ASK_HEAD_CHARS, aroundChars = ASK_AROUND_CHARS): string {
-  const head = text.slice(0, headChars);
-  const at = locate(text, words);
-  if (at < 0 || text.length <= headChars) return head;
-  const half = Math.floor(aroundChars / 2);
-  const from = Math.max(headChars, at - half);
-  if (from >= text.length) return head;
-  const around = text.slice(from, from + aroundChars);
-  return from === headChars ? head + around : head + GAP + around;
+  /** the store's own yield, so choosing among long bodies never holds the event loop */
+  yieldTo?: () => Promise<void>;
 }
 
 /**
- * Reads until a word turns up (and a window past it), or the message's limit. `budget` is what's left of the whole
- * read's work; running out is `partial`, never a stall.
+ * Plan 453: a body up to `limit` (whole parts: a part read is kept), the whole read's work counted in `budget`. `cut`:
+ * the body goes on past what's here.
  */
-async function readUntilFound(source: string | BodyPartSource, words: readonly string[], budget: { left: number }, signal?: { readonly aborted: boolean }, aroundChars = ASK_AROUND_CHARS): Promise<{ text: string; partial: boolean }> {
+async function readText(source: string | BodyPartSource, limit: number, budget: { left: number }, signal?: { readonly aborted: boolean }): Promise<{ text: string; cut: boolean }> {
   if (typeof source === "string") {
-    budget.left -= source.length;
-    return { text: source, partial: false };
+    budget.left -= Math.min(source.length, limit);
+    return source.length > limit ? { text: source.slice(0, limit), cut: true } : { text: source, cut: false };
   }
   let text = "";
-  let checked = 0;
-  let foundAt = -1;
-  const longest = Math.max(0, ...words.map((w) => w.length));
-  const limit = words.length ? READ_MESSAGE_CHARS : ASK_HEAD_CHARS * 4;
   try {
     for await (const part of bodyPartText(source)) {
-      if (signal?.aborted) return { text, partial: true };
+      if (signal?.aborted) return { text, cut: true };
       text += part;
       budget.left -= part.length;
-      if (foundAt < 0 && words.length) {
-        const start = Math.max(0, checked - longest);
-        const i = locate(text.slice(start), words);
-        if (i >= 0) foundAt = start + i;
-        checked = text.length;
-      }
-      if (foundAt >= 0 && text.length >= foundAt + aroundChars) return { text, partial: false };
-      if (text.length >= limit) return { text, partial: words.length > 0 && foundAt < 0 };
-      if (budget.left <= 0) return { text, partial: true };
+      // what follows isn't read to find out whether there is any: stopping here says there may be
+      if (text.length >= limit) return { text, cut: true };
     }
   } finally {
     source.close?.();
   }
-  return { text, partial: false };
+  return { text, cut: false };
 }
 
 const clipped = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
@@ -169,8 +136,8 @@ const emailOf = (m: AskHeader): string => (m.rfcMessageId?.trim() ? `rfc:${m.rfc
  * The messages for a question, in order: what older mail fetched; then, with `best`, thread by thread in rank order,
  * the messages each query's whole predicate holds for (else the thread's newest), then each thread's newest for context;
  * with `all` (plan 369), every message that matched, newest first by date. One email in two accounts is read once, the
- * copy with text if one has it, before any place is taken (revision 3). Only stored visible text, with quotes removed:
- * the first 400 characters and up to 2,000 around a word (with `all`, 600 and what the budget gives each, 600 to 2,000).
+ * copy with text if one has it, before any place is taken (revision 3). Only stored visible text, with quotes removed;
+ * plan 453 chooses which of it each email shows, within its share of the budget (`selectPassages`).
  */
 export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Promise<AskPassages> {
   const all = req.reach === "all";
@@ -252,38 +219,52 @@ export async function readPassages(req: AskPassageRequest, io: AskPassageIo): Pr
     const words = wordsOf.get(id);
     if (words) wordsOf.set(picked[held]!, new Set([...(wordsOf.get(picked[held]!) ?? []), ...words]));
   }
-  const chosen = picked.slice(0, req.maxMessages);
+  // plan 453: a passage shorter than a line says nothing: past what fits at that, the rest are left out and said to be
+  const chosen = picked.slice(0, Math.min(req.maxMessages, Math.max(1, Math.floor(req.maxChars / ASK_PASSAGE_MIN))));
   req.onReading?.(chosen.length);
 
+  // plan 453: each email's share of the passages, after its headers (Codex review of 4eb8c7d2f); never above what the
+  // best few read, and never below a receipt's while the share allows
+  const share = chosen.length ? Math.floor(req.maxChars / chosen.length) : 0;
+  const cap = Math.min(ASK_PASSAGE_MAX, share >= ASK_PASSAGE_SHORT ? Math.max(ASK_PASSAGE_SHORT, share - (req.messageOverheadChars ?? 0)) : share);
+  // the bodies first, each up to its fair part of what's left to read, then what to show of each, chosen across them all
   const budget = { left: READ_TOTAL_CHARS };
-  const headChars = all ? ASK_ALL_HEAD_CHARS : ASK_HEAD_CHARS;
-  // the short window is for a long read: eight shipping notices fit whole, and one cut at 1,200 lost its tracking code
-  // (the word found was the sender's, in the head); a few matches read as much as the best few would
-  // (Codex review) a share is what's left after the message's headers and the gap, so a wider window never costs a message
-  const share = chosen.length ? Math.floor(req.maxChars / chosen.length) - (req.messageOverheadChars ?? 0) : 0;
-  const aroundChars = all ? Math.max(ASK_ALL_AROUND_CHARS, Math.min(ASK_AROUND_CHARS, share - headChars - GAP.length)) : ASK_AROUND_CHARS;
-  let chars = 0;
-  const messages: AskSource[] = [];
-  for (const id of chosen) {
-    if (req.signal?.aborted) return { messages, incomplete: true };
+  const read: ({ text: string; cut: boolean } | null)[] = [];
+  for (const [k, id] of chosen.entries()) {
+    if (req.signal?.aborted) return { messages: [], incomplete: true };
     const m = headers.get(id)!;
-    const left = req.maxChars - chars;
-    if (left <= 0) break;
-    const words = [...(wordsOf.get(id) ?? [])];
-    let text: string | null = null;
+    let got: { text: string; cut: boolean } | null = null;
     if (m.bodyState === "none" && !m.bodyUnavailable) incomplete = true;
     else if (budget.left <= 0) incomplete = true;
     else {
       const source = await io.text(id);
       if (source !== null) {
-        const read = await readUntilFound(source, words, budget, req.signal, aroundChars);
-        incomplete ||= read.partial;
-        text = passageOf(withoutQuotes(read.text), words, headChars, aroundChars);
+        const limit = Math.min(READ_MESSAGE_CHARS, Math.max(cap, Math.floor(budget.left / (chosen.length - k))));
+        const r = await readText(source, limit, budget, req.signal);
+        const visible = withoutQuotes(r.text);
+        const keep = Math.max(limit, KEEP_MIN_CHARS);
+        got = visible.length > keep ? { text: visible.slice(0, keep), cut: true } : { text: visible, cut: r.cut };
       }
     }
-    const body = clipped(text || m.snippet, left);
+    read.push(got);
+  }
+  const items: SelectItem[] = chosen.map((id, k) => {
+    const m = headers.get(id)!;
+    return { text: read[k]?.text ?? "", group: m.fromEmail.trim().toLowerCase(), words: [...(wordsOf.get(id) ?? [])], header: `${m.fromName} ${m.fromEmail} ${m.subject}`, cap };
+  });
+  const selected = await selectPassages(items, req.find ?? null, { ...(io.yieldTo ? { yieldTo: io.yieldTo } : {}), ...(req.signal ? { signal: req.signal } : {}) });
+  if (!selected) return { messages: [], incomplete: true };
+  let chars = 0;
+  const messages: AskSource[] = [];
+  for (const [k, id] of chosen.entries()) {
+    const m = headers.get(id)!;
+    const left = req.maxChars - chars;
+    if (left <= 0) break;
+    const chose = read[k] ? selected[k]! : null;
+    const body = clipped(chose?.text || m.snippet, left);
     chars += body.length;
-    messages.push({ messageId: m.id, threadId: m.threadId, accountId: m.accountId, fromName: m.fromName, fromEmail: m.fromEmail, subject: m.subject, date: m.date, own: m.own, text: body });
+    const part = !chose?.text || chose.part || read[k]!.cut || body.length < chose.text.length;
+    messages.push({ messageId: m.id, threadId: m.threadId, accountId: m.accountId, fromName: m.fromName, fromEmail: m.fromEmail, subject: m.subject, date: m.date, own: m.own, text: body, ...(part ? { part: true } : {}) });
   }
   // a copy of a shown email was shown; anything matched and never read, or read only from a header, wasn't
   const shownEmails = new Set(messages.map((m) => emailOf(headers.get(m.messageId)!)));

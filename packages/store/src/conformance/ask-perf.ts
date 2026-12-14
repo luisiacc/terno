@@ -22,7 +22,10 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
   const tail = `${"plenty of filler words here ".repeat(4000)}The zzdoor code is 4921.`;
   const house = await store.sync.ingest([msg({ accountId, subject: "House notes", providerMsgId: "ask-captured", bodyText: tail, date: now - 86_400_000 * 30 })], { applyFilters: false, now, classifier: null });
   const captured = await threadIdOf(house.inserted[0]!);
-  o.log(`a 5,000-message thread and a captured body written in ${(performance.now() - seedStart).toFixed(0)} ms`);
+  // plan 453: 600 long notices from one template, each code past its first thousands of characters
+  const notice = (i: number) => msg({ accountId, subject: `zzship order ${i}`, providerMsgId: `ask-ship-${i}`, from: { name: "Shop", email: "orders@shop.perf.test" }, date: now - 86_400_000 * 10 - i * 1000, bodyText: `Shop\n\nUnsubscribe https://shop.perf.test/u?id=${i}\n\n${"Explore fast delivery items. Local | 80.9% in 6 days. See more items. ".repeat(80)} The tracking number is GFUS0108${String(7700000000 + i)}. Order ID: PO-${i}. Office: 725 Example Ave, Santa Monica, CA 90401.` });
+  await store.sync.ingest(Array.from({ length: 600 }, (_, i) => notice(i)), { applyFilters: false, now, classifier: null });
+  o.log(`a 5,000-message thread, a captured body and 600 notices written in ${(performance.now() - seedStart).toFixed(0)} ms`);
 
   await limits.settled?.();
   const search = (plan: AskPlanQuery) => buildAskSearch(plan, now)!;
@@ -72,6 +75,16 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
   expect(wide.messages.length).toBeGreaterThan(500);
   expect(wide.messages.length).toBeLessThanOrEqual(600);
   const allLong = await timed(3, () => every([{ terms: ["thanks"] }]));
+  // plan 453: every one of 600 long notices, each read for its code
+  const find = { words: ["tracking number"], kind: "code" as const };
+  const notices = async () => {
+    const pages = await store.threads.search({ search: search({ terms: ["zzship"] }), limit: 600 });
+    return store.ask.passages({ threadIds: pages.items.map((t) => t.id), queries: [search({ terms: ["zzship"] })], maxMessages: 600, maxChars: 384_000, reach: "all", find });
+  };
+  const shipped = await notices();
+  expect(shipped.messages).toHaveLength(600);
+  for (const m of shipped.messages) expect(m.text).toMatch(/GFUS0108\d{10}/);
+  const allNotices = await timed(3, notices);
 
   const write = (i: number): AskTurnWrite => ({ conversationId: null, kind: "question", question: `q${i}`, answer: "a".repeat(2000), status: "answered", sources: [], queries: [{ terms: ["x"] }], checks: { unlinked: false, unsupported: [] }, accountIds: [accountId], model: "m", provider: "p", promptVersion: 1, now: now + i, clearGeneration: store.ask.history.clearGeneration() });
   let n = 0;
@@ -81,10 +94,11 @@ export async function measureAsk(o: WorkloadMailbox, limits: { totalMs: number; 
   expect(await store.ask.history.list()).toHaveLength(100);
   o.log(`Ask: three queries and passages ${typical.toFixed(1)} ms; a word in the 41st of 5,000 messages ${oldMessage.toFixed(1)} ms; in a captured body's tail ${inBody.toFixed(1)} ms; nowhere ${nowhere.toFixed(1)} ms; history read ${readList.toFixed(2)} ms, add with its prune ${addPruned.toFixed(2)} ms`);
   o.log(`Ask: passages alone: the long thread ${passagesOnly.toFixed(1)} ms, a captured tail ${passagesCaptured.toFixed(1)} ms`);
-  o.log(`Ask: every match (plan 369): three broad queries ${allBroad.toFixed(1)} ms; a word in thousands of messages ${allLong.toFixed(1)} ms`);
+  o.log(`Ask: every match (plan 369): three broad queries ${allBroad.toFixed(1)} ms; a word in thousands of messages ${allLong.toFixed(1)} ms; 600 long notices read for their code (plan 453) ${allNotices.toFixed(1)} ms`);
   const allMs = limits.allMs ?? 6 * limits.totalMs;
   expect(allBroad).toBeLessThanOrEqual(allMs * o.budget);
   expect(allLong).toBeLessThanOrEqual(allMs * o.budget);
+  expect(allNotices).toBeLessThanOrEqual(allMs * o.budget);
   expect(passagesOnly).toBeLessThanOrEqual(limits.passagesMs * o.budget);
   expect(passagesCaptured).toBeLessThanOrEqual(limits.passagesMs * o.budget);
   expect(typical).toBeLessThanOrEqual(limits.totalMs * o.budget);

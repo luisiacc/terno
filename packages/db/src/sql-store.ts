@@ -1506,6 +1506,7 @@ export class SqlMailStore implements MailStore {
       newest: async (threadIds) => askNewest(this.db, threadIds),
       headers: async (ids) => askHeaders(this.db, ids),
       text: async (id) => askText(this.db, id, this.yieldTo),
+      yieldTo: this.yieldTo,
     })),
     sourceStates: async (ids) => new Map([...askHeaders(this.db, ids)].map(([id, m]) => [id, { state: m.spam ? "spam" : m.trash ? "trash" : "ok", threadId: m.threadId }] as const)),
     history: {

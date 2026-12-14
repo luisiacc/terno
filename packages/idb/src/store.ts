@@ -2576,6 +2576,7 @@ export class IdbMailStore implements MailStore {
         if (!body.capture_id) return (body.body_text as string | null | undefined) ?? null;
         return T(this.c, "body_captures").get(body.capture_id)!.text_parts === null ? null : this.bodyPartSource(body.capture_id, 0);
       }),
+      yieldTo: () => this.o.platform.yield(),
     })),
     sourceStates: (ids) => this.read(() => new Map([...askHeaders(this.c, ids)].map(([id, m]) => [id, { state: m.spam ? "spam" : m.trash ? "trash" : "ok", threadId: m.threadId }] as const))),
     history: {

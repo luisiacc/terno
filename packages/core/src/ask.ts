@@ -43,6 +43,28 @@ export type AskReach = (typeof ASK_REACHES)[number];
 /** Anything else, kept or written, is the best few: today's reading. */
 export const askReachOf = (value: unknown): AskReach => (value === "all" ? "all" : "best");
 
+/**
+ * Plan 453: what fact the answer is, apart from what found its mail: the words mail writes beside it, in each language
+ * it may be in, and the shape of the value. It only decides which part of each email is read; it never narrows a search.
+ */
+export const ASK_FIND_KINDS = ["code", "amount", "date", "address", "text"] as const;
+export type AskFindKind = (typeof ASK_FIND_KINDS)[number];
+export interface AskFind {
+  words: string[];
+  kind: AskFindKind;
+}
+export const ASK_FIND_WORDS_MAX = 12;
+export const ASK_FIND_WORD_MAX = 60;
+
+/** A planner's `find` as the app takes it: words clipped, an unknown kind read as text; nothing usable is null. */
+export function askFindOf(value: unknown): AskFind | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as { words?: unknown; kind?: unknown };
+  const words = Array.isArray(v.words) ? [...new Set(v.words.filter((w): w is string => typeof w === "string").map((w) => w.trim().slice(0, ASK_FIND_WORD_MAX)).filter(Boolean))].slice(0, ASK_FIND_WORDS_MAX) : [];
+  const kind = (ASK_FIND_KINDS as readonly unknown[]).includes(v.kind) ? (v.kind as AskFindKind) : "text";
+  return words.length || kind !== "text" ? { words, kind } : null;
+}
+
 /** What the planning model returns for one search. Each field is validated on its own; a bad one goes, the rest stay. */
 export interface AskPlanQuery {
   /** all of them, on one message */

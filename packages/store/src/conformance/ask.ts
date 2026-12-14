@@ -1,6 +1,6 @@
 import { ASK_ANSWER_MAX, ASK_CONVERSATIONS_MAX, ASK_SOURCES_MAX, ASK_TURNS_MAX, buildAskSearch, type AskPlanQuery } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { ASK_ALL_AROUND_CHARS, ASK_ALL_HEAD_CHARS, ASK_HEAD_CHARS, ASK_MAX_CHARS, type AskTurnWrite } from "../ask";
+import { ASK_HEAD_CHARS, ASK_MAX_CHARS, ASK_PASSAGE_SHORT, type AskTurnWrite } from "../ask";
 import type { MailStore } from "../mail-store";
 import type { IncomingMessage } from "../types";
 import { msg, threadOf, withAccounts } from "./fixtures";
@@ -65,11 +65,11 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         expect(best.omitted).toBe(true);
         const read: number[] = [];
         // a budget with room for 41 short windows and no more
-        const all = await passages([thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 41 * (ASK_ALL_HEAD_CHARS + ASK_ALL_AROUND_CHARS), onReading: (n) => read.push(n) });
+        const all = await passages([thread], [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 41 * ASK_PASSAGE_SHORT, onReading: (n) => read.push(n) });
         expect(all.messages.map((m) => m.messageId)).toEqual([...ids.reverse(), old.id]);
         expect(read).toEqual([41]);
         expect(all.omitted).toBe(false);
-        for (const m of all.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_ALL_HEAD_CHARS + ASK_ALL_AROUND_CHARS + 5);
+        for (const m of all.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_PASSAGE_SHORT);
       });
 
       it("a few matches read as far as the best few would: a code past 1,200 characters, the word found in the head", async () => {
@@ -85,6 +85,39 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         for (const m of all.messages) expect(m.text).toMatch(/GFUS0000\d/);
       });
 
+      it("the fact is read wherever it sits in a long body, past the first stored part; an email shown in part says so (plan 453)", async () => {
+        const { put, passages } = await setup();
+        const code = "GFUS01087712855553";
+        const long = await put({ subject: "Shipped", providerMsgId: "deep", rfcMessageId: "deep@x.test", bodyText: `Temu ${"Shop more deals today and save. ".repeat(1500)}Your tracking number is ${code}.${" More deals below.".repeat(800)}` });
+        const short = await put({ subject: "Shipped too", providerMsgId: "near", rfcMessageId: "near@x.test", bodyText: "Temu: your tracking number is GFUS01087661615234." });
+        const find = { words: ["tracking number"], kind: "code" as const };
+        const out = await passages([long.thread, short.thread], [{ terms: ["temu"] }], { reach: "all", maxMessages: 600, find });
+        const byId = new Map(out.messages.map((m) => [m.messageId, m]));
+        expect(byId.get(long.id)!.text).toContain(code);
+        expect(byId.get(long.id)!.part).toBe(true);
+        expect(byId.get(short.id)!.text).toContain("GFUS01087661615234");
+        expect(byId.get(short.id)!.part).toBeFalsy();
+        // a cut that isn't missing text isn't incomplete: the answer is told per email instead
+        expect(out.incomplete).toBe(false);
+      });
+
+      it("sixty notices from one template on a tight budget each show their own code, with no words to go on (plan 453)", async () => {
+        const { put, passages } = await setup();
+        const threads: number[] = [];
+        const codes: string[] = [];
+        for (let i = 0; i < 60; i++) {
+          const code = `GFUS0108${String(7700000000 + i * 7919)}`;
+          codes.push(code);
+          const r = await put({ subject: `Order PO-211-${1000 + i} shipped`, providerMsgId: `tpl-${i}`, rfcMessageId: `tpl-${i}@x.test`, from: { name: "Temu", email: "orders@temu.test" }, bodyText: `Temu\n\nUnsubscribe https://temu.test/u?id=${i}\n\nHola, tu pedido ha sido enviado. ${"Explora artículos con entrega rápida. ".repeat(40)} El número de seguimiento es ${code}. ID del pedido: PO-211-${1000 + i}. Dirección de la oficina: 725 Example Ave, Santa Monica, CA 90401.` });
+          threads.push(r.thread);
+        }
+        const out = await passages(threads, [{ terms: ["temu"] }], { reach: "all", maxMessages: 600, maxChars: 60 * 700 });
+        expect(out.messages).toHaveLength(60);
+        expect(out.messages.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(60 * 700);
+        const shown = new Set(out.messages.flatMap((m) => m.text.match(/GFUS\d{14}/g) ?? []));
+        for (const c of codes) expect(shown).toContain(c);
+      });
+
       it("a wider window never costs a message: the gap and each message's headers come out of its share (Codex review)", async () => {
         const { put, passages } = await setup();
         const threads: number[] = [];
@@ -95,12 +128,12 @@ export function defineAskConformance(fresh: () => Promise<MailStore>, reopen: (s
         }
         const tight = await passages(threads, [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 20 * 1300 });
         expect(tight.messages).toHaveLength(20);
-        // none clipped by the total: the last reads as the first does
-        expect(new Set(tight.messages.map((m) => m.text.length)).size).toBe(1);
+        // none clipped by the total: the last holds its word as the first does
+        expect(tight.messages.reduce((n, m) => n + m.text.length, 0)).toBeLessThanOrEqual(20 * 1300);
         for (const m of tight.messages) expect(m.text).toMatch(/receipt \d+/);
         // a small window's 1,300 a message, less 720 of headers, leaves only the short window
         const small = await passages(threads, [{ terms: ["receipt"] }], { reach: "all", maxMessages: 600, maxChars: 20 * 1300, messageOverheadChars: 720 });
-        for (const m of small.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_ALL_HEAD_CHARS + ASK_ALL_AROUND_CHARS + 3);
+        for (const m of small.messages) expect(m.text.length).toBeLessThanOrEqual(ASK_PASSAGE_SHORT);
       });
 
       it("one email in two accounts is read once, before any place is taken, and its copy isn't missing", async () => {
