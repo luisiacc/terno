@@ -193,3 +193,66 @@ close; `ContextMenu` content drops its motion for a quiet opening. A source-scan
    folded line (it failed with the keyed unmount taken out).
 6. **⌘L and ⌘⇧Enter** are checked with motion on: still by the key, popping by their buttons (both fail without the
    wiring).
+
+## Third pass
+
+> ok great, do another swipe for other things we might have missed and fix those too, use /emil-design-eng
+
+What the third look found (every animation in the app listed, each checked for what starts it and how often):
+
+1. **The digest's page and a newsletter beside it glide by a key too.** `digestMorph` (plan 251) morphs the layout when
+   Enter opens a newsletter from the digest's page and when Escape goes back. By a key it's now at once, as Enter's
+   List page already is, and a key during a click's glide ends it; a click (a row, the reader's ×) still glides. One
+   place: `digestMorph` reads `openedByKey()`.
+2. **The sidebar's New message button doesn't give when pressed** (Atelier's outlined button, Lumen's and Relief's
+   pill): hand-built buttons, so `Button`'s press never reached them. They press to 0.98 as `Button` does, with the
+   hit area kept 4 px past the edge (`after:-inset-1`) so a press at the very edge still lands once it shrinks. (The
+   nav-row variant stays a row: rows don't press.)
+3. **What the app opens from a key, not from its trigger, still animated.** Base UI tells a popover's root how it
+   opened, but a surface the app opens by setting `open` never hears it. Each now latches the key as it opens:
+   - ⌘Z bringing back a discarded pinned draft, and Ask's answer pinned by Enter: the cards mount per pin
+     (`useState(openedByKey)`); pinned by a click they still slide up;
+   - "Pick a date…" chosen by Enter in a task's ⋯ menu (`task-row.tsx`) and "Pick date & time…" in a follow-up's Later
+     (`thread-followups.tsx`): `useOpenedByKey(picking)`;
+   - ⇧⌘K's Ask offer for Free (`ask-offer-popover.tsx`): `useOpenedByKey(open)`;
+   - ⌘P's print sheet (mounted per opening): `useState(openedByKey)`, passed as `DialogContent still`.
+4. **Popovers and selects their own trigger opens from the keyboard** (Enter or Space on a calendar's field, an arrow on
+   a select) now read it from their root, as menus do (pass 2): `Popover` and `Select` provide the `StillPopup` context
+   (`still-menu.ts` renamed `still-popup.ts`), their content uses `still ?? context`.
+5. **Escape inside a designed mail's frame** never reached the window's key listener, so what it did (back to the
+   digest) counted as a click. The frame's window gets the same listener (`installInputWay(frame)`, once per window).
+6. **The spinner turns once a second**, Tailwind's default. At 750 ms the same wait reads as quicker (Emil's perceived
+   speed); it's a loop, not a transition, so the 100 ms cap doesn't apply, and with motion off or reduced it stands still.
+
+Checked and kept: a tooltip that Tab's focus opens is already instant (Base UI marks it `data-instant`, which plan 460
+turns into no animation); collapsibles and the sidebar's folds close at their own speeds on purpose (their plans say
+why: many rows moving at `fast` read as a jump); a removal's reflow, People's Done and pin morphs, the sent message's
+morph and new mail's arrival keep their place-keeping motion; chevrons turn with their state; every popover and menu
+scales from its trigger. Transitions default to `--motion-fast` and enter and exit animations to `--motion-base`;
+past the cap stay only the owner's Pro welcome (240 ms, pass 1), setup's steps (240 ms, plan 306) and the located
+message's 2 s ring (`LOCATE_MS`, the owner's 2026-11-19 decision). The update pill opens a popover, and `Button` keeps
+popup triggers from pressing (they'd shrink under their own popup), so it doesn't press. Hover gating for touch
+(`@media (hover: hover)`) isn't needed: the desktop app is pointer-only and the web build is low priority.
+
+**Tests.** Unit: `digestMorph` after a key runs at once (no transition) and ends a click's glide (`morph.test`); a
+mail frame's keys count (`input-way.test`); `Popover` and `Select` opened by the keyboard have no `animate-in`, by the
+pointer they do; "Pick a date…" by Enter (`task-row.test`); ⇧⌘K's Ask offer (`ask-offer-popover.test`). e2e: the
+compose button's scale under a held press is 0.98 and a press at its corner opens a message, in Atelier and Lumen; the
+pinned draft by z and the print sheet by ⌘P don't move, by their button and More's Print they do (motion.spec); the
+digest's Escape, from the app and from a designed mail's frame, starts no transition while the reader's × does
+(today.spec); Ask pinned by Enter (ask-pin.spec); a follow-up's picker by Enter (followups.spec); the spinner's turn is
+750 ms (motion.spec). Each fails without its fix.
+
+### Revisions after the Codex review (third pass)
+
+1. Escape in a designed mail's frame never reached the window's listener: the frame's window listens too.
+2. today.spec counted Escape's transition: the reader's × keeps the glide, Escape is checked for none.
+3. A key during a click's glide: `digestMorph` ends it rather than letting it run.
+4. The compose buttons' hit area under the press: kept 4 px past the edge.
+5. The update pill is a popover trigger, which `Button` keeps from pressing: dropped. Its popover's keyboard opening is
+   now still through the `Popover` root.
+6. The spinner keeps `animate-spin` and only its duration changes; its 750 ms is asserted.
+7. ⇧⌘K's Ask offer and pinned Ask: added.
+8. "Pick a date…" from a menu opens a picker the app controls: both added (tasks and follow-ups).
+9. Selects through their root; ⌘P's print sheet added.
+10. "Checked and kept" corrected (animations at `--motion-base`; setup's 240 ms; the located message's 2 s ring).
