@@ -44,6 +44,7 @@ import { Fragment as ReactFragment, useEffect, useId, useLayoutEffect, useRef, u
 import { flushSync } from "react-dom";
 import { attachBody, bodyCheckpoint, draftEditsHeld, editDraft, enterEditorBodyConstruction, keptEditorBody, materialize, retainedBodyState, useDrafts, validBodyCheckpoint, type BodyCheckpoint } from "~/lib/drafts";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
+import { openedByKey } from "~/lib/input-way";
 import type { AttachmentRef } from "@terno/core";
 import { exposeForTests } from "~/lib/render-probe";
 import { openLink } from "../mail-body";
@@ -699,6 +700,8 @@ export function LinkPopover({ view, draft, onClose, canEdit, palette = true }: {
   const [text, setText] = useState(draft.text);
   const [href, setHref] = useState(draft.href);
   const [error, setError] = useState(false);
+  // plan 460: mounted for each opening; ⌘L's is there at once, the toolbar's click still pops it
+  const [still] = useState(openedByKey);
   const urlRef = useRef<HTMLInputElement>(null);
   // anchored to the selection's start (its line), where the link goes
   const anchor = useRef({
@@ -748,7 +751,7 @@ export function LinkPopover({ view, draft, onClose, canEdit, palette = true }: {
 
   return (
     <Popover open onOpenChange={(open) => !open && onClose()}>
-      <PopoverContent anchor={anchor} side="bottom" align="start" sideOffset={6} initialFocus={urlRef} finalFocus={false} className="w-80 gap-2.5" data-testid="link-popover" aria-labelledby={`${id}-title`} onKeyDown={keys}>
+      <PopoverContent still={still} anchor={anchor} side="bottom" align="start" sideOffset={6} initialFocus={urlRef} finalFocus={false} className="w-80 gap-2.5" data-testid="link-popover" aria-labelledby={`${id}-title`} onKeyDown={keys}>
         <div id={`${id}-title`} className="text-xs font-medium text-muted-foreground">
           {draft.editing ? t("compose.link.edit") : t("compose.link.insert")}
         </div>
@@ -807,7 +810,8 @@ function LinkBubble({ href, top, left, onOpen, onEdit, onRemove }: { href: strin
       aria-label={t("compose.link.bubble", { href: href.replace(/^mailto:/, "") })}
       data-testid="link-bubble"
       style={{ top, left }}
-      className="absolute z-20 flex max-w-[280px] items-center gap-0.5 rounded-lg surface-glass py-0.5 pr-0.5 pl-2 text-xs shadow-popover animate-in fade-in-0 duration-fast"
+      // plan 460: the caret brings it, so it's there at once (no fade trailing the arrow keys)
+      className="absolute z-20 flex max-w-[280px] items-center gap-0.5 rounded-lg surface-glass py-0.5 pr-0.5 pl-2 text-xs shadow-popover"
     >
       <Button variant="link" onMouseDown={keep} onClick={onOpen} className="min-w-0 shrink text-xs" data-testid="link-bubble-open" title={href}>
         <span className="truncate">{href.replace(/^mailto:/, "")}</span>

@@ -649,7 +649,8 @@ export function RecipientInput({
             // focus stays in the field: a click must not blur it
             onMouseDown={(e) => e.preventDefault()}
             style={{ top: rect.top, left: rect.left, width: rect.width }}
-            className="fixed z-50 flex flex-col rounded-menu bg-popover p-1.5 text-sm text-popover-foreground shadow-popover outline-hidden animate-in fade-in-0 duration-base"
+            // plan 460: it follows typing, so it's there at once
+            className="fixed z-50 flex flex-col rounded-menu bg-popover p-1.5 text-sm text-popover-foreground shadow-popover outline-hidden"
           >
             {items.map((a, i) => (
               <div
@@ -705,8 +706,9 @@ const RecipientChip = memo(function RecipientChip({ chip: c, selected, ids }: { 
       data-testid="recipient-chip"
       data-email={c.address.email}
       data-invalid={!c.valid || undefined}
+      // plan 460: no fade in: the typed text goes at once, so a chip fading in read as a flicker
       className={cn(
-        "group/chip inline-flex h-[22px] max-w-64 min-w-0 cursor-default items-center gap-0.5 rounded-md bg-muted px-1.5 text-sm text-foreground outline-none select-none animate-in fade-in-0 duration-base hover:bg-accent hover:text-accent-foreground",
+        "group/chip inline-flex h-[22px] max-w-64 min-w-0 cursor-default items-center gap-0.5 rounded-md bg-muted px-1.5 text-sm text-foreground outline-none select-none hover:bg-accent hover:text-accent-foreground",
         // an invalid one keeps its fill (its mark is drawn for the fill: destructive on muted, CONTRAST_PAIRS); chosen (Send
         // picks it) it's ringed in the destructive ink, not filled with the primary's, which read as fine (plan 158)
         c.valid ? "aria-selected:bg-primary aria-selected:text-primary-foreground" : "hover:bg-muted hover:text-foreground aria-selected:ring-[1.5px] aria-selected:ring-destructive aria-selected:ring-inset",

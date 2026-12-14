@@ -8,6 +8,7 @@ import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { Clock, Send, AiMark } from "@terno/ui/icons";
+import { useOpenedByKey } from "~/lib/input-way";
 import { openAiDraft } from "~/lib/ai-draft";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
@@ -54,6 +55,8 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
   const setOpen = (o: boolean) => useSendLater.setState({ open: o ? d.key : null });
   // portaled out of the composer: its own hold on the mail's keys doesn't reach the menu (Codex's code review)
   useHoldsKeys(open);
+  // plan 460: ⌘⇧Enter's picker is there at once; the clock clicked still pops it
+  const still = useOpenedByKey(open);
   const start = useRef<HTMLElement | null>(null);
   const disabled = d.sending || Boolean(d.recovery);
   const uploading = useFilesOnTheirWay(d.key);
@@ -148,7 +151,7 @@ export function SendButton({ d, onSend, className }: { d: LocalDraft; onSend: (l
           </TooltipContent>
         </Tooltip>
         {/* Send now first, as before: the reply's switch sits above it now (rating round 2) */}
-        <PopoverContent side="top" align="end" sideOffset={6} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
+        <PopoverContent still={still} side="top" align="end" sideOffset={6} initialFocus={start} className="w-72 gap-2 rounded-menu p-1.5" data-testid="send-later-popover" aria-label={t("sendLater.title")}>
           <SendLaterPicker start={start} sendKeys="mod+enter" reply={canWaitForReply(d)} {...(offered !== undefined ? { asked: offered } : {})} done={() => setOpen(false)}
             onPick={(at, { unlessReply }) => {
               forgetSendAt(d.key);

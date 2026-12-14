@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 /**
  * Plan 460: what a key opened appears at once (a keyboard act never animates: it would trail the key); what a click
  * opened still moves in. The user's last act, a key or a pointer, and when. A surface asks once, as it mounts. Only a
@@ -22,4 +24,16 @@ export function installInputWay(win: Window = window): void {
 /** Whether a key, just now, is what's opening the surface asking. */
 export function openedByKey(now: number = performance.now()): boolean {
   return now - keyedAt < KEYED_MS;
+}
+
+/**
+ * For a surface that stays mounted and is opened and closed by `open` (a controlled popover): whether a key opened it,
+ * read once as it opens and kept until it opens again, so the close of a keyed opening is still too.
+ */
+export function useOpenedByKey(open: boolean): boolean {
+  const [seen, setSeen] = useState(() => ({ open, still: open && openedByKey() }));
+  if (open === seen.open) return seen.still;
+  const still = open ? openedByKey() : seen.still;
+  setSeen({ open, still });
+  return still;
 }

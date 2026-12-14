@@ -110,6 +110,8 @@ export const fullName = (p: ThreadPerson) => (p.name === p.email ? p.email : `${
  */
 export function PersonMenu({ person, detail, offerReplyOnly, className, children }: { person: ThreadPerson; detail: ThreadDetail; offerReplyOnly: boolean; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  /** plan 460: the keyboard opened it (⇧F10 on the chip, Enter or ↓): there at once and gone at once */
+  const [still, setStill] = useState(false);
   // plan 281: the card as it was when the menu opened: nothing is inserted into an open menu (keys never move under focus)
   const [card, setCard] = useState<ReturnType<typeof cardOf>>(null);
   const peopleOn = useApp(aiFeaturesOffered);
@@ -168,7 +170,14 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
     });
   };
   return (
-    <DropdownMenu open={open} onOpenChange={(next) => change(next)}>
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next, details) => {
+        // plan 460: Enter or ↓ on the chip
+        if (next) setStill(details.event?.type === "keydown");
+        change(next);
+      }}
+    >
       <DropdownMenuTrigger
         ref={trigger}
         data-testid="thread-person"
@@ -187,6 +196,7 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
           // this menu, not the conversation's (MessageMenu's trigger is around the header) nor the system's
           e.preventDefault();
           e.stopPropagation();
+          setStill(isQuiet(e.nativeEvent));
           change(true, !isQuiet(e.nativeEvent));
         }}
       >
@@ -194,7 +204,7 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
       </DropdownMenuTrigger>
       {/* as wide as what it says, not as the chip (a first name is narrower than "Conversations with …") */}
       {/* plan 281: with their card, as wide as its lines need (a subject is longer than an action's words) */}
-      <DropdownMenuContent className={cn("w-auto min-w-56", peopleOn && card ? "max-w-96" : "max-w-80")} data-testid="person-menu" aria-label={fullName(person)} finalFocus={() => !handedOff.current}>
+      <DropdownMenuContent still={still} className={cn("w-auto min-w-56", peopleOn && card ? "max-w-96" : "max-w-80")} data-testid="person-menu" aria-label={fullName(person)} finalFocus={() => !handedOff.current}>
         {/* plan 281: who, as the person's page and People's rows show them: their face, then the name above the menu's words */}
         <PersonWho person={person} thread={detail.thread} />
         {peopleOn && card && <PersonCardHead page={card} threadId={detail.thread.id} />}

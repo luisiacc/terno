@@ -1,6 +1,7 @@
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppearance } from "~/lib/appearance";
+import { openedByKey } from "~/lib/input-way";
 
 const motionOff = () => {
   const { motionMs, reducedMotion } = useAppearance.getState();
@@ -13,7 +14,8 @@ const motionOff = () => {
  * opacity (slow, drawer curve) from @starting-style, so it starts in the frame
  * the content first paints; closing runs fast, then unmounts. Something
  * already open on first render doesn't animate (a reader swap never does);
- * with motion off it opens and closes at once. The closing part is inert.
+ * with motion off it opens and closes at once, and so does one a key toggled (plan 460: `r`'s reply, Escape folding
+ * it, a message opened by a key), both ways. The closing part is inert.
  */
 export function Expand({ open, id, className, children, onOpening }: { open: boolean; id?: string; className?: string; children: React.ReactNode; onOpening?: (el: HTMLDivElement) => void }) {
   const [mounted, setMounted] = useState(open);
@@ -22,10 +24,13 @@ export function Expand({ open, id, className, children, onOpening }: { open: boo
   const prev = useRef(open);
   /** opened by a toggle (not already open on first render): only then does onOpening run */
   const toggled = useRef(false);
+  /** plan 460: this toggle was a key's: no transition either way (a click's still moves) */
+  const keyed = useRef(false);
 
   useLayoutEffect(() => {
     if (prev.current === open) return;
     prev.current = open;
+    keyed.current = openedByKey();
     if (open) {
       toggled.current = true;
       setMounted(true);
@@ -33,7 +38,7 @@ export function Expand({ open, id, className, children, onOpening }: { open: boo
       return;
     }
     setShown(false);
-    if (motionOff()) setMounted(false);
+    if (motionOff() || keyed.current) setMounted(false);
   }, [open]);
 
   useEffect(() => {
@@ -65,12 +70,14 @@ export function Expand({ open, id, className, children, onOpening }: { open: boo
         "grid transition-[grid-template-rows]",
         shown ? "grid-rows-[1fr] duration-slow ease-drawer" : "grid-rows-[0fr] duration-fast ease-exit",
         // opened by a toggle: from 0fr in its first frame (already open on first render: no animation)
-        shown && toggled.current && "starting:grid-rows-[0fr]",
+        shown && toggled.current && !keyed.current && "starting:grid-rows-[0fr]",
+        // (and one a click had begun to close stops where it is rather than run back open)
+        keyed.current && "transition-none",
         className,
       )}
     >
       {/* clip, not hidden: a hidden box is a scroller of its own, and a composer's foot has to stick to the reader's */}
-      <div className={cn("min-h-0 min-w-0 overflow-clip transition-opacity", shown ? "opacity-100 duration-slow" : "opacity-0 duration-fast", shown && toggled.current && "starting:opacity-0")}>{children}</div>
+      <div className={cn("min-h-0 min-w-0 overflow-clip", keyed.current ? "transition-none" : "transition-opacity", shown ? "opacity-100 duration-slow" : "opacity-0 duration-fast", shown && toggled.current && !keyed.current && "starting:opacity-0")}>{children}</div>
     </div>
   );
 }

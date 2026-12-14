@@ -1317,7 +1317,7 @@ const AccountEntry = memo(function AccountEntry({
                     role="img"
                     aria-label={t("account.allInbox.badge")}
                     data-testid={`nav-account-hidden-${a.id}`}
-                    className="size-3 shrink-0 text-muted-foreground animate-in fade-in zoom-in-75"
+                    className="size-3 shrink-0 text-muted-foreground"
                   />
                 )
               }
@@ -1792,7 +1792,7 @@ export function Sidebar() {
                           role="img"
                           aria-label={t("category.hiddenFromInboxBadge")}
                           data-testid={`nav-category-hidden-${c.id}`}
-                          className="size-3 shrink-0 text-muted-foreground animate-in fade-in zoom-in-75"
+                          className="size-3 shrink-0 text-muted-foreground"
                         />
                       )}
                       {/* plan 116: its new mail is forwarded */}
@@ -1801,7 +1801,7 @@ export function Sidebar() {
                           role="img"
                           aria-label={t("category.forward.on", { to: c.forward.addresses.map((a) => a.name || a.email).join(", ") })}
                           data-testid={`nav-category-forward-${c.id}`}
-                          className="size-3 shrink-0 text-muted-foreground animate-in fade-in zoom-in-75"
+                          className="size-3 shrink-0 text-muted-foreground"
                         />
                       )}
                     </>

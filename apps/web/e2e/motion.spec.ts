@@ -613,7 +613,11 @@ async function watchMoves(page: Page) {
       for (const a of document.getAnimations()) {
         const el = (a.effect as KeyframeEffect | null)?.target as Element | null;
         const at = el?.closest("[data-testid], [data-slot]");
-        w.__moves.add(`${(a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty}@${at?.getAttribute("data-testid") ?? at?.getAttribute("data-slot")}`);
+        const name = (a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty;
+        w.__moves.add(`${name}@${at?.getAttribute("data-testid") ?? at?.getAttribute("data-slot")}`);
+        // and what it wraps (an Expand's rows hold the composer or the reply bar, and have no test id of their own)
+        const inner = el?.querySelector("[data-testid]")?.getAttribute("data-testid");
+        if (inner) w.__moves.add(`${name}>${inner}`);
       }
     };
     const tick = () => {
@@ -707,6 +711,124 @@ test.describe("plan 460: what a key opens is there at once; a click still moves 
       await expect(page.getByTestId("snack-room-dock").getByTestId("snack")).toBeVisible();
       expect(await snackEntry(page)).toEqual({ fades: true, rises: true });
       await page.keyboard.press("Escape");
+    });
+  });
+});
+
+test.describe("plan 460, second pass: what a key or typing opens is there at once", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("the category picker, the row's menu, the reminder picker, the reply, what follows typing, the sidebar's marks", async ({ app: page, server }) => {
+    const moved = (seen: string[], re: RegExp) => seen.filter((m) => re.test(m));
+    await scenario("l: the category picker and its scrim open and close with no animation", async () => {
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("l");
+      await expect(page.getByTestId("category-picker")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("category-picker")).toHaveCount(0);
+      expect(moved(await movesSeen(page), /@(category-picker|dialog-overlay)$/)).toEqual([]);
+    });
+    await scenario("⇧F10: the row's menu is there at once and gone at once; a right-click still pops it", async () => {
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("Shift+F10");
+      await expect(page.getByTestId("thread-menu")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("thread-menu")).toHaveCount(0);
+      expect(moved(await movesSeen(page), /@thread-menu$/)).toEqual([]);
+      await watchMoves(page);
+      await rows(page).nth(1).click({ button: "right" });
+      await expect(page.getByTestId("thread-menu")).toBeVisible();
+      expect(moved(await movesSeen(page), /@thread-menu$/).length).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("thread-menu")).toHaveCount(0);
+    });
+    await scenario("h: the reader's reminder picker is there at once; the bell clicked still pops it; h on several checked opens its dialog at once", async () => {
+      await rows(page).first().click();
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("h");
+      await expect(page.getByTestId("remind-popover")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("remind-popover")).toHaveCount(0);
+      expect(moved(await movesSeen(page), /@remind-popover$/)).toEqual([]);
+      // a key opened it, the pointer opens it next: it moves (the latch is per opening)
+      await watchMoves(page);
+      await page.getByTestId("action-remind").click();
+      await expect(page.getByTestId("remind-popover")).toBeVisible();
+      expect(moved(await movesSeen(page), /@remind-popover$/).length).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("remind-popover")).toHaveCount(0);
+      await focusList(page);
+      await page.keyboard.press("x");
+      await page.keyboard.press("j");
+      await page.keyboard.press("x");
+      await watchMoves(page);
+      await page.keyboard.press("h");
+      await expect(page.getByTestId("remind-dialog")).toBeVisible();
+      expect(moved(await movesSeen(page), /@(remind-dialog|dialog-overlay)$/)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("remind-dialog")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    });
+    await scenario("r: the reply takes its bar's place in one frame, both ways; a click on the bar still opens it moving", async () => {
+      await rows(page).first().click();
+      await focusList(page);
+      await watchMoves(page);
+      await page.keyboard.press("r");
+      await expect(page.getByTestId("compose-body")).toBeFocused();
+      // the caret into a link it writes: the bubble is there at once
+      await page.keyboard.type("Mira https://santo.com y");
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+      await expect(page.getByTestId("link-bubble")).toBeVisible();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("composer")).toHaveCount(0);
+      await expect(page.getByTestId("reply-bar")).toBeVisible();
+      expect(moved(await movesSeen(page), />(composer|reply-bar)$|@link-bubble$/)).toEqual([]);
+      await watchMoves(page);
+      await page.getByTestId("quick-reply").click();
+      await expect(page.getByTestId("composer")).toBeVisible();
+      expect(moved(await movesSeen(page), />composer$/).length).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("composer")).toHaveCount(0);
+    });
+    await scenario("typing a recipient: the suggestions and the chip are there at once", async () => {
+      // someone who wrote: the start of a sender's name finds them
+      const from = (await rows(page).first().getByTestId("row-from").innerText()).trim().slice(0, 3);
+      await focusList(page);
+      await page.keyboard.press("c");
+      await expect(page.getByTestId("compose-to")).toBeFocused();
+      await watchMoves(page);
+      await page.keyboard.type(from);
+      await expect(page.locator("[data-testid=recipient-suggestions]:not([hidden])")).toBeVisible();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("recipient-chip")).toHaveCount(1);
+      expect(moved(await movesSeen(page), /@recipient-(suggestions|suggestion|chip)$/)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    });
+    await scenario("Settings' search: its results follow typing with no animation", async () => {
+      await page.getByTestId("open-settings").click();
+      await page.getByTestId("settings-find").click();
+      await watchMoves(page);
+      await page.keyboard.type("dark");
+      await expect(page.getByTestId("settings-find-popup")).toBeVisible();
+      expect(moved(await movesSeen(page), /@settings-find-(popup|result)$/)).toEqual([]);
+      // Escape closes the results, then clears the query, then closes Settings
+      await expect(async () => {
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("settings-dialog")).toHaveCount(0, { timeout: 500 });
+      }).toPass();
+    });
+    await scenario("an account taken out of the Inbox: its row's mark appears with the row, not on its own", async () => {
+      const [account] = await server.backend.store.accounts.list();
+      await watchMoves(page);
+      await server.backend.server.invoke("accounts.update", { id: account!.id, unified: false }, ctx);
+      await expect(page.getByTestId(`nav-account-hidden-${account!.id}`)).toBeVisible();
+      expect(moved(await movesSeen(page), /@nav-account-hidden-/)).toEqual([]);
     });
   });
 });

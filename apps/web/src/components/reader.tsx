@@ -1,6 +1,7 @@
 import { DIGEST_ROW_ID, messageParts } from "@terno/core";
 import { backToDigest, useToday } from "~/state/today";
 import { digestMorph } from "~/lib/morph";
+import { useOpenedByKey } from "~/lib/input-way";
 import "~/lib/replies";
 import { folderName } from "~/lib/account-folders";
 import { ReaderAttachments, ThreadAttachments } from "./attachments";
@@ -121,6 +122,8 @@ function RemindButton({ threadId }: { threadId: number }) {
   const reminder = useReminders((s) => s.byThread.get(threadId));
   const label = reminder ? t("remind.buttonSet", { when: reminderShort(reminder.dueAt) }) : t("remind.button");
   const close = () => useRemindPopover.setState({ open: false });
+  // plan 460: h's picker is there at once; the bell clicked still pops it
+  const still = useOpenedByKey(open);
   return (
     <Popover open={open} onOpenChange={(o) => useRemindPopover.setState({ open: o })}>
       <Tooltip>
@@ -148,7 +151,7 @@ function RemindButton({ threadId }: { threadId: number }) {
           <Shortcut keys="h" />
         </TooltipContent>
       </Tooltip>
-      <PopoverContent side="bottom" align="start" sideOffset={6} className="w-72 gap-2 rounded-menu p-1.5" data-testid="remind-popover" aria-label={t("remind.title")}>
+      <PopoverContent still={still} side="bottom" align="start" sideOffset={6} className="w-72 gap-2 rounded-menu p-1.5" data-testid="remind-popover" aria-label={t("remind.title")}>
         <RemindPicker threadIds={[threadId]} done={close} />
       </PopoverContent>
     </Popover>
