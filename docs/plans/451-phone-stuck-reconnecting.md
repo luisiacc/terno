@@ -102,3 +102,20 @@ Codex's critique (12 points) changed the design:
 10. **The engine caches the network's word and repeats it at every wake**, so a probe that found the network up can be overruled at the next wake. Kept for the root-cause plan; the network words in the details show it.
 11. **`mail` is one wide step.** The details now carry the provider requests in flight (start, endpoint kind, answered or not) and the last 12 to end (time to answer, HTTP status or failure name), and the copy carries what the line was drawn from beside the backend's view.
 12. **Privacy needed enforcing, not assuming.** The connection is copied field by field, the error only as a key the catalog has, and the call is refused for anything but the app (a dev connection included).
+
+## Codex's code review
+
+Codex's review of the series found 12 problems. All were real and all are fixed, each with a test that fails without its fix unless noted:
+
+1. **A background check's interrupted pass restored the stored state**, so a stored `reconnecting` that the start had read as offline came back with no pass or timer behind it: the stuck line itself. The pass now gives back what this run holds (`AccountStatus.held()`). Tested in `network.test.ts` (a cold start's cut pass).
+2. **The poll checked for a running pass before an await**, so a push could start a pass in between and the poll would queue behind it. It now checks after the await. Not tested: the window is one store read wide.
+3. **The copy could carry stored fields beside the connection, and the backend passed stored statuses through unchecked.** `syncFacts` (in `@terno/core`) builds the status and connection from known values only, on both the backend and the phone. Account kinds are checked too. Tested in `sync-facts.test.ts` and `connection-line.test.tsx` (a stored host never reaches the clipboard).
+4. **Skipping the poll during any running pass let quick checks hold off full passes** (a quick check reads the Inbox only). A poll during a quick check now runs a full pass after it, but only if the account may sync then, so a quick check that failed still waits its retry. Tested both ways: the old rule and queueing straight behind the quick check each fail the test.
+5. **A provider replaced by a new sign-in left its pass running in the trace.** `retire` ends the running entries and keeps the history. Tested in `sync-trace.test.ts`.
+6. **A request's failure name was unrestricted text, and a throwing `name` stranded a request slot.** Names come from an allowlist (`failed` otherwise), read without throwing, and a synchronous throw is recorded too. Tested in `google-transport.test.ts`.
+7. **The details could contradict themselves** (the trace sampled before the status reads). The reads come first, then everything is sampled at once. Not tested: it needs a pass to end inside one read.
+8. **Background capacity was reported as foreground's.** The details call `providerAvailable("background")`.
+9. **A failed details request said nothing**, leaving whatever was on the clipboard to be pasted. It now says and announces "Couldn't copy" (`useCopied().failed`). Tested.
+10. **The line lost its `summary` role** once the words were a Pressable. The role and the line's words as its label are on the Pressable. Tested.
+11. **The backoff test could flake** (a 120 ms minimum retry against vitest's 50 ms polling plus an 80 ms wait). The test now uses a 1 s retry and waits 300 ms.
+12. **A removed account left an entry behind for good** (account ids are never reused). The trace is now one record per account, removed with it, and late handles hold their own record. Tested with 1000 add-and-remove rounds.
