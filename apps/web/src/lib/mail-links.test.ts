@@ -48,7 +48,7 @@ describe("opening a link", () => {
   it("an email Terno doesn't have says so, and what it can be", async () => {
     await openMailLink("gone@x");
     expect(seen.opened).toEqual([]);
-    expect(seen.snacks).toEqual([{ message: "That email isn't in Terno", description: "It may have been deleted, or it's in an account that isn't connected here." }]);
+    expect(seen.snacks).toEqual([{ message: "That email isn't in Terno", description: "It may be older than what Terno keeps, deleted, or in an account that isn't connected here." }]);
   });
 
   it("a lookup that fails isn't 'not found': it says to try again, and nothing moves", async () => {

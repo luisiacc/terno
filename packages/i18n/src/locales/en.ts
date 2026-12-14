@@ -4274,7 +4274,7 @@ It contains none of your mail, contacts, settings or keys.
   "notify.followup": "A promise is due",
   // plan 201: a link to an email (terno://message/…)
   "links.notFound": "That email isn't in Terno",
-  "links.notFoundHint": "It may have been deleted, or it's in an account that isn't connected here.",
+  "links.notFoundHint": "It may be older than what Terno keeps, deleted, or in an account that isn't connected here.",
   "links.failed": "Couldn't open that email",
   "links.failedHint": "Terno couldn't reach your mailbox just now. Try the link again in a moment.",
   "notify.followups": { one: "# promise is due", other: "# promises are due" },
