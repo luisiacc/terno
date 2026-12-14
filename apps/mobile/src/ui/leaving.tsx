@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Easing, FadeOut, LinearTransition } from "react-native-reanimated";
+import { Easing, FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 
 /**
  * Rows that leave at once (plan 399 §3). What matters' acts (Done, Later, Remove) go to the backend and the list comes
@@ -16,6 +16,12 @@ export type Leave = (key: string, work: Promise<boolean>) => void;
 export const ROW_MOVE = LinearTransition.duration(220).easing(Easing.bezier(0.77, 0, 0.175, 1));
 /** a row leaving without a swipe (its menu's Done) */
 export const ROW_OUT = FadeOut.duration(140);
+/**
+ * a row a pill opened (Earlier, Coming up): it fades in once the rows above have nearly made room (`ROW_MOVE`), so the
+ * rows gliding into place never pass over it. Eased gently: a strong ease-out put most of the fade in its first frame,
+ * and it read as a pop
+ */
+export const ROW_IN = FadeIn.duration(180).delay(120).easing(Easing.bezier(0.25, 0.1, 0.25, 1));
 
 const LeaveContext = createContext<Leave | null>(null);
 export const LeaveProvider = LeaveContext.Provider;

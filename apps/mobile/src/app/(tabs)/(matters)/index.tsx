@@ -1,12 +1,13 @@
 import { momentsOfList } from "@terno/client/clear";
-import { comingUpCount, drawn, feedRows, todayLead, type Drawn } from "@terno/client/feed";
-import { todayBadge, type DigestRow } from "@terno/core";
+import { comingBucket, comingUpCount, drawn, feedRows, todayLead, type Drawn } from "@terno/client/feed";
+import { showsFinished, todayBadge, type DigestRow } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useClient } from "../../../client-context";
+import { useBoot, useChangeSettings } from "../../../lib/boot";
 import { useSpace } from "../../../lib/space";
 import { checkForMail, usePull } from "../../../lib/use-pull";
 import { useRpc } from "../../../lib/use-rpc";
@@ -18,8 +19,9 @@ import { DigestItem, FeedItem } from "../../../ui/feed-row";
 import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
 import { ClearSky } from "../../../ui/clear-sky";
 import { HeaderActions } from "../../../ui/header-actions";
-import { LeaveProvider, ROW_MOVE, ROW_OUT, useLeaving } from "../../../ui/leaving";
+import { LeaveProvider, ROW_IN, ROW_MOVE, ROW_OUT, useLeaving } from "../../../ui/leaving";
 import { useReduceMotion } from "../../../ui/reduce-motion";
+import { snack } from "../../../ui/snack-store";
 import { swipeOpen } from "../../../ui/swipe-open";
 
 const ASK = { held: [], history: { through: null } };
@@ -27,12 +29,14 @@ const ASK = { held: [], history: { through: null } };
 /**
  * What matters on the phone (plan 375 §4): the desktop's calm list (plan 324) under a large title. Its lead says the
  * numbers ("1 missed and 3 to do today. 5 waiting on you."); then one list with no headings, in the desktop's order
- * (`feedRows`), the newsletters' row after the open part, and the pills: Earlier (closed by default) and N coming up,
- * each opening its rows below them. Asked again whenever What matters changes (`todayChanged`), never polled. A row acted
+ * (`feedRows`), the newsletters' row after the open part, and the pills: Earlier and N coming up, each opening its rows
+ * below them. Earlier is the desktop's: the "Show finished items" setting (`today.finished`, off by default), which is
+ * what has the backend send the finished rows at all; Coming up is this screen's own. Asked again whenever What matters changes (`todayChanged`), never polled. A row acted
  * on leaves at once and the rest glide into its place (plan 399 §3, `useLeaving`). Pulling it down checks for new mail
  * and asks again, its indicator there until the answer; a failure says so with Retry (plan 400, Astra's review 12, 21).
  * Nothing needing you (plan 424): the desktop's clear sky in the lead's place, and with no item drawn under it, it and
- * what's left (the newsletters' row, the pills) sit in the middle of the screen.
+ * what's left (the newsletters' row, the pills) sit in the middle of the screen. A pill opening rows there moves the group
+ * to the top as one: the sky glides with the rows on their curve (`ROW_MOVE`) and the rows it opened fade in as it lands.
  */
 export default function WhatMatters() {
   const p = usePalette();
@@ -47,13 +51,20 @@ export default function WhatMatters() {
   // its own answer's failure first, else the check for new mail's
   const failure = error ?? (pull.failed ? t("mobile.pull.failed") : null);
   const [comingOpen, setComingOpen] = useState(false);
-  const [earlierOpen, setEarlierOpen] = useState(false);
+  const boot = useBoot();
+  const saveSettings = useChangeSettings();
+  // shown at once; its rows come with the answer the setting's change asks for (`todayChanged`)
+  const earlierOpen = showsFinished(boot?.settings.today);
+  // the pill last opened, in this space, and the rows drawn then: what it opens arrives (`ROW_IN`), never a first answer's
+  // rows, another space's or a refresh's elsewhere (Codex's review)
+  const [opened, setOpened] = useState<{ which: "coming" | "earlier"; space: string; before: ReadonlySet<string> } | null>(null);
+  const space = JSON.stringify(reads);
   const reduced = useReduceMotion();
   const { gone, leave } = useLeaving(list);
   const now = list?.now ?? Date.now();
   const items = useMemo(() => {
     if (!list) return [];
-    // Earlier's lines only while it's open (plan 324: closed by default)
+    // Earlier's lines only while it's open: closing it hides them at once, before the answer without them
     const rows = feedRows(list, { comingUpOpen: comingOpen, now }).filter((r) => earlierOpen || r.group !== "history");
     return drawn(rows, false).filter((d) => !gone.has(d.key));
   }, [list, comingOpen, earlierOpen, now, gone]);
@@ -84,10 +95,18 @@ export default function WhatMatters() {
   const coming = comingUpCount(list);
   // the sky in the middle while nothing's drawn under it but the newsletters' row and the pills (owner, 2026-12-12)
   const centered = clear && !items.some((d) => d.type === "item");
+  const pressed = (which: "coming" | "earlier", opens: boolean, then: () => void) => () => {
+    setOpened(opens ? { which, space, before: new Set(items.map((d) => d.key)) } : null);
+    then();
+  };
+  const arrives = (d: Drawn): boolean => {
+    if (reduced || !opened || opened.space !== space || opened.before.has(d.key) || d.type !== "item") return false;
+    return opened.which === "earlier" ? d.row.group === "history" : comingBucket(d.row.group) !== null;
+  };
   const pills = (
     <View style={styles.pills}>
-      <Pill label={t("today.history")} icon={earlierOpen ? "up" : "down"} expanded={earlierOpen} onPress={() => setEarlierOpen(!earlierOpen)} />
-      {coming > 0 && <Pill label={t("whatMatters.comingUpPill", { count: coming })} icon="calendar" expanded={comingOpen} onPress={() => setComingOpen(!comingOpen)} />}
+      <Pill label={t("today.history")} icon={earlierOpen ? "up" : "down"} expanded={earlierOpen} onPress={pressed("earlier", !earlierOpen, () => void saveSettings({ today: { finished: !earlierOpen } }).then((ok) => ok || snack.error(t("mobile.settings.saveFailed"))))} />
+      {coming > 0 && <Pill label={t("whatMatters.comingUpPill", { count: coming })} icon="calendar" expanded={comingOpen} onPress={pressed("coming", !comingOpen, () => setComingOpen(!comingOpen))} />}
     </View>
   );
   return (
@@ -115,7 +134,10 @@ export default function WhatMatters() {
               <ConnectionLine />
               {clear ? (
                 <View style={centered ? styles.skyCentered : styles.sky}>
-                  <ClearSky moments={moments} />
+                  {/* leaving the middle (or coming back to it) it glides with the rows under it, never jumping ahead of them */}
+                  <Animated.View layout={reduced ? undefined : ROW_MOVE}>
+                    <ClearSky moments={moments} />
+                  </Animated.View>
                 </View>
               ) : (
                 <Text accessibilityRole="summary" style={[styles.lead, { color: p.sentence }]}>
@@ -125,7 +147,7 @@ export default function WhatMatters() {
             </>
           }
           renderItem={({ item, index }) => (
-            <Animated.View exiting={reduced ? undefined : ROW_OUT}>
+            <Animated.View entering={arrives(item) ? ROW_IN : undefined} exiting={reduced ? undefined : ROW_OUT}>
               <Entry d={item} now={now} first={index === 0 || items[index - 1]?.type === "pills"} digest={list.digest} pills={pills} />
             </Animated.View>
           )}
