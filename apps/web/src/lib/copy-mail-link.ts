@@ -8,11 +8,12 @@ import { mailLink } from "@terno/core/mail-link";
 import { t } from "@terno/i18n";
 import { escapeHtml } from "@terno/richtext/quote";
 import { WEB } from "~/lib/diag";
+import { readerShown } from "~/lib/page";
 import { printableThread } from "~/lib/print-open";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { listRow } from "~/state/list";
-import { useThreads } from "~/state/threads";
+import { loadThread, useThreads } from "~/state/threads";
 
 /** the web build has nowhere such a link opens (plan 201): it offers none */
 export const MAIL_LINKS_OFFERED = !WEB;
@@ -30,15 +31,24 @@ export function linkClip(url: string, subject: string): { text: string; html: st
 
 /** a conversation with no message a link can name */
 class NoLink extends Error {}
+/** a later copy came first: this one's parts are refused, so it never lands over the newer one */
+class Superseded extends Error {}
+let latest = 0;
 
 /**
  * The write starts inside the click, its parts promised (a browser may refuse one that starts after a wait). A refused
  * write says so at once; one whose link turned out missing says that instead (known by then: the part's refusal is what
  * failed the write).
  */
-function write(clip: Promise<{ text: string; html: string }>): void {
+function write(looked: Promise<{ text: string; html: string }>): void {
+  const mine = ++latest;
+  const clip = looked.then((c) => {
+    if (mine !== latest) throw new Superseded();
+    return c;
+  });
   let missing = false;
-  clip.catch((e: unknown) => void (missing = e instanceof NoLink));
+  let superseded = false;
+  clip.catch((e: unknown) => void ((missing = e instanceof NoLink), (superseded = e instanceof Superseded)));
   const blob = (type: "text/plain" | "text/html", pick: (c: { text: string; html: string }) => string) => {
     const p = clip.then((c) => new Blob([pick(c)], { type }));
     // a write refused before it reads its parts leaves them unread: their rejection is expected, not an error
@@ -48,7 +58,11 @@ function write(clip: Promise<{ text: string; html: string }>): void {
   const item = new ClipboardItem({ "text/plain": blob("text/plain", (c) => c.text), "text/html": blob("text/html", (c) => c.html) });
   void navigator.clipboard.write([item]).then(
     () => snack(t("threadMenu.linkCopied"), { duration: 2000 }),
-    () => (missing ? snack.error(t("mailLink.none"), { description: t("mailLink.noneHint") }) : snack.error(t("threadMenu.copyFailed"))),
+    () => {
+      if (superseded) return;
+      if (missing) snack.error(t("mailLink.none"), { description: t("mailLink.noneHint") });
+      else snack.error(t("threadMenu.copyFailed"));
+    },
   );
 }
 
@@ -62,18 +76,20 @@ export function copyMessageLink(m: Pick<MessageDetail, "rfcMessageId" | "isDraft
  * one link for both. Its title is the conversation's subject, from the list's row or the reader's, whichever holds it.
  */
 export function copyThreadLink(threadId: number): void {
-  const subject = listRow(threadId)?.subject ?? useThreads.getState().details.get(threadId)?.thread.subject ?? "";
+  const held = listRow(threadId)?.subject ?? useThreads.getState().details.get(threadId)?.thread.subject;
+  // neither holds it yet (a conversation opened from outside the list, still loading): its load brings it
+  const subject = held !== undefined ? Promise.resolve(held) : loadThread(threadId).then((d) => d?.thread.subject ?? "", () => "");
   write(
-    client.call("links.of", { threadIds: [threadId] }).then(({ threads }) => {
+    Promise.all([client.call("links.of", { threadIds: [threadId] }), subject]).then(([{ threads }, s]) => {
       const url = mailLink(threads[threadId]);
       if (!url) throw new NoLink();
-      return linkClip(url, subject);
+      return linkClip(url, s);
     }),
   );
 }
 
-/** The palette: the open conversation, when there is one (the digest's row isn't). */
+/** The palette: the conversation on screen, when there is one (the digest's row isn't; in List, only on its page). */
 export function copyOpenThreadLink(): void {
   const id = printableThread();
-  if (id !== null && id !== DIGEST_ROW_ID) copyThreadLink(id);
+  if (id !== null && id !== DIGEST_ROW_ID && readerShown()) copyThreadLink(id);
 }

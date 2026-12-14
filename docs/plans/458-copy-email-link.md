@@ -105,3 +105,11 @@ Nothing runs until the item is chosen: the menus read what they already hold (`r
 10. Not taken: a web-build e2e assertion that the items are absent. The owner put web-only coverage aside (the web version is low priority); the gate is one constant.
 11. **The list copies the clicked row's link**, not the open conversation's, and offers none for a multi-selection (e2e). The link menu's own items are unchanged (`link-menu.spec.ts` run).
 12. **Snack wording** follows the catalog: "Copied link" (`threadMenu.linkCopied`), no new key.
+
+## What the Codex code review changed
+
+1. **The palette copies only a conversation on screen.** In List, a row stays selected after Back, and the palette offered (and `copyOpenThreadLink` copied) that conversation with nothing open. The item now needs the reader shown (Split, or List's conversation page) in the palette and again when it runs. E2E in List, which failed before the fix. (The palette's Copy conversation as text and Print have the same gate as before; they're plan 149's and unchanged here.)
+2. **A slow copy never lands over a newer one.** Each copy is numbered; a conversation's lookup that answers after a later copy began refuses its parts, so the write is abandoned with no snack. Unit test (a pending conversation copy, then a message's): failed before.
+3. **A conversation still loading gets its subject.** With neither the list's row nor the reader's details holding it (opened from a link or Ask), the title waits for the conversation's load inside the promised parts. Unit test: failed before.
+4. **The clipboard keeps what it had on failure**: the unit tests' clipboard only changes once every part arrives, and the "no link" and failed-lookup tests assert it's untouched.
+5. **The e2e no longer waits 15 s** on a "more messages" control three messages never show.

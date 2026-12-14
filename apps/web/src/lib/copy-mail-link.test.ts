@@ -11,14 +11,19 @@ const h = vi.hoisted(() => ({ call: vi.fn(), snack: Object.assign(vi.fn(), { err
 vi.mock("~/rpc/connection", () => ({ client: { call: h.call, on: vi.fn(), connectionVersion: 1 } }));
 vi.mock("~/lib/snack", () => ({ snack: h.snack }));
 const rows = vi.hoisted(() => new Map<number, { subject: string }>());
+const loads = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("~/state/threads", async (actual) => ({ ...(await actual<object>()), loadThread: loads.load }));
 vi.mock("~/state/list", async (actual) => ({ ...(await actual<object>()), listRow: (id: number) => rows.get(id) }));
 
 class Item {
   constructor(readonly parts: Record<string, Promise<Blob>>) {}
 }
 // as a browser does: the write waits for every part, and fails if one is refused
+// as a browser does: the write waits for every part, fails if one is refused, and only then replaces what's held
+const board = { text: "" };
 const reads = async ([item]: Item[]) => {
-  await Promise.all(Object.values(item!.parts));
+  const blobs = await Promise.all(Object.values(item!.parts));
+  board.text = await blobs[0]!.text();
 };
 const write = vi.fn(reads);
 const part = async (type: string) => (await (write.mock.calls[0]![0][0] as Item).parts[type]!).text();
@@ -27,6 +32,7 @@ beforeEach(() => {
   setLocale("en", en);
   vi.clearAllMocks();
   write.mockImplementation(reads);
+  board.text = "before";
   rows.clear();
   rows.set(5, { subject: "Contract" });
   vi.stubGlobal("ClipboardItem", Item);
@@ -81,6 +87,7 @@ it("leaves the clipboard alone and says why when a conversation has no link", as
   copyThreadLink(5);
   await vi.waitFor(() => expect(h.snack.error).toHaveBeenCalledWith("This conversation has no link", { description: "None of its messages can be linked to." }));
   expect(h.snack).not.toHaveBeenCalled();
+  expect(board.text).toBe("before");
 });
 
 it("says it couldn't copy when the lookup fails", async () => {
@@ -88,6 +95,7 @@ it("says it couldn't copy when the lookup fails", async () => {
   copyThreadLink(5);
   await vi.waitFor(() => expect(h.snack.error).toHaveBeenCalledWith("Couldn’t copy"));
   expect(h.snack).not.toHaveBeenCalled();
+  expect(board.text).toBe("before");
 });
 
 it("says at once that it couldn't copy when the write is refused, whatever the lookup is still doing", async () => {
@@ -117,4 +125,30 @@ it("titles a conversation's link with what the reader holds when the list hasn't
   copyThreadLink(5);
   await vi.waitFor(() => expect(h.snack).toHaveBeenCalled());
   expect(await part("text/html")).toContain(">From the reader</a>");
+});
+
+it("never lands a slow copy over a newer one, nor says it copied", async () => {
+  let answer!: (v: unknown) => void;
+  h.call.mockReturnValue(new Promise((r) => (answer = r)));
+  copyThreadLink(5);
+  copyMessageLink({ rfcMessageId: "<newer@x.io>", isDraft: false, subject: "Newer" });
+  await vi.waitFor(() => expect(h.snack).toHaveBeenCalledTimes(1));
+  expect(board.text).toBe("terno://message/newer%40x.io");
+  answer({ threads: { 5: "older@x.io" }, messages: {} });
+  await new Promise((r) => setTimeout(r, 10));
+  expect(board.text).toBe("terno://message/newer%40x.io");
+  expect(h.snack).toHaveBeenCalledTimes(1);
+  expect(h.snack.error).not.toHaveBeenCalled();
+});
+
+it("titles a conversation still loading with its subject once the load brings it", async () => {
+  rows.clear();
+  const { useThreads } = await import("~/state/threads");
+  useThreads.setState({ details: new Map() });
+  loads.load.mockResolvedValue({ thread: { subject: "Opened from a link" } });
+  h.call.mockResolvedValue({ threads: { 5: "a@x.io" }, messages: {} });
+  copyThreadLink(5);
+  expect(write).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(h.snack).toHaveBeenCalled());
+  expect(await part("text/html")).toContain(">Opened from a link</a>");
 });

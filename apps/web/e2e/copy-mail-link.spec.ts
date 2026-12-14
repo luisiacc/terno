@@ -7,7 +7,7 @@
 import type { Page } from "@playwright/test";
 import type { IncomingMessage } from "@terno/core";
 import { E2E_NOW } from "./constants";
-import { expect, menuPath, scenario, selectThread, test } from "./fixtures";
+import { expect, menuPath, scenario, search, selectThread, test } from "./fixtures";
 import type { DevServer } from "../../backend-dev/src/server";
 
 const blank = (page: Page) => page.evaluate(() => navigator.clipboard.writeText(""));
@@ -42,9 +42,7 @@ test("copying a link to an email: a message's, and a conversation's from the rea
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const { thread, other } = await ingest(server);
   await selectThread(page, thread, 'subject:"Q3 plan"');
-  const reader = page.getByTestId("reader");
-  await reader.getByTestId("more-messages").click().catch(() => {});
-  const messages = reader.getByTestId("message");
+  const messages = page.getByTestId("reader").getByTestId("message");
   await expect(messages).toHaveCount(3);
   const conversationLink = "terno://message/second%40link.test";
 
@@ -119,5 +117,29 @@ test("copying a link to an email: a message's, and a conversation's from the rea
     await expect(page.getByTestId("menu-copy-text")).toHaveCount(0);
     await expect(page.getByTestId("menu-copy-link")).toHaveCount(0);
     await page.keyboard.press("Escape");
+  });
+});
+
+test.describe("in List (Codex code review)", () => {
+  test.use({ layout: "list" });
+  test("the palette copies the conversation on its page, and offers nothing once back on the list", async ({ app: page, server, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const { thread } = await ingest(server);
+    await search(page, 'subject:"Q3 plan"');
+    await page.locator(`[data-testid=thread-row][data-thread-id="${thread}"]`).click();
+    await expect(page.getByTestId("reader-back")).toBeVisible();
+    await blank(page);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("backlink");
+    await page.getByTestId("palette-copy-link").click();
+    expect((await copied(page)).text).toBe("terno://message/second%40link.test");
+
+    // back on the list the row stays selected, but no conversation is on screen to copy
+    await page.getByTestId("reader-back").click();
+    await expect(page.getByTestId("reader-back")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("backlink");
+    await expect(page.getByRole("option").first()).toBeVisible();
+    await expect(page.getByTestId("palette-copy-link")).toHaveCount(0);
   });
 });
