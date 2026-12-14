@@ -164,3 +164,46 @@ Codex checked the plan against the code and returned 12 points. All 12 are taken
 10. **Only `ai.ask` takes `tasks`.** `ai.askChoose` is `{ requestId, token, selection }`. A gone token is `errors.ai.askChoiceGone`, already a catalog key, shown as the notice. The backend's capability-off test stays as it is.
 11. **The field knows a choice.** Both the Return key and the Send button go through one handler. With a choice open and `allowEmail`, a full address (`isFullEmail`) answers it. Anything else asks a new question, which ends the choice. Outside a choice, Return keeps inserting a newline (plan 438's multiline field). The empty state counts an open choice or a waiting landing as content. The choice's question bubble comes before the previous turn's fallback rows.
 12. **D2 (a) promises nothing across devices.** The asked time lives only in the desktop's memory, and a phone draft isn't scheduled anywhere. So (a) is: the draft opens unscheduled, and the composer's line says "You asked to send this tomorrow at 10. The phone can't schedule sends yet: send it then, or schedule it on your computer." Nothing carries the time to another device. *(Superseded by D2 (b), 2026-12-13: plan 449 builds phone Send later first.)*
+
+## Build notes (2026-12-13)
+
+Built on plan 449, in three commits: the shared move (`8fec355c2`), the session (`4198f63bb`), the phone (`06f347188`).
+
+- **One copy of the task words.** `stepText`, `choiceLead`, `pickedText`, `choiceRows`, the refusal keys and the trail's type moved from the desktop's Ask page to `@terno/client/ask-task-words`; the desktop reads them from there, unchanged. `askAudienceMismatch` moved to `@terno/client/compose-fields` (revision 6), the desktop's `writeFromAsk` using it.
+- **The session** (`ask-session.ts`) asks with `tasks: true`, keeps the step and its trail (the desktop's ask446-r02 to r05: a step left joins the trail, a pick joins it as "To …"), holds a `choice` and answers it (`choose`: a listed option, or a full address where one is allowed), and lands through a `host` the page registers: `showing()` true acts at once, else the landing waits (`takeLanding`, taken once). A `reminded` is said even when the request was stopped or the page asked something new (it's set; its Undo is the way back), and one that came with no page there is said when one registers. A refusal or a gone choice is a notice with `edit`, which puts the request back in the field; a landing that couldn't be done is said the same way (`note`).
+- **"In front"** is the Ask page focused, the app active and no composer open: a landing never closes the user's composer to open its own (revision 9's generation check is the composer's own `busy` refusal).
+- **The composer's opening.** `composeStart` takes `strict` (a new message from that account, inside the space, or nothing) and `sourceId` (a pinned message that must be in the thread read: none, nothing opens, revision 3), and a forward's `to` (revision 4). `composer.openTask` opens only with no composer open, reads `drafts.list` for a reply or forward (a draft on the thread, or answering or forwarding one of its messages, is returned and left: revision 8), and takes what the composer says at its top before it mounts (`say`), so nothing remounts after.
+- **Writing.** `WriteSession.forTask` keeps the task's `{ accounts, references }` for every run, Try Again included (revision 7); `composeRequest` sends them, and a forward's `answeringMessageId` (the desktop's `answeringOf`). No instruction, or the drafting gate off for that account, opens the composer filled with nothing written (revision 5; the latter says `ask.task.failed`).
+- **The asked time (§5).** `ComposerOpen.asked`: `sendsAt` (exact and ahead) is what Send schedules, said under the bar ("Send schedules it for …, as you asked.") and on Send's label; Send later's sheet offers the asked time first either way.
+- **The reminder sheet** (`ui/remind-sheet.tsx`, D1) is a head on the root menu sheet: "If no reply" as a switch, the asked time while it's ahead, `remindPresets` for the kind, and Pick a date… (iOS inline, Android's two dialogs, starting at the asked time or tomorrow at 9). It sets through `reminders.set` (replacing, revision 1) and says so with Undo (`reminders.restore`). Send later's switch, choice rows and picker moved to `ui/sheet-rows.tsx` so both sheets draw the same rows.
+- **The choice on the page.** The request's bubble, the trail ticked, the lead, then each option as its own row in the source rows' shape: a person's tinted face, an account's diamond with when it last wrote to them, an email's subject and day over its sender and opening words. The field says what it takes ("Type their address…" or "Or type their address…"; otherwise "Ask something else…"); with an address allowed Return answers as Send does (revision 11), anything else asks a new question.
+- **The backend** is unchanged. A new test runs a choice and its handoff over a second client named as the phone's, and checks another client can't answer it.
+
+## Codex's code review (2026-12-13)
+
+Codex reviewed `68a4a28f5..06f347188` and returned 12 findings. All 12 are fixed in `850e32b96`, each with a regression test that fails without its fix.
+
+1. **Send dropped "Don't send if they reply."** An exact asked time sent only `{ at }`. `askedSend` (`@terno/client/send-later`) adds `unlessReply` when the switch is on and the draft can wait for a reply, as the desktop does (plan 446, 4).
+2. **A landing outlived the page.** New Question, another mailbox or a deletion could still open its composer. Each landing now carries the session's `era`, bumped by every request, open, reset and deletion of what's shown. `session.live(landing)` is checked by `landAsk` and `composer.openTask` after every wait, and before the writer runs.
+3. **A second tap could answer the next choice.** A row now passes its choice's token, and `choose` refuses one that's no longer the choice shown.
+4. **A task's draft with nothing to write lost its scope.** `forTask` now runs on every opened task draft, so Write with AI by hand keeps to the task's space and reference mail.
+5. **Try Again skipped the audience check.** `forTask` takes the check. Try Again of the task's words looks at the reply's people again: sent to others too, it says `ask.task.replyElsewhere` and asks nothing.
+6. **A forward could go as its opening words alone.** A pinned message that isn't fully downloaded opens nothing, and says `mobile.ask.forwardDownloading` ("That email is still downloading, so nothing was forwarded. Open it, then ask again.").
+7. **Send could send at once under a scheduling label.** Send now takes the time it shows. One that went by while it showed is refused by `sendDraft` (`remind.past`), and the composer draws again as the time passes.
+8. **Create-only could read a stale drafts list.** If a composer opened and closed while the drafts were read, `openTask` reads them again (twice at most, then it stays out of the way).
+9. **A reminder's only Undo could expire unseen.** The reminder Ask set now goes through plan 449's `noticeQueue` with `presentNotice`. The notice waits until the app is in front and no composer covers the snack, and counts as unseen if either changes while it's up. Send notices gain the same composer wait.
+10. **A preset could set a time already gone.** The sheet looks at the clock when a row is tapped: a time gone by sets nothing and says `remind.past`. `setReminder` refuses one too, before anything is asked.
+11. **New Question kept a choice's typed words.** The X now empties the field itself, not only when a saved conversation is left.
+12. **Return and Send disagreed during a From or email choice.** While any choice is open, Return submits as Send does. Outside a choice it still adds a line.
+
+`routes.test.ts`'s tab-press assertion, stale on main since plan 437 §13, now matches the code.
+
+## Simulator check (2026-12-13)
+
+A Release build on the iPhone 17 Pro Max simulator, with the sample mailbox (fake AI), in dark and light:
+
+- **"Write to Rita saying thanks for the Lisbon plans"**: the trail ticked ("Understanding your request", "Looking up Rita", "Checking which account you used"), then "Which account should your email to Rita Valente come from?" with each account's diamond and when it last wrote to her. Personal picked: the composer opened, To Rita, From that account, the writer's text in.
+- **"reply to Rita saying March works for me"**: a Reply on her conversation, from that conversation's account, written.
+- **"remind me tomorrow at 10am about Lisbon in March"**: "Which email do you mean?" with each email's subject, day, sender and opening words. A pick set the reminder and said it with Undo. Asked again for the same conversation: "That conversation already has a reminder. Change it from the conversation.", with the request back in the field.
+- **Found and fixed (`0fc04b060`):** the snack cut the sentence before its time ("…from Margaret Okafor tomorr…"). The phone's words now put the time first ("I'll remind you tomorrow at 10:00 AM about “…”"), so only a long subject is cut.
+- After a handoff or a reminder, the request leaves the page, as the desktop's palette closes: earlier turns stay, and the composer or the snack says what came of it.
