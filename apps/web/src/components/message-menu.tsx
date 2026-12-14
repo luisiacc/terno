@@ -5,12 +5,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { Button } from "@terno/ui/components/button";
 import { cn } from "@terno/ui/lib/utils";
 import { t } from "@terno/i18n";
-import { Code, Copy, Download, Ellipsis, ExternalLink, FileDown, Forward, Printer, Reply, ReplyAll, Search, SquarePen } from "@terno/ui/icons";
+import { Code, Copy, Download, Ellipsis, ExternalLink, FileDown, Forward, Link, Printer, Reply, ReplyAll, Search, SquarePen } from "@terno/ui/icons";
 import { messageParts } from "@terno/core";
 import { useMemo, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { composeLanding, type ComposeLanding } from "~/lib/compose";
 import { identitiesIn, reachesSeveral } from "~/lib/compose-fields";
 import { copyThreadText } from "~/lib/copy-thread";
+import { copyMessageLink, copyThreadLink, MAIL_LINKS_OFFERED, messageLink } from "~/lib/copy-mail-link";
 import { linkAt, type MenuLink } from "@terno/reader/menu-link";
 import { menuOrigin } from "~/lib/menu-origin";
 import { openLink } from "~/lib/open-link";
@@ -103,6 +104,19 @@ function MessageItems({ threadId, messageId, respond, compose, showOriginal, par
         <Copy />
         <span className="flex-1">{t("threadMenu.copyText")}</span>
       </Item>
+      {/* plan 458: on a message, its link (none for a draft or one without a Message-ID); off one, the conversation's */}
+      {MAIL_LINKS_OFFERED && messageId === null && (
+        <Item data-testid="message-menu-copy-thread-link" onClick={() => copyThreadLink(threadId)}>
+          <Link />
+          <span className="flex-1">{t("mailLink.copyConversation")}</span>
+        </Item>
+      )}
+      {MAIL_LINKS_OFFERED && message && messageLink(message) && (
+        <Item data-testid="message-menu-copy-link" onClick={() => copyMessageLink(message)}>
+          <Link />
+          <span className="flex-1">{t("mailLink.copyMessage")}</span>
+        </Item>
+      )}
       {messageId !== null && (
         <>
           <Separator />

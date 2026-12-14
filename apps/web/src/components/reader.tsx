@@ -19,7 +19,7 @@ import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { useReplies } from "~/lib/replies";
-import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, FileDown, Forward, Inbox, Layers, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
+import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, FileDown, Forward, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
 import { memo, type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { reminderShort, useReminders, useRemindPopover } from "~/lib/reminders";
@@ -58,6 +58,7 @@ import { chooseOpenThread, inSeparateTab, setApp, useApp } from "~/state/app";
 import { hydrateSelectedThread, isRapidSelection, registerRapidHydrationFlush, useThread, useThreadGone } from "~/state/threads";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { copyThreadText } from "~/lib/copy-thread";
+import { copyThreadLink, MAIL_LINKS_OFFERED } from "~/lib/copy-mail-link";
 import { openPrint } from "~/lib/print-open";
 import { HtmlBody, TextBody } from "./mail-body";
 import { repliedTo } from "~/lib/inline-answers";
@@ -212,6 +213,12 @@ function ToolbarMore({ threadId }: { threadId: number }) {
           <Copy />
           <span className="flex-1">{t("threadMenu.copyText")}</span>
         </DropdownMenuItem>
+        {MAIL_LINKS_OFFERED && (
+          <DropdownMenuItem data-testid="action-copy-link" onClick={() => copyThreadLink(threadId)}>
+            <Link />
+            <span className="flex-1">{t("mailLink.copyConversation")}</span>
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -20,6 +20,7 @@ import { currentTargets, isMac, selectAll } from "~/lib/select";
 import { imeKey } from "~/lib/ime-escape";
 import { updateAppearance } from "~/lib/appearance";
 import { copyOpenThread } from "~/lib/copy-thread";
+import { copyOpenThreadLink, MAIL_LINKS_OFFERED } from "~/lib/copy-mail-link";
 import { printCommand } from "~/lib/print-open";
 import { setListFilter, toggleUnreadFilter } from "~/lib/unread";
 import { activeFilter, isUnreadOnly, offersFilter } from "~/lib/unread-filter";
@@ -679,6 +680,8 @@ export function CommandPalette() {
       // plan 158: every message open, or folded again, in a conversation of several
       if (conversationKeys.current) add({ id: "message.toggleAll", group: "conversation", label: t(conversationKeys.current.allOpen() ? "reader.collapseAll" : "reader.expandAll"), icon: <Layers />, shortcut: keysOf("message.toggleAll"), testId: "palette-toggle-all", run: () => conversationKeys.current?.toggleAll() });
       if (!onDigest) add({ id: "thread.copyText", group: "conversation", label: t("threadMenu.copyText"), icon: <Copy />, testId: "palette-copy-text", ...synonyms("palette.alias.copyText", english("threadMenu.copyText")), run: copyOpenThread });
+      // plan 458: a link to it, for Notes, a CRM, a to-do app (none on the web, where it opens nothing)
+      if (!onDigest && MAIL_LINKS_OFFERED) add({ id: "thread.copyLink", group: "conversation", label: t("mailLink.copyConversation"), icon: <Link />, testId: "palette-copy-link", ...synonyms("palette.alias.copyMailLink", english("mailLink.copyConversation")), run: copyOpenThreadLink });
     }
     add({ id: "list.selectAll", group: "actions", label: t("palette.selectAll"), icon: <CheckCheck />, shortcut: keysOf("list.selectAll"), keywords: english("palette.selectAll"), run: selectAll });
     if (filter) {

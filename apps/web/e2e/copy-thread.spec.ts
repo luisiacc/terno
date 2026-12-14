@@ -45,7 +45,7 @@ test("copying a conversation as text: from the thread, the list and the palette"
 
   await scenario("on a message: the text, and that message's own actions; the text is the whole thread, once", async () => {
     await messages.nth(1).getByTestId("message-toggle").click({ button: "right" });
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Reply to this message", "Forward", "Copy conversation as text", "Print this message…", "Export message as PDF…", "Show original"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Reply to this message", "Forward", "Copy conversation as text", "Copy link to this message", "Print this message…", "Export message as PDF…", "Show original"]);
     await blank(page);
     await page.getByTestId("message-menu-copy-text").click();
     const text = await copied(page);
@@ -72,11 +72,11 @@ test("copying a conversation as text: from the thread, the list and the palette"
     // past the list's resize handle, which reaches 4 px into the reader
     const box = (await scroller.boundingBox())!;
     await page.mouse.click(box.x + 12, box.y + box.height - 12, { button: "right" });
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Copy conversation as text"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Copy conversation as text", "Copy link to conversation"]);
     await close(page);
     await scroller.evaluate((el) => el.scrollTo(0, 0));
     await page.getByTestId("reader").getByRole("heading").first().click({ button: "right" });
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Copy conversation as text"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Copy conversation as text", "Copy link to conversation"]);
     await close(page);
   });
 

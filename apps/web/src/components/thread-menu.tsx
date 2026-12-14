@@ -33,6 +33,7 @@ import {
   Folder as FolderIcon,
   FolderInput,
   Inbox,
+  Link,
   Mail,
   MailMinus,
   MailOpen,
@@ -87,6 +88,7 @@ import { orderOffers } from "~/lib/offers";
 import { client } from "~/rpc/connection";
 import { copyCode, threadCode } from "~/lib/codes";
 import { copyThreadText } from "~/lib/copy-thread";
+import { copyThreadLink, MAIL_LINKS_OFFERED } from "~/lib/copy-mail-link";
 import { listScroller } from "./thread-list";
 import { acceptLabel, rejectLabel, useAlwaysOffers } from "./review-actions";
 import { clearReminder, openRemind, presetLabel, presetWhen, reminderWhen, setReminder, useReminders } from "~/lib/reminders";
@@ -988,6 +990,7 @@ function MoreItems({ spam, single, code, view, ids, scope, sender, senderAccount
           {/* one conversation only: printing several at once isn't a thing */}
           <Item icon={<Printer />} label={t("actions.printMore")} command="thread.print" onClick={() => openPrint({ threadId: single.id, messageId: null, intent: "print" })} testId="menu-print" />
           <Item icon={<Copy />} label={t("threadMenu.copyText")} onClick={() => copyThreadText(single.id)} testId="menu-copy-text" />
+          {MAIL_LINKS_OFFERED && <Item icon={<Link />} label={t("mailLink.copyConversation")} onClick={() => copyThreadLink(single.id)} testId="menu-copy-link" />}
         </>
       )}
       <Item icon={<CheckCheck />} label={t("actions.selectAll")} command="list.selectAll" onClick={selectAll} testId="menu-select-all" />
