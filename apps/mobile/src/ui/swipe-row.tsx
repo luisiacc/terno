@@ -241,7 +241,7 @@ function Button({ act, x, armed, side, reduced, onPress }: { act: SwipeAct; x: S
 
 /**
  * A swipe's button as drawn: its rounded face in the act's fill, its glyph and word (`words`: the live row's reveal),
- * held toward the row's edge. The live row and Settings → Motions' picture (plan 455) draw this one.
+ * held toward the row's edge. The live row and Settings → Swipes' picture (plan 455) draw this one.
  */
 export function SwipeFace({ color, icon, label, toward, pressed = false, words }: { color: string; icon: IconName; label: string; toward?: "right" | "left"; pressed?: boolean; words?: ComponentProps<typeof Animated.View>["style"] }) {
   return (
@@ -258,7 +258,7 @@ export function SwipeFace({ color, icon, label, toward, pressed = false, words }
 
 /**
  * A row resting open on one side (`side`: 1 leading, -1 trailing), still: the act's button, with More beside a trailing
- * one, in the room the row leaves, as a short swipe leaves it. A picture (plan 455's Settings → Motions); no act: the row
+ * one, in the room the row leaves, as a short swipe leaves it. A picture (plan 455's Settings → Swipes); no act: the row
  * as it rests.
  */
 export function SwipeOpenStill({ side, act, more, children }: { side: 1 | -1; act: Pick<SwipeAct, "color" | "icon" | "label"> | null; more: string | null; children: ReactNode }) {

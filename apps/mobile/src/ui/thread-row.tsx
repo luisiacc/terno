@@ -35,7 +35,7 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
 const SWIPE_WORD = { markRead: "mobile.swipe.read", markUnread: "mobile.swipe.unread", moveToInbox: "mobile.swipe.restore", star: "mobile.swipe.star", unstar: "mobile.swipe.unstar" } as const satisfies Partial<Record<ThreadAction, string>>;
 const swipeWord = (action: ThreadAction): string => (action in SWIPE_WORD ? t(SWIPE_WORD[action as keyof typeof SWIPE_WORD]) : t(ACT[action]!.label));
 
-/** a swipe's button for an act on this conversation, as drawn: the live row's and Settings → Motions' picture (plan 455) */
+/** a swipe's button for an act on this conversation, as drawn: the live row's and Settings → Swipes' picture (plan 455) */
 export const swipeLook = (thread: ThreadSummary, action: ThreadAction, p: Palette): Pick<SwipeAct, "color" | "icon" | "label"> => ({ color: swipeColor(action, p), icon: actIcon(thread, action), label: swipeWord(action) });
 
 /**
@@ -46,7 +46,7 @@ export const swipeLook = (thread: ThreadSummary, action: ThreadAction, p: Palett
  * after plan 427 had none), in every list of conversations, or with `card` it's a card of its own (plan 454: the phone's
  * setting, which its list reads). It opens in the stack of the tab it's listed in
  * (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel` (sender first whatever the order on
- * screen). With `acts` it swipes each way as Settings → Motions set it (plan 455: by default leading read or unread;
+ * screen). With `acts` it swipes each way as Settings → Swipes set it (plan 455: by default leading read or unread;
  * trailing More, and Archive, or Delete, Restore, Not spam by where it is: `swipeActs`) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
  * its place offers by the desktop's rules (`placeActionsOf`), Move to (none from Trash or Spam). An `inert` row (the last
  * search's, shown while the new one's are asked) is drawn and nothing more. A search's row (plan 428) has its question's
@@ -68,7 +68,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   let leading: SwipeAct | null = null;
   let trailing: SwipeAct | null = null;
   if (acts && !inert) {
-    // plan 455: each way's act as the phone's Settings → Motions set it
+    // plan 455: each way's act as the phone's Settings → Swipes set it
     const swipe = swipeActs(thread, ways);
     // slides off only where its list takes it out at once (and puts it back if the act fails); a page with no list (a
     // person's conversations) keeps the row, so a failed Delete never leaves it off screen (Astra's code review of plan 399, 2)

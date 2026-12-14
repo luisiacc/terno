@@ -311,7 +311,7 @@ describe("a conversation row's website icon (plan 445)", () => {
   });
 });
 
-describe("each way swipes what Settings → Motions set (plan 455)", () => {
+describe("each way swipes what Settings → Swipes set (plan 455)", () => {
   const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
   const inbox = { view: "inbox", query: "", folder: null, categoryId: null, reviewCategoryId: null };
   const sample = { ...onboardingSample().inbox[0]!, unread: true, starred: false, inInbox: true, inTrash: false, inSpam: false };

@@ -1,4 +1,4 @@
-# Plan 455: the phone's swipes, chosen in Settings → Motions
+# Plan 455: the phone's swipes, chosen in Settings → Swipes
 
 ## The request
 
@@ -31,7 +31,7 @@ The owner, 2026-12-14:
 3. **The row** (`ThreadRow`) reads both from the bootstrap, as it reads `phoneSenderLine`, and gets a `null` side for `none`. More stays beside the trailing act; with Swipe left set to None, the trailing side is gone and More is the long press's.
 4. **A fill for Star**: `swipe.star` `#A35A00` (amber, white over it 5.2:1), the same in light and dark like the others. `swipeColor` takes star and unstar to it.
 5. **One drawing of a swipe's button**: `SwipeFace` (the rounded face, its glyph and word) comes out of `swipe-row.tsx`'s `Button`, so Settings' picture draws the real button, not a copy.
-6. **Settings → Motions** (`app/settings/motions.tsx`), a row in Settings' Mail section after Appearance (icon `motions`: `hand.draw` / `swipe`). The owner's name for the menu: "Motions" (es "Gestos").
+6. **Settings → Swipes** (`app/settings/swipes.tsx`), a row in Settings' Mail section after Appearance (icon `swipes`: `hand.draw` / `swipe`). The owner first named the menu "Motions" (es "Gestos") and then picked "Swipes" (es "Deslizar") on 2026-12-14.
    - **Swipe right**: a picture (the sample mailbox's unread row, moved right, the chosen act's button in the room it leaves; nothing when None), then the choices with a tick: Read or unread, Archive, Delete, Star or unstar, None.
    - **Swipe left**: the same, the row moved left, the button on the right.
    - Notes: under Swipe right, "A short swipe shows the button; a long one does it at once."; under Swipe left, what Archive and Delete do where they can't (revision 1).
@@ -42,9 +42,9 @@ The owner, 2026-12-14:
 - `thread-actions.test.ts`: every choice resolved in the Inbox, archived, Trash and Spam, read and unread, starred and not; `none` gives `null`; an unknown value gives the default; no choices given is today's pair.
 - Backend `settings.test.ts`: both default to `read` and `archive`, take each value, refuse another, and changing one leaves the other. `export.test.ts`: not exported, an import's ignored. `personal.test.ts`: `DEVICE_ONLY` names both and another device's change doesn't reach this one.
 - `thread-row.test.tsx`: with the settings swapped, the leading act is Archive and the trailing is Read; with None on the left, no trailing act and no More on the swipe; Star's fill and word.
-- `test/motions-settings.test.tsx`: the page ticks the phone's values, a tap saves `{ phoneSwipeRight }` / `{ phoneSwipeLeft }`, the picture shows the chosen act's word, a failed save says so.
+- `test/swipes-settings.test.tsx`: the page ticks the phone's values, a tap saves `{ phoneSwipeRight }` / `{ phoneSwipeLeft }`, the picture shows the chosen act's word, a failed save says so.
 - `theme.test.ts`: white over `swipe.star` at 4.5:1 or better.
-- Visual: the simulator, Release build: Settings → Motions light and dark, and an Inbox swipe each way after swapping the sides.
+- Visual: the simulator, Release build: Settings → Swipes light and dark, and an Inbox swipe each way after swapping the sides.
 
 ## Performance
 
@@ -83,6 +83,6 @@ Two strings more in the bootstrap the rows already read; `swipeActs` stays a few
 
 ## Checked in the simulator (Release build, sample mail, 2026-12-14)
 
-- Settings → Motions in light and dark: each way's picture draws the chosen act (Read, Archive, Star) and More beside the left one, and redraws as a choice is tapped. VoiceOver names each choice with its way ("Swipe right, Archive").
+- Settings → Swipes (then named Motions) in light and dark: each way's picture draws the chosen act (Read, Archive, Star) and More beside the left one, and redraws as a choice is tapped. VoiceOver names each choice with its way ("Swipe right, Archive").
 - In the Inbox, with Archive on the right and Star on the left, a short swipe each way opened those buttons, and opening one row closed the other.
 - The build found what the unit tests couldn't: the worklets plugin refuses a spread in a gesture's config, so the pan's offsets are plain keys. In dark mode the picture's row sat on the group's lighter cell with a seam; it's on the list's ground now.
