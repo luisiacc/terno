@@ -14,11 +14,12 @@ export interface SaidReminder {
   undo: () => Promise<unknown>;
 }
 
-/** "I'll remind you about “Lease” tomorrow at 9:00 AM", or with no subject to name, the plain one */
+/** "I'll remind you tomorrow at 9:00 AM about “Lease”", or with no subject to name, the plain one */
 export function reminderSaid(row: Pick<Reminder, "dueAt" | "kind">, about?: { subject: string; from?: string }, now = Date.now()): string {
   const when = reminderWhen(row.dueAt, now);
   const subject = about?.subject.trim();
-  if (subject && row.kind !== "noReply") return about?.from ? t("remind.snack.setAboutFrom", { subject, from: about.from, when }) : t("remind.snack.setAbout", { subject, when });
+  // the time first: a phone's snack cuts a long subject, never when (the simulator check)
+  if (subject && row.kind !== "noReply") return about?.from ? t("mobile.remind.setAboutFrom", { subject, from: about.from, when }) : t("mobile.remind.setAbout", { subject, when });
   return t(row.kind === "noReply" ? "remind.snack.setNoReply" : "remind.snack.set", { count: 1, when });
 }
 

@@ -12,8 +12,8 @@ const row = (over = {}) => ({ threadId: 7, dueAt: TOMORROW_9, kind: "always" as 
 
 describe("the phone's reminders from Ask (plan 448 §4)", () => {
   it("says what it's about, whose too; a reminder if nobody answers says that instead", () => {
-    expect(reminderSaid(row(), { subject: "Lease" }, NOW)).toBe("I'll remind you about “Lease” tomorrow at 9:00 AM");
-    expect(reminderSaid(row(), { subject: "Lease", from: "Marta" }, NOW)).toBe("I'll remind you about “Lease” from Marta tomorrow at 9:00 AM");
+    expect(reminderSaid(row(), { subject: "Lease" }, NOW)).toBe("I'll remind you tomorrow at 9:00 AM about “Lease”");
+    expect(reminderSaid(row(), { subject: "Lease", from: "Marta" }, NOW)).toBe("I'll remind you tomorrow at 9:00 AM about “Lease” from Marta");
     expect(reminderSaid(row({ kind: "noReply" }), { subject: "Lease" }, NOW)).toBe("I'll remind you tomorrow at 9:00 AM if they don't answer");
     expect(reminderSaid(row(), undefined, NOW)).toBe("I'll remind you tomorrow at 9:00 AM");
   });

@@ -4964,6 +4964,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.ask.draftWaiting": "Ya hay un borrador en esta conversación.",
   "mobile.ask.forwardDownloading": "Ese correo aún se está descargando, así que no se reenvió nada. Ábrelo y vuelve a pedirlo.",
   "mobile.remind.asked": "Recordármelo {when}",
+  "mobile.remind.setAbout": "Te recordaré {when} “{subject}”",
+  "mobile.remind.setAboutFrom": "Te recordaré {when} “{subject}” de {from}",
   "mobile.remind.noReplyHint": "Solo si nadie responde antes",
   "mobile.compose.sendsAt": "Enviar lo programa para {when}, como pediste.",
   "mobile.ask.stoppedEarly": "Se detuvo antes de responder. Vuelve a preguntar cuando quieras.",

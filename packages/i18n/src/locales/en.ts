@@ -5033,6 +5033,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.ask.draftWaiting": "There’s already a draft on this conversation.",
   "mobile.ask.forwardDownloading": "That email is still downloading, so nothing was forwarded. Open it, then ask again.",
   "mobile.remind.asked": "Remind me {when}",
+  "mobile.remind.setAbout": "I'll remind you {when} about “{subject}”",
+  "mobile.remind.setAboutFrom": "I'll remind you {when} about “{subject}” from {from}",
   "mobile.remind.noReplyHint": "Only if nobody answers by then",
   "mobile.compose.sendsAt": "Send schedules it for {when}, as you asked.",
   "mobile.ask.stoppedEarly": "Stopped before an answer. Ask again when you’re ready.",
