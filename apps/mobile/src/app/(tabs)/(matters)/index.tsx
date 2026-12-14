@@ -166,7 +166,8 @@ function Entry({ d, now, first, digest, pills }: { d: Drawn; now: number; first:
 
 const styles = StyleSheet.create({
   content: { paddingBottom: 120 },
-  lead: { fontSize: 17, lineHeight: 22, fontWeight: "500", letterSpacing: -0.43, paddingHorizontal: metrics.gutter, paddingTop: 2, paddingBottom: 16 },
+  // the rows' size (plan 450)
+  lead: { fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.23, paddingHorizontal: metrics.gutter, paddingTop: 2, paddingBottom: 16 },
   pills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, paddingVertical: 18 },
   grow: { flexGrow: 1 },
   sky: { paddingTop: 8, paddingBottom: 20 },

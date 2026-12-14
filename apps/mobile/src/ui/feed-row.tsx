@@ -16,7 +16,6 @@ import { Avatar, colorOf, NEUTRAL } from "./avatar";
 import { ContextRow, type MenuEntry } from "./context-row";
 import { Icon, type IconName } from "./icon";
 import { useOwnedMenu } from "./menu-store";
-import { whenBeside } from "./row-layout";
 import { RowStill, RowSurface as Surface } from "./row-surface";
 import { feedRowText, type FeedLineText, type FeedOpenText } from "./row-text";
 import { useLeave } from "./leaving";
@@ -24,11 +23,12 @@ import { SwipeRow } from "./swipe-row";
 
 /**
  * One of What matters' rows on the phone (plan 375 §4), the desktop's feed item (plan 324) in the platform's manner: the
- * face, one plain sentence (two lines at most) and when, beside it when short and under it when long (`whenBeside`), in the
- * desktop's tone (missed red, today medium, the rest quiet). The row opens its conversation in What matters' own stack. A
- * task's row swipes: leading, Done; trailing, Later's first choice. A long press opens its menu (`taskMenu`: Open, Done,
- * Later's choices, Remove), iOS's own on iPhone and a sheet on Android; screen readers have the same as actions. Earlier's
- * lines are faded (plan 244), a done one checked and struck through (plan 324); they have nothing to act on.
+ * face, one plain sentence (two lines at most) and its when under it as a footnote, in the desktop's tone (missed red,
+ * today medium, the rest quiet): never a column beside it, so the sentence has the row's width (plan 450). The row opens
+ * its conversation in What matters' own stack. A task's row swipes: leading, Done; trailing, Later's first choice. A long
+ * press opens its menu (`taskMenu`: Open, Done, Later's choices, Remove), iOS's own on iPhone and a sheet on Android;
+ * screen readers have the same as actions. Earlier's lines are faded (plan 244), a done one checked and struck through
+ * (plan 324); they have nothing to act on.
  */
 
 /** the when's ink and weight by its tone (the desktop's WHEN_INK) */
@@ -103,17 +103,13 @@ function OpenView({ text }: { text: FeedOpenText }) {
   );
 }
 
-/** the sentence and its when: beside it when short, under it when long */
+/** the sentence and, under it, its when (plan 450: Fable's footnote) */
 function Sentence({ when, whenStyle: ink, children }: { when: string | null; whenStyle: object; children: ReactNode }) {
-  const beside = whenBeside(when);
   return (
-    <>
-      <View style={styles.words}>
-        {children}
-        {when && !beside ? <Text style={[styles.when, styles.under, ink]}>{when}</Text> : null}
-      </View>
-      {when && beside ? <Text style={[styles.when, ink]}>{when}</Text> : null}
-    </>
+    <View style={styles.words}>
+      {children}
+      {when ? <Text style={[styles.when, ink]}>{when}</Text> : null}
+    </View>
   );
 }
 
@@ -194,12 +190,12 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: metrics.face },
   words: { flex: 1, minWidth: 0 },
   faded: { opacity: 0.45 },
-  sentence: { fontSize: 17, lineHeight: 22, letterSpacing: -0.43 },
+  // plan 450: iOS's subheadline, 2 px under the body size the rows had
+  sentence: { fontSize: 15, lineHeight: 20, letterSpacing: -0.23 },
   medium: { fontWeight: "500" },
   regular: { fontWeight: "400" },
   struck: { textDecorationLine: "line-through" },
-  when: { fontSize: 15, lineHeight: 22, fontVariant: ["tabular-nums"] },
-  under: { lineHeight: 20 },
+  when: { fontSize: 13, lineHeight: 18, letterSpacing: -0.08, marginTop: 2, fontVariant: ["tabular-nums"] },
   check: { width: metrics.face, height: metrics.face, borderRadius: metrics.face / 2, alignItems: "center", justifyContent: "center" },
   mark: { width: metrics.face, height: metrics.face, borderRadius: 10, alignItems: "center", justifyContent: "center" },
 });
