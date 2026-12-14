@@ -18,7 +18,7 @@ vi.mock("./row-surface", () => ({ RowStill: "RowStill", RowCard: "RowCard" }));
 vi.mock("./swipe-row", () => ({ SwipeRow: "SwipeRow" }));
 // each act told apart by its glyph (its name), and what a swipe runs is heard (plan 455, Codex's critique, 10)
 const actOn = vi.fn();
-vi.mock("./thread-menu", () => ({ ACT: new Proxy({}, { get: () => ({ icon: "archive", label: "actions.archive" }) }), actIcon: (_: unknown, a: string) => `icon:${a}`, actOn: (...a: unknown[]) => actOn(...a), threadMenu: () => [{ key: "markRead", label: "Read" }] }));
+vi.mock("./thread-menu", () => ({ ACT: new Proxy({}, { get: (_, a) => ({ icon: "archive", label: a === "notSpam" ? "actions.notSpam" : a === "trash" ? "actions.trash" : "actions.archive" }) }), actIcon: (_: unknown, a: string) => `icon:${a}`, actOn: (...a: unknown[]) => actOn(...a), threadMenu: () => [{ key: "markRead", label: "Read" }] }));
 vi.mock("./row-text", async (actual) => {
   const m = await actual<typeof import("./row-text")>();
   return { ...m, threadRowText: vi.fn(m.threadRowText) };
@@ -329,6 +329,18 @@ describe("each way swipes what Settings → Motions set (plan 455)", () => {
     const { leading, trailing } = swipe();
     expect([leading!.icon, leading!.color, leading!.label, leading!.leaves]).toEqual(["icon:markRead", "fill:read", "Read", false]);
     expect([trailing!.icon, trailing!.color, trailing!.leaves]).toEqual(["icon:archive", "fill:archive", true]);
+  });
+
+  it("by default in Trash and Spam, as before: Restore and Not spam trailing, on the way back's fill (Codex's code review, 6)", () => {
+    const trash = swipe({ thread: { inTrash: true, inInbox: false }, place: { view: "trash" } });
+    expect([trash.trailing!.icon, trash.trailing!.label, trash.trailing!.color, trash.leading!.label]).toEqual(["icon:moveToInbox", "Restore", "fill:back", "Read"]);
+    const spam = swipe({ thread: { inSpam: true, inInbox: false }, place: { view: "spam" } });
+    expect([spam.trailing!.icon, spam.trailing!.label, spam.trailing!.color]).toEqual(["icon:notSpam", "Not spam", "fill:back"]);
+    // archived: Delete, red
+    const archived = swipe({ thread: { inInbox: false }, place: { view: "archive" } });
+    expect([archived.trailing!.label, archived.trailing!.color, archived.trailing!.destructive]).toEqual(["Delete", "fill:trash", true]);
+    // swapped, Restore leads (plan revision 5)
+    expect(swipe({ right: "archive", thread: { inTrash: true, inInbox: false }, place: { view: "trash" } }).leading!.label).toBe("Restore");
   });
 
   it("swapped, each side does the other's act, and runs it on this conversation", () => {

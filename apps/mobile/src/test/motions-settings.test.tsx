@@ -42,9 +42,10 @@ function page(right?: string, left?: string) {
     const inside = [...elements(section.props.children as ReactNode)];
     const picture = inside.find((e) => typeof e.type === "function")!;
     const still = [...elements((picture.type as (p: object) => ReactNode)(picture.props))].find((e) => e.type === "SwipeOpenStill") as Still;
-    return { rows: inside.filter((e) => e.type === "Row") as ChoiceRow[], still: still.props, note: section.props.note };
+    return { rows: inside.filter((e) => e.type === "Row") as ChoiceRow[], still: still.props };
   };
-  return { right: way("mobile.motions.right"), left: way("mobile.motions.left") };
+  const note = tree.find((e) => e.type === "Section" && !e.props.title)!.props.note;
+  return { right: way("mobile.motions.right"), left: way("mobile.motions.left"), note };
 }
 
 const ticked = (rows: ChoiceRow[]) => rows.filter((r) => r.props.accessory.on).map((r) => r.props.label);
@@ -93,6 +94,9 @@ describe("Settings → Motions (plan 455)", () => {
     const { right, left } = page();
     expect(right.rows[1]!.props.name).toBe(t("mobile.motions.choice", { way: t("mobile.motions.right"), choice: t("actions.archive") }));
     expect(left.rows[1]!.props.name).not.toBe(right.rows[1]!.props.name);
-    expect(left.note).toBe(t("mobile.motions.left.note"));
+  });
+
+  it("what Archive and Delete do where they can't is said once, under both ways, whichever way holds them (Codex's code review, 2)", () => {
+    expect(page("archive", "none").note).toBe(`${t("mobile.motions.how")} ${t("mobile.motions.places")}`);
   });
 });

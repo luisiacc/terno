@@ -42,14 +42,16 @@ export default function Motions() {
     <>
       <Stack.Screen options={{ title: t("mobile.motions.title") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        {WAYS.map(({ way, key, title, note }) => (
-          <Section key={way} title={t(title)} note={t(note)}>
+        {WAYS.map(({ way, key, title }) => (
+          <Section key={way} title={t(title)}>
             <SwipePicture way={way} ways={ways} preview={s.phonePreviewLines} sender={s.phoneSenderLine} />
             {PHONE_SWIPE_ACTS.map((choice) => (
               <Row key={choice} first={false} label={t(CHOICE_WORD[choice])} name={t("mobile.motions.choice", { way: t(title), choice: t(CHOICE_WORD[choice]) })} accessory={{ kind: "check", on: ways[way] === choice }} onPress={() => change({ [key]: choice })} />
             ))}
           </Section>
         ))}
+        {/* both ways': how a swipe goes, and what Archive and Delete do where they can't (Codex's code review, 2) */}
+        <Section note={`${t("mobile.motions.how")} ${t("mobile.motions.places")}`} />
       </ScrollView>
     </>
   );
@@ -57,8 +59,8 @@ export default function Motions() {
 
 /** right is the row's leading side, left its trailing one */
 const WAYS = [
-  { way: "right", key: "phoneSwipeRight", title: "mobile.motions.right", note: "mobile.motions.right.note" },
-  { way: "left", key: "phoneSwipeLeft", title: "mobile.motions.left", note: "mobile.motions.left.note" },
+  { way: "right", key: "phoneSwipeRight", title: "mobile.motions.right" },
+  { way: "left", key: "phoneSwipeLeft", title: "mobile.motions.left" },
 ] as const;
 
 const CHOICE_WORD = { read: "mobile.motions.read", archive: "actions.archive", trash: "actions.trash", star: "mobile.motions.star", none: "mobile.motions.none" } as const satisfies Record<PhoneSwipeAct, string>;

@@ -9,7 +9,7 @@ import { metrics, usePalette } from "../theme";
 import { Icon, type IconName } from "./icon";
 import { ripple, showsPressed } from "./kit";
 import { reducedNow, useReduceMotion } from "./reduce-motion";
-import { armedAt, backEdge, released } from "./swipe-math";
+import { armedAt, backEdge, panOffsets, released } from "./swipe-math";
 import { swipeOpen } from "./swipe-open";
 
 /**
@@ -108,7 +108,7 @@ function Swiped({ leading, trailing, more, inset = 0, children }: { leading?: Sw
 
   const pan = usePanGesture({
     enabled: !gone,
-    activeOffsetX: [-14, 14],
+    ...panOffsets({ left, right }),
     failOffsetY: [-10, 10],
     // Back's edge, from the screen's (`inset`: how far in the row starts, a card's margin: plan 454)
     hitSlop: { left: backEdge(inset) },
@@ -265,8 +265,11 @@ export function SwipeOpenStill({ side, act, more, children }: { side: 1 | -1; ac
       {act && (
         <View style={[styles.side, side === 1 ? styles.left : styles.right, { width: room }]}>
           {side === -1 && more && (
-            <View style={styles.moreSlot}>
-              <SwipeFace color={more} icon="more" label={t("threadMenu.more")} />
+            // More's own room, as the live row's, so the act's slot never squeezes it (Codex's code review, 4)
+            <View style={[styles.moreRoom, styles.moreStill]}>
+              <View style={styles.moreSlot}>
+                <SwipeFace color={more} icon="more" label={t("threadMenu.more")} />
+              </View>
             </View>
           )}
           <View style={styles.slot}>
@@ -307,6 +310,7 @@ const styles = StyleSheet.create({
   // the act's room grows with the swipe; More's stays a button wide
   slot: { flexGrow: 1, minWidth: BUTTON, paddingHorizontal: GAP / 2 },
   moreRoom: { overflow: "hidden" },
+  moreStill: { width: BUTTON },
   moreSlot: { width: BUTTON, flex: 1, paddingHorizontal: GAP / 2 },
   face: { flex: 1, borderRadius: 14, borderCurve: "continuous", overflow: "hidden", justifyContent: "center", alignItems: "center" },
   // the glyph beside the row's edge: the leading side's edge is on its right, the trailing's on its left

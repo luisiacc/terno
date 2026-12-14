@@ -4953,8 +4953,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.motions.star": "Destacar o quitar",
   "mobile.motions.none": "Nada",
   "mobile.motions.choice": "{way}, {choice}",
-  "mobile.motions.right.note": "Un gesto corto muestra el botón; uno largo lo hace al momento.",
-  "mobile.motions.left.note": "Si la conversación ya está archivada, Archivar la elimina. En la papelera, Archivar y Eliminar la restauran; en spam, Archivar la marca como no spam.",
+  "mobile.motions.how": "Un gesto corto muestra el botón; uno largo lo hace al momento.",
+  "mobile.motions.places": "Si la conversación ya no está en la bandeja de entrada, Archivar la elimina. En la papelera, Archivar y Eliminar la restauran; en spam, Archivar la marca como no spam.",
   "mobile.move.title": "Mover a",
   "mobile.engine.failed": "Terno no pudo abrir el correo de este teléfono. Vuelve a intentarlo y, si sigue pasando, reinicia la app.",
   // plan 380 §4–5: the reader's summary and reply answers, and Write with AI in the composer

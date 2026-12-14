@@ -5022,8 +5022,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.motions.star": "Star or unstar",
   "mobile.motions.none": "None",
   "mobile.motions.choice": "{way}, {choice}",
-  "mobile.motions.right.note": "A short swipe shows the button; a long one does it at once.",
-  "mobile.motions.left.note": "Once a conversation is archived, Archive deletes it. In Trash, Archive and Delete restore it; in Spam, Archive marks it not spam.",
+  "mobile.motions.how": "A short swipe shows the button; a long one does it at once.",
+  "mobile.motions.places": "Once a conversation is out of the Inbox, Archive deletes it. In Trash, Archive and Delete restore it; in Spam, Archive marks it not spam.",
   "mobile.move.title": "Move to",
   "mobile.engine.failed": "Terno couldn’t open the mail on this phone. Try again, and if it keeps happening, restart the app.",
   // plan 380 §4–5: the reader's summary and reply answers, and Write with AI in the composer

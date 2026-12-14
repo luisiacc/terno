@@ -20,6 +20,16 @@ export const EDGE = 24;
  */
 export const backEdge = (inset: number): number => -Math.max(0, EDGE - inset);
 
+/** the pan's start: 14 pt across either way it can go; a way with no buttons never starts it, and fails it so the list keeps the
+ * finger (plan 455: Swipe left or right set to None, Codex's code review, 1) */
+export const START = 14;
+const NEVER = 1e5;
+export function panOffsets(s: Pick<SwipeSides, "left" | "right">): { activeOffsetX: [number, number]; failOffsetX?: [number, number] } {
+  const activeOffsetX: [number, number] = [s.right ? -START : -NEVER, s.left ? START : NEVER];
+  if (s.left && s.right) return { activeOffsetX };
+  return { activeOffsetX, failOffsetX: [s.right ? -NEVER : -START, s.left ? NEVER : START] };
+}
+
 /** past this share of the row, letting go does the act */
 export const FULL = 0.5;
 /** the act's line clears that side's buttons by at least this much */
