@@ -103,3 +103,20 @@ Twelve points on the plan; taken:
 10. **Focus beside:** the keys follow to the row now open only when they were in the column (a `focusin`/`pointerdown` note: a row taken from under them sends no event). From the reader they stay there, as j's do (an e2e caught the first version stealing them).
 11. **Clear skies after the last Archive keeps its Undo** through a read that answers nothing (the day is kept), in `AutomatedClear`'s new `action` slot under its words.
 12. Tests updated deliberately: the owner's-decisions (2) e2e now moves on, the Automated mail e2e's Esc unticks before it closes, "e there acts on nothing" archives the cursor row, the design sweep's reader Archive stays beside, the keyboard test's mock has the new keys.
+
+## Revisions after the Codex code review
+
+Fifteen findings. Fixed, each with a test:
+
+1. **Feed checks could take what `e` and the toolbar act on** with a newsletter open beside: opening one from the digest lets go of the app's checks (out of sight under the column).
+2. **The row's Archive claimed `E`**, which may take the ticked rows or the open newsletter instead: no key on it.
+3. **A batch moved on past a row the backend spared:** the next row (and where the keys land) comes from `r.archivedIds`, after the answer.
+7–8. **The batch's Undo** reopens the newsletter it moved on from only if the selection hasn't been written since (its revision), and after the list read the rows in (`undoActions`' restore callback).
+9–10. **Focus beside:** the keys' place (column or reader) is noted from mount (the restore's focus came before the listener), and the move to the new row no longer waits for the old one to leave (the page's row reads a render later). From the reader, a control that went with the conversation hands the keys to the reader, as j does. E2e: keys only, `e` from the column's row and from the reader's quick reply.
+11. **Clear skies kept no keys** (no scroller): the page's keys are the page's whole surface, clear skies' heading and Undo too.
+12. **The open newsletter's sender hidden** took it out of `digestView`: it keeps its place there (out of the Inbox's set), so Archive still moves on from it.
+13. **`* n` couldn't untick a digest:** `clearTicks(esc)` separates Esc (Automated mail only) from `* n` (both).
+14. **After an Archive the foot kept "Archived 1 message"** while rows were ticked again: ticks bring the count back. Spanish: "Seleccionados: 1 de 5" (the plural followed the total).
+15. **The hover Archive** is described by its row's subject and takes no pointer while hidden.
+
+Left, rare and recoverable (the review round cap): 4. a page read already in flight landing after the reader's Archive; 5. List's kept `digestView` going stale while another window archives (or an Archive fails) during the read; 6. a page Archive still in flight when the same row is opened. Each at worst opens a newsletter that's already gone, or goes back to the page early; the next read sets it right.

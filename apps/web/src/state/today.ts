@@ -403,8 +403,8 @@ export const digestKeys: {
     archive: () => boolean;
     /** plan 457: ⌘A ticks every row */
     selectAll: () => void;
-    /** plan 457: Esc on the page unticks first; false with nothing ticked */
-    clearTicks: () => boolean;
+    /** plan 457: * n unticks; Esc (`esc`) on Automated mail unticks first; false with nothing unticked */
+    clearTicks: (esc: boolean) => boolean;
     beside: boolean;
   } | null;
 } = { current: null };
@@ -420,7 +420,9 @@ export function openFromDigest(day: string, threadId: number, scroll: number, ti
   const pick = digestPick(day);
   keepDigestPick({ day, ...ticks, scroll, from: threadId, opened: new Set([...(pick.opened ?? []), threadId]), ...(anchor !== undefined ? { anchor } : {}) });
   useToday.setState({ fromDigest: threadId });
-  setApp({ selectedId: threadId });
+  // plan 457 (Codex review): the feed's checks go (out of sight under the list beside, they'd be what e and the toolbar act on)
+  const s = getApp();
+  setApp({ selectedId: threadId, ...(s.checked.size || s.scope ? { checked: new Set(), scope: null } : {}) });
 }
 
 /**

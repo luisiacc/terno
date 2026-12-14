@@ -774,7 +774,12 @@ describe("plan 457: Automated mail's keys follow the ticks, and the page says on
     await focusRow(2);
     await act(async () => void digestKeys.current!.archive());
     expect(archivedItems()).toEqual([2]);
-    expect(digestKeys.current!.clearTicks()).toBe(false);
+    // Esc leaves them; * n (Codex review) unticks them
+    expect(digestKeys.current!.clearTicks(true)).toBe(false);
+    let cleared = false;
+    await act(async () => void (cleared = digestKeys.current!.clearTicks(false)));
+    expect(cleared).toBe(true);
+    expect(ticks().every((on) => !on)).toBe(true);
   });
 
   it("⌘A ticks every row; Esc unticks them first, then it's the way out", async () => {
@@ -782,10 +787,10 @@ describe("plan 457: Automated mail's keys follow the ticks, and the page says on
     await act(async () => digestKeys.current!.selectAll());
     expect(ticks()).toEqual([true, true, true]);
     let cleared = false;
-    await act(async () => void (cleared = digestKeys.current!.clearTicks()));
+    await act(async () => void (cleared = digestKeys.current!.clearTicks(true)));
     expect(cleared).toBe(true);
     expect(ticks()).toEqual([false, false, false]);
-    expect(digestKeys.current!.clearTicks()).toBe(false);
+    expect(digestKeys.current!.clearTicks(true)).toBe(false);
   });
 
   it("after an Archive the keys go to the row that took the first one's place, not the first row", async () => {
@@ -803,6 +808,10 @@ describe("plan 457: Automated mail's keys follow the ticks, and the page says on
     const buttons = () => [...host.querySelectorAll<HTMLElement>("[data-testid=digest-row-archive]")];
     expect(buttons()).toHaveLength(3);
     expect(buttons()[0]!.getAttribute("aria-label")).toBe("Archive");
+    // Codex review: described by its subject, no key claimed (e may take other rows), no pointer while hidden
+    expect(document.getElementById(buttons()[0]!.getAttribute("aria-describedby")!)!.textContent).toBe("Issue 1");
+    expect(buttons()[0]!.hasAttribute("data-shortcut")).toBe(false);
+    expect(buttons()[0]!.className).toContain("pointer-events-none");
     await act(async () => buttons()[2]!.click());
     expect(archivedItems()).toEqual([3]);
     await unmount();
@@ -833,4 +842,58 @@ describe("plan 457: Automated mail's keys follow the ticks, and the page says on
     useToday.setState({ fromDigest: null });
     setApp({ selectedId: null });
   });
+
+  it("Codex review: a batch moves the reader on by what was really archived: a spared row is next", async () => {
+    archived = { undoId: 13, archived: 1, archivedIds: [1], changed: 0, spared: 1 };
+    const { setApp } = await import("~/state/app");
+    setApp({ selectedId: 1 });
+    useToday.setState({ fromDigest: 1, pick: { day: `${day}|automated`, toggled: new Set([1, 2]), scroll: 0, from: 1, opened: new Set([1]) } });
+    await show(automatedRow(), "column");
+    await act(async () => void digestKeys.current!.archive());
+    expect(useToday.getState().fromDigest).toBe(2);
+    useToday.setState({ fromDigest: null });
+    setApp({ selectedId: null });
+  });
+
+  it("Codex review: beside, the open newsletter whose sender was hidden keeps its place in the view, to move on from", async () => {
+    const { setApp } = await import("~/state/app");
+    setApp({ selectedId: 2 });
+    useToday.setState({ fromDigest: 2, pick: { day: `${day}|automated`, toggled: new Set(), scroll: 0, from: 2, opened: new Set([2]) } });
+    await show(automatedRow(), "column");
+    await act(async () => useToday.setState({ notNewsletters: new Set(["news@sender2.test"]), digest: { ...automatedRow(), items: [1, 3].map(item), liveIds: [1, 3] } }));
+    expect(useToday.getState().digestView!.ids).toEqual([1, 2, 3]);
+    expect(useToday.getState().digestView!.inbox.has(2)).toBe(false);
+    useToday.setState({ fromDigest: null });
+    setApp({ selectedId: null });
+  });
+
+  it("Codex review: after an Archive, ticking again says what's picked, not what was archived", async () => {
+    archived = { undoId: 14, archived: 1, archivedIds: [1], changed: 0, spared: 0 };
+    await show(automatedRow());
+    await tick(0);
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-archive]")!.click());
+    expect(host.querySelector("[data-testid=digest-done]")).not.toBeNull();
+    await tick(0);
+    expect(host.querySelector("[data-testid=digest-done]")).toBeNull();
+    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("1 of 2 selected");
+  });
+
+  it("Codex review: clear skies keeps the page's keys (its heading has them), so nothing reaches the feed", async () => {
+    await show(null);
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-clear-title]")!.focus());
+    expect(digestKeys.current!.has()).toBe(true);
+  });
+
+  it("Codex review: opening a newsletter from the list beside lets go of the feed's checks (they'd be what e acts on)", async () => {
+    const { setApp } = await import("~/state/app");
+    setApp({ selectedId: 1, checked: new Set([77]) });
+    useToday.setState({ fromDigest: 1, pick: { day: `${day}|automated`, toggled: new Set(), scroll: 0, from: 1, opened: new Set([1]) } });
+    await show(automatedRow(), "column");
+    await act(async () => host.querySelector<HTMLElement>("[data-digest-open='3']")!.click());
+    expect(getApp().selectedId).toBe(3);
+    expect(getApp().checked.size).toBe(0);
+    useToday.setState({ fromDigest: null });
+    setApp({ selectedId: null });
+  });
 });
+

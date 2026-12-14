@@ -281,7 +281,7 @@ test.describe("What matters and its digest (plan 145)", () => {
     // plan 286: every sender hidden leaves nothing to review: clear skies, axe-clean both ways, the × where it was
     const closeAt = await page.getByTestId("digest-close").boundingBox();
     await page.getByTestId("digest-tick-all").click();
-    await expect(page.getByTestId("digest-tick-all")).toHaveText("Tick all");
+    await expect(page.getByTestId("digest-tick-all")).toHaveText("Select all");
     await page.getByTestId("digest-tick-all").click();
     await page.getByTestId("digest-hide").click();
     const clear = page.locator("[data-testid=digest-page][data-empty]");
@@ -840,6 +840,7 @@ test.describe("What matters and its digest (plan 145)", () => {
       await expect(page.getByTestId("digest-tick-all")).toHaveText("Select all");
       await expect(page.getByTestId("digest-off")).toContainText("Newsletters and notifications in your Inbox.");
       if (SHOTS) {
+        await page.mouse.move(0, 0);
         await page.screenshot({ path: `${SHOTS}/457-rest-light.png` });
         await page.emulateMedia({ colorScheme: "dark" });
         await page.screenshot({ path: `${SHOTS}/457-rest-dark.png` });
@@ -906,6 +907,22 @@ test.describe("What matters and its digest (plan 145)", () => {
       await page.keyboard.press("z");
       await expect(page.getByTestId("reader-subject")).toHaveText(second);
       await expect(column.locator("[data-testid=digest-item][data-current]")).toContainText(second);
+    });
+
+    await scenario("Codex review: by the keys alone, e from the column's row leaves them on the row now open; from the reader, in the reader", async () => {
+      const [second, third] = [await subjectOf(1), await subjectOf(2)];
+      await column.getByTestId("digest-open").nth(1).focus();
+      await page.keyboard.press("e");
+      await expect(page.getByTestId("reader-subject")).toHaveText(third);
+      await expect(column.locator("[data-testid=digest-item][data-current] [data-testid=digest-open]")).toBeFocused();
+      await page.keyboard.press("z");
+      await expect(page.getByTestId("reader-subject")).toHaveText(second);
+      await page.getByTestId("quick-reply").focus();
+      await page.keyboard.press("e");
+      await expect(page.getByTestId("reader-subject")).toHaveText(third);
+      await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-testid=reader]") !== null)).toBe(true);
+      await page.keyboard.press("z");
+      await expect(page.getByTestId("reader-subject")).toHaveText(second);
     });
 
     await scenario("every row archived from the page is clear skies", async () => {

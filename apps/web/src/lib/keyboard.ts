@@ -249,7 +249,7 @@ function escape() {
   // plan 204 (the feed), plan 210: What matters' feed puts away what's open beside it, a conversation or the digest's page
   // (whose keys were the page's), back on its item; List's digest is a page over the feed: Esc closes it as any page
   // plan 457: the page's ticks go first, as a list's selection does; the next Esc puts the page away
-  if (digestHasKeys() && !digestListBeside() && digestKeys.current!.clearTicks()) return;
+  if (digestHasKeys() && !digestListBeside() && digestKeys.current!.clearTicks(true)) return;
   if (!s.checked.size && !s.scope && closeFeedConversation()) return;
   // plan 281: a conversation opened from a person's page goes back to the page (Split); in List, the page over the list
   // closes as any page does, and from a person's page there, Esc goes back to the list
@@ -302,7 +302,7 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   // plan 457: with the page's keys (the page, or the list beside), ⌘A ticks its rows and * n unticks them; the rest select
   // nothing (the feed behind the page is out of reach there too, Codex critique)
   "list.selectAll": () => (digestHasKeys() ? digestKeys.current!.selectAll() : selectAll()),
-  "list.selectNone": () => (digestHasKeys() ? void digestKeys.current!.clearTicks() : clearSelection()),
+  "list.selectNone": () => (digestHasKeys() ? void digestKeys.current!.clearTicks(false) : clearSelection()),
   "list.selectRead": () => !digestHasKeys() && selectWhere((t) => !t.unread),
   "list.selectUnread": () => !digestHasKeys() && selectWhere((t) => t.unread),
   "list.selectStarred": () => !digestHasKeys() && selectWhere((t) => t.starred),

@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { Archive, Ban, ChevronRight, EyeOff, Info, Mail, X } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { type MouseEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getApp } from "~/state/app";
+import { getApp, getSelectionWriteRevision } from "~/state/app";
 import { leaveNewDraft } from "~/lib/compose";
 import { useDesign } from "~/lib/design";
 import { LIST_TITLE } from "~/lib/list-title";
@@ -271,19 +271,32 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   const shownAt = useRef<number>(-1);
   /** where the column landed: moved from there (scrolled, or another row open), the page lands where the column is */
   const settled = useRef<{ top: number; current: number | null } | null>(null);
-  // plan 457: whether the keys were last in the column: a row taken from under them leaves no event, a move elsewhere does
-  const keysInColumn = useRef(false);
+  // plan 457: where the keys were last, the column or the reader: a row or a control taken from under them leaves no event,
+  // a move elsewhere does
+  const keysIn = useRef<"column" | "reader" | null>(null);
+  const shownBefore = useRef(current);
   useLayoutEffect(() => {
-    if (!beside || current === null || settled.current === null || settled.current.current === current) return;
+    const was = shownBefore.current;
+    shownBefore.current = current;
+    if (!beside || current === null || settled.current === null || was === current) return;
     rowEl(current)?.scrollIntoView({ block: "nearest" });
-    // plan 457: the keys were on the row an Archive took: on the row now open (a program's focus: no ring). Only when they
-    // were the column's: from the reader they stay the reader's, as j's do
-    const at = document.activeElement;
-    if (keysInColumn.current && (!at || at === document.body)) focusQuietly(scroller.current?.querySelector<HTMLElement>(`[data-digest-open="${current}"]`));
+    // plan 457: the keys were in the column (on the row an Archive took, Codex review: still there until the page's row
+    // reads again): on the row now open (a program's focus: no ring). In the reader they stay the reader's, into the
+    // conversation that came when the control they were on went, as j's do
+    if (keysIn.current === "column") return focusQuietly(scroller.current?.querySelector<HTMLElement>(`[data-digest-open="${current}"]`));
+    if (keysIn.current === "reader")
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (!now || now === document.body) focusReader();
+      });
   }, [current]);
   useEffect(() => {
     if (!beside) return;
-    const note = (e: Event) => void (keysInColumn.current = e.target instanceof Node && scroller.current?.contains(e.target) === true);
+    // what has the keys as the column mounts (its restore put them on the open row)
+    const where = (el: EventTarget | Element | null): "column" | "reader" | null =>
+      !(el instanceof Element) ? null : scroller.current?.contains(el) ? "column" : el.closest("[data-testid=reader]") ? "reader" : null;
+    keysIn.current = where(document.activeElement);
+    const note = (e: Event) => void (keysIn.current = where(e.target));
     document.addEventListener("focusin", note, true);
     document.addEventListener("pointerdown", note, true);
     return () => {
@@ -320,7 +333,10 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   // plan 312: and so does what the reader took away from a newsletter opened here (while it's out of the Inbox)
   const shown = items.filter((i) => !((archivedHere.has(i.threadId) || takenAway.has(i.threadId)) && stateOf(i) === "archived"));
   // plan 457: what's shown, and which of it is still in the Inbox, is where Archive on a newsletter opened here moves on to
-  const viewKey = shown.map((i) => `${i.threadId}${tickable(i) ? "" : "-"}`).join(",");
+  // (beside, the open newsletter with its row gone, its sender hidden, keeps its place, out of the Inbox's: Codex review)
+  const viewRows = shown.map((i) => `${i.threadId}${tickable(i) ? "" : "-"}`);
+  if (beside && current !== null && !shown.some((i) => i.threadId === current) && shownAt.current >= 0) viewRows.splice(Math.min(shownAt.current, viewRows.length), 0, `${current}-`);
+  const viewKey = viewRows.join(",");
   useEffect(() => {
     const ids = viewKey ? viewKey.split(",") : [];
     useToday.setState({ digestView: { ids: ids.map((id) => Number.parseInt(id, 10)), inbox: new Set(ids.filter((id) => !id.endsWith("-")).map(Number)) } });
@@ -374,6 +390,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   };
   const heading = useRef<HTMLHeadingElement>(null);
   const archiving = useRef(false);
+  const rowIds = useId();
   const open = (threadId: number) => {
     // plan 251: beside, the open row's Open is the way into it (as the list's Enter on its open row); with a new message
     // over it, the way back to it (Codex review: the message is put aside, as opening a conversation does)
@@ -453,7 +470,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
         if (s.dialog !== null || s.menuOpen) return false;
         // plan 251: beside, the list's keys wherever focus is, as the mail list has them in Split (fields keep theirs)
         if (beside) return true;
-        return at === null || at === document.body ? true : scroller.current?.contains(at) === true;
+        // the page itself, clear skies too (its heading, its Undo: Codex review), not only its rows
+        return at === null || at === document.body ? true : scroller.current?.contains(at) === true || at.closest("[data-testid=digest-page]") !== null;
       },
       step: (delta) => {
         if (beside) return stepBeside(delta);
@@ -488,9 +506,9 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       // plan 457: the page's own e, ⌘A and Esc
       archive: () => keys.current.archiveKey(beside ? null : cursor()),
       selectAll: () => keys.current.tickAll(true),
-      clearTicks: () => {
-        // a digest's rows come ticked: Esc there is the way out, as it was
-        if (!keys.current.automated || !keys.current.anyTicked) return false;
+      clearTicks: (esc) => {
+        // a digest's rows come ticked: Esc there is the way out, as it was (* n still unticks them)
+        if ((esc && !keys.current.automated) || !keys.current.anyTicked) return false;
         keys.current.tickAll(false);
         return true;
       },
@@ -514,15 +532,12 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     if (!row || !targets.length || archiving.current) return;
     archiving.current = true;
     const ids = targets.map((i) => i.threadId);
-    // plan 457: the keys go to the row that takes the first one's place, else the one above it (they went to the first row)
-    const first = shown.findIndex((i) => ids.includes(i.threadId));
-    const rest = shown.filter((i) => !ids.includes(i.threadId));
-    const landOn = rest.find((i) => shown.indexOf(i) > first) ?? rest.findLast((i) => shown.indexOf(i) < first);
+    const rows = shown;
     // plan 457: beside, the open newsletter among them: the reader moves on with it, as its own Archive does
     const moving = beside && current !== null && ids.includes(current) ? current : null;
-    const next = moving !== null ? nextInDigest(moving, ids) : null;
-    // where the reader went when it moved on: its Undo opens the archived one again only from there
-    let movedTo: number | null = null;
+    // where the reader went when it moved on (and the selection's write then): its Undo opens the archived one again only
+    // from there, nothing chosen since (Codex review)
+    let movedTo: { id: number | null; revision: number } | null = null;
     const job = trackJob(t("today.digest.archiving"));
     const pickDay = day;
     // pressed before the answer is in, it waits for it; run here or from the snack, it ends the finished state
@@ -530,13 +545,16 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     const undo = registerUndo(() =>
       undoId.promise.then(async (u) => {
         if (u.id === null) return;
-        await undoActions([u.id], u.n, undefined, true, snackPublication(), (count) => t(automated ? "actions.restored" : "today.digest.restored", { count }));
+        // plan 457: the newsletter the reader moved on from is open again once the rows are back (the list read in, Codex
+        // review), unless something else was opened since
+        const reopen = () => {
+          if (moving !== null && movedTo !== null && getApp().selectedId === movedTo.id && getSelectionWriteRevision() === movedTo.revision) reopenFromDigest(moving);
+        };
+        await undoActions([u.id], u.n, reopen, true, snackPublication(), (count) => t(automated ? "actions.restored" : "today.digest.restored", { count }));
         // only this Archive's rows come back (Codex review): an earlier one stays done. And only on its own day's page: a
         // later day's (or automated mail's) choices aren't this one's to touch
         const pick = useToday.getState().pick;
         if (pick?.day === pickDay) keepDigestPick({ ...pick, done: (pick.done ?? []).filter((b) => b.undo !== undo) });
-        // plan 457: the newsletter the reader moved on from is open again, unless something else was opened since
-        if (moving !== null && movedTo !== null && getApp().selectedId === movedTo) reopenFromDigest(moving);
       }),
     );
     try {
@@ -547,16 +565,22 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       // only what the backend archived: one it spared (starred, answered, changed meanwhile) stays as it was (Codex critique)
       const archived = new Set(r.archivedIds);
       setLive((held) => new Set([...(held ?? items.map((i) => i.threadId))].filter((id) => !archived.has(id))));
+      // where to go, from what was really archived (one spared stays, and is next: Codex review)
       if (moving !== null && archived.has(moving) && useToday.getState().fromDigest === moving && getApp().selectedId === moving) {
+        const next = nextInDigest(moving, r.archivedIds);
         if (next !== null) keys.current.open(next);
         else backToDigest();
-        movedTo = getApp().selectedId;
+        movedTo = { id: getApp().selectedId, revision: getSelectionWriteRevision() };
       }
+      const first = rows.findIndex((i) => archived.has(i.threadId));
+      const rest = rows.filter((i) => !archived.has(i.threadId));
+      const landOn = first < 0 ? undefined : (rest.find((i) => rows.indexOf(i) > first) ?? rest.findLast((i) => rows.indexOf(i) < first));
       // plan 162: the keys stay on the page (the button that had them is gone): the row that took the first one's place
       // (plan 457), else the title; in view above the foot
       requestAnimationFrame(() => {
         const at = document.activeElement;
-        if (at && at !== document.body && at.isConnected) return;
+        // beside, keys that were the reader's stay there (the column's own follow the open row)
+        if ((at && at !== document.body && at.isConnected) || (beside && keysIn.current !== "column")) return;
         const to = landOn && scroller.current?.querySelector<HTMLElement>(`[data-digest-open="${landOn.threadId}"]`);
         if (!to) return void heading.current?.focus({ preventScroll: true });
         to.focus({ preventScroll: true });
@@ -703,7 +727,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
                   {/* plan 251 (Codex critique): in the narrow column the sender and what happened to the row give way too, so
                       the subject keeps room */}
                   <span className={cn("font-medium", beside ? "max-w-[45%] min-w-0 truncate" : "max-w-[60%] shrink-0", quiet ? "text-muted-foreground" : "text-foreground")} data-testid="digest-from">{i.from}</span>
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground" data-testid="digest-subject">{i.subject}</span>
+                  <span id={`${rowIds}-${i.threadId}`} className="min-w-0 flex-1 truncate text-muted-foreground" data-testid="digest-subject">{i.subject}</span>
                   {label && <span className={cn("font-medium text-muted-foreground", beside ? "max-w-[35%] min-w-0 truncate" : "shrink-0")} data-testid="digest-state">{label()}</span>}
                   {/* plan 166: the date gives its place to the row's control while it shows */}
                   <span className={cn("shrink-0 text-muted-foreground tabular", (!automated || archivable.length > 0) && "group-hover/item:invisible group-has-[[data-row-control]:focus-visible]/item:invisible")} data-testid="digest-date">{listDate(i.lastDate)}</span>
@@ -732,13 +756,15 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
             {automated && archivable.length > 0 && (
               // plan 457: Automated mail's Archive, one press, where the date is (as the digest's Not a newsletter): the row's,
               // or the ticked rows' when it's one of several ticked, as its menu's Archive
+              // (no key on it: e takes the ticked rows or the open newsletter, not always this row's, Codex review; its subject
+              // describes it for a screen reader, and it takes no pointer while it's hidden over the date)
               <IconButton
                 label={archivable.length > 1 ? t("today.digest.archiveAll", { count: archivable.length }) : t("actions.archive")}
-                shortcut="e"
+                aria-describedby={`${rowIds}-${i.threadId}`}
                 size="icon-xs"
                 data-row-control=""
                 data-testid="digest-row-archive"
-                className={cn("absolute top-1.5 opacity-0 group-hover/item:opacity-100 focus-reveal:opacity-100", beside ? "right-2" : "right-8")}
+                className={cn("pointer-events-none absolute top-1.5 opacity-0 group-hover/item:pointer-events-auto group-hover/item:opacity-100 focus-reveal:pointer-events-auto focus-reveal:opacity-100", beside ? "right-2" : "right-8")}
                 onClick={() => void archive(archivable)}
               >
                 <Archive />
@@ -764,7 +790,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     data-testid="digest-actions"
   >
     {/* plan 251: beside, what it says on a line of its own, the buttons under it at the column's end (the column is narrow) */}
-    {finished ? (
+    {/* plan 457: Automated mail's ticks after an Archive say what's picked again (Codex review) */}
+    {finished && !(automated && chosen.length > 0) ? (
       <p role="status" className={cn("me-auto text-sm", beside && "basis-full")} data-testid="digest-done">
         {t(automated ? "today.digest.archivedSelected" : "today.digest.archived", { count: done.count })}.
         {shown.every((i) => stateOf(i) === "archived") && <span className="ml-1 text-muted-foreground" data-testid="digest-all-done">{t("today.digest.allDone")}</span>}

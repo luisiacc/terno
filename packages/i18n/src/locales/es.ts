@@ -3781,7 +3781,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "today.digest.clear.title": "Cielo despejado.",
   "today.digest.clear.body": "No queda nada por revisar.",
   "today.digest.count": { one: "# boletín", other: "# boletines" },
-  "today.digest.countSelected": { one: "{selected} de # seleccionado", other: "{selected} de # seleccionados" },
+  "today.digest.countSelected": { one: "Seleccionados: {selected} de #", other: "Seleccionados: {selected} de #" },
   "today.digest.toArchive": { one: "# para archivar", other: "# para archivar" },
   "today.digest.staying": { one: "# se queda en Entrada", other: "# se quedan en Entrada" },
   "today.digest.coverage": { one: "Preparado hoy con # boletín desde el {date}", other: "Preparado hoy con # boletines desde el {date}" },
