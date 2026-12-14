@@ -198,7 +198,10 @@ Not here:
   - Before: 5 of 8 codes. After: 8 of 8, 31/31 pairs, with or without the planner's `find`, at the app's share and at 640 an email.
   - The order question at 640 without `find` shows 2 of its 4 emails' copies of the code; it is still answered.
   - No code ever showed in an email that doesn't hold it.
-- **Live** (`run` then `grade`, Haiku plans, Sonnet answers): all four right. The owner's question lists all eight codes with their dates. Spend: $0.95 on a fresh ledger.
+- **Live** (`run` then `grade`, Haiku plans, Sonnet answers): all four right, before Codex's review and again after it. The owner's question lists all eight codes with their dates, in English and Spanish.
+  - The delivered question's second answer also listed the four packages still in transit, with their real codes. The grader now takes codes the mail holds (`known`) as not made up.
+  - That answer opened with "Four" and then said three. This is the model breaking the answer's write-a-number-once rule, not a reading problem.
+  - Spend: $1.92 for both runs, on a fresh ledger.
 
 ## What Codex's code review found
 

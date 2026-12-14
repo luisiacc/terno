@@ -50,7 +50,7 @@ interface Case {
   question: string;
   answer: string;
   excerpt: string;
-  expect?: { kind: "count" | "sum"; value: number; currency?: string } | { kind: "codes"; values: string[]; pattern: string };
+  expect?: { kind: "count" | "sum"; value: number; currency?: string } | { kind: "codes"; values: string[]; pattern: string; /** codes the mail holds that the answer may also name, as other than the answer (in transit, say) */ known?: string[] };
   /** plan 453: what a planner wrote for it, so `select` reads the same mail every run */
   frozen?: { queries: AskPlanQuery[]; reach: AskReach; find: AskFind | null };
 }
@@ -332,11 +332,11 @@ describe.skipIf(!DIR || process.env.TERNO_AI_REAL !== "1")("Ask on a real mailbo
       const c = cases.get(r.id)!;
       const expected = c.expect!;
       if (expected.kind === "codes") {
-        // plan 453: every code given, and none that isn't the mail's
+        // plan 453: every code given, and none that isn't the mail's (one the mail holds, said as not the answer, isn't made up)
         const said = r.answer ?? "";
         const given = new Set(said.match(new RegExp(expected.pattern, "g")) ?? []);
         const missing = expected.values.filter((v) => !given.has(v));
-        const madeUp = [...given].filter((v) => !expected.values.includes(v));
+        const madeUp = [...given].filter((v) => !expected.values.includes(v) && !(expected.known ?? []).includes(v));
         const grade = !said ? "missed" : madeUp.length ? "wrong" : missing.length ? (missing.length === expected.values.length ? "missed" : "partial") : "right";
         out.push({ id: r.id, grade, expected: expected.values, said: said.slice(0, 600), missing, madeUp });
         continue;
