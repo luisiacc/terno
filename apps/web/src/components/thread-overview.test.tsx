@@ -13,7 +13,7 @@ vi.mock("./sender-avatar", () => ({ SenderAvatar: ({ icon, person }: { icon: boo
 
 // (the person menu reaches the composer, whose modules read the motion preference as they load)
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-const { ThreadAttachments } = await import("./attachments");
+const { ReaderAttachments, ThreadAttachments } = await import("./attachments");
 const { ThreadPeople } = await import("./thread-people");
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -139,44 +139,72 @@ describe("ThreadAttachments (plan 177)", () => {
   });
 
   it("says which file is busy while its retry runs, and takes no second click meanwhile", async () => {
-    let finish!: () => void;
-    calls.retry.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
-    const host = await render(<ThreadAttachments messages={[msg({ attachments: [file(1)] }), msg({ attachments: [file(2)] })]} />);
-    const [first, second] = [...host.querySelectorAll<HTMLButtonElement>("[data-testid=thread-attachment] > button")];
-    await act(async () => first!.click());
-    expect(first!.getAttribute("aria-busy")).toBe("true");
-    expect(second!.getAttribute("aria-busy")).toBe("false");
-    // plan 212: unavailable, but still focusable (a menu's focus never lands on a disabled button)
-    expect(second!.disabled).toBe(false);
-    expect(second!.getAttribute("aria-disabled")).toBe("true");
-    await act(async () => second!.click());
-    expect(calls.retry).toHaveBeenCalledTimes(1);
-    await act(async () => finish());
-    expect(second!.getAttribute("aria-disabled")).toBeNull();
-    expect(first!.getAttribute("aria-busy")).toBe("false");
-  });
-
-  it("dims nothing for work that ends at once; work that runs on dims only its own file", async () => {
     vi.useFakeTimers();
     try {
       let finish!: () => void;
-      const host = await render(<ThreadAttachments messages={[msg({ attachments: [file(1, "asset-1", "a.fig")] }), msg({ attachments: [file(2, "asset-2", "b.fig")] })]} />);
+      calls.retry.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+      const host = await render(<ThreadAttachments messages={[msg({ attachments: [file(1)] }), msg({ attachments: [file(2)] })]} />);
       const [first, second] = [...host.querySelectorAll<HTMLButtonElement>("[data-testid=thread-attachment] > button")];
-      const working = () => [...host.querySelectorAll("[data-working]")];
-      // a quick download: its tile and its neighbour's never change how they look
-      calls.download.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
       await act(async () => first!.click());
-      expect(working()).toHaveLength(0);
+      expect(first!.getAttribute("aria-busy")).toBe("true");
+      expect(second!.getAttribute("aria-busy")).toBe("false");
+      await act(async () => second!.click());
+      expect(calls.retry).toHaveBeenCalledTimes(1);
+      // plan 212: once it runs on, the rest are unavailable, but still focusable (a menu's focus never lands on a disabled button)
+      await act(async () => vi.advanceTimersByTime(400));
+      expect(second!.disabled).toBe(false);
+      expect(second!.getAttribute("aria-disabled")).toBe("true");
+      await act(async () => finish());
+      expect(second!.getAttribute("aria-disabled")).toBeNull();
+      expect(first!.getAttribute("aria-busy")).toBe("false");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a quick download changes nothing anyone sees: no tile dims and no hidden Download shows (the reader's tiles)", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: () => void;
+      calls.download.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+      const host = await render(<ReaderAttachments accountId={4} messageId={9} attachments={[file(1, "asset-1"), file(2, "asset-2")]} />);
+      // what the list looks like, but for aria-busy (which only a screen reader hears)
+      const look = () => host.innerHTML.replace(/ aria-busy="(true|false)"/g, "");
+      const before = look();
+      await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=attachment-download]")!.click());
+      expect(calls.download).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTime(399));
+      expect(look()).toBe(before);
       await act(async () => finish());
       await act(async () => vi.advanceTimersByTime(1000));
-      expect(working()).toHaveLength(0);
-      // a slow one: only it says so, once it's been running a while
+      expect(look()).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("work that runs 400 ms dims only its own tile, even where another message carries the same file", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const host = await render(<ThreadAttachments messages={[msg({ attachments: [file(1, "same", "a.fig")] }), msg({ attachments: [file(2, "same", "a.fig")] })]} />);
+      const [first, second] = [...host.querySelectorAll<HTMLButtonElement>("[data-testid=thread-attachment] > button")];
+      const working = () => [...host.querySelectorAll("[data-working]")];
       calls.download.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
       await act(async () => second!.click());
-      await act(async () => vi.advanceTimersByTime(1000));
+      await act(async () => vi.advanceTimersByTime(399));
+      expect(working()).toHaveLength(0);
+      expect(first!.getAttribute("aria-busy")).toBe("false");
+      await act(async () => vi.advanceTimersByTime(1));
       expect(working()).toEqual([second]);
       await act(async () => finish());
       expect(working()).toHaveLength(0);
+      // a timer from finished work never marks the next one early
+      calls.download.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+      await act(async () => first!.click());
+      await act(async () => vi.advanceTimersByTime(399));
+      expect(working()).toHaveLength(0);
+      await act(async () => finish());
     } finally {
       vi.useRealTimers();
     }

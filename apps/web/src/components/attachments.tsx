@@ -77,9 +77,6 @@ export function DraftAttachments({ d }: { d: LocalDraft }) {
 export type FileTarget = { accountId: number; messageId: number; a: AttachmentInfo };
 type FileAction = "open" | "download";
 
-/** one key for a file's work (an open, a download or a retry), so aria-busy names the file it's for */
-const busyKey = (a: AttachmentInfo) => a.assetId ?? `retry:${a.id}`;
-
 /** what choosing a file does (plan 212): open what opens here, download the rest */
 const clickAction = (a: AttachmentInfo): FileAction => (canOpenAttachment(a.filename) ? "open" : "download");
 
@@ -108,12 +105,13 @@ export const openFileLabel = (a: AttachmentInfo): string => fileLabel(a, clickAc
 
 /**
  * What a file in the reader does when chosen, the message's tile and the conversation's strip alike (plan 177). One at
- * a time per list: the rest say they're unavailable meanwhile, but stay focusable, so a menu or a keypress never hands
- * focus to a disabled button (plan 212).
+ * a time per list: once the work has run a while, the file at work dims and the rest say they're unavailable, but stay
+ * focusable, so a menu or a keypress never hands focus to a disabled button (plan 212). Work that's done at once changes
+ * nothing anyone sees.
  */
 function useFileActions() {
+  /** the file at work (`fileKey`: one tile, even where two messages carry the same file) */
   const [busy, setBusy] = useState<string | null>(null);
-  // whether the work has run long enough to show: a download that's done at once never dims anything
   const [slow, setSlow] = useState(false);
   const running = useRef(false);
   const slowTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -121,7 +119,7 @@ function useFileActions() {
   const act = (f: FileTarget, how: FileAction) => {
     if (running.current) return;
     running.current = true;
-    setBusy(busyKey(f.a));
+    setBusy(fileKey(f));
     slowTimer.current = setTimeout(() => setSlow(true), SHOW_WORK_AFTER);
     // the snack's Download is asked for on its own: it never waits on the list's one-at-a-time, which would drop it while
     // another file's work runs (Codex code review)
@@ -140,10 +138,10 @@ function useFileActions() {
       "data-attachment": fileKey(f),
       "aria-label": fileLabel(f.a, how),
       "aria-description": f.a.mime,
-      "aria-busy": busy === busyKey(f.a),
-      "aria-disabled": busy !== null || undefined,
-      // only the file at work dims, and only once it's slow: the rest wait without a word (their aria-disabled says it)
-      "data-working": (slow && busy === busyKey(f.a)) || undefined,
+      "aria-busy": busy === fileKey(f),
+      "aria-disabled": slow || undefined,
+      // only the file at work dims; the rest are marked unavailable, and their look says so only where it's shown
+      "data-working": (slow && busy === fileKey(f)) || undefined,
       onClick: () => act(f, how),
     };
   };
@@ -154,7 +152,7 @@ function useFileActions() {
    */
   const downloadButton = (f: FileTarget, size: "icon-xs" | "icon-sm", className: string) =>
     clickAction(f.a) === "open"
-      ? <IconButton label={t("attachments.download", { name: f.a.filename })} size={size} data-attachment={fileKey(f)} data-testid="attachment-download" aria-disabled={busy !== null || undefined} className={className} onClick={() => act(f, "download")}><Download /></IconButton>
+      ? <IconButton label={t("attachments.download", { name: f.a.filename })} size={size} data-attachment={fileKey(f)} data-testid="attachment-download" aria-disabled={slow || undefined} className={className} onClick={() => act(f, "download")}><Download /></IconButton>
       : <span aria-hidden className={cn("pointer-events-none flex items-center justify-center text-muted-foreground", size === "icon-xs" ? "size-6" : "size-7")}><Download className={size === "icon-xs" ? "size-[1.15em]" : "size-3.5"} /></span>;
   return { busy: busy !== null, act, fileProps, downloadButton };
 }
@@ -245,8 +243,9 @@ export function ReaderAttachments({ accountId, messageId, attachments }: { accou
           <Paperclip className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm leading-4 font-medium break-all">{f.a.filename}</span>{" "}<span className="block text-xs text-muted-foreground tabular">{formatBytes(f.a.size)}{!f.a.assetId && ` · ${t("attachments.notCached")}`}</span></span>
         </button>
         {/* the slot the text leaves free (pe-11): the glyph at rest where a click downloads, the button on hover where it opens */}
-        <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center">
-          {downloadButton(f, "icon-sm", cn(SHOWN_ON_HOVER, ARRIVES, "transition-[opacity,scale,background-color,color] opacity-0 scale-90 group-hover/file:opacity-100 group-hover/file:scale-100 focus-reveal:opacity-100 focus-reveal:scale-100"))}
+        {/* the slot shows it, not the button: an unavailable button's own fade (plan 125) never shows one that's hidden */}
+        <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center opacity-0 transition-opacity duration-fast ease-motion group-hover/file:opacity-100 group-hover/file:duration-slow has-[:focus-visible]:opacity-100 has-[:focus-visible]:duration-slow">
+          {downloadButton(f, "icon-sm", cn(SHOWN_ON_HOVER, ARRIVES, "transition-[scale,background-color,color] scale-90 group-hover/file:scale-100 focus-reveal:scale-100"))}
         </span>
       </li>)}
     </ul>
