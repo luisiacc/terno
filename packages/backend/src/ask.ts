@@ -570,6 +570,8 @@ export class AskService {
       // Codex review (plan 369): a turn's searches may hold words from its mail (a second round's hint): one whose account's
       // AI went off since never sends them to another server
       if (!this.allowedTurns([turn]).length) throw new AiError(L("errors.ai.askAccountOff"), "not_configured");
+      // plan 382: in a space, a turn that drew on mail outside it is never searched again from there
+      if (!this.allowedTurns([turn], scope).length) throw new AiError(L("errors.ai.askOutsideSpace"), "not_configured");
       const { ai, destination } = await this.target();
       const now = this.b.now();
       // both rounds' searches, each as it was checked

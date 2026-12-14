@@ -3959,6 +3959,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.ai.askFailed": "No se pudo preguntar. Inténtalo de nuevo.",
   "errors.ai.askRefused": "El modelo se ha negado a responder.",
   "errors.ai.askAccountOff": "Esta respuesta usó correo de una cuenta con la IA desactivada. Vuelve a hacer la pregunta para buscar en el resto.",
+  "errors.ai.askOutsideSpace": "Esta respuesta usó correo de una cuenta fuera de este espacio. Vuelve a hacer la pregunta aquí para buscar en este espacio.",
   "errors.ai.askTooSmall": "Esta pregunta es demasiado larga para este modelo. Acórtala o elige un modelo con más capacidad.",
   "errors.followups.changed": "Este seguimiento ha cambiado mientras tanto. Vuelve a mirarlo.",
   "errors.followups.full": "Hay demasiados seguimientos para recuperar este. Descarta uno primero.",

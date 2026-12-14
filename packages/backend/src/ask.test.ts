@@ -815,6 +815,10 @@ describe("plan 382: a space's Ask (Astra's review, 2)", () => {
     }
     done(await client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: first.turn!.conversationId, turnId: first.turn!.id, timezone: "UTC", accounts: [account.id] }));
     expect(searched).toEqual([account.id]);
+    // a turn that drew on mail outside the space isn't searched again from inside it (plan 453's critique, point 11)
+    searched.length = 0;
+    await expect(client.call("ai.askOlder", { requestId: crypto.randomUUID(), conversationId: outside.turn!.conversationId, turnId: outside.turn!.id, timezone: "UTC", accounts: [account.id] })).rejects.toMatchObject({ details: { aiErrorKind: "not_configured" } });
+    expect(searched).toEqual([]);
     // the history in the space: only what drew on nothing outside it
     const all = await client.call("ai.askHistory", {});
     const mine = await client.call("ai.askHistory", { accounts: [account.id] });

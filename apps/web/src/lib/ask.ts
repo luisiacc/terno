@@ -353,7 +353,9 @@ export function searchOlder(): void {
   if (!turn || s.conversationId === null || s.running) return;
   const requestId = globalThis.crypto.randomUUID();
   useAsk.setState({ running: { requestId, question: turn.question, text: "", chunks: [], older: null, searchingOlder: true }, error: null, olderFound: null, olderPartial: false, usedAt: Date.now() });
-  void settle(client.call("ai.askOlder", { requestId, conversationId: s.conversationId, turnId: turn.id, timezone: timezone() }), requestId, turn.question);
+  // plan 382: a space's older mail is only its accounts'
+  const accounts = windowAccounts();
+  void settle(client.call("ai.askOlder", { requestId, conversationId: s.conversationId, turnId: turn.id, timezone: timezone(), ...(accounts ? { accounts: [...accounts] } : {}) }), requestId, turn.question);
 }
 
 /** Plan 446: stopped requests: whatever they still bring back opens nothing (a draft ready a moment after Stop stays shut). */

@@ -24,7 +24,7 @@ vi.mock("~/rpc/connection", () => ({
 const opened = vi.hoisted(() => ({ threads: [] as number[] }));
 vi.mock("~/lib/page", () => ({ openThread: (id: number) => opened.threads.push(id), readerShown: () => true, listLayout: () => false }));
 
-const { answerChoice, askConfigChanged, askQuestion, installAsk, newQuestion, openConversation, openSource, returning, startOver, useAsk } = await import("./ask");
+const { answerChoice, askConfigChanged, askQuestion, installAsk, newQuestion, openConversation, openSource, returning, searchOlder, startOver, useAsk } = await import("./ask");
 const { askReady } = await import("./ai");
 installAsk();
 
@@ -153,6 +153,28 @@ describe("a command in a space (plan 446 §3.7)", () => {
       expect(await command()).not.toHaveProperty("accounts");
     } finally {
       setApp({ accounts: was.accounts, settings: was.settings, spaces: was.spaces, spaceId: was.spaceId });
+    }
+  });
+});
+
+describe("a space's Search older mail (plan 382; plan 453's critique)", () => {
+  it("searches only the space's accounts, as its question did", async () => {
+    const { getApp, setApp } = await import("~/state/app");
+    const was = getApp();
+    rpc.answer.set("ai.askOlder", new Promise(() => {}));
+    try {
+      setApp({ accounts: [{ id: 1 }, { id: 2 }, { id: 3 }] as never, settings: { ...was.settings, useSpaces: true } as never, spaces: [{ id: "w", name: "Work", accounts: [2, 1] }], spaceId: "w" });
+      showing();
+      searchOlder();
+      expect(rpc.calls.find((c) => c.method === "ai.askOlder")!.params).toMatchObject({ accounts: [1, 2] });
+      rpc.calls.length = 0;
+      setApp({ spaceId: null });
+      showing();
+      searchOlder();
+      expect(rpc.calls.find((c) => c.method === "ai.askOlder")!.params).not.toHaveProperty("accounts");
+    } finally {
+      setApp({ accounts: was.accounts, settings: was.settings, spaces: was.spaces, spaceId: was.spaceId });
+      useAsk.setState({ running: null });
     }
   });
 });

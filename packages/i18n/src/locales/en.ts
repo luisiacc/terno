@@ -4021,6 +4021,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.ai.askFailed": "Asking failed. Try again.",
   "errors.ai.askRefused": "The model declined to answer this.",
   "errors.ai.askAccountOff": "This answer used mail from an account whose AI is now off. Ask the question again to search the rest.",
+  "errors.ai.askOutsideSpace": "This answer used mail from an account outside this space. Ask the question again here to search this space.",
   "errors.ai.askTooSmall": "This question is too long for this model. Shorten it, or choose a model with more room.",
   "errors.followups.changed": "This follow-up changed in the meantime. Look at it again.",
   "errors.followups.full": "There are too many follow-ups to bring this one back. Dismiss one first.",
