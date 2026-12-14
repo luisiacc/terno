@@ -156,6 +156,32 @@ describe("ThreadAttachments (plan 177)", () => {
     expect(first!.getAttribute("aria-busy")).toBe("false");
   });
 
+  it("dims nothing for work that ends at once; work that runs on dims only its own file", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const host = await render(<ThreadAttachments messages={[msg({ attachments: [file(1, "asset-1", "a.fig")] }), msg({ attachments: [file(2, "asset-2", "b.fig")] })]} />);
+      const [first, second] = [...host.querySelectorAll<HTMLButtonElement>("[data-testid=thread-attachment] > button")];
+      const working = () => [...host.querySelectorAll("[data-working]")];
+      // a quick download: its tile and its neighbour's never change how they look
+      calls.download.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+      await act(async () => first!.click());
+      expect(working()).toHaveLength(0);
+      await act(async () => finish());
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(working()).toHaveLength(0);
+      // a slow one: only it says so, once it's been running a while
+      calls.download.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+      await act(async () => second!.click());
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(working()).toEqual([second]);
+      await act(async () => finish());
+      expect(working()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("plan 212: a file's menu offers Open where a click opens, Download always; while one file's work runs, its items say they're unavailable", async () => {
     let finish!: () => void;
     calls.retry.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));

@@ -113,14 +113,24 @@ export const openFileLabel = (a: AttachmentInfo): string => fileLabel(a, clickAc
  */
 function useFileActions() {
   const [busy, setBusy] = useState<string | null>(null);
+  // whether the work has run long enough to show: a download that's done at once never dims anything
+  const [slow, setSlow] = useState(false);
   const running = useRef(false);
+  const slowTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(slowTimer.current), []);
   const act = (f: FileTarget, how: FileAction) => {
     if (running.current) return;
     running.current = true;
     setBusy(busyKey(f.a));
+    slowTimer.current = setTimeout(() => setSlow(true), SHOW_WORK_AFTER);
     // the snack's Download is asked for on its own: it never waits on the list's one-at-a-time, which would drop it while
     // another file's work runs (Codex code review)
-    void runFileAction(f, how, () => void runFileAction(f, "download", () => {})).finally(() => { running.current = false; setBusy(null); });
+    void runFileAction(f, how, () => void runFileAction(f, "download", () => {})).finally(() => {
+      running.current = false;
+      clearTimeout(slowTimer.current);
+      setBusy(null);
+      setSlow(false);
+    });
   };
   /** a file's button: named for what a click does, and marked so its list's menu finds it */
   const fileProps = (f: FileTarget) => {
@@ -132,6 +142,8 @@ function useFileActions() {
       "aria-description": f.a.mime,
       "aria-busy": busy === busyKey(f.a),
       "aria-disabled": busy !== null || undefined,
+      // only the file at work dims, and only once it's slow: the rest wait without a word (their aria-disabled says it)
+      "data-working": (slow && busy === busyKey(f.a)) || undefined,
       onClick: () => act(f, how),
     };
   };
@@ -146,6 +158,9 @@ function useFileActions() {
       : <span aria-hidden className={cn("pointer-events-none flex items-center justify-center text-muted-foreground", size === "icon-xs" ? "size-6" : "size-7")}><Download className={size === "icon-xs" ? "size-[1.15em]" : "size-3.5"} /></span>;
   return { busy: busy !== null, act, fileProps, downloadButton };
 }
+
+/** how long a file's work runs before its tile dims to say so (plan 212): long enough that a quick open or save never flashes */
+const SHOW_WORK_AFTER = 400;
 
 const fileKey = (f: FileTarget) => `${f.messageId}:${f.a.id}`;
 
@@ -225,7 +240,7 @@ export function ReaderAttachments({ accountId, messageId, attachments }: { accou
   return <FilesMenu files={files} busy={busy} act={act}>
     <ul aria-label={t("reader.attachments")} className="mt-4 flex flex-wrap gap-2">
       {/* the tile is the item, so its hover holds while the pointer is on its Download button */}
-      {files.map((f) => <li key={f.a.id} data-testid="attachment" className="group/file relative min-w-0 max-w-full rounded-lg bg-tint hover:bg-accent has-[[aria-disabled=true]]:opacity-60">
+      {files.map((f) => <li key={f.a.id} data-testid="attachment" className="group/file relative min-w-0 max-w-full rounded-lg bg-tint hover:bg-accent has-[[data-working]]:opacity-60">
         <button {...fileProps(f)} className="flex h-14 w-[260px] max-w-full items-center gap-3 rounded-lg ps-3 pe-11 text-left">
           <Paperclip className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm leading-4 font-medium break-all">{f.a.filename}</span>{" "}<span className="block text-xs text-muted-foreground tabular">{formatBytes(f.a.size)}{!f.a.assetId && ` · ${t("attachments.notCached")}`}</span></span>
         </button>
@@ -272,7 +287,7 @@ export function ThreadAttachments({ messages }: { messages: readonly MessageDeta
       <CollapsiblePanel>
         <FilesMenu files={shown} busy={busy} act={act}>
         <ul aria-label={t("reader.allAttachments")} className="flex flex-wrap items-center gap-1.5 pt-2">
-          {shown.map((f) => <li key={fileKey(f)} data-testid="thread-attachment" className="group/file relative flex max-w-full min-w-0 rounded-md bg-tint hover:bg-accent has-[[aria-disabled=true]]:opacity-60">
+          {shown.map((f) => <li key={fileKey(f)} data-testid="thread-attachment" className="group/file relative flex max-w-full min-w-0 rounded-md bg-tint hover:bg-accent has-[[data-working]]:opacity-60">
             <button {...fileProps(f)} title={f.a.filename} className="flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Paperclip aria-hidden className="size-[1.15em] shrink-0 text-muted-foreground" />
               <span className="max-w-56 min-w-0 truncate font-medium">{f.a.filename}</span>{" "}
