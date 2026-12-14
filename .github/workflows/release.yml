@@ -63,9 +63,11 @@ jobs:
         run: node apps/desktop/scripts/release-ci.mjs check build-linux
 
       # rpmbuild for the .rpm; C compilers for the agents' bridge, x64 and arm64 (plan 293); a display, a session bus
-      # and a keyring for the smoke test
+      # and a keyring for the smoke test. Everything comes from Ubuntu's archive: the runner's own Microsoft source
+      # goes first, so its outages (403s on 2026-12-14) never stop a release
       - name: Install the packaging and test tools
         run: |
+          grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d | xargs -0 -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends rpm gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross xvfb xauth dbus-x11 gnome-keyring libsecret-1-0
 
