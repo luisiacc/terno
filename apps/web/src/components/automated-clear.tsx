@@ -1,13 +1,14 @@
 import { t } from "@terno/i18n";
 import { cn } from "@terno/ui/lib/utils";
-import type { HTMLAttributes, Ref } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
 
 /**
  * Plan 286: Automated mail with nothing left to review: a kite over plan 222's horizon, "Clear skies." and a line. Centred
  * in a pane that scrolls when it's too short to hold it, never clipped. Static: it stands in for a page, not a list's row.
- * The title is the pane's heading, where the keys land when the pane is reached (F6).
+ * The title is the pane's heading, where the keys land when the pane is reached (F6). `action` (plan 457: the last
+ * Archive's Undo) sits under the words; `children` are the pane's own controls, on its bar.
  */
-export function AutomatedClear({ heading, className, children, ...rest }: { heading?: Ref<HTMLHeadingElement> } & HTMLAttributes<HTMLDivElement>) {
+export function AutomatedClear({ heading, className, children, action, ...rest }: { heading?: Ref<HTMLHeadingElement>; action?: ReactNode } & HTMLAttributes<HTMLDivElement>) {
   return (
     // the pane's controls (its ×) stay on the pane's bar, over the scroller
     <div {...rest} className={cn("relative h-full min-h-0", className)}>
@@ -18,6 +19,7 @@ export function AutomatedClear({ heading, className, children, ...rest }: { head
             {t("today.digest.clear.title")}
           </h1>
           <p className="max-w-64 text-xs text-muted-foreground">{t("today.digest.clear.body")}</p>
+          {action}
         </div>
       </div>
       {/* plan 286 (Codex review): on the reader's column, as the page with rows has its ×, so it doesn't move when they go */}

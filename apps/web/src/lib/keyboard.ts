@@ -248,6 +248,8 @@ function escape() {
   if (backToDigest(digestMorph)) return;
   // plan 204 (the feed), plan 210: What matters' feed puts away what's open beside it, a conversation or the digest's page
   // (whose keys were the page's), back on its item; List's digest is a page over the feed: Esc closes it as any page
+  // plan 457: the page's ticks go first, as a list's selection does; the next Esc puts the page away
+  if (digestHasKeys() && !digestListBeside() && digestKeys.current!.clearTicks()) return;
   if (!s.checked.size && !s.scope && closeFeedConversation()) return;
   // plan 281: a conversation opened from a person's page goes back to the page (Split); in List, the page over the list
   // closes as any page does, and from a person's page there, Esc goes back to the list
@@ -297,13 +299,15 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "list.toggleSelect": () => (digestHasKeys() ? digestKeys.current!.toggle() : toggleCurrent()),
   // plan 251 (Codex critique): the digest's list beside a newsletter is the list: the feed under it is out of reach, so
   // nothing selects there (its checks would take the reader and what e acts on)
-  "list.selectAll": () => !digestListBeside() && selectAll(),
-  "list.selectNone": clearSelection,
-  "list.selectRead": () => !digestListBeside() && selectWhere((t) => !t.unread),
-  "list.selectUnread": () => !digestListBeside() && selectWhere((t) => t.unread),
-  "list.selectStarred": () => !digestListBeside() && selectWhere((t) => t.starred),
-  "list.extendNext": () => !digestListBeside() && extendSelection(1),
-  "list.extendPrev": () => !digestListBeside() && extendSelection(-1),
+  // plan 457: with the page's keys (the page, or the list beside), ⌘A ticks its rows and * n unticks them; the rest select
+  // nothing (the feed behind the page is out of reach there too, Codex critique)
+  "list.selectAll": () => (digestHasKeys() ? digestKeys.current!.selectAll() : selectAll()),
+  "list.selectNone": () => (digestHasKeys() ? void digestKeys.current!.clearTicks() : clearSelection()),
+  "list.selectRead": () => !digestHasKeys() && selectWhere((t) => !t.unread),
+  "list.selectUnread": () => !digestHasKeys() && selectWhere((t) => t.unread),
+  "list.selectStarred": () => !digestHasKeys() && selectWhere((t) => t.starred),
+  "list.extendNext": () => !digestHasKeys() && extendSelection(1),
+  "list.extendPrev": () => !digestHasKeys() && extendSelection(-1),
   "list.menu": () => {
     // plan 106: a focused sidebar row with a menu of its own opens that one
     if (!openFocusedMenu()) openMenuForSelection();
@@ -314,9 +318,11 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "reader.close": escape,
   "nav.back": goBack,
   "nav.forward": goForward,
-  "thread.archive": () => void act("archive"),
-  "thread.trash": () => void act("trash"),
-  "thread.spam": () => void act("spam"),
+  // plan 457: on Automated mail (or the digest), e takes the ticked rows, else the page's row; beside, the open newsletter
+  "thread.archive": () => void (digestHasKeys() && digestKeys.current!.archive() ? undefined : act("archive")),
+  // plan 457: on the page they'd reach the feed's checks behind it; beside, the open newsletter's (it moves on)
+  "thread.trash": () => void (digestOnPage() ? undefined : act("trash")),
+  "thread.spam": () => void (digestOnPage() ? undefined : act("spam")),
   "thread.star": () => toggleStar(),
   // plan 456: in People, the person (a conversation open over their page keeps p for itself)
   "thread.pin": () => (hasTargets() ? togglePin() : pinPersonHere()),
@@ -402,6 +408,8 @@ const MENU_OWNED = new Set<Command>(["reader.find", "reader.findNext", "reader.f
 const menuOwns = (command: Command): boolean => MENU_OWNED.has(command) && window.ternoDesktop?.menuOwnsFind === true;
 
 const hasTargets = () => keyThread() !== null || getApp().checked.size > 0;
+/** Plan 457: the digest's page (not the list beside a newsletter) has the keys: what acts on a conversation reaches none. */
+const digestOnPage = () => digestHasKeys() && !digestListBeside();
 
 function isEditable(el: Element | null): boolean {
   if (!el) return false;

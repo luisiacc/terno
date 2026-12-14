@@ -333,6 +333,69 @@ describe("plan 145 (owner's decisions 2): a newsletter the digest opened, taken 
   });
 });
 
+describe("plan 457: Archive, Trash and Spam on a newsletter the digest opened move on to the next one", () => {
+  const view = (ids: number[], inbox = ids) => ({ ids, inbox: new Set(inbox) });
+  beforeEach(async () => {
+    fake.handlers["threads.act"] = async () => ({ undoId: 9 });
+    fake.handlers["threads.undo"] = async () => ({ restored: 1 });
+    const waiting = (id: number) => ({ thread: row(id), why: { kind: "waiting" } });
+    fake.handlers["today.list"] = async () => ({ sections: [{ kind: "today", items: [waiting(1), waiting(2)] }], digest: null, held: [], now: 0 });
+    setApp({ view: "all", today: true });
+    await vi.waitFor(() => expect(useList.getState().items.map((t) => t.id)).toEqual([1, 2]));
+    const { useToday } = await import("~/state/today");
+    setApp({ selectedId: 61 });
+    useToday.setState({ fromDigest: 61, takenAway: new Set(), pick: { day: "d|automated", toggled: new Set(), scroll: 0, from: 61, opened: new Set([61]) }, digestView: view([60, 61, 62, 63], [60, 61, 63]) });
+  });
+  afterEach(() => setApp({ today: false }));
+
+  for (const action of ["archive", "trash", "spam"] as const)
+    it(`${action}: the next one still in the Inbox opens from the digest, read at once, in the key's frame`, async () => {
+      const { useToday } = await import("~/state/today");
+      const sent: { action: string; threadIds: number[] }[] = [];
+      fake.handlers["threads.act"] = async (p) => (sent.push(p as (typeof sent)[number]), { undoId: 9 });
+      const acting = act(action);
+      // 62 is out of the Inbox (archived elsewhere): passed over
+      expect(getApp().selectedId).toBe(63);
+      expect(useToday.getState().fromDigest).toBe(63);
+      expect(useToday.getState().pick?.opened?.has(63)).toBe(true);
+      expect(useToday.getState().takenAway.has(61)).toBe(true);
+      expect(useToday.getState().digestView!.inbox.has(61)).toBe(false);
+      await acting;
+      await vi.waitFor(() => expect(sent).toContainEqual({ threadIds: [63], action: "markRead" }));
+    });
+
+  it("at the end, the one above; with none left, back to the page", async () => {
+    const { useToday } = await import("~/state/today");
+    useToday.setState({ digestView: view([60, 61], [60, 61]) });
+    await act("archive");
+    expect(getApp().selectedId).toBe(60);
+    await act("archive");
+    expect(getApp().selectedId).toBe(DIGEST_ROW_ID);
+    expect(useToday.getState().fromDigest).toBe(null);
+  });
+
+  it("its Undo opens the archived one again from the digest, back among the ones to move on through", async () => {
+    const { useToday } = await import("~/state/today");
+    await act("archive");
+    expect(getApp().selectedId).toBe(63);
+    await runUndo(useSnack.getState().undo!);
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(61));
+    expect(useToday.getState().fromDigest).toBe(61);
+    expect(useToday.getState().digestView!.inbox.has(61)).toBe(true);
+    // and archived again, it moves on again (Codex critique: taken away once isn't out for good)
+    await act("archive");
+    expect(getApp().selectedId).toBe(63);
+  });
+
+  it("Codex critique: an Undo of a star on the newsletter it moved on to leaves it open, not the one before", async () => {
+    await act("archive");
+    await act("star");
+    await runUndo(useSnack.getState().undo!);
+    await new Promise((r) => setTimeout(r));
+    expect(getApp().selectedId).toBe(63);
+  });
+});
+
 describe("a search's selection spanning places (plan 64)", () => {
   const placed = (id: number, inInbox: boolean, inSpam = false, inTrash = false) => ({ ...row(id), inInbox, inSpam, inTrash }) as ThreadSummary;
   const sent: { action: string; threadIds: number[] }[] = [];

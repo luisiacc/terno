@@ -515,7 +515,7 @@ test.describe("What matters and its digest (plan 145)", () => {
     await expect(await digestRow(page)).toContainText("1 automated message");
   });
 
-  test("owner's decisions (2): Archive, e, Trash and Spam on a newsletter opened from the digest go back to it, where it was, with Undo", async ({ app: page, server }) => {
+  test("plan 457 (the owner, revising decisions (2)): Archive, e, Trash and Spam on a newsletter opened from the digest move on to the next one in place, with Undo", async ({ app: page, server }) => {
     const { db } = await withMail(server);
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, today: { digest: true, prepareAt: "00:00" } });
     // short, so the digest scrolls and where it was can be held (348: plan 250's shell keeps 8 px above and below the
@@ -535,26 +535,23 @@ test.describe("What matters and its digest (plan 145)", () => {
       { how: "Spam", run: () => page.getByTestId("action-spam").click(), said: /as spam/, gone: { in_spam: 1 } },
     ];
     for (const way of ways) {
-      await scenario(`${way.how}: back on the digest, scrolled where it was, on the row it came from, and Undo opens it again`, async () => {
+      await scenario(`${way.how}: on to the next newsletter, the list still beside it, and Undo opens it again`, async () => {
         await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
-        const top = await scroller.evaluate((el) => el.scrollTop);
-        expect(top).toBeGreaterThan(0);
         await item.getByTestId("digest-open").click();
         await expect(page.locator(BESIDE)).toBeVisible();
         await expect(page.getByTestId("reader-subject")).toHaveText("Stratechery weekly");
         // read, as a person reading it (an unread one comes back unread, and ticked)
         await expect.poll(() => db.get<{ u: number }>("SELECT unread_count u FROM threads WHERE subject = ?", "Stratechery weekly")!.u).toBe(0);
         await way.run();
-        // not on to Today's first conversation: the digest, as it was left
-        await expect(page.getByTestId("digest-page")).toBeVisible();
-        await expect(page.getByTestId("reader-subject")).toHaveCount(0);
-        // plan 312 (the owner): its row leaves the page, as the page's own Archive takes them; the keys on the row in its place
-        // (the one above, when it was the last)
+        // plan 457 (the owner): not back to the page: the next newsletter is open, in place, the list beside it marking it
+        await expect(page.locator(BESIDE)).toBeVisible();
+        await expect(page.getByTestId("reader-subject")).not.toHaveText("Stratechery weekly");
+        const next = (await page.getByTestId("reader-subject").innerText()).trim();
+        await expect(page.locator(`${BESIDE} [data-testid=digest-item][data-current]`)).toContainText(next);
+        // plan 312: its row leaves the list, as the page's own Archive takes them
         await expect(item).toHaveCount(0);
-        await expect(page.locator("[data-digest-open]:focus")).toHaveCount(1);
-        // plan 162 (after ai162-r02): the page keeps its place as the newsletter opens, once the row's focus has cleared the
-        // foot bar (scroll-padding-bottom), so where it was is held within that nudge (less the row that left)
-        expect(Math.abs((await scroller.evaluate((el) => el.scrollTop)) - top)).toBeLessThanOrEqual(60);
+        // opened from the digest, so read at once (plan 162)
+        await expect.poll(() => db.get<{ u: number }>("SELECT unread_count u FROM threads WHERE subject = ?", next)!.u).toBe(0);
         // the snack has the usual Undo
         await expect(page.getByTestId("snack")).toContainText(way.said);
         await expect.poll(where).toMatchObject(way.gone);
@@ -793,7 +790,7 @@ test.describe("What matters and its digest (plan 145)", () => {
       await expect(column).toBeVisible();
     });
 
-    await scenario("Esc: the page again, on the row it was on, the ticks kept; again, the feed where it was", async () => {
+    await scenario("Esc: the page again, on the row it was on, the ticks kept; again, the ticks go (plan 457); again, the feed where it was", async () => {
       await page.keyboard.press("Escape");
       await expect(column).toHaveCount(0);
       await expect(page.getByTestId("digest-page")).toBeVisible();
@@ -801,6 +798,10 @@ test.describe("What matters and its digest (plan 145)", () => {
       await expect(items.nth(0).getByTestId("digest-tick")).toBeChecked();
       await expect(items.nth(4).getByTestId("digest-tick")).toBeChecked();
       await expect(page.locator(FEED)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("digest-page")).toBeVisible();
+      await expect(items.nth(0).getByTestId("digest-tick")).not.toBeChecked();
+      await expect(items.nth(4).getByTestId("digest-tick")).not.toBeChecked();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("digest-page")).toHaveCount(0);
     });
@@ -819,6 +820,106 @@ test.describe("What matters and its digest (plan 145)", () => {
       const above = (await column.getByTestId("digest-subject").last().innerText()).trim();
       await page.keyboard.press("k");
       await expect(page.getByTestId("reader-subject")).toHaveText(above);
+    });
+  });
+
+  test("plan 457 (the owner): Automated mail moves on in place; e takes the ticked rows; a row's own Archive", async ({ app: page, server }) => {
+    const { db } = await withMail(server, 6);
+    await settingUp(page, server, { ai: { provider: "fake", model: "demo" } });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId("nav-today").click();
+    await (await digestRow(page)).click();
+    await expect(page.getByTestId("digest-title")).toHaveText("Automated mail");
+    const items = page.getByTestId("digest-item");
+    const column = page.locator(BESIDE);
+    const subjectOf = async (i: number) => (await items.nth(i).getByTestId("digest-subject").innerText()).trim();
+    const inInbox = (subject: string) => db.get<{ n: number }>("SELECT in_inbox n FROM threads WHERE subject = ?", subject)!.n;
+
+    await scenario("at rest: the count and Select all, no Archive; the calm line", async () => {
+      await expect(page.getByTestId("digest-archive")).toHaveCount(0);
+      await expect(page.getByTestId("digest-tick-all")).toHaveText("Select all");
+      await expect(page.getByTestId("digest-off")).toContainText("Newsletters and notifications in your Inbox.");
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/457-rest-light.png` });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: `${SHOTS}/457-rest-dark.png` });
+        await page.emulateMedia({ colorScheme: "light" });
+      }
+    });
+
+    await scenario("a row's hover shows its Archive in the date's place; ticked rows bring the foot's Archive", async () => {
+      await items.nth(1).hover();
+      await expect(items.nth(1).getByTestId("digest-row-archive")).toBeVisible();
+      await expect(items.nth(1).getByTestId("digest-date")).toBeHidden();
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/457-hover-light.png` });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: `${SHOTS}/457-hover-dark.png` });
+        await page.emulateMedia({ colorScheme: "light" });
+      }
+      await items.nth(0).getByTestId("digest-tick").click();
+      await items.nth(2).getByTestId("digest-tick").click();
+      await expect(page.getByTestId("digest-archive")).toHaveText("Archive (2)");
+      await page.mouse.move(0, 0);
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/457-ticked-light.png` });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: `${SHOTS}/457-ticked-dark.png` });
+        await page.emulateMedia({ colorScheme: "light" });
+      }
+    });
+
+    await scenario("e takes the ticked rows; the keys on the row in the first one's place", async () => {
+      const [first, third, second] = [await subjectOf(0), await subjectOf(2), await subjectOf(1)];
+      const total = await items.count();
+      await items.nth(1).getByTestId("digest-open").focus();
+      await page.keyboard.press("e");
+      await expect(items).toHaveCount(total - 2);
+      await expect.poll(() => inInbox(first)).toBe(0);
+      await expect.poll(() => inInbox(third)).toBe(0);
+      expect(inInbox(second)).toBe(1);
+      await expect(page.getByTestId("digest-archive")).toHaveCount(0);
+      // Undo: both back, ticked as they were
+      await page.getByTestId("snack-action").click();
+      await expect(items).toHaveCount(total);
+      await expect(page.getByTestId("digest-tick-all")).toHaveText("Deselect all");
+      await page.getByTestId("digest-tick-all").click();
+    });
+
+    await scenario("opened, then e: the next one opens in place, the list beside it; at the end the one above; z brings it back open", async () => {
+      const [second, third] = [await subjectOf(1), await subjectOf(2)];
+      await items.nth(1).getByTestId("digest-open").click();
+      await expect(page.getByTestId("reader-subject")).toHaveText(second);
+      await page.getByTestId("reader-subject").click();
+      await page.keyboard.press("e");
+      await expect(page.getByTestId("reader-subject")).toHaveText(third);
+      await expect(column).toBeVisible();
+      await expect(column.locator("[data-testid=digest-item][data-current]")).toContainText(third);
+      await expect(column.getByTestId("digest-subject").filter({ hasText: second })).toHaveCount(0);
+      if (SHOTS) {
+        await page.mouse.move(0, 0);
+        await page.screenshot({ path: `${SHOTS}/457-moved-on-light.png` });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: `${SHOTS}/457-moved-on-dark.png` });
+        await page.emulateMedia({ colorScheme: "light" });
+      }
+      await page.keyboard.press("z");
+      await expect(page.getByTestId("reader-subject")).toHaveText(second);
+      await expect(column.locator("[data-testid=digest-item][data-current]")).toContainText(second);
+    });
+
+    await scenario("every row archived from the page is clear skies", async () => {
+      await page.keyboard.press("Escape");
+      await expect(column).toHaveCount(0);
+      await page.getByTestId("digest-tick-all").click();
+      await page.getByTestId("digest-archive").click();
+      await expect(page.getByTestId("digest-clear-title")).toBeVisible();
+      if (SHOTS) {
+        await page.screenshot({ path: `${SHOTS}/457-clear-light.png` });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: `${SHOTS}/457-clear-dark.png` });
+        await page.emulateMedia({ colorScheme: "light" });
+      }
     });
   });
 
@@ -895,14 +996,18 @@ test.describe("What matters and its digest (plan 145)", () => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" } });
     await page.getByTestId("nav-today").click();
 
-    await scenario("the digest's item opens its page; e there acts on nothing; it isn't a thread to a refresh or a menu", async () => {
+    await scenario("the digest's item opens its page; e there archives the row the keys are on (plan 457); it isn't a thread to a refresh or a menu", async () => {
       await digestRow(page);
       const asked: string[] = [];
       page.on("console", (m) => {
         if (m.type() === "error" || /Too small/.test(m.text())) asked.push(m.text());
       });
       await (await digestRow(page)).click();
+      const rows = await page.getByTestId("digest-item").count();
+      await expect(page.getByTestId("digest-open").first()).toBeFocused();
       await page.keyboard.press("e");
+      await expect(page.getByTestId("digest-item")).toHaveCount(rows - 1);
+      await expect(page.getByTestId("digest-open").first()).toBeFocused();
       await expect(page.getByTestId("digest-page")).toBeVisible();
       // a refresh with the digest's item open: it's not a thread, and the items stay
       server.backend.notifyChanged([]);

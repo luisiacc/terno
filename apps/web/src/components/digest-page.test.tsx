@@ -247,7 +247,8 @@ describe("plan 235: Automated mail", () => {
   it("an opened row ticks; a page of opened rows only can tick them all; a tick held through Mark unread stays", async () => {
     await show(automatedRow({ liveIds: [], readIds: [1, 2, 3] }));
     expect(states()).toEqual(["opened:Opened · stays in Inbox", "opened:Opened · stays in Inbox", "opened:Opened · stays in Inbox"]);
-    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("0 of 3 selected");
+    // plan 457: at rest, how many there are
+    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("3 messages");
     await tick(0);
     expect(ticks()).toEqual([true, false, false]);
     expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("1 of 3 selected");
@@ -394,11 +395,11 @@ it("plan 162: one Undo at a time: the page's waits for the snack carrying the sa
 
 it("plan 162: Tick all and Untick all reset the ticks at once, both ways", async () => {
   await show(digestOf("2026-10-22"));
-  expect(host.querySelector("[data-testid=digest-tick-all]")!.textContent).toBe("Untick all");
+  expect(host.querySelector("[data-testid=digest-tick-all]")!.textContent).toBe("Deselect all");
   await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-tick-all]")!.click());
   expect(ticks()).toEqual([false, false, false]);
   expect(host.querySelector("[data-testid=digest-archive]")!.hasAttribute("disabled")).toBe(true);
-  expect(host.querySelector("[data-testid=digest-tick-all]")!.textContent).toBe("Tick all");
+  expect(host.querySelector("[data-testid=digest-tick-all]")!.textContent).toBe("Select all");
   await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-tick-all]")!.click());
   expect(ticks()).toEqual([true, true, true]);
 });
@@ -606,7 +607,7 @@ describe("plan 312: what the reader took away on the way back leaves the page", 
     await show(without([2]));
     expect(rows()).toEqual(["Issue 1", "Issue 3"]);
     expect(document.activeElement).toBe(host.querySelector("[data-digest-open='3']"));
-    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("0 of 2 selected");
+    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("2 messages");
     await unmount();
     takenAway([3], 3);
     await show(without([3]));
@@ -696,14 +697,140 @@ describe("plan 286: nothing left to review is clear skies", () => {
     height.mockRestore();
   });
 
-  it("archiving the last row keeps the finished state and its words, not the scene", async () => {
+  it("plan 457: Automated mail's last rows archived from the page are clear skies, its Undo under the words once the snack is gone, through a read that says none", async () => {
     archived = { undoId: 6, archived: 3, archivedIds: [1, 2, 3], changed: 0, spared: 0 };
     await show(digestOf("2026-10-25", true));
     await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-tick-all]")!.click());
     await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-archive]")!.click());
-    served = { ...digestOf("2026-10-25", true), liveIds: [], readIds: [] };
+    expect(clear()).not.toBeNull();
+    // the snack carries the Undo: not a second one here
+    expect(clear()!.querySelector("[data-testid=digest-undo]")).toBeNull();
+    // the backend's read: nothing automated left (Codex critique: the day, and so its Undo, are kept)
+    served = null;
+    await act(async () => listeners.get("todayDigest")!());
+    await act(async () => dismissSnackNow());
+    expect(clear()!.querySelector("[data-testid=digest-undo]")).not.toBeNull();
+  });
+
+  it("a digest's last rows archived keep its finished state and its words", async () => {
+    archived = { undoId: 6, archived: 3, archivedIds: [1, 2, 3], changed: 0, spared: 0 };
+    await show(digestOf("2026-10-25"));
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=digest-archive]")!.click());
+    served = { ...digestOf("2026-10-25"), liveIds: [], readIds: [] };
     await act(async () => useToday.setState({ digest: served }));
     expect(clear()).toBeNull();
     expect(host.querySelector("[data-testid=digest-all-done]")).not.toBeNull();
+  });
+});
+
+describe("plan 457: Automated mail's keys follow the ticks, and the page says only what it can do", () => {
+  const day = "2026-10-26";
+  const automatedRow = (): DigestRow => digestOf(day, true);
+  const tick = (n: number) => act(async () => host.querySelectorAll<HTMLElement>("[data-testid=digest-tick]")[n]!.click());
+  const archivedItems = () => (calls.filter((c) => c.method === "today.digestArchive").at(-1)?.params as { items: { threadId: number }[] } | undefined)?.items.map((i) => i.threadId);
+  const focusRow = (id: number) => act(async () => host.querySelector<HTMLElement>(`[data-digest-open='${id}']`)!.focus());
+  beforeEach(() => {
+    calls.length = 0;
+  });
+
+  it("at rest the foot has the count and Select all, no Archive; ticked, Archive (n) with its key", async () => {
+    await show(automatedRow());
+    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("3 messages");
+    expect(host.querySelector("[data-testid=digest-tick-all]")!.textContent).toBe("Select all");
+    expect(host.querySelector("[data-testid=digest-archive]")).toBeNull();
+    await tick(1);
+    expect(host.querySelector("[data-testid=digest-count]")!.textContent).toBe("1 of 3 selected");
+    expect(host.querySelector("[data-testid=digest-archive]")!.textContent).toBe("Archive (1)");
+    expect(host.querySelector("[data-testid=digest-archive]")!.getAttribute("aria-keyshortcuts")).toBe("E");
+  });
+
+  it("e archives the ticked rows; with none ticked, the row the keys are on; with neither, nothing (never the checks behind the page)", async () => {
+    archived = { undoId: 7, archived: 2, archivedIds: [1, 3], changed: 0, spared: 0 };
+    await show(automatedRow());
+    await tick(0);
+    await tick(2);
+    let handled = false;
+    await act(async () => void (handled = digestKeys.current!.archive()));
+    expect(handled).toBe(true);
+    expect(archivedItems()).toEqual([1, 3]);
+    await unmount();
+    archived = { undoId: 8, archived: 1, archivedIds: [2], changed: 0, spared: 0 };
+    useToday.setState({ pick: null });
+    await show(automatedRow());
+    await focusRow(2);
+    await act(async () => void (handled = digestKeys.current!.archive()));
+    expect(handled).toBe(true);
+    expect(archivedItems()).toEqual([2]);
+    calls.length = 0;
+    await act(async () => (document.activeElement as HTMLElement | null)?.blur());
+    await act(async () => void (handled = digestKeys.current!.archive()));
+    expect(handled).toBe(true);
+    expect(archivedItems()).toBeUndefined();
+  });
+
+  it("a digest's rows come ticked: e takes only the row the keys are on, and Esc doesn't untick them", async () => {
+    archived = { undoId: 9, archived: 1, archivedIds: [2], changed: 0, spared: 0 };
+    await show(digestOf(day));
+    await focusRow(2);
+    await act(async () => void digestKeys.current!.archive());
+    expect(archivedItems()).toEqual([2]);
+    expect(digestKeys.current!.clearTicks()).toBe(false);
+  });
+
+  it("⌘A ticks every row; Esc unticks them first, then it's the way out", async () => {
+    await show(automatedRow());
+    await act(async () => digestKeys.current!.selectAll());
+    expect(ticks()).toEqual([true, true, true]);
+    let cleared = false;
+    await act(async () => void (cleared = digestKeys.current!.clearTicks()));
+    expect(cleared).toBe(true);
+    expect(ticks()).toEqual([false, false, false]);
+    expect(digestKeys.current!.clearTicks()).toBe(false);
+  });
+
+  it("after an Archive the keys go to the row that took the first one's place, not the first row", async () => {
+    archived = { undoId: 10, archived: 1, archivedIds: [2], changed: 0, spared: 0 };
+    await show(automatedRow());
+    await focusRow(2);
+    await act(async () => void digestKeys.current!.archive());
+    await act(async () => new Promise<void>((r) => requestAnimationFrame(() => r())));
+    expect(document.activeElement).toBe(host.querySelector("[data-digest-open='3']"));
+  });
+
+  it("each row has its own Archive (named, on hover or Tab), the ticked rows' when it's one of several ticked", async () => {
+    archived = { undoId: 11, archived: 1, archivedIds: [3], changed: 0, spared: 0 };
+    await show(automatedRow());
+    const buttons = () => [...host.querySelectorAll<HTMLElement>("[data-testid=digest-row-archive]")];
+    expect(buttons()).toHaveLength(3);
+    expect(buttons()[0]!.getAttribute("aria-label")).toBe("Archive");
+    await act(async () => buttons()[2]!.click());
+    expect(archivedItems()).toEqual([3]);
+    await unmount();
+    useToday.setState({ pick: null });
+    await show(automatedRow());
+    await tick(0);
+    await tick(1);
+    expect(buttons()[0]!.getAttribute("aria-label")).toBe("Archive 2");
+  });
+
+  it("the page tells the store what it shows and what's still in the Inbox, for the reader to move on through", async () => {
+    await show({ ...automatedRow(), liveIds: [1, 3] });
+    const view = useToday.getState().digestView!;
+    expect(view.ids).toEqual([1, 2, 3]);
+    expect([...view.inbox]).toEqual([1, 3]);
+  });
+
+  it("beside, a batch that takes the open newsletter moves the reader on to the next one; the chevron isn't there", async () => {
+    archived = { undoId: 12, archived: 1, archivedIds: [2], changed: 0, spared: 0 };
+    const { setApp } = await import("~/state/app");
+    setApp({ selectedId: 2 });
+    useToday.setState({ fromDigest: 2, pick: { day: `${day}|automated`, toggled: new Set([2]), scroll: 0, from: 2, opened: new Set([2]) } });
+    await show(automatedRow(), "column");
+    expect(host.querySelector("[data-digest-open] svg")).toBeNull();
+    await act(async () => void digestKeys.current!.archive());
+    expect(useToday.getState().fromDigest).toBe(3);
+    expect(getApp().selectedId).toBe(3);
+    useToday.setState({ fromDigest: null });
+    setApp({ selectedId: null });
   });
 });

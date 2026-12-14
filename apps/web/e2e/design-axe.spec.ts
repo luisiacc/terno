@@ -467,9 +467,9 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
       await page.getByTestId("digest-item").first().hover();
       await clean(page, "the digest, a row's Not a newsletter", "[data-testid=digest-page]");
       await page.getByTestId("digest-not-newsletter").first().click();
-      // plan 145, owner's decisions (2): a newsletter opened from it and archived in the reader: back here; plan 312: its
-      // row has left the page (clear skies when it was the last one, plan 286) (the last: the page's own Archive below
-      // unticks the first)
+      // plan 457: a newsletter opened from it and archived in the reader: on to the next one (the one above, for the last),
+      // the list still beside it; plan 312: its row has left the list. Esc: the page (the page's own Archive below unticks
+      // the first)
       const opened = page.getByTestId("digest-open").last();
       const openedId = await opened.getAttribute("data-digest-open");
       await opened.click();
@@ -477,8 +477,10 @@ test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
       await page.locator("[data-testid=digest-page][data-place=column]").waitFor();
       await clean(page, "the digest beside a newsletter", "#app-list");
       await page.getByTestId("action-archive").click();
-      await page.locator("[data-testid=digest-page]:not([data-place=column])").waitFor();
       await expect(page.locator(`[data-digest-open="${openedId}"]`)).toHaveCount(0);
+      await clean(page, "the digest beside the next newsletter", "#app-list");
+      await page.keyboard.press("Escape");
+      await page.locator("[data-testid=digest-page]:not([data-place=column])").waitFor();
       await clean(page, "the digest, a newsletter archived from the reader", "[data-testid=digest-page]");
       if ((await page.getByTestId("digest-archive").count()) > 0 && (await page.getByTestId("digest-archive").isEnabled())) {
         await page.getByTestId("digest-tick").first().click();

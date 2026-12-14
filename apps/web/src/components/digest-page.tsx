@@ -4,6 +4,7 @@ import { Button } from "@terno/ui/components/button";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@terno/ui/components/context-menu";
 import { IconButton } from "@terno/ui/components/icon-button";
+import { Shortcut } from "@terno/ui/components/shortcut";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { Archive, Ban, ChevronRight, EyeOff, Info, Mail, X } from "@terno/ui/icons";
@@ -31,7 +32,7 @@ import { openFound } from "./settings/find-open";
 import { openSettings } from "~/lib/settings-place";
 import { reloadList } from "~/state/list";
 import { digestMorph } from "~/lib/morph";
-import { digestKeys, digestPick, keepDigestPick, leaveOut, letBackIn, openFromDigest, senderKey, useToday, withoutSenders } from "~/state/today";
+import { backToDigest, digestKeys, reopenFromDigest, digestPick, keepDigestPick, leaveOut, letBackIn, nextInDigest, openFromDigest, senderKey, useToday, withoutSenders } from "~/state/today";
 import { AutomatedClear } from "~/components/automated-clear";
 
 /** Plan 247: the digest's switch is What matters' (Once a day): Settings opens there, at the switch. */
@@ -168,7 +169,10 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   // plan 161: what was unticked, and where the page was, outlive it: opening a newsletter and coming back finds them.
   // Kept by digest: its day and what kind it is (a set means the unticked in one, the ticked in automated mail)
   // (plan 326: and by space: a space's picks are its own)
-  const day = row ? `${row.day}|${automated ? "automated" : "digest"}${space ? `|${space}` : ""}` : "";
+  // plan 457 (Codex critique): a read that answers nothing (the last one archived) keeps the day it ended, and so its Undo
+  const lastDay = useRef("");
+  const day = row ? `${row.day}|${automated ? "automated" : "digest"}${space ? `|${space}` : ""}` : lastDay.current;
+  lastDay.current = day;
   const [toggled, setToggled] = useState<ReadonlySet<number>>(() => digestPick(day).toggled);
   const [readTicked, setReadTicked] = useState<ReadonlySet<number>>(() => digestPick(day).readTicked ?? new Set());
   // pass 2: what this page archived (its rows leave, the header says it's done), held with the rest of the pick
@@ -267,10 +271,26 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   const shownAt = useRef<number>(-1);
   /** where the column landed: moved from there (scrolled, or another row open), the page lands where the column is */
   const settled = useRef<{ top: number; current: number | null } | null>(null);
+  // plan 457: whether the keys were last in the column: a row taken from under them leaves no event, a move elsewhere does
+  const keysInColumn = useRef(false);
   useLayoutEffect(() => {
     if (!beside || current === null || settled.current === null || settled.current.current === current) return;
     rowEl(current)?.scrollIntoView({ block: "nearest" });
+    // plan 457: the keys were on the row an Archive took: on the row now open (a program's focus: no ring). Only when they
+    // were the column's: from the reader they stay the reader's, as j's do
+    const at = document.activeElement;
+    if (keysInColumn.current && (!at || at === document.body)) focusQuietly(scroller.current?.querySelector<HTMLElement>(`[data-digest-open="${current}"]`));
   }, [current]);
+  useEffect(() => {
+    if (!beside) return;
+    const note = (e: Event) => void (keysInColumn.current = e.target instanceof Node && scroller.current?.contains(e.target) === true);
+    document.addEventListener("focusin", note, true);
+    document.addEventListener("pointerdown", note, true);
+    return () => {
+      document.removeEventListener("focusin", note, true);
+      document.removeEventListener("pointerdown", note, true);
+    };
+  }, [beside]);
   useEffect(() => {
     if (day && restored.current === day) keepDigestPick({ day, toggled, readTicked, scroll: scrollAt.current });
   }, [day, toggled, readTicked]);
@@ -299,6 +319,12 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   const tickable = (i: DigestItem) => live(i) || read(i);
   // plan 312: and so does what the reader took away from a newsletter opened here (while it's out of the Inbox)
   const shown = items.filter((i) => !((archivedHere.has(i.threadId) || takenAway.has(i.threadId)) && stateOf(i) === "archived"));
+  // plan 457: what's shown, and which of it is still in the Inbox, is where Archive on a newsletter opened here moves on to
+  const viewKey = shown.map((i) => `${i.threadId}${tickable(i) ? "" : "-"}`).join(",");
+  useEffect(() => {
+    const ids = viewKey ? viewKey.split(",") : [];
+    useToday.setState({ digestView: { ids: ids.map((id) => Number.parseInt(id, 10)), inbox: new Set(ids.filter((id) => !id.endsWith("-")).map(Number)) } });
+  }, [viewKey]);
   /** The row shown in this one's place, it gone: the next one, else the one above it. */
   const neighbour = (id: number): number | undefined => {
     const at = items.findIndex((i) => i.threadId === id);
@@ -347,6 +373,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     if (!on) setReadTicked((held) => new Set([...held].filter((id) => !here.has(id))));
   };
   const heading = useRef<HTMLHeadingElement>(null);
+  const archiving = useRef(false);
   const open = (threadId: number) => {
     // plan 251: beside, the open row's Open is the way into it (as the list's Enter on its open row); with a new message
     // over it, the way back to it (Codex review: the message is put aside, as opening a conversation does)
@@ -376,8 +403,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   };
   // plan 162 (after ai162-r02): the page's own keys, the list's: the cursor is the row holding the focus. Plan 251: beside,
   // the open row is the cursor when the keys are elsewhere (the reader)
-  const keys = useRef({ toggle, open, current, day, toggled, readTicked });
-  keys.current = { toggle, open, current, day, toggled, readTicked };
+  const keys = useRef({ toggle, open, current, day, toggled, readTicked, archiveKey: (_at: number | null): boolean => false, tickAll: (_on: boolean) => {}, anyTicked: false, automated });
+  keys.current = { toggle, open, current, day, toggled, readTicked, archiveKey: (at) => archiveKey(at), tickAll, anyTicked, automated };
   // plan 251 (Codex critique): the open row's place, kept, so j/k go on from there when it leaves the list (hidden, archived)
   const shownIds = shown.map((i) => i.threadId);
   if (beside && current !== null && shownIds.includes(current)) shownAt.current = shownIds.indexOf(current);
@@ -458,6 +485,15 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
         anchor.y = Math.max(box.top, Math.min(box.bottom - tall, anchor.y));
         keepDigestPick({ ...digestPick(keys.current.day), anchor });
       },
+      // plan 457: the page's own e, ⌘A and Esc
+      archive: () => keys.current.archiveKey(beside ? null : cursor()),
+      selectAll: () => keys.current.tickAll(true),
+      clearTicks: () => {
+        // a digest's rows come ticked: Esc there is the way out, as it was
+        if (!keys.current.automated || !keys.current.anyTicked) return false;
+        keys.current.tickAll(false);
+        return true;
+      },
       focus: () => {
         const id = keys.current.current;
         const el = (id !== null && scroller.current?.querySelector<HTMLElement>(`[data-digest-open="${id}"]`)) || scroller.current?.querySelector<HTMLElement>("[data-digest-open]") || heading.current;
@@ -472,9 +508,21 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       digestKeys.current = null;
     };
   }, []);
-  /** The ticked rows (the foot's Archive), or the menu's. A read one goes only because the person picked it (plan 235). */
+  /** The ticked rows (the foot's Archive, e), or a row's (its menu, its button). A read one goes only because the person picked it (plan 235). */
   const archive = async (targets: readonly DigestItem[] = chosen) => {
-    if (!row || !targets.length) return;
+    // plan 457 (Codex critique): e held or pressed twice doesn't send the same rows again (nor take the first one's Undo)
+    if (!row || !targets.length || archiving.current) return;
+    archiving.current = true;
+    const ids = targets.map((i) => i.threadId);
+    // plan 457: the keys go to the row that takes the first one's place, else the one above it (they went to the first row)
+    const first = shown.findIndex((i) => ids.includes(i.threadId));
+    const rest = shown.filter((i) => !ids.includes(i.threadId));
+    const landOn = rest.find((i) => shown.indexOf(i) > first) ?? rest.findLast((i) => shown.indexOf(i) < first);
+    // plan 457: beside, the open newsletter among them: the reader moves on with it, as its own Archive does
+    const moving = beside && current !== null && ids.includes(current) ? current : null;
+    const next = moving !== null ? nextInDigest(moving, ids) : null;
+    // where the reader went when it moved on: its Undo opens the archived one again only from there
+    let movedTo: number | null = null;
     const job = trackJob(t("today.digest.archiving"));
     const pickDay = day;
     // pressed before the answer is in, it waits for it; run here or from the snack, it ends the finished state
@@ -487,6 +535,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
         // later day's (or automated mail's) choices aren't this one's to touch
         const pick = useToday.getState().pick;
         if (pick?.day === pickDay) keepDigestPick({ ...pick, done: (pick.done ?? []).filter((b) => b.undo !== undo) });
+        // plan 457: the newsletter the reader moved on from is open again, unless something else was opened since
+        if (moving !== null && movedTo !== null && getApp().selectedId === movedTo) reopenFromDigest(moving);
       }),
     );
     try {
@@ -494,13 +544,23 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       undoId.resolve({ id: r.undoId, n: r.archived });
       const notes = r.changed + r.spared > 0 ? t("today.digest.leftAlone", { count: r.changed + r.spared }) : undefined;
       snack.success(t(automated ? "today.digest.archivedSelected" : "today.digest.archived", { count: r.archived }), { id: job.snackId, duration: 8000, description: notes, action: r.undoId !== null ? undoAction(undo, t("today.digest.undoName")) : undefined });
-      setLive((held) => new Set([...(held ?? items.map((i) => i.threadId))].filter((id) => !targets.some((i) => i.threadId === id))));
-      // plan 162: the keys stay on the page (the button that had them is gone): the first row still here, else the title
+      // only what the backend archived: one it spared (starred, answered, changed meanwhile) stays as it was (Codex critique)
+      const archived = new Set(r.archivedIds);
+      setLive((held) => new Set([...(held ?? items.map((i) => i.threadId))].filter((id) => !archived.has(id))));
+      if (moving !== null && archived.has(moving) && useToday.getState().fromDigest === moving && getApp().selectedId === moving) {
+        if (next !== null) keys.current.open(next);
+        else backToDigest();
+        movedTo = getApp().selectedId;
+      }
+      // plan 162: the keys stay on the page (the button that had them is gone): the row that took the first one's place
+      // (plan 457), else the title; in view above the foot
       requestAnimationFrame(() => {
         const at = document.activeElement;
         if (at && at !== document.body && at.isConnected) return;
-        const next = scroller.current?.querySelector<HTMLElement>("[data-digest-open]");
-        (next ?? heading.current)?.focus({ preventScroll: true });
+        const to = landOn && scroller.current?.querySelector<HTMLElement>(`[data-digest-open="${landOn.threadId}"]`);
+        if (!to) return void heading.current?.focus({ preventScroll: true });
+        to.focus({ preventScroll: true });
+        (to.closest("li") ?? to).scrollIntoView({ block: "nearest" });
       });
       // what the backend really archived: one archived or changed elsewhere meanwhile stays listed, said so (Codex review)
       const pick = useToday.getState().pick;
@@ -509,6 +569,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       undoId.resolve({ id: null, n: 0 });
       snack.error(error instanceof Error ? error.message : String(error), { id: job.snackId });
     } finally {
+      archiving.current = false;
       job.stop();
       void reloadList({ keepSelection: true });
     }
@@ -562,15 +623,42 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
   /** Plan 235: what a row's menu acts on: the ticked rows when it's one of several ticked, else the row. */
   const menuTargets = (i: DigestItem) => (stateOf(i) === "archive" && chosen.length > 1 ? chosen : [i]);
   const sendersIn = (targets: readonly DigestItem[]) => new Set(targets.filter((i) => i.fromEmail).map(senderKey)).size;
+  /**
+   * Plan 457: `e` on the page's keys. Automated mail's ticked rows (the person's picks; a digest's rows come ticked, so an
+   * `e` never takes them all), else the row the keys are on. Beside, with nothing ticked, it's the open newsletter's
+   * (false: the reader's Archive, which moves on). On the page it never reaches the app's checks behind it.
+   */
+  const archiveKey = (at: number | null): boolean => {
+    if (automated && chosen.length) return void archive(chosen), true;
+    if (beside) return false;
+    const i = at === null ? undefined : shown.find((x) => x.threadId === at);
+    if (i && tickable(i)) void archive([i]);
+    return true;
+  };
+  const done = batches?.length ? { count: batches.reduce((n, b) => n + b.ids.length, 0), undo: batches.at(-1)!.undo } : null;
   // plan 286: nothing left to review (no row, or a ready one whose rows all went before this page archived any: every sender
-  // hidden, a kept digest's mail gone): clear skies, in either form, the column's on its own surface
-  if (!row || (row.state === "ready" && shown.length === 0 && !batches?.length))
+  // hidden, a kept digest's mail gone): clear skies, in either form, the column's on its own surface. Plan 457: Automated
+  // mail's own Archive taking the last rows ends there too (as the reader's does), its Undo under the words once the snack
+  // that carries it is gone; a digest keeps its finished state
+  if (!row || (row.state === "ready" && shown.length === 0 && (!batches?.length || automated)))
     return (
-      <AutomatedClear heading={heading} className={beside ? "bg-pane" : undefined} data-testid="digest-page" data-empty="" {...(beside ? { "data-place": "column" } : {})}>
+      <AutomatedClear
+        heading={heading}
+        className={beside ? "bg-pane" : undefined}
+        data-testid="digest-page"
+        data-empty=""
+        {...(beside ? { "data-place": "column" } : {})}
+        action={
+          done?.undo && !undoInSnack ? (
+            <Button size="sm" variant="outline" className="mt-3 text-foreground" data-testid="digest-undo" aria-label={t("today.digest.undoName")} onClick={() => undoNow(done.undo!)}>
+              {t("common.undo")}
+            </Button>
+          ) : undefined
+        }
+      >
         {!beside && <DigestClose />}
       </AutomatedClear>
     );
-  const done = batches?.length ? { count: batches.reduce((n, b) => n + b.ids.length, 0), undo: batches.at(-1)!.undo } : null;
   const finished = done !== null;
   // plan 162 (Codex review): a provider that answered with an error is stored apart from one out of reach
   const answered = row.errorKind === "provider_error" ? "errors.ai.providerError" : row.errorKind === "provider_not_found" ? "errors.ai.notFound" : row.errorKind === "provider_no_permission" ? "errors.ai.noPermission" : undefined;
@@ -609,7 +697,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
             <Checkbox target="quiet" data-testid="digest-tick" aria-label={t("today.digest.tick", { subject: i.subject })} checked={state === "archive"} disabled={!tickable(i)} className="mt-1.5" onMouseDown={shiftDown} onCheckedChange={(_, how) => toggle(i.threadId, (how.event as { shiftKey?: boolean }).shiftKey === true)} />
             {/* plan 161: reading is as plain as archiving: the whole row opens the newsletter, and says so on hover */}
             {/* plan 251: beside, the open row is marked as the list marks its open conversation */}
-            <button type="button" data-digest-open={i.threadId} aria-current={(beside && i.threadId === current) || undefined} className="group/open flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors group-has-[[data-not-newsletter]:hover]/item:bg-row-hover hover:bg-row-hover focus:bg-row-selected aria-[current]:bg-row-selected focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="digest-open" onClick={() => open(i.threadId)}>
+            <button type="button" data-digest-open={i.threadId} aria-current={(beside && i.threadId === current) || undefined} className="group/open flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors group-has-[[data-row-control]:hover]/item:bg-row-hover hover:bg-row-hover focus:bg-row-selected aria-[current]:bg-row-selected focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="digest-open" onClick={() => open(i.threadId)}>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2 text-xs">
                   {/* plan 251 (Codex critique): in the narrow column the sender and what happened to the row give way too, so
@@ -618,12 +706,13 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
                   <span className="min-w-0 flex-1 truncate text-muted-foreground" data-testid="digest-subject">{i.subject}</span>
                   {label && <span className={cn("font-medium text-muted-foreground", beside ? "max-w-[35%] min-w-0 truncate" : "shrink-0")} data-testid="digest-state">{label()}</span>}
                   {/* plan 166: the date gives its place to the row's control while it shows */}
-                  <span className={cn("shrink-0 text-muted-foreground tabular", !automated && "group-hover/item:invisible group-has-[[data-not-newsletter]:focus-visible]/item:invisible")} data-testid="digest-date">{listDate(i.lastDate)}</span>
+                  <span className={cn("shrink-0 text-muted-foreground tabular", (!automated || archivable.length > 0) && "group-hover/item:invisible group-has-[[data-row-control]:focus-visible]/item:invisible")} data-testid="digest-date">{listDate(i.lastDate)}</span>
                 </span>
                 {i.line !== null && <span className={cn("mt-0.5 block text-sm", beside && "line-clamp-2", quiet ? "text-muted-foreground" : "text-foreground")} data-testid="digest-line">{i.line}</span>}
               </span>
-              {/* pass 3: at rest, so opening one is as visible as ticking it, its edge the Archive button's */}
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-colors group-hover/open:text-foreground" />
+              {/* pass 3: at rest, so opening one is as visible as ticking it, its edge the Archive button's. Plan 457: not
+                  beside, where the open row is marked and a row opens in place */}
+              {!beside && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-colors group-hover/open:text-foreground" />}
             </button>
             {!automated && (
               // plan 166: beside Open, never inside it (Codex critique): on the first line where the date is, at the chevron's
@@ -632,11 +721,27 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
                 label={t("today.digest.notNewsletter")}
                 size="icon-xs"
                 data-not-newsletter=""
+                data-row-control=""
                 data-testid="digest-not-newsletter"
-                className="absolute top-1.5 right-8 opacity-0 group-hover/item:opacity-100 focus-reveal:opacity-100"
+                className={cn("absolute top-1.5 opacity-0 group-hover/item:opacity-100 focus-reveal:opacity-100", beside ? "right-2" : "right-8")}
                 onClick={() => void leaveOutSenders([i])}
               >
                 <Ban />
+              </IconButton>
+            )}
+            {automated && archivable.length > 0 && (
+              // plan 457: Automated mail's Archive, one press, where the date is (as the digest's Not a newsletter): the row's,
+              // or the ticked rows' when it's one of several ticked, as its menu's Archive
+              <IconButton
+                label={archivable.length > 1 ? t("today.digest.archiveAll", { count: archivable.length }) : t("actions.archive")}
+                shortcut="e"
+                size="icon-xs"
+                data-row-control=""
+                data-testid="digest-row-archive"
+                className={cn("absolute top-1.5 opacity-0 group-hover/item:opacity-100 focus-reveal:opacity-100", beside ? "right-2" : "right-8")}
+                onClick={() => void archive(archivable)}
+              >
+                <Archive />
               </IconButton>
             )}
           </li>
@@ -667,7 +772,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     ) : (
       <p className={cn("me-auto text-sm text-muted-foreground tabular", beside && "basis-full")} data-testid="digest-count">
         {automated ? (
-          chosen.length < allTickable.length ? t("today.digest.countSelected", { count: allTickable.length, selected: chosen.length }) : t("today.digest.automatedCount", { count: allTickable.length })
+          // plan 457: how many there are at rest; how many are picked once some are
+          chosen.length > 0 ? t("today.digest.countSelected", { count: allTickable.length, selected: chosen.length }) : t("today.digest.automatedCount", { count: allTickable.length })
         ) : (
           <>
             {/* pass 2: what Archive will do, in words: how many go, and how many stay; a status, not a button */}
@@ -698,11 +804,19 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
         <TooltipContent>{t("today.digest.hideHelp", { count: sendersIn(chosen) })}</TooltipContent>
       </Tooltip>
     )}
-    {(!finished || chosen.length > 0) && (
-      // the count is what goes, always: what was opened or unticked isn't in it, and its row says so
-      <Button size="sm" data-testid="digest-archive" disabled={!chosen.length} onClick={() => void archive()}>
-        {automated ? t("today.digest.archiveSelected", { count: chosen.length }) : t("today.digest.archiveAll", { count: chosen.length })}
-      </Button>
+    {(automated ? chosen.length > 0 : !finished || chosen.length > 0) && (
+      // the count is what goes, always: what was opened or unticked isn't in it, and its row says so. Plan 457: Automated
+      // mail's only once something is ticked (it was a disabled "Archive selected (0)" at rest), its key in its tooltip
+      <Tooltip>
+        <TooltipTrigger render={<Button size="sm" data-testid="digest-archive" aria-keyshortcuts={automated ? "E" : undefined} disabled={!chosen.length} onClick={() => void archive()} />}>
+          {automated ? t("today.digest.archiveSelected", { count: chosen.length }) : t("today.digest.archiveAll", { count: chosen.length })}
+        </TooltipTrigger>
+        {automated && (
+          <TooltipContent className="flex items-center gap-1.5">
+            {t("today.digest.archiveSelectedHint", { count: chosen.length })} <Shortcut keys="e" />
+          </TooltipContent>
+        )}
+      </Tooltip>
     )}
   </footer>
   );

@@ -1,5 +1,5 @@
 import { breadcrumb, captureUi } from "~/lib/diag";
-import { DIGEST_ROW_ID, parseAddressList, type SimilarAction, type ThreadAction, type ThreadSummary } from "@terno/core";
+import { parseAddressList, type SimilarAction, type ThreadAction, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 import { reflowRemoval } from "~/lib/flash";
 import { client } from "~/rpc/connection";
@@ -63,7 +63,7 @@ export async function act(action: ThreadAction, ids?: number[], options: { quiet
   const before = selectionBefore();
   // plan 225: read or unread by hand is the user's; the reader's dwell leaves it so
   if (!options.quiet && (action === "markRead" || action === "markUnread")) readSetByHand(targets);
-  leaveList(action, targets, options);
+  before.digested = leaveList(action, targets, options);
   settled(before);
   // z right after the key: this action is the last one already, its undo waits for the backend's answer
   const connection = client.connectionVersion;
@@ -130,6 +130,8 @@ interface SelectionBefore {
   travel: Travel;
   /** the open row was the newsletter the digest opened (plan 145): an action that went back to the digest is undone by opening it from there again */
   fromDigest: boolean;
+  /** plan 457: the action took it away from the digest (back to the page, or on to the next newsletter) */
+  digested: boolean;
   /** the selection the action left, as written: any choice since (even back to the same row, or a check taken off again) is newer */
   revision: number;
   leftChecked: AppState["checked"];
@@ -142,7 +144,7 @@ interface SelectionBefore {
 
 const selectionBefore = (): SelectionBefore => {
   const s = getApp();
-  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), travel: travelOf(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
+  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), travel: travelOf(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, digested: false, revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
 };
 
 /** What the action itself left selected: the line a newer choice is measured from. */
@@ -175,7 +177,9 @@ function restoreSelection(before: SelectionBefore, focusAtStart: Element | null 
     if (feed) focusFeed({ quiet: true });
     else document.querySelector<HTMLElement>("[data-testid=thread-list] [data-keep-scroll=list]")?.focus({ preventScroll: true });
   };
-  const fromDigest = before.fromDigest && before.left === DIGEST_ROW_ID && before.selectedId !== null && s.today;
+  // plan 457: the action went back to the digest's page, or on to the next newsletter the digest opened (only one that did:
+  // a star on a newsletter never moved, Codex critique)
+  const fromDigest = before.fromDigest && before.digested && before.selectedId !== null && s.today;
   // What matters: its row back too, once the feed holds it, the checks and the keys with it (checked before the read
   // brings their rows, they'd be pruned)
   if (before.feed && s.today && !fromDigest)
@@ -185,7 +189,7 @@ function restoreSelection(before: SelectionBefore, focusAtStart: Element | null 
     });
   checks();
   // only an action that went back to the digest: a star undone on the open newsletter leaves it as it is (Codex review)
-  if (fromDigest && before.selectedId !== null) reopenFromDigest(before.selectedId);
+  if (fromDigest && before.selectedId !== null) reopenFromDigest(before.selectedId, before.byApp);
   else if (before.byApp) setAppOpened(before.selectedId);
   else setApp({ selectedId: before.selectedId });
   noteTravel(before.selectedId, before.travel);
@@ -214,7 +218,7 @@ async function offerSimilar(snackId: string, action: SimilarAction, targets: rea
  * cursor moves to the next thread, List's page closes when done reading, and
  * what the user acted on stops being selected.
  */
-export function leaveList(action: ThreadAction, targets: readonly number[], options: { quiet?: boolean } = {}): void {
+export function leaveList(action: ThreadAction, targets: readonly number[], options: { quiet?: boolean } = {}): boolean {
   const s = getApp();
   // in a filtered list a row that stops matching leaves (a search too), except the open one: it stays put until the selection moves
   const reading = unmatches(action, activeFilter(s));
@@ -225,6 +229,9 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   // plan 145 (owner's decisions 2): the newsletter the digest opened, taken away: back to the digest, on whatever page it is
   // (only while the reader shows it: List's Back keeps the selection with the reader closed, and an action there is the list's, Codex review)
   const backToDigest = !options.quiet && toDigest(action) && readerShown() && leaveToDigest(targets);
+  // plan 457: moved on to the next newsletter, which is opened from the digest, so read now as the page's own opening is (plan 162)
+  const movedOn = backToDigest ? useToday.getState().fromDigest : null;
+  if (movedOn !== null && movedOn !== s.selectedId) void act("markRead", [movedOn], { quiet: true });
   // plan 282: a row Put away kept after bringing it back says so only until something else moves it (Codex review)
   if (s.putAway && action !== "moveToInbox" && !staysInView(s, action)) forgetReturned(targets);
   // List's conversation page (plan 24): an action that takes the open thread away, or marks it unread, is done reading it
@@ -242,6 +249,7 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   // what the user acted on stops being selected; automatic and undo actions never touch the selection
   const onTargets = !options.quiet && targets.some((id) => s.checked.has(id));
   if (onTargets && (s.checked.size || s.scope)) setApp({ checked: new Set(), scope: null });
+  return backToDigest;
 }
 
 /**

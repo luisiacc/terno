@@ -9,7 +9,7 @@ import { momentsOfList, type Moment } from "~/lib/clear";
 import type { ReaderItem } from "~/lib/reader-items";
 import { client } from "~/rpc/connection";
 import type { Undo } from "~/lib/snack";
-import { getApp, navigate, setApp, useApp } from "./app";
+import { getApp, navigate, setApp, setAppOpened, useApp } from "./app";
 import { moveNextRows, reloadList } from "./list";
 
 /** The feed's groups, rows and words moved to @terno/client (plan 375), so the phone draws What matters alike. */
@@ -43,6 +43,12 @@ export interface DigestPick {
    * read mark, which lands after the reader's dwell and reached the page only on a list refresh.
    */
   opened?: ReadonlySet<number>;
+}
+
+/** Plan 457: what the digest's page shows (`ids`, in order) and which of them are still in the Inbox (`inbox`). */
+export interface DigestView {
+  ids: readonly number[];
+  inbox: ReadonlySet<number>;
 }
 
 /** One Archive from the page: the ids it really archived (they stay out of its list until its Undo), and that Undo (the snack's runs the same one). */
@@ -89,6 +95,11 @@ interface TodayState {
    */
   takenAway: ReadonlySet<number>;
   /**
+   * Plan 457: the rows the digest's page (either form) shows, in its order, and those of them still in the Inbox: where
+   * Archive on a newsletter it opened moves on to. The page's, kept while it's away (List's newsletter is a page over it).
+   */
+  digestView: DigestView | null;
+  /**
    * Plan 166: senders just said not to be newsletters (address keys), left out of every view of the digest at once, before
    * the backend's read agrees (and whatever an older read brings), until their Undo.
    */
@@ -105,7 +116,7 @@ function storedComingUp(): boolean {
   }
 }
 
-export const useToday = create<TodayState>(() => ({ rows: [], counts: { missed: 0, today: 0, waiting: 0, overdue: 0 }, comingUp: 0, moments: [], answered: false, answeredDay: null, comingUpOpen: storedComingUp(), laterPick: null, laterMenu: null, menuRow: null, digest: null, fromDigest: null, pick: null, takenAway: new Set(), notNewsletters: new Set() }));
+export const useToday = create<TodayState>(() => ({ rows: [], counts: { missed: 0, today: 0, waiting: 0, overdue: 0 }, comingUp: 0, moments: [], answered: false, answeredDay: null, comingUpOpen: storedComingUp(), laterPick: null, laterMenu: null, menuRow: null, digest: null, fromDigest: null, pick: null, takenAway: new Set(), digestView: null, notNewsletters: new Set() }));
 
 /**
  * Plan 210 (iteration 2): which row the feed has open, and the one a conversation was put away from (Esc, the reader's
@@ -380,7 +391,23 @@ export const keepDigestPick = (pick: DigestPick): void => useToday.setState((s) 
  * Plan 162 (after ai162-r02): the digest page's own keys, the list's (j/k move, x ticks, Enter opens; Esc puts the
  * page away, as What matters' feed puts away a conversation, plan 210), while it has them: focus in the page, or nowhere with the page on screen. Set by the page while it's mounted.
  */
-export const digestKeys: { current: { has: () => boolean; step: (delta: 1 | -1) => void; toggle: () => void; open: () => void; focus: () => boolean; leave: () => void; beside: boolean } | null } = { current: null };
+export const digestKeys: {
+  current: {
+    has: () => boolean;
+    step: (delta: 1 | -1) => void;
+    toggle: () => void;
+    open: () => void;
+    focus: () => boolean;
+    leave: () => void;
+    /** plan 457: `e`: the ticked rows, else (the page) the row the keys are on; false when it's the open newsletter's to take */
+    archive: () => boolean;
+    /** plan 457: ⌘A ticks every row */
+    selectAll: () => void;
+    /** plan 457: Esc on the page unticks first; false with nothing ticked */
+    clearTicks: () => boolean;
+    beside: boolean;
+  } | null;
+} = { current: null };
 
 /** Plan 251: the digest's list is beside the newsletter, in the list column: the list's own commands are its. */
 export const digestListBeside = (): boolean => digestKeys.current?.beside === true;
@@ -394,6 +421,41 @@ export function openFromDigest(day: string, threadId: number, scroll: number, ti
   keepDigestPick({ day, ...ticks, scroll, from: threadId, opened: new Set([...(pick.opened ?? []), threadId]), ...(anchor !== undefined ? { anchor } : {}) });
   useToday.setState({ fromDigest: threadId });
   setApp({ selectedId: threadId });
+}
+
+/**
+ * Plan 457: the newsletter after `from` still to look at, in the digest's order: the next one down, else the one above.
+ * Not one going (`gone`), one the reader or the page already took, or one out of the Inbox (archived elsewhere: nothing
+ * left to do with it). From state, not the page: List's newsletter has no page mounted beside it.
+ */
+export function nextInDigest(from: number, gone: readonly number[]): number | null {
+  const view = useToday.getState().digestView;
+  if (!view) return null;
+  const left = (id: number) => view.inbox.has(id) && !gone.includes(id);
+  const at = view.ids.indexOf(from);
+  if (at < 0) return null;
+  return view.ids.slice(at + 1).find(left) ?? view.ids.slice(0, at).findLast(left) ?? null;
+}
+
+/** Plan 457: these newsletters left the Inbox (false) or came back to it (true): the page's view, until it says so itself. */
+function inInboxView(ids: readonly number[], inbox: boolean): Partial<Pick<TodayState, "digestView">> {
+  const view = useToday.getState().digestView;
+  if (!view) return {};
+  const next = new Set(view.inbox);
+  for (const id of ids) {
+    if (inbox) next.add(id);
+    else next.delete(id);
+  }
+  return { digestView: { ids: view.ids, inbox: next } };
+}
+
+/**
+ * Plan 457: the reader moves on to this newsletter, as opened from the digest (its way back, j/k), the app's opening (plan
+ * 158), the page's pick kept as it was. The action that moved on marks it read (plan 162: opened from the digest is read).
+ */
+function moveOnInDigest(threadId: number): void {
+  useToday.setState(({ pick }) => ({ fromDigest: threadId, pick: pick && { ...pick, from: threadId, opened: new Set([...(pick.opened ?? []), threadId]) } }));
+  setAppOpened(threadId);
 }
 
 /**
@@ -433,23 +495,33 @@ export function backToDigest(glide?: (update: () => void) => void): boolean {
  * Plan 145, owner's decisions (2): Archive, Trash or Spam on the newsletter the digest opened goes back to the page, not
  * on to Today's first conversation, and the way back restores where the page was. Plan 312 (the owner): its row leaves
  * the page at once, as the page's own Archive takes its rows (it was shown muted, "Archived", and could only be looked
- * at), and the keys go to the row that took its place. False when the reader holds anything else.
+ * at), and the keys go to the row that took its place. Plan 457 (the owner): on to the next newsletter instead, in place,
+ * while there's one; back to the page once none is left. False when the reader holds anything else.
  */
 export function leaveToDigest(targets: readonly number[]): boolean {
   const back = useToday.getState().fromDigest;
   const s = getApp();
   if (back === null || !s.today || s.selectedId !== back || !targets.includes(back)) return false;
+  // plan 457 (the owner): on to the next newsletter in place, the page only once none is left
+  const next = nextInDigest(back, targets);
   useToday.setState(({ digest, takenAway }) => ({
+    ...inInboxView([back], false),
     takenAway: new Set([...takenAway, back]),
     digest: digest && { ...digest, liveIds: digest.liveIds.filter((id) => id !== back), readIds: digest.readIds?.filter((id) => id !== back) },
   }));
-  return backToDigest();
+  if (next === null) return backToDigest();
+  moveOnInDigest(next);
+  return true;
 }
 
-/** Its Undo, exact: the newsletter open again from the digest (back in the Inbox, its row is back), with its way back and the row it came from. */
-export function reopenFromDigest(threadId: number): void {
-  useToday.setState(({ pick }) => ({ fromDigest: threadId, pick: pick && { ...pick, from: threadId, opened: new Set([...(pick.opened ?? []), threadId]) } }));
-  setApp({ selectedId: threadId });
+/**
+ * Its Undo, exact: the newsletter open again from the digest (back in the Inbox, its row is back), with its way back and the
+ * row it came from; the app's opening again when the app had opened it (plan 457: moved on to by an Archive).
+ */
+export function reopenFromDigest(threadId: number, byApp = false): void {
+  useToday.setState(({ pick }) => ({ ...inInboxView([threadId], true), fromDigest: threadId, pick: pick && { ...pick, from: threadId, opened: new Set([...(pick.opened ?? []), threadId]) } }));
+  if (byApp) setAppOpened(threadId);
+  else setApp({ selectedId: threadId });
 }
 
 /** At boot, once there's a connection to listen on. */

@@ -192,7 +192,7 @@ describe("o on a message's header with the digest's list beside (plan 251, Codex
     const uninstall = installKeyboard();
     const press = () => onKey({ key: "o", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() {} });
     const opened: string[] = [];
-    digestKeys.current = { beside: true, has: () => true, step() {}, toggle() {}, open: () => opened.push("digest"), focus: () => true, leave() {} };
+    digestKeys.current = { beside: true, has: () => true, step() {}, toggle() {}, open: () => opened.push("digest"), focus: () => true, leave() {}, archive: () => false, selectAll() {}, clearTicks: () => false };
     setApp({ compose: null, dialog: null, menuOpen: false });
     (globalThis as Record<string, unknown>).HTMLElement ??= class {};
     // a message's header button (node: a stand-in with what the resolver and the handler read)
