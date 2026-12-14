@@ -321,6 +321,49 @@ describe("Ask's tasks (plan 448)", () => {
     expect(s.state()).toMatchObject({ running: null, error: null, notice: { question: "Email sam a thank-you", text: "That choice is no longer open. Ask again.", edit: true } });
   });
 
+  it("a tap that comes once another choice took its place answers nothing (Codex's code review, 3)", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    s.ask("Email sam a thank-you");
+    f.pending("ai.ask").resolve({ status: "choice", choice });
+    await flush();
+    expect(s.choose({ optionId: "a" }, "tok")).toBe(true);
+    // the next choice offers an option of the same id: the first row's late second tap isn't an answer to it
+    f.pending("ai.askChoose").resolve({ status: "choice", choice: { ...choice, kind: "from", token: "tok2" } });
+    await flush();
+    expect(s.choose({ optionId: "a" }, "tok")).toBe(false);
+    expect(f.calls.filter((c) => c.method === "ai.askChoose")).toHaveLength(1);
+    expect(s.choose({ optionId: "a" }, "tok2")).toBe(true);
+  });
+
+  it("a landing is the page's until something else is asked, New Question, another conversation, or its deletion (Codex's code review, 2)", async () => {
+    const f = fake();
+    const s = createAskSession(f.rpc, { newId: ids() });
+    hosted(s, false);
+    const landed = async () => {
+      s.ask("Email Sam a thank-you");
+      f.calls.filter((c) => c.method === "ai.ask").at(-1)!.resolve({ status: "handoff", handoff });
+      await flush();
+      return s.takeLanding()!;
+    };
+    let l = await landed();
+    expect(s.live(l)).toBe(true);
+    s.reset();
+    expect(s.live(l)).toBe(false);
+    l = await landed();
+    s.ask("What's due?");
+    expect(s.live(l)).toBe(false);
+    s.stop();
+    f.calls.filter((c) => c.method === "ai.ask").at(-1)!.reject({ code: "CANCELLED" });
+    await flush();
+    l = await landed();
+    f.emit("aiAskGone", { conversationIds: null });
+    expect(s.live(l)).toBe(false);
+    l = await landed();
+    s.dispose();
+    expect(s.live(l)).toBe(false);
+  });
+
   it("a handoff lands at once while Ask is in front, else waits to be taken once", async () => {
     const f = fake();
     const s = createAskSession(f.rpc, { newId: ids() });
@@ -330,15 +373,15 @@ describe("Ask's tasks (plan 448)", () => {
     s.ask("Email Sam a thank-you");
     f.pending("ai.ask").resolve({ status: "handoff", handoff });
     await flush();
-    expect(land).toEqual([{ question: "Email Sam a thank-you", handoff }]);
+    expect(land).toMatchObject([{ question: "Email Sam a thank-you", handoff }]);
     expect(s.state()).toMatchObject({ running: null, landing: null });
     showing = false;
     s.ask("Remind me about the lease");
     f.calls.filter((c) => c.method === "ai.ask")[1]!.resolve({ status: "pickReminder", threadId: 7, at: null });
     await flush();
     expect(land).toHaveLength(1);
-    expect(s.state().landing).toEqual({ question: "Remind me about the lease", remind: { threadId: 7, at: null } });
-    expect(s.takeLanding()).toEqual({ question: "Remind me about the lease", remind: { threadId: 7, at: null } });
+    expect(s.state().landing).toMatchObject({ question: "Remind me about the lease", remind: { threadId: 7, at: null } });
+    expect(s.takeLanding()).toMatchObject({ question: "Remind me about the lease", remind: { threadId: 7, at: null } });
     expect(s.takeLanding()).toBeNull();
     expect(s.state().landing).toBeNull();
   });

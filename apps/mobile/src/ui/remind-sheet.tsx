@@ -41,7 +41,13 @@ export function RemindHead({ at, onPick }: { at: number | null; onPick: (dueAt: 
   const kind: ReminderKind = noReply ? "noReply" : "always";
   const asked = at !== null && at > now ? at : null;
   const start = asked ?? defaultRemindAt(new Date(now));
-  const go = (dueAt: number) => close(() => onPick(dueAt, kind));
+  // the choices keep the times they showed: one gone by while the sheet stayed open sets nothing, and says so (Codex's
+  // code review, 10)
+  const go = (dueAt: number) => {
+    if (dueAt > Date.now()) return close(() => onPick(dueAt, kind));
+    setPicking(false);
+    setPast(true);
+  };
   const pick = () => {
     setPast(false);
     if (Platform.OS === "ios") return setPicking(true);

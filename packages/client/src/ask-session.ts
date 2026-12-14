@@ -31,7 +31,10 @@ export interface AskRunning {
 }
 
 /** Plan 448: what a task lands on: the composer, filled, or the reminder sheet on its conversation */
-export type AskLanding = { question: string; handoff: AskTaskHandoff } | { question: string; remind: { threadId: number; at: number | null } };
+export type AskLanding = ({ question: string; handoff: AskTaskHandoff } | { question: string; remind: { threadId: number; at: number | null } }) & {
+  /** what the page was when it came: a new question, New Question, another conversation or its deletion leaves it (`live`) */
+  era: number;
+};
 
 /**
  * Plan 448 §2 (Codex 9): the page that acts on a task's landing. `showing`: Ask is what's in front now; then a landing
@@ -89,10 +92,18 @@ export interface AskSession {
   retry(): boolean;
   /** Stop: the backend stops, and the answer settles as stopped (a task's late result opens nothing) */
   stop(): void;
-  /** plan 448: the answer to a task's choice: a pick, or (where it allows one) a typed full address */
-  choose(selection: { optionId: string } | { email: string }): boolean;
+  /**
+   * plan 448: the answer to a task's choice: a pick, or (where it allows one) a typed full address. `token`: the choice the
+   * row was drawn for; a tap that comes once another choice has taken its place answers nothing (Codex's code review, 3)
+   */
+  choose(selection: { optionId: string } | { email: string }, token?: string): boolean;
   /** plan 448: the landing waiting, taken once (it's cleared before anything is awaited) */
   takeLanding(): AskLanding | null;
+  /**
+   * plan 448 (Codex's code review, 2): whether a landing is still the page's: nothing asked, reset, opened or deleted since
+   * it came, and the session not let go. Asked after every wait on its way to the composer, and before it writes
+   */
+  live(landing: AskLanding): boolean;
   /** plan 448: the page that acts on landings and says reminders set; the latest wins. Returns how to let it go */
   host(h: AskTaskHost): () => void;
   /** plan 448: a landing that couldn't be done, said under its request, the words back in the field (while nothing else is under way) */
@@ -150,6 +161,8 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
   let disposed = false;
   /** ups with each open and reset: a read for an open that was left changes nothing */
   let era = 0;
+  /** ups with each request, open, reset and deletion of what's shown: a landing from before is left (Codex's code review, 2) */
+  let landEra = 0;
   /** the conversation `open` is reading, and whether it went (deleted, cleared) meanwhile */
   let opening: { id: number; went: boolean } | null = null;
   const listeners = new Set<() => void>();
@@ -189,7 +202,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       return set({ running: null, choice: { question, choice: r.choice, done } });
     }
     if (r.status === "unsupported") return set({ running: null, notice: { question, text: t(REFUSED[r.reason]), edit: true } });
-    const landing: AskLanding = r.status === "pickReminder" ? { question, remind: { threadId: r.threadId, at: r.at } } : { question, handoff: r.handoff };
+    const landing: AskLanding = r.status === "pickReminder" ? { question, remind: { threadId: r.threadId, at: r.at }, era: landEra } : { question, handoff: r.handoff, era: landEra };
     if (taskHost?.showing()) {
       set({ running: null });
       return taskHost.land(landing);
@@ -237,6 +250,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
 
   const start = (question: string, searchingOlder: boolean): string => {
     const requestId = newId();
+    landEra++;
     set({ running: { requestId, question, text: "", chunks: [], searchingOlder, older: null, reading: null, step: null, done: [] }, error: null, notice: null, choice: null, landing: null, olderFound: null, olderPartial: false });
     return requestId;
   };
@@ -266,6 +280,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       // the one being opened went: what was read of it may be what's gone
       if (opening && (conversationIds === null || conversationIds.includes(opening.id))) opening.went = true;
       if (went && state.running) void rpc.call("ai.cancel", { requestId: state.running.requestId }).catch(() => {});
+      if (went) landEra++;
       set({ ...(went ? EMPTY : {}), opening: opening !== null, gone: state.gone + 1 });
     }),
   ];
@@ -292,9 +307,10 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       void settle(rpc.call("ai.ask", { requestId, question: text, ...(state.conversationId !== null ? { conversationId: state.conversationId } : {}), timezone: timezone(), tasks: true, ...scope }), requestId, text);
       return true;
     },
-    choose(selection) {
+    choose(selection, token) {
       const held = state.choice;
       if (disposed || !held || state.running || state.opening) return false;
+      if (token !== undefined && token !== held.choice.token) return false;
       const answer = "email" in selection ? { email: selection.email.trim() } : selection;
       if ("email" in answer && (!held.choice.allowEmail || !isFullEmail(answer.email))) return false;
       if ("optionId" in answer && !held.choice.options.some((o) => o.id === answer.optionId)) return false;
@@ -310,6 +326,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
       if (landing) set({ landing: null });
       return landing;
     },
+    live: (landing) => !disposed && landing.era === landEra,
     note(question, text) {
       if (disposed || state.running || state.choice || state.opening) return;
       set({ notice: { question, text, edit: true }, landing: null });
@@ -343,6 +360,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
     },
     async open(conversationId) {
       const mineEra = ++era;
+      landEra++;
       const mine = { id: conversationId, went: false };
       opening = mine;
       // nothing is asked while it's read: its turns would replace the answer (Astra's review, 3)
@@ -365,6 +383,7 @@ export function createAskSession(rpc: RpcLike, { newId = randomId, timezone = as
     },
     reset() {
       era++;
+      landEra++;
       opening = null;
       session.stop();
       set({ ...EMPTY });

@@ -2,7 +2,7 @@ import type { Account, AskTaskHandoff, ThreadDetail } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { fakeEngine } from "../test/fake-engine";
+import { fakeEngine, settle } from "../test/fake-engine";
 import { landAsk, type LandContext } from "./ask-land";
 import { composer, draftOnConversation } from "./composer";
 
@@ -12,19 +12,20 @@ const me = { name: "Luis", email: "luis@acme.studio" };
 const sam = { name: "Sam Estrein", email: "sam@acme.studio" };
 const ana = { name: "Ana", email: "ana@acme.studio" };
 const accounts = [{ id: 1, email: me.email }, { id: 2, email: "other@acme.studio" }] as Account[];
-const message = (id: number, from: { name: string; email: string }, cc: { name: string; email: string }[] = []) => ({ id, accountId: 1, isSent: false, from, to: [me], cc, subject: "Lease", date: id, bodyText: "?", snippet: "", attachments: [] });
+const message = (id: number, from: { name: string; email: string }, cc: { name: string; email: string }[] = []) => ({ id, accountId: 1, isSent: false, from, to: [me], cc, subject: "Lease", date: id, bodyText: "?", bodyState: "full", snippet: "", attachments: [] });
 const thread = (messages = [message(3, sam), message(4, ana)]) => ({ thread: { id: 7, accountId: 1, subject: "Lease" }, messages }) as unknown as ThreadDetail;
 const handoff = (over: Partial<AskTaskHandoff> = {}): AskTaskHandoff => ({ mode: "reply", accountId: 1, to: [sam], sourceMessageId: 3, threadId: 7, instruction: "say yes", sendAt: null, referenceMessageIds: [8], accounts: [1], ...over });
 
-function setup(o: { views?: unknown; detail?: unknown; drafts?: unknown; offered?: boolean } = {}) {
+function setup(o: { views?: unknown; detail?: unknown; drafts?: unknown; offered?: boolean; compose?: () => unknown } = {}) {
   const e = fakeEngine({
     "ai.askSources": (p) => o.views ?? Object.fromEntries((p.messageIds as number[]).map((id) => [id, { state: "ok", threadId: 7 }])),
     "threads.get": () => (o.detail === undefined ? thread() : o.detail),
     "drafts.list": () => {
       if (o.drafts instanceof Error) throw o.drafts;
+      if (typeof o.drafts === "function") return o.drafts();
       return o.drafts ?? [];
     },
-    "ai.compose": () => new Promise(() => {}),
+    "ai.compose": () => (o.compose ? o.compose() : new Promise(() => {})),
     "drafts.save": () => ({ id: 9, generation: "g", revision: 1 }),
   });
   const c: LandContext = { rpc: e.rpc, accounts, now: () => ({ offered: o.offered ?? true, signature: null }), still: () => true };
@@ -113,6 +114,67 @@ describe("Ask's task in the phone's composer (plan 448 §3)", () => {
     expect(composer.current()).toBe(mine);
     await composer.discard(mine!);
     expect(await landAsk(handoff(), { ...s.c, still: () => false })).toEqual({ kind: "left" });
+    expect(composer.current()).toBeNull();
+  });
+});
+
+describe("Codex's code review of plan 448", () => {
+  const NOW = { offered: true, signature: null };
+
+  it("2: a page left while the drafts were read (New Question, another mailbox) opens nothing", async () => {
+    let live = true;
+    const s = setup({
+      drafts: () => {
+        live = false;
+        return [];
+      },
+    });
+    expect(await landAsk(handoff(), { ...s.c, still: () => live })).toEqual({ kind: "left" });
+    expect(composer.current()).toBeNull();
+  });
+
+  it("4: a task's draft opened with nothing to write still keeps to its space and reference mail when Write with AI is used", async () => {
+    const s = setup();
+    await landAsk(handoff({ instruction: "" }), s.c);
+    composer.current()!.write.write({ said: "shorter", tone: null }, NOW);
+    expect(s.calls.find((c) => c.method === "ai.compose")!.params).toMatchObject({ accounts: [1], sourceMessageIds: [8] });
+  });
+
+  it("5: Try Again of the task's words checks the reply's people again: sent to others too, it says so and asks nothing", async () => {
+    const s = setup({ compose: () => Promise.reject({ code: "INTERNAL" }) });
+    await landAsk(handoff(), s.c);
+    await settle();
+    const open = composer.current()!;
+    expect(open.write.state.phase).toBe("failed");
+    open.session.edit({ ccText: "Ana <ana@acme.studio>" });
+    expect(open.write.retry(NOW)).toBe(false);
+    expect(open.write.state.problem).toMatch(/^Replies to this email go to .*Ana/);
+    expect(s.methods().filter((m) => m === "ai.compose")).toHaveLength(1);
+    open.session.edit({ ccText: "" });
+    expect(open.write.retry(NOW)).toBe(true);
+    expect(s.methods().filter((m) => m === "ai.compose")).toHaveLength(2);
+  });
+
+  it("6: a forward of an email still downloading opens nothing and says so", async () => {
+    const s = setup({ detail: thread([{ ...message(3, sam), bodyState: "partial" }, message(4, ana)]) });
+    expect(await landAsk(handoff({ mode: "forward", to: [ana] }), s.c)).toEqual({ kind: "said", text: "That email is still downloading, so nothing was forwarded. Open it, then ask again." });
+    expect(composer.current()).toBeNull();
+  });
+
+  it("8: a composer opened and closed while the drafts were read: they're read again, and a draft it left is offered", async () => {
+    const other = fakeEngine({ "drafts.save": () => ({ id: 6, generation: "g", revision: 1 }) });
+    const left = { id: 6, threadId: 7, inReplyToMessageId: 3, forwardOfMessageId: null } as never;
+    let reads = 0;
+    const s = setup({
+      drafts: async () => {
+        if (++reads > 1) return [left];
+        await composer.open(other.rpc, { kind: "new" }, accounts);
+        await composer.discard(composer.current()!);
+        return [];
+      },
+    });
+    expect(await landAsk(handoff(), s.c)).toEqual({ kind: "exists", draft: left });
+    expect(reads).toBe(2);
     expect(composer.current()).toBeNull();
   });
 });

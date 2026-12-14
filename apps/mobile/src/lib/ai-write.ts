@@ -1,6 +1,6 @@
 import { localized } from "@terno/client/account-status";
 import { composeRequest, localTimezone, writeInstruction, type WriteScope, type WriteTone } from "@terno/client/ai-write";
-import { validRecipients } from "@terno/client/draft-fields";
+import { validRecipients, type DraftFields } from "@terno/client/draft-fields";
 import type { DraftSession } from "@terno/client/draft-session";
 import type { RpcLike } from "@terno/client/rpc";
 import type { AiErrorKind, ReplyAnswerOffer } from "@terno/core";
@@ -45,6 +45,8 @@ export interface WriteAsk {
   decision?: ReplyAnswerOffer;
   /** it wrote (this ask, or Try Again of it): what was asked is done with */
   written?: () => void;
+  /** plan 448: Ask's task's own words, which Try Again checks the draft's people against first (`forTask`) */
+  task?: true;
 }
 
 /** What a submission reads of the composer as it is then. */
@@ -113,6 +115,8 @@ export class WriteSession {
   private link: (() => void) | null = null;
   /** plan 448: Ask's task this draft was opened for: its space and reference mail */
   private scope: WriteScope | null = null;
+  /** plan 448: why the task's words can't be written into the draft as its people are now (a reply gone to others) */
+  private check: ((fields: DraftFields) => string | null) | null = null;
 
   constructor(
     private readonly rpc: RpcLike,
@@ -145,8 +149,9 @@ export class WriteSession {
    * Plan 448 (Codex 7): the draft was opened for Ask's task: every run of it (a refinement, Try Again too) keeps to the
    * space the task was asked in and reads its reference mail, never every account.
    */
-  forTask(scope: WriteScope): void {
+  forTask(scope: WriteScope, check?: (fields: DraftFields) => string | null): void {
     this.scope = scope;
+    this.check = check ?? null;
   }
 
   /** false: not now (already writing, the composer closed, or the AI isn't offered for this draft) */
@@ -193,7 +198,15 @@ export class WriteSession {
 
   /** Try Again: what was asked last, over the draft as it is now (its gate and signature too) */
   retry(now: WriteNow): boolean {
-    return this.last ? this.write(this.last, now) : false;
+    if (!this.last) return false;
+    // the task's words, for the one person Ask resolved: never written for a reply since sent to others too (Codex's code
+    // review, 5); said, and nothing asked
+    const other = this.last.task && !this.writing ? this.check?.(this.draft.fields) : null;
+    if (other) {
+      this.fail(other);
+      return false;
+    }
+    return this.write(this.last, now);
   }
 
   /** Stop: the request ends, and the draft stays as it was */

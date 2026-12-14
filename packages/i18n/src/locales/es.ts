@@ -4962,6 +4962,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.ask.orTypeAddress": "O escribe su dirección…",
   "mobile.ask.taskStopped": "Detenido. No se escribió ni programó nada.",
   "mobile.ask.draftWaiting": "Ya hay un borrador en esta conversación.",
+  "mobile.ask.forwardDownloading": "Ese correo aún se está descargando, así que no se reenvió nada. Ábrelo y vuelve a pedirlo.",
   "mobile.remind.asked": "Recordármelo {when}",
   "mobile.remind.noReplyHint": "Solo si nadie responde antes",
   "mobile.compose.sendsAt": "Enviar lo programa para {when}, como pediste.",

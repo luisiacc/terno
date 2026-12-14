@@ -41,6 +41,8 @@ export interface Notice {
   text: string;
   error: boolean;
   action?: { label: string; run: () => Promise<unknown> };
+  /** plan 448: an Undo (a reminder Ask set): its only way back, so it too waits until it can be seen */
+  undo?: () => Promise<unknown>;
 }
 
 /**

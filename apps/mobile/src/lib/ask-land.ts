@@ -28,7 +28,7 @@ export interface LandContext {
 /** what came of it: the composer open, a draft the conversation already has, or words to say (nothing opened) */
 export type Landed = { kind: "opened" } | { kind: "exists"; draft: Draft } | { kind: "said"; text: string } | { kind: "left" };
 
-const said = (key: "ask.task.sourceGone" | "ask.task.failed" | "errors.accountGone"): Landed => ({ kind: "said", text: t(key) });
+const said = (key: "ask.task.sourceGone" | "ask.task.failed" | "errors.accountGone" | "mobile.ask.forwardDownloading"): Landed => ({ kind: "said", text: t(key) });
 
 export async function landAsk(h: AskTaskHandoff, c: LandContext): Promise<Landed> {
   if (h.sourceMessageId !== null) {
@@ -46,18 +46,27 @@ export async function landAsk(h: AskTaskHandoff, c: LandContext): Promise<Landed
     const detail = await c.rpc.call("threads.get", { threadId: h.threadId }).catch(() => null);
     if (!c.still()) return { kind: "left" };
     // the pinned message must be in the conversation read (Codex 3)
-    if (!detail || !detail.messages.some((m) => m.id === h.sourceMessageId)) return said("ask.task.sourceGone");
+    const pinned = detail?.messages.find((m) => m.id === h.sourceMessageId);
+    if (!detail || !pinned) return said("ask.task.sourceGone");
+    // a forward passes on the whole email and its files: one still downloading would go as its opening words alone,
+    // without them (Codex's code review, 6); said, and nothing opens
+    if (h.mode === "forward" && pinned.bodyState !== "full") return said("mobile.ask.forwardDownloading");
     req = h.mode === "forward" ? { kind: "forward", detail, sourceId: h.sourceMessageId, to } : { kind: "reply", detail, sourceId: h.sourceMessageId };
     createOnly = { threadId: h.threadId, messageIds: detail.messages.map((m) => m.id) };
   }
   const instruction = h.instruction?.trim() ?? "";
   // what the composer says as it opens, by Send: a reply to more (or other) people than Ask resolved, or the writing off
   let writes = instruction.length > 0;
+  // a reply to anyone other than the one person Ask resolved: as it opens, and again on Try Again (Codex's code review, 5)
+  const elsewhere = (fields: DraftFields): string | null => {
+    const who = h.mode === "reply" ? askAudienceMismatch(fields, h.to[0]) : null;
+    return who === null ? null : t("ask.task.replyElsewhere", { who });
+  };
   const say = (fields: DraftFields): string | null => {
-    const elsewhere = h.mode === "reply" ? askAudienceMismatch(fields, h.to[0]) : null;
-    if (elsewhere !== null) {
+    const other = elsewhere(fields);
+    if (other !== null) {
       writes = false;
-      return t("ask.task.replyElsewhere", { who: elsewhere });
+      return other;
     }
     if (writes && !c.now(fields).offered) {
       writes = false;
@@ -65,14 +74,15 @@ export async function landAsk(h: AskTaskHandoff, c: LandContext): Promise<Landed
     }
     return null;
   };
-  const opened = await composer.openTask(c.rpc, req, c.accounts, h.accounts, { asked: h.sendAt, ...(createOnly ? { createOnly } : {}), say });
+  const opened = await composer.openTask(c.rpc, req, c.accounts, h.accounts, { asked: h.sendAt, ...(createOnly ? { createOnly } : {}), say, still: c.still });
   if (opened === "noAccount") return said("errors.accountGone");
-  if (opened === "busy") return { kind: "left" };
+  if (opened === "busy" || opened === "left") return { kind: "left" };
   if (opened === "failed") return said("ask.task.failed");
   if (opened !== "opened") return { kind: "exists", draft: opened.exists };
   const open = composer.current();
-  if (!open || !writes) return { kind: "opened" };
-  open.write.forTask({ accounts: h.accounts, references: h.referenceMessageIds });
-  open.write.write({ said: instruction, tone: null }, c.now(open.session.fields));
+  if (!open) return { kind: "opened" };
+  // the task's space and reference mail for every run, Write with AI by hand too (Codex's code review, 4)
+  open.write.forTask({ accounts: h.accounts, references: h.referenceMessageIds }, elsewhere);
+  if (writes && c.still()) open.write.write({ said: instruction, tone: null, task: true }, c.now(open.session.fields));
   return { kind: "opened" };
 }

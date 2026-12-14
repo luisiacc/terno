@@ -30,13 +30,19 @@ describe("the phone's reminders from Ask (plan 448 §4)", () => {
   it("the sheet's pick replaces the conversation's; its Undo puts that one back; a failure says so", async () => {
     const old = row({ dueAt: TOMORROW_9 + 1 });
     const e = fakeEngine({ "reminders.set": () => ({ rows: [row()], replaced: [old] }) });
-    const r = await setReminder(e.rpc, 7, TOMORROW_9, "always", () => {});
+    const r = await setReminder(e.rpc, 7, TOMORROW_9, "always", () => {}, () => NOW);
     expect(e.calls[0]).toEqual({ method: "reminders.set", params: { threadIds: [7], dueAt: TOMORROW_9, kind: "always" } });
     expect(r.ok).toBe(true);
     if (r.ok) await r.undo();
     expect(e.calls[1]).toEqual({ method: "reminders.restore", params: { drop: [row()], put: [old] } });
     const failing = fakeEngine({ "reminders.set": () => Promise.reject(new Error("x")) });
-    expect(await setReminder(failing.rpc, 7, TOMORROW_9, "always", () => {})).toEqual({ ok: false, text: "Couldn't set the reminder" });
+    expect(await setReminder(failing.rpc, 7, TOMORROW_9, "always", () => {}, () => NOW)).toEqual({ ok: false, text: "Couldn't set the reminder" });
     await settle();
+  });
+
+  it("a time gone by replaces nothing: refused before it's asked (Codex's code review, 10)", async () => {
+    const e = fakeEngine({ "reminders.set": () => ({ rows: [row()], replaced: [] }) });
+    expect(await setReminder(e.rpc, 7, TOMORROW_9, "always", () => {}, () => TOMORROW_9)).toEqual({ ok: false, text: "Pick a time in the future." });
+    expect(e.calls).toEqual([]);
   });
 });

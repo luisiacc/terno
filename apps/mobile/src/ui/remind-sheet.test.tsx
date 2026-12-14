@@ -127,4 +127,13 @@ describe("plan 448 §4: the reminder sheet", () => {
     expect(host.textContent).toContain("Pick a time in the future.");
     expect(onPick).not.toHaveBeenCalled();
   });
+
+  it("a row whose time went by while the sheet stayed open sets nothing, and says so (Codex's code review, 10)", async () => {
+    const onPick = vi.fn();
+    await render(createElement(RemindHead, { at: at(13, 9, 30), onPick }));
+    vi.setSystemTime(new Date(2026, 11, 13, 9, 31));
+    await press("Remind me today at 9:30 AM");
+    expect(onPick).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Pick a time in the future.");
+  });
 });

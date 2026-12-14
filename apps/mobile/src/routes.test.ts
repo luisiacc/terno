@@ -152,7 +152,7 @@ describe("Ask as a chat (plan 438)", () => {
     expect(ask).toMatch(/\{!empty && <HeaderClose onPress=\{close\} \/>\}/);
     expect(ask).toMatch(/const close = useCallback\(\(\) => \{\n\s+Keyboard\.dismiss\(\);\n\s+session\.reset\(\);/);
     // the Ask button tapped again closes it too, only with the chat in front
-    expect(ask).toMatch(/navigation\.getParent\(\)\?\.addListener\("tabPress" as never, \(\) => navigation\.isFocused\(\) && close\(\)\)/);
+    expect(ask).toMatch(/navigation\.getParent\(\)\?\.addListener\("tabPress" as never, \(\) => \{\n\s+if \(!navigation\.isFocused\(\)\) return;\n\s+close\(\);/);
     // the X is New Question's way: one control, not two
     expect(ask).not.toMatch(/mobile\.ask\.new/);
   });
@@ -206,5 +206,22 @@ describe("Ask as a chat (plan 438)", () => {
     // an answer's Copied is its own, never a recycled cell's; Stop stays a button after it's tapped (Astra's code review, 6 and 2)
     expect(ask).toMatch(/<Answer key=\{item\.turn\.id\} turn=\{item\.turn\}/);
     expect(ask).toMatch(/disabled=\{!running && !can\}/);
+  });
+});
+
+describe("Ask's tasks on the page (Codex's code review of plan 448)", () => {
+  const ask = readFileSync(join(APP, "ask", "index.tsx"), "utf8");
+  const notice = readFileSync(join(APP, "..", "..", "ui", "held-send.tsx"), "utf8");
+  it("9: a reminder Ask set is said once it can be seen: the app in front, no composer over the snack, one at a time", () => {
+    expect(ask).toMatch(/const sayReminded = useMemo\(\(\) => noticeQueue\(presentNotice\), \[\]\);/);
+    expect(ask).toMatch(/void sayReminded\(\{ text: said\.text, error: false, undo: said\.undo \}\);/);
+    expect(notice).toMatch(/const inFront = \(\) => AppState\.currentState === "active" && !composer\.current\(\);/);
+    expect(notice).toMatch(/const offComposer = composer\.subscribe\(\(\) => void \(composer\.current\(\) && \(left = true\)\)\);/);
+  });
+  it("11: the X empties the field, a choice's typed words before anything was saved too", () => {
+    expect(ask).toMatch(/session\.reset\(\);\n\s+setVisit\(\(v\) => v \+ 1\);/);
+  });
+  it("12: while any choice is open, Return does what Send does", () => {
+    expect(ask).toMatch(/submitBehavior=\{choice \? "submit" : "newline"\}\n\s+onSubmitEditing=\{choice \? send : undefined\}/);
   });
 });

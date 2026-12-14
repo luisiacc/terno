@@ -1,6 +1,6 @@
 import { sendLaterTomorrow } from "@terno/core";
 import { expect, it } from "vitest";
-import { canWaitForReply, sendLaterChoices, sendsAt } from "./send-later";
+import { askedSend, canWaitForReply, sendLaterChoices, sendsAt } from "./send-later";
 
 it("only a reply still in its conversation can wait for an answer (sent from another account it has none: Codex code review #1)", () => {
   expect(canWaitForReply({ mode: "reply", inReplyToMessageId: 9, threadId: 3 })).toBe(true);
@@ -26,4 +26,13 @@ it("Send itself schedules only a time the sentence named exactly, while it's ahe
   expect(sendsAt({ at: 2_000, exact: false }, 1_000)).toBeNull();
   expect(sendsAt({ at: 2_000, exact: true }, 2_000)).toBeNull();
   expect(sendsAt(null, 1_000)).toBeNull();
+});
+
+it("plan 448 (Codex's code review, 1 and 7): Send takes the time it shows, with Don't send if they reply when it's on for a reply", () => {
+  expect(askedSend(2_000, { reply: true, unlessReply: true })).toEqual({ at: 2_000, unlessReply: true });
+  expect(askedSend(2_000, { reply: false, unlessReply: true })).toEqual({ at: 2_000 });
+  expect(askedSend(2_000, { reply: true, unlessReply: false })).toEqual({ at: 2_000 });
+  // the time shown, even gone by: sendDraft refuses it, rather than sending at once under a label that promised later
+  expect(askedSend(2_000, { reply: false, unlessReply: false })?.at).toBe(2_000);
+  expect(askedSend(null, { reply: true, unlessReply: true })).toBeUndefined();
 });

@@ -56,7 +56,7 @@ export type AskItem =
   /** plan 448: a task's question back: its trail so far, then what it asks */
   | { kind: "choice"; key: string; lead: string; trail: readonly string[] }
   /** plan 448: one of its options, a row of its own (a tap answers it) */
-  | { kind: "option"; key: string; option: AskChoiceOption; of: AskChoice["kind"] }
+  | { kind: "option"; key: string; option: AskChoiceOption; of: AskChoice["kind"]; token: string }
   /** plan 448: a task's landing that came while Ask wasn't in front, with the way to it */
   | { kind: "landing"; key: string; text: string; action: string };
 
@@ -80,7 +80,7 @@ export function askItems(s: AskState): AskItem[] {
     const { question, choice, done } = s.choice;
     items.push({ kind: "question", key: `q:choice:${choice.token}`, text: question });
     items.push({ kind: "choice", key: `choice:${choice.token}`, lead: choiceLead(choice), trail: done.map(trailText) });
-    choice.options.forEach((option) => items.push({ kind: "option", key: `o:${choice.token}:${option.id}`, option, of: choice.kind }));
+    choice.options.forEach((option) => items.push({ kind: "option", key: `o:${choice.token}:${option.id}`, option, of: choice.kind, token: choice.token }));
     return items;
   }
   if (s.landing && !s.running) {
@@ -140,7 +140,7 @@ export function sameItem(a: AskItem, b: AskItem): boolean {
     case "choice":
       return a.lead === (b as typeof a).lead && a.trail.length === (b as typeof a).trail.length && a.trail.every((x, i) => x === (b as typeof a).trail[i]);
     case "option":
-      return a.option === (b as typeof a).option;
+      return a.option === (b as typeof a).option && a.token === (b as typeof a).token;
     case "landing":
       return a.text === (b as typeof a).text && a.action === (b as typeof a).action;
   }

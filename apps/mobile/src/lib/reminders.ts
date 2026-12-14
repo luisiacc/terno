@@ -34,7 +34,9 @@ export function remindedSaid(rpc: RpcLike, r: AskTaskReminded, say: (text: strin
 }
 
 /** The sheet's pick: set (replacing the conversation's), said with its Undo; or why it couldn't be */
-export async function setReminder(rpc: RpcLike, threadId: number, dueAt: number, kind: ReminderKind, say: (text: string) => void): Promise<({ ok: true } & SaidReminder) | { ok: false; text: string }> {
+export async function setReminder(rpc: RpcLike, threadId: number, dueAt: number, kind: ReminderKind, say: (text: string) => void, now: () => number = Date.now): Promise<({ ok: true } & SaidReminder) | { ok: false; text: string }> {
+  // a time gone by would replace the conversation's reminder with one due at once (Codex's code review, 10)
+  if (dueAt <= now()) return { ok: false, text: t("remind.past") };
   try {
     const { rows, replaced } = await rpc.call("reminders.set", { threadIds: [threadId], dueAt, kind });
     const row = rows[0];

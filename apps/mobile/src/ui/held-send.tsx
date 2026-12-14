@@ -145,23 +145,31 @@ function Pill({ held }: { held: HeldSend }) {
 }
 
 /**
- * A send's notice on the snack: in front only, after whatever snack is up (never over an Undo), and seen only if its time
- * ran out or it was acted on with the app in front the whole while (Codex review 8)
+ * A notice on the snack (a send's; plan 448: a reminder Ask set, with its Undo): in front only, the app active and no
+ * composer over the snack (Codex's code review of plan 448, 9), after whatever snack is up (never over an Undo), and seen
+ * only if its time ran out or it was acted on with it in front the whole while (Codex review 8)
  */
-async function presentNotice(n: Notice): Promise<"seen" | "replaced"> {
-  if (AppState.currentState !== "active") await new Promise<void>((resolve) => {
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
-      sub.remove();
-      resolve();
+export async function presentNotice(n: Notice): Promise<"seen" | "replaced"> {
+  const inFront = () => AppState.currentState === "active" && !composer.current();
+  while (!inFront())
+    await new Promise<void>((resolve) => {
+      const check = () => {
+        if (!inFront()) return;
+        app.remove();
+        offComposer();
+        resolve();
+      };
+      const app = AppState.addEventListener("change", check);
+      const offComposer = composer.subscribe(check);
     });
-  });
   for (let up = snack.current(); up; up = snack.current()) await snack.gone(up.id);
   let left = false;
   const sub = AppState.addEventListener("change", (state) => void (state !== "active" && (left = true)));
-  const id = n.action ? (n.error ? snack.errorWith(n.text, n.action.label, n.action.run) : snack.showWith(n.text, n.action.label, n.action.run)) : n.error ? snack.error(n.text) : snack.show(n.text);
+  const offComposer = composer.subscribe(() => void (composer.current() && (left = true)));
+  const id = n.undo ? snack.show(n.text, n.undo) : n.action ? (n.error ? snack.errorWith(n.text, n.action.label, n.action.run) : snack.showWith(n.text, n.action.label, n.action.run)) : n.error ? snack.error(n.text) : snack.show(n.text);
   const how = await snack.gone(id);
   sub.remove();
+  offComposer();
   return how === "dismissed" && !left ? "seen" : "replaced";
 }
 

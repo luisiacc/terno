@@ -5031,6 +5031,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.ask.orTypeAddress": "Or type their address…",
   "mobile.ask.taskStopped": "Stopped. Nothing was written or set.",
   "mobile.ask.draftWaiting": "There’s already a draft on this conversation.",
+  "mobile.ask.forwardDownloading": "That email is still downloading, so nothing was forwarded. Open it, then ask again.",
   "mobile.remind.asked": "Remind me {when}",
   "mobile.remind.noReplyHint": "Only if nobody answers by then",
   "mobile.compose.sendsAt": "Send schedules it for {when}, as you asked.",

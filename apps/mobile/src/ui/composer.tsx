@@ -2,7 +2,7 @@ import { draftingOffered } from "@terno/client/ai-offer";
 import type { WriteTone } from "@terno/client/ai-write";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
 import { changeFrom, emptyMessage, sendDraft } from "@terno/client/send-draft";
-import { canWaitForReply, sendsAt, type Later } from "@terno/client/send-later";
+import { askedSend, canWaitForReply, sendsAt, type Later } from "@terno/client/send-later";
 import { reminderWhen } from "@terno/client/when";
 import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/signature-choice";
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
@@ -419,13 +419,18 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
 
   /**
    * Plan 448: the time Ask's sentence named exactly, while it's ahead, is what Send schedules (a guess is only offered in
-   * Send later); looked at again as Send is pressed, so one gone by sends as Send does
+   * Send later). Send takes the time it shows, with Don't send if they reply when that's on (Codex's code review, 1); the
+   * page draws again as it goes by, and one tapped just as it went is refused, never sent at once under the label (7)
    */
   const exactAt = sendsAt(open.asked, Date.now());
-  const askedLater = (): Later | undefined => {
-    const at = sendsAt(open.asked, Date.now());
-    return at !== null ? { at } : undefined;
-  };
+  const [, expired] = useState(0);
+  useEffect(() => {
+    if (exactAt === null) return;
+    const timer = setTimeout(() => expired((n) => n + 1), Math.max(0, exactAt - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [exactAt]);
+  const unlessReply = useSyncExternalStore(sendLaterRecord.subscribe, sendLaterRecord.unlessReply);
+  const askedLater = (): Later | undefined => askedSend(exactAt, { reply: canWaitForReply(f), unlessReply });
 
   const openLater = () => {
     if (held) return;

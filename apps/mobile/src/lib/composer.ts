@@ -35,7 +35,7 @@ export interface ComposerOpen {
 }
 
 /** Plan 448: what Ask's task opening came to: opened, a draft the conversation already has (left as it is), or nothing */
-export type TaskOpened = "opened" | { exists: Draft } | "noAccount" | "busy" | "failed";
+export type TaskOpened = "opened" | { exists: Draft } | "noAccount" | "busy" | "failed" | "left";
 
 /** a draft the conversation already has: on the thread, or answering or forwarding one of its messages */
 export const draftOnConversation = (drafts: readonly Draft[], threadId: number, messageIds: readonly number[]): Draft | null =>
@@ -125,21 +125,30 @@ export const composer = {
    * Plan 448: Ask's task opens a composer only while none is open (it never takes the place of one the user is writing),
    * and a reply or forward (`createOnly`) never over a draft the conversation already has: that one's returned, left as
    * it is (Codex 8). A drafts list that can't be read opens nothing. `say`: what the composer says at its top as it
-   * opens (a reply's people who aren't the one asked for).
+   * opens (a reply's people who aren't the one asked for). `still`: the landing is still Ask's, asked after every wait
+   * (`left` when it isn't: Codex's code review, 2). A composer opened and closed while the drafts were read may have
+   * left one on the conversation: they're read again (8).
    */
-  async openTask(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null, o: { asked: AskedAt | null; createOnly?: { threadId: number; messageIds: readonly number[] }; say?: (fields: DraftFields) => string | null }): Promise<TaskOpened> {
+  async openTask(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null, o: { asked: AskedAt | null; createOnly?: { threadId: number; messageIds: readonly number[] }; say?: (fields: DraftFields) => string | null; still?: () => boolean }): Promise<TaskOpened> {
+    const still = o.still ?? (() => true);
     const start = composeStart(req, accounts, within);
     if (!start) return "noAccount";
     await settled();
+    if (!still()) return "left";
     if (current) return "busy";
-    if (o.createOnly) {
+    for (let reads = 0; o.createOnly; reads++) {
+      const seen = composer.generation();
       const drafts = await rpc.call("drafts.list", {}).catch(() => null);
+      if (!still()) return "left";
       if (!drafts) return "failed";
       const exists = draftOnConversation(drafts, o.createOnly.threadId, o.createOnly.messageIds);
       if (exists) return { exists };
       // one opened meanwhile (or a close still settling) is the user's
       await settled();
+      if (!still()) return "left";
       if (current) return "busy";
+      if (composer.generation() === seen) break;
+      if (reads >= 2) return "busy";
     }
     begin(rpc, start, { asked: o.asked, problem: o.say?.(start.fields) ?? null });
     return "opened";

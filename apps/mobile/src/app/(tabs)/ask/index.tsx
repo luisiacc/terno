@@ -21,6 +21,7 @@ import { useBoot, useChangeSettings } from "../../../lib/boot";
 import { composer } from "../../../lib/composer";
 import { draftToOpen } from "../../../lib/draft-open";
 import { remindedSaid } from "../../../lib/reminders";
+import { noticeQueue } from "../../../lib/scheduled-failures";
 import { haptic } from "../../../lib/haptics";
 import { useKeyboardShown } from "../../../lib/keyboard";
 import { arrivedOnAsk } from "../../../lib/tab-feedback";
@@ -35,6 +36,7 @@ import { Avatar, colorOf } from "../../../ui/avatar";
 import { barTitled } from "../../../ui/bar-title";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions, HeaderClose, type HeaderAction } from "../../../ui/header-actions";
+import { presentNotice } from "../../../ui/held-send";
 import { Icon } from "../../../ui/icon";
 import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
 import { overlayStack } from "../../../ui/overlay-stack";
@@ -137,9 +139,13 @@ function AskPage() {
     return [history];
   }, [router]);
   // the X at the bar's start closes what's on the page, for the empty page (owner, plan 438): where other pages have Back
+  // what's typed belongs to what was shown: the X empties the field, a task's choice before anything was saved too
+  // (Codex's code review of plan 448, 11)
+  const [visit, setVisit] = useState(0);
   const close = useCallback(() => {
     Keyboard.dismiss();
     session.reset();
+    setVisit((v) => v + 1);
   }, [session]);
   const { bottom } = useSafeAreaInsets();
   // the page starts under the tab root's opaque bar: the keyboard's overlap is measured from there
@@ -219,7 +225,7 @@ function AskPage() {
         rpc: client,
         accounts,
         now: (fields) => ({ offered: draftingOffered(offer, fields.accountId), signature: resolveSignature(fields, accounts, b?.signatures ?? null)?.text ?? null }),
-        still: () => askSessionLive(session),
+        still: () => askSessionLive(session) && session.live(landing),
       }).then((landed) => {
         // it couldn't be done: said under the request, its words back in the field for another go
         if (landed.kind === "said") return session.note(landing.question, landed.text);
@@ -233,13 +239,15 @@ function AskPage() {
     },
     [client, session],
   );
+  // its Undo is the only way back: said once it can be seen, the app in front and no composer over it (Codex's code review, 9)
+  const sayReminded = useMemo(() => noticeQueue(presentNotice), []);
   const reminded = useCallback(
     (r: AskTaskReminded) => {
       const said = remindedSaid(client, r, (text) => void snack.show(text));
       haptic.act();
-      snack.show(said.text, said.undo);
+      void sayReminded({ text: said.text, error: false, undo: said.undo });
     },
-    [client],
+    [client, sayReminded],
   );
   // in front: this page focused, the app active and no composer over it; else a landing waits for a tap (Codex 9)
   useEffect(() => session.host({ showing: () => navigation.isFocused() && AppState.currentState === "active" && !composer.current(), land, reminded }), [session, navigation, land, reminded]);
@@ -247,8 +255,8 @@ function AskPage() {
     const landing = session.takeLanding();
     if (landing) land(landing);
   }, [session, land]);
-  const choose = useCallback((optionId: string) => {
-    if (!session.choose({ optionId })) return;
+  const choose = useCallback((optionId: string, token: string) => {
+    if (!session.choose({ optionId }, token)) return;
     haptic.act();
     Keyboard.dismiss();
     const requestId = session.state().running?.requestId;
@@ -364,7 +372,6 @@ function AskPage() {
   });
   // what the field holds belongs to the conversation shown: the X or another opened starts it empty, a first
   // answer's id doesn't (Astra's code review, 3); one opened from the past ones shows its last question (4)
-  const [visit, setVisit] = useState(0);
   const shown = useRef({ conversationId: state.conversationId, opens: pastOpens(session) });
   const shownAt = useRef(pastOpens(session));
   useEffect(() => {
@@ -476,7 +483,7 @@ function AskPage() {
   );
 }
 
-type RowProps = { item: AskItem; top: boolean; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void; onChoose: (optionId: string) => void; onLanding: () => void };
+type RowProps = { item: AskItem; top: boolean; onRetry: () => void; onOlder: () => void; onSource: (source: AskSourceRef, view: AskSourceView | undefined) => void; onCite: (turnId: number) => (n: number) => void; onChoose: (optionId: string, token: string) => void; onLanding: () => void };
 
 /** a row draws again only when it changed (`sameItem`), never for a word streamed under it: its handlers never change */
 const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite, onChoose, onLanding }: RowProps) {
@@ -524,7 +531,7 @@ const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite, o
         </View>
       );
     case "option":
-      return <OptionRow option={item.option} of={item.of} onPress={() => onChoose(item.option.id)} />;
+      return <OptionRow option={item.option} of={item.of} onPress={() => onChoose(item.option.id, item.token)} />;
     case "landing":
       return (
         <View style={styles.status}>
@@ -661,7 +668,8 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
     if (can && onSend(text)) setText("");
   };
   const placeholder = full ? t("mobile.ask.turnLimit") : choice === "address" ? t("mobile.ask.typeAddress") : choice === "orAddress" ? t("mobile.ask.orTypeAddress") : choice === "ask" ? t("ask.task.field") : first ? t("ask.placeholder") : t("ask.followUp");
-  // plan 448 (Codex 11): an address answers on Return as on Send; otherwise Return adds a line
+  // plan 448 (Codex 11): while a choice is open Return does what Send does (an address answers it, anything else asks
+  // anew: Codex's code review, 12); otherwise Return adds a line
   const address = choice === "address" || choice === "orAddress";
   return (
     <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: keyboard ? 8 : 12 + under, backgroundColor: p.bg }]}>
@@ -676,8 +684,8 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
           editable={!full}
           maxLength={ASK_QUESTION_MAX}
           multiline
-          submitBehavior={address ? "submit" : "newline"}
-          onSubmitEditing={address ? send : undefined}
+          submitBehavior={choice ? "submit" : "newline"}
+          onSubmitEditing={choice ? send : undefined}
           autoCapitalize={address ? "none" : "sentences"}
           autoCorrect={!address}
           // five lines, then it scrolls: the platform's own line at the system's text size (Astra's code review, 8)
