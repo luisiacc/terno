@@ -150,10 +150,23 @@ Ask's field focusing on its own (point 3) and the module's merging (4) have no a
 3. The module's `keep` comments (TypeScript and Swift) still named `open-felt`: `open-hollow`.
 4. Android's file maps could leave a choice out, Hollow too, and be silent: each now `satisfies` a full record (the type check fails without one), and a test plays every choice and the default through expo-audio.
 
+## §12 on a phone: every swipe was still late (the owner, 2026-12-13)
+
+> the sound and feel for the 'going back' still happens too late after the effect ends, lets do it at the beggining.
+
+On TestFlight 202612140249 (§12 in it) the owner still heard Back at the end. Measured on a simulator (Release build, the module logging each answer, each play and, per frame, whether a navigation controller was transitioning):
+
+- The reader's bottom-bar Back (iOS 18+, where the reader has no header): the sound 0.12 s *before* the pop starts. Already at the beginning; nothing changed.
+- An edge swipe: the module answered `none`, so the sound waited for `removed`, 0.03 s after the pop had ended. The cause: react-native-screens detaches the leaving page as a swipe starts (no parent, no navigation controller, `isMovingFromParent` false), and the search asked for one of those ties. It now asks only what a pop is: the leaving page no longer among the stack's pages (or moving from it) and the page coming in one of them. A tab switch's inherited coordinator still fails the second (its page coming in is never one of the stack's).
+
+After the fix, on the simulator: a quick swipe sounds 0.16 s after it starts, 0.4 s before the page has gone; a slow drag let go and sprung back is silent, and the bottom-bar Back after it sounds; a tab switch with a conversation open is silent. The swipe still sounds as it's let go and goes on, not as the finger starts (a swipe that springs back must stay silent). No native test target, so this stays a device check; the JS side is unchanged.
+
+Codex's review of the fix (gpt-6.3-astra): no findings. A push keeps its leaving page; a replace can match natively but JS asks only for the focused screen, which a replace has already moved; a tab switch's or a parent stack's inherited coordinator brings in a page outside the stack; sheets are presented, not pushed; a tab re-tap's pop to the top is one coordinator, claimed once.
+
 ## Still to do
 
 - Feel and hear it on a phone (the only simulator was another session's, and a simulator has neither haptics nor AirPods): opening and Back with music playing and with AirPods, the silent switch, a quick Open then Back, a swipe let go, a tab switch, a long press's preview, quick pill taps; the Settings page in light and dark. Needs a native build (the new module): the next TestFlight.
-- §12 on a phone: Back from the reader heard on the tap, a swipe heard as it's let go and not when it springs back, a tab tapped again, a tab switched (quiet), the long-press back menu.
+- §12 on a phone (the swipe fixed after the owner's report, above): Back from the reader heard on the tap, a swipe heard as it's let go and not when it springs back, a tab tapped again, a tab switched (quiet), the long-press back menu.
 - §13 on a phone: a tab tapped feels like a pill's pop; Ask's keyboard comes up on arriving by its button, also the very first time in a launch (Ask's page has to be mounted when the press comes: NativeTabs renders every tab, unchecked on a device).
 - ~~The owner's new opening sound~~: Hollow, of five wooden keys (2026-12-13), §14. Hear it on a phone with the rest.
 - Android: the module's step (SoundPool on the sonification stream), in place of expo-audio.

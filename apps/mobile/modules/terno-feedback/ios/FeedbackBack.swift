@@ -84,12 +84,14 @@ enum FeedbackBack {
 
   private static func search(_ controller: UIViewController?) -> UIViewControllerTransitionCoordinator? {
     guard let controller else { return nil }
-    // a child's coordinator may be its parent's (a tab switching): a pop is one of the stack's own pages leaving it
-    // (`isMovingFromParent`, UIKit's word for it; review, 3), the page coming in one of its pages
+    // a pop: the page leaving is no longer among the stack's pages (or UIKit says it's moving from it) and the page coming
+    // in is one. A child's coordinator may be its parent's (a tab switching): its page coming in is never one of this
+    // stack's, so it isn't taken (Codex's code review of §12, 3). The leaving page's own ties aren't asked: react-native-
+    // screens detaches it from the stack as a swipe starts (no parent, no navigation controller, not moving), which
+    // left every swipe to the router's end (the owner, 2026-12-13, on a phone: "still happens too late")
     if let stack = controller as? UINavigationController, let coordinator = stack.transitionCoordinator,
-      let from = coordinator.viewController(forKey: .from), let to = coordinator.viewController(forKey: .to),
-      from.isMovingFromParent || !stack.viewControllers.contains(from), from.navigationController === stack || from.parent === stack,
-      stack.viewControllers.contains(to)
+      let from = coordinator.viewController(forKey: .from), let to = coordinator.viewController(forKey: .to), from !== to,
+      from.isMovingFromParent || !stack.viewControllers.contains(from), stack.viewControllers.contains(to)
     {
       return coordinator
     }
