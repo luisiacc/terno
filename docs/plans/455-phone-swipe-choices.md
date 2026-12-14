@@ -71,3 +71,12 @@ Two strings more in the bootstrap the rows already read; `swipeActs` stays a few
 10. **Row tests** use fills, glyphs and an `actOn` spy that tell the acts apart. With None both ways, the menu and VoiceOver's acts stay.
 11. **The web's `AppSettings` fixture** has both settings.
 12. **Each choice's VoiceOver name has its way in it** ("Swipe right, Archive"): `Row` takes `name`.
+
+## What Codex's code review changed
+
+1. **A way set to None still took the finger**: a drag that way started the pan (closing another open row) and could hold a near-diagonal scroll. `panOffsets` (`swipe-math.ts`) starts the pan only toward a way with buttons and fails it 14 pt the other way, so the list keeps the finger.
+2. **The note** sat under Swipe left only, and "once archived" wasn't true of a sent conversation that was never in the Inbox. It's one note under both groups now: "Once a conversation is out of the Inbox, Archive deletes it…", with how a short and a long swipe differ.
+3. *(Not changed)* Unstarring a starred newsletter in the Inbox's main pill takes it out of the list without the slide. `staysInView` can't tell a newsletter from the place alone. The menu's Unstar has done the same since plan 419; the fix belongs in `staysInView` with the row's facts, separately.
+4. **More in the left picture** was squeezed by the act's slot. It has the live row's fixed room.
+5. *(Not changed)* A pressed button's 0.82 opacity puts its white word near 3.5–4.1:1 in light mode for every swipe fill, not only Star's. That predates this plan, and a press lasts a moment (plan 454's review accepted the same).
+6. **Trash, Spam and archived defaults** are tested in the row: Restore, Not spam and Delete with their words and fills, and Restore leading when the sides are swapped.
