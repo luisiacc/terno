@@ -90,3 +90,12 @@ it("plan 460: a submenu opened by → is still, whatever opened the menu", async
   expect(moves(folders)).toBe(false);
   expect(moves(panel())).toBe(true);
 });
+
+it("plan 460: Enter on a submenu's row (a click with no pointer detail) opens it still too", async () => {
+  const area = await render();
+  await act(async () => void area.dispatchEvent(rightClick()));
+  const move = document.querySelector<HTMLElement>("[data-testid=move]")!;
+  await act(async () => move.focus());
+  await act(async () => void move.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })));
+  expect(moves(document.querySelector("[data-testid=folders]"))).toBe(false);
+});

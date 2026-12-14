@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { Copy, Ellipsis, Reply, Search, SquarePen, Users } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { isQuiet, uiFeedback } from "@terno/ui/lib/ui-feedback";
+import { keyboardOpened } from "@terno/ui/lib/still-menu";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { composeLanding, type ComposeLanding } from "~/lib/compose";
 import type { ThreadPerson } from "~/lib/thread-overview";
@@ -173,8 +174,8 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
     <DropdownMenu
       open={open}
       onOpenChange={(next, details) => {
-        // plan 460: Enter or ↓ on the chip
-        if (next) setStill(details.event?.type === "keydown");
+        // plan 460: Enter, Space or ↓ on the chip
+        if (next) setStill(keyboardOpened(details.event));
         change(next);
       }}
     >
@@ -196,7 +197,7 @@ export function PersonMenu({ person, detail, offerReplyOnly, className, children
           // this menu, not the conversation's (MessageMenu's trigger is around the header) nor the system's
           e.preventDefault();
           e.stopPropagation();
-          setStill(isQuiet(e.nativeEvent));
+          setStill(keyboardOpened(e.nativeEvent));
           change(true, !isQuiet(e.nativeEvent));
         }}
       >

@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { laterChoices, type TodayTask } from "~/lib/dated";
 import { presetLabel, presetWhen } from "~/lib/reminders";
 import { actOnTodayRow, closeLater, laterFromMenu, openLater, pickFromMenu } from "~/lib/today-task";
+import { useOpenedByKey } from "~/lib/input-way";
 import { useToday } from "~/state/today";
 
 /**
@@ -68,6 +69,8 @@ export function DoneButton({ rowId, task, describedBy }: { rowId: FeedRowId; tas
  */
 export function LaterButton({ rowId, task, describedBy }: { rowId: FeedRowId; task: TodayTask; describedBy: string }) {
   const menu = useToday((s) => (s.laterMenu?.rowId === rowId ? s.laterMenu : null));
+  // plan 460: b opens it by setting `laterMenu` itself (its root never hears that): there at once by a key, a pop by a click
+  const still = useOpenedByKey(menu !== null);
   // an item that goes (a reload, the feed scrolled) takes its open menu with it, and the app's keys come back
   useEffect(
     () => () => {
@@ -92,7 +95,7 @@ export function LaterButton({ rowId, task, describedBy }: { rowId: FeedRowId; ta
           {t("dated.later")} <Shortcut keys={LATER_KEY} />
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" sideOffset={4} className="w-max min-w-60" data-testid="wm-later-menu">
+      <DropdownMenuContent still={still} align="end" sideOffset={4} className="w-max min-w-60" data-testid="wm-later-menu">
         {/* (closing, it fades with what it showed) */}
         <LaterItems rowId={rowId} task={menu?.task ?? task} />
       </DropdownMenuContent>

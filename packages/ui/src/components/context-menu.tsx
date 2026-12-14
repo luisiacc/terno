@@ -22,12 +22,7 @@ import {
 } from "./menu-styles"
 import { FLOAT_INSET } from "../lib/float-inset"
 import { isQuiet, uiFeedback } from "../lib/ui-feedback"
-
-/**
- * Plan 460: whether the keyboard opened the menu (or submenu) around: then it's there at once and goes at once. Read as
- * it opens and kept until it opens again, so a keyed menu closed by a click doesn't fade either.
- */
-const StillMenu = React.createContext(false)
+import { keyboardOpened, StillMenu } from "../lib/still-menu"
 
 function ContextMenu({ onOpenChange, ...props }: ContextMenuPrimitive.Root.Props) {
   const [still, setStill] = React.useState(false)
@@ -36,8 +31,8 @@ function ContextMenu({ onOpenChange, ...props }: ContextMenuPrimitive.Root.Props
       <ContextMenuPrimitive.Root
         data-slot="context-menu"
         onOpenChange={(open, details) => {
-          // ⇧F10 and the ContextMenu key dispatch a right-click marked quiet
-          if (open) setStill(isQuiet(details.event))
+          // plan 460: ⇧F10 and the ContextMenu key dispatch a right-click marked quiet
+          if (open) setStill(keyboardOpened(details.event))
           // plan 444: opened by the pointer (a right-click or Control-click, or one replayed from a mail's frame), not by
           // ⇧F10 or the ContextMenu key
           if (open && details.reason === "trigger-press" && details.event?.type === "contextmenu" && !isQuiet(details.event)) uiFeedback("menu")
@@ -155,14 +150,14 @@ function ContextMenuItem({
 }
 
 function ContextMenuSub({ onOpenChange, ...props }: ContextMenuPrimitive.SubmenuRoot.Props) {
-  // its own way in: → or Enter on its row is still, a pointer resting there moves, whatever opened the menu
+  // plan 460: its own way in: →, Enter or Space on its row is still, a pointer resting there moves, whatever opened the menu
   const [still, setStill] = React.useState(false)
   return (
     <StillMenu.Provider value={still}>
       <ContextMenuPrimitive.SubmenuRoot
         data-slot="context-menu-sub"
         onOpenChange={(open, details) => {
-          if (open) setStill(details.event?.type === "keydown")
+          if (open) setStill(keyboardOpened(details.event))
           onOpenChange?.(open, details)
         }}
         {...props}

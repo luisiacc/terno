@@ -9,6 +9,7 @@ import { Check, Ellipsis } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { createContext, use, useEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode, type Ref } from "react";
 import { laterNote, laterPresets, laterStart, type LaterWindow } from "~/lib/dated";
+import { useOpenedByKey } from "~/lib/input-way";
 import { setApp } from "~/state/app";
 import { ItemActionItems, type ItemActs, type ItemMenuParts, type ItemMenuWords } from "./item-actions";
 import { WhenForm } from "./when-fields";
@@ -269,6 +270,8 @@ export function TaskMenu({ acts, span, testPrefix, open: openProp, onOpenChange,
   const moreRef = useRef<HTMLButtonElement>(null);
   const [openOwn, setOpenOwn] = useState(false);
   const open = openProp ?? openOwn;
+  // plan 460: b (or ⇧F10) opens it by `open` itself, which its root never hears: there at once by a key, a pop by a click
+  const still = useOpenedByKey(open);
   const setOpen = (next: boolean) => {
     setOpenOwn(next);
     onOpenChange?.(next);
@@ -296,7 +299,7 @@ export function TaskMenu({ acts, span, testPrefix, open: openProp, onOpenChange,
           </TooltipTrigger>
           <TooltipContent>{t("dated.more")}</TooltipContent>
         </Tooltip>
-        <DropdownMenuContent align="end" className="w-max min-w-60" data-testid={`${testPrefix}-menu`} finalFocus={finalFocus}>
+        <DropdownMenuContent still={still} align="end" className="w-max min-w-60" data-testid={`${testPrefix}-menu`} finalFocus={finalFocus}>
           <ItemActionItems parts={DROPDOWN_ITEM_PARTS} now={now} testPrefix={`${testPrefix}-menu`} words={words} acts={{ ...acts, presets: presets ?? laterPresets(span, now), pickLater: pickLater ?? (() => setPicking(true)) }} />
         </DropdownMenuContent>
       </DropdownMenu>

@@ -4,6 +4,7 @@ import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
 import { FLOAT_INSET } from "../lib/float-inset"
+import { keyboardOpened, StillMenu } from "../lib/still-menu"
 import { ChevronRight as ChevronRightIcon, Check as CheckIcon } from "@terno/ui/icons"
 import {
   MENU_GROUP,
@@ -22,8 +23,21 @@ import {
   menuFinalFocus,
 } from "./menu-styles"
 
-function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+function DropdownMenu({ onOpenChange, ...props }: MenuPrimitive.Root.Props) {
+  // plan 460: opened from the keyboard (Enter, Space or ↓ on its trigger), it's there at once
+  const [still, setStill] = React.useState(false)
+  return (
+    <StillMenu.Provider value={still}>
+      <MenuPrimitive.Root
+        data-slot="dropdown-menu"
+        onOpenChange={(open, details) => {
+          if (open) setStill(keyboardOpened(details.event))
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </StillMenu.Provider>
+  )
 }
 
 function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
@@ -42,16 +56,21 @@ function DropdownMenuContent({
   anchor,
   className,
   finalFocus,
-  still = false,
+  still: stillProp,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
   > & {
-    /** plan 460: opened by a key, it's there at once and goes at once */
+    /**
+     * plan 460: opened by a key, it's there at once and goes at once. By default, as its root heard it open; a menu its
+     * caller opens itself (a shortcut setting `open`) says so here.
+     */
     still?: boolean
   }) {
+  const opened = React.useContext(StillMenu)
+  const still = stillProp ?? opened
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -117,8 +136,21 @@ function DropdownMenuItem({
   )
 }
 
-function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props) {
-  return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />
+function DropdownMenuSub({ onOpenChange, ...props }: MenuPrimitive.SubmenuRoot.Props) {
+  // plan 460: its own way in, as ContextMenuSub's
+  const [still, setStill] = React.useState(false)
+  return (
+    <StillMenu.Provider value={still}>
+      <MenuPrimitive.SubmenuRoot
+        data-slot="dropdown-menu-sub"
+        onOpenChange={(open, details) => {
+          if (open) setStill(keyboardOpened(details.event))
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </StillMenu.Provider>
+  )
 }
 
 function DropdownMenuSubTrigger({

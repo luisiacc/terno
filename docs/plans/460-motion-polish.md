@@ -176,3 +176,20 @@ close; `ContextMenu` content drops its motion for a quiet opening. A source-scan
 11. **Light and dark, and the UI rating**: nothing changes at rest, only whether a few things move as they arrive, so
     neither is run again (as in the first pass).
 12. **The Pro welcome's 240 ms** was approved by the owner after the first pass's pictures; it stays as recorded.
+
+### What the Codex code review changed (second pass)
+
+1. **Enter and Space open a menu by a click with no pointer detail** (Base UI 1.9's `isKeyboardClick`), not a keydown.
+   `keyboardOpened()` (`packages/ui/src/lib/still-menu.ts`) counts a keydown, a `detail === 0` click and a quiet
+   right-click; `ContextMenu`, its submenus and the person menu use it. Tests: Enter on a submenu's row.
+2. **`b`'s Later** (What matters, a task row's ⋯, People) and the Later picker's dialog open by a shortcut that sets
+   `open` itself: they latch with `useOpenedByKey`. Test: `b` on a What matters item is still, its button pops it.
+3. **Dropdown submenus** (the person menu's More, the person card's Later) read their own opening: `DropdownMenuSub`
+   records it as `ContextMenuSub` does.
+4. **Every dropdown opened from the keyboard** (Enter, Space or ↓ on its trigger: the reader's More, Reply's options)
+   is still: `DropdownMenu`'s root records the way it opened, and its content reads it unless its caller says (a menu
+   its caller opens itself passes `still`). Tests: `dropdown-menu.test.tsx`.
+5. **The reply test** now folds a written reply with Escape and checks no frame holds both the composer and its
+   folded line (it failed with the keyed unmount taken out).
+6. **⌘L and ⌘⇧Enter** are checked with motion on: still by the key, popping by their buttons (both fail without the
+   wiring).

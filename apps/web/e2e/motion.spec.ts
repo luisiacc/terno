@@ -778,22 +778,64 @@ test.describe("plan 460, second pass: what a key or typing opens is there at onc
       await watchMoves(page);
       await page.keyboard.press("r");
       await expect(page.getByTestId("compose-body")).toBeFocused();
-      // the caret into a link it writes: the bubble is there at once
-      await page.keyboard.type("Mira https://santo.com y");
-      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
-      await expect(page.getByTestId("link-bubble")).toBeVisible();
-      await page.keyboard.press("ControlOrMeta+a");
-      await page.keyboard.press("Backspace");
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await expect(page.getByTestId("reply-bar")).toBeVisible();
-      expect(moved(await movesSeen(page), />(composer|reply-bar)$|@link-bubble$/)).toEqual([]);
+      expect(moved(await movesSeen(page), />(composer|reply-bar)$/)).toEqual([]);
       await watchMoves(page);
       await page.getByTestId("quick-reply").click();
       await expect(page.getByTestId("composer")).toBeVisible();
       expect(moved(await movesSeen(page), />composer$/).length).toBeGreaterThan(0);
+    });
+    await scenario("in the reply: the link bubble, ⌘L's popover and ⌘⇧Enter's Send later are there at once; their buttons still pop them", async () => {
+      await expect(page.getByTestId("compose-body")).toBeFocused();
+      await page.keyboard.type("Mira https://santo.com y");
+      await watchMoves(page);
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+      await expect(page.getByTestId("link-bubble")).toBeVisible();
+      await page.keyboard.press("ControlOrMeta+l");
+      await expect(page.getByTestId("link-popover")).toBeVisible();
       await page.keyboard.press("Escape");
+      await expect(page.getByTestId("link-popover")).toHaveCount(0);
+      await page.keyboard.press("ControlOrMeta+Shift+Enter");
+      await expect(page.getByTestId("send-later-popover")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("send-later-popover")).toHaveCount(0);
+      expect(moved(await movesSeen(page), /@(link-bubble|link-popover|send-later-popover)$/)).toEqual([]);
+      await watchMoves(page);
+      await page.getByTestId("compose-link").click();
+      await expect(page.getByTestId("link-popover")).toBeVisible();
+      expect(moved(await movesSeen(page), /@link-popover$/).length).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("link-popover")).toHaveCount(0);
+      await watchMoves(page);
+      await page.getByTestId("compose-send-later").click();
+      await expect(page.getByTestId("send-later-popover")).toBeVisible();
+      expect(moved(await movesSeen(page), /@send-later-popover$/).length).toBeGreaterThan(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("send-later-popover")).toHaveCount(0);
+    });
+    await scenario("Escape folds a written reply in one frame: no frame holds both the composer and its folded line (Codex review #5)", async () => {
+      await page.getByTestId("compose-body").focus();
+      await page.evaluate(() => {
+        const w = window as unknown as { __both: number; __bothStop: boolean };
+        w.__both = 0;
+        w.__bothStop = false;
+        const tick = () => {
+          if (document.querySelector("[data-testid=composer]") && document.querySelector("[data-testid=draft-collapsed]")) w.__both++;
+          if (!w.__bothStop) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("draft-collapsed")).toBeVisible();
       await expect(page.getByTestId("composer")).toHaveCount(0);
+      expect(await page.evaluate(async () => {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const w = window as unknown as { __both: number; __bothStop: boolean };
+        w.__bothStop = true;
+        return w.__both;
+      })).toBe(0);
     });
     await scenario("typing a recipient: the suggestions and the chip are there at once", async () => {
       // someone who wrote: the start of a sender's name finds them
@@ -853,6 +895,31 @@ test.describe("plan 460: List's page by a key or a click", () => {
 
 test.describe("plan 271: What matters' rows move as the Inbox's do", () => {
   test.use({ reducedMotion: "no-preference", backendOptions: { network: true }, today: true });
+
+  test("plan 460 (Codex review #2): b's Later menu is there at once; its button clicked still pops it", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true } }, ctx);
+    await item(server, "m457-later", "Pay rent", null);
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await page.getByTestId("nav-today").click();
+    const row = page.getByTestId("wm-feed").locator("[data-testid=wm-item]:not([data-history])").filter({ hasText: "Pay rent" });
+    await expect(row).toHaveCount(1, { timeout: 15_000 });
+    await row.click();
+    await expect(row).toHaveAttribute("data-open", "true");
+    await focusList(page);
+    await watchMoves(page);
+    await page.keyboard.press("b");
+    const menu = page.getByTestId("wm-later-menu");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    expect((await movesSeen(page)).filter((m) => m.endsWith("@wm-later-menu"))).toEqual([]);
+    await row.hover();
+    await watchMoves(page);
+    await row.getByTestId("wm-later").click();
+    await expect(menu).toBeVisible();
+    expect((await movesSeen(page)).filter((m) => m.endsWith("@wm-later-menu")).length).toBeGreaterThan(0);
+  });
 
   test("Done: the row leaves (its fading copy where it was) while the rows below slide up; Undo brings it back as it left", async ({ app: page, server }) => {
     await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true } }, ctx);
