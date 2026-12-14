@@ -225,7 +225,7 @@ export const POSTS_PART_1: readonly BlogPost[] = [
           {
             type: "callout",
             title: "Requires AI (Terno Pro, own key, or local model)",
-            text: "What matters, promise tracking, Follow-ups, and People run on AI. They come ready to use with **Terno Pro** (US$15/month or US$144/year, covering all your accounts). Without Pro, you can connect your own Claude or OpenAI key, or a local model like Ollama or LM Studio, in `Settings → AI`. You can also keep any sensitive account out of AI in `Settings → Accounts`.",
+            text: "What matters, promise tracking, Follow-ups, and People run on AI. They come ready to use with **Terno Pro** (US$11.99/month or US$94.99/year, covering all your accounts). Without Pro, you can connect your own Claude or OpenAI key, or a local model like Ollama or LM Studio, in `Settings → AI`. You can also keep any sensitive account out of AI in `Settings → Accounts`.",
           },
         ],
       },
@@ -385,7 +385,7 @@ export const POSTS_PART_1: readonly BlogPost[] = [
       },
       {
         q: "Which plan includes Follow-ups and People?",
-        a: "Follow-ups and People run on AI. They are included in **Terno Pro** (US$15/month or US$144/year), or you can use your own Claude/OpenAI key or a local model in `Settings → AI`.",
+        a: "Follow-ups and People run on AI. They are included in **Terno Pro** (US$11.99/month or US$94.99/year), or you can use your own Claude/OpenAI key or a local model in `Settings → AI`.",
       },
     ],
     related: ["stop-forgetting-to-reply-to-emails", "email-snippets-and-templates-guide", "ask-questions-about-your-emails"],

@@ -12,7 +12,7 @@ function fakeStore(o: { purchase?: StorePurchase; current?: StoreTransaction[]; 
   // as StoreKit: a finished transaction is no longer unfinished
   let waiting = [...(o.unfinished ?? [])];
   const store = {
-    product: vi.fn(async (id: string) => (o.product === false ? null : { id, displayPrice: "$17.99", periodValue: 1, periodUnit: "month" })),
+    product: vi.fn(async (id: string) => (o.product === false ? null : { id, displayPrice: "$11.99", periodValue: 1, periodUnit: "month" })),
     purchase: vi.fn(async () => o.purchase ?? { kind: "purchased" as const, transaction: tx("1") }),
     unfinished: vi.fn(async () => waiting),
     current: vi.fn(async () => o.current ?? []),
@@ -47,7 +47,7 @@ describe("plan 372: Get Pro through the App Store", () => {
     const via = fakeVia();
     const { f, last } = flow(store, via);
     await f.load(PRODUCT);
-    expect(last().product?.displayPrice).toBe("$17.99");
+    expect(last().product?.displayPrice).toBe("$11.99");
     await f.buy();
     expect(store.purchase).toHaveBeenCalledWith(PRODUCT, TOKEN);
     expect(via.submit).toHaveBeenCalledWith("h.1.s", false);
@@ -263,17 +263,17 @@ describe("plan 372: where the App Store offer shows", () => {
 
   describe("plan 385 §4: what My Account shows of it", () => {
     const ios = { demo: false, storeKit: true };
-    const priced = { product: { id: PRODUCT, displayPrice: "$17.99" }, missing: false };
+    const priced = { product: { id: PRODUCT, displayPrice: "$11.99" }, missing: false };
     const missing = { product: null, missing: true };
 
     it("the sample mail: shown with StoreKit's price, never sold (plan 347 holds), even with a catalog that sells", () => {
-      expect(appleOfferView(free, { demo: true, storeKit: true }, priced)).toEqual({ kind: "sample", price: "$17.99" });
+      expect(appleOfferView(free, { demo: true, storeKit: true }, priced)).toEqual({ kind: "sample", price: "$11.99" });
       expect(appleOfferView(undefined, { demo: true, storeKit: true }, null)).toEqual({ kind: "sample", price: null });
       expect(appleOffered(free, { demo: true, storeKit: true })).toBe(false);
     });
 
     it("eligible: sold with its price; StoreKit without the product says so; still loading is neither", () => {
-      expect(appleOfferView(free, ios, priced)).toEqual({ kind: "sell", price: "$17.99", missing: false });
+      expect(appleOfferView(free, ios, priced)).toEqual({ kind: "sell", price: "$11.99", missing: false });
       expect(appleOfferView(free, ios, missing)).toEqual({ kind: "sell", price: null, missing: true });
       expect(appleOfferView(free, ios, null)).toEqual({ kind: "sell", price: null, missing: false });
     });

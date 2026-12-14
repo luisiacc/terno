@@ -182,10 +182,10 @@ const problem = configProblem({ ...vars, ...secrets });
 if (problem) fail(`refusing to deploy: ${problem}`);
 
 // plan 340 (Codex's critique, 2): the products sold are Creem's, in this environment's mode, active, recurring and billed
-// as the catalog says; production's also at the price the app shows before it reads the catalog ($15, $144)
+// as the catalog says; production's also at the price the app shows before it reads the catalog ($11.99, $94.99: plan 459)
 const PRODUCTS = [
-  { id: vars.CREEM_PRODUCT_ID, period: "every-month", cents: 1500 },
-  { id: vars.CREEM_PRODUCT_ID_YEARLY, period: "every-year", cents: 14_400 },
+  { id: vars.CREEM_PRODUCT_ID, period: "every-month", cents: 1199 },
+  { id: vars.CREEM_PRODUCT_ID_YEARLY, period: "every-year", cents: 9499 },
 ];
 for (const want of PRODUCTS) {
   let product;

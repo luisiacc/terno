@@ -18,6 +18,9 @@ import { join } from "node:path";
 import shots from "./shots.json";
 import { THEME_SLIDES } from "../shots/themes";
 import { previewFiles } from "../shots/previews";
+
+/** a month of the yearly price, to the cent, as the copy says it (plan 459: US$94.99 a year is US$7.92) */
+const perMonth = (Math.round((PRO_YEARLY.amount / 12) * 100) / 100).toFixed(2);
 import { FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
 
 // plan 367: these are the site before Windows ships (the waitlist, "Mac and Linux"), so they render it as such whatever
@@ -194,7 +197,7 @@ describe("screenshots", () => {
         const where = `${lang} ${design}`;
         // every design gives them in its Pricing section (Midnight since 2026-11-30, Letter and Lumen since plan 341)
         const prices = page.getElementById("pricing")!.textContent!;
-        for (const amount of ["US$15", "US$144"]) expect(prices, where).toContain(amount);
+        for (const amount of [`US$${PRO_MONTHLY.amount}`, `US$${PRO_YEARLY.amount}`]) expect(prices, where).toContain(amount);
         const guarantee = page.querySelector("[data-testid=pro-guarantee]");
         expect(guarantee?.textContent, where).toContain(lang === "es" ? "Garantía de devolución de 14 días" : "14-day money-back guarantee");
         expect(guarantee?.querySelector("a")?.getAttribute("href"), where).toBe(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
@@ -222,8 +225,8 @@ describe("screenshots", () => {
       expect([PRO_MONTHLY.currency, PRO_YEARLY.currency]).toEqual(["USD", "USD"]);
       expect(pro.querySelector("[data-testid=plan-price]")?.textContent, lang).toBe(`US$${PRO_MONTHLY.amount}`);
       expect(pro.querySelector("[data-testid=plan-per]")?.textContent, lang).toBe(lang === "es" ? "al mes" : "a month");
-      expect(pro.querySelector("[data-testid=plan-yearly]")?.textContent, lang).toBe(lang === "es" ? `o US$${PRO_YEARLY.amount} al año (US$${PRO_YEARLY.amount / 12} al mes)` : `or US$${PRO_YEARLY.amount} a year (US$${PRO_YEARLY.amount / 12} a month)`);
-      // the yearly saving follows the two prices (20% at US$15 and US$144)
+      expect(pro.querySelector("[data-testid=plan-yearly]")?.textContent, lang).toBe(lang === "es" ? `o US$${PRO_YEARLY.amount} al año (US$${perMonth} al mes)` : `or US$${PRO_YEARLY.amount} a year (US$${perMonth} a month)`);
+      // the yearly saving follows the two prices (34% at US$11.99 and US$94.99)
       const saving = Math.round((1 - PRO_YEARLY.amount / (12 * PRO_MONTHLY.amount)) * 100);
       expect(pro.querySelector("[data-testid=plan-save]")?.textContent, lang).toContain(`${saving}%`);
       // every item each plan lists is on the page, in parts/pricing's order, each with its icon, as a list
@@ -1411,10 +1414,10 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
     expect(COPY.en.pricing.body).toContain("One subscription covers all your accounts");
     expect(COPY.es.pricing.body).toContain("Una suscripción cubre todas tus cuentas");
     expect(COPY.en.pricing.free.per).toBe("the email app, without Terno AI");
-    // US$144 a year is US$12 a month, said beside it
-    expect(PRO_YEARLY.amount / 12).toBe(12);
-    expect(COPY.en.pricing.pro.yearly).toBe(`or US$${PRO_YEARLY.amount} a year (US$${PRO_YEARLY.amount / 12} a month)`);
-    expect(COPY.es.pricing.pro.yearly).toBe(`o US$${PRO_YEARLY.amount} al año (US$${PRO_YEARLY.amount / 12} al mes)`);
+    // US$94.99 a year is US$7.92 a month (to the cent), said beside it
+    expect(perMonth).toBe("7.92");
+    expect(COPY.en.pricing.pro.yearly).toBe(`or US$${PRO_YEARLY.amount} a year (US$${perMonth} a month)`);
+    expect(COPY.es.pricing.pro.yearly).toBe(`o US$${PRO_YEARLY.amount} al año (US$${perMonth} al mes)`);
     // under Pro's button: bought in the app, cancelled any time; then the 14-day guarantee, linked to the terms' Refunds
     expect(COPY.en.pricing.pro.terms).toBe("Subscribe in the app · Cancel anytime");
     expect(COPY.en.pricing.pro.guarantee).toBe("[14-day money-back guarantee](/terms/#refunds)");

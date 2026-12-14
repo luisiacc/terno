@@ -125,7 +125,7 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
             <span className="site-plan-muted" data-testid="plan-per">
               {p.pro.per}
             </span>
-            <span className="site-plan-dim" data-testid="plan-yearly">
+            <span className="site-plan-dim text-balance" data-testid="plan-yearly">
               {p.pro.yearly}
             </span>
           </span>

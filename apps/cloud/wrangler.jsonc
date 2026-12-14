@@ -36,9 +36,10 @@
         "ENVIRONMENT": "staging",
         "PUBLIC_ORIGIN": "https://cloud.staging.terno.app",
         "CREEM_BASE_URL": "https://test-api.creem.io",
-        "CREEM_PRODUCT_ID": "prod_6GGmbR31PwG8GghNUzop5N",
-        // plan 307: Terno Pro (yearly), $144, in Creem's test mode
-        "CREEM_PRODUCT_ID_YEARLY": "prod_7i6cYKd2eqKkr6K6JHi370",
+        // plan 459: Terno Pro, $11.99 a month, and Terno Pro (yearly), $94.99, in Creem's test mode (the $15 and $144 ones
+        // before them stay known through the catalog's rows, retired)
+        "CREEM_PRODUCT_ID": "prod_ZDmSKpOcII2R75zMHGwaR",
+        "CREEM_PRODUCT_ID_YEARLY": "prod_2nXkFk1PcY0URcLj9MyQ21",
         "MAIL_FROM": "signin@staging.terno.app"
       },
       // sign-in codes through Cloudflare Email Service; staging.terno.app is onboarded for sending (its own SPF, DKIM,
@@ -65,9 +66,10 @@
         "ENVIRONMENT": "production",
         "PUBLIC_ORIGIN": "https://cloud.terno.app",
         "CREEM_BASE_URL": "https://api.creem.io",
-        // Terno Pro, $15 a month, and Terno Pro (yearly), $144, in Creem's live mode (plan 298's checklist, 2026-11-30)
-        "CREEM_PRODUCT_ID": "prod_RYdtNdC1qlwtcfhdF0LDO",
-        "CREEM_PRODUCT_ID_YEARLY": "prod_38blXW8UkoCJuL8isFWs5w",
+        // plan 459: Terno Pro, $11.99 a month, and Terno Pro (yearly), $94.99, in Creem's live mode (2026-12-14). The $15 and
+        // $144 ones (plan 298's, 2026-11-30) stay known through the catalog's rows, retired: whoever pays them keeps them
+        "CREEM_PRODUCT_ID": "prod_1kQHPl3dSOGzoShDXq3Yrn",
+        "CREEM_PRODUCT_ID_YEARLY": "prod_2A6YjqOIX0zAnGhiLTmKHA",
         "MAIL_FROM": "signin@terno.app"
       },
       // terno.app is onboarded for Email Sending (SPF, DKIM, DMARC p=reject); the binding can't send as anyone else

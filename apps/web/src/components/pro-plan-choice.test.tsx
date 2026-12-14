@@ -17,8 +17,8 @@ const { useApp } = await import("~/state/app");
 // the plans as the backend answers them: the same as shown
 call.mockImplementation(async (method: unknown) => (method === "plan.catalog" ? useApp.getState().plan : {}));
 
-const MONTHLY = { amount: 15, currency: "USD" };
-const YEARLY = { amount: 144, currency: "USD" };
+const MONTHLY = { amount: 11.99, currency: "USD" };
+const YEARLY = { amount: 94.99, currency: "USD" };
 const tier = (prices: { monthly: typeof MONTHLY | null; yearly: typeof YEARLY | null }) => ({ id: "pro", rank: 10, name: null, tagline: null, benefits: null, ...prices });
 
 async function mounted(prices: { monthly: typeof MONTHLY | null; yearly: typeof YEARLY | null }, more: OfferTier[] = []) {
@@ -37,28 +37,28 @@ async function mounted(prices: { monthly: typeof MONTHLY | null; yearly: typeof 
 describe("plan 307: setup's Get Pro", () => {
   it("monthly first; yearly changes the button, says a month of it, and is what's bought; the guarantee is beside it", async () => {
     const { root, onBuy, q, host } = await mounted({ monthly: MONTHLY, yearly: YEARLY });
-    expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $15 a month");
-    expect(q("pro-interval-year")!.textContent).toBe("YearlySave $36");
+    expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $11.99 a month");
+    expect(q("pro-interval-year")!.textContent).toBe("YearlySave $48.89");
     // monthly keeps the line's room, unseen: choosing yearly moves nothing
     expect(q("first-run-pro-per-month")!.classList.contains("invisible")).toBe(true);
     expect(host.textContent).toContain("Full refund on request within 14 days · Cancel anytime");
     expect(q("first-run-pro-checkout")!.textContent).toBe("Opens in your browser · How your data is handled");
     await act(async () => q("pro-interval-year")!.click());
-    expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $144 a year");
-    expect(q("first-run-pro-per-month")!.textContent).toBe("$12 a month, billed yearly");
+    expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $94.99 a year");
+    expect(q("first-run-pro-per-month")!.textContent).toBe("$7.92 a month, billed yearly");
     expect(q("first-run-pro-per-month")!.classList.contains("invisible")).toBe(false);
     await act(async () => q("first-run-get-pro")!.click());
-    expect(onBuy).toHaveBeenCalledWith("year", "pro", 1, { amount: 144, currency: "USD" });
+    expect(onBuy).toHaveBeenCalledWith("year", "pro", 1, { amount: 94.99, currency: "USD" });
     await act(async () => q("pro-interval-month")!.click());
     await act(async () => q("first-run-get-pro")!.click());
-    expect(onBuy).toHaveBeenLastCalledWith("month", "pro", 1, { amount: 15, currency: "USD" });
+    expect(onBuy).toHaveBeenLastCalledWith("month", "pro", 1, { amount: 11.99, currency: "USD" });
     await act(async () => root.unmount());
   });
 
   it("where only monthly is sold, there's no choice to make", async () => {
     const { root, q } = await mounted({ monthly: MONTHLY, yearly: null });
     expect(q("pro-interval")).toBeNull();
-    expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $15 a month");
+    expect(q("first-run-get-pro")!.textContent).toBe("Get Pro · $11.99 a month");
     await act(async () => root.unmount());
   });
 
@@ -89,7 +89,7 @@ describe("plan 307: setup's Get Pro", () => {
 describe("Yearly's saving, said in money (plan 297)", () => {
   const of = (monthly: { amount: number; currency: string } | null, yearly: { amount: number; currency: string } | null) => pricesOf(tier({ monthly, yearly }) as OfferTier).save;
   it("twelve months less a year, to the cent; nothing when a year isn't cheaper, when either is missing, or in two currencies", () => {
-    expect(of(MONTHLY, YEARLY)).toBe(36);
+    expect(of(MONTHLY, YEARLY)).toBe(48.89);
     expect(of({ amount: 9.99, currency: "EUR" }, { amount: 99.5, currency: "EUR" })).toBe(20.38);
     expect(of(MONTHLY, { amount: 180, currency: "USD" })).toBe(0);
     expect(of(MONTHLY, { amount: 200, currency: "USD" })).toBe(0);

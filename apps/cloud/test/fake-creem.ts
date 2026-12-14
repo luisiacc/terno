@@ -60,8 +60,8 @@ export class FakeCreem {
     /** plan 340: the mode everything here is in ("prod" is Creem's live mode) */
     readonly mode: string = "test",
   ) {
-    this.product(productId, 1500, "every-month", { mode });
-    if (yearlyProductId) this.product(yearlyProductId, 14_400, "every-year", { mode });
+    this.product(productId, 1199, "every-month", { mode });
+    if (yearlyProductId) this.product(yearlyProductId, 9499, "every-year", { mode });
   }
 
   /** plan 308: a product in Creem's test mode */

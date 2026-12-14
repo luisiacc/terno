@@ -8,7 +8,7 @@ import type { Ctx } from "./context";
  * app reads what's offered (`GET /v1/plans`) when a Pro screen opens, and buys, upgrades and is limited by what's here,
  * so a tier, a price or a limit changes from the admin with no app update.
  *
- * With no rows, the default Pro stands in: the environment's products at $15 and $144, the $50 limit, no prompt, and
+ * With no rows, the default Pro stands in: the environment's products at $11.99 and $94.99 (plan 459), the $50 limit, no prompt, and
  * no words of its own (the app has Pro's). A row for `pro` replaces it; a Pro product the admin puts on sale replaces the
  * environment's for its interval (which stays known, retired).
  */
@@ -74,7 +74,7 @@ export function parseCopy(raw: string): Record<string, TierCopy> {
 
 /** the default Pro: what's sold before anyone touches the admin */
 export const DEFAULT_PRO: Tier = { id: PRO_TIER, rank: 10, offered: true, guardMicros: AI_GUARD_MICROS, promptMicros: null, copy: {}, updatedAt: 0 };
-const DEFAULT_CENTS: Record<ProInterval, number> = { month: 1500, year: 14_400 };
+const DEFAULT_CENTS: Record<ProInterval, number> = { month: 1199, year: 9499 };
 
 /** the environment's Pro products, used while `pro` has none of its own */
 function envProducts(env: Ctx["env"]): Product[] {

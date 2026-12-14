@@ -68,7 +68,7 @@ export function barChart(o: { label: string; summary: string; points: Point[]; f
   return frame(o.label, o.summary, ticks, o.format, y, o.points, x, html`<line class="axis" x1="${M.left}" x2="${W - M.right}" y1="${n(y(0))}" y2="${n(y(0))}"></line>${bars}`);
 }
 
-/** A 2px line with markers, against a dashed reference (the $15 price); the scale always reaches the reference. */
+/** A 2px line with markers, against a dashed reference (Pro's price); the scale always reaches the reference. */
 export function lineChart(o: { label: string; summary: string; points: Point[]; format: (v: number) => string; reference: { value: number; label: string } }): Html {
   const ticks = niceTicks(Math.max(...o.points.map((p) => p.value), o.reference.value));
   const top = ticks.at(-1)!;

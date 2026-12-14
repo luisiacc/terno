@@ -42,7 +42,7 @@ h.client = {
   },
 };
 h.store = {
-  product: (id: string) => (h.asked++, h.product ? h.product() : Promise.resolve({ id, displayPrice: "$17.99" })),
+  product: (id: string) => (h.asked++, h.product ? h.product() : Promise.resolve({ id, displayPrice: "$11.99" })),
   purchase: () => h.purchase!(),
   unfinished: async () => [],
   current: async () => h.current,
@@ -101,7 +101,7 @@ const { ProStep } = await import("./pro-step");
 const tier = { id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: null, yearly: null };
 const free = { plan: { tier: "free" }, offer: { available: true, tiers: [tier], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
 const ADD_MAIL = "/welcome/add-mail";
-const GET = t("pro.get", { price: "$17.99" });
+const GET = t("pro.get", { price: "$11.99" });
 
 let root: Root;
 let host: HTMLElement;
@@ -147,7 +147,7 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
   it("plan 421: the problem first (the sample's count before there's mail), what Pro is and what Terno AI sends; Get Pro, its terms, then the ways on", async () => {
     await render();
     expect(host.querySelector("[role=heading]")?.textContent).toBe(`${t("mobile.pro.offer.sample")}\n${t("mobile.pro.offer.sample.few")}`);
-    for (const line of [t("mobile.pro.offer.lede"), t("mobile.pro.offer.sampleMail"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$17.99" })]) expect(text()).toContain(line);
+    for (const line of [t("mobile.pro.offer.lede"), t("mobile.pro.offer.sampleMail"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$11.99" })]) expect(text()).toContain(line);
     const names = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual([GET, t("mobile.onboarding.pro.skip"), t("mobile.onboarding.pro.already"), t("mobile.pro.apple.restore"), t("mobile.settings.terms"), t("mobile.settings.privacy")]);
     // Terno's plans read as a Pro screen opens
@@ -158,7 +158,7 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     h.product = () => new Promise(() => {});
     await render();
     expect(button(GET)).toBeUndefined();
-    expect(text()).not.toContain("$17.99");
+    expect(text()).not.toContain("$11.99");
     expect(button(t("mobile.pro.apple.restore"))).toBeDefined();
     expect(button(t("mobile.onboarding.pro.skip"))).toBeDefined();
     await act(() => root.unmount());

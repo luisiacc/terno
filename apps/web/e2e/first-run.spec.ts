@@ -377,7 +377,7 @@ test.describe("first-run setup: Pro's offer", () => {
   test("before the account: six examples to click through; a reload comes back to it; Continue without Pro goes on to the account, and the sidebar offers Pro after", async ({ app: page, server }) => {
     await toPro(page);
     const pro = page.getByTestId("first-run-pro-preview");
-    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $11.99 a month");
     // Gemini's review (2026-12-07): the title says Terno is at its best with Pro, the line under it that Pro is the AI (not
     // why it's paid: the owner); each row leads with the feature's name; the terms are two whole lines; Free is two lines about Free
     await expect(page.getByRole("heading", { name: "Terno is at its best with Pro" })).toBeVisible();
@@ -396,7 +396,7 @@ test.describe("first-run setup: Pro's offer", () => {
     // the refund in plain terms and the mail's privacy in plain sight, beside the button (Gemini's and Claude's review)
     await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund on request within 14 days · Cancel anytime");
     await expect(page.getByTestId("first-run-pro-privacy")).toHaveText("Your mailbox is kept on your Mac · AI gets only what it needs");
-    await expect(page.getByTestId("pro-interval-year")).toHaveText("YearlySave $36");
+    await expect(page.getByTestId("pro-interval-year")).toHaveText("YearlySave $48.89");
     await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("Opens in your browser · How your data is handled");
     // in the setup's column every terms line is whole on one line
     for (const id of ["first-run-pro-terms", "first-run-pro-privacy", "first-run-pro-checkout"]) {
@@ -558,13 +558,13 @@ test.describe("first-run setup: Pro's offer", () => {
   test("plan 307: Pro bought yearly from setup: the choice, the button and a month of it; the server is asked for yearly and its checkout opens", async ({ app: page, server }) => {
     await toPro(page);
     const cloud = server.cloud!;
-    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $11.99 a month");
     // the line under the button keeps its room unseen: choosing yearly moves nothing (the owner)
     await expect(page.getByTestId("first-run-pro-per-month")).toBeHidden();
     const before = await page.getByTestId("first-run-get-pro").boundingBox();
     await page.getByTestId("pro-interval-year").click();
-    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $144 a year");
-    await expect(page.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
+    await expect(page.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $94.99 a year");
+    await expect(page.getByTestId("first-run-pro-per-month")).toHaveText("$7.92 a month, billed yearly");
     await expect(page.getByTestId("first-run-pro-per-month")).toBeVisible();
     expect((await page.getByTestId("first-run-get-pro").boundingBox())!.y).toBe(before!.y);
     await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund on request within 14 days · Cancel anytime");

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { monthOf, monthsOn } from "../src/months";
 import { buy, install, PRODUCT, PRODUCT_YEARLY, proAccount, startWorker, type Harness, type ProAccount } from "./harness";
 
-// Plan 307: Pro billed yearly ($144) beside monthly, each purchase bound to its product, the guard by month in a year.
+// Plan 307: Pro billed yearly ($94.99 since plan 459) beside monthly, each purchase bound to its product, the guard by month in a year.
 const TOKEN = "admin-token-for-tests-0123456789abcdefghij";
 const DAY = 86_400_000;
 let h: Harness;
@@ -116,13 +116,13 @@ describe("plan 307: a yearly subscription", () => {
     expect(period).toBe(`${pro.subscriptionId}:${sub.period_start}-${sub.period_end}`);
   });
 
-  it("the admin shows it as yearly, and its margin against $12 a month", async () => {
+  it("the admin shows it as yearly, and its margin against $7.92 a month", async () => {
     const pro = await proAccount(h, "yearly-admin@example.com", { interval: "year" });
     const expiry = Date.now() + 60_000;
     const login = await h.fetch(`/admin/login?code=${encodeURIComponent(`${expiry}.${createHmac("sha256", TOKEN).update(`admin-login:${expiry}`).digest("hex")}`)}`, { redirect: "manual" });
     const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
     expect(await (await h.fetch(`/admin/account?id=${pro.accountId}`, { headers: { cookie } })).text()).toContain("Creem · yearly");
-    expect(await (await h.fetch(`/admin/usage/account?id=${pro.accountId}`, { headers: { cookie } })).text()).toContain("against $12 a month (billed yearly)");
+    expect(await (await h.fetch(`/admin/usage/account?id=${pro.accountId}`, { headers: { cookie } })).text()).toContain("against $7.92 a month (billed yearly)");
   });
 });
 

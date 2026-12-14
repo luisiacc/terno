@@ -894,7 +894,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
           },
           {
             type: "p",
-            text: "The daily digest runs on AI. It is included in **Terno Pro** (US$15/month or US$144/year), or you can use your own Claude/OpenAI key or a local model in `Settings → AI`. Read the full walkthrough in [how to turn 40 daily newsletters into one 2-minute digest](/blog/daily-newsletter-digest-email/).",
+            text: "The daily digest runs on AI. It is included in **Terno Pro** (US$11.99/month or US$94.99/year), or you can use your own Claude/OpenAI key or a local model in `Settings → AI`. Read the full walkthrough in [how to turn 40 daily newsletters into one 2-minute digest](/blog/daily-newsletter-digest-email/).",
           },
         ],
       },
@@ -1374,7 +1374,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
           {
             type: "callout",
             title: "Requires AI, with per-account privacy",
-            text: "Promise tracking runs on AI. It is included in **Terno Pro** (US$15/month or US$144/year, covering all accounts). You can also use your own Claude/OpenAI key or a local model in `Settings → AI` (results depend on the model). Keep any personal or private account out of AI in `Settings → Accounts`.",
+            text: "Promise tracking runs on AI. It is included in **Terno Pro** (US$11.99/month or US$94.99/year, covering all accounts). You can also use your own Claude/OpenAI key or a local model in `Settings → AI` (results depend on the model). Keep any personal or private account out of AI in `Settings → Accounts`.",
           },
         ],
       },
@@ -1467,7 +1467,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
           {
             type: "callout",
             title: "Works across accounts, excludes private ones",
-            text: "People runs on AI. It is included in **Terno Pro** (US$15/month or US$144/year), or works with your own Claude/OpenAI key or a local model in `Settings → AI`. Any account where you turn off **Use AI with this account** stays completely out of People.",
+            text: "People runs on AI. It is included in **Terno Pro** (US$11.99/month or US$94.99/year), or works with your own Claude/OpenAI key or a local model in `Settings → AI`. Any account where you turn off **Use AI with this account** stays completely out of People.",
           },
         ],
       },
@@ -1568,7 +1568,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
           {
             type: "callout",
             title: "How summaries run on your account",
-            text: "Thread summaries require AI. They are included in **Terno Pro** (US$15/month or US$144/year), or work with your own Claude/OpenAI key or a local model (Ollama, LM Studio) in `Settings → AI`. Results depend on the model you choose, and accounts with AI turned off are never summarized.",
+            text: "Thread summaries require AI. They are included in **Terno Pro** (US$11.99/month or US$94.99/year), or work with your own Claude/OpenAI key or a local model (Ollama, LM Studio) in `Settings → AI`. Results depend on the model you choose, and accounts with AI turned off are never summarized.",
           },
         ],
       },
@@ -1683,7 +1683,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
       },
       {
         q: "Does AI drafting work with my own API key or a local model?",
-        a: "Yes. AI drafting is included in **Terno Pro** (US$15/month or US$144/year). You can also use your own Claude/OpenAI key or a local model (Ollama, LM Studio) in `Settings → AI`. Results depend on the model.",
+        a: "Yes. AI drafting is included in **Terno Pro** (US$11.99/month or US$94.99/year). You can also use your own Claude/OpenAI key or a local model (Ollama, LM Studio) in `Settings → AI`. Results depend on the model.",
       },
     ],
     related: ["turn-rough-notes-into-email", "email-snippets-and-templates-guide", "what-happens-to-your-mail-with-ai-on"],
@@ -1768,7 +1768,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
         blocks: [
           {
             type: "p",
-            text: "Terno's AI never sends an email on its own. Turning notes into a draft fills the inline composer, which autosaves as you edit so you never lose your words if you switch threads to check a date. This runs on AI through **Terno Pro** (US$15/month or US$144/year), your own Claude/OpenAI key, or a local model in `Settings → AI`.",
+            text: "Terno's AI never sends an email on its own. Turning notes into a draft fills the inline composer, which autosaves as you edit so you never lose your words if you switch threads to check a date. This runs on AI through **Terno Pro** (US$11.99/month or US$94.99/year), your own Claude/OpenAI key, or a local model in `Settings → AI`.",
           },
         ],
       },
@@ -1972,7 +1972,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
           {
             type: "callout",
             title: "Optional AI feature",
-            text: "The Newsletter digest runs on AI. It is included in **Terno Pro** (US$15/month or US$144/year, covering all accounts), or works with your own Claude/OpenAI key or a local model in `Settings → AI`. Want zero AI? See our free [guide to organizing newsletters into a Reading category](/blog/organize-newsletters-you-actually-read/).",
+            text: "The Newsletter digest runs on AI. It is included in **Terno Pro** (US$11.99/month or US$94.99/year, covering all accounts), or works with your own Claude/OpenAI key or a local model in `Settings → AI`. Want zero AI? See our free [guide to organizing newsletters into a Reading category](/blog/organize-newsletters-you-actually-read/).",
           },
         ],
       },
@@ -2094,7 +2094,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
   {
     slug: "ai-email-costs-subscription-api-local",
     title: "How to Keep AI Email Costs Predictable: Subscriptions vs. Your Own API Key vs. Local Models",
-    description: "Compare Terno Pro (US$15/month or US$144/year), your own Claude or OpenAI API key, and local Ollama or LM Studio models on your own computer.",
+    description: "Compare Terno Pro (US$11.99/month or US$94.99/year), your own Claude or OpenAI API key, and local Ollama or LM Studio models on your own computer.",
     cluster: "what-matters",
     publishedAt: "2026-12-07",
     updatedAt: "2026-12-07",
@@ -2106,12 +2106,12 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
       subtitle: "The email app itself is free on Mac and Linux; choose how (or whether) you run AI",
       rows: [
         { label: "Free email app", value: "US$0 · No account or card", note: "Full desktop mail, local search, rules, snippets, MCP" },
-        { label: "Terno Pro", value: "US$15/mo or US$144/yr", note: "US$12/mo yearly · Covers all accounts · 14-day refund" },
+        { label: "Terno Pro", value: "US$11.99/mo or US$94.99/yr", note: "US$7.92/mo yearly · Covers all accounts · 14-day refund" },
         { label: "Own API key", value: "Pay Anthropic / OpenAI", note: "Direct usage billing in Settings → AI" },
         { label: "Local model", value: "US$0 API · Your hardware", note: "Ollama or LM Studio · Results depend on model" },
       ],
     },
-    tldr: "Terno's desktop email app is free for Mac and Linux at an organization of any size, with no Terno account or card. For AI tools like **What matters**, promises, follow-ups, and Ask your mail, you have three choices. Use **Terno Pro** (US$15/month or US$144/year covering all accounts), your own Claude or OpenAI API key, or a local model via Ollama or LM Studio.",
+    tldr: "Terno's desktop email app is free for Mac and Linux at an organization of any size, with no Terno account or card. For AI tools like **What matters**, promises, follow-ups, and Ask your mail, you have three choices. Use **Terno Pro** (US$11.99/month or US$94.99/year covering all accounts), your own Claude or OpenAI API key, or a local model via Ollama or LM Studio.",
     sections: [
       {
         id: "first-what-is-free",
@@ -2136,7 +2136,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
             caption: "Comparing cost predictability, setup effort, privacy, and output quality across the three AI paths.",
             headers: ["Factor", "Terno Pro", "Own Claude / OpenAI key", "Local model (Ollama / LM Studio)"],
             rows: [
-              ["**Price**", "US$15/month or US$144/year (US$12/month)", "Variable usage billed directly by Anthropic or OpenAI", "US$0 per token (uses your Mac/Linux RAM & GPU)"],
+              ["**Price**", "US$11.99/month or US$94.99/year (US$7.92/month)", "Variable usage billed directly by Anthropic or OpenAI", "US$0 per token (uses your Mac/Linux RAM & GPU)"],
               ["**Accounts covered**", "One subscription covers all your accounts", "All accounts you enable AI on", "All accounts you enable AI on"],
               ["**Setup**", "Subscribe in the app; ready right away", "Paste API key in `Settings → AI`", "Install Ollama or LM Studio, pull model, pick it in `Settings → AI`"],
               ["**Model quality**", "Selected models matched to each task, including top OpenAI and Anthropic models", "Depends on the provider models you pick", "Depends on local model size and machine RAM"],
@@ -2171,7 +2171,7 @@ export const POSTS_BATCH_1: readonly BlogPost[] = [
           {
             type: "ul",
             items: [
-              "**Pick Terno Pro** if you run busy multi-account mail and want one flat monthly or yearly bill (US$15/month or US$144/year). You get multi-model routing without managing API keys and a 14-day money-back guarantee.",
+              "**Pick Terno Pro** if you run busy multi-account mail and want one flat monthly or yearly bill (US$11.99/month or US$94.99/year). You get multi-model routing without managing API keys and a 14-day money-back guarantee.",
               "**Pick your own Claude or OpenAI key** if you have light email volume, already pay for developer API usage, or want direct billing with Anthropic or OpenAI.",
               "**Pick a local model (Ollama or LM Studio)** if your machine has 16 GB+ of unified RAM and you want zero cloud AI calls on private mail. Keep in mind that smaller local models can miss subtler promises or write simpler summaries than frontier cloud models.",
             ],

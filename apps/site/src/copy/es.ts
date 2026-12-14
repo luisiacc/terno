@@ -287,7 +287,7 @@ export const es: SiteCopy = {
     },
   },
   pro: {
-    price: "US$15 al mes, o US$144 al año (US$12 al mes).",
+    price: "US$11.99 al mes, o US$94.99 al año (US$7.92 al mes).",
     guarantee: "Garantía de devolución de 14 días. [Cómo funcionan los reembolsos](/es/terms/#refunds)",
     reply: {
       title: "Respuestas que suenan como tú.",
@@ -350,10 +350,10 @@ export const es: SiteCopy = {
     pro: {
       name: "Pro",
       blurb: "Todo lo de Gratis, más la IA de «Lo importante».",
-      save: "Ahorra un 20% al año",
-      price: "US$15",
+      save: "Ahorra un 34% al año",
+      price: "US$11.99",
       per: "al mes",
-      yearly: "o US$144 al año (US$12 al mes)",
+      yearly: "o US$94.99 al año (US$7.92 al mes)",
       terms: "Se contrata en la app · Cancela cuando quieras",
       guarantee: "[Garantía de devolución de 14 días](/es/terms/#refunds)",
       cta: "Descargar y conseguir Pro",
@@ -613,7 +613,7 @@ export const es: SiteCopy = {
             "Nuestra [política de privacidad](/es/privacy/#pro) explica qué envía la IA de Pro a través del servicio de Terno y qué guarda ese servicio.",
           ],
           points: [
-            "**Precio.** Pro cuesta 15 US$ al mes, o 144 US$ al año. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.",
+            "**Precio.** Pro cuesta 11,99 US$ al mes, o 94,99 US$ al año. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.",
             "**Pago.** Los pagos los gestiona Creem (Armitage Labs OÜ), nuestro revendedor y comerciante registrado (merchant of record), que figura como vendedor en tu recibo y se ocupa de los impuestos, las facturas y los datos de pago. Nunca vemos tu tarjeta.",
             "**Renovación.** Pro se cobra por adelantado, cada mes o cada año, según elijas al pagar. Cada periodo de facturación empieza el día en que te suscribiste, y Pro se renueva automáticamente al final de cada uno hasta que lo canceles.",
             "**Cancelación.** Cancela cuando quieras desde la app o desde el enlace de tu recibo. No se te volverá a cobrar, y Pro sigue funcionando hasta el final del periodo de facturación que pagaste.",

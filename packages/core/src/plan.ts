@@ -70,10 +70,10 @@ export interface ProOffer {
 
 export const NO_PRO_OFFER: ProOffer = { available: false, tiers: [], revision: null };
 
-/** Pro's price until plan 85's catalog serves it (decision 12). */
-export const PRO_MONTHLY = { amount: 15, currency: "USD" } as const;
-/** Plan 307: Pro billed yearly, $12 a month (the owner, 2026-11-28) */
-export const PRO_YEARLY = { amount: 144, currency: "USD" } as const;
+/** Pro's price before the catalog (plan 308) is read. Plan 459 (the owner, 2026-12-14): $11.99, the App Store's too. */
+export const PRO_MONTHLY = { amount: 11.99, currency: "USD" } as const;
+/** Plan 307: Pro billed yearly; plan 459: $94.99 (about $7.92 a month) */
+export const PRO_YEARLY = { amount: 94.99, currency: "USD" } as const;
 /** Plan 308: the tier every app sold before the catalog, and the one sold when none has been read */
 export const PRO_TIER_ID = "pro";
 export const BUILT_IN_PRO: OfferTier = { id: PRO_TIER_ID, rank: 10, name: null, tagline: null, benefits: null, monthly: PRO_MONTHLY, yearly: PRO_YEARLY };

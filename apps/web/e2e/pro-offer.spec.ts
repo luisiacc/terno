@@ -68,10 +68,10 @@ test.describe("Pro's offer", () => {
     await expect(page.getByTestId("pro-offer-get")).toBeFocused();
     // plan 307: monthly first, yearly chosen in it; Get Pro opens that checkout and the dialog closes
     await page.getByTestId("pro-offer-get").click();
-    await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $11.99 a month");
     await dialog.getByTestId("pro-interval-year").click();
-    await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $144 a year");
-    await expect(dialog.getByTestId("first-run-pro-per-month")).toHaveText("$12 a month, billed yearly");
+    await expect(dialog.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $94.99 a year");
+    await expect(dialog.getByTestId("first-run-pro-per-month")).toHaveText("$7.92 a month, billed yearly");
     await dialog.getByTestId("first-run-get-pro").click();
     await expect.poll(() => server.opened).toEqual([E2E_CHECKOUT]);
     expect(server.cloud!.calls.find((c) => c.path === "/v1/checkout")?.body).toEqual({ interval: "year", tier: "pro", revision: 1 });
@@ -91,10 +91,10 @@ test.describe("Pro's offer", () => {
     await page.getByTestId("plan-switch").click();
     await expect(page.getByTestId("plan-offer")).toBeVisible();
     // (yearly was chosen in the dialog; My Account starts on monthly, as it always opens) and the other picked
-    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $15 a month");
+    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $11.99 a month");
     await page.getByTestId("pro-interval-year").click();
-    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $144 a year");
-    await expect(page.getByTestId("plan-per-month")).toHaveText("$12 a month, billed yearly");
+    await expect(page.getByTestId("plan-get-pro")).toHaveText("Get Pro · $94.99 a year");
+    await expect(page.getByTestId("plan-per-month")).toHaveText("$7.92 a month, billed yearly");
     await page.keyboard.press("Escape");
 
     await page.getByTestId("pro-offer-dismiss").click();
@@ -125,7 +125,7 @@ test.describe("Pro's offer", () => {
     // the worked answer, shown and not used: no copy row, nothing to tab to
     await expect(offer.getByTestId("ask-offer-sample")).toContainText("Lumio Energy");
     await expect(offer.getByTestId("ask-offer-sample")).toHaveAttribute("inert", "");
-    await expect(offer.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $15 a month");
+    await expect(offer.getByTestId("first-run-get-pro")).toHaveText("Get Pro · $11.99 a month");
     await expect(row).toHaveAttribute("aria-expanded", "true");
     // nothing behind it dims or goes inert: it grows above the row, inside the window
     const [o, r] = await Promise.all([offer.boundingBox(), row.boundingBox()]);

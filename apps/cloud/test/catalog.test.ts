@@ -56,11 +56,11 @@ const spendAt = async (pro: ProAccount, micros: number) => {
 };
 
 describe("plan 308: the catalog, before anyone touches the admin", () => {
-  it("is Pro alone, at $15 and $144, worded by the app (no words of its own), and never shows a product id", async () => {
+  it("is Pro alone, at $11.99 and $94.99, worded by the app (no words of its own), and never shows a product id", async () => {
     const body = await (await h.fetch("/v1/plans?lang=es")).text();
     expect(body).not.toContain("prod_");
     const cat = plansResponse.parse(JSON.parse(body));
-    expect(cat.tiers).toEqual([{ id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } }]);
+    expect(cat.tiers).toEqual([{ id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1199, currency: "USD" }, year: { cents: 9499, currency: "USD" } }]);
     expect(cat.known).toEqual([{ id: "pro", rank: 10, name: "Pro" }]);
   });
 
@@ -109,7 +109,7 @@ describe("plan 308: the admin's Plans page", () => {
     expect((await act(words({ es_name: "" }))).status).toBe(400);
     const cat = await catalog("es");
     expect(cat.tiers.map((t) => [t.id, t.name, t.lang, t.month?.cents, t.year?.cents])).toEqual([
-      ["pro", "Pro", "", 1500, 14_400],
+      ["pro", "Pro", "", 1199, 9499],
       ["pro_plus", "Pro+", "es", 6000, 57_600],
     ]);
     expect(cat.tiers[1]!.benefits).toEqual(["Cuatro veces la IA", "Todo lo de Pro"]);

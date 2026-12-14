@@ -67,7 +67,7 @@ export function openProOffer(opener?: HTMLElement | null): void {
   setApp({ dialog: "proOffer" });
 }
 
-/** Pro's price as the user's language writes it ("$15", "15 US$"). */
+/** Pro's price as the user's language writes it ("$11.99", "11,99 US$"). */
 export function proPrice(monthly: { amount: number; currency: string } | null): string {
   if (!monthly) return "";
   return new Intl.NumberFormat(localeTag(), { style: "currency", currency: monthly.currency, maximumFractionDigits: monthly.amount % 1 ? 2 : 0 }).format(monthly.amount);

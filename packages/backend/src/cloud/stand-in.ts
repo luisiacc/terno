@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCT, RELAY_ENDPOINTS, RELAY_PATHS, newSigningKey, signEntitlement, type CloudError, type PlansResponse, type RelayUpstream, type TrustedKey } from "@terno/cloud-protocol";
-import type { DevAiKeys } from "@terno/core";
+import { PRO_MONTHLY, PRO_YEARLY, type DevAiKeys } from "@terno/core";
 
 /**
  * A stand-in for Terno's server on loopback, with the protocol's routes (`@terno/cloud-protocol`): plan 298's tests
@@ -137,7 +137,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
     saysInterval: true,
     saysTier: true,
     noPlans: false,
-    plans: () => ({ revision: 1, tiers: [{ id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: 1500, currency: "USD" }, year: { cents: 14_400, currency: "USD" } }], known: [{ id: "pro", rank: 10, name: "Pro" }] }),
+    plans: () => ({ revision: 1, tiers: [{ id: "pro", rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month: { cents: Math.round(PRO_MONTHLY.amount * 100), currency: PRO_MONTHLY.currency }, year: { cents: Math.round(PRO_YEARLY.amount * 100), currency: PRO_YEARLY.currency } }], known: [{ id: "pro", rank: 10, name: "Pro" }] }),
     portalUrl: o.portalUrl ?? "https://creem.io/my-orders/fake-portal",
     redirectAll: false,
     mailFrom: "signin@terno.app",

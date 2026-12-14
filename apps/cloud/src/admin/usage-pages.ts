@@ -121,7 +121,7 @@ const modelName = (r: GroupRow) => html`${r.model ?? "—"} <span class="muted">
 function userTable(o: UsageOverview, rows: UserRow[]): Html {
   if (!rows.length) return html`<p class="muted">No AI this month.</p>`;
   return html`<div class="table-wrap"><table><thead><tr><th>User</th><th class="num">Cost</th><th class="num">Margin</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cache</th><th class="num">All time</th></tr></thead><tbody>${rows.map((r) => {
-    // plan 307: against what their month brings ($12 billed yearly, $15 monthly or not known)
+    // plan 307: against what their month brings (plan 459: $7.92 billed yearly, $11.99 monthly or not known)
     const margin = monthPrice(r.interval) - r.cost_micros;
     return html`<tr><td><a href="${href("/admin/usage/account", { id: r.account_id, month: o.month })}">${r.email ?? r.account_id}</a></td><td class="num">${money(r.cost_micros)}</td><td class="num ${r.paid ? (margin < 0 ? "bad" : "") : "muted"}">${r.paid ? money(margin) : "given"}</td><td class="num">${count(r.requests)}</td><td class="num">${count(r.input_tokens + r.cache_read_tokens + r.cache_write_tokens)}</td><td class="num">${count(r.output_tokens)}</td><td class="num">${pct(cacheRate(r))}</td><td class="num">${money(r.all_cost ?? 0)}</td></tr>`;
   })}</tbody></table></div>${o.more ? html`<p class="muted">The ${TOP} costliest users this month are shown.</p>` : ""}`;
@@ -147,7 +147,7 @@ function trendCharts(points: (Counters & { month: string; users: number })[], cu
   const last = points.find((p) => p.month === current) ?? points.at(-1)!;
   return html`<div class="charts">
     <section><h2>Cost by month</h2><p class="muted">${who}, the last twelve months.</p>${barChart({ label: "AI cost by month", summary: `From ${money(points[0]!.cost_micros)} in ${longMonth(points[0]!.month)} to ${money(last.cost_micros)} in ${longMonth(last.month)}.`, points: costs, format: axisMoney })}</section>
-    <section><h2>Cost per user</h2><p class="muted">The average user's AI against the $${PRO_PRICE_MICROS / 1_000_000} Pro price.</p>${lineChart({ label: "Average AI cost per user by month", summary: `${longMonth(last.month)}: ${last.users ? money(last.cost_micros / last.users) : "no users"} a user, against $${PRO_PRICE_MICROS / 1_000_000}.`, points: perUser, format: axisMoney, reference: { value: PRO_PRICE_MICROS, label: `Pro $${PRO_PRICE_MICROS / 1_000_000}` } })}</section>
+    <section><h2>Cost per user</h2><p class="muted">The average user's AI against the ${money(PRO_PRICE_MICROS)} Pro price.</p>${lineChart({ label: "Average AI cost per user by month", summary: `${longMonth(last.month)}: ${last.users ? money(last.cost_micros / last.users) : "no users"} a user, against $${PRO_PRICE_MICROS / 1_000_000}.`, points: perUser, format: axisMoney, reference: { value: PRO_PRICE_MICROS, label: `Pro ${money(PRO_PRICE_MICROS)}` } })}</section>
   </div>`;
 }
 
@@ -171,7 +171,7 @@ export function usagePage(o: UsageOverview, by: Grouping): PageContent {
       <div class="stats usage">
         ${stat(money(t.cost_micros), "AI cost", `${count(t.requests)} calls`)}
         ${stat(count(o.users), "Users with AI", avg === null ? "—" : `${money(avg)} a user on average`)}
-        ${stat(avg === null ? "—" : money(PRO_PRICE_MICROS - avg), "Margin per user", avg === null ? `against $${PRO_PRICE_MICROS / 1_000_000}` : `${pct((PRO_PRICE_MICROS - avg) / PRO_PRICE_MICROS)} of $${PRO_PRICE_MICROS / 1_000_000}, before fees`)}
+        ${stat(avg === null ? "—" : money(PRO_PRICE_MICROS - avg), "Margin per user", avg === null ? `against ${money(PRO_PRICE_MICROS)}` : `${pct((PRO_PRICE_MICROS - avg) / PRO_PRICE_MICROS)} of ${money(PRO_PRICE_MICROS)}, before fees`)}
         ${stat(pct(cacheRate(t)), "Cache hit rate", "Input tokens read from the cache")}
         ${stat(top ? top.model ?? "—" : "—", "Costliest model", top ? `${money(top.cost_micros)} · ${pct(t.cost_micros > 0 ? top.cost_micros / t.cost_micros : null)} of the cost` : "No AI this month", { name: true })}
         ${stat(count(t.refused), "Refused by the guard", t.errors ? `${count(t.errors)} provider errors` : "No provider errors")}
@@ -220,7 +220,7 @@ export function accountUsagePage(v: AccountView, u: AccountUsage, now: string): 
       <p class="muted">Their AI through Terno, in totals. Metrics only: no content is stored.${paid ? "" : " Their Pro was given, not bought."}</p>
       <div class="stats usage">
         ${stat(money(t.cost_micros), `AI cost in ${short(u.month)}`, `${count(t.requests)} calls${t.refused ? ` · ${count(t.refused)} refused` : ""}`)}
-        ${stat(paid ? money(price - t.cost_micros) : "given", "Margin", paid ? `against $${price / 1_000_000} a month${latest?.interval === "year" ? " (billed yearly)" : ""}` : "No revenue")}
+        ${stat(paid ? money(price - t.cost_micros) : "given", "Margin", paid ? `against ${money(price)} a month${latest?.interval === "year" ? " (billed yearly)" : ""}` : "No revenue")}
         ${stat(pct(cacheRate(t)), "Cache hit rate")}
         ${stat(ms(avgDuration(t)), "Average call", `first byte ${ms(avgFirstByte(t))}`)}
         ${stat(money(u.allTime.cost_micros), "All time", `${count(u.allTime.requests)} calls since ${u.months[0] ? longMonth(u.months[0].month) : "—"}`)}

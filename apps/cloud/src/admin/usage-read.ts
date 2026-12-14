@@ -33,11 +33,11 @@ const SUMS_ERRORS = `${SUMS}, COALESCE(SUM(CASE WHEN outcome IN ('provider_error
 export const ZERO: Counters = Object.fromEntries(COUNTERS.map((k) => [k, 0])) as unknown as Counters;
 
 /** Pro's list price a month, before fees and tax: what each user's cost is set against (plan 85). */
-export const PRO_PRICE_MICROS = 15_000_000;
-/** Plan 307: billed yearly, what a month of it is ($144 / 12) */
-export const PRO_YEARLY_MONTH_MICROS = 12_000_000;
+export const PRO_PRICE_MICROS = 11_990_000;
+/** Plan 307: billed yearly, what a month of it is (plan 459: $94.99 / 12) */
+export const PRO_YEARLY_MONTH_MICROS = Math.round(94_990_000 / 12);
 
-/** What a paying user's month brings, by how their latest Creem subscription is billed (plan 307: $12 a month yearly). */
+/** What a paying user's month brings, by how their latest Creem subscription is billed (plan 459: about $7.92 a month yearly). */
 export const monthPrice = (interval: string | null | undefined): number => (interval === "year" ? PRO_YEARLY_MONTH_MICROS : PRO_PRICE_MICROS);
 /** D1's limit on one database's size */
 export const D1_MAX_BYTES = 10 * 1024 ** 3;

@@ -70,7 +70,7 @@ export function renderPostMarkdown(post: BlogPost): string {
     `- Category: ${cluster.name}`,
     `- Updated: ${post.updatedAt}`,
     `- Reading time: ${post.readMinutes} min`,
-    ...(post.requiresAi ? ["- Availability: Requires AI (Terno Pro at US$15/month or US$144/year, or your own Claude/OpenAI key or local model in Settings -> AI)"] : ["- Availability: Included in the free Terno email app"]),
+    ...(post.requiresAi ? ["- Availability: Requires AI (Terno Pro at US$11.99/month or US$94.99/year, or your own Claude/OpenAI key or local model in Settings -> AI)"] : ["- Availability: Included in the free Terno email app"]),
     "",
     "## Summary",
     "",
@@ -106,7 +106,7 @@ export function renderLlmsTxt(): string {
     WINDOWS_STORE
       ? "- **Platforms:** macOS 13+ (Apple chip and Intel), Windows 10+ (from the Microsoft Store) and Linux (.deb and .rpm, x86-64 and arm64)."
       : "- **Platforms:** macOS 13+ (Apple chip and Intel) and Linux (.deb and .rpm, x86-64 and arm64). Windows is waitlist only.",
-    "- **Pricing:** The email app is free for personal and work use at an organization of any size, with no Terno account and no card. Terno Pro (US$15/month or US$144/year) adds Terno AI (What matters, promises, Follow-ups, People, summaries, drafted replies, Ask your mail, newsletter digest). Without Pro, you can use your own Claude or OpenAI key, or a compatible local model on your computer, in Settings -> AI.",
+    "- **Pricing:** The email app is free for personal and work use at an organization of any size, with no Terno account and no card. Terno Pro (US$11.99/month or US$94.99/year) adds Terno AI (What matters, promises, Follow-ups, People, summaries, drafted replies, Ask your mail, newsletter digest). Without Pro, you can use your own Claude or OpenAI key, or a compatible local model on your computer, in Settings -> AI.",
     "- **Privacy:** Your mail syncs directly between your computer and your mail servers, never through Terno servers (0 Terno servers storing mail). With Terno Pro, each AI feature sends only the text it needs to Anthropic, OpenAI, or TypeSafe AI through Terno's relay, which keeps none of it; Anthropic and OpenAI do not train on API data. You can exclude any account in Settings -> Accounts (`Use AI with this account`).",
     "- **Measured performance (M-series Mac, docs/PERFORMANCE.md):** Backend search RPC ~0.7 ms typical (p95 target <= 5 ms) across 50,000+ messages in 8 accounts; keystroke to results rendered ~9 ms p50 / ~20 ms p95 (3,000 threads); warm start to first mail painted ~0.5 s.",
     "- **AI agents (MCP):** Built-in local MCP server connects Claude Code, Codex, and Claude Desktop in one click via Settings -> Agents -> Connect. Starts Read only by default and works only while Terno is running.",

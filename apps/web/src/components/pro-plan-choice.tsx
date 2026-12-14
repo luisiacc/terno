@@ -34,7 +34,7 @@ export const tierName = (tier: Pick<OfferTier, "name"> | null): string => tier?.
 export interface ProPrices {
   monthly: OfferTier["monthly"];
   yearly: OfferTier["yearly"];
-  /** what a year saves against twelve months, in money ($36 at $15 and $144): said in dollars, not percent, as it lands
+  /** what a year saves against twelve months, in money ($48.89 at $11.99 and $94.99): said in dollars, not percent, as it lands
    * harder (Gemini's and Claude's review, 2026-12-07); 0 when nothing is saved or the two are in different currencies */
   save: number;
   /** the plan's name for the button, null for Pro (its own words) */
