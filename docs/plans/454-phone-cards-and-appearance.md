@@ -72,3 +72,13 @@ Not done: an Android check (no Android build in this round); the settings index'
 
 - A conversation row (cards off) gets 13 pt above and 14 below, from 11 and 12.
 - `rowHair` halves its opacity: light `#1d1c1a12` → `#1d1c1a09`, dark `#ffffff14` → `#ffffff0a`. Only conversations' hairlines use it; settings, What matters and People rows keep `hair`.
+
+## What Codex's code review changed
+
+1. **A long date at the accessibility sizes**: stacked under the name, the date kept to one line and couldn't shrink, so on a narrow phone a card's edge cut its end off. Stacked, it may take two lines; beside the name it still never gives way (`thread-row.test.tsx`).
+2. *(Not changed)* Android's Search placeholder (`ink3`) and the iOS Inbox title's pressed scope (60 %) fall under AA on the canvas. Both predate this plan, placeholders below AA are the owner's choice (2026-12-03), and a press is momentary.
+3. **The lift**: Android draws a box shadow from API 28; below it a card takes an elevation of 1. Dark has no lift at all (`cardShadow` null), not a transparent shadow layer.
+4. **The list test** read the setting through a mock of `list-look`; it now goes through the real `useListCards` from a mocked bootstrap, and checks the list's ground too.
+5. **Back's edge** is `backEdge(inset)` in `swipe-math.ts`, tested as numbers: −24 for a row, −4 for a card 20 pt in.
+6. **The backend test** chooses the sender and preview first, then turns cards on and off and reads them back from a fresh bootstrap.
+7. **HTML mail's test** renders with Paper chosen and checks the ticks reverse.
