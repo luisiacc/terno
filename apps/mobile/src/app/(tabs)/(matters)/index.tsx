@@ -23,6 +23,7 @@ import { LeaveProvider, ROW_IN, ROW_MOVE, ROW_OUT, useLeaving } from "../../../u
 import { useReduceMotion } from "../../../ui/reduce-motion";
 import { snack } from "../../../ui/snack-store";
 import { swipeOpen } from "../../../ui/swipe-open";
+import { type } from "../../../ui/type";
 
 const ASK = { held: [], history: { through: null } };
 
@@ -140,7 +141,7 @@ export default function WhatMatters() {
                   </Animated.View>
                 </View>
               ) : (
-                <Text accessibilityRole="summary" style={[styles.lead, { color: p.sentence }]}>
+                <Text accessibilityRole="summary" style={[type.subhead, styles.lead, { color: p.sentence }]}>
                   {[lead.due, lead.waiting].filter(Boolean).join(" ")}
                 </Text>
               )}
@@ -166,8 +167,8 @@ function Entry({ d, now, first, digest, pills }: { d: Drawn; now: number; first:
 
 const styles = StyleSheet.create({
   content: { paddingBottom: 120 },
-  // the rows' size (plan 450)
-  lead: { fontSize: 15, lineHeight: 20, fontWeight: "500", letterSpacing: -0.23, paddingHorizontal: metrics.gutter, paddingTop: 2, paddingBottom: 16 },
+  // the rows' role, the subhead (plan 450)
+  lead: { fontWeight: "500", paddingHorizontal: metrics.gutter, paddingTop: 2, paddingBottom: 16 },
   pills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, paddingVertical: 18 },
   grow: { flexGrow: 1 },
   sky: { paddingTop: 8, paddingBottom: 20 },

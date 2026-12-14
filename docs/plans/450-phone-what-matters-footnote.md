@@ -19,23 +19,34 @@ Fable 1 ("Footnote"): the when always sits under the sentence as a small line in
 
 ## Design
 
-- **The when always goes under the sentence.** It's 13/18 with 2 px above it, in its tone as today: missed in red and medium, today in the read ink and medium, the rest quiet. It keeps `tabular-nums`. The row's face stays centred on the words and the when together.
-- **The sentence is 15/20**, medium, with -0.23 tracking (iOS's subheadline), 2 px under today's 17. It stays at two lines at most and now gets the full width (about 301 px on a 393 pt phone).
-- **The lead and the newsletters' row follow at 15/20**, so the screen keeps one text size. Earlier's lines take the same shape (when under, faded).
+- **The when always goes under the sentence.** It's the footnote role (iOS 13/18) with 2 px above it, in its tone as today: missed in red and medium, today in the read ink and medium, the rest quiet. It keeps `tabular-nums`. The row's face stays centred on the words and the when together.
+- **The sentence is the subhead role** (`type.subhead`: iOS 15/20 with SF's tracking, Android Material's 14/20 with Roboto's), medium, 2 px under today's 17 on iOS. It stays at two lines at most and now gets the full width (about 301 px on a 393 pt phone).
+- **The lead and the newsletters' row take the subhead too**, so the screen keeps one text size. Earlier's lines take the same shape (when under, faded).
 - Row padding stays at 14 (the owner prefers airy rows). The face stays at 40.
 - Nothing in `packages/client` changes: the when's words and tones are the same.
 
 ## Tests
 
-- `feed-row.tsx` is drawn by React Native styles and has no logic left to test: `whenBeside` leaves it, and its test stays with the person card that still uses it. The row's text (`row-text.test.ts`) doesn't change.
-- Typecheck and lint for apps/mobile, plus `row-text.test.ts` and `row-layout.test.ts`.
+- `ui/feed-row.test.tsx` draws the row without mounting it, as `thread-row.test.tsx` does: every when (short or long, an open item's or an Earlier line's) is in the sentence's column, after it; the sentence is the subhead at two lines; the when is the footnote in its tone (missed red and medium, today in the read ink, the rest quiet). All three tests fail on the row before this plan.
+- `whenBeside` leaves the row; its test stays with the person card, which still uses it. The row's words (`row-text.test.ts`) don't change.
+- Typecheck and lint for apps/mobile.
 - **The simulator** (Release build, light and dark): the five kinds of row (missed, today, waiting, a long when, Earlier) and the newsletters row, aligned with the lead's left edge, nothing clipped.
 
 ## Performance
 
-Style constants only. Rows stay the same in number and no less dense than before.
+Style constants only. Height per row at the default text size, padding included: a one-line sentence stays 68 pt (the when now under it); a two-line sentence with a short when goes from 72 to 88 pt; one with a long when goes from 92 to 88. The sentence's full width means fewer sentences need a second line, which offsets part of that. This is the trade the owner picked (Fable 1, drawn with these heights).
 
 ## Out of scope
 
 - The person card's rows (`screens/person.tsx`), which keep their beside-or-under rule.
 - The desktop's What matters.
+
+## Codex's code review
+
+Five findings, all taken:
+
+1. **The density claim was wrong.** Two-line rows with a short when grow by 16 pt. Performance now gives the real heights.
+2. **SF's tracking on Android.** The sizes were bare numbers with iOS's tracking. The sentence, the lead and the when now use the type roles (`type.subhead`, `type.footnote`), which give Android Material's sizes and Roboto's tracking.
+3. **A stale comment.** The face is centred on the words and their when together, not on the sentence's first line.
+4. **The person card's rule was still credited to What matters** (`row-layout.test.ts`, `screens/person.tsx`). Both now name the person card.
+5. **Nothing caught going back.** `ui/feed-row.test.tsx` now checks where the when goes and the roles. All three of its tests fail on the row before this plan.

@@ -192,7 +192,7 @@ function Item({ item, first, now, tab }: { item: PersonItem; first: boolean; now
           <Text numberOfLines={2} style={[type.callout, { color: when.later ? p.ink2 : p.sentence }]}>
             <Text style={[styles.kind, { color: when.later ? p.ink2 : p.ink }]}>{parts.label}</Text> · {parts.text}
           </Text>
-          {/* a long when goes under the words, never squeezing them (What matters' rule, `whenBeside`) */}
+          {/* a long when goes under the words, never squeezing them (`whenBeside`) */}
           {when.text && !beside ? <Text style={[type.subhead, { color: when.late ? p.danger : p.ink2 }]}>{when.text}</Text> : null}
         </View>
         {when.text && beside ? <Text style={[type.subhead, { color: when.late ? p.danger : p.ink2 }]}>{when.text}</Text> : null}

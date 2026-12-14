@@ -20,6 +20,7 @@ import { RowStill, RowSurface as Surface } from "./row-surface";
 import { feedRowText, type FeedLineText, type FeedOpenText } from "./row-text";
 import { useLeave } from "./leaving";
 import { SwipeRow } from "./swipe-row";
+import { type } from "./type";
 
 /**
  * One of What matters' rows on the phone (plan 375 §4), the desktop's feed item (plan 324) in the platform's manner: the
@@ -79,7 +80,7 @@ function LineView({ text }: { text: FeedLineText }) {
         <Avatar initials={initials(text.from)} color={NEUTRAL} />
       )}
       <Sentence when={text.when} whenStyle={{ color: p.ink2 }}>
-        <Text numberOfLines={2} style={[styles.sentence, { color: p.ink2 }, text.done && styles.struck]}>
+        <Text numberOfLines={2} style={[type.subhead, { color: p.ink2 }, text.done && styles.struck]}>
           {text.sentence}
         </Text>
       </Sentence>
@@ -94,7 +95,7 @@ function OpenView({ text }: { text: FeedOpenText }) {
     <View style={styles.line}>
       <Avatar initials={text.face.initials} color={colorOf(text.face.seed)} email={text.face.email} icon={text.face.icon} />
       <Sentence when={text.when.text} whenStyle={whenStyle(text.when.tone, text.later, p)}>
-        <Text numberOfLines={2} style={[styles.sentence, styles.medium, { color: p.sentence }]}>
+        <Text numberOfLines={2} style={[type.subhead, styles.medium, { color: p.sentence }]}>
           {text.sentence}
           {text.also ? <Text style={styles.regular}> {text.also}</Text> : null}
         </Text>
@@ -108,7 +109,7 @@ function Sentence({ when, whenStyle: ink, children }: { when: string | null; whe
   return (
     <View style={styles.words}>
       {children}
-      {when ? <Text style={[styles.when, ink]}>{when}</Text> : null}
+      {when ? <Text style={[type.footnote, styles.when, ink]}>{when}</Text> : null}
     </View>
   );
 }
@@ -174,7 +175,7 @@ export function DigestItem({ digest, first }: { digest: DigestRow; first: boolea
         <View style={[styles.mark, { backgroundColor: p.fill }]}>
           <Icon name="newsletters" size={20} color={p.ink2} />
         </View>
-        <Text numberOfLines={1} style={[styles.sentence, styles.words, styles.medium, { color: p.sentence }]}>
+        <Text numberOfLines={1} style={[type.subhead, styles.words, styles.medium, { color: p.sentence }]}>
           {label}
         </Text>
         <Icon name="next" size={14} color={p.ink3} />
@@ -186,16 +187,15 @@ export function DigestItem({ digest, first }: { digest: DigestRow; first: boolea
 const styles = StyleSheet.create({
   // plan 385 §2: room on a phone; the open, Earlier and newsletter rows share it
   row: { paddingHorizontal: metrics.gutter, paddingVertical: 14 },
-  // the sentence's first line on the face's middle; a second falls below it
+  // the face on the middle of the words and their when
   line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: metrics.face },
   words: { flex: 1, minWidth: 0 },
   faded: { opacity: 0.45 },
-  // plan 450: iOS's subheadline, 2 px under the body size the rows had
-  sentence: { fontSize: 15, lineHeight: 20, letterSpacing: -0.23 },
   medium: { fontWeight: "500" },
   regular: { fontWeight: "400" },
   struck: { textDecorationLine: "line-through" },
-  when: { fontSize: 13, lineHeight: 18, letterSpacing: -0.08, marginTop: 2, fontVariant: ["tabular-nums"] },
+  // plan 450: the words are the subhead (iOS 15/20, 2 pt under the body they were), the when a footnote under them
+  when: { marginTop: 2, fontVariant: ["tabular-nums"] },
   check: { width: metrics.face, height: metrics.face, borderRadius: metrics.face / 2, alignItems: "center", justifyContent: "center" },
   mark: { width: metrics.face, height: metrics.face, borderRadius: 10, alignItems: "center", justifyContent: "center" },
 });
