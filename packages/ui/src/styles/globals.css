@@ -184,7 +184,8 @@
   --ease-motion: var(--motion-ease);
   --ease-drawer: var(--motion-ease-drawer);
   --ease-spring: var(--motion-ease-spring);
-  --ease-exit: var(--motion-ease-in);
+  /* plan 460: exits ease out too: what leaves goes at once, it never lingers on a slow start */
+  --ease-exit: var(--motion-ease);
 
   /* the radius ladder (macOS: 4 · 6 controls and rows · 8 menus and tiles · 12 draft and toasts · 16 dialogs and palette) */
   --radius-sm: var(--ds-radius-sm);
@@ -206,6 +207,7 @@
   /* surfaces that grow (drafts, messages), small pops, and exits */
   --motion-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --motion-ease-spring: linear(0, 0.2 8%, 0.62 20%, 0.94 34%, 1.03 47%, 1.01 64%, 1);
+  /* the code chip's choreography only: exits ease out (plan 460) */
   --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
 
   /* one device pixel on retina */

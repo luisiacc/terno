@@ -75,7 +75,7 @@ function Row({ label, htmlFor, children, hidden, note, remove, subject }: { labe
             <TooltipTrigger
               render={
                 // light: there on the row's hover or while you're in it, on the first line's centre, on the far right beside a short From; its glyph ends where the To row's Bcc does
-                <CloseButton label={remove.label} data-testid={remove.testId} disabled={remove.disabled} onClick={remove.onRemove} className="-mr-0.5 mt-[9px] ml-auto self-start opacity-0 transition-opacity duration-fast group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-reveal:opacity-100" />
+                <CloseButton label={remove.label} data-testid={remove.testId} disabled={remove.disabled} onClick={remove.onRemove} className="-mr-0.5 mt-[9px] ml-auto self-start opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-reveal:opacity-100" />
               }
             />
             <TooltipContent>{remove.label}</TooltipContent>

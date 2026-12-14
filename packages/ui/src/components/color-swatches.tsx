@@ -27,7 +27,7 @@ function ColorSwatch({
       data-slot="color-swatch"
       aria-label={label}
       className={cn(
-        "group/swatch relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent)] transition-transform outline-none hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "group/swatch relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--foreground)_10%,transparent)] transition-[scale] outline-none hover:scale-110 press:scale-95 focus-visible:ring-2 focus-visible:ring-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className
       )}
       style={color ? { backgroundColor: color, ...style } : style}

@@ -14,7 +14,7 @@ import { act, fitting } from "~/lib/actions";
 import { motionMs } from "~/lib/appearance";
 import { isExclusivelyIn, moveToCategory } from "~/lib/categorize";
 import { DragController, newIds, payloadFor, type DropId, type PointerLike, type TargetRect } from "~/lib/drag";
-import { dimRows, flashDrop } from "~/lib/flash";
+import { dimRows, flashDrop, motionToken } from "~/lib/flash";
 import { moveToFolder } from "~/lib/folder-move";
 import { factsOf, listingFolder, parseFolderRef, refusalText, refusesFolder, type DragFacts } from "~/lib/folder-rules";
 import { snack } from "~/lib/snack";
@@ -130,7 +130,7 @@ function flyGhost(id: DropId, at?: number) {
   const duration = Math.min(Math.round(ms * 1.33), 100);
   const from = ghost.style.transform;
   const to = `translate3d(${dot.left + dot.width / 2 - 6}px, ${dot.top + dot.height / 2 - 6}px, 0) scale(0.25)`;
-  const fly = ghost.animate([{ transform: from, opacity: 1 }, { transform: to, opacity: 0 }], { duration, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "forwards" });
+  const fly = ghost.animate([{ transform: from, opacity: 1 }, { transform: to, opacity: 0 }], { duration, easing: motionToken("--motion-ease") || "ease-out", fill: "forwards" });
   fly.onfinish = () => {
     hideGhost();
     fly.cancel();

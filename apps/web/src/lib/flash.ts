@@ -164,7 +164,7 @@ export function motionNow(): number {
 }
 
 /** A motion token's value (WAAPI can't read a var()): the curves have one source, globals.css */
-const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+export const motionToken = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /**
  * Plans 195–198: the one arrival. From 4 px below and transparent to settled, at --motion-slow on the motion ease (the
@@ -178,7 +178,7 @@ export function arrive(el: Element | null, { spring = false, inPlace = false }: 
   if (!el || ms === 0) return;
   for (const a of el.getAnimations()) if (a.id === "arrive") a.cancel();
   const frames = inPlace ? [{ translate: "0 4px" }, { translate: "0 0" }] : [{ opacity: 0, translate: "0 4px" }, { opacity: 1, translate: "0 0" }];
-  el.animate(frames, { id: "arrive", duration: Math.min(Math.round(ms * 1.33), 100), easing: token(spring ? "--motion-ease-spring" : "--motion-ease") || "ease-out" });
+  el.animate(frames, { id: "arrive", duration: Math.min(Math.round(ms * 1.33), 100), easing: motionToken(spring ? "--motion-ease-spring" : "--motion-ease") || "ease-out" });
 }
 
 /** Plan 195: rows that just arrived at the list's top (the others slide down: armReflow, before the commit). */
@@ -282,7 +282,7 @@ export function slideIn(ids: readonly number[]): void {
   // the new rows come down with the row under them, edge to edge (a slide still running: from where that row is painted)
   const under = moved.filter((r) => r.top >= line).sort((a, b) => a.top - b.top)[0];
   const lead = under ? before.rows.get(under.id)!.top - under.top : -shift;
-  const easing = token("--motion-ease-drawer") || "ease-out";
+  const easing = motionToken("--motion-ease-drawer") || "ease-out";
   for (const r of laid) {
     const was = before.rows.get(r.id);
     const fades = fresh.has(r.id);
@@ -309,7 +309,7 @@ let stopSettling: (() => void) | null = null;
 
 /** Plan 352: a slide still running goes to rest over `ms` from where it's painted (its place, clip and fade), on the motion ease. */
 function settleSlides(list: HTMLElement, ms: number): void {
-  const easing = token("--motion-ease") || "ease-out";
+  const easing = motionToken("--motion-ease") || "ease-out";
   for (const row of listRows(list)) {
     const slide = row.getAnimations().find((a) => a.id === SLIDE_IN);
     if (!slide) continue;
