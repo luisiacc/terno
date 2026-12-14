@@ -29,7 +29,7 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-async function setup(o: { syncIntervalMs?: number; accounts?: number; kind?: "imap" | "gmail"; offlineRetryMs?: number; createFails?: number; autoSync?: boolean } = {}) {
+async function setup(o: { syncIntervalMs?: number; accounts?: number; kind?: "imap" | "gmail"; offlineRetryMs?: number; createFails?: number; autoSync?: boolean; delays?: number[]; made?: (p: Scripted) => void } = {}) {
   const providers = new Map<number, Scripted>();
   let createFails = o.createFails ?? 0;
   const registry: ProviderRegistry = {
@@ -62,6 +62,7 @@ async function setup(o: { syncIntervalMs?: number; accounts?: number; kind?: "im
         async close() {},
       };
       providers.set(ctx.account.id, p);
+      o.made?.(p);
       return p;
     },
     async verifyImap() {},
@@ -79,7 +80,7 @@ async function setup(o: { syncIntervalMs?: number; accounts?: number; kind?: "im
     autoSync: o.autoSync ?? true,
     syncIntervalMs: o.syncIntervalMs ?? 3_600_000,
     onNetworkReset: () => void resets++,
-    connectivity: { delays: [150, 300, 600], settleMs: 30, offlineRetryMs: o.offlineRetryMs ?? 60_000 },
+    connectivity: { delays: o.delays ?? [150, 300, 600], settleMs: 30, offlineRetryMs: o.offlineRetryMs ?? 60_000 },
   });
   await backend.store.ready;
   const ids: number[] = [];
@@ -584,7 +585,8 @@ describe("plan 451: sync.details", () => {
 
 describe("plan 451 (Codex critique 1): the poll and a slow failing pass", () => {
   it("a poll during a running pass queues nothing: a failure waits its retry's backoff, never a pass at once", async () => {
-    const t = await setup({ syncIntervalMs: 40, accounts: 1 });
+    // the retry a second away (±20 %), far past what a loaded machine adds to the wait below (Codex code review 11)
+    const t = await setup({ syncIntervalMs: 40, accounts: 1, delays: [1000] });
     await t.backend.start();
     const [a] = t.ids as [number];
     await expect.poll(() => t.state(a).status).toBe("idle");
@@ -599,8 +601,66 @@ describe("plan 451 (Codex critique 1): the poll and a slow failing pass", () => 
     p.gate = null;
     open();
     await expect.poll(() => t.backend.syncTrace.snapshot().accounts.get(a)!.passes.at(-1)?.outcome).toBe("retry");
-    // the retry is 150 ms (±20 %) away: nothing runs before it
-    await tick(80);
+    // the retry is 800 ms or more away: no poll runs a pass before it
+    await tick(300);
     expect(p.syncs).toBe(during);
+  });
+
+  it("a poll during a quick check runs a full pass after it, unless the check failed: then the retry waits (Codex code review 4)", async () => {
+    // the poll by hand (no timer racing the quick check), and a quick check admitted as a focused window's would be
+    const t = await setup({ syncIntervalMs: 3_600_000, accounts: 1, delays: [1000] });
+    const inside = t.backend as unknown as { tick(): Promise<void>; quickAdmitted(id: number): boolean };
+    inside.quickAdmitted = () => true;
+    await t.backend.start();
+    const [a] = t.ids as [number];
+    await expect.poll(() => t.state(a).status).toBe("idle");
+    const p = t.providers.get(a)!;
+    const passes = () => t.backend.syncTrace.snapshot().accounts.get(a)!.passes;
+    const quickCheck = async (fails: boolean) => {
+      let open!: () => void;
+      p.gate = new Promise((r) => (open = r));
+      const quick = t.backend.syncAccount(a, undefined, { quick: true });
+      await expect.poll(() => t.backend.syncTrace.snapshot().accounts.get(a)?.running[0], { timeout: 2000 }).toMatchObject({ quick: true, step: "mail" });
+      await inside.tick();
+      p.up = !fails;
+      p.gate = null;
+      open();
+      await quick;
+    };
+    await quickCheck(false);
+    await expect.poll(() => passes().filter((pass) => !pass.quick).length, { timeout: 2000 }).toBe(2);
+    expect(passes().at(-1)).toMatchObject({ quick: false, outcome: "ok" });
+    await quickCheck(true);
+    expect(passes().at(-1)).toMatchObject({ quick: true, outcome: "retry" });
+    // the retry is 800 ms or more away: the poll's pass waits for it
+    await tick(300);
+    expect(passes().filter((pass) => !pass.quick)).toHaveLength(2);
+  });
+});
+
+describe("plan 451 (Codex code review 1): a background check's cut pass", () => {
+  it("gives back what this run read, never the stored retry a start reads as offline", async () => {
+    let open!: () => void;
+    const t = await setup({ accounts: 1, autoSync: false, made: (p) => void (p.gate = new Promise((r) => (open = r))) });
+    const [a] = t.ids as [number];
+    // the last run stopped mid-retry: the store says reconnecting, with a retry long past
+    sqlDb(t.backend.store).run(
+      "UPDATE accounts SET sync_state = ? WHERE id = ?",
+      JSON.stringify({ status: "offline", syncedSince: null, bodiesPending: 0, lastSyncAt: null, lastError: null, connection: { state: "reconnecting", retryAt: 1 } }),
+      a,
+    );
+    await t.backend.start();
+    const behind = new AbortController();
+    const pass = t.backend.syncAccount(a, undefined, { signal: behind.signal });
+    await expect.poll(() => t.backend.syncTrace.snapshot().accounts.get(a)?.running[0]?.step, { timeout: 2000 }).toBe("mail");
+    // iOS's time is up: the check closes the pass
+    behind.abort();
+    const p = t.providers.get(a)!;
+    p.failWith = () => new DOMException("closed", "AbortError");
+    p.gate = null;
+    open();
+    await pass;
+    expect(t.backend.syncTrace.snapshot().accounts.get(a)!.passes.at(-1)?.outcome).toBe("background");
+    expect(t.state(a).connection).toEqual({ state: "offline", retryAt: null });
   });
 });

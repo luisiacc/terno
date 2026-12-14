@@ -506,3 +506,24 @@ it("the last chunk before EOF always reaches the caller (a stream closes before 
   expect(await response.text()).toBe('{"historyId":"11"}');
   expect(net.providerPending()).toBe(0);
 });
+
+it("plan 451: the request record keeps an answer's status and a failure's known name; another name, or one that throws, is 'failed', and the slot comes back", async () => {
+  let fail: unknown = null;
+  const net = createNetworkPolicy({ fetch: async () => { if (fail) throw fail; return new Response("{}", { status: 200 }); } });
+  const request = net.fetchProvider(await policy(), descriptor);
+  await (await request("https://gmail.googleapis.com/a")).text();
+  fail = new DOMException("no answer", "TimeoutError");
+  await expect(request("https://gmail.googleapis.com/b")).rejects.toBeTruthy();
+  // Codex code review 6: an error's name is anyone's text, and its getter may throw
+  fail = Object.assign(new Error("x"), { name: "someone@example.com" });
+  await expect(request("https://gmail.googleapis.com/c")).rejects.toBeTruthy();
+  fail = Object.defineProperty(new Error("x"), "name", { get() { throw new Error("no"); } });
+  await expect(request("https://gmail.googleapis.com/d")).rejects.toBeTruthy();
+  const seen = net.providerRequests();
+  expect(seen.recent.map((r) => r.outcome)).toEqual([200, "TimeoutError", "failed", "failed"]);
+  expect(seen.recent.every((r) => r.endpoint === "gmail-api")).toBe(true);
+  expect(JSON.stringify(seen)).not.toContain("example.com");
+  expect(JSON.stringify(seen)).not.toContain("googleapis");
+  expect(seen.inFlight).toEqual([]);
+  expect(net.providerPending()).toBe(0);
+});

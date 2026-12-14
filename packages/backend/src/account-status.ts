@@ -80,6 +80,11 @@ export class AccountStatus {
   get policyPaused(): boolean { return this.policy !== undefined; }
   get policyRevision(): number { return this.recovery; }
 
+  /** plan 451: the status and connection as this run holds them (a start's normalizing included), before any failure's */
+  held(): Pick<AccountSyncState, "status" | "connection"> {
+    return { status: this.state.status, connection: this.state.connection ?? null };
+  }
+
   project(): AccountSyncState {
     const { lastErrorSecret: _secret, ...rest } = this.state;
     const state = { ...rest, ...(this.auth ? { authRequired: true, authScope: this.auth.scope } : {}) };

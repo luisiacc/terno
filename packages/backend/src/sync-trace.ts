@@ -53,13 +53,16 @@ export const PASSES_KEPT = 8;
 
 const RAN: ReadonlySet<PassStep> = new Set(["observation", "mail", "folders", "finishing"]);
 
+interface AccountRecord {
+  /** usually one; a capture retry queues one behind the running pass */
+  now: PassNow[];
+  done: PassDone[];
+}
+
 export class SyncTrace {
   private readonly words: NetWord[] = [];
-  /** usually one; a capture retry queues one behind the running pass */
-  private readonly now = new Map<number, PassNow[]>();
-  private readonly done = new Map<number, PassDone[]>();
-  /** bumped by `forget`: a removed account's late passes write nothing */
-  private readonly generations = new Map<number, number>();
+  /** a removed account's record goes, and its passes still running hold the old one: they write nothing anyone reads */
+  private readonly records = new Map<number, AccountRecord>();
   constructor(private readonly clock: () => number) {}
 
   network(online: boolean, reason: NetReason): void {
@@ -70,9 +73,9 @@ export class SyncTrace {
   /** a pass of the account began (it may wait behind a folder change first) */
   begin(accountId: number, quick: boolean): PassHandle {
     const at = this.clock();
-    const generation = this.generations.get(accountId) ?? 0;
+    const record = this.record(accountId);
     const pass: PassNow = { startedAt: at, step: "waiting", stepAt: at, quick, said: null };
-    this.now.set(accountId, [...(this.now.get(accountId) ?? []), pass]);
+    record.now.push(pass);
     let settled = false;
     return {
       step: (step) => {
@@ -86,12 +89,9 @@ export class SyncTrace {
       settle: (threw) => {
         if (settled) return;
         settled = true;
-        if ((this.generations.get(accountId) ?? 0) !== generation) return;
-        const running = (this.now.get(accountId) ?? []).filter((p) => p !== pass);
-        if (running.length) this.now.set(accountId, running);
-        else this.now.delete(accountId);
+        record.now = record.now.filter((p) => p !== pass);
         // a throw after an outcome was said is the throw (the outcome's own work failed)
-        this.record(accountId, { startedAt: pass.startedAt, endedAt: this.clock(), step: pass.step, outcome: threw ? "threw" : (pass.said ?? (RAN.has(pass.step) ? "stale" : "skipped")), quick: pass.quick });
+        this.keep(record, { startedAt: pass.startedAt, endedAt: this.clock(), step: pass.step, outcome: threw ? "threw" : (pass.said ?? (RAN.has(pass.step) ? "stale" : "skipped")), quick: pass.quick });
       },
     };
   }
@@ -99,28 +99,37 @@ export class SyncTrace {
   /** a pass asked for that never began */
   refused(accountId: number, outcome: "paused" | "gone", quick: boolean): void {
     const at = this.clock();
-    this.record(accountId, { startedAt: at, endedAt: at, step: "waiting", outcome, quick });
+    this.keep(this.record(accountId), { startedAt: at, endedAt: at, step: "waiting", outcome, quick });
+  }
+
+  /**
+   * The account's lifetime was replaced (a sign-in, a reconnect): its passes running now belong to the old provider and
+   * no longer hold the account (Codex code review 5). They leave what's running; one that ends late still says how.
+   */
+  retire(accountId: number): void {
+    const record = this.records.get(accountId);
+    if (record) record.now = [];
   }
 
   /** the account was removed: what it kept goes, and its passes still running write nothing */
   forget(accountId: number): void {
-    this.generations.set(accountId, (this.generations.get(accountId) ?? 0) + 1);
-    this.now.delete(accountId);
-    this.done.delete(accountId);
+    this.records.delete(accountId);
   }
 
   snapshot(): { network: NetWord[]; accounts: Map<number, { running: PassNow[]; passes: PassDone[] }> } {
     const accounts = new Map<number, { running: PassNow[]; passes: PassDone[] }>();
-    for (const id of new Set([...this.now.keys(), ...this.done.keys()])) {
-      accounts.set(id, { running: (this.now.get(id) ?? []).map((p) => ({ ...p })), passes: (this.done.get(id) ?? []).map((p) => ({ ...p })) });
-    }
+    for (const [id, record] of this.records) accounts.set(id, { running: record.now.map((p) => ({ ...p })), passes: record.done.map((p) => ({ ...p })) });
     return { network: this.words.map((w) => ({ ...w })), accounts };
   }
 
-  private record(accountId: number, pass: PassDone): void {
-    const list = this.done.get(accountId) ?? [];
-    list.push(pass);
-    if (list.length > PASSES_KEPT) list.shift();
-    this.done.set(accountId, list);
+  private record(accountId: number): AccountRecord {
+    let record = this.records.get(accountId);
+    if (!record) this.records.set(accountId, (record = { now: [], done: [] }));
+    return record;
+  }
+
+  private keep(record: AccountRecord, pass: PassDone): void {
+    record.done.push(pass);
+    if (record.done.length > PASSES_KEPT) record.done.shift();
   }
 }

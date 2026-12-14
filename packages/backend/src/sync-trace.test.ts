@@ -74,4 +74,29 @@ describe("plan 451: the sync trace", () => {
     trace.begin(1, false).settle(false);
     expect(trace.snapshot().accounts.get(1)!.passes).toHaveLength(1);
   });
+
+  it("Codex code review 5: a replaced lifetime's pass leaves what's running, and says how it ended when it does", () => {
+    const trace = new SyncTrace(() => 0);
+    const old = trace.begin(1, false);
+    old.step("mail");
+    trace.retire(1);
+    expect(trace.snapshot().accounts.get(1)!.running).toEqual([]);
+    const fresh = trace.begin(1, false);
+    old.settle(false);
+    expect(trace.snapshot().accounts.get(1)!.running).toHaveLength(1);
+    expect(trace.snapshot().accounts.get(1)!.passes.map((p) => p.outcome)).toEqual(["stale"]);
+    fresh.settle(false);
+  });
+
+  it("Codex code review 12: removing accounts again and again keeps nothing of them", () => {
+    const trace = new SyncTrace(() => 0);
+    for (let id = 1; id <= 1000; id++) {
+      const pass = trace.begin(id, false);
+      trace.forget(id);
+      pass.settle(false);
+    }
+    expect(trace.snapshot().accounts.size).toBe(0);
+    expect((trace as unknown as { records: Map<number, unknown> }).records.size).toBe(0);
+  });
 });
+

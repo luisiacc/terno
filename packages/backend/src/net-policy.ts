@@ -53,6 +53,17 @@ export interface ProviderRequestsSeen {
 
 /** plan 451: provider requests remembered for `sync.details` */
 const RECENT_REQUESTS = 12;
+const FAILURE_NAMES: ReadonlySet<string> = new Set(["TimeoutError", "AbortError", "TypeError", "NetworkError", "RequestNotDispatchedError", "ProviderCooldownError", "ProviderError", "SyntaxError"]);
+
+/** How a request failed, from a known list (Codex code review 6: an error's name is anyone's text); never throws. */
+function failureName(error: unknown): string {
+  try {
+    const name = (error as { name?: unknown } | null)?.name;
+    return typeof name === "string" && FAILURE_NAMES.has(name) ? name : "failed";
+  } catch {
+    return "failed";
+  }
+}
 
 export type LookupAll = (host: string) => Promise<{ address: string; family: number }[]>;
 
@@ -364,7 +375,7 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
                 if (before !== availability()) options.providerChanged?.();
                 // React Native's Request drops `redirect`, and Expo's fetch reads it from the init first (Astra's plan 379 review)
                 sent = baseFetch(request, { redirect: "error" });
-              } catch (error) { free(); throw error; }
+              } catch (error) { free(); seen(entry, failureName(error)); throw error; }
               return sent.then((response) => {
                 entry.answered = response.status;
                 seen(entry, response.status);
@@ -375,8 +386,8 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
                 else done();
                 return response;
               }, (error: unknown) => {
-                seen(entry, error instanceof Error || error instanceof DOMException ? error.name : "failed");
                 free();
+                seen(entry, failureName(error));
                 throw error;
               });
             }, Date.now);

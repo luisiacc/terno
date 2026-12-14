@@ -408,7 +408,7 @@ export interface HostInfo {
  */
 export interface SyncDetails {
   at: number;
-  /** the backend's word on the network, its reconnect count, and Google's request slots in flight */
+  /** the backend's word on the network, its reconnect count, Google's request slots in flight, and whether a sync pass's (background) request may start */
   online: boolean;
   epoch: number;
   providerPending: number;
