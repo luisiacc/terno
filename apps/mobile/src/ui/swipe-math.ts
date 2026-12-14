@@ -11,6 +11,15 @@ export interface SwipeSides {
   width: number;
 }
 
+/** the screen's leading edge belongs to Back: a swipe that starts this close to it is the stack's */
+export const EDGE = 24;
+
+/**
+ * The row's gesture's left exclusion: Back's edge measured from the screen's, so a row `inset` from it (a card's margin,
+ * plan 454) gives up only what's left of the edge, never its own first 24 pt as well (Codex's critique, 1)
+ */
+export const backEdge = (inset: number): number => -Math.max(0, EDGE - inset);
+
 /** past this share of the row, letting go does the act */
 export const FULL = 0.5;
 /** the act's line clears that side's buttons by at least this much */

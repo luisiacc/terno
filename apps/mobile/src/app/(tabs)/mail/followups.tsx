@@ -13,6 +13,7 @@ import { usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions } from "../../../ui/header-actions";
 import { Loading } from "../../../ui/kit";
+import { groundOptions, listGround, useListCards } from "../../../ui/list-look";
 import { ThreadRow } from "../../../ui/thread-row";
 
 /**
@@ -22,6 +23,9 @@ import { ThreadRow } from "../../../ui/thread-row";
  */
 export default function Followups() {
   const p = usePalette();
+  // plan 454: as cards on the canvas where the phone's setting says
+  const cards = useListCards();
+  const ground = listGround(p, cards);
   const boot = useBoot();
   const shown = boot !== null && followupsShown(aiOffer(boot));
   // plan 419: the Mail scope's (one account's, a Space's), as the menu's number
@@ -31,23 +35,23 @@ export default function Followups() {
   useLeaveWhen(boot !== null && !shown);
   return (
     <>
-      <Stack.Screen options={{ title: t("followups.title") }} />
+      <Stack.Screen options={{ title: t("followups.title"), ...groundOptions(ground) }} />
       <HeaderActions compose={{ accountId: scope.accountId }} />
       {!data && !error ? (
-        <Loading label={t("followups.title")} />
+        <Loading label={t("followups.title")} ground={ground} />
       ) : (
         <FlashList
           contentInsetAdjustmentBehavior="automatic"
-          style={{ backgroundColor: p.bg }}
-          contentContainerStyle={styles.content}
+          style={{ backgroundColor: ground }}
+          contentContainerStyle={cards ? styles.cards : styles.content}
           data={data?.items ?? []}
           keyExtractor={(x) => String(x.id)}
           ListEmptyComponent={<Empty inList text={error ?? t("followups.empty")} />}
-          renderItem={({ item, index }) => <ThreadRow thread={item} tab="mail" first={index === 0} icons />}
+          renderItem={({ item, index }) => <ThreadRow thread={item} tab="mail" first={index === 0} icons card={cards} />}
         />
       )}
     </>
   );
 }
 
-const styles = StyleSheet.create({ content: { flexGrow: 1 } });
+const styles = StyleSheet.create({ content: { flexGrow: 1 }, cards: { flexGrow: 1, paddingTop: 6 } });

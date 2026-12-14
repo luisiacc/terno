@@ -26,7 +26,7 @@ export const FAV_KIND = "favFolders";
  * The phone's preview lines are the phone's own (plan 423, owner 2026-12-12). The sidebar's Accounts collapsed and the
  * accounts kept in view are this Mac's layout, by account id (plan 443).
  */
-export const DEVICE_ONLY = ["devAi", "phonePreviewLines", "phoneSenderLine", "localMode", "remoteImages", "agents", "syncWindowDays", "errorReports", "senderIcons", "contactPhotos", "dockBadge", "notifications", "notificationPreview", "aiCategorizeWidened", "customThemes", "favoriteFolders", "sidebarAccountsFolded", "sidebarPinnedAccounts"] as const satisfies readonly (keyof General)[];
+export const DEVICE_ONLY = ["devAi", "phonePreviewLines", "phoneSenderLine", "phoneListCards", "localMode", "remoteImages", "agents", "syncWindowDays", "errorReports", "senderIcons", "contactPhotos", "dockBadge", "notifications", "notificationPreview", "aiCategorizeWidened", "customThemes", "favoriteFolders", "sidebarAccountsFolded", "sidebarPinnedAccounts"] as const satisfies readonly (keyof General)[];
 type DeviceOnly = (typeof DEVICE_ONLY)[number];
 export type SyncedName = Exclude<keyof General, DeviceOnly>;
 

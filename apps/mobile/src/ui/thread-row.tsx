@@ -17,7 +17,7 @@ import { ContextRow, type MenuEntry } from "./context-row";
 import { Icon } from "./icon";
 import { marked, markedParts, markStyle } from "./marked";
 import { useOwnedMenu } from "./menu-store";
-import { RowStill } from "./row-surface";
+import { RowCard, RowStill } from "./row-surface";
 import { threadRowText, type RowSearch, type ThreadRowText } from "./row-text";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
 import { ACT, actOn, threadMenu } from "./thread-menu";
@@ -36,7 +36,8 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
  * count, a paperclip, the date) over the subject or under the preview by the phone's setting (Settings → General → List),
  * the subject at the sender's size and in its ink (the owner, 2026-12-13: the name never faded), told apart by weight, then the preview's lines the setting asks (plan 423: none,
  * one or two). A faint hairline from the gutter parts it from the row above unless it's `first` (the owner, 2026-12-13,
- * after plan 427 had none), in every list of conversations. It opens in the stack of the tab it's listed in
+ * after plan 427 had none), in every list of conversations, or with `card` it's a card of its own (plan 454: the phone's
+ * setting, which its list reads). It opens in the stack of the tab it's listed in
  * (`tab`), so Back returns here. One control for VoiceOver, named by `threadLabel` (sender first whatever the order on
  * screen). With `acts` it swipes (leading: read or unread; trailing: More, and Archive, or Delete, Restore, Not spam by
  * where it is) and has a menu on a long press, on the swipe's More and as VoiceOver's actions: read, star, then the acts
@@ -45,7 +46,7 @@ const swipeColor = (action: ThreadAction, p: Palette) => (action === "trash" || 
  * `match`, its words marked, and the `excerpt` it matched in when its own words don't show why it's there. `icons`: the
  * list asks for website icons (plan 445: Mail's lists and Follow-ups; never a person's page, where people stay initials).
  */
-export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, inert = false, match = null, excerpt, icons = false }: { thread: ThreadSummary; tab: ListTab; first: boolean; acts?: RowActs; inert?: boolean; match?: RowMatch | null; excerpt?: string | undefined; icons?: boolean }) {
+export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, inert = false, match = null, excerpt, icons = false, card = false }: { thread: ThreadSummary; tab: ListTab; first: boolean; acts?: RowActs; inert?: boolean; match?: RowMatch | null; excerpt?: string | undefined; icons?: boolean; card?: boolean }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -81,22 +82,24 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   // once a render: the name and the look are the same words (Astra's plan 386 code review, 5)
   const search: RowSearch | null = match ? { match, excerpt } : null;
   const text = threadRowText(thread, preview, search);
-  return (
-    <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more}>
-      <ContextRow href={inert ? null : href} menu={menu} style={styles.row} first={first} hair="text" label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} />
+  const row = (
+    <SwipeRow id={thread.id} leading={leading} trailing={trailing} more={more} inset={card ? metrics.gutter : 0}>
+      <ContextRow href={inert ? null : href} menu={menu} style={card ? styles.card : styles.row} first={first} hair="text" card={card} label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
+        <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} inset={card ? metrics.cardInset : metrics.gutter} />
       </ContextRow>
     </SwipeRow>
   );
+  return card ? <RowCard>{row}</RowCard> : row;
 });
 
 /**
  * The row's look from its conversation and its words alone (plan 386): the live row draws it inside its swipe and menu, the
  * onboarding's and Settings' previews still. Props only: no router, client or boot. The unread dot sits in the gutter on
  * the first line, whichever that is, so every text edge stays on the margin. `match`: a search's words, marked in the
- * sender's name, the subject and the line under it (plan 428); the line itself is `text`'s.
+ * sender's name, the subject and the line under it (plan 428); the line itself is `text`'s. `inset`: the text's margin,
+ * the row's gutter or a card's (plan 454), where the dot is centred.
  */
-export function ThreadRowView({ thread, text, sender = "above", match = null, icons = false }: { thread: ThreadSummary; text: ThreadRowText; sender?: PhoneSenderLine; match?: RowMatch | null; icons?: boolean }) {
+export function ThreadRowView({ thread, text, sender = "above", match = null, icons = false, inset = metrics.gutter }: { thread: ThreadSummary; text: ThreadRowText; sender?: PhoneSenderLine; match?: RowMatch | null; icons?: boolean; inset?: number }) {
   const p = usePalette();
   const { from, date, subject, preview: line } = text;
   const mark = match ? markStyle(p) : MARKLESS;
@@ -104,7 +107,7 @@ export function ThreadRowView({ thread, text, sender = "above", match = null, ic
   // squeezes the name out on a narrow phone (Astra's plan 427 code review, 1); the count stays by the name, whose it is
   // (under it, "6 Dec 10" read as a date)
   const stacked = useWindowDimensions().fontScale >= STACK_SCALE;
-  const dot = thread.unread ? <View style={[styles.dot, { backgroundColor: p.unread }]} /> : null;
+  const dot = thread.unread ? <View style={[styles.dot, { start: -(inset + DOT) / 2, backgroundColor: p.unread }]} /> : null;
   const name = (
     <>
       {sender === "above" && dot}
@@ -123,7 +126,9 @@ export function ThreadRowView({ thread, text, sender = "above", match = null, ic
   const meta = (
     <>
       {thread.hasAttachments && <Icon name="attachment" size={12} color={p.byline} />}
-      <Text numberOfLines={1} style={[styles.small, styles.keep, !stacked && styles.date, { color: p.byline }]}>
+      {/* stacked (accessibility sizes) the date may take two lines rather than be cut off, a card's narrower edge most of
+          all (Codex's code review of plan 454, 1); beside the name it never gives way */}
+      <Text numberOfLines={stacked ? 2 : 1} style={[styles.small, stacked ? styles.dateUnder : [styles.keep, styles.date], { color: p.byline }]}>
         {date}
       </Text>
     </>
@@ -161,13 +166,14 @@ export function ThreadRowView({ thread, text, sender = "above", match = null, ic
   );
 }
 
-/** The row as a picture (plan 386's onboarding preview, plan 427's in Settings): the live row's surface and look, nothing to press or say */
-export function ThreadRowStill({ thread, first, preview = 2, sender = "above" }: { thread: ThreadSummary; first: boolean; preview?: PreviewLines; sender?: PhoneSenderLine }) {
-  return (
-    <RowStill style={styles.row} first={first} hair="text">
-      <ThreadRowView thread={thread} text={threadRowText(thread, preview)} sender={sender} />
+/** The row as a picture (plan 386's onboarding preview, plan 427's in Settings): the live row's surface and look (a card's, plan 454), nothing to press or say */
+export function ThreadRowStill({ thread, first, preview = 2, sender = "above", card = false, cardMargin }: { thread: ThreadSummary; first: boolean; preview?: PreviewLines; sender?: PhoneSenderLine; card?: boolean; cardMargin?: number }) {
+  const row = (
+    <RowStill style={card ? styles.card : styles.row} first={first} hair="text" card={card}>
+      <ThreadRowView thread={thread} text={threadRowText(thread, preview)} sender={sender} inset={card ? metrics.cardInset : metrics.gutter} />
     </RowStill>
   );
+  return card ? <RowCard {...(cardMargin === undefined ? {} : { margin: cardMargin })}>{row}</RowCard> : row;
 }
 
 const MARKLESS = {};
@@ -180,7 +186,8 @@ const STACK_SCALE = 1.5;
 const track = (sf: number) => (Platform.OS === "ios" ? sf : 0);
 
 const styles = StyleSheet.create({
-  row: { paddingTop: 11, paddingBottom: 12, paddingHorizontal: metrics.gutter },
+  // a little more room than plan 427's 11 / 12 (the owner, 2026-12-14, plan 454)
+  row: { paddingTop: 13, paddingBottom: 14, paddingHorizontal: metrics.gutter },
   // subject and sender at one size and ink (iOS's subhead), a point over the preview: weight tells them apart
   text: { fontSize: 15, lineHeight: 20, letterSpacing: track(-0.24) },
   bold: { fontWeight: "600" },
@@ -191,10 +198,12 @@ const styles = StyleSheet.create({
   // the count and the date never wrap or give way: the name does (Neon's critique, 11)
   keep: { flexShrink: 0 },
   date: { marginStart: "auto", paddingStart: 5 },
+  dateUnder: { flexShrink: 1 },
   subjectUnder: { marginTop: 4 },
   // under the name, on its edge past the face
   metaUnder: { marginStart: FACE + 7, marginTop: 2 },
   snippet: { fontSize: 14, lineHeight: 19, letterSpacing: track(-0.12) },
-  // in the gutter, centred on the first line whatever its height (Dynamic Type)
-  dot: { position: "absolute", start: -(metrics.gutter + DOT) / 2, top: "50%", marginTop: -DOT / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
+  card: { paddingTop: 12, paddingBottom: 13, paddingHorizontal: metrics.cardInset },
+  // in the margin (`inset` from the text), centred on the first line whatever its height (Dynamic Type)
+  dot: { position: "absolute", top: "50%", marginTop: -DOT / 2, width: DOT, height: DOT, borderRadius: DOT / 2 },
 });

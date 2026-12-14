@@ -22,6 +22,7 @@ import { ConnectionLine } from "../../../ui/connection-line";
 import { barTitled } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { InboxTitle } from "../../../ui/inbox-title";
+import { listGround, useListCards } from "../../../ui/list-look";
 import { MailboxMenu } from "../../../ui/mailbox-menu";
 import { PillTabs } from "../../../ui/pill-tabs";
 import { ThreadList } from "../../../ui/thread-list";
@@ -40,6 +41,9 @@ export default function Inbox() {
   const boot = useBoot();
   const scope = useMailScope();
   const header = useHeaderHeight();
+  // plan 454: the bar, the pills and the lists on one ground, the canvas under cards
+  const cards = useListCards();
+  const ground = listGround(p, cards);
   // the pills' unread, by the lists' own rules (plan 419, Codex review 3)
   const parts = useRpc("counts.inboxParts", boot ? scope.reads : null, ["counts", "changed"]).data;
   // Promotions is a pill where the backend reads it as one (Astra's review, 8); until it answers, by the same rule here
@@ -78,11 +82,11 @@ export default function Inbox() {
   const openMenu = useCallback(() => setMenu(true), []);
   return (
     <>
-      <Stack.Screen options={barTitled(title, p)} />
+      <Stack.Screen options={barTitled(title, p, ground)} />
       <InboxTitle title={title} scope={scope.label} open={menu} onPress={openMenu} />
       <HeaderActions search compose={compose} settings />
-      <View style={[styles.page, { backgroundColor: p.bg }]}>
-        {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} />}
+      <View style={[styles.page, { backgroundColor: ground }]}>
+        {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} cards={cards} />}
         {shown.map((x) => (
           <View key={`${key}:${x}`} style={[styles.page, x !== pill && styles.hidden]}>
             <PillList pill={x} reads={scope.reads} arriving={x === "main" ? arriving : undefined} active={x === pill} />

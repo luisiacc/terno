@@ -2,14 +2,14 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 /** A list row's surface, rendered by hand: a finger landing readies the opening's haptic (plan 437 §11) */
-const h = vi.hoisted(() => ({ readied: [] as string[], pressed: [] as boolean[] }));
-vi.mock("react-native", () => ({ Pressable: "Pressable", View: "View", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 } }));
+const h = vi.hoisted(() => ({ readied: [] as string[], pressed: [] as boolean[], lift: "lift" as string | null }));
+vi.mock("react-native", () => ({ Platform: { OS: "ios", Version: "26.1" }, Pressable: "Pressable", View: "View", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 } }));
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useState: (v: unknown) => [v, (n: boolean) => void h.pressed.push(n)] }));
 vi.mock("../lib/haptics", () => ({ readyHaptic: (name: string) => void h.readied.push(name) }));
-vi.mock("../theme", () => ({ usePalette: () => ({ hair: "hair", rowHair: "row-hair" }), metrics: { hairInset: 16, gutter: 20 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ hair: "hair", rowHair: "row-hair", bg: "bg", card: "card", cardShadow: h.lift }), metrics: { hairInset: 16, gutter: 20 } }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: (p: boolean) => p }));
 
-const { RowSurface } = await import("./row-surface");
+const { RowCard, RowStill, RowSurface } = await import("./row-surface");
 
 function* elements(node: ReactNode): Generator<ReactElement<Record<string, unknown>>> {
   if (Array.isArray(node)) for (const n of node) yield* elements(n);
@@ -38,5 +38,38 @@ describe("a row's hairline", () => {
     const flat = (e: ReturnType<typeof hair>) => Object.assign({}, ...(e!.props.style as object[]));
     expect(flat(hair({ first: false, hair: "text" }))).toMatchObject({ left: 20, backgroundColor: "row-hair" });
     expect(flat(hair({ first: false }))).toMatchObject({ left: 16, backgroundColor: "hair" });
+  });
+});
+
+describe("plan 454: a card", () => {
+  const flat = (style: unknown) => Object.assign({}, ...([style].flat(2).filter(Boolean) as object[]));
+  it("a card's surface paints the card and draws no hairline, live or as a picture, first or not", () => {
+    for (const first of [true, false]) {
+      const live = [...elements(RowSurface({ label: "Ada", first, card: true, onPress: () => {}, children: null }))];
+      expect(live.find((e) => e.type === "View")).toBeUndefined();
+      expect(flat(live.find((e) => e.type === "Pressable")!.props.style).backgroundColor).toBe("card");
+      const still = [...elements(RowStill({ first, card: true, children: null }))];
+      expect(still.filter((e) => e.type === "View")).toHaveLength(1);
+      expect(flat(still[0]!.props.style).backgroundColor).toBe("card");
+    }
+    // a row, as before: the page's ground and its hairline
+    const row = [...elements(RowStill({ first: false, children: null }))];
+    expect([flat(row[0]!.props.style).backgroundColor, row.length]).toEqual(["bg", 2]);
+  });
+
+  it("the card sits on the page's margins with the lift; its inner frame clips to the same corners", () => {
+    const outer = RowCard({ children: null }) as ReactElement<Record<string, unknown>>;
+    expect(flat(outer.props.style)).toMatchObject({ marginHorizontal: 20, backgroundColor: "card", boxShadow: "0 1px 3px lift" });
+    const inner = outer.props.children as ReactElement<Record<string, unknown>>;
+    expect(flat(inner.props.style)).toMatchObject({ overflow: "hidden", borderRadius: flat(outer.props.style).borderRadius });
+    expect(flat((RowCard({ margin: 12, children: null }) as ReactElement<Record<string, unknown>>).props.style).marginHorizontal).toBe(12);
+  });
+
+  it("no lift where the palette has none (dark): no shadow layer at all (Codex's code review, 3)", () => {
+    h.lift = null;
+    const style = flat((RowCard({ children: null }) as ReactElement<Record<string, unknown>>).props.style);
+    h.lift = "lift";
+    expect(style).not.toHaveProperty("boxShadow");
+    expect(style).not.toHaveProperty("elevation");
   });
 });

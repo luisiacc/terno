@@ -20,7 +20,7 @@ vi.mock("../lib/haptics", () => ({
   haptic: { press: () => void felt.push("press"), pop: () => void felt.push("pop") },
   readyHaptic: (name: string) => void felt.push(`ready:${name}`),
 }));
-vi.mock("../theme", () => ({ usePalette: () => ({ pill: "pill", fill: "fill" }), metrics: { gutter: 20 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ pill: "pill", fill: "fill", card: "card" }), metrics: { gutter: 20 } }));
 vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 vi.mock("./type", () => ({ type: {} }));
 
@@ -40,8 +40,8 @@ const tabs = [
 ] as const;
 
 /** each pill's Pressable, as the row's `Pill`s draw them */
-function pressables(chosen: "main" | "newsletters", onChoose: (k: string) => void = () => {}) {
-  const pills = [...elements(PillTabs({ tabs, chosen, onChoose, label: "Inbox" }))].filter((e) => e.type === Pill);
+function pressables(chosen: "main" | "newsletters", onChoose: (k: string) => void = () => {}, cards = false) {
+  const pills = [...elements(PillTabs({ tabs, chosen, onChoose, label: "Inbox", cards }))].filter((e) => e.type === Pill);
   return pills.map((pill) => [...elements(Pill(pill.props as Parameters<typeof Pill>[0]))].find((e) => e.type === "Pressable")!);
 }
 
@@ -145,5 +145,16 @@ describe("plan 419 §2, plan 437 §4: the pills", () => {
 
   it("each pill's target is 44 pt tall round its 32 pt pill (Astra's review of plan 419, 13)", () => {
     for (const pill of pressables("main")) expect((pill.props.style as { minHeight: number }).minHeight).toBeGreaterThanOrEqual(44);
+  });
+
+  it("plan 454: on the cards' canvas the others sit on the card's color, and a press steps the fill down with the words whole", () => {
+    const [main, newsletters] = pressables("main", () => {}, true);
+    const surface = (pressable: ReactElement<Record<string, unknown>>, pressed: boolean) => [...elements(drawn(pressable, pressed))].find((e) => e.type === "GlassView" || e.type === "View")!;
+    const fill = (e: ReactElement<Record<string, unknown>>) => (e.props.style as { backgroundColor: string }[])[1]!.backgroundColor;
+    expect(fill(surface(newsletters!, false))).toBe("card");
+    expect(fill(surface(newsletters!, true))).toBe("fill");
+    expect(drawn(newsletters!, true).props.style).toContainEqual(expect.objectContaining({ opacity: 1 }));
+    // the chosen one is the bar's glass as before
+    expect(surface(main!, false).props.tintColor).toBe("pill");
   });
 });

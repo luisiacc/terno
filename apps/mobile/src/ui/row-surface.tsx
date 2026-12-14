@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from "react-native";
 import { readyHaptic } from "../lib/haptics";
 import { metrics, usePalette, type Palette } from "../theme";
 import { ripple, showsPressed } from "./kit";
@@ -11,7 +11,7 @@ import { ripple, showsPressed } from "./kit";
  * the row's own state. A finger landing readies the opening's haptic (plan 437 §11): most rows open a conversation, and a
  * readying nothing uses lapses on its own. `hair`: the hairline's look, past the face by default (`RowHair`).
  */
-export function RowSurface({ label, style, actions, onAction, onLongPress, onPress, first, hair = "face", busy = false, children }: { label: string; style?: StyleProp<ViewStyle>; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onLongPress?: () => void; onPress?: () => void; first: boolean; hair?: RowHair; busy?: boolean; children: ReactNode }) {
+export function RowSurface({ label, style, actions, onAction, onLongPress, onPress, first, hair = "face", busy = false, card = false, children }: { label: string; style?: StyleProp<ViewStyle>; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onLongPress?: () => void; onPress?: () => void; first: boolean; hair?: RowHair; busy?: boolean; card?: boolean; children: ReactNode }) {
   const p = usePalette();
   const [pressed, setPressed] = useState(false);
   return (
@@ -29,24 +29,49 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
         readyHaptic("open");
       }}
       onPressOut={() => setPressed(false)}
-      style={[style, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}
+      style={[style, { backgroundColor: showsPressed(pressed) ? p.fill : card ? p.card : p.bg }]}
     >
-      {!first && hairline(hair, p)}
+      {!first && !card && hairline(hair, p)}
       {children}
     </Pressable>
   );
 }
 
 /**
- * A row's surface as a picture (plan 386's onboarding previews): the same ground and hairline, nothing to press, and hidden
- * from screen readers (the page's words carry the meaning).
+ * A row's surface as a picture (plan 386's onboarding previews): the same ground and hairline (a card's, plan 454),
+ * nothing to press, and hidden from screen readers (the page's words carry the meaning).
  */
-export function RowStill({ style, first, hair = "face", children }: { style?: StyleProp<ViewStyle>; first: boolean; hair?: RowHair; children: ReactNode }) {
+export function RowStill({ style, first, hair = "face", card = false, children }: { style?: StyleProp<ViewStyle>; first: boolean; hair?: RowHair; card?: boolean; children: ReactNode }) {
   const p = usePalette();
   return (
-    <View style={[style, { backgroundColor: p.bg }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {!first && hairline(hair, p)}
+    <View style={[style, { backgroundColor: card ? p.card : p.bg }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {!first && !card && hairline(hair, p)}
       {children}
+    </View>
+  );
+}
+
+/**
+ * The card's lift: a box shadow, which Android draws from API 28; below it an elevation of 1, its nearest (Codex's code
+ * review of plan 454, 3)
+ */
+const lift = (color: string): ViewStyle => (Platform.OS === "android" && Number(Platform.Version) < 28 ? { elevation: 1 } : { boxShadow: `0 1px 3px ${color}` });
+
+/** a card's corners, and the room between two cards */
+const CARD_RADIUS = 18;
+const CARD_GAP = 8;
+
+/**
+ * Plan 454: a row drawn as a card (the phone's setting, Settings → Appearance): rounded, on the page's margins, a gap under it instead of a hairline, and a
+ * faint lift in light (a box shadow: iOS and Android alike). The inner frame clips what's inside (a swipe's buttons, the
+ * pressed fill) to the card's corners; the lift sits on the outer one, which a clip would cut. `margin`: from the page's
+ * edge, the screen's gutter in a list (Settings' picture, already inside its group, takes less).
+ */
+export function RowCard({ margin = metrics.gutter, children }: { margin?: number; children: ReactNode }) {
+  const p = usePalette();
+  return (
+    <View style={[styles.card, { marginHorizontal: margin, backgroundColor: p.card }, p.cardShadow ? lift(p.cardShadow) : null]}>
+      <View style={styles.cardClip}>{children}</View>
     </View>
   );
 }
@@ -62,5 +87,7 @@ function hairline(kind: RowHair, p: Palette) {
 }
 
 const styles = StyleSheet.create({
+  card: { marginBottom: CARD_GAP, borderRadius: CARD_RADIUS, borderCurve: "continuous" },
+  cardClip: { borderRadius: CARD_RADIUS, borderCurve: "continuous", overflow: "hidden" },
   hair: { position: "absolute", top: 0, left: metrics.hairInset, right: 0, height: StyleSheet.hairlineWidth },
 });

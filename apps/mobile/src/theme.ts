@@ -29,7 +29,13 @@ export type Palette = {
   ink2: string;
   ink3: string;
   hair: string;
-  /** a hairline between conversations (the owner, 2026-12-13): fainter than `hair`, there to part the rows, not to draw boxes */
+  /** a list of cards' page (plan 454: conversations as cards): deeper than `grouped`, so a white card stands off it */
+  canvas: string;
+  /** a conversation's card on `canvas` */
+  card: string;
+  /** the card's faint lift: light only, where the step from the page is small; none (null) in dark */
+  cardShadow: string | null;
+  /** a hairline between conversations (the owner, 2026-12-13): fainter than `hair`, there to part the rows, not to draw boxes; halved again 2026-12-14 (plan 454) */
   rowHair: string;
   fill: string;
   /** plan 419: the chosen soft pill under accent ink (10:1 light, 6:1 dark) */
@@ -78,12 +84,15 @@ const light: Palette = {
   bg: "#ffffff",
   grouped: "#f6f5f2",
   cell: "#ffffff",
+  canvas: "#f1f0ec",
+  card: "#ffffff",
+  cardShadow: "#1d1c1a14",
   ink: "#1d1c1a",
   inkRead: "#2e2c29",
   ink2: "#5e5b53",
   ink3: "#5e5b5399",
   hair: "#1d1c1a1f",
-  rowHair: "#1d1c1a12",
+  rowHair: "#1d1c1a09",
   fill: "#f3f2ef",
   pill: "#e4ebf3",
   accent: "#1e3553",
@@ -113,12 +122,15 @@ const dark: Palette = {
   bg: "#171717",
   grouped: "#101010",
   cell: "#202020",
+  canvas: "#0d0d0d",
+  card: "#1e1e1e",
+  cardShadow: null,
   ink: "#ededed",
   inkRead: "#dadada",
   ink2: "#aaaaaa",
   ink3: "#aaaaaa99",
   hair: "#ffffff1c",
-  rowHair: "#ffffff14",
+  rowHair: "#ffffff0a",
   fill: "#2b2b2b",
   pill: "#1f303a",
   accent: "#4bb6f2",
@@ -154,6 +166,8 @@ export const metrics = {
   face: 40,
   /** where a row's hairline starts: under the text, past the face (gutter + face + 12) */
   hairInset: 72,
+  /** a card's text from its edge (plan 454): the unread dot sits in this margin */
+  cardInset: 16,
   /**
    * The tab bar's height over the safe area's bottom inset: UIKit's 49 (the floating iOS 26 bar sits on the inset), or
    * Material 3's 80 dp navigation bar, which pads itself for the gesture area edge to edge (plan 384, Neon 7)

@@ -75,6 +75,23 @@ describe("appearance settings", () => {
     expect((await client.call("settings.update", { phonePreviewLines: 0 })).phoneSenderLine).toBe("below");
   });
 
+  it("the phone's cards start off, take a boolean, and are apart from its other row settings (plan 454)", async () => {
+    const { client } = await setup();
+    expect((await client.call("app.bootstrap", {})).settings.phoneListCards).toBe(false);
+    for (const on of [true, false]) expect((await client.call("settings.update", { phoneListCards: on })).phoneListCards).toBe(on);
+    for (const bad of ["true", 1, null]) expect(await errorOf(client.call("settings.update", { phoneListCards: bad as never }))).toMatchObject({ code: "BAD_REQUEST" });
+    // the other row settings chosen first, so a cards change that reset them would show (Codex's code review, 6)
+    await client.call("settings.update", { phoneSenderLine: "below", phonePreviewLines: 0 });
+    await client.call("settings.update", { phoneListCards: true });
+    const on = (await client.call("app.bootstrap", {})).settings;
+    expect([on.phoneListCards, on.phoneSenderLine, on.phonePreviewLines]).toEqual([true, "below", 0]);
+    await client.call("settings.update", { phoneListCards: false });
+    const off = (await client.call("app.bootstrap", {})).settings;
+    expect([off.phoneListCards, off.phoneSenderLine, off.phonePreviewLines]).toEqual([false, "below", 0]);
+    await client.call("settings.update", { phoneListCards: true });
+    expect((await client.call("settings.update", { phoneSenderLine: "above" })).phoneListCards).toBe(true);
+  });
+
   it("every new field round-trips", async () => {
     const { backend, client } = await setup();
     const next = await client.call("settings.update", { lightTheme: "solarized-light", darkTheme: "custom:mi-nord", customThemes: [nord], motionMs: 0, htmlMailAppearance: "paper", theme: "light" });

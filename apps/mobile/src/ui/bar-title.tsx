@@ -12,10 +12,10 @@ import { type } from "./type";
  * out, Android's own start slot. Plan 425: the options are the same object while the title and the bar's color are (a new
  * one is set on the navigator again, which re-renders its header).
  */
-export function barTitled(title: string, p: Palette) {
-  const key = `${p.bg} ${title}`;
+export function barTitled(title: string, p: Palette, bg: string = p.bg) {
+  const key = `${bg} ${title}`;
   let options = titled.get(key);
-  if (!options) titled.set(key, (options = titledOptions(title, p.bg)));
+  if (!options) titled.set(key, (options = titledOptions(title, bg)));
   return options;
 }
 const titledOptions = (title: string, bg: string) => ({ title, headerLargeTitleEnabled: false, headerTransparent: false, headerTitle: "", headerShadowVisible: false, headerStyle: { backgroundColor: bg } }) as const;

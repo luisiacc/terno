@@ -54,6 +54,8 @@ const ICONS = {
   about: { ios: "info.circle", android: "info" },
   // plan 437: Settings → Sounds & Haptics
   sound: { ios: "speaker.wave.2", android: "volume_up" },
+  // plan 454: Settings → Appearance
+  appearance: { ios: "circle.lefthalf.filled", android: "contrast" },
   setup: { ios: "hand.wave", android: "waving_hand" },
   write: { ios: "sparkles", android: "auto_awesome" },
   pen: { ios: "pencil.line", android: "edit" },

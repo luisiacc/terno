@@ -11,3 +11,18 @@ it("plan 428: a search's mark holds the ink at AA, and the row's own tones stay 
     expect(contrast(p.mark, p.bg)).toBeGreaterThanOrEqual(1.25);
   }
 });
+
+it("plan 454: a card holds the row's every tone at AA, pressed too, stands off its canvas, and a mark stands off it", () => {
+  for (const p of Object.values(palettes)) {
+    for (const ink of [p.ink, p.inkRead, p.byline, p.snippet, p.ink2]) {
+      expect(contrast(ink, p.card)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(ink, p.fill)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(p.unread, p.card)).toBeGreaterThanOrEqual(3);
+    expect(contrast(p.card, p.canvas)).toBeGreaterThanOrEqual(1.1);
+    expect(contrast(p.mark, p.card)).toBeGreaterThanOrEqual(1.25);
+    // the pills on the canvas: their words on the card's color and on the chosen tint
+    expect(contrast(p.ink2, p.card)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p.accent, p.pill)).toBeGreaterThanOrEqual(4.5);
+  }
+});

@@ -12,7 +12,7 @@ export const showsPressed = (pressed: boolean): boolean => pressed && Platform.O
 /**
  * Plan 397 §1: the phone's small controls, drawn once. `Pill` is the quiet outlined pill (What matters' Earlier, Try
  * Again); `filled` is the tinted one (a reader's answer, Go to Inbox). `Loading` is the system's spinner in the middle
- * of a screen, named for VoiceOver.
+ * of a screen, named for VoiceOver, on the page's ground (`ground`: a list's own, plan 454).
  */
 export function Pill({ label, icon, onPress, filled = false, expanded, disabled = false }: { label: string; icon?: IconName; onPress: () => void; filled?: boolean; expanded?: boolean; disabled?: boolean }) {
   const p = usePalette();
@@ -37,10 +37,10 @@ export function Pill({ label, icon, onPress, filled = false, expanded, disabled 
   );
 }
 
-export function Loading({ label }: { label: string }) {
+export function Loading({ label, ground }: { label: string; ground?: string }) {
   const p = usePalette();
   return (
-    <View style={[styles.wait, { backgroundColor: p.bg }]}>
+    <View style={[styles.wait, { backgroundColor: ground ?? p.bg }]}>
       <ActivityIndicator accessibilityLabel={label} />
     </View>
   );

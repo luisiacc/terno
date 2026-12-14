@@ -7,6 +7,8 @@ import { useEffect, useMemo } from "react";
 import { useBoot } from "../../../lib/boot";
 import { namedReads, useMailScope } from "../../../lib/mail-scope";
 import { folderOfParam, type MailboxParams } from "../../../routes";
+import { usePalette } from "../../../theme";
+import { groundOptions, listGround, useListCards } from "../../../ui/list-look";
 import { ThreadList } from "../../../ui/thread-list";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { HeaderActions } from "../../../ui/header-actions";
@@ -25,6 +27,9 @@ export default function Mailbox() {
   // plan 419: every account's list is the Mail scope's (a folder names its own account, while it's in the scope)
   const scope = useMailScope();
   const boot = useBoot();
+  const p = usePalette();
+  // plan 454: the list's ground, the canvas under cards
+  const cards = useListCards();
   const reads = namedReads(scope, named);
   // (before the accounts are known nothing is outside)
   const outside = reads === null && boot !== null;
@@ -46,7 +51,7 @@ export default function Mailbox() {
   const arriving = inbox && boot && inboxArriving(scope.accounts, accountId) ? t("firstSync.title") : undefined;
   return (
     <>
-      <Stack.Screen options={{ title }} />
+      <Stack.Screen options={{ title, ...groundOptions(listGround(p, cards)) }} />
       <HeaderActions compose={{ accountId }} />
       {outside ? null : <ThreadList source={source} tab="mail" label={title} empty={t(inbox ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={<ConnectionLine />} />}
     </>

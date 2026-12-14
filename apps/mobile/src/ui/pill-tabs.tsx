@@ -23,13 +23,13 @@ export interface PillTab<K extends string> {
  * frosted fallback by itself under Reduce Transparency. The row scrolls sideways when it doesn't fit (large type, longer
  * words). The list under it swaps without motion: peers, not a push.
  */
-export function PillTabs<K extends string>({ tabs, chosen, onChoose, label }: { tabs: readonly PillTab<K>[]; chosen: K; onChoose: (key: K) => void; label: string }) {
+export function PillTabs<K extends string>({ tabs, chosen, onChoose, label, cards = false }: { tabs: readonly PillTab<K>[]; chosen: K; onChoose: (key: K) => void; label: string; cards?: boolean }) {
   const p = usePalette();
   return (
-    <View style={[styles.bar, { backgroundColor: p.bg }]}>
+    <View style={[styles.bar, { backgroundColor: cards ? p.canvas : p.bg }]}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityRole="tablist" accessibilityLabel={label}>
         {tabs.map((tab) => (
-          <Pill key={tab.key} tab={tab} on={tab.key === chosen} onChoose={() => onChoose(tab.key)} />
+          <Pill key={tab.key} tab={tab} on={tab.key === chosen} onChoose={() => onChoose(tab.key)} cards={cards} />
         ))}
       </ScrollView>
     </View>
@@ -57,7 +57,7 @@ export const RELEASE = [
  * Never by whether it's chosen by then: a quick tap's press-out comes up to 130 ms after its press (React Native's
  * shortest press), when the pill is already the chosen one (Codex's review of §11, 11).
  */
-export function Pill({ tab, on, onChoose }: { tab: PillTab<string>; on: boolean; onChoose: () => void }) {
+export function Pill({ tab, on, onChoose, cards = false }: { tab: PillTab<string>; on: boolean; onChoose: () => void; cards?: boolean }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const scale = useSharedValue(1);
@@ -101,13 +101,15 @@ export function Pill({ tab, on, onChoose }: { tab: PillTab<string>; on: boolean;
           </Text>
         );
         return (
-          <Animated.View style={[{ opacity: pressed && !on ? 0.7 : 1 }, squished]}>
+          // plan 454: on the cards' canvas a pressed pill's fill steps down and its words stay whole (dimmed, they fell
+          // under AA there: Codex's critique, 5)
+          <Animated.View style={[{ opacity: pressed && !on && !cards ? 0.7 : 1 }, squished]}>
             {on && GLASS ? (
               <GlassView glassEffectStyle="regular" tintColor={p.pill} style={styles.pill}>
                 {words}
               </GlassView>
             ) : (
-              <View style={[styles.pill, { backgroundColor: on ? p.pill : p.fill }]}>{words}</View>
+              <View style={[styles.pill, { backgroundColor: on ? p.pill : cards ? (pressed ? p.fill : p.card) : p.fill }]}>{words}</View>
             )}
           </Animated.View>
         );

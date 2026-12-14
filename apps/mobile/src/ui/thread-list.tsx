@@ -16,6 +16,7 @@ import type { ListTab } from "../routes";
 import { usePalette } from "../theme";
 import { Empty } from "./empty";
 import { FailedLine } from "./failed-line";
+import { listGround, useListCards } from "./list-look";
 import { listSight, SightContext } from "./list-sight";
 import { useFlashListMotion } from "./list-motion";
 import { swipeOpen } from "./swipe-open";
@@ -30,7 +31,8 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * With `place` its rows act (swipes, menu) through the list. A failure says so in words with Retry, below the rows shown
  * (a later page that couldn't be had: Astra's step 2 review, 16) or in their place. The pull's indicator stays until the
  * list's answer has come, and a check or an ask that failed is said the same way (plan 400, Astra's review 12). `header`
- * sits over the rows (Search's Ask row, plan 380). Rows after the first carry a faint hairline (the owner, 2026-12-13).
+ * sits over the rows (Search's Ask row, plan 380). Rows after the first carry a faint hairline (the owner, 2026-12-13),
+ * or each is a card on the canvas where the phone's setting says (plan 454).
  * `active` false (a pill not chosen, plan 425): the rows are frozen as they were (nothing under them renders, the scroll
  * stays) and the list notes changes instead of asking; the freeze is under `usePaged`, so the pause still reaches it, and
  * under the list's `Sight`, so a timer in its header hears it too (Codex code review, 8). `inert`: the rows shown aren't
@@ -42,6 +44,7 @@ import { ThreadRow, type RowActs } from "./thread-row";
  */
 export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, active = true, inert = false, searches = false }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; active?: boolean; inert?: boolean; searches?: boolean }) {
   const p = usePalette();
+  const cards = useListCards();
   const [sight] = useState(listSight);
   useEffect(() => sight.set(active), [sight, active]);
   const client = useClient();
@@ -75,7 +78,8 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
     [wantSeen],
   );
   const acts = useMemo<RowActs | undefined>(() => (place && list ? { place, list } : undefined), [place, list]);
-  const extra = useMemo(() => ({ acts, match, byThread: excerpts.byThread }), [acts, match, excerpts.byThread]);
+  // plan 454: the setting changing redraws the rows FlashList holds, whose data hasn't (Codex's critique, 6)
+  const extra = useMemo(() => ({ acts, match, byThread: excerpts.byThread, cards }), [acts, match, excerpts.byThread, cards]);
   // a row archived or brought back by Undo: the rows below glide into place (list-motion)
   const flash = useFlashListMotion<(typeof items)[number]>();
   const pull = usePull(async () => {
@@ -95,8 +99,8 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
       <FlashList
         ref={flash}
         contentInsetAdjustmentBehavior="automatic"
-        style={{ backgroundColor: p.bg }}
-        contentContainerStyle={styles.content}
+        style={{ backgroundColor: listGround(p, cards) }}
+        contentContainerStyle={cards ? styles.cards : styles.content}
         data={items}
         extraData={extra}
         {...(tracks ? { onViewableItemsChanged: onViewable, viewabilityConfig: VIEWABLE } : {})}
@@ -120,7 +124,7 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
           )
         }
         ListFooterComponent={items.length > 0 && failure ? <FailedLine text={failure} onRetry={pull.retry} /> : null}
-        renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={index === 0} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={item.inSpam || item.inTrash ? undefined : excerpts.byThread.get(item.id)} icons />}
+        renderItem={({ item, index }) => <ThreadRow thread={item} tab={tab} first={index === 0} {...(acts ? { acts } : {})} inert={still} match={match} excerpt={item.inSpam || item.inTrash ? undefined : excerpts.byThread.get(item.id)} icons card={cards} />}
       />
     </Freeze>
     </SightContext.Provider>
@@ -135,5 +139,7 @@ const ROW_WORDS = (t: ThreadSummary) => [t.fromName || t.fromEmail, t.subject, t
 const styles = StyleSheet.create({
   arriving: { marginTop: 14 },
   content: { flexGrow: 1 },
+  // cards: a gap over the first, as between two
+  cards: { flexGrow: 1, paddingTop: 6 },
   wait: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 80 },
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actLine, armedAt, HYSTERESIS, released } from "./swipe-math";
+import { actLine, armedAt, backEdge, HYSTERESIS, released } from "./swipe-math";
 
 // a 390 pt phone: leading one button (82), trailing More and the act (158)
 const S = { left: 82, right: 158, width: 390 };
@@ -45,5 +45,13 @@ describe("plan 399 §2: where a swiped row goes (Astra's UI review, 4)", () => {
     expect(released(-70, 0, S, 0, false, 0)).toEqual({ act: 0, to: 0 });
     expect(released(-120, 900, S, 0, false, -158)).toEqual({ act: 0, to: 0 });
     expect(released(50, -900, S, 0, false, 82)).toEqual({ act: 0, to: 0 });
+  });
+});
+
+describe("plan 454: Back's edge is the screen's", () => {
+  it("a row at the screen's edge gives Back its 24 pt; a card 20 pt in gives up only the 4 left; one past it, none", () => {
+    expect(backEdge(0)).toBe(-24);
+    expect(backEdge(20)).toBe(-4);
+    expect(backEdge(30)).toBe(-0);
   });
 });

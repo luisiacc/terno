@@ -272,6 +272,8 @@ export interface AppSettings {
   phonePreviewLines: PreviewLines;
   /** plan 427: the phone's own too: its rows' sender line over the subject or under the preview */
   phoneSenderLine: PhoneSenderLine;
+  /** plan 454: the phone's own too: its lists of conversations as cards on a tinted page, not rows parted by hairlines */
+  phoneListCards: boolean;
   remoteImages: "ask" | "always";
   ai: AiSettings;
   /** plan 183: off until the user turns it on; what connected agents may do */
@@ -512,8 +514,8 @@ export interface MailboxExport {
   accounts: { id?: number; email: string; kind: Account["kind"]; displayName: string }[];
   categories: Category[];
   filters: Filter[];
-  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
-  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
+  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
+  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -668,6 +670,7 @@ const settingsPatch = z.object({
   previewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   phonePreviewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   phoneSenderLine: z.enum(PHONE_SENDER_LINES).optional(),
+  phoneListCards: z.boolean().optional(),
   remoteImages: z.enum(["ask", "always"]).optional(),
   devAi: z.boolean().optional(),
   ai: z

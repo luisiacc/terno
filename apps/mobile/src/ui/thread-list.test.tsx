@@ -16,6 +16,9 @@ const h = vi.hoisted(() => {
   /** plan 428: what the excerpts ask was for, what it answers, and each row's last props and renders */
   const excerptAsks: number[][] = [];
   return {
+    cards: false,
+    extra: null as unknown,
+    style: null as unknown,
     renders: 0,
     rows: [] as number[],
     inert: [] as boolean[],
@@ -25,7 +28,7 @@ const h = vi.hoisted(() => {
     excerpts: {} as Record<number, string>,
     trashed: new Set<number>(),
     viewable: null as null | ((e: { viewableItems: { item: unknown; index: number }[] }) => void),
-    rowProps: new Map<number, { match: unknown; excerpt: string | undefined; first: boolean }>(),
+    rowProps: new Map<number, { match: unknown; excerpt: string | undefined; first: boolean; card?: boolean }>(),
     rowRenders: new Map<number, number>(),
     setIds: (next: number[]) => (ids = next),
     emit: (p: unknown) => listeners.forEach((l) => l(p)),
@@ -54,8 +57,10 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
 }));
 vi.mock("@shopify/flash-list", () => ({
-  FlashList: (p: { data: { id: number }[]; ListHeaderComponent?: ReactNode; onViewableItemsChanged?: typeof h.viewable; renderItem: (x: { item: { id: number }; index: number }) => ReactNode }) => {
+  FlashList: (p: { data: { id: number }[]; extraData?: unknown; style?: unknown; ListHeaderComponent?: ReactNode; onViewableItemsChanged?: typeof h.viewable; renderItem: (x: { item: { id: number }; index: number }) => ReactNode }) => {
     h.renders++;
+    h.extra = p.extraData;
+    h.style = p.style;
     h.viewable = p.onViewableItemsChanged ?? null;
     h.rows = p.data.map((x) => x.id);
     return createElement("ul", null, p.ListHeaderComponent, p.data.map((item, index) => createElement("li", { key: item.id }, p.renderItem({ item, index }))));
@@ -64,16 +69,18 @@ vi.mock("@shopify/flash-list", () => ({
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
 vi.mock("../lib/use-shown", () => ({ useShown: () => true }));
 vi.mock("../lib/use-pull", () => ({ checkForMail: async () => true, usePull: () => ({ refreshing: false, failed: false, onRefresh() {}, retry() {} }) }));
-vi.mock("../theme", () => ({ usePalette: () => ({ bg: "#fff" }) }));
+vi.mock("../theme", () => ({ usePalette: () => ({ bg: "#fff", canvas: "#eee" }) }));
+// plan 454: the setting as the bootstrap gives it, read through the real `list-look` (Codex's code review, 4)
+vi.mock("../lib/boot", () => ({ useBoot: () => ({ settings: { phoneListCards: h.cards } }) }));
 vi.mock("./empty", () => ({ Empty: () => null }));
 vi.mock("./failed-line", () => ({ FailedLine: () => null }));
 vi.mock("./list-motion", () => ({ useFlashListMotion: () => ({ current: null }) }));
 vi.mock("./swipe-open", () => ({ swipeOpen: { closeAny() {} } }));
 vi.mock("./thread-row", async () => ({
   // memoized as the real row is, so a test can count which rows render
-  ThreadRow: (await import("react")).memo((p: { thread: { id: number }; first: boolean; inert: boolean; match?: unknown; excerpt?: string }) => {
+  ThreadRow: (await import("react")).memo((p: { thread: { id: number }; first: boolean; inert: boolean; match?: unknown; excerpt?: string; card?: boolean }) => {
     h.inert.push(p.inert);
-    h.rowProps.set(p.thread.id, { match: p.match, excerpt: p.excerpt, first: p.first });
+    h.rowProps.set(p.thread.id, { match: p.match, excerpt: p.excerpt, first: p.first, card: p.card });
     h.rowRenders.set(p.thread.id, (h.rowRenders.get(p.thread.id) ?? 0) + 1);
     return createElement("span", null, p.thread.id);
   }),
@@ -91,6 +98,7 @@ const list = (active: boolean, empty = "Nothing", extra: { header?: ReturnType<t
   createElement(ThreadList, { source: SOURCE, tab: "mail", label: "Inbox", empty, active, ...extra });
 
 beforeEach(() => {
+  h.cards = false;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
@@ -123,6 +131,31 @@ describe("the rows' hairlines (the owner, 2026-12-13)", () => {
     h.emit({ threadIds: [3], views: true });
     await settle();
     expect([h.rows, firsts()]).toEqual([[3, 1, 2], [true, false, false]]);
+  });
+});
+
+describe("cards (plan 454)", () => {
+  it("the setting turned on redraws the rows it holds as cards, with no new ask; a frozen pill takes it when chosen again", async () => {
+    await act(async () => root.render(list(true)));
+    await settle();
+    const before = h.extra;
+    expect(h.rows.map((id) => h.rowProps.get(id)!.card)).toEqual([false, false]);
+    const asked = h.asked.length;
+    h.cards = true;
+    await act(async () => root.render(list(true)));
+    expect(h.extra).not.toBe(before);
+    expect(h.rows.map((id) => h.rowProps.get(id)!.card)).toEqual([true, true]);
+    expect(h.style).toEqual({ backgroundColor: "#eee" });
+    expect(h.asked).toHaveLength(asked);
+    // out of sight, it changes back: nothing renders until the pill is chosen, then the rows are rows again
+    await act(async () => root.render(list(false)));
+    const frozen = h.renders;
+    h.cards = false;
+    await act(async () => root.render(list(false)));
+    expect(h.renders).toBe(frozen);
+    await act(async () => root.render(list(true)));
+    expect(h.rows.map((id) => h.rowProps.get(id)!.card)).toEqual([false, false]);
+    expect(h.style).toEqual({ backgroundColor: "#fff" });
   });
 });
 

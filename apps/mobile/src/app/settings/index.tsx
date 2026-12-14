@@ -16,7 +16,7 @@ import { type } from "../../ui/type";
 
 /**
  * Settings (plan 397 §6, design 09): who you are (in the sample mail, what it is and the way to your own: plan 379 §3), then
- * Mail (Accounts, Spaces with two accounts or more, General, AI: plan 380, Storage: plan 383), Sorting (Categories, Rules:
+ * Mail (Accounts, Spaces with two accounts or more, General, Appearance: plan 454, AI: plan 380, Storage: plan 383), Sorting (Categories, Rules:
  * plan 382), Writing (Signatures, Snippets) and App (About Terno, Show Setup Again: plan 400). A section comes when what it opens is built (no dead
  * rows). The card opens My Account: Terno Pro and the account's devices (plan 380 §3).
  *
@@ -61,6 +61,7 @@ export default function Settings() {
             <Row first icon="accounts" label={t("settings.tab.accounts")} value={formatNumber(boot.accounts.length)} accessory={{ kind: "next" }} onPress={() => router.push("/settings/accounts" as Href)} />
             {boot.accounts.length > 1 && <Row first={false} icon="spaces" label={t("settings.spaces.title")} value={boot.settings.useSpaces ? undefined : t("mobile.off")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/spaces" as Href)} />}
             <Row first={false} icon="general" label={t("settings.tab.general")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/general" as Href)} />
+            <Row first={false} icon="appearance" label={t("settings.tab.appearance")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/appearance" as Href)} />
             <Row first={false} icon="ai" label={t("settings.tab.ai")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/ai" as Href)} />
             <Row first={false} icon="storage" label={t("settings.tab.storage")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/storage" as Href)} />
           </Section>

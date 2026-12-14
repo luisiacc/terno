@@ -9,12 +9,12 @@ vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
 let boot: { settings: { phonePreviewLines: 0 | 1 | 2; phoneSenderLine?: "above" | "below" } } | null = null;
 vi.mock("../lib/boot", () => ({ useBoot: () => boot }));
-vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {}, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread", mark: "mark" }), markOf: () => "", metrics: { gutter: 16, face: 40 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ swipe: {}, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread", mark: "mark" }), markOf: () => "", metrics: { gutter: 20, cardInset: 16, face: 40 } }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => 1 }));
 vi.mock("./icon", () => ({ Icon: "Icon" }));
 vi.mock("./context-row", () => ({ ContextRow: "ContextRow" }));
 vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
-vi.mock("./row-surface", () => ({ RowStill: "RowStill" }));
+vi.mock("./row-surface", () => ({ RowStill: "RowStill", RowCard: "RowCard" }));
 vi.mock("./swipe-row", () => ({ SwipeRow: "SwipeRow" }));
 vi.mock("./thread-menu", () => ({ ACT: new Proxy({}, { get: () => ({ icon: "archive", label: "common.undo" }) }), actOn() {}, threadMenu: () => [] }));
 vi.mock("./row-text", async (actual) => {
@@ -22,7 +22,7 @@ vi.mock("./row-text", async (actual) => {
   return { ...m, threadRowText: vi.fn(m.threadRowText) };
 });
 
-const { ThreadRow, ThreadRowView } = await import("./thread-row");
+const { ThreadRow, ThreadRowStill, ThreadRowView } = await import("./thread-row");
 const { threadRowText } = await import("./row-text");
 const { rowMatchOf } = await import("@terno/core");
 
@@ -47,6 +47,44 @@ describe("a conversation row (plan 386)", () => {
     expect(threadRowText).toHaveBeenCalledTimes(1);
     const row = [...elements(tree)].find((e) => e.type === "ContextRow")!;
     expect(row.props.label).toBe(threadRowText(thread).label);
+  });
+});
+
+describe("a conversation as a card (plan 454)", () => {
+  const render = (ThreadRow as unknown as { type: (p: object) => ReactNode }).type;
+  const thread = { ...onboardingSample().inbox[0]!, unread: true };
+  const place = { view: "inbox", query: "", folder: null, categoryId: null, reviewCategoryId: null };
+  const dotStart = (view: ReactElement<Record<string, unknown>>) => {
+    const dot = [...elements(ThreadRowView(view.props as Parameters<typeof ThreadRowView>[0]))].find((e) => e.type === "View" && Object.assign({}, ...[e.props.style].flat() as object[]).position === "absolute")!;
+    return Object.assign({}, ...[dot.props.style].flat() as object[]).start as number;
+  };
+
+  it("with `card` the row, its swipe and all, is inside a card; its surface is told, and the dot sits in the card's margin", () => {
+    const tree = render({ thread, tab: "mail", first: false, card: true, acts: { place, list: {} } }) as ReactElement<Record<string, unknown>>;
+    expect(tree.type).toBe("RowCard");
+    const all = [...elements(tree)];
+    expect(all.find((e) => e.type === "ContextRow")!.props.card).toBe(true);
+    // the Back gesture's edge is the screen's, not the card's (Codex's critique, 1)
+    expect(all.find((e) => e.type === "SwipeRow")!.props.inset).toBe(20);
+    const view = all.find((e) => e.type === ThreadRowView)!;
+    expect(view.props.inset).toBe(16);
+    expect(dotStart(view)).toBe(-(16 + 7) / 2);
+  });
+
+  it("without, a row as before: no card, the gutter's dot", () => {
+    const tree = render({ thread, tab: "mail", first: false, acts: { place, list: {} } }) as ReactElement<Record<string, unknown>>;
+    expect(tree.type).toBe("SwipeRow");
+    const all = [...elements(tree)];
+    expect(all.find((e) => e.type === "ContextRow")!.props.card).toBe(false);
+    expect(tree.props.inset).toBe(0);
+    expect(dotStart(all.find((e) => e.type === ThreadRowView)!)).toBe(-(20 + 7) / 2);
+  });
+
+  it("the picture (Settings') draws the same card, at the margin it's given", () => {
+    const still = ThreadRowStill({ thread, first: false, card: true, cardMargin: 12 }) as ReactElement<Record<string, unknown>>;
+    expect([still.type, still.props.margin]).toEqual(["RowCard", 12]);
+    expect([...elements(still)].find((e) => e.type === "RowStill")!.props.card).toBe(true);
+    expect((ThreadRowStill({ thread, first: false }) as ReactElement).type).toBe("RowStill");
   });
 });
 
@@ -180,11 +218,18 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
     const date = (r: ReturnType<typeof drawn>) => r.text(r.thread.fromName) && [...elements(r.blocks[r.order.indexOf("sender")]!)].filter((x) => x.type === "Text").at(-1)!.props.children;
     const one = drawn(over, "above");
     expect(rows(one)).toEqual([["Maya Chen", "12", "clip", date(one)]]);
+    // beside the name it keeps one line and never gives way
+    const beside = [...elements(one.blocks[one.order.indexOf("sender")]!)].filter((x) => x.type === "Text").at(-1)!;
+    expect([beside.props.numberOfLines, Object.assign({}, ...([beside.props.style].flat(2).filter(Boolean) as object[])).flexShrink]).toEqual([1, 0]);
     fontScale = 1.65;
     try {
       for (const sender of ["above", "below"] as const) {
         const r = drawn(over, sender);
         expect(rows(r)).toEqual([["Maya Chen", "12"], ["clip", date(r)]]);
+        // under the name, a long date wraps rather than be cut off at a card's narrower edge (Codex's code review of plan 454, 1)
+        const when = [...elements(r.blocks[r.order.indexOf("sender")]!)].filter((x) => x.type === "Text").at(-1)!;
+        expect(when.props.numberOfLines).toBe(2);
+        expect(Object.assign({}, ...([when.props.style].flat(2).filter(Boolean) as object[]))).toMatchObject({ flexShrink: 1 });
         // the dot stays on the first line: the name's row when the sender leads
         if (sender === "above") expect([...elements(r.blocks[0]!)].filter((e) => e.type === "View" && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread"))).toHaveLength(1);
       }

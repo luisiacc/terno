@@ -3,8 +3,9 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Plans 423, 427, 445: Settings → General's Preview, List and website icons (`app/settings/general.tsx`; a test can't sit in `app`, where every file is a
- * route), rendered by hand as the elements it returns: its rows as stand-ins, the boot and its save given here.
+ * Plans 423, 427, 445, 454: Settings → Appearance's List (cards), Sender, Preview and website icons
+ * (`app/settings/appearance.tsx`, moved there from General; a test can't sit in `app`, where every file is a route),
+ * rendered by hand as the elements it returns: its rows as stand-ins, the boot and its save given here.
  */
 const h = vi.hoisted(() => ({
   boot: null as unknown,
@@ -17,6 +18,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({ Linking: { openSettings: async () => {} }, Platform: { OS: "ios", Version: "18.0" }, ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s }, View: "View" }));
+vi.mock("../theme", () => ({ usePalette: () => ({ bg: "bg", canvas: "canvas" }) }));
+vi.mock("../ui/list-look", () => ({ listGround: (p: { bg: string; canvas: string }, cards: boolean) => (cards ? p.canvas : p.bg) }));
 // the live preview's sample rows are worked out once (useMemo); here, a render is a call
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useMemo: <T,>(f: () => T) => f() }));
 vi.mock("../ui/thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
@@ -34,6 +37,7 @@ vi.mock("../ui/grouped", () => ({ Row: "Row", Section: "Section" }));
 vi.mock("../ui/kit", () => ({ Loading: "Loading" }));
 vi.mock("../ui/snack-store", () => ({ snack: { error: (s: string) => h.errors.push(s), show: (s: string) => h.shown.push(s) } }));
 
+const { default: Appearance } = await import("../app/settings/appearance");
 const { default: General } = await import("../app/settings/general");
 
 function* elements(node: ReactNode): Generator<ReactElement<Record<string, unknown>>> {
@@ -49,24 +53,26 @@ const WORDS = [t("settings.appearance.preview.none"), t("settings.appearance.pre
 /** Preview's rows as the page draws them with the phone's setting at `lines` (and its sender line at `sender`) */
 function previewRows(lines: 0 | 1 | 2, sender: "above" | "below" = "above") {
   page(lines, sender);
-  const section = [...elements(General())].find((e) => e.type === "Section" && e.props.title === t("settings.appearance.preview"))!;
+  const section = [...elements(Appearance())].find((e) => e.type === "Section" && e.props.title === t("settings.appearance.preview"))!;
   return [...elements(section.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; first: boolean; accessory: { kind: string; on: boolean }; onPress: () => void }>[];
 }
 
-function page(lines: 0 | 1 | 2, sender: "above" | "below") {
+function page(lines: 0 | 1 | 2, sender: "above" | "below", cards = false, html: "auto" | "paper" = "auto") {
   // the desktop's own is never the phone's here, so a page reading it would tick the wrong row (Codex's code review, 2)
-  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: "auto", firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true, senderIcons: true }, accounts: [], devAi: null, host: { kind: "mobile", capabilities: { siteIcons: h.siteIcons } } };
+  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, phoneListCards: cards, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: html, firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true, senderIcons: true }, accounts: [], devAi: null, host: { kind: "mobile", capabilities: { siteIcons: h.siteIcons } } };
 }
 
 /** Sender's two rows, and the live preview's rows as drawn, with the phone's settings at `sender` and `lines` */
-function listSection(sender: "above" | "below", lines: 0 | 1 | 2 = 2) {
-  page(lines, sender);
-  const tree = [...elements(General())];
+function listSection(sender: "above" | "below", lines: 0 | 1 | 2 = 2, cards = false) {
+  page(lines, sender, cards);
+  const tree = [...elements(Appearance())];
   const rows = [...elements(tree.find((e) => e.type === "Section" && e.props.title === t("mobile.settings.sender"))!.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; first: boolean; accessory: { kind: string; on: boolean }; onPress: () => void }>[];
   const list = tree.find((e) => e.type === "Section" && e.props.title === t("mobile.settings.list"))!;
   const preview = [...elements(list.props.children as ReactNode)].find((e) => typeof e.type === "function")!;
-  const drawn = [...elements((preview.type as (p: object) => ReactNode)(preview.props))].filter((e) => e.type === "ThreadRowStill") as ReactElement<{ thread: { unread: boolean }; preview: number; sender: string }>[];
-  return { rows, drawn };
+  const picture = (preview.type as (p: object) => ReactNode)(preview.props);
+  const drawn = [...elements(picture)].filter((e) => e.type === "ThreadRowStill") as ReactElement<{ thread: { unread: boolean }; preview: number; sender: string; card: boolean }>[];
+  const cardsRow = [...elements(list.props.children as ReactNode)].find((e) => e.type === "Row") as ReactElement<{ label: string; first: boolean; accessory: { kind: string; on: boolean; onChange: (on: boolean) => void } }>;
+  return { rows, drawn, picture: picture as ReactElement<{ style?: unknown }>, cardsRow };
 }
 
 beforeEach(() => {
@@ -75,7 +81,7 @@ beforeEach(() => {
   h.ok = true;
 });
 
-describe("Settings → General → Preview (plan 423)", () => {
+describe("Settings → Appearance → Preview (plan 423)", () => {
   it("offers None, 1 line and 2 lines in the desktop's words, the phone's own choice ticked", () => {
     const rows = previewRows(1);
     expect(rows.map((r) => r.props.label)).toEqual(WORDS);
@@ -96,7 +102,7 @@ describe("Settings → General → Preview (plan 423)", () => {
   });
 });
 
-describe("Settings → General → List (plan 427)", () => {
+describe("Settings → Appearance → List (plan 427)", () => {
   it("offers the sender on top or at the bottom, the phone's choice ticked", () => {
     const { rows } = listSection("below");
     expect(rows.map((r) => r.props.label)).toEqual([t("mobile.settings.sender.above"), t("mobile.settings.sender.below")]);
@@ -117,8 +123,57 @@ describe("Settings → General → List (plan 427)", () => {
   });
 });
 
-describe("Settings → General → Website icons (plan 445)", () => {
-  const section = () => [...elements(General())].find((e) => e.type === "Section" && e.props.note === t("settings.appearance.siteIcons.hint"));
+describe("Settings → Appearance → List's cards (plan 454)", () => {
+  it("a switch under the picture, off by the phone's setting, saves the phone's own", () => {
+    const { cardsRow } = listSection("above");
+    expect(cardsRow.props).toMatchObject({ label: t("mobile.settings.cards"), first: false, accessory: { kind: "switch", on: false } });
+    expect(listSection("above", 2, true).cardsRow.props.accessory.on).toBe(true);
+    cardsRow.props.accessory.onChange(true);
+    expect(h.saved).toEqual([{ phoneListCards: true }]);
+  });
+
+  it("the picture's rows are cards on the canvas when cards are on, rows on nothing of their own when off", () => {
+    const on = listSection("below", 1, true);
+    expect(on.drawn.map((r) => [r.props.card, r.props.sender, r.props.preview])).toEqual([[true, "below", 1], [true, "below", 1]]);
+    expect(on.picture.props.style).toContainEqual({ backgroundColor: "canvas" });
+    const off = listSection("above");
+    expect(off.drawn.map((r) => r.props.card)).toEqual([false, false]);
+    expect(off.picture.props.style).toBeUndefined();
+  });
+});
+
+describe("Settings → Appearance → HTML mail in dark (moved from General, plan 454)", () => {
+  const rows = () => [...elements([...elements(Appearance())].find((e) => e.type === "Section" && e.props.title === t("settings.appearance.htmlMail"))!.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; accessory: { on: boolean }; onPress: () => void }>[];
+  it("Match theme or Always paper, the setting ticked, a press saving it", () => {
+    page(2, "above");
+    expect(rows().map((r) => [r.props.label, r.props.accessory.on])).toEqual([[t("settings.appearance.htmlMail.auto"), true], [t("settings.appearance.htmlMail.paper"), false]]);
+    rows()[1]!.props.onPress();
+    expect(h.saved).toEqual([{ htmlMailAppearance: "paper" }]);
+    // Paper chosen: its row ticked, Auto's not, and a press on Auto saves it (Codex's code review, 7)
+    page(2, "above", false, "paper");
+    expect(rows().map((r) => r.props.accessory.on)).toEqual([false, true]);
+    rows()[0]!.props.onPress();
+    expect(h.saved).toEqual([{ htmlMailAppearance: "paper" }, { htmlMailAppearance: "auto" }]);
+  });
+
+  it("the cards' switch says so when its save fails", async () => {
+    h.ok = false;
+    listSection("above").cardsRow.props.accessory.onChange(true);
+    await vi.waitFor(() => expect(h.errors).toEqual([t("mobile.settings.saveFailed")]));
+  });
+});
+
+describe("Settings → General (plan 454)", () => {
+  it("no longer holds what Appearance does", () => {
+    page(2, "above");
+    const titles = [...elements(General())].filter((e) => e.type === "Section").map((e) => e.props.title ?? e.props.note);
+    for (const gone of [t("mobile.settings.list"), t("mobile.settings.sender"), t("settings.appearance.preview"), t("settings.appearance.htmlMail"), t("settings.appearance.siteIcons.hint")]) expect(titles).not.toContain(gone);
+    expect(titles).toContain(t("mobile.settings.reading"));
+  });
+});
+
+describe("Settings → Appearance → Website icons (plan 445)", () => {
+  const section = () => [...elements(Appearance())].find((e) => e.type === "Section" && e.props.note === t("settings.appearance.siteIcons.hint"));
   const rows = () => [...elements(section()!.props.children as ReactNode)].filter((e) => e.type === "Row") as ReactElement<{ label: string; accessory?: { kind: string; on: boolean; onChange: (on: boolean) => void }; onPress?: () => void }>[];
   beforeEach(() => {
     h.siteIcons = true;

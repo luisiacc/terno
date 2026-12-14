@@ -9,7 +9,7 @@ import { metrics, usePalette } from "../theme";
 import { Icon, type IconName } from "./icon";
 import { ripple, showsPressed } from "./kit";
 import { reducedNow, useReduceMotion } from "./reduce-motion";
-import { armedAt, released } from "./swipe-math";
+import { armedAt, backEdge, released } from "./swipe-math";
 import { swipeOpen } from "./swipe-open";
 
 /**
@@ -39,8 +39,6 @@ export interface SwipeAct {
 const BUTTON = 76;
 /** the gap between buttons, and round them */
 const GAP = 6;
-/** the screen's leading edge belongs to Back: a swipe that starts this close to it is the stack's */
-const EDGE = 24;
 /** settling open or shut after a finger: no overshoot past the buttons, the release's speed carried on */
 const SETTLE = { duration: 260, dampingRatio: 1, overshootClamping: true } as const;
 /** a leaving row's way off: quick, decelerating (iOS's strong ease-out) */
@@ -48,12 +46,12 @@ const OFF = { duration: 180, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 /** the act's button taking the side or giving it back, and its glyph's swell */
 const TAKE = { duration: 140, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 
-export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; children: ReactNode }) {
+export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; children: ReactNode }) {
   if (!props.leading && !props.trailing) return props.children;
   return <Swiped key={props.id} {...props} />;
 }
 
-function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; children: ReactNode }) {
+function Swiped({ leading, trailing, more, inset = 0, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; children: ReactNode }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const x = useSharedValue(0);
@@ -112,7 +110,8 @@ function Swiped({ leading, trailing, more, children }: { leading?: SwipeAct | nu
     enabled: !gone,
     activeOffsetX: [-14, 14],
     failOffsetY: [-10, 10],
-    hitSlop: { left: -EDGE },
+    // Back's edge, from the screen's (`inset`: how far in the row starts, a card's margin: plan 454)
+    hitSlop: { left: backEdge(inset) },
     onActivate: () => {
       "worklet";
       if (leaving.value) return;
