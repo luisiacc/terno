@@ -65,14 +65,17 @@ const WAYS = [
 
 const CHOICE_WORD = { read: "mobile.motions.read", archive: "actions.archive", trash: "actions.trash", star: "mobile.motions.star", none: "mobile.motions.none" } as const satisfies Record<PhoneSwipeAct, string>;
 
-/** the sample mailbox's unread row, open the way it swipes, with the button the choice gives it there (none: at rest) */
+/**
+ * the sample mailbox's unread row, open the way it swipes, with the button the choice gives it there (none: at rest), on
+ * the list's ground, so the room it opens is the list's and not the group's (dark mode showed a seam)
+ */
 function SwipePicture({ way, ways, preview, sender }: { way: "right" | "left"; ways: { right: PhoneSwipeAct; left: PhoneSwipeAct }; preview: 0 | 1 | 2; sender: "above" | "below" }) {
   const p = usePalette();
   const thread = useMemo(() => onboardingSample().inbox.find((x) => x.unread) ?? onboardingSample().inbox[0]!, []);
   const acts = swipeActs(thread, ways);
   const action = way === "right" ? acts.leading : acts.trailing;
   return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.picture}>
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.picture, { backgroundColor: p.bg }]}>
       <SwipeOpenStill side={way === "right" ? 1 : -1} act={action && swipeLook(thread, action, p)} more={way === "left" ? p.swipe.more : null}>
         <ThreadRowStill thread={thread} first preview={preview} sender={sender} />
       </SwipeOpenStill>

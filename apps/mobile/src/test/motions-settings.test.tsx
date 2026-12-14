@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ boot: null as unknown, saved: [] as unknown[], ok: true, errors: [] as string[] }));
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s }, View: "View" }));
-vi.mock("../theme", () => ({ usePalette: () => ({ swipe: { more: "fill:more" } }) }));
+vi.mock("../theme", () => ({ usePalette: () => ({ bg: "bg", swipe: { more: "fill:more" } }) }));
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useMemo: <T,>(f: () => T) => f() }));
 // the picture's button: the act's word, as the live row draws it
 vi.mock("../ui/thread-row", () => ({ ThreadRowStill: "ThreadRowStill", swipeLook: (_: unknown, action: string) => ({ color: `fill:${action}`, icon: action, label: action }) }));
