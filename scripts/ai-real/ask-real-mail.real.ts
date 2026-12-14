@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_ANSWER_RULES, AiError, budgetedTransport, createAi, promptText, transportFor, type CompletionRequest, type ModelTransport, type ProviderConfig } from "@terno/ai";
+import { ASK_ANSWER_RULES, ASK_MESSAGE_OVERHEAD_CHARS, AiError, answerPrompt, askBudget, budgetedTransport, createAi, fitAskPrompt, promptText, transportFor, type CompletionRequest, type ModelTransport, type ProviderConfig } from "@terno/ai";
+import { buildAskSearch, type AskFind, type AskPlanQuery, type AskReach } from "@terno/core";
 import { fileLedger } from "@terno/ai/file-ledger";
 import { openDatabase } from "@terno/db";
 import { describe, expect, it } from "vitest";
@@ -29,6 +30,10 @@ import { evalPriceOf, LEDGER_PATH, HARD_CAP_USD, realKeys, realTransport, spendR
  *   emails from one sender in one month or year (one per Message-ID, never Spam, Trash, drafts or the owner's own). A
  *   total is Opus reading each charge of one sender's receipts in a period, added by the machine. `aggregates.json`.
  *   `run` answers them with `TERNO_ASK_CASES=aggregates.json`; `grade` grades them by number, no model.
+ * - `codes` cases (plan 453): every code a list must give (tracking numbers, say), written by hand beside the copy from
+ *   what the mailbox holds, with the searches a planner wrote for them frozen (`frozen`). `select` reads those searches'
+ *   mail as the app would and says, with no model, whether each code reaches the fitted prompt and in its own email's
+ *   block (`selected-<run>.json`); `grade` grades an answer by the codes it gives and any it made up.
  */
 const DIR = process.env.TERNO_ASK_MAIL_DIR ?? "";
 const PHASE = process.env.TERNO_ASK_PHASE ?? "";
@@ -37,7 +42,18 @@ const DB = join(DIR, "mail", "terno.db");
 const SAMPLE = Number(process.env.TERNO_ASK_SAMPLE ?? 90);
 const TIMEZONE = process.env.TERNO_ASK_TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-interface Case { id: string; messageId: number; threadId: number; accountId: number; question: string; answer: string; excerpt: string; expect?: { kind: "count" | "sum"; value: number; currency?: string } }
+interface Case {
+  id: string;
+  messageId: number;
+  threadId: number;
+  accountId: number;
+  question: string;
+  answer: string;
+  excerpt: string;
+  expect?: { kind: "count" | "sum"; value: number; currency?: string } | { kind: "codes"; values: string[]; pattern: string };
+  /** plan 453: what a planner wrote for it, so `select` reads the same mail every run */
+  frozen?: { queries: AskPlanQuery[]; reach: AskReach; find: AskFind | null };
+}
 const CASES = process.env.TERNO_ASK_CASES ?? "cases.json";
 interface Result { id: string; status: string; answer: string | null; cited: number[]; ms: number; planMs: number | null; error?: string }
 
@@ -311,10 +327,21 @@ describe.skipIf(!DIR || process.env.TERNO_AI_REAL !== "1")("Ask on a real mailbo
         const digits = raw.replace(/[.,]/g, "");
         return decimals ? Number(digits) / 10 ** decimals : Number(digits);
       });
-    const out: { id: string; grade: string; expected: number; said: string }[] = [];
+    const out: { id: string; grade: string; expected: number | string[]; said: string; missing?: string[]; madeUp?: string[] }[] = [];
     for (const r of rows) {
       const c = cases.get(r.id)!;
-      const want = c.expect!.value;
+      const expected = c.expect!;
+      if (expected.kind === "codes") {
+        // plan 453: every code given, and none that isn't the mail's
+        const said = r.answer ?? "";
+        const given = new Set(said.match(new RegExp(expected.pattern, "g")) ?? []);
+        const missing = expected.values.filter((v) => !given.has(v));
+        const madeUp = [...given].filter((v) => !expected.values.includes(v));
+        const grade = !said ? "missed" : madeUp.length ? "wrong" : missing.length ? (missing.length === expected.values.length ? "missed" : "partial") : "right";
+        out.push({ id: r.id, grade, expected: expected.values, said: said.slice(0, 600), missing, madeUp });
+        continue;
+      }
+      const want = expected.value;
       const said = r.answer ?? "";
       const found = numbers(said);
       const atLeast = /at least|al menos|como mínimo/i.test(said);
@@ -323,7 +350,64 @@ describe.skipIf(!DIR || process.env.TERNO_AI_REAL !== "1")("Ask on a real mailbo
     }
     writeFileSync(join(DIR, `graded-${RUN}.json`), JSON.stringify(out, null, 1));
     const tally = (prefix: string) => out.filter((o) => o.id.startsWith(prefix)).reduce<Record<string, number>>((t, o) => ({ ...t, [o.grade]: (t[o.grade] ?? 0) + 1 }), {});
-    console.log(`${RUN}: counts ${JSON.stringify(tally("c"))}; totals ${JSON.stringify(tally("s"))}`);
+    console.log(`${RUN}: counts ${JSON.stringify(tally("c"))}; totals ${JSON.stringify(tally("s"))}; codes ${JSON.stringify(tally("t"))}`);
+  });
+
+  it.runIf(PHASE === "select")("reads the frozen searches' mail as the app would, and finds each code in the prompt", { timeout: 600_000 }, async () => {
+    const cases = (JSON.parse(readFileSync(join(DIR, CASES), "utf8")) as Case[]).filter((c) => c.frozen && c.expect?.kind === "codes");
+    const { backend } = await openCopy();
+    const store = backend.store;
+    const now = Date.now();
+    const report: Record<string, unknown>[] = [];
+    for (const c of cases) {
+      const expected = c.expect as { kind: "codes"; values: string[]; pattern: string };
+      const frozen = c.frozen!;
+      const searches = frozen.queries.map((q) => buildAskSearch(q, now)).filter((s) => s !== null);
+      // the backend's merge, without its recency lift: order matters only past the budget
+      const ids: number[] = [];
+      for (const search of searches) for (const t of (await store.threads.search({ search, limit: frozen.reach === "all" ? 400 : 40 })).items) if (!ids.includes(t.id)) ids.push(t.id);
+      // a share as 600 matches would leave each, on this mail: what a long reading's passages come to
+      const squeezes = [null, 640];
+      for (const [find, squeeze] of [frozen.find, null].flatMap((f) => squeezes.map((q) => [f, q] as const))) {
+        const question = c.question;
+        const fixedChars = answerPrompt({ question, today: "2026-12-13", material: [], found: { count: ids.length, capped: false } }).length;
+        const budget = askBudget(null, fixedChars, frozen.reach, "anthropic");
+        const all = frozen.reach === "all";
+        const started = performance.now();
+        const passages = await store.ask.passages({ threadIds: ids, queries: searches, maxMessages: squeeze ? Math.min(600, Math.ceil(ids.length * 1.5)) : all ? budget.maxMessages : Math.min(30, budget.maxMessages), maxChars: squeeze ? squeeze * Math.ceil(ids.length * 1.05) : all ? budget.passageChars : Math.min(96_000, budget.passageChars), reach: frozen.reach, messageOverheadChars: ASK_MESSAGE_OVERHEAD_CHARS, ...(find ? { find } : {}) } as Parameters<typeof store.ask.passages>[0]);
+        const ms = Math.round(performance.now() - started);
+        const material = passages.messages.map((m, i) => ({ label: `m${i + 1}`, from: `${m.fromName} <${m.fromEmail}>`, date: new Date(m.date).toISOString().slice(0, 10), subject: m.subject, own: m.own, text: m.text }));
+        const fitted = fitAskPrompt({ question, today: "2026-12-13", material, found: { count: ids.length, capped: false } }, budget.promptChars);
+        const shown = fitted?.material ?? [];
+        // each code where it was shown, and whether that email's own text holds it
+        const pattern = new RegExp(expected.pattern, "g");
+        const present = new Set<string>();
+        let misplaced = 0;
+        // per email: of those whose own text holds a code, how many show it
+        let holding = 0;
+        let showing = 0;
+        for (const [i, m] of shown.entries()) {
+          const own = await store.aiSummaries.text([{ messageId: passages.messages[i]!.messageId, limit: 512 * 1024 }]);
+          const whole = own.get(passages.messages[i]!.messageId) ?? "";
+          const codes = m.text.match(pattern) ?? [];
+          for (const code of codes) {
+            if (!whole.includes(code) && !`${m.subject}`.includes(code)) misplaced++;
+            if (expected.values.includes(code)) present.add(code);
+          }
+          if (pattern.test(whole)) {
+            holding++;
+            if (codes.length) showing++;
+            else if (process.env.TERNO_ASK_DEBUG) appendFileSync(join(DIR, `misses-${RUN}.txt`), `== ${c.id} ${find ? "planner" : "none"} ${squeeze ?? "app"} ${passages.messages[i]!.messageId} ${m.subject}\n${m.text}\n\n`);
+          }
+          pattern.lastIndex = 0;
+        }
+        const row = { id: c.id, find: find ? "planner" : "none", share: squeeze ?? "app", threads: ids.length, messages: passages.messages.length, fitted: shown.length, chars: shown.reduce((n, m) => n + m.text.length, 0), present: present.size, of: expected.values.length, missing: expected.values.filter((v) => !present.has(v)), emails: `${showing}/${holding}`, misplaced, ms };
+        report.push(row);
+        console.log(JSON.stringify(row));
+      }
+    }
+    await backend.stop();
+    writeFileSync(join(DIR, `selected-${RUN}.json`), JSON.stringify(report, null, 1));
   });
 
   it.runIf(PHASE === "judge2")("grades the answers against what they cite too", { timeout: 7_200_000 }, async () => {
