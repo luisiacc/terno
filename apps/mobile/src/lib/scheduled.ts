@@ -1,0 +1,146 @@
+import type { RpcLike } from "@terno/client/rpc";
+import { reminderShort, reminderWhen } from "@terno/client/when";
+import type { Draft, ScheduledInfo, ScheduledSnapshot } from "@terno/core/rpc";
+import { t } from "@terno/i18n";
+
+/**
+ * Plan 449 §4: this phone's own scheduled sends, as Drafts and the reader show them, and what's done to one: a new time
+ * (with an Undo fenced to the time it set), Send now, Don't send if they reply, and taking it back to edit (Undo of a
+ * schedule too). Plain TS over the RPC, tested under Node.
+ */
+
+/** soonest first, the Mail scope's (`ids` null: every account) */
+export const ownSoonest = (snapshot: ScheduledSnapshot | undefined, ids: readonly number[] | null): ScheduledInfo[] =>
+  (snapshot?.items ?? []).filter((s) => ids === null || ids.includes(s.accountId)).sort((a, b) => a.sendAt - b.sendAt);
+
+/** to whom, as the drafts' rows say it */
+export const recipientsOf = (s: Pick<ScheduledInfo, "to">): string => s.to.map((a) => a.name || a.email).join(", ");
+
+/** when it goes, short (the row's), with its condition (Codex 12: the desktop's strip says "if no reply") */
+export const scheduledWhen = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">, now = Date.now()): string =>
+  s.unlessReply ? `${reminderShort(s.sendAt, now)} · ${t("sendLater.unlessReplyStrip")}` : reminderShort(s.sendAt, now);
+
+/**
+ * The one quiet line under a row, when something is true of it beyond its time: what's wrong first (unsure, then a try
+ * that failed), then what's under way (cancelling, the new time not out yet, the reply check), then where it sends from.
+ */
+export function scheduledNote(s: ScheduledInfo, now = Date.now()): { text: string; danger: boolean } | null {
+  if (s.unsure) return { text: t("sendLater.unsure"), danger: true };
+  if (s.cancelling) return { text: t("sendLater.cancelling"), danger: false };
+  if (s.error) return { text: t("sendLater.retrying", { error: s.error, when: reminderWhen(s.retryAt ?? s.sendAt, now) }), danger: true };
+  if (s.publishing) return { text: t("mobile.sendLater.publishing"), danger: false };
+  if (s.checking) return { text: t("sendLater.checking"), danger: false };
+  if (s.here) return { text: t("sendLater.here"), danger: false };
+  return null;
+}
+
+/** what VoiceOver reads for the row: to whom and when, with its condition, the subject, and its line */
+export function scheduledLabel(s: ScheduledInfo, now = Date.now()): string {
+  const when = reminderWhen(s.sendAt, now);
+  const recipients = recipientsOf(s) || t("compose.strip.none");
+  const note = scheduledNote(s, now);
+  return [t(s.unlessReply ? "sendLater.itemUnlessReply" : "sendLater.item", { recipients, when }), s.subject || t("common.noSubject"), ...(note ? [note.text] : [])].join(", ");
+}
+
+/** the menu's title: when it sends, whole */
+export const scheduledTitle = (s: Pick<ScheduledInfo, "sendAt" | "unlessReply">, now = Date.now()): string =>
+  t(s.unlessReply ? "sendLater.currentUnlessReply" : "sendLater.current", { when: reminderWhen(s.sendAt, now) });
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const codeOf = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;
+
+/**
+ * Taking a scheduled send back to a draft: Undo of a schedule, and Edit message (Codex 4: one flow). `reopen` gets the
+ * draft as stored now, after the cancel is done, and says whether it opened it (the user may have moved on).
+ * - `pending`: a shared send cancelled while Terno can't be reached: it won't be sent, and the draft comes back later
+ * - `tooLate`: it had gone (or was given back) already
+ * - `refused`: another device has it (claimed, sent, may have sent): the backend's words
+ * - `kept`: unscheduled, in Drafts (it couldn't be read back now, or `reopen` declined)
+ */
+export type TakeBack = { kind: "reopened" | "kept" | "pending" | "tooLate" } | { kind: "refused"; message: string };
+
+export async function takeBackScheduled(rpc: RpcLike, draftId: number, reopen: (draft: Draft) => Promise<boolean>): Promise<TakeBack> {
+  let pending: boolean;
+  try {
+    pending = (await rpc.call("scheduled.cancel", { draftId })).pending === true;
+  } catch (error) {
+    if (codeOf(error) === "NOT_FOUND") return { kind: "tooLate" };
+    return { kind: "refused", message: messageOf(error) };
+  }
+  if (pending) return { kind: "pending" };
+  let draft: Draft | undefined;
+  try {
+    draft = (await rpc.call("drafts.list", {})).find((d) => d.id === draftId);
+  } catch {
+    return { kind: "kept" };
+  }
+  if (!draft) return { kind: "kept" };
+  return (await reopen(draft).catch(() => false)) ? { kind: "reopened" } : { kind: "kept" };
+}
+
+/** what a take-back says once it's done (null: nothing to say, the draft is open) */
+export function takeBackText(r: TakeBack): { text: string; error?: true } | null {
+  switch (r.kind) {
+    case "reopened":
+      return null;
+    case "kept":
+      return { text: t("mobile.sendLater.inDrafts") };
+    case "pending":
+      return { text: t("sendLater.cancelling") };
+    case "tooLate":
+      return { text: t("errors.scheduledGone"), error: true };
+    case "refused":
+      return { text: r.message, error: true };
+  }
+}
+
+/**
+ * A new time for a scheduled send, checked against the clock first (Codex 2). Its Undo puts the old time back only while
+ * the send is still at the time this change set and the old one is still ahead (Codex 6); otherwise it says why and
+ * changes nothing.
+ */
+export async function rescheduleScheduled(rpc: RpcLike, s: Pick<ScheduledInfo, "draftId" | "sendAt">, at: number, now: () => number = Date.now): Promise<{ ok: true; undo: () => Promise<void> } | { ok: false; message: string }> {
+  if (at <= now()) return { ok: false, message: t("remind.past") };
+  try {
+    await rpc.call("scheduled.reschedule", { draftId: s.draftId, sendAt: at });
+  } catch (error) {
+    return { ok: false, message: codeOf(error) === "NOT_FOUND" ? t("errors.scheduledGone") : t("sendLater.rescheduleFailed") };
+  }
+  const undo = async () => {
+    const still = (await rpc.call("scheduled.list", {})).items.find((x) => x.draftId === s.draftId);
+    if (!still || still.sendAt !== at) throw new Error(t("mobile.sendLater.undoMoved"));
+    if (s.sendAt <= now()) throw new Error(t("mobile.sendLater.undoPast"));
+    await rpc.call("scheduled.reschedule", { draftId: s.draftId, sendAt: s.sendAt });
+  };
+  return { ok: true, undo };
+}
+
+/** Send now on a scheduled send: now, on the clock (Codex 6), never `now` on an ordinary change */
+export async function sendScheduledNow(rpc: RpcLike, draftId: number, now: () => number = Date.now): Promise<string | null> {
+  try {
+    await rpc.call("scheduled.reschedule", { draftId, sendAt: now(), now: true });
+    return null;
+  } catch (error) {
+    return codeOf(error) === "NOT_FOUND" ? t("errors.scheduledGone") : t("sendLater.rescheduleFailed");
+  }
+}
+
+/**
+ * Don't send if they reply, on a scheduled send: one change at a time per send (Codex 11, as the desktop's), and on a
+ * refusal, nothing changed and the backend's why. Resolves to the error's words, or null once it's done.
+ */
+const changing = new Map<number, Promise<string | null>>();
+export function setScheduledUnlessReply(rpc: RpcLike, draftId: number, on: boolean): Promise<string | null> {
+  const before = changing.get(draftId) ?? Promise.resolve(null);
+  const mine = before.then(async () => {
+    try {
+      await rpc.call("scheduled.unlessReply", { draftId, on });
+      return null;
+    } catch (error) {
+      return codeOf(error) === "BAD_REQUEST" ? messageOf(error) : t("sendLater.unlessReplyFailed");
+    }
+  });
+  changing.set(draftId, mine);
+  void mine.finally(() => changing.get(draftId) === mine && changing.delete(draftId));
+  return mine;
+}

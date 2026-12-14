@@ -1,0 +1,42 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const disk = new Map<string, string>();
+
+vi.mock("expo-file-system", () => ({
+  Paths: { document: { uri: "file:///phone/Documents/" } },
+  File: class {
+    constructor(private url: string) {}
+    get exists() {
+      return disk.has(this.url);
+    }
+    textSync() {
+      return disk.get(this.url)!;
+    }
+    writeSync(text: string) {
+      disk.set(this.url, text);
+    }
+  },
+}));
+vi.mock("expo-secure-store", () => ({}));
+vi.mock("expo-web-browser", () => ({}));
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
+
+async function launch() {
+  vi.resetModules();
+  return (await import("./send-later-record")).sendLaterRecord;
+}
+
+beforeEach(() => disk.clear());
+
+it("plan 449: Don't send if they reply is off until turned on, kept across launches, and a torn file reads as off", async () => {
+  const first = await launch();
+  expect(first.unlessReply()).toBe(false);
+  const heard = vi.fn();
+  first.subscribe(heard);
+  first.setUnlessReply(true);
+  expect(first.unlessReply()).toBe(true);
+  expect(heard).toHaveBeenCalledOnce();
+  expect((await launch()).unlessReply()).toBe(true);
+  for (const k of disk.keys()) disk.set(k, "{not json");
+  expect((await launch()).unlessReply()).toBe(false);
+});

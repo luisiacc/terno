@@ -6,12 +6,12 @@ import { t } from "@terno/i18n";
 export const elsewhereSoonest = (items: readonly ScheduledElsewhere[] | undefined): ScheduledElsewhere[] => [...(items ?? [])].sort((a, b) => a.sendAt - b.sendAt);
 
 /**
- * What VoiceOver reads for another device's send: to whom and when, the subject, and, when the device that claimed it
+ * What VoiceOver reads for another device's send: to whom and when (with its condition, plan 449), the subject, and, when the device that claimed it
  * went quiet, that it may not have been sent (Astra's review 15: the row says it too).
  */
 export function elsewhereLabel(send: ScheduledElsewhere, when: string): string {
   const to = send.to.map((a) => a.name || a.email).join(", ");
-  return [t("sendLater.elsewhereItem", { recipients: to || t("compose.strip.none"), when }), send.subject || t("common.noSubject"), ...(send.unsure ? [t("sendLater.unsure")] : [])].join(", ");
+  return [t(send.unlessReply ? "sendLater.elsewhereItemUnlessReply" : "sendLater.elsewhereItem", { recipients: to || t("compose.strip.none"), when }), send.subject || t("common.noSubject"), ...(send.unsure ? [t("sendLater.unsure")] : [])].join(", ");
 }
 
 /**
