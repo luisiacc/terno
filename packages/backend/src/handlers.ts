@@ -2091,6 +2091,7 @@ export function createHandlers(b: Backend): Handlers {
       return b.people.search(query, filter);
     },
     "people.lastEmails": ({ emails, filter }) => b.people.lastEmails(emails, filter),
+    "people.pin": ({ email, name, on, at }) => b.settingsCommands.pinPerson({ email, name }, on, at),
     "people.person": ({ email, conversations, except, filter }) => b.people.person(email, conversations, except, filter),
     "followups.list": () => b.followups.look(),
     "followups.threads": async ({ onTop, accountId, accounts }) => ({ items: await b.followups.threads(onTop, accountScope({ accountId, accounts })) }),

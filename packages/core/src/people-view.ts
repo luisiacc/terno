@@ -1,4 +1,6 @@
+import { isValidEmail } from "./address";
 import type { FollowupRow } from "./followups";
+import { personKey } from "./people";
 import type { TodayItem } from "./today";
 import type { ThreadSummary } from "./types";
 
@@ -54,6 +56,55 @@ export interface PeopleList {
   /** which Everyone this is (the index's version): asked back as `known` */
   everyoneVersion: number;
   index: PeopleIndexState;
+  /**
+   * Plan 456: the people pinned to the list's top, in the pins' order (never your own addresses; nobody when the filter
+   * holds no account), each with what's open with them in the filter's accounts whatever its date (as their page reads
+   * them): Open and Everyone still hold them, and the list leaves them out there.
+   */
+  pinned?: PinnedPerson[];
+  /** plan 456: the keys of pins not drawn here (your own addresses; every pin when the filter holds no account) */
+  pinnedOut?: string[];
+}
+
+/** Plan 456: a person pinned to the top of People: an address as seen, and the name shown when it was pinned. */
+export interface PersonPin {
+  email: string;
+  name: string;
+}
+
+/** Plan 456: the most people pinned at once (the section is for the few kept at hand). */
+export const PEOPLE_PINNED_MAX = 50;
+const PIN_NAME_MAX = 200;
+
+/**
+ * Plan 456: pins as they may be kept, from anything (a patch, an import, another device): valid addresses only, names
+ * trimmed and cut, one per person (`personKey`, the first kept), at most `PEOPLE_PINNED_MAX`. Undefined when it isn't a list.
+ */
+export function peoplePins(raw: unknown): PersonPin[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: PersonPin[] = [];
+  const seen = new Set<string>();
+  for (const p of raw) {
+    if (out.length === PEOPLE_PINNED_MAX) break;
+    if (!p || typeof p !== "object") continue;
+    const { email, name } = p as Record<string, unknown>;
+    if (typeof email !== "string" || email.length > 320) continue;
+    const address = email.trim();
+    if (!isValidEmail(address)) continue;
+    const key = personKey(address);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ email: address, name: typeof name === "string" ? name.trim().slice(0, PIN_NAME_MAX) : "" });
+  }
+  return out;
+}
+
+/** Plan 456: a pinned person as the list draws them: who, and what's open with them (null: nothing in this filter). */
+export interface PinnedPerson {
+  key: string;
+  email: string;
+  name: string;
+  open: PersonOpen | null;
 }
 
 /** What makes a dated item a person's own: their request of you (a bill, a renewal, an alert are What matters' alone). */

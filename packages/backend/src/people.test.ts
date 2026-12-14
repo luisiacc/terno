@@ -5,12 +5,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PEOPLE_PINNED_MAX } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import type { IncomingMessage } from "@terno/store";
 import { msg, threadOf } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { exportMailbox, importMailbox } from "./import";
 import { personOf } from "./people";
 
 const NOW = new Date(2026, 10, 5, 9).getTime();
@@ -559,5 +561,58 @@ describe("People's filter (plan 287)", () => {
     expect((await t.client.call("people.list", { known: b.everyoneVersion, filter: { accounts: [w.work.id] } })).everyone).toBeUndefined();
     // another filter's version is no answer to this one
     expect(ids((await t.client.call("people.list", { known: a.everyoneVersion, filter: { accounts: [w.work.id] } })).everyone)).toEqual(["zoe@people.test"]);
+  });
+});
+
+describe("people pinned to the top (plan 456)", () => {
+  it("one person at a time, atomically: first, once per person, back where they were on Undo; past the cap refused; every window hears it", async () => {
+    const t = await setup();
+    const heard: number[] = [];
+    t.client.on("settings", (s) => heard.push(s.peoplePinned.length));
+    const pin = (email: string, on = true, at?: number) => t.client.call("people.pin", { email, name: email.split("@")[0]!, on, ...(at !== undefined && { at }) });
+    expect((await pin("ana@people.test")).pins.map((p) => p.email)).toEqual(["ana@people.test"]);
+    expect((await pin("bob@people.test")).pins.map((p) => p.email)).toEqual(["bob@people.test", "ana@people.test"]);
+    // the same person however spelled: kept where they are
+    expect(await pin("Ana+news@People.test")).toEqual({ pins: [{ email: "bob@people.test", name: "bob" }, { email: "ana@people.test", name: "ana" }], at: 1 });
+    // unpinned: where they were; Undo puts them back there, with one pinned meanwhile (another window) kept
+    expect((await pin("ana@people.test", false)).at).toBe(1);
+    await pin("cy@people.test");
+    expect((await pin("ana@people.test", true, 1)).pins.map((p) => p.email)).toEqual(["cy@people.test", "ana@people.test", "bob@people.test"]);
+    await expect.poll(() => heard.at(-1)).toBe(3);
+    for (let i = 3; i < PEOPLE_PINNED_MAX; i++) await pin(`p${i}@people.test`);
+    await expect(pin("one-more@people.test")).rejects.toThrow(`You can pin up to ${PEOPLE_PINNED_MAX} people`);
+    // a whole list (an import, another device) through the one normalizer: valid, once per person, at most the cap
+    const s = await t.client.call("settings.update", { peoplePinned: [{ email: "x@people.test", name: "  X  " }, { email: "X@people.test", name: "again" }, { email: "nope", name: "" }] });
+    expect(s.peoplePinned).toEqual([{ email: "x@people.test", name: "X" }]);
+  });
+
+  it("the list says who's pinned: never you, nobody in a filter of no account, what's open with them whatever its date", async () => {
+    const t = await setup();
+    const ana = await t.from("Ana Ruiz", "ana@people.test", { over: { date: NOW - 20 * DAY } });
+    await t.to("Marco", "marco@people.test");
+    await t.client.call("people.ready", {});
+    for (const email of ["ana@people.test", "me@terno.test", "zoe@people.test"]) await t.client.call("people.pin", { email, name: "", on: true });
+    const list = await t.client.call("people.list", { filter: { within: "week" } });
+    // Ana's last email is older than the week: out of Open, still pinned with what's open with her
+    expect(list.open.map((p) => p.key)).not.toContain("ana@people.test");
+    expect(list.pinned!.map((p) => [p.key, p.name, p.open?.items.length ?? 0])).toEqual([
+      ["zoe@people.test", "zoe@people.test", 0],
+      ["ana@people.test", "Ana Ruiz", 1],
+    ]);
+    expect(list.pinned![1]!.open!.items[0]).toMatchObject({ kind: "today", item: { thread: { id: ana } } });
+    expect(list.pinnedOut).toEqual(["me@terno.test"]);
+    expect(await t.client.call("people.list", { filter: { accounts: [] } })).toMatchObject({ pinned: [], pinnedOut: ["zoe@people.test", "me@terno.test", "ana@people.test"] });
+  });
+});
+
+describe("plan 456 (Codex critique #5): an export carries the pins, and its import brings them back", () => {
+  it("round trip", async () => {
+    const a = await setup();
+    await a.client.call("people.pin", { email: "ana@people.test", name: "Ana", on: true });
+    const file = await exportMailbox(a.backend);
+    expect(file.settings.peoplePinned).toEqual([{ email: "ana@people.test", name: "Ana" }]);
+    const b = await setup();
+    await importMailbox(b.backend, JSON.parse(JSON.stringify(file)));
+    expect((await b.client.call("app.bootstrap", {})).settings.peoplePinned).toEqual([{ email: "ana@people.test", name: "Ana" }]);
   });
 });

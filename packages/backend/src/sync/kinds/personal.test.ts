@@ -100,7 +100,7 @@ async function pair(o: { a?: string[]; b?: string[] } = {}) {
 
 describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one", () => {
   it("the synced list is DEFAULT_SETTINGS less what stays on each device, and an export's settings are either", () => {
-    expect(SYNCED_SETTINGS).toEqual(["accountCounts", "aiCategorize", "ask", "autoCategorize", "characterKeys", "darkTheme", "dated", "density", "design", "designFonts", "designPalettes", "firstScreen", "followups", "htmlMailAppearance", "keepInboxCount", "language", "layout", "lightTheme", "motionMs", "previewLines", "previousDarkTheme", "previousLightTheme", "replies", "sendSound", "spaces", "summaries", "theme", "tips", "today", "uiSounds", "undoSend", "undoSendSeconds", "useSpaces"]);
+    expect(SYNCED_SETTINGS).toEqual(["accountCounts", "aiCategorize", "ask", "autoCategorize", "characterKeys", "darkTheme", "dated", "density", "design", "designFonts", "designPalettes", "firstScreen", "followups", "htmlMailAppearance", "keepInboxCount", "language", "layout", "lightTheme", "motionMs", "peoplePinned", "previewLines", "previousDarkTheme", "previousLightTheme", "replies", "sendSound", "spaces", "summaries", "theme", "tips", "today", "uiSounds", "undoSend", "undoSendSeconds", "useSpaces"]);
     for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi", "phonePreviewLines", "phoneSenderLine", "phoneListCards", "phoneSwipeRight", "phoneSwipeLeft"]) expect(DEVICE_ONLY).toContain(name);
   });
 
@@ -133,6 +133,19 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
     expect((await readSettings(A.store)).phoneSwipeLeft).toBe("archive");
     // nothing applied from another device was pushed back
     expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+  });
+
+  it("plan 456: a person pinned on one is pinned on the other (by address), and unpinned the same way", async () => {
+    const { A, B } = await pair();
+    await A.client.call("people.pin", { email: "ana@people.test", name: "Ana", on: true });
+    await A.client.call("people.pin", { email: "bob@people.test", name: "Bob", on: true });
+    await A.flush();
+    await B.engine.pull();
+    expect((await readSettings(B.store)).peoplePinned).toEqual([{ email: "bob@people.test", name: "Bob" }, { email: "ana@people.test", name: "Ana" }]);
+    await B.client.call("people.pin", { email: "Ana@People.test", name: "", on: false });
+    await B.flush();
+    await A.engine.pull();
+    expect((await readSettings(A.store)).peoplePinned).toEqual([{ email: "bob@people.test", name: "Bob" }]);
   });
 
   it("a switch carries the moment it went on: turned on at 10:00 on A and pulled the next day on B, both read from 10:00", async () => {

@@ -2005,6 +2005,11 @@ const es = {
   "people.kind.asked": "Te pidió",
   "people.kind.todo": "Por hacer",
   "people.section.everyoneYouWrite": "Todos a quienes escribes",
+  // plan 456: people pinned to People's top
+  "people.section.pinned": "Fijados",
+  "people.pinnedSnack": "Fijado arriba",
+  "people.unpinnedSnack": "Ya no está fijado",
+  "people.pinsFull": "Puedes fijar hasta {max} personas. Deja de fijar a alguien para fijar a otra.",
   "people.andMore": { one: "y # más", other: "y # más" },
   "people.brief.asked": { one: "{name} te pidió algo", other: "{name} te pidió # cosas" },
   "people.brief.waiting": { one: "{name} espera tu respuesta", other: "{name} espera # respuestas" },

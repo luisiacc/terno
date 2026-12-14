@@ -31,7 +31,7 @@ import {
   type DevAiProvider,
 } from "../ai";
 import { FOLLOWUP_REPLY_MAX, type FollowupRow, type FollowupsSetting, type FollowupsSnapshot } from "../followups";
-import { PEOPLE_FILTER_ACCOUNTS_MAX, PEOPLE_LAST_MAX, PEOPLE_WITHIN, PERSON_CONVERSATIONS_MAX, type PeopleIndexState, type PeopleList, type PeopleSearch, type PersonPage } from "../people-view";
+import { PEOPLE_FILTER_ACCOUNTS_MAX, PEOPLE_LAST_MAX, PEOPLE_PINNED_MAX, PEOPLE_WITHIN, peoplePins, PERSON_CONVERSATIONS_MAX, type PeopleIndexState, type PeopleList, type PeopleSearch, type PersonPage, type PersonPin } from "../people-view";
 import type { DatedRow, DatedSetting } from "../dated";
 import { HANDOFF_ITEMS_MAX, type Handoff, type HandoffItem } from "../handoff";
 import type { DatedMute, MuteOffer } from "../dated-mutes";
@@ -350,6 +350,8 @@ export interface AppSettings {
   sidebarAccountsFolded: boolean;
   /** plan 443: the accounts shown even while Accounts is collapsed, by id (this Mac's) */
   sidebarPinnedAccounts: number[];
+  /** plan 456: the people pinned to People's top, newest first (changed one at a time through people.pin; synced) */
+  peoplePinned: PersonPin[];
 }
 
 /** Plan 22: an icon the backend has for an address: `id` names its bytes (icons.data), `v` changes when they do. */
@@ -728,6 +730,13 @@ const settingsPatch = z.object({
   notificationPreview: z.boolean().optional(),
   sidebarAccountsFolded: z.boolean().optional(),
   sidebarPinnedAccounts: z.array(z.number().int().positive()).max(SIDEBAR_PINNED_MAX).optional(),
+  // plan 456: written whole only by an import or another device (the app pins one person at a time, people.pin); kept
+  // through the one normalizer (valid addresses, one per person, at most PEOPLE_PINNED_MAX)
+  peoplePinned: z
+    .array(z.unknown())
+    .max(PEOPLE_PINNED_MAX * 4)
+    .transform((v) => peoplePins(v)!)
+    .optional(),
 });
 export type SettingsPatch = z.output<typeof settingsPatch>;
 export { settingsPatch as settingsPatchSchema, draftAddress as draftAddressSchema };
@@ -1718,6 +1727,11 @@ export const contract = {
   /** `except`: the card's, the conversation open beside it ("Last time" is another's) */
   /** each address's last conversation (its date, 0 for none), as a person's page heads with it: the rows drawn in Everyone and a search */
   "people.lastEmails": m<{ last: Record<string, number> }>()(z.object({ emails: z.array(z.string().min(3).max(320)).max(PEOPLE_LAST_MAX), filter: peopleFilter.optional() })),
+  /**
+   * plan 456: one person pinned to People's top (first, or at `at`: Undo of an unpin) or not, in one turn of the stored
+   * settings; `at` answers where an unpinned one was (-1: wasn't pinned). Past the cap, refused.
+   */
+  "people.pin": m<{ pins: PersonPin[]; at: number }>()(z.object({ email: z.string().trim().max(320).refine(isValidEmail, "Invalid email address"), name: z.string().max(400), on: z.boolean(), at: z.number().int().min(0).max(PEOPLE_PINNED_MAX).optional() })),
   "people.person": m<PersonPage | null>()(z.object({ email: z.string().min(3).max(320), conversations: z.number().int().min(0).max(PERSON_CONVERSATIONS_MAX).optional(), except: z.number().int().positive().optional(), filter: peopleFilter.optional() })),
 
   // plan 142. All renderer-only: none of these is in MCP_ALLOWED.

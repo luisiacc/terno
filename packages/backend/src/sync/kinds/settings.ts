@@ -128,6 +128,8 @@ const DECODE: Record<SyncedName, Decode> = {
   useSpaces: byPatch("useSpaces"),
   // decoded to this Mac's accounts when applied (readSpaces checks the shape)
   spaces: readSpaces,
+  // plan 456: through the one normalizer (the patch's schema)
+  peoplePinned: byPatch("peoplePinned"),
 };
 
 export const SYNCED_SETTINGS = (Object.keys(DEFAULT_SETTINGS) as (keyof General)[]).filter((k): k is SyncedName => !(DEVICE_ONLY as readonly string[]).includes(k)).sort();

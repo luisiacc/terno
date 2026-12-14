@@ -44,6 +44,8 @@ const GENERAL_KEYS = [
   "characterKeys",
   "undoSend",
   "undoSendSeconds",
+  // plan 456: the people pinned to People's top
+  "peoplePinned",
 ] as const;
 
 // the same limit drafts are saved with (plan 34, Codex review 6): an export always imports back

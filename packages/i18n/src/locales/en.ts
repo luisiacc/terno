@@ -2025,6 +2025,11 @@ const en = {
   "people.kind.asked": "Asked you",
   "people.kind.todo": "To do",
   "people.section.everyoneYouWrite": "Everyone you write to",
+  // plan 456: people pinned to People's top
+  "people.section.pinned": "Pinned",
+  "people.pinnedSnack": "Pinned to the top",
+  "people.unpinnedSnack": "Unpinned",
+  "people.pinsFull": "You can pin up to {max} people. Unpin someone to pin another.",
   "people.andMore": { one: "and # more", other: "and # more" },
   "people.brief.asked": { one: "{name} asked you something", other: "{name} asked you # things" },
   "people.brief.waiting": { one: "{name} is waiting on your reply", other: "{name} is waiting on # replies" },

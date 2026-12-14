@@ -1,6 +1,6 @@
 /** Plan 281 (owner, 2026-11-26): People's order follows What matters' word on what isn't open yet (`TodayWhy.ahead`). */
 import { describe, expect, it } from "vitest";
-import { orderPeopleOpen, personItemId, personSince, sortPeopleOpen, sortPersonItems, type PersonItem, type PersonOpen } from "./people-view";
+import { orderPeopleOpen, PEOPLE_PINNED_MAX, peoplePins, personItemId, personSince, sortPeopleOpen, sortPersonItems, type PersonItem, type PersonOpen } from "./people-view";
 import type { ThreadSummary } from "./types";
 
 const NOW = new Date(2026, 10, 26, 19).getTime();
@@ -43,5 +43,17 @@ describe("People's order", () => {
     expect(orderPeopleOpen(open, "longest")).toBe(open);
     expect(orderPeopleOpen(open, "recent").map((p) => p.key)).toEqual(["abe", "bea", "dora", "carl", "gonzalo"]);
     expect(open.map((p) => p.key)).toEqual(before);
+  });
+});
+
+describe("plan 456: pins as they may be kept", () => {
+  it("valid addresses only, names trimmed and cut, one per person (the first), at most the cap; not a list: undefined", () => {
+    expect(peoplePins([{ email: " ana@x.test ", name: "  Ana  " }, { email: "Ana+news@X.test", name: "again" }, { email: "nope", name: "" }, { name: "no address" }, null, { email: "bo@x.test", name: 3 }])).toEqual([
+      { email: "ana@x.test", name: "Ana" },
+      { email: "bo@x.test", name: "" },
+    ]);
+    expect(peoplePins([{ email: "a@x.test", name: "x".repeat(500) }])![0]!.name).toHaveLength(200);
+    expect(peoplePins(Array.from({ length: PEOPLE_PINNED_MAX + 5 }, (_, i) => ({ email: `p${i}@x.test`, name: "" })))).toHaveLength(PEOPLE_PINNED_MAX);
+    expect(peoplePins("ana@x.test")).toBeUndefined();
   });
 });

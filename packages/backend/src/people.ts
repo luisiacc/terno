@@ -1,6 +1,6 @@
-import { addressKey, addressOnly, isPersonRequest, PEOPLE_EVERYONE_MAX, PEOPLE_SEARCH_MAX, PERSON_CONVERSATIONS_MAX, peopleSince, personItemThread, personKey, personItemAhead, personSince, senderIsPerson, sortPeopleOpen, sortPersonItems, type FollowupRow, type PeopleFilter, type PeopleList, type PeopleSearch, type PersonItem, type PersonOpen, type PersonPage, type ThreadSummary, type TodayItem } from "@terno/core";
+import { addressKey, addressOnly, isPersonRequest, PEOPLE_EVERYONE_MAX, PEOPLE_SEARCH_MAX, PERSON_CONVERSATIONS_MAX, peopleSince, personItemThread, personKey, personItemAhead, personSince, senderIsPerson, sortPeopleOpen, sortPersonItems, type FollowupRow, type PeopleFilter, type PeopleList, type PeopleSearch, type PersonItem, type PersonOpen, type PersonPage, type PersonPin, type PinnedPerson, type ThreadSummary, type TodayItem } from "@terno/core";
 import type { BackendCore as Backend } from "./core";
-import { readSettings } from "./settings";
+import { readGeneral, readSettings } from "./settings";
 
 
 /**
@@ -34,13 +34,17 @@ export class PeopleService {
     if (!(await this.b.today.offered())) return { open: [], everyone: [], everyoneVersion: -1, index: "ready" };
     void this.b.warmAutocomplete().catch(() => {});
     const scope = await this.scope(filter);
-    if (!scope) return { open: [], everyone: [], everyoneVersion: -1, index: "ready" };
-    const open = this.within(await this.open(), scope);
-    const index = this.b.autocomplete.peopleIndex();
-    if (!index) return { open, everyone: [], everyoneVersion: -1, index: this.indexState() };
-    const held = this.everyoneAt.get(scope.key);
-    if (held && held.index === this.indexAt(index) && held.rules === this.rulesAt && known === held.version) return { open, everyoneVersion: held.version, index: "ready" };
+    const pins = (await readGeneral(this.b.store)).peoplePinned ?? [];
+    // (nobody in a filter of no account: no pin is drawn either)
+    if (!scope) return { open: [], everyone: [], everyoneVersion: -1, index: "ready", pinned: [], pinnedOut: pins.map((p) => personKey(p.email)) };
+    const grouped = await this.open();
+    const open = this.within(grouped, scope);
     const mine = await this.mine();
+    const { pinned, pinnedOut } = this.pinned(pins, grouped, scope, mine);
+    const index = this.b.autocomplete.peopleIndex();
+    if (!index) return { open, everyone: [], everyoneVersion: -1, index: this.indexState(), pinned, pinnedOut };
+    const held = this.everyoneAt.get(scope.key);
+    if (held && held.index === this.indexAt(index) && held.rules === this.rulesAt && known === held.version) return { open, everyoneVersion: held.version, index: "ready", pinned, pinnedOut };
     // (each written to: no correspondents to look up; the rules as they were when asked, so a change meanwhile isn't
     // stamped on a list made without it, Codex code review)
     const rules = this.rulesAt;
@@ -63,7 +67,30 @@ export class PeopleService {
     this.everyoneAt.delete(scope.key);
     this.everyoneAt.set(scope.key, { ...at, version });
     if (this.everyoneAt.size > EVERYONE_FILTERS) this.everyoneAt.delete(this.everyoneAt.keys().next().value!);
-    return { open, everyone, everyoneVersion: version, index: "ready" };
+    return { open, everyone, everyoneVersion: version, index: "ready", pinned, pinnedOut };
+  }
+
+  /**
+   * Plan 456: the people pinned to the top, in the pins' order: never you (the pin is kept, only not drawn), each with what's
+   * open with them in the filter's accounts whatever its date (as their page reads them), named as the index knows them.
+   */
+  private pinned(pins: readonly PersonPin[], grouped: PersonOpen[], scope: Scope, mine: ReadonlySet<string>): { pinned: PinnedPerson[]; pinnedOut: string[] } {
+    const pinnedOut: string[] = [];
+    if (!pins.length) return { pinned: [], pinnedOut };
+    const open = new Map(this.within(grouped, { accounts: scope.accounts, since: 0 }).map((p) => [p.key, p]));
+    const index = this.b.autocomplete.peopleIndex();
+    const out: PinnedPerson[] = [];
+    for (const pin of pins) {
+      const key = personKey(pin.email);
+      if (mine.has(key)) {
+        pinnedOut.push(key);
+        continue;
+      }
+      const o = open.get(key) ?? null;
+      const name = index?.person(pin.email)?.name || (o && o.name !== o.email ? o.name : "") || pin.name || pin.email;
+      out.push({ key, email: o?.email ?? pin.email, name, open: o });
+    }
+    return { pinned: out, pinnedOut };
   }
 
   /** Resolves when the index has answered (or given up): the list reads again then. One call, nothing polled. */

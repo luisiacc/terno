@@ -9,7 +9,7 @@ import {
 } from "@terno/ai";
 import { AI_JOBS, AI_PROVIDER_IDS, aiCanRun, canonicalThemeId, customThemesSchema, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, managedRuns, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
 import type { AiProfile, AiSettings, AppSettings, ManagedAi, SettingsPatch } from "@terno/core/rpc";
-import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, type AgentsSetting, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
+import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, PEOPLE_PINNED_MAX, peoplePins, personKey, type AgentsSetting, type PersonPin, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
 import { isLanguageSetting, L, type Localized } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { unreadableSecrets } from "./keychain";
@@ -278,6 +278,8 @@ export const DEFAULT_SETTINGS: General = {
   // plan 443: the sidebar's Accounts open, none kept while collapsed
   sidebarAccountsFolded: false,
   sidebarPinnedAccounts: [],
+  // plan 456: nobody pinned to People's top
+  peoplePinned: [],
 };
 
 const DEFAULT_PROVIDER: AiProviderId = "none";
@@ -430,6 +432,33 @@ export async function editStoredSpaces(store: SettingsStore, change: { edit: Spa
     }
     const r = editSpaces(list, change.edit, change.live, change.newId);
     return "error" in r ? { value: s, result: r } : { value: { ...s, spaces: r.spaces }, result: r };
+  });
+}
+
+/**
+ * Plan 456: one person pinned to People's top or not, read and written in one turn of the stored settings (a pin made
+ * meanwhile in another window or on another device stays). Pinning puts them first, or at `at` (Undo of an unpin); one
+ * pinned already stays where they are. `at` answers where an unpinned one was (-1: they weren't). "full": past the cap,
+ * nothing changed.
+ */
+export async function editPeoplePins(store: SettingsStore, pin: PersonPin, on: boolean, at: number | undefined, sync: SyncedWrite = plainWrite): Promise<{ pins: PersonPin[]; at: number } | "full"> {
+  return sync.update<StoredSettings, { pins: PersonPin[]; at: number } | "full">(store, "app", {}, (raw) => {
+    const s = migrate(raw);
+    const list = peoplePins(s.peoplePinned) ?? [];
+    const key = personKey(pin.email);
+    const was = list.findIndex((p) => personKey(p.email) === key);
+    if (on) {
+      if (was >= 0) return { value: s, result: { pins: list, at: was } };
+      if (list.length >= PEOPLE_PINNED_MAX) return { value: s, result: "full" };
+      const [kept] = peoplePins([pin]) ?? [];
+      if (!kept) return { value: s, result: { pins: list, at: -1 } };
+      const i = Math.min(at ?? 0, list.length);
+      const pins = [...list.slice(0, i), kept, ...list.slice(i)];
+      return { value: { ...s, peoplePinned: pins }, result: { pins, at: i } };
+    }
+    if (was < 0) return { value: s, result: { pins: list, at: -1 } };
+    const pins = list.filter((_, i) => i !== was);
+    return { value: { ...s, peoplePinned: pins }, result: { pins, at: was } };
   });
 }
 
