@@ -50,3 +50,7 @@ Five findings, all taken:
 3. **A stale comment.** The face is centred on the words and their when together, not on the sentence's first line.
 4. **The person card's rule was still credited to What matters** (`row-layout.test.ts`, `screens/person.tsx`). Both now name the person card.
 5. **Nothing caught going back.** `ui/feed-row.test.tsx` now checks where the when goes and the roles. All three of its tests fail on the row before this plan.
+
+## Simulator check (Release build, iOS 26.1, iPhone 17 Pro, the sample mailbox, light and dark)
+
+Every row's when sits under its sentence at the sentence's left edge. Missed whens are red ("Was due yesterday", "You said Fri 11 (missed) · needed Thu"), today's are in the read ink and medium ("12:00 PM", "Today"), and the rest are quiet ("since Dec 9", "by Tue"). Sentences that wrapped at "since Dec 10"'s column now run to the edge. The face sits on the middle of the words and their when, for one-line and two-line sentences alike. The lead, the newsletters' row and Earlier's faded and struck-through lines share the 15 pt size. Nothing was clipped.
