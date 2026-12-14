@@ -97,16 +97,14 @@ One function, `landAsk(handoff, o)`, shaped like `reply-land.ts`:
 
   The sheet is a phone reminder picker in its own right, but v1 opens it only from Ask. Offering it from the reader's menu is a separate decision (out of scope).
 
-### 5. Send later's time (owner decision D2)
+### 5. Send later's time (owner decision D2: plan 449 first)
 
-The phone has no Send later. A handoff's `sendAt` can't be scheduled there, and is never sent on its own. Until the phone has Send later, the draft opens unscheduled and the composer shows the asked time as one quiet line above the body (revision 12).
+The phone's Send later (plan 449) comes before this. A handoff's `sendAt` is `{at, exact}`: an exact time is what the composer's Send schedules, said on Send; a guess is the first row of its Send later sheet. Neither is ever sent on its own.
 
-## Owner decisions needed
+## Owner decisions (2026-12-13)
 
-- **D1, the reminder sheet:** build it now, opened only from Ask (recommended), or leave `pickReminder` as a notice ("Pick the time on your computer").
-- **D2, Send later on the phone:**
-  - (a) A line in the composer, as in §5 (recommended for this plan).
-  - (b) Phone Send later first: a plan of its own, `compose.schedule` with plan 370's first-device-wins.
+- **D1, the reminder sheet: built now, opened only from Ask** (the recommendation: "yes do your recomendation").
+- **D2, Send later on the phone: built first** ("build phone send later first"), as its own plan, [449](449-phone-send-later.md). §5 changes with it: a handoff's exact `sendAt` is what the phone composer's Send schedules, a guess is offered in its Send later, the desktop's rule (plan 446's Codex review, finding 3). Revision 12's line is dropped.
 
 ## Tests
 
@@ -148,7 +146,7 @@ Nothing on a hot path. The session adds no work to a question, which still sends
 
 - Plan 143's filings (archive, move, label from a sentence) on the phone.
 - A reminder picker anywhere on the phone other than Ask.
-- Phone Send later (D2 b).
+- Phone Send later itself: plan 449.
 
 ## Revisions after the Codex review
 
@@ -165,4 +163,4 @@ Codex checked the plan against the code and returned 12 points. All 12 are taken
 9. **A landing is consumed once, by whoever is showing.** When a handoff or `pickReminder` arrives, the session acts at once only if the Ask tab is focused then (the page registers a focused flag with the session, as it already checks focus after a source read). Otherwise the result is kept as `landing` and only a tap opens it. Taking it clears it before any await. After each await (thread read, draft read, composer open), the landing checks the session isn't disposed, the scope is the same and the composer generation hasn't moved. `onReminded` is ignored after dispose.
 10. **Only `ai.ask` takes `tasks`.** `ai.askChoose` is `{ requestId, token, selection }`. A gone token is `errors.ai.askChoiceGone`, already a catalog key, shown as the notice. The backend's capability-off test stays as it is.
 11. **The field knows a choice.** Both the Return key and the Send button go through one handler. With a choice open and `allowEmail`, a full address (`isFullEmail`) answers it. Anything else asks a new question, which ends the choice. Outside a choice, Return keeps inserting a newline (plan 438's multiline field). The empty state counts an open choice or a waiting landing as content. The choice's question bubble comes before the previous turn's fallback rows.
-12. **D2 (a) promises nothing across devices.** The asked time lives only in the desktop's memory, and a phone draft isn't scheduled anywhere. So (a) is: the draft opens unscheduled, and the composer's line says "You asked to send this tomorrow at 10. The phone can't schedule sends yet: send it then, or schedule it on your computer." Nothing carries the time to another device.
+12. **D2 (a) promises nothing across devices.** The asked time lives only in the desktop's memory, and a phone draft isn't scheduled anywhere. So (a) is: the draft opens unscheduled, and the composer's line says "You asked to send this tomorrow at 10. The phone can't schedule sends yet: send it then, or schedule it on your computer." Nothing carries the time to another device. *(Superseded by D2 (b), 2026-12-13: plan 449 builds phone Send later first.)*
