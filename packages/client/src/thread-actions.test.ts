@@ -4,7 +4,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { RpcLike } from "./rpc";
-import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, moveToCategory, moveToFolder, placeActionsOf, staysInView, swipeActs, type ListPlace } from "./thread-actions";
+import { actLeaves, actOnThreads, categoryTargets, folderTargetOk, moveToCategory, moveToFolder, placeActionsOf, staysInView, swipeActs, swipeChoice, type ListPlace } from "./thread-actions";
 
 const INBOX: ListPlace = { view: "inbox", categoryId: null, reviewCategoryId: null, folder: null, query: "" };
 const row = (id: number, extra: Partial<ThreadSummary> = {}) => ({ id, unread: true, inInbox: true, ...extra }) as ThreadSummary;
@@ -79,6 +79,28 @@ describe("actOnThreads (plan 397)", () => {
     expect(swipeActs(row(1, { inTrash: true, inInbox: false })).trailing).toBe("moveToInbox");
     expect(swipeActs(row(1, { inSpam: true, inInbox: false })).trailing).toBe("notSpam");
     expect(staysInView({ ...INBOX, view: "trash" }, "moveToInbox")).toBe(false);
+  });
+
+  it("plan 455: each way swipes what it was set to, by the row's state and place", () => {
+    const at = (right: string, left: string, extra: Partial<ThreadSummary> = {}) => swipeActs(row(1, extra), { right, left });
+    expect(at("archive", "read")).toEqual({ leading: "archive", trailing: "markRead" });
+    expect(at("read", "read", { unread: false })).toEqual({ leading: "markUnread", trailing: "markUnread" });
+    expect(at("star", "trash")).toEqual({ leading: "star", trailing: "trash" });
+    expect(at("star", "none", { starred: true })).toEqual({ leading: "unstar", trailing: null });
+    expect(at("none", "none")).toEqual({ leading: null, trailing: null });
+    // archived: Archive is Delete (today's); Delete is Delete
+    expect(at("archive", "trash", { inInbox: false })).toEqual({ leading: "trash", trailing: "trash" });
+    // in Trash both moving acts restore; in Spam Archive is Not spam and Delete deletes, as the menu's (Codex's critique, 2)
+    const trash = { inTrash: true, inInbox: false };
+    const spam = { inSpam: true, inInbox: false };
+    expect(at("archive", "trash", trash)).toEqual({ leading: "moveToInbox", trailing: "moveToInbox" });
+    expect(at("archive", "trash", spam)).toEqual({ leading: "notSpam", trailing: "trash" });
+    // read and star stay themselves anywhere
+    for (const place of [trash, spam]) expect(at("read", "star", place)).toEqual({ leading: "markRead", trailing: "star" });
+    // a value a newer build wrote, or none given, is that way's default
+    expect(at("snooze", "move")).toEqual({ leading: "markRead", trailing: "archive" });
+    expect(swipeActs(row(1), { left: "star" })).toEqual({ leading: "markRead", trailing: "star" });
+    expect([swipeChoice("snooze", "right"), swipeChoice(undefined, "left"), swipeChoice("none", "left")]).toEqual(["read", "archive", "none"]);
   });
 
   it("plan 419: All keeps a conversation moved to a tab; Newsletters loses one starred", () => {

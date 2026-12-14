@@ -85,6 +85,8 @@ const SERVER: AppSettings = {
   phonePreviewLines: 2,
   phoneSenderLine: "above",
   phoneListCards: false,
+  phoneSwipeRight: "read",
+  phoneSwipeLeft: "archive",
   layout: "split",
   remoteImages: "ask",
   agents: { enabled: false, access: "read" },

@@ -238,6 +238,9 @@ export type PreviewLines = (typeof PREVIEW_LINES)[number];
 /** plan 427: where a phone row's sender line sits, over the subject or under the preview */
 export const PHONE_SENDER_LINES = ["above", "below"] as const;
 export type PhoneSenderLine = (typeof PHONE_SENDER_LINES)[number];
+/** plan 455: what a swipe on a phone's conversation does, each way (`none`: that way doesn't swipe) */
+export const PHONE_SWIPE_ACTS = ["read", "archive", "trash", "star", "none"] as const;
+export type PhoneSwipeAct = (typeof PHONE_SWIPE_ACTS)[number];
 
 export interface AppSettings {
   /** plan 146: Dev mode's Pro AI switch; always false outside a local build */
@@ -274,6 +277,9 @@ export interface AppSettings {
   phoneSenderLine: PhoneSenderLine;
   /** plan 454: the phone's own too: its lists of conversations as cards on a tinted page, not rows parted by hairlines */
   phoneListCards: boolean;
+  /** plan 455: the phone's own too: what a conversation's swipe to the right does (its leading side), and to the left */
+  phoneSwipeRight: PhoneSwipeAct;
+  phoneSwipeLeft: PhoneSwipeAct;
   remoteImages: "ask" | "always";
   ai: AiSettings;
   /** plan 183: off until the user turns it on; what connected agents may do */
@@ -514,8 +520,8 @@ export interface MailboxExport {
   accounts: { id?: number; email: string; kind: Account["kind"]; displayName: string }[];
   categories: Category[];
   filters: Filter[];
-  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
-  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
+  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454, 455: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
+  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -671,6 +677,8 @@ const settingsPatch = z.object({
   phonePreviewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   phoneSenderLine: z.enum(PHONE_SENDER_LINES).optional(),
   phoneListCards: z.boolean().optional(),
+  phoneSwipeRight: z.enum(PHONE_SWIPE_ACTS).optional(),
+  phoneSwipeLeft: z.enum(PHONE_SWIPE_ACTS).optional(),
   remoteImages: z.enum(["ask", "always"]).optional(),
   devAi: z.boolean().optional(),
   ai: z

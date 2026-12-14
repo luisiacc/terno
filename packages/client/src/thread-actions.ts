@@ -1,5 +1,5 @@
 import { isCategoryAction, separatesTabs, TAB_ACTION, TAB_CODE, type Account, type Category, type ThreadAction, type ThreadSummary, type Tab, type View } from "@terno/core";
-import { RpcError } from "@terno/core/rpc";
+import { PHONE_SWIPE_ACTS, RpcError, type PhoneSwipeAct } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { factsOf, leavesList, listingFolder, refusesFolder, sourceFolder, type FolderDrop } from "./folder-rules";
 import { placeActions } from "./places";
@@ -270,12 +270,35 @@ export async function actOnThreads(rpc: RpcLike, rows: readonly ThreadSummary[],
   }
 }
 
-/** A row's swipe acts by where it is: read state leading; trailing Archive, Delete from the archive, Restore, Not spam */
-export function swipeActs(row: Pick<ThreadSummary, "unread" | "inInbox" | "inSpam" | "inTrash">): { leading: ThreadAction; trailing: ThreadAction } {
-  const leading: ThreadAction = row.unread ? "markRead" : "markUnread";
+/** plan 455: what each way's swipe was set to (the phone's settings); a side left out is today's */
+export interface SwipeChoices {
+  right?: string;
+  left?: string;
+}
+
+const SWIPE_DEFAULT = { right: "read", left: "archive" } as const satisfies Record<"right" | "left", PhoneSwipeAct>;
+
+/** what a way's swipe does as this build reads its setting: a value a newer build wrote, or none, is its default (plan 267) */
+export const swipeChoice = (value: string | undefined, way: "right" | "left"): PhoneSwipeAct => ((PHONE_SWIPE_ACTS as readonly string[]).includes(value ?? "") ? (value as PhoneSwipeAct) : SWIPE_DEFAULT[way]);
+
+/**
+ * A row's swipe acts, leading (a swipe right) and trailing (left), by what each way was set to and where the row is
+ * (plans 397, 455): Read or Unread and Star or Unstar by its state; Archive, or Delete once it's out of the Inbox (today's,
+ * plan 399); Delete, as the menu's, in Spam too. Where an act isn't offered it's the way back: in Trash, Restore; in Spam,
+ * Archive is Not spam. `none` is no act: that way doesn't swipe.
+ */
+export function swipeActs(row: Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inSpam" | "inTrash">, choices: SwipeChoices = {}): { leading: ThreadAction | null; trailing: ThreadAction | null } {
   const where = row.inTrash ? "trash" : row.inSpam ? "spam" : row.inInbox === false ? "archive" : "inbox";
-  const trailing: ThreadAction = where === "trash" ? "moveToInbox" : where === "spam" ? "notSpam" : where === "archive" ? "trash" : "archive";
-  return { leading, trailing };
+  const act = (choice: PhoneSwipeAct): ThreadAction | null => {
+    if (choice === "none") return null;
+    if (choice === "read") return row.unread ? "markRead" : "markUnread";
+    if (choice === "star") return row.starred ? "unstar" : "star";
+    if (where === "trash") return "moveToInbox";
+    if (choice === "trash") return "trash";
+    if (where === "spam") return "notSpam";
+    return where === "inbox" ? "archive" : "trash";
+  };
+  return { leading: act(swipeChoice(choices.right, "right")), trailing: act(swipeChoice(choices.left, "left")) };
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));

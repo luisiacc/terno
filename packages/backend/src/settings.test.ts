@@ -92,6 +92,25 @@ describe("appearance settings", () => {
     expect((await client.call("settings.update", { phoneSenderLine: "above" })).phoneListCards).toBe(true);
   });
 
+  it("the phone's swipes start as read right and archive left, take each act, and are apart from each other (plan 455)", async () => {
+    const { client } = await setup();
+    const first = (await client.call("app.bootstrap", {})).settings;
+    expect([first.phoneSwipeRight, first.phoneSwipeLeft]).toEqual(["read", "archive"]);
+    for (const act of ["archive", "trash", "star", "none", "read"] as const) {
+      expect((await client.call("settings.update", { phoneSwipeRight: act })).phoneSwipeRight).toBe(act);
+      expect((await client.call("settings.update", { phoneSwipeLeft: act })).phoneSwipeLeft).toBe(act);
+    }
+    for (const bad of ["snooze", "", 1, null]) {
+      expect(await errorOf(client.call("settings.update", { phoneSwipeRight: bad as never }))).toMatchObject({ code: "BAD_REQUEST" });
+      expect(await errorOf(client.call("settings.update", { phoneSwipeLeft: bad as never }))).toMatchObject({ code: "BAD_REQUEST" });
+    }
+    // one way changed leaves the other, and the phone's other row settings
+    await client.call("settings.update", { phoneSwipeLeft: "star", phoneListCards: true });
+    await client.call("settings.update", { phoneSwipeRight: "archive" });
+    const s = (await client.call("app.bootstrap", {})).settings;
+    expect([s.phoneSwipeRight, s.phoneSwipeLeft, s.phoneListCards]).toEqual(["archive", "star", true]);
+  });
+
   it("every new field round-trips", async () => {
     const { backend, client } = await setup();
     const next = await client.call("settings.update", { lightTheme: "solarized-light", darkTheme: "custom:mi-nord", customThemes: [nord], motionMs: 0, htmlMailAppearance: "paper", theme: "light" });

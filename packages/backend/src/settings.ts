@@ -223,6 +223,9 @@ export const DEFAULT_SETTINGS: General = {
   phoneSenderLine: "above",
   // plan 454: rows, as before (owner 2026-12-14: cards off by default)
   phoneListCards: false,
+  // plan 455: today's swipes (plan 397): right reads or unreads, left archives
+  phoneSwipeRight: "read",
+  phoneSwipeLeft: "archive",
   remoteImages: "ask",
   // plan 183: on at read until the user turns agents off (owner, 2026-11-24)
   agents: DEFAULT_AGENTS,
