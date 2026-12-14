@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { quietly, setUiFeedback } from "../lib/ui-feedback";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "./context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "./context-menu";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -31,6 +31,12 @@ async function render() {
         <ContextMenuTrigger data-testid="area">Ana · Lunch</ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem>Archive</ContextMenuItem>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger data-testid="move">Move to</ContextMenuSubTrigger>
+            <ContextMenuSubContent data-testid="folders">
+              <ContextMenuItem>Receipts</ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
         </ContextMenuContent>
       </ContextMenu>,
     ),
@@ -56,4 +62,31 @@ it("⇧F10's dispatched right-click, marked quiet, opens it silently", async () 
   await act(async () => void area.dispatchEvent(quietly(rightClick())));
   expect(onOpenChange).toHaveBeenCalledWith(true, expect.anything());
   expect(heard).not.toHaveBeenCalled();
+});
+
+/** Plan 460: the menu's panel carries the enter/exit animation, or not */
+const moves = (el: Element | null) => el !== null && /\banimate-in\b/.test(el.className);
+const panel = () => document.querySelector("[data-slot=context-menu-content]:not([data-testid=folders])");
+
+it("plan 460: a right-click's menu animates; ⇧F10's opens at once", async () => {
+  const area = await render();
+  await act(async () => void area.dispatchEvent(rightClick()));
+  expect(moves(panel())).toBe(true);
+  cleanup?.();
+  const again = await render();
+  await act(async () => void again.dispatchEvent(quietly(rightClick())));
+  expect(panel()).not.toBeNull();
+  expect(moves(panel())).toBe(false);
+});
+
+it("plan 460: a submenu opened by → is still, whatever opened the menu", async () => {
+  const area = await render();
+  await act(async () => void area.dispatchEvent(rightClick()));
+  const move = document.querySelector<HTMLElement>("[data-testid=move]")!;
+  await act(async () => move.focus());
+  await act(async () => void move.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+  const folders = document.querySelector("[data-testid=folders]");
+  expect(folders).not.toBeNull();
+  expect(moves(folders)).toBe(false);
+  expect(moves(panel())).toBe(true);
 });

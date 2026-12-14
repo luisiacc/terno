@@ -9,7 +9,7 @@ import { CloseButton } from "@terno/ui/components/close-button"
 import { Input } from "@terno/ui/components/input"
 import { Search } from "@terno/ui/icons"
 import { FLOAT_INSET } from "../lib/float-inset"
-import { MENU_GROUP, MENU_MOTION, MENU_PANEL } from "./menu-styles"
+import { MENU_GROUP, MENU_PANEL } from "./menu-styles"
 
 /**
  * BoardUI's Combobox (plan 203): a field that finds as you type, its results in the menu panel under it. On Base UI's
@@ -108,7 +108,8 @@ function ComboboxPopup({
       <Autocomplete.Positioner side="bottom" align="start" sideOffset={sideOffset} collisionPadding={FLOAT_INSET} className="isolate z-50">
         <Autocomplete.Popup
           data-slot="combobox-popup"
-          className={cn("relative isolate z-50 min-w-(--anchor-width) max-h-[min(var(--available-height),26rem)] overscroll-contain", MENU_PANEL, MENU_MOTION, className)}
+          // plan 460: results that follow typing are there at once (no MENU_MOTION): a fade would trail each key
+          className={cn("relative isolate z-50 min-w-(--anchor-width) max-h-[min(var(--available-height),26rem)] overscroll-contain", MENU_PANEL, className)}
           {...props}
         >
           <Autocomplete.List aria-label={label} className={cn(MENU_GROUP, "empty:hidden", listClassName)}>

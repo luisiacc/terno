@@ -42,12 +42,16 @@ function DropdownMenuContent({
   anchor,
   className,
   finalFocus,
+  still = false,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
-  >) {
+  > & {
+    /** plan 460: opened by a key, it's there at once and goes at once */
+    still?: boolean
+  }) {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -63,7 +67,7 @@ function DropdownMenuContent({
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
           // BoardUI's menu (plan 125, menu-styles.ts)
-          className={cn("z-50 w-(--anchor-width) min-w-32", MENU_PANEL, MENU_MOTION, className)}
+          className={cn("z-50 w-(--anchor-width) min-w-32", MENU_PANEL, !still && MENU_MOTION, className)}
           finalFocus={menuFinalFocus(finalFocus)}
           {...props}
         />

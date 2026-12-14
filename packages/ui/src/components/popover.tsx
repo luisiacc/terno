@@ -13,6 +13,9 @@ function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
 
+const POPOVER_MOTION =
+  "duration-base data-closed:duration-fast ease-spring data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0 data-closed:ease-exit"
+
 function PopoverContent({
   className,
   align = "center",
@@ -21,12 +24,16 @@ function PopoverContent({
   sideOffset = 8,
   anchor,
   collisionPadding = FLOAT_INSET,
+  still = false,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionPadding"
-  >) {
+  > & {
+    /** plan 460: opened by a key, it's there at once and goes at once (the caller knows how it was opened) */
+    still?: boolean
+  }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
@@ -44,7 +51,8 @@ function PopoverContent({
           data-slot="popover-content"
           className={cn(
             // BoardUI's popover (plan 125): 320 px, 12 px between its parts, 8 px off its trigger (10 with an arrow)
-            "z-50 flex w-80 origin-(--transform-origin) flex-col gap-3 rounded-2xl bg-popover p-3 text-sm text-popover-foreground shadow-menu outline-hidden duration-base data-closed:duration-fast ease-spring data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0 data-closed:ease-exit",
+            "z-50 flex w-80 origin-(--transform-origin) flex-col gap-3 rounded-2xl bg-popover p-3 text-sm text-popover-foreground shadow-menu outline-hidden",
+            !still && POPOVER_MOTION,
             className
           )}
           {...props}

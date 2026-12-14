@@ -23,18 +23,29 @@ import {
 import { FLOAT_INSET } from "../lib/float-inset"
 import { isQuiet, uiFeedback } from "../lib/ui-feedback"
 
+/**
+ * Plan 460: whether the keyboard opened the menu (or submenu) around: then it's there at once and goes at once. Read as
+ * it opens and kept until it opens again, so a keyed menu closed by a click doesn't fade either.
+ */
+const StillMenu = React.createContext(false)
+
 function ContextMenu({ onOpenChange, ...props }: ContextMenuPrimitive.Root.Props) {
+  const [still, setStill] = React.useState(false)
   return (
-    <ContextMenuPrimitive.Root
-      data-slot="context-menu"
-      onOpenChange={(open, details) => {
-        // plan 444: opened by the pointer (a right-click or Control-click, or one replayed from a mail's frame), not by
-        // ⇧F10 or the ContextMenu key, whose dispatched right-click is marked quiet
-        if (open && details.reason === "trigger-press" && details.event?.type === "contextmenu" && !isQuiet(details.event)) uiFeedback("menu")
-        onOpenChange?.(open, details)
-      }}
-      {...props}
-    />
+    <StillMenu.Provider value={still}>
+      <ContextMenuPrimitive.Root
+        data-slot="context-menu"
+        onOpenChange={(open, details) => {
+          // ⇧F10 and the ContextMenu key dispatch a right-click marked quiet
+          if (open) setStill(isQuiet(details.event))
+          // plan 444: opened by the pointer (a right-click or Control-click, or one replayed from a mail's frame), not by
+          // ⇧F10 or the ContextMenu key
+          if (open && details.reason === "trigger-press" && details.event?.type === "contextmenu" && !isQuiet(details.event)) uiFeedback("menu")
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </StillMenu.Provider>
   )
 }
 
@@ -72,6 +83,7 @@ function ContextMenuContent({
     ContextMenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionAvoidance"
   >) {
+  const still = React.useContext(StillMenu)
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Positioner
@@ -90,7 +102,7 @@ function ContextMenuContent({
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
           // BoardUI's menu (plan 125, menu-styles.ts)
-          className={cn("z-50 min-w-36", MENU_PANEL, MENU_CHEVRON_COLUMN, MENU_MOTION, className)}
+          className={cn("z-50 min-w-36", MENU_PANEL, MENU_CHEVRON_COLUMN, !still && MENU_MOTION, className)}
           finalFocus={menuFinalFocus(finalFocus)}
           {...props}
         />
@@ -142,9 +154,20 @@ function ContextMenuItem({
   )
 }
 
-function ContextMenuSub({ ...props }: ContextMenuPrimitive.SubmenuRoot.Props) {
+function ContextMenuSub({ onOpenChange, ...props }: ContextMenuPrimitive.SubmenuRoot.Props) {
+  // its own way in: → or Enter on its row is still, a pointer resting there moves, whatever opened the menu
+  const [still, setStill] = React.useState(false)
   return (
-    <ContextMenuPrimitive.SubmenuRoot data-slot="context-menu-sub" {...props} />
+    <StillMenu.Provider value={still}>
+      <ContextMenuPrimitive.SubmenuRoot
+        data-slot="context-menu-sub"
+        onOpenChange={(open, details) => {
+          if (open) setStill(details.event?.type === "keydown")
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </StillMenu.Provider>
   )
 }
 
