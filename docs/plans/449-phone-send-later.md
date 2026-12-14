@@ -197,3 +197,29 @@ Codex checked the plan against the code and made 12 points. All 12 are taken, an
     - `sendLaterChoices` keeps `asked.exact`, and with an exact asked time the sheet offers **Send now** too, since Send then schedules (plan 448).
     - `@terno/client/send-later` is exported in `packages/client/package.json`.
     - Every new string and label is in `en` and `es`.
+
+## Build notes
+
+- **Stages.** 1–2 (shared and engine: `sendDraft`'s `later`, `@terno/client/send-later`, `publishing`, the background check's second look) in 1307d449d; 3 (the phone's logic) in c2b91b5aa; 4 (the phone's UI) in f9dd29b8f.
+- **Pick a date… in a menu.** A scheduled send's iOS picker is the root menu sheet with a head alone (`menuSheet.open([], …, head)`, now allowed): Schedule send closes it, then reschedules. No new kind of sheet.
+- **The tip** shows in the first composer that opens after this update, once, and is remembered in `send-later.json` with the reply switch.
+- **Drafts and the reader** read `drafts.list` again whenever the drafts the scheduled snapshot holds back change (`heldBackKey`: scheduled and failed apart, so a send that failed and is a draft again is read too).
+
+## Codex code review (12 findings, all fixed)
+
+1. **A hold that drifted sent at once.** Pressable drops its long press after 10 points of movement but still gives the press on release. Send now counts how long the finger was down: 500 ms or more is Send later (`wasHeld`). Test: `send-later.test.tsx`.
+2. **A new time could fence out the reply switch.** Every change to one scheduled send (a new time, Send now, the switch, an Undo, Edit message's cancel) now waits for the one before it (`oneAtATime`). A refusal after the sheet closed is said on the snack. Test: the switch held, then Tomorrow, in order.
+3. **Sends that ended while nobody listened went unsaid.** `watchSendOps` also reads `ops.list` at start (the last week's), and remembers each end it said across launches (`opsSaid`, the last 200). Test: `scheduled-failures.test.ts`, `send-later-record.test.ts`.
+4. **Undo could replace a composer being written.** `composer.open(…, { idle: true })` opens only with no composer open once closing has settled. Undo's generation is taken when it's offered. Test: `composer.test.ts`.
+5. **The keyboard covered the sheet.** Opening Send later dismisses it (seen on the simulator).
+6. **The menu acted on what the send was when it opened.** Each act reads the send as it is now: gone or being cancelled, it says so and changes nothing (`currentScheduled`). Undo's old time is the one read then. Test: `scheduled.test.ts`.
+7. **Undo's check and restore could be split by another change.** Both run in the send's own queue (1, 2). Another device never changes this phone's own send (plan 371), so no backend fence was added.
+8. **A notice could be acknowledged without being seen.** `snack.gone` says whether a snack went by itself or was replaced. A send notice waits for the snack in front, shows only with the app in front, and is shown again (three times at most) when it was replaced or the app left (`noticeQueue`). Op notices share the queue. Test: `snack-store.test.ts`, `scheduled-failures.test.ts`.
+9. **A new accounts list restarted the watchers.** One watcher per connection; the accounts are read through a ref. The said failures are pruned to the backend's list.
+10. **The reader hid scheduled replies when its list failed, and its Reply reopened a cached draft.** A FailedLine with Retry, and `draftOrNew`: the draft as stored now, or a new reply once it isn't a draft. Test: `draft-open.test.ts`.
+11. **Every snapshot read each shared send's whole message.** `ScheduledSend` carries `syncRev` and `pubRev` from both stores' list query (conformance updated). `decorate` reads no rows.
+12. **"Publishing" was said of a first schedule made offline.** It's said only of a change after a first publication. Once a lagging revision is published, the scheduler is told. Test: `scheduled-sync.test.ts` (fails without the fix). On the wake path a snapshot was already sent, so test 7 also passes without the notice; the notice covers a publication from the claim path.
+
+## Simulator check (Release build, iOS 26.1, the demo mailbox, light and dark)
+
+A held Send opened the sheet and sent nothing, with the keyboard gone. The switch first, then Tomorrow and Pick a date…, then the foot line. Turning the switch and picking Tomorrow scheduled it: "Will send tomorrow at 8:00 AM unless they reply", with Undo. The reader showed "Reply scheduled · Tomorrow 8:00 AM · if no reply" on the message column. Its menu's head followed the switch at once, and the reader's line followed it too. Edit message unscheduled the send and reopened it in the composer. Drafts showed it under Scheduled, aligned with the list. Both test sends were taken back, so nothing stayed scheduled. The switch sits on its label's line, as Settings' switches do in two-line rows.
