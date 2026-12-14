@@ -1,13 +1,14 @@
 import { t } from "@terno/i18n";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, AppState, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { heldSend, undoHeldSend, type HeldSend } from "../lib/held-send";
-import { failureText, watchScheduledFailures, watchSendOps } from "../lib/scheduled-failures";
+import { failureText, noticeQueue, watchScheduledFailures, watchSendOps, type Notice } from "../lib/scheduled-failures";
+import { sendLaterRecord } from "../host/send-later-record";
 import { usePalette } from "../theme";
 import { snack } from "./snack-store";
 import { ripple } from "./kit";
@@ -28,23 +29,31 @@ export function HeldSendPill() {
   const client = useClient();
   const boot = useBoot();
   const accounts = boot?.accounts;
-  // one that couldn't go is back in Drafts: said, with Open draft (Astra's step 4 review, 8), one at a time, each seen
-  // before the next (plan 449, Codex 9); a reply that came first stopped it, which isn't a failure
-  useEffect(
-    () =>
-      watchScheduledFailures(client, (f) => {
-        heldSend.done(f.draftId);
-        const { text, error } = failureText(f);
-        const open = async () => {
-          const draft = (await client.call("drafts.list", {})).find((d) => d.id === f.draftId);
-          if (draft) await composer.open(client, { kind: "draft", draft }, accounts ?? []);
-        };
-        return snack.gone(error ? snack.errorWith(text, t("sendLater.openDraft"), open) : snack.showWith(text, t("sendLater.openDraft"), open));
-      }),
-    [client, accounts],
-  );
-  // a queued send that then failed, may not have gone, or waits for a sign-in (plan 449, Codex 9)
-  useEffect(() => watchSendOps(client, (text, error) => (error ? snack.error(text) : void snack.show(text))), [client]);
+  // the accounts as they are when Open draft is pressed: a new list never restarts the watchers (Codex review 9)
+  const accountsNow = useRef(accounts);
+  useEffect(() => {
+    accountsNow.current = accounts;
+  }, [accounts]);
+  // one that couldn't go is back in Drafts: said, with Open draft (Astra's step 4 review, 8); a reply that came first
+  // stopped it, which isn't a failure; a queued send that then failed, may not have gone, or waits for a sign-in (plan
+  // 449, Codex 9). One at a time, in front, each until it was seen (Codex review 3, 8)
+  useEffect(() => {
+    const say = noticeQueue(presentNotice);
+    const offFailures = watchScheduledFailures(client, (f) => {
+      heldSend.done(f.draftId);
+      const { text, error } = failureText(f);
+      const run = async () => {
+        const draft = (await client.call("drafts.list", {})).find((d) => d.id === f.draftId);
+        if (draft) await composer.open(client, { kind: "draft", draft }, accountsNow.current ?? []);
+      };
+      return say({ text, error, action: { label: t("sendLater.openDraft"), run } });
+    });
+    const offOps = watchSendOps(client, (text, error) => say({ text, error }), sendLaterRecord.opsSaid);
+    return () => {
+      offFailures();
+      offOps();
+    };
+  }, [client]);
   const foot = useOverlayFoot();
   const lift = useStackLift("held");
   const reduced = useReduceMotion();
@@ -133,6 +142,27 @@ function Pill({ held }: { held: HeldSend }) {
       )}
     </View>
   );
+}
+
+/**
+ * A send's notice on the snack: in front only, after whatever snack is up (never over an Undo), and seen only if its time
+ * ran out or it was acted on with the app in front the whole while (Codex review 8)
+ */
+async function presentNotice(n: Notice): Promise<"seen" | "replaced"> {
+  if (AppState.currentState !== "active") await new Promise<void>((resolve) => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      sub.remove();
+      resolve();
+    });
+  });
+  for (let up = snack.current(); up; up = snack.current()) await snack.gone(up.id);
+  let left = false;
+  const sub = AppState.addEventListener("change", (state) => void (state !== "active" && (left = true)));
+  const id = n.action ? (n.error ? snack.errorWith(n.text, n.action.label, n.action.run) : snack.showWith(n.text, n.action.label, n.action.run)) : n.error ? snack.error(n.text) : snack.show(n.text);
+  const how = await snack.gone(id);
+  sub.remove();
+  return how === "dismissed" && !left ? "seen" : "replaced";
 }
 
 /** the pill's edge from the top's middle, clockwise (where the drain starts and ends) */

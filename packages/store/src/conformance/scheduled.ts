@@ -30,8 +30,8 @@ export function defineScheduledConformance(fresh: () => Promise<MailStore>, reop
       expect(await s.scheduled.put(row(two, NOW + HOUR), CAP)).toBe("ok");
       const store = await reopen(s);
       expect(await store.scheduled.list()).toEqual([
-        { draftId: two.id, sendAt: NOW + HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "Two", error: null, retryAt: null, syncId: null, cancelAt: null, unlessAfter: null },
-        { draftId: one.id, sendAt: NOW + 2 * HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "One", error: null, retryAt: null, syncId: null, cancelAt: null, unlessAfter: null },
+        { draftId: two.id, sendAt: NOW + HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "Two", error: null, retryAt: null, syncId: null, cancelAt: null, unlessAfter: null, syncRev: null, pubRev: null },
+        { draftId: one.id, sendAt: NOW + 2 * HOUR, setAt: NOW, accountId: a, threadId: null, mode: "new", to: [{ name: "Ana", email: "ana@friends.com" }], subject: "One", error: null, retryAt: null, syncId: null, cancelAt: null, unlessAfter: null, syncRev: null, pubRev: null },
       ]);
       expect(await store.scheduled.get(one.id)).toEqual({ draftId: one.id, sendAt: NOW + 2 * HOUR, setAt: NOW, paramsJson: `{"subject":"One"}`, error: null, retryAt: null, syncId: null, syncRev: null, messageId: null, syncAcct: null, mintedAt: null, pubRev: null, cancelAt: null, unlessAfter: null, unlessId: null });
       expect(await store.scheduled.get(999_999)).toBeNull();

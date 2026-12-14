@@ -71,19 +71,16 @@ describe("plan 379 §1: another mailbox opened", () => {
   });
 });
 
-describe("plan 449 (Codex 9): waiting for a snack to go", () => {
-  it("resolves once it's replaced or dismissed, at once for one already gone", async () => {
+describe("plan 449 (Codex 9; Codex review 8): waiting for a snack to go", () => {
+  it("says whether it went by itself or was replaced, at once for one already gone", async () => {
     const id = snack.show("Couldn’t send “Plans” as scheduled.");
-    let gone = false;
-    void snack.gone(id).then(() => void (gone = true));
-    await settle();
-    expect(gone).toBe(false);
+    const first = snack.gone(id);
     const next = snack.show("Archived");
-    await settle();
-    expect(gone).toBe(true);
+    expect(await first).toBe("replaced");
+    expect(await snack.gone(id)).toBe("replaced");
+    const later = snack.gone(next);
     snack.dismiss(next);
-    let at = false;
-    await snack.gone(next).then(() => void (at = true));
-    expect(at).toBe(true);
+    expect(await later).toBe("dismissed");
+    expect(await snack.gone(next)).toBe("dismissed");
   });
 });

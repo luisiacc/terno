@@ -11,7 +11,7 @@ import { derive, serialize, type FieldState } from "@terno/client/recipient-fiel
 import { signatureImageHash, type Account, type Snippet } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type HostInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type HostInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
@@ -337,10 +337,10 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
       haptic.act();
       composer.sent(open);
       const draftId = out.draftId;
+      // its Undo reopens the draft only if no composer has opened since it was offered, and none is open then (Codex review 4)
+      const offered = composer.generation();
       snack.show(t(out.unlessReply ? "sendLater.scheduledUnlessReply" : "sendLater.scheduled", { when: reminderWhen(out.at) }), async () => {
-        // reopened only if no other composer opened since (held-send's rule)
-        const before = composer.generation();
-        const r = await takeBackScheduled(client, draftId, (draft) => (composer.generation() === before ? composer.open(client, { kind: "draft", draft }, accounts, open.within) : Promise.resolve(false)));
+        const r = await takeBackScheduled(client, draftId, (draft) => (composer.generation() === offered ? composer.open(client, { kind: "draft", draft }, accounts, open.within, { idle: true }) : Promise.resolve(false)));
         const said = takeBackText(r);
         if (said?.error) snack.error(said.text);
         else if (said) snack.show(said.text);
@@ -419,6 +419,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
 
   const openLater = () => {
     if (held) return;
+    // the sheet sits at the page's foot: the keyboard would cover its times (Codex review 5)
+    Keyboard.dismiss();
     haptic.held();
     setLater(true);
   };

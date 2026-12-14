@@ -62,13 +62,16 @@ const codeOf = (error: unknown): string | undefined => (error as { code?: string
 export type TakeBack = { kind: "reopened" | "kept" | "pending" | "tooLate" } | { kind: "refused"; message: string };
 
 export async function takeBackScheduled(rpc: RpcLike, draftId: number, reopen: (draft: Draft) => Promise<boolean>): Promise<TakeBack> {
-  let pending: boolean;
-  try {
-    pending = (await rpc.call("scheduled.cancel", { draftId })).pending === true;
-  } catch (error) {
-    if (codeOf(error) === "NOT_FOUND") return { kind: "tooLate" };
-    return { kind: "refused", message: messageOf(error) };
-  }
+  const cancelled = await oneAtATime(draftId, async (): Promise<boolean | TakeBack> => {
+    try {
+      return (await rpc.call("scheduled.cancel", { draftId })).pending === true;
+    } catch (error) {
+      if (codeOf(error) === "NOT_FOUND") return { kind: "tooLate" };
+      return { kind: "refused", message: messageOf(error) };
+    }
+  });
+  if (typeof cancelled !== "boolean") return cancelled;
+  const pending = cancelled;
   if (pending) return { kind: "pending" };
   let draft: Draft | undefined;
   try {
@@ -97,44 +100,87 @@ export function takeBackText(r: TakeBack): { text: string; error?: true } | null
 }
 
 /**
- * A new time for a scheduled send, checked against the clock first (Codex 2). Its Undo puts the old time back only while
- * the send is still at the time this change set and the old one is still ahead (Codex 6); otherwise it says why and
- * changes nothing.
+ * Every change to one scheduled send, one at a time, whatever it is (Codex review 2, 7): a new time, Send now, its
+ * condition, an Undo, Edit message's cancel. A change asked while another is under way waits for it, so none is fenced
+ * out by the one before it, and an Undo's look at the time and its restore are never split by another change from here.
  */
-export async function rescheduleScheduled(rpc: RpcLike, s: Pick<ScheduledInfo, "draftId" | "sendAt">, at: number, now: () => number = Date.now): Promise<{ ok: true; undo: () => Promise<void> } | { ok: false; message: string }> {
-  if (at <= now()) return { ok: false, message: t("remind.past") };
-  try {
-    await rpc.call("scheduled.reschedule", { draftId: s.draftId, sendAt: at });
-  } catch (error) {
-    return { ok: false, message: codeOf(error) === "NOT_FOUND" ? t("errors.scheduledGone") : t("sendLater.rescheduleFailed") };
-  }
-  const undo = async () => {
-    const still = (await rpc.call("scheduled.list", {})).items.find((x) => x.draftId === s.draftId);
-    if (!still || still.sendAt !== at) throw new Error(t("mobile.sendLater.undoMoved"));
-    if (s.sendAt <= now()) throw new Error(t("mobile.sendLater.undoPast"));
-    await rpc.call("scheduled.reschedule", { draftId: s.draftId, sendAt: s.sendAt });
-  };
-  return { ok: true, undo };
-}
-
-/** Send now on a scheduled send: now, on the clock (Codex 6), never `now` on an ordinary change */
-export async function sendScheduledNow(rpc: RpcLike, draftId: number, now: () => number = Date.now): Promise<string | null> {
-  try {
-    await rpc.call("scheduled.reschedule", { draftId, sendAt: now(), now: true });
-    return null;
-  } catch (error) {
-    return codeOf(error) === "NOT_FOUND" ? t("errors.scheduledGone") : t("sendLater.rescheduleFailed");
-  }
+const changing = new Map<number, Promise<unknown>>();
+function oneAtATime<T>(draftId: number, fn: () => Promise<T>): Promise<T> {
+  const before = changing.get(draftId) ?? Promise.resolve();
+  const mine = before.catch(() => {}).then(fn);
+  changing.set(draftId, mine);
+  void mine
+    .catch(() => {})
+    .finally(() => {
+      if (changing.get(draftId) === mine) changing.delete(draftId);
+    });
+  return mine;
 }
 
 /**
- * Don't send if they reply, on a scheduled send: one change at a time per send (Codex 11, as the desktop's), and on a
- * refusal, nothing changed and the backend's why. Resolves to the error's words, or null once it's done.
+ * The send as it is now (Codex review 6: a menu's entries were drawn from what it was when it opened): gone, or being
+ * cancelled, says why nothing more is done to it.
  */
-const changing = new Map<number, Promise<string | null>>();
+export async function currentScheduled(rpc: RpcLike, draftId: number): Promise<{ ok: true; s: ScheduledInfo } | { ok: false; text: string; error: boolean }> {
+  let items: ScheduledInfo[];
+  try {
+    items = (await rpc.call("scheduled.list", {})).items;
+  } catch {
+    return { ok: false, text: t("sendLater.rescheduleFailed"), error: true };
+  }
+  const s = items.find((x) => x.draftId === draftId);
+  if (!s) return { ok: false, text: t("errors.scheduledGone"), error: true };
+  if (s.cancelling) return { ok: false, text: t("sendLater.cancelling"), error: false };
+  return { ok: true, s };
+}
+
+/**
+ * A new time for a scheduled send, checked against the clock first (Codex 2) and against the send as it is now. Its Undo
+ * puts back the time it had then, only while the send is still at the time this change set and that one is still ahead
+ * (Codex 6); otherwise it says why and changes nothing.
+ */
+export function rescheduleScheduled(rpc: RpcLike, draftId: number, at: number, now: () => number = Date.now): Promise<{ ok: true; undo: () => Promise<void> } | { ok: false; message: string }> {
+  return oneAtATime(draftId, async () => {
+    if (at <= now()) return { ok: false as const, message: t("remind.past") };
+    const was = await currentScheduled(rpc, draftId);
+    if (!was.ok) return { ok: false as const, message: was.text };
+    const old = was.s.sendAt;
+    try {
+      await rpc.call("scheduled.reschedule", { draftId, sendAt: at });
+    } catch (error) {
+      return { ok: false as const, message: codeOf(error) === "NOT_FOUND" ? t("errors.scheduledGone") : t("sendLater.rescheduleFailed") };
+    }
+    const undo = () =>
+      oneAtATime(draftId, async () => {
+        const still = (await rpc.call("scheduled.list", {})).items.find((x) => x.draftId === draftId);
+        if (!still || still.sendAt !== at || still.cancelling) throw new Error(t("mobile.sendLater.undoMoved"));
+        if (old <= now()) throw new Error(t("mobile.sendLater.undoPast"));
+        await rpc.call("scheduled.reschedule", { draftId, sendAt: old });
+      });
+    return { ok: true as const, undo };
+  });
+}
+
+/** Send now on a scheduled send: now, on the clock (Codex 6), never `now` on an ordinary change; null once it's asked */
+export function sendScheduledNow(rpc: RpcLike, draftId: number, now: () => number = Date.now): Promise<string | null> {
+  return oneAtATime(draftId, async () => {
+    const was = await currentScheduled(rpc, draftId);
+    if (!was.ok) return was.text;
+    try {
+      await rpc.call("scheduled.reschedule", { draftId, sendAt: now(), now: true });
+      return null;
+    } catch (error) {
+      return codeOf(error) === "NOT_FOUND" ? t("errors.scheduledGone") : t("sendLater.rescheduleFailed");
+    }
+  });
+}
+
+/**
+ * Don't send if they reply, on a scheduled send (Codex 11, as the desktop's): on a refusal, nothing changed and the
+ * backend's why. Resolves to the error's words, or null once it's done.
+ */
 export function setScheduledUnlessReply(rpc: RpcLike, draftId: number, on: boolean): Promise<string | null> {
-  const before = changing.get(draftId) ?? Promise.resolve(null);
-  const mine = before.then(async () => {
+  return oneAtATime(draftId, async () => {
     try {
       await rpc.call("scheduled.unlessReply", { draftId, on });
       return null;
@@ -142,9 +188,6 @@ export function setScheduledUnlessReply(rpc: RpcLike, draftId: number, on: boole
       return codeOf(error) === "BAD_REQUEST" ? messageOf(error) : t("sendLater.unlessReplyFailed");
     }
   });
-  changing.set(draftId, mine);
-  void mine.finally(() => changing.get(draftId) === mine && changing.delete(draftId));
-  return mine;
 }
 
 /** Tomorrow's row's words: "Tomorrow at 8:00 AM", its day under it */

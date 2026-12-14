@@ -251,3 +251,21 @@ describe("plan 380 §5: Write with AI in the open composer", () => {
     await composer.discard(back);
   });
 });
+
+describe("plan 449 (Codex review 4): an Undo's draft never takes a composer's place", () => {
+  it("`idle` opens only with no composer open once closing has settled, and the one open stays as it was", async () => {
+    const { rpc, calls } = store();
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const writing = composer.current()!;
+    writing.session.edit({ bodyText: "B, being written" });
+    expect(await composer.open(rpc, { kind: "new", to: "ana@example.com" }, accounts, null, { idle: true })).toBe(false);
+    expect(composer.current()).toBe(writing);
+    expect(calls).toEqual([]);
+    // closed, it's let through (once the close has settled)
+    const closing = composer.close(writing);
+    expect(await composer.open(rpc, { kind: "new", to: "ana@example.com" }, accounts, null, { idle: true })).toBe(true);
+    await closing;
+    expect(composer.current()!.session.fields.toText).toBe("ana@example.com");
+    await composer.discard(composer.current()!);
+  });
+});

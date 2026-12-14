@@ -25,6 +25,7 @@ import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
 import { metrics, usePalette } from "../theme";
 import { Empty } from "../ui/empty";
+import { FailedLine } from "../ui/failed-line";
 import { Icon } from "../ui/icon";
 import { Pill, ripple, showsPressed } from "../ui/kit";
 import { MailFrame, openWebLink } from "../ui/mail-frame";
@@ -38,7 +39,7 @@ import { useReduceMotion } from "../ui/reduce-motion";
 import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
 import { useHeldBackTurn, useScheduledMenu } from "../ui/scheduled-menu";
-import { draftToOpen } from "../lib/draft-open";
+import { draftOrNew, draftToOpen } from "../lib/draft-open";
 import { scheduledLabel } from "../lib/scheduled";
 import { reminderShort } from "@terno/client/when";
 import { useHidesTabBar } from "../ui/tab-bar";
@@ -110,7 +111,8 @@ export function Reader({ tab }: { tab: ListTab }) {
   const touched = useSyncExternalStore(composer.subscribe, composer.touched);
   // plan 449 §5: its scheduled replies and forwards, read only while it's open; its drafts read again as one is scheduled
   // or comes back (a cancel says no `drafts`: Codex 7)
-  const scheduledSnap = useRpc("scheduled.list", valid && !preview ? {} : null, ["scheduled"]).data;
+  const scheduledRead = useRpc("scheduled.list", valid && !preview ? {} : null, ["scheduled"]);
+  const scheduledSnap = scheduledRead.data;
   const scheduledHere = useMemo(() => (scheduledSnap?.items ?? []).filter((s) => s.threadId === threadId).sort((a, b) => a.sendAt - b.sendAt), [scheduledSnap, threadId]);
   const heldBack = useHeldBackTurn(scheduledSnap);
   const { data: allDrafts, error: draftsError } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", threadsChanged([threadId])], touched + heldBack);
@@ -165,7 +167,7 @@ export function Reader({ tab }: { tab: ListTab }) {
         </>
       ) : (
         <>
-          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} inert={preview} bare={bare} drafts={drafts} draftsRead={draftsRead} scheduled={scheduledHere} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} inert={preview} bare={bare} drafts={drafts} draftsRead={draftsRead} scheduled={scheduledHere} scheduledFailed={scheduledRead.error ? { text: scheduledRead.error, retry: () => void scheduledRead.refresh() } : null} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
           {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} back={bare ? back : null} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => exit(false), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
@@ -209,7 +211,16 @@ function Toolbar({ data, draft, ai, within, back, acts: given }: { data: ThreadD
   const write = (kind: "reply" | "replyAll" | "forward") => () => {
     // they're writing it themselves: a reply being prepared stops (plan 380 §4)
     ai.current?.composing();
-    void composer.open(acts.client, draft ? { kind: "draft", draft } : { kind, detail: data }, accounts, within);
+    if (!draft) return void composer.open(acts.client, { kind, detail: data }, accounts, within);
+    // the draft as stored now (plan 449, Codex review 10): one scheduled, sent or deleted since isn't reopened; a new one is begun
+    void acts.client.call("drafts.list", {}).then(
+      (now) => {
+        const req = draftOrNew(now, draft.id, { kind, detail: data });
+        if (req) void composer.open(acts.client, req, accounts, within);
+        else snack.error(t("mobile.drafts.openFailed"));
+      },
+      () => snack.error(t("mobile.drafts.openFailed")),
+    );
   };
   // one Reply button (the owner, 2026-12-12): to everyone on the conversation when there's more than the sender, else to
   // the sender; Move to and Forward lead More, with Reply to the sender alone when the button replies to all
@@ -232,7 +243,7 @@ function Toolbar({ data, draft, ai, within, back, acts: given }: { data: ThreadD
  * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out, and kept there while what's above
  * it grows, until the user takes the scroll view (plan 400, Astra's review, 13: `readerAnchor`).
  */
-function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, scheduled, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; inert: boolean; bare: boolean; drafts: readonly Draft[]; draftsRead: boolean; scheduled: readonly ScheduledInfo[]; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, scheduled, scheduledFailed, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; inert: boolean; bare: boolean; drafts: readonly Draft[]; draftsRead: boolean; scheduled: readonly ScheduledInfo[]; scheduledFailed: { text: string; retry: () => void } | null; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -319,6 +330,8 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, sc
         {scheduled.map((s) => (
           <ScheduledLine key={s.draftId} send={s} />
         ))}
+        {/* what's scheduled here couldn't be read: a reply scheduled would show in neither place (Codex review 10) */}
+        {scheduledFailed ? <FailedLine text={scheduledFailed.text} onRetry={scheduledFailed.retry} /> : null}
       </ScrollView>
     </PersonMenuOwner.Provider>
   );

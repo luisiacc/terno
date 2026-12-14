@@ -50,3 +50,15 @@ it("plan 449: the hold-Send tip is shown once, whatever the switch does", async 
   expect(next.tipShown()).toBe(true);
   expect(next.unlessReply()).toBe(true);
 });
+
+it("plan 449 (Codex review 3): a send op's end is said once ever, the last 200 kept", async () => {
+  const first = await launch();
+  expect(first.opsSaid.has("a")).toBe(false);
+  first.opsSaid.add("a");
+  for (let i = 0; i < 250; i++) first.opsSaid.add(`n${i}`);
+  const next = await launch();
+  expect(next.opsSaid.has("n249")).toBe(true);
+  expect(next.opsSaid.has("a")).toBe(false);
+  expect(next.opsSaid.has("n50")).toBe(true);
+  expect(next.opsSaid.has("n49")).toBe(false);
+});

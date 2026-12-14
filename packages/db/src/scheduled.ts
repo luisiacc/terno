@@ -21,12 +21,14 @@ interface Joined {
   sync_id: string | null;
   cancel_at: number | null;
   unless_after: number | null;
+  sync_rev: number | null;
+  pub_rev: number | null;
 }
 
 export function listScheduled(db: Db): ScheduledSend[] {
   return db
-    .all<Joined>("SELECT s.draft_id, s.send_at, s.set_at, s.error, s.retry_at, s.sync_id, s.cancel_at, s.unless_after, d.account_id, d.thread_id, d.mode, d.to_json, d.subject FROM scheduled_sends s JOIN drafts d ON d.id = s.draft_id ORDER BY s.send_at, s.draft_id")
-    .map((r) => ({ draftId: r.draft_id, sendAt: r.send_at, setAt: r.set_at, accountId: r.account_id, threadId: r.thread_id, mode: r.mode, to: JSON.parse(r.to_json || "[]") as unknown[], subject: r.subject, error: r.error, retryAt: r.retry_at, syncId: r.sync_id, cancelAt: r.cancel_at, unlessAfter: r.unless_after }));
+    .all<Joined>("SELECT s.draft_id, s.send_at, s.set_at, s.error, s.retry_at, s.sync_id, s.cancel_at, s.unless_after, s.sync_rev, s.pub_rev, d.account_id, d.thread_id, d.mode, d.to_json, d.subject FROM scheduled_sends s JOIN drafts d ON d.id = s.draft_id ORDER BY s.send_at, s.draft_id")
+    .map((r) => ({ draftId: r.draft_id, sendAt: r.send_at, setAt: r.set_at, accountId: r.account_id, threadId: r.thread_id, mode: r.mode, to: JSON.parse(r.to_json || "[]") as unknown[], subject: r.subject, error: r.error, retryAt: r.retry_at, syncId: r.sync_id, cancelAt: r.cancel_at, unlessAfter: r.unless_after, syncRev: r.sync_rev, pubRev: r.pub_rev }));
 }
 
 interface Stored {

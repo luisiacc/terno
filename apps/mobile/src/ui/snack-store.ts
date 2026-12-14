@@ -25,6 +25,8 @@ let current: SnackShown | null = null;
 /** a failed Undo's Retry, waiting for the snack in front of it to go */
 let waiting: SnackShown | null = null;
 let nextId = 1;
+/** the last one that went by its own time or the user's hand (not replaced) */
+let lastDismissed = 0;
 /** bumped by `clear`: an Undo still running from before says nothing after it (Astra's plan 379 review) */
 let era = 0;
 let announce: (text: string) => void = () => {};
@@ -42,8 +44,10 @@ export const snack = {
     publish({ id, text, ...(run ? { undo: createUndo(run) } : {}) });
     return id;
   },
-  error(text: string, retry?: Undo): void {
-    publish({ id: nextId++, text, error: true, ...(retry ? { undo: retry, retry: true } : {}) });
+  error(text: string, retry?: Undo): number {
+    const id = nextId++;
+    publish({ id, text, error: true, ...(retry ? { undo: retry, retry: true } : {}) });
+    return id;
   },
   /** an error with its own way on (Open draft), run once */
   errorWith(text: string, action: string, run: () => Promise<unknown>): number {
@@ -61,14 +65,18 @@ export const snack = {
     publish({ id, text, undo: createUndo(run), action });
     return id;
   },
-  /** plan 449 (Codex 9): resolves once that snack is no longer shown (its time ran out, it was replaced or dismissed) */
-  gone(id: number): Promise<void> {
-    if (current?.id !== id) return Promise.resolve();
+  /**
+   * Plan 449 (Codex 9; Codex review 8): resolves once that snack is no longer shown, saying how: `dismissed` (its time
+   * ran out, or it was closed or acted on) or `replaced` (another took its place, or the mailbox changed, maybe before it
+   * was ever seen)
+   */
+  gone(id: number): Promise<"dismissed" | "replaced"> {
+    if (current?.id !== id) return Promise.resolve(lastDismissed === id ? "dismissed" : "replaced");
     return new Promise((resolve) => {
       const l = () => {
         if (current?.id === id) return;
         listeners.delete(l);
-        resolve();
+        resolve(lastDismissed === id ? "dismissed" : "replaced");
       };
       listeners.add(l);
     });
@@ -85,6 +93,7 @@ export const snack = {
   },
   dismiss(id: number): void {
     if (current?.id !== id) return;
+    lastDismissed = id;
     const next = waiting;
     waiting = null;
     publish(next);

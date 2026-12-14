@@ -148,6 +148,8 @@ export function defineSharedSendsConformance(fresh: () => Promise<MailStore>, re
       expect(await store.scheduled.get(d.id)).toMatchObject({ syncRev: 1, pubRev: 1 });
       await store.scheduled.reschedule(d.id, NOW + 2 * HOUR);
       expect(await store.scheduled.get(d.id)).toMatchObject({ syncRev: 2, pubRev: 1, syncAcct: ACCT, mintedAt: NOW });
+      // plan 449 (Codex review 11): the list says both, without the send's whole message
+      expect((await store.scheduled.list()).find((x) => x.draftId === d.id)).toMatchObject({ syncRev: 2, pubRev: 1 });
     });
 
     it("2: a plain send of a shared scheduled draft is refused, whatever asks; only its own claim sends it, and never while its cancel waits", async () => {

@@ -249,18 +249,16 @@ export class ScheduledSync implements ScheduledShare {
   async decorate(snapshot: ScheduledSnapshot, list: readonly ScheduledSend[]): Promise<ScheduledSnapshot> {
     const standing = this.host.standing();
     const devices = standing === "paired" || standing === "lapsed";
-    const items = await Promise.all(
-      snapshot.items.map(async (item) => {
-        const s = list.find((x) => x.draftId === item.draftId);
-        const view = s?.syncId ? this.views.get(s.syncId) : undefined;
-        const unsure = !!view && isUnsure(view.state);
-        const cancelling = !unsure && s?.cancelAt != null;
-        // plan 449 (Codex 5): a change the server hasn't taken yet: another device may still send the revision it has
-        const row = s?.syncId && !unsure && !cancelling ? await this.host.store.scheduled.get(s.draftId) : null;
-        const publishing = !!row && row.syncRev !== row.pubRev;
-        return { ...item, ...(devices && !s?.syncId && { here: true as const }), ...(unsure && { unsure: true as const }), ...(cancelling && { cancelling: true as const }), ...(publishing && { publishing: true as const }) };
-      }),
-    );
+    const items = snapshot.items.map((item) => {
+      const s = list.find((x) => x.draftId === item.draftId);
+      const view = s?.syncId ? this.views.get(s.syncId) : undefined;
+      const unsure = !!view && isUnsure(view.state);
+      const cancelling = !unsure && s?.cancelAt != null;
+      // plan 449 (Codex 5, 12): a change the server hasn't taken since it took an earlier one: another device may still
+      // send that one (a first one not up yet has nothing older for anyone to send)
+      const publishing = !!s?.syncId && !unsure && !cancelling && s.pubRev !== null && s.syncRev !== s.pubRev;
+      return { ...item, ...(devices && !s?.syncId && { here: true as const }), ...(unsure && { unsure: true as const }), ...(cancelling && { cancelling: true as const }), ...(publishing && { publishing: true as const }) };
+    });
     const elsewhere = (await this.host.store.sharedSends.list()).flatMap((row) => {
       const v = readSched(row.recordJson);
       const view = this.views.get(row.sendId);
@@ -693,7 +691,11 @@ export class ScheduledSync implements ScheduledShare {
     }
     const value: SchedValue = { revision, sendAt: shared.sendAt, at, from: engine.installId, messageId: shared.messageId!, threading, to: message!.to, subject: message!.subject, mode: (await this.modeOf(params)) ?? "new", body: encoded.body, parts: encoded.hashes, size: encoded.size, kept, ...(shared.unlessAfter !== null && { unless: shared.unlessAfter }), ...(unlessRef && { unlessRef }) };
     await engine.writeLocal(kind, syncId, { value }, { holds });
-    if (await this.put(engine, shared)) await store.scheduled.published(draftId, syncId, revision);
+    if (await this.put(engine, shared)) {
+      await store.scheduled.published(draftId, syncId, revision);
+      // plan 449 (Codex 12): a change that lagged is out now: what's shown of it says so without waiting for another
+      if (shared.pubRev !== null && shared.pubRev !== revision) this.host.changed();
+    }
   }
 
   /** the object's row for it: its revision and time; refused (claimed, cancelled, past its history), what it is decides */

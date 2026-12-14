@@ -2,7 +2,7 @@ import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/d
 import { sendLaterChoices, type AskedAt, type Later } from "@terno/client/send-later";
 import { reminderWhen } from "@terno/client/when";
 import { t } from "@terno/i18n";
-import { useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View, type HostInstance } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,6 +28,15 @@ import { type } from "./type";
  */
 export function SendButton({ ref, sending, held, onSend, onLater }: { ref?: Ref<HostInstance>; sending: boolean; held: boolean; onSend: () => void; onLater: () => void }) {
   const p = usePalette();
+  // when the finger came down: a hold that drifted (Pressable then drops its long press yet still gives the press on
+  // release) is still a hold, never a send (Codex review 1)
+  const downAt = useRef<number | null>(null);
+  const press = () => {
+    const at = downAt.current;
+    downAt.current = null;
+    if (wasHeld(at, Date.now())) return onLater();
+    onSend();
+  };
   return (
     <Pressable
       {...ripple(p)}
@@ -39,14 +48,23 @@ export function SendButton({ ref, sending, held, onSend, onLater }: { ref?: Ref<
       onAccessibilityAction={(e) => e.nativeEvent.actionName === "sendLater" && onLater()}
       disabled={held}
       hitSlop={6}
-      onPress={onSend}
-      onLongPress={onLater}
+      onPressIn={() => void (downAt.current = Date.now())}
+      onPress={press}
+      onLongPress={() => {
+        downAt.current = null;
+        onLater();
+      }}
       style={[styles.send, { backgroundColor: p.accent }, held && !sending && styles.dim]}
     >
       {sending ? <ActivityIndicator color={p.onAccent} /> : <Icon name="send" size={18} color={p.onAccent} />}
     </Pressable>
   );
 }
+
+/** React Native's own long press: 500 ms down */
+export const HOLD_MS = 500;
+/** a press that was down as long as a hold: Send later's, not Send's */
+export const wasHeld = (downAt: number | null, upAt: number): boolean => downAt !== null && upAt - downAt >= HOLD_MS;
 
 /** The switch row: the whole row turns it; VoiceOver hears one switch, its state and what it does */
 export function UnlessReplyRow({ on, onChange, disabled = false }: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {

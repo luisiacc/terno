@@ -2,7 +2,7 @@ import { sendLaterChoices } from "@terno/client/send-later";
 import { reminderWhen } from "@terno/client/when";
 import type { ScheduledInfo, ScheduledSnapshot } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
@@ -41,7 +41,7 @@ export function useScheduledMenu(identity: unknown, within: readonly number[] | 
   );
   const at = useCallback(
     (s: ScheduledInfo, when: number) =>
-      void rescheduleScheduled(client, s, when).then((r) => {
+      void rescheduleScheduled(client, s.draftId, when).then((r) => {
         if (!r.ok) return snack.error(r.message);
         haptic.act();
         snack.show(t(s.unlessReply ? "sendLater.scheduledUnlessReply" : "sendLater.scheduled", { when: reminderWhen(when) }), r.undo);
@@ -51,7 +51,7 @@ export function useScheduledMenu(identity: unknown, within: readonly number[] | 
   const edit = useCallback(
     (s: ScheduledInfo) => {
       const before = composer.generation();
-      void takeBackScheduled(client, s.draftId, (draft) => (composer.generation() === before ? composer.open(client, { kind: "draft", draft }, accounts ?? [], within) : Promise.resolve(false))).then((r) => {
+      void takeBackScheduled(client, s.draftId, (draft) => (composer.generation() === before ? composer.open(client, { kind: "draft", draft }, accounts ?? [], within, { idle: true }) : Promise.resolve(false))).then((r) => {
         const said = takeBackText(r);
         if (said?.error) snack.error(said.text);
         else if (said) snack.show(said.text);
@@ -97,6 +97,13 @@ function ScheduledHead({ shown }: { shown: ScheduledInfo }) {
   // the switch moves at once; a refusal puts it back and says why (Codex 11)
   const [turned, setTurned] = useState<boolean | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const shownNow = useRef(true);
+  useEffect(() => {
+    shownNow.current = true;
+    return () => {
+      shownNow.current = false;
+    };
+  }, []);
   if (!s) {
     return <Text style={[styles.heading, { color: p.ink2 }]}>{t("errors.scheduledGone")}</Text>;
   }
@@ -105,6 +112,8 @@ function ScheduledHead({ shown }: { shown: ScheduledInfo }) {
     setTurned(next);
     setProblem(null);
     void setScheduledUnlessReply(client, s.draftId, next).then((error) => {
+      // the sheet gone meanwhile: its refusal is still said (Codex review 2)
+      if (!shownNow.current) return void (error && snack.error(error));
       setTurned(null);
       if (error) setProblem(error);
     });

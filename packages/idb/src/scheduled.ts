@@ -19,7 +19,7 @@ export function listScheduled(c: Ctx): ScheduledSend[] {
   for (const s of T(c, "scheduled_sends").all()) {
     const d = drafts.get(s.draft_id);
     if (!d) continue;
-    out.push({ draftId: s.draft_id, sendAt: s.send_at, setAt: s.set_at, accountId: d.account_id, threadId: d.thread_id ?? null, mode: d.mode, to: JSON.parse(d.to_json || "[]") as unknown[], subject: d.subject, error: s.error ?? null, retryAt: s.retry_at ?? null, syncId: s.sync_id ?? null, cancelAt: s.cancel_at ?? null, unlessAfter: s.unless_after ?? null });
+    out.push({ draftId: s.draft_id, sendAt: s.send_at, setAt: s.set_at, accountId: d.account_id, threadId: d.thread_id ?? null, mode: d.mode, to: JSON.parse(d.to_json || "[]") as unknown[], subject: d.subject, error: s.error ?? null, retryAt: s.retry_at ?? null, syncId: s.sync_id ?? null, cancelAt: s.cancel_at ?? null, unlessAfter: s.unless_after ?? null, syncRev: s.sync_rev ?? null, pubRev: s.pub_rev ?? null });
   }
   return out.sort((a, b) => a.sendAt - b.sendAt || a.draftId - b.draftId);
 }

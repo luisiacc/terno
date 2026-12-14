@@ -449,6 +449,9 @@ export interface ScheduledSend {
   cancelAt: number | null;
   /** plan 435: it goes only if nobody replies: a reply is mail newer than this (its conversation's newest when scheduled); null: unconditional */
   unlessAfter: number | null;
+  /** plan 449 (Codex 11): the shared revision kept here, and the last one the server took (null: none yet) */
+  syncRev: number | null;
+  pubRev: number | null;
 }
 
 /** Plan 94: a scheduled send as stored: the exact compose.send parameters, as JSON. */

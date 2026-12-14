@@ -23,7 +23,7 @@ vi.mock("react-native", () => {
     Text: (p: P) => createElement("span", { role: p.accessibilityRole }, p.children),
     Switch: () => null,
     ActivityIndicator: () => null,
-    Pressable: (p: P & { onPress?: () => void; onLongPress?: () => void; onAccessibilityAction?: (e: { nativeEvent: { actionName: string } }) => void; accessibilityActions?: { name: string }[] }) =>
+    Pressable: (p: P & { onPress?: () => void; onPressIn?: () => void; onLongPress?: () => void; onAccessibilityAction?: (e: { nativeEvent: { actionName: string } }) => void; accessibilityActions?: { name: string }[] }) =>
       createElement(
         "button",
         {
@@ -32,6 +32,7 @@ vi.mock("react-native", () => {
           "aria-checked": p.accessibilityRole === "switch" ? String(p.accessibilityState?.checked) : undefined,
           "data-actions": (p.accessibilityActions ?? []).map((a) => a.name).join(),
           onClick: p.onPress,
+          onMouseDown: p.onPressIn,
           // a hold: what the system gives once the finger stays (and no press after)
           onContextMenu: p.onLongPress,
           onDoubleClick: () => p.onAccessibilityAction?.({ nativeEvent: { actionName: "sendLater" } }),
@@ -99,6 +100,23 @@ describe("plan 449 §3: the composer's Send", () => {
     expect(onLater).toHaveBeenCalledTimes(2);
     expect(onSend).not.toHaveBeenCalled();
     await press("Send");
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  it("Codex review 1: a hold that drifted (no long press, yet a press on release) is still a hold, never a send", async () => {
+    const onSend = vi.fn();
+    const onLater = vi.fn();
+    await render(createElement(SendButton, { sending: false, held: false, onSend, onLater }));
+    const send = button("Send")!;
+    const tap = async (ms: number) => {
+      await act(async () => void send.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+      vi.setSystemTime(Date.now() + ms);
+      await act(async () => send.click());
+    };
+    await tap(650);
+    expect(onLater).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+    await tap(120);
     expect(onSend).toHaveBeenCalledOnce();
   });
 

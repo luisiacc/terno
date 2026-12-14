@@ -1,7 +1,7 @@
 import type { RpcLike } from "@terno/client/rpc";
 import type { OpInfo, ScheduledFailure } from "@terno/core/rpc";
 import { describe, expect, it, vi } from "vitest";
-import { failureText, watchScheduledFailures, watchSendOps } from "./scheduled-failures";
+import { failureText, noticeQueue, watchScheduledFailures, watchSendOps, type Notice } from "./scheduled-failures";
 
 const failure = (id: string, over: Partial<ScheduledFailure> = {}): ScheduledFailure => ({ id, draftId: 4, subject: "Hi", message: "Its conversation is gone", at: 1, ...over });
 
@@ -9,7 +9,7 @@ function events() {
   const handlers = new Map<string, (x: unknown) => void>();
   const calls: [string, unknown][] = [];
   const rpc = {
-    call: vi.fn(async (m: string, p: unknown) => (calls.push([m, p]), m === "scheduled.list" ? { items: [], failed: [failure("a")] } : { ok: true })),
+    call: vi.fn(async (m: string, p: unknown) => (calls.push([m, p]), m === "scheduled.list" ? { items: [], failed: [failure("a")] } : m === "ops.list" ? [] : { ok: true })),
     on: (e: string, fn: (x: unknown) => void) => (handlers.set(e, fn), () => handlers.delete(e)),
   } as unknown as RpcLike;
   return { rpc, calls, push: (e: string, x: unknown) => handlers.get(e)?.(x) };
@@ -42,7 +42,7 @@ describe("a send that couldn't go (Astra's step 4 review, 8; plan 449, Codex 9)"
   it("a queued send that failed, may not have gone, or waits for sign-in is said once each; other ops say nothing", () => {
     const t = events();
     const said: [string, boolean][] = [];
-    watchSendOps(t.rpc, (text, error) => said.push([text, error]));
+    watchSendOps(t.rpc, (text, error) => void said.push([text, error]), new Set<string>());
     const op = (over: Partial<OpInfo>): OpInfo => ({ id: "o1", accountId: 1, kind: "send", state: "pending", attempts: 0, lastError: null, createdAt: 1, summary: "Send “Hi”", ...over });
     t.push("op", op({ kind: "move", state: "failed" }));
     t.push("op", op({ awaitingAuth: true }));
@@ -55,5 +55,36 @@ describe("a send that couldn't go (Astra's step 4 review, 8; plan 449, Codex 9)"
       ["Couldn’t send: Send “Hi” Mailbox full.", true],
       ["Not sure it was sent: Send “Hi” Check Sent before trying again.", true],
     ]);
+  });
+
+  it("Codex review 3: what ended while nobody listened (a background check, a quit's recovery) is read at start, once ever, from the last week only", async () => {
+    const NOW = 50 * 86_400_000;
+    const op = (over: Partial<OpInfo>): OpInfo => ({ id: "o1", accountId: 1, kind: "send", state: "failed", attempts: 1, lastError: null, createdAt: NOW - 3_600_000, summary: "Send “Hi”", ...over });
+    const listed = [op({}), op({ id: "o2", state: "unknown" }), op({ id: "old", createdAt: NOW - 8 * 86_400_000 }), op({ id: "seen" }), op({ id: "ok", state: "succeeded" })];
+    const handlers = new Map<string, (x: unknown) => void>();
+    const rpc = { call: vi.fn(async () => listed), on: (e: string, fn: (x: unknown) => void) => (handlers.set(e, fn), () => handlers.delete(e)) } as unknown as RpcLike;
+    const said: string[] = [];
+    const kept = new Set(["seen"]);
+    watchSendOps(rpc, (text) => void said.push(text), kept, () => NOW);
+    await vi.waitFor(() => expect(said).toHaveLength(2));
+    expect(said[0]).toMatch(/^Couldn’t send/);
+    expect(said[1]).toMatch(/^Not sure it was sent/);
+    expect([...kept].sort()).toEqual(["o1", "o2", "seen"]);
+    // the event for one already read says nothing again
+    handlers.get("op")!(op({}));
+    expect(said).toHaveLength(2);
+  });
+});
+
+describe("plan 449 (Codex review 8): send notices one at a time, each until it was seen", () => {
+  it("one that went unseen is shown again, a few times at most; the next waits for it", async () => {
+    const shown: string[] = [];
+    const answers: ("seen" | "replaced")[] = ["replaced", "seen", "replaced", "replaced", "replaced"];
+    const say = noticeQueue(async (n: Notice) => (shown.push(n.text), answers.shift()!));
+    const a = say({ text: "a", error: true });
+    const b = say({ text: "b", error: false });
+    await a;
+    await b;
+    expect(shown).toEqual(["a", "a", "b", "b", "b"]);
   });
 });

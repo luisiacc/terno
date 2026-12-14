@@ -69,12 +69,17 @@ const bump = (): void => {
 };
 
 export const composer = {
-  /** false: nothing opened (no account, the conversation's is gone, or the one open can't be put away now) */
-  async open(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null = null): Promise<boolean> {
+  /**
+   * false: nothing opened (no account, the conversation's is gone, or the one open can't be put away now). `idle`: only
+   * while no composer is open once any closing has settled (an Undo's or Edit message's draft never takes the place of
+   * one the user is writing: plan 449, Codex review 4)
+   */
+  async open(rpc: RpcLike, req: ComposeRequest, accounts: readonly Account[], within: readonly number[] | null = null, o: { idle?: boolean } = {}): Promise<boolean> {
     const start = composeStart(req, accounts, within);
     if (!start) return false;
     await settled();
     const before = current;
+    if (before && o.idle) return false;
     if (before) {
       if (held(before)) return false;
       const closed = await before.session.close();

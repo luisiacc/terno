@@ -65,36 +65,72 @@ describe("plan 449: this phone's scheduled sends", () => {
     expect(takeBackText({ kind: "refused", message: "x" })).toEqual({ text: "x", error: true });
   });
 
-  it("Codex 2 and 6: a new time is checked against the clock; its Undo puts the old one back only while nothing moved it since", async () => {
-    let listed = NOW + 2 * HOUR;
-    const r = rpc({ "scheduled.reschedule": { ok: true }, "scheduled.list": () => ({ items: [item({ sendAt: listed })], failed: [] }) });
-    expect(await rescheduleScheduled(r.r, item(), NOW - 1, () => NOW)).toEqual({ ok: false, message: "Pick a time in the future." });
+  it("Codex 2 and 6: a new time is checked against the clock and the send as it is now; its Undo puts that time back only while nothing moved it since", async () => {
+    // the store: a new time is what the list says next
+    let listed: Partial<ScheduledInfo> | null = { sendAt: NOW + HOUR };
+    const r = rpc({
+      "scheduled.reschedule": (p: { sendAt: number }) => ((listed = { ...listed, sendAt: p.sendAt }), { ok: true }),
+      "scheduled.list": () => ({ items: listed ? [item(listed)] : [], failed: [] }),
+    });
+    expect(await rescheduleScheduled(r.r, 4, NOW - 1, () => NOW)).toEqual({ ok: false, message: "Pick a time in the future." });
     expect(r.calls).toHaveLength(0);
-    const done = await rescheduleScheduled(r.r, item(), NOW + 2 * HOUR, () => NOW);
+    const done = await rescheduleScheduled(r.r, 4, NOW + 2 * HOUR, () => NOW);
     expect(done.ok).toBe(true);
-    expect(r.calls[0]).toEqual(["scheduled.reschedule", { draftId: 4, sendAt: NOW + 2 * HOUR }]);
+    expect(r.calls.map((c) => c[0])).toEqual(["scheduled.list", "scheduled.reschedule"]);
+    expect(r.calls[1]).toEqual(["scheduled.reschedule", { draftId: 4, sendAt: NOW + 2 * HOUR }]);
     await (done as { undo: () => Promise<void> }).undo();
     expect(r.calls.at(-1)).toEqual(["scheduled.reschedule", { draftId: 4, sendAt: NOW + HOUR }]);
     // moved again since: nothing changes, and it says why
-    listed = NOW + 5 * HOUR;
+    listed = { sendAt: NOW + 5 * HOUR };
+    const again = await rescheduleScheduled(r.r, 4, NOW + 3 * HOUR, () => NOW);
+    listed = { sendAt: NOW + 4 * HOUR };
     const count = r.calls.length;
-    await expect((done as { undo: () => Promise<void> }).undo()).rejects.toThrow("Its time changed again since");
+    await expect((again as { undo: () => Promise<void> }).undo()).rejects.toThrow("Its time changed again since");
     expect(r.calls.slice(count).map((c) => c[0])).toEqual(["scheduled.list"]);
     // the old time gone by: it stays at the new one
-    listed = NOW + 2 * HOUR;
+    listed = { sendAt: NOW + HOUR };
     let clock = NOW;
-    const late = await rescheduleScheduled(r.r, item(), NOW + 2 * HOUR, () => clock);
+    const late = await rescheduleScheduled(r.r, 4, NOW + 2 * HOUR, () => clock);
     clock = NOW + HOUR + 1;
     const before = r.calls.length;
     await expect((late as { undo: () => Promise<void> }).undo()).rejects.toThrow("The earlier time has passed");
     expect(r.calls.slice(before).map((c) => c[0])).toEqual(["scheduled.list"]);
+    // gone, or being cancelled, since the menu opened: nothing is changed (Codex review 6)
+    listed = null;
+    expect(await rescheduleScheduled(r.r, 4, NOW + 2 * HOUR, () => NOW)).toEqual({ ok: false, message: expect.stringMatching(/isn't scheduled anymore/) });
+    listed = { sendAt: NOW + HOUR, cancelling: true };
+    const n = r.calls.length;
+    expect(await rescheduleScheduled(r.r, 4, NOW + 2 * HOUR, () => NOW)).toEqual({ ok: false, message: expect.stringMatching(/^It won’t be sent/) });
+    expect(await sendScheduledNow(r.r, 4, () => NOW)).toMatch(/^It won’t be sent/);
+    expect(r.calls.slice(n).map((c) => c[0])).toEqual(["scheduled.list", "scheduled.list"]);
   });
 
   it("Codex 6: Send now is now on the clock, with `now`; an ordinary change never sets it", async () => {
-    const r = rpc({ "scheduled.reschedule": { ok: true } });
+    const r = rpc({ "scheduled.reschedule": { ok: true }, "scheduled.list": { items: [item()], failed: [] } });
     expect(await sendScheduledNow(r.r, 4, () => NOW)).toBeNull();
-    expect(r.calls[0]).toEqual(["scheduled.reschedule", { draftId: 4, sendAt: NOW, now: true }]);
-    expect(await sendScheduledNow(rpc({ "scheduled.reschedule": fail("NOT_FOUND") }).r, 4)).toMatch(/isn't scheduled anymore/);
+    expect(r.calls[1]).toEqual(["scheduled.reschedule", { draftId: 4, sendAt: NOW, now: true }]);
+    expect(await sendScheduledNow(rpc({ "scheduled.reschedule": fail("NOT_FOUND"), "scheduled.list": { items: [item()], failed: [] } }).r, 4)).toMatch(/isn't scheduled anymore/);
+  });
+
+  it("Codex review 2: a new time asked while the condition is changing waits for it, so neither fences the other out", async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const r = {
+      call: vi.fn(async (m: string) => {
+        order.push(m);
+        if (m === "scheduled.unlessReply") await held;
+        return m === "scheduled.list" ? { items: [item({ draftId: 7 })], failed: [] } : { ok: true };
+      }),
+    } as unknown as RpcLike;
+    const turned = setScheduledUnlessReply(r, 7, true);
+    const moved = rescheduleScheduled(r, 7, NOW + 3 * HOUR, () => NOW);
+    await new Promise((res) => setTimeout(res, 0));
+    expect(order).toEqual(["scheduled.unlessReply"]);
+    release();
+    expect(await turned).toBeNull();
+    expect((await moved).ok).toBe(true);
+    expect(order).toEqual(["scheduled.unlessReply", "scheduled.list", "scheduled.reschedule"]);
   });
 
   it("Codex 11: Don't send if they reply changes one at a time per send, and a refusal keeps the backend's why", async () => {
@@ -111,7 +147,7 @@ describe("plan 449: this phone's scheduled sends", () => {
     } as unknown as RpcLike;
     const a = setScheduledUnlessReply(r, 4, true);
     const b = setScheduledUnlessReply(r, 4, false);
-    await Promise.resolve();
+    await new Promise((res) => setTimeout(res, 0));
     expect(order).toEqual(["start true"]);
     release();
     expect(await a).toBeNull();

@@ -10,3 +10,12 @@ export function draftToOpen(now: readonly Draft[] | null, id: number): { kind: "
   const draft = now.find((d) => d.id === id);
   return draft ? { kind: "open", draft } : { kind: "gone" };
 }
+
+/**
+ * Plan 449 (Codex review 10): the reader's Reply with a draft of it begun: that draft as stored now, or, once it isn't a
+ * draft any more (scheduled, sent or deleted since), a new one (`begin`); null when the list couldn't be read.
+ */
+export function draftOrNew<B>(now: readonly Draft[] | null, id: number, begin: B): { kind: "draft"; draft: Draft } | B | null {
+  const next = draftToOpen(now, id);
+  return next.kind === "open" ? { kind: "draft", draft: next.draft } : next.kind === "gone" ? begin : null;
+}

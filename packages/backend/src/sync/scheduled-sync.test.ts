@@ -6,6 +6,7 @@
  * nothing is published; Pro lapsed at its time, it's cancelled there first and goes from here; and the perf line, one
  * record write and one put when scheduled, one claim when due.
  */
+import type { ScheduledSnapshot } from "@terno/core/rpc";
 import "fake-indexeddb/auto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -587,16 +588,31 @@ describe("plan 371, Astra's review: never twice, never after a cancel or an edit
     expect(await A.backend.scheduled.reschedule(draftId, NOW + 2 * HOUR)).toBe(true);
     await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncRev: 2, pubRev: 1 }));
     expect(share.sends.get(sendId)).toMatchObject({ revision: 1, sendAt: NOW + HOUR });
-    // plan 449 (Codex 5): until the server takes it, the list says another device may still send the old time
+    // plan 449 (Codex 5, 12): until the server takes it, what's shown says another device may still send the old time,
+    // and once it has, a snapshot says so unasked
+    let shown: ScheduledSnapshot | null = null;
+    A.client.on("scheduled", (snap: ScheduledSnapshot) => void (shown = snap));
     expect((await A.backend.scheduled.refresh()).items[0]).toMatchObject({ draftId, publishing: true });
+    shown = null;
     A.down(false);
     await A.backend.scheduledSync.wake();
     await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncRev: 2, pubRev: 2 }));
-    expect((await A.backend.scheduled.refresh()).items[0]).not.toHaveProperty("publishing");
+    await vi.waitFor(() => expect(shown?.items[0]).toMatchObject({ draftId }));
+    expect(shown!.items[0]).not.toHaveProperty("publishing");
     clock.now = NOW + 2 * HOUR;
     await A.backend.scheduled.refresh();
     await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
     expect(share.sends.get(sendId)).toMatchObject({ revision: 2, state: "claimed", holder: A.install });
+  });
+
+  it("plan 449 (Codex 12): a first schedule made offline isn't a change another device could send the old way of", async () => {
+    const { A } = await pair();
+    A.down(true);
+    const draftId = await A.schedule(NOW + HOUR);
+    await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncRev: 1, pubRev: null }));
+    const item = (await A.backend.scheduled.refresh()).items.find((x) => x.draftId === draftId)!;
+    expect(item).toBeDefined();
+    expect(item).not.toHaveProperty("publishing");
   });
 
   it("8: a granted claim whose answer was lost is asked again with the same attempt, and goes once", async () => {
