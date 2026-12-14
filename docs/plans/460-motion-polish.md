@@ -113,3 +113,66 @@ on main and on this branch, plus a per-frame opacity trace of a closing menu at 
 8. **Disabled controls snapped dim**: `transition-all` used to fade the Switch's and Toggle's `disabled:opacity-50`. Their
    lists name opacity, as do the radio card's, the swatch's and the countdown pill's. Guard: `source-scan.test.ts`
    refuses a transition list beside `disabled:`/`data-disabled:opacity-*` that doesn't name opacity.
+
+## Second pass
+
+> ok these are all good, do another search in case you missed anything
+
+then, on its findings:
+
+> ok do them and show me the before/after
+
+The first pass made ⌘K, `c` and Enter's List page appear at once. The same rule (what a key or typing opens never
+animates; a click still moves it in) had more places to reach:
+
+1. **The category picker (`l`, `v`) never animates**, as ⌘K's palette doesn't: it is a palette, opened from a key
+   almost always. `DialogContent still`.
+2. **`Expand` opened or closed by a key is at once, both ways.** It reads `openedByKey()` when `open` changes: by a key,
+   no `@starting-style` on the way in, and an unmount at once on the way out (as Motion Off does). This covers `r`'s
+   reply (the bar goes, the composer comes, in one frame), Escape folding the composer, ⌘Enter's send folding it, and the
+   reader's message keys. A click on the reply bar or a message still moves.
+3. **A menu the keyboard opens is still.** ⇧F10 and the menu key dispatch a right-click marked `quietly` (plan
+   444: it makes no sound). `ContextMenu` remembers whether the event that opened it was quiet and its content drops
+   `MENU_MOTION` for that opening, in and out. Every context menu gets this at once, in `packages/ui`.
+4. **`h`'s reminder picker is still when a key opened it.** The reader's popover gets `PopoverContent still`, latched
+   when it opens by a new `useOpenedByKey(open)` (input-way.ts); the selection's Remind dialog, mounted per opening,
+   reads `openedByKey()` once as it mounts. The bell clicked still pops.
+5. **What follows typing never animates**: the recipient suggestions (they fade in each time the list returns), a
+   recipient's chip (the typed text went, the chip was see-through for 75 ms: a flicker), the link bubble the caret
+   arrows into, and Settings' search results (`ComboboxPopup`, an autocomplete).
+6. **The sidebar's row marks (hidden from the Inbox, forwarded) don't animate.** They zoomed from 75 % on every mount,
+   so they replayed apart from their row whenever the Accounts fold opened or the space changed; the menu that set them
+   closing is feedback enough.
+
+Not changed: the Shortcuts sheet (`?`) and Settings (⌘,) are rare and keep their dialog; the field-problem line's 50 ms
+fade is feedback; rows closing up after an archive keep their place-keeping glide.
+
+**Tests.** e2e in motion.spec: `l` opens the picker with no `animate-in` on it or its scrim; `r` opens the composer with
+no move sampled (the `watchMoves` sampler) while a click on the reply bar moves; ⇧F10 opens the thread menu still while
+a right-click animates it; `h` opens the reader's popover still while a click on the bell animates it; typing a
+recipient shows suggestions and a chip with no animation. Unit: `useOpenedByKey` latches at open and holds through the
+close; `ContextMenu` content drops its motion for a quiet opening. A source-scan guard isn't worth it for these.
+
+### Revisions after the Codex review (second pass)
+
+1. **`.` isn't a key for the menu**: ⇧F10 and the menu key are. The plan and the tests say ⇧F10.
+2. **A key's window is a second.** A reply that waits on its thread, a send that waits on the backend, or an empty
+   draft's Escape that waits on a save can land after it, and then they move as they do today. Kept: carrying the way
+   through every async path in compose.ts and drafts.ts is a refactor for a rare case whose fallback is the old motion.
+3. **A key that reopens what a click was closing** would have run the transition back from where it was. By a key,
+   both of `Expand`'s layers get `transition-none`, so it lands in one frame.
+4. **`onOpening` still runs** by a key (it scrolls the composer and the message into view): the keyed flag is its own
+   ref, beside `toggled`. `keepInView` follows the layout each frame, so an instant open is followed in its first frame.
+5. **The test sampler** names an `Expand`'s rows by the first test id inside them (`>composer`, `>reply-bar`), so a
+   reply by key is checked on both the composer arriving and the bar leaving, and a click on the bar on the composer.
+6. **Submenus have their own way in.** `ContextMenuSub` reads its own opening: → or Enter on its row (a keydown) is
+   still, a pointer resting there moves, whatever opened the menu.
+7. **The person menu** (a chip's dropdown, reached by ⇧F10, Enter or ↓) takes `DropdownMenuContent still` the same way.
+8. **A keyboard context menu inside a mail's frame** away from a link is the frame's own (plan 284), not ours. Not changed.
+9. **⌘L's link popover and ⌘⇧Enter's Send later** are keyboard-opened popovers too: the link popover is mounted per
+   opening and reads `openedByKey()` once; Send later's latch is `useOpenedByKey(open)`.
+10. **Coverage** adds h on several checked threads (the Remind dialog and its scrim), and a key's opening then a
+    click's (the latch is per opening).
+11. **Light and dark, and the UI rating**: nothing changes at rest, only whether a few things move as they arrive, so
+    neither is run again (as in the first pass).
+12. **The Pro welcome's 240 ms** was approved by the owner after the first pass's pictures; it stays as recorded.
