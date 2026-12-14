@@ -1,10 +1,11 @@
 import { connectionLine } from "@terno/client/connection";
 import { t } from "@terno/i18n";
 import { useContext, useEffect, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
 import { connectionAnnouncer } from "../lib/connection-announce";
+import { useCopied } from "../lib/copy";
 import { usePalette } from "../theme";
 import { Icon } from "./icon";
 import { SightContext } from "./list-sight";
@@ -50,6 +51,8 @@ const announce = connectionAnnouncer((text) => AccessibilityInfo.announceForAcce
  * Plan 381 §7: one quiet line at the top of the Mail tab's lists and What matters while an account can't reach its
  * server, in plan 20's words (shared with the desktop's pill): "Offline", when it tries again, Retry Now; "Reconnecting…"
  * while it does. Nothing otherwise. The state is said to VoiceOver when it changes, never the countdown.
+ * Plan 451: Retry Now works while it reconnects too (a pass that hangs would otherwise hold the line for good), and a
+ * long press copies the syncing's details (`sync.details`) for a report, the line saying Copied for a moment.
  */
 export function ConnectionLine() {
   const accounts = useBoot()?.accounts;
@@ -68,6 +71,13 @@ function Line({ accounts }: { accounts: NonNullable<ReturnType<typeof useBoot>>[
   const now = useNow(counting?.retryAt != null && !counting.reconnecting);
   const line = connectionLine(accounts, now);
   const shown = useShown();
+  const { said, copy } = useCopied();
+  // what this line was drawn from beside the backend's own view: a screen that missed a change shows up as a difference
+  const copyDetails = () =>
+    void client.call("sync.details", {}).then(
+      (details) => copy(JSON.stringify({ shown: { at: Date.now(), accounts: accounts.map((a) => ({ id: a.id, status: a.syncState.status, connection: a.syncState.connection ?? null })) }, details }, null, 2)),
+      () => {},
+    );
   // the state, said to VoiceOver as it changes (iOS reads no live region); the countdown ticks silently (Astra's review, 15)
   const title = line?.title ?? null;
   useEffect(() => announce(title, shown), [title, shown]);
@@ -75,17 +85,24 @@ function Line({ accounts }: { accounts: NonNullable<ReturnType<typeof useBoot>>[
   return (
     <View style={[styles.line, { borderBottomColor: p.hair }]}>
       {line.reconnecting ? <ActivityIndicator size="small" /> : <Icon name="offline" size={14} color={p.ink2} />}
-      <View style={styles.words}>
+      <Pressable
+        style={styles.words}
+        onLongPress={copyDetails}
+        accessibilityActions={[{ name: "copyDetails", label: t("connection.copyDetails") }]}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === "copyDetails") copyDetails();
+        }}
+      >
         <Text accessibilityRole="summary" numberOfLines={1} style={[type.footnote, styles.title, { color: p.ink }]}>
-          {line.title}
+          {said ?? line.title}
         </Text>
         {line.when && (
           <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" numberOfLines={1} style={[type.footnote, { color: p.ink2 }]}>
             {line.when}
           </Text>
         )}
-      </View>
-      <Pill label={t("connection.retryNow")} disabled={line.reconnecting} onPress={() => void client.call("sync.now", { reason: "user" }).catch(() => {})} />
+      </Pressable>
+      <Pill label={t("connection.retryNow")} onPress={() => void client.call("sync.now", { reason: "user" }).catch(() => {})} />
     </View>
   );
 }

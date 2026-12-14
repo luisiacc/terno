@@ -1696,6 +1696,7 @@ const en = {
   "connection.retryingIn": "Retrying in {time}",
   "connection.reconnecting": "Reconnecting…",
   "connection.retryNow": "Retry now",
+  "connection.copyDetails": "Copy connection details",
   // plan 79: the sidebar's pill while an account's first sync runs
   "firstSync.older": "Downloading older mail",
   "firstSync.messagesLeftShort": "~{count} left",

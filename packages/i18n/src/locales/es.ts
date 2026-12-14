@@ -1678,6 +1678,7 @@ const es = {
   "connection.retryingIn": "Reintentando en {time}",
   "connection.reconnecting": "Reconectando…",
   "connection.retryNow": "Reintentar ahora",
+  "connection.copyDetails": "Copiar detalles de la conexión",
   "firstSync.older": "Descargando correo anterior",
   "firstSync.messagesLeftShort": "Quedan ~{count}",
   "firstSync.messagesLeft": { one: "Queda cerca de # mensaje", other: "Quedan cerca de # mensajes" },
