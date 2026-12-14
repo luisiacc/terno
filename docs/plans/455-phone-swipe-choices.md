@@ -80,3 +80,9 @@ Two strings more in the bootstrap the rows already read; `swipeActs` stays a few
 4. **More in the left picture** was squeezed by the act's slot. It has the live row's fixed room.
 5. *(Not changed)* A pressed button's 0.82 opacity puts its white word near 3.5–4.1:1 in light mode for every swipe fill, not only Star's. That predates this plan, and a press lasts a moment (plan 454's review accepted the same).
 6. **Trash, Spam and archived defaults** are tested in the row: Restore, Not spam and Delete with their words and fills, and Restore leading when the sides are swapped.
+
+## Checked in the simulator (Release build, sample mail, 2026-12-14)
+
+- Settings → Motions in light and dark: each way's picture draws the chosen act (Read, Archive, Star) and More beside the left one, and redraws as a choice is tapped. VoiceOver names each choice with its way ("Swipe right, Archive").
+- In the Inbox, with Archive on the right and Star on the left, a short swipe each way opened those buttons, and opening one row closed the other.
+- The build found what the unit tests couldn't: the worklets plugin refuses a spread in a gesture's config, so the pan's offsets are plain keys. In dark mode the picture's row sat on the group's lighter cell with a seam; it's on the list's ground now.
