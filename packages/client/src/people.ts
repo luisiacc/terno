@@ -162,28 +162,27 @@ export function openShown(list: PeopleList, order: PeopleOpenOrder, pinned: Read
 
 const pinnedRowOf = new WeakMap<object, PeopleRow>();
 /**
- * Pinned's rows, in the pins' order: each as the list read them (what's open with them in this filter, whatever its date),
- * else, pinned since that read, from Open or Everyone, else from the pin itself (named as it was pinned). One the list
- * leaves out (your own address; a filter of no account) isn't drawn.
+ * Pinned's rows, in the pins' order: each as the list read them (what's open with them in this filter, whatever its date);
+ * one pinned since that read, from their row in Open or Everyone (someone the list already shows) until the next read
+ * says who they are. Nobody the list hasn't vouched for is drawn from a pin alone: your own address, a filter of no
+ * account, a pin from another device wait for the backend's word (Codex code review).
  */
 function pinRows(list: PeopleList, pins: readonly PersonPin[]): PeopleRow[] {
   if (!pins.length) return [];
   const read = new Map((list.pinned ?? []).map((p) => [p.key, p]));
-  const out = new Set(list.pinnedOut ?? []);
   const keys = pinKeys(pins);
+  // (Open and Everyone looked up once, only when a pin isn't in the read)
+  let shown: Map<string, PersonOpen | (PersonEntry & { key: string })> | null = null;
   const rows: PeopleRow[] = [];
   pins.forEach((pin, i) => {
     const key = keys[i]!;
-    if (out.has(key)) return;
     const p = read.get(key);
     if (p) return void rows.push(pinnedRow(p));
-    const o = list.open.find((x) => x.key === key);
-    if (o) return void rows.push({ kind: "person", id: key, key, email: o.email, name: o.name, last: 0, open: o, openCount: o.items.length });
-    const entry = list.everyone?.find((x) => x.key === key);
-    if (entry) return void rows.push(entryRow(entry));
-    let row = pinnedRowOf.get(pin);
-    if (!row) pinnedRowOf.set(pin, (row = { kind: "person", id: key, key, email: pin.email, name: pin.name || pin.email, last: 0, open: null, openCount: 0 }));
-    rows.push(row);
+    shown ??= new Map<string, PersonOpen | (PersonEntry & { key: string })>([...(list.everyone ?? []).map((e) => [e.key, e] as const), ...list.open.map((o) => [o.key, o] as const)]);
+    const o = shown.get(key);
+    if (!o) return;
+    if ("items" in o) return void rows.push({ kind: "person", id: key, key, email: pin.email, name: o.name, last: 0, open: o, openCount: o.items.length });
+    rows.push(o.email === pin.email ? entryRow(o) : { kind: "person", id: key, key, email: pin.email, name: o.name || pin.email, last: o.last, open: null, openCount: 0 });
   });
   return rows;
 }

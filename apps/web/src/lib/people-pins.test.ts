@@ -8,7 +8,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 type Pin = { email: string; name: string; on: boolean; at?: number };
 /** each people.pin the store sends, answered by the test */
-const calls: { pin: Pin; resolve: (r: { pins: PersonPin[]; at: number }) => void; reject: (e: Error) => void }[] = [];
+const calls: { pin: Pin; resolve: (r: never) => void; reject: (e: Error) => void }[] = [];
 vi.mock("~/rpc/connection", () => ({
   client: {
     connectionVersion: 1,
@@ -35,23 +35,28 @@ const answer = (i: number) => {
   const { pin, on, at } = { pin: calls[i]!.pin, on: calls[i]!.pin.on, at: calls[i]!.pin.at };
   const key = personKey(pin.email);
   const was = held.findIndex((p) => personKey(p.email) === key);
-  if (on && was < 0) held = [...held.slice(0, at ?? 0), { email: pin.email, name: pin.name }, ...held.slice(at ?? 0)];
+  const record = on ? { email: pin.email, name: pin.name } : held[was];
+  const changed = on ? was < 0 : was >= 0;
+  if (on && was < 0) held = [...held.slice(0, at ?? 0), record!, ...held.slice(at ?? 0)];
   if (!on && was >= 0) held = held.filter((_, j) => j !== was);
-  calls[i]!.resolve({ pins: held, at: on ? (at ?? 0) : was });
+  calls[i]!.resolve({ pins: held, at: on ? (was >= 0 ? was : (at ?? 0)) : was, changed, ...(changed && { pin: record }) } as never);
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const shown = () => usePeople.getState().pins.map((p) => p.email);
 const settings = () => ({ peoplePinned: held }) as never;
 
+let settled = 0;
+m.pinEvents.settled = () => void settled++;
 let stop = () => {};
 beforeEach(async () => {
   stop();
-  for (const c of calls) c.resolve({ pins: held, at: -1 });
+  for (const c of calls) c.resolve({ pins: held, at: -1, changed: false } as never);
   await tick();
   calls.length = errors.length = undos.length = said.length = 0;
   held = [{ email: "bo@x.test", name: "Bo" }];
   setApp({ settings: settings() });
   stop = m.followPeoplePins();
+  settled = 0;
 });
 
 it("follows the settings (bootstrap, another window or device)", () => {
@@ -128,4 +133,37 @@ it("Undo of a pin unpins only that person; a refused Undo rejects (the snack off
   calls[1]!.reject(new Error("offline"));
   await expect(undo).rejects.toThrow("offline");
   expect(shown()).toEqual(["ana@x.test", "bo@x.test"]);
+});
+
+it("Codex code review: Undo of an unpin puts back the record itself (its spelling, its name), not the row's", async () => {
+  held = [{ email: "ana+work@x.test", name: "Ana (work)" }];
+  setApp({ settings: settings() });
+  // unpinned from a row that spells her otherwise
+  void m.togglePersonPin("ana@x.test", "Ana Ruiz");
+  answer(0);
+  await tick();
+  void undos[0]!();
+  expect(calls[1]!.pin).toEqual({ email: "ana+work@x.test", name: "Ana (work)", on: true, at: 0 });
+});
+
+it("Codex code review: already pinned elsewhere (another window first): said, nothing to undo", async () => {
+  // another window pinned Ana a moment ago; this one hasn't heard yet
+  held = [{ email: "ana@x.test", name: "Ana" }, ...held];
+  void m.togglePersonPin("ana@x.test", "Ana");
+  answer(0);
+  await tick();
+  expect(said).toEqual(["Pinned to the top"]);
+  expect(undos).toHaveLength(0);
+});
+
+it("Codex code review: People reads again once the edit has answered (never before it's sent), and on another's change", async () => {
+  void m.togglePersonPin("ana@x.test", "Ana");
+  expect(settled).toBe(0);
+  answer(0);
+  await tick();
+  expect(settled).toBeGreaterThan(0);
+  const was = settled;
+  held = [{ email: "zoe@x.test", name: "Zoe" }, ...held];
+  setApp({ settings: settings() });
+  expect(settled).toBe(was + 1);
 });

@@ -11,7 +11,7 @@ import { focusReader } from "~/lib/pane-focus";
 import { noteOpen } from "~/lib/reminders";
 import { effectivePeopleFilter, savePeopleFilter, type PeopleFilterChoice } from "~/lib/people-filter";
 import { savePeopleOrder } from "~/lib/people-order";
-import { togglePersonPin } from "~/lib/people-pins";
+import { pinEvents, togglePersonPin } from "~/lib/people-pins";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
@@ -529,9 +529,21 @@ export function pinPersonHere(): boolean {
   const who = row ? { email: row.email, name: row.name } : page?.key === key ? { email: page.email, name: page.name || page.email } : null;
   if (!who) return false;
   void togglePersonPin(who.email, who.name);
-  // (the keyboard stays with them: their row moves, and is drawn again where it lands)
-  if (onRow) afterDraw(() => void peopleList.toKey?.(key, true));
+  if (onRow) keepKeyboardOn(key);
   return true;
+}
+
+/**
+ * Plan 456: the keyboard was on a person's row as they were pinned or unpinned (p, the row's menu): it stays with them
+ * where their row lands, else (only the pin kept them in the list) on the search, never nowhere. Not if the user has
+ * gone somewhere since.
+ */
+export function keepKeyboardOn(key: string): void {
+  afterDraw(() => {
+    const at = document.activeElement;
+    const lost = at === null || at === document.body || at.closest("[data-testid=people-rows]") !== null;
+    if (lost && !peopleList.toKey?.(key, true)) peopleList.focusSearch?.();
+  });
 }
 
 /** Enter and → on a person's row: their page, the keyboard on its first item (or New message) once it's drawn. */
@@ -579,8 +591,14 @@ export function withoutListItem(list: PeopleList, id: string): PeopleList {
     // (its open time as the rest says it: what's left may be only what isn't open yet, Codex code review)
     return items.length ? [{ ...p, items, since: personSince(items, now) }] : [];
   });
+  // a pinned person's row says it too (plan 456, Codex code review): their next one, or nothing open
+  const pinned = list.pinned?.map((p) => {
+    if (!p.open?.items.some((i) => personItemId(i) === id)) return p;
+    const items = p.open.items.filter((i) => personItemId(i) !== id);
+    return { ...p, open: items.length ? { ...p.open, items, since: personSince(items, now) } : null };
+  });
   // in Open's order again (their place may have changed: plan 354's order reads it as the backend's)
-  return { ...list, open: sortPeopleOpen(open, now) };
+  return { ...list, open: sortPeopleOpen(open, now), ...(pinned && { pinned }) };
 }
 
 const morphIds = new Map<string, number>();
@@ -836,11 +854,11 @@ export function installPeople(): void {
   useApp.subscribe((s) => {
     if (cameFrom.at && (!s.people || s.person !== cameFrom.at.person)) cameFrom.at = null;
   });
-  // plan 456: a pin changed (here, in another window, on another device): the list reads again, so a pinned person's row
-  // has what's open with them whatever its date
-  usePeople.subscribe((s, prev) => {
-    if (s.pins !== prev.pins && getApp().people) reread();
-  });
+  // plan 456: the pins the backend holds changed (here, once the edit answered; another window; another device): the list
+  // alone reads again, so a pinned person's row has what's open with them whatever its date
+  pinEvents.settled = () => {
+    if (getApp().people && settling === 0) void loadPeople();
+  };
   // plan 278's rules moved (who is a person): what People shows, read again
   client.on("personRules", () => {
     if (getApp().people) reread();

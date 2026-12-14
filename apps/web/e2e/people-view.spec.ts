@@ -386,6 +386,17 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     await expect(page.getByTestId("person-menu-unpin")).toBeVisible();
     await axeBothModes(page, '[data-testid="person-row-menu"]');
     await page.keyboard.press("Escape");
+    // p on her row in Pinned (a real move: out to Open): the keyboard follows her row, else the search, never nowhere;
+    // p again pins her back
+    await row(page, "Ana Ruiz").focus();
+    await page.keyboard.press("p");
+    await expect(page.getByTestId("person-row").first()).toHaveAttribute("data-key", "marco@greenway.studio");
+    await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.key ?? document.activeElement?.getAttribute("data-testid") ?? document.activeElement?.tagName)).toMatch(/^(ana\.ruiz@greenway\.studio|people-search|INPUT)$/);
+    await field.fill("ana r");
+    await row(page, "Ana Ruiz").focus();
+    await page.keyboard.press("p");
+    await field.fill("");
+    await expect(page.getByTestId("person-row").first()).toHaveAttribute("data-key", "ana.ruiz@greenway.studio");
     // kept across a reload
     await fresh(page);
     await page.getByTestId("nav-people").click();
@@ -394,10 +405,9 @@ test("People: the row below the Inbox, Open and the search, a person's page, Don
     // the page's button says so and unpins
     await row(page, "Marco Bell").click();
     const button = page.getByTestId("person-pin");
-    await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(button).toHaveAccessibleName("Unpin");
     await button.click();
-    await expect(button).toHaveAttribute("aria-pressed", "false");
+    await expect(button).toHaveAccessibleName("Pin to top");
     await expect(page.getByTestId("person-row").nth(1)).not.toHaveAttribute("data-key", "marco@greenway.studio");
     await row(page, "Ana Ruiz").click();
     await page.getByTestId("person-pin").click();

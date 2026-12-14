@@ -242,11 +242,14 @@ function Body({ page }: { page: Page }) {
   );
 }
 
-/** Plan 456: pin them to People's top, or unpin; as the reader's Pin (plan 179): upright, in Star's yellow while pinned. */
+/**
+ * Plan 456: pin them to People's top, or unpin; as the reader's Pin (plan 179): upright, in Star's yellow while pinned.
+ * Named for what it does ("Pin to top", "Unpin"), never also pressed (Codex code review: "Unpin, pressed" contradicts).
+ */
 function PersonPinButton({ personKey, email, name }: { personKey: string; email: string; name: string }) {
   const pinned = usePeople((s) => pinKeys(s.pins).includes(personKey));
   return (
-    <IconButton label={t(pinned ? "actions.unpin" : "actions.pin")} shortcut="p" aria-pressed={pinned} data-testid="person-pin" onClick={() => void togglePersonPin(email, name)} className={cn(pinned && "text-star hover:text-star")}>
+    <IconButton label={t(pinned ? "actions.unpin" : "actions.pin")} shortcut="p" data-pinned={pinned || undefined} data-testid="person-pin" onClick={() => void togglePersonPin(email, name)} className={cn(pinned && "text-star hover:text-star")}>
       <PinTop className={cn(pinned && "fill-star")} />
     </IconButton>
   );

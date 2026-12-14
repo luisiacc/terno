@@ -111,13 +111,14 @@ describe("plan 456: people pinned to the top", () => {
     expect(rows[1]).toMatchObject({ key: "ana@x.test", open: ana });
   });
 
-  it("pinned since the list was read: drawn from Open, Everyone, else the pin itself (its name, else its address)", () => {
-    const pins = [{ email: "bo@x.test", name: "" }, { email: "Marco@x.test", name: "" }, { email: "zoe@x.test", name: "Zoe" }, { email: "yan@x.test", name: "" }];
+  it("pinned since the list was read: drawn from their row in Open or Everyone; one the list doesn't show waits for its next read (Codex code review)", () => {
+    const pins = [{ email: "bo+x@x.test", name: "" }, { email: "Marco@x.test", name: "" }, { email: "zoe@x.test", name: "Zoe" }];
     const rows = peopleRows(list, "", null, null, "longest", pins);
-    expect(ids(rows)).toEqual(["#pinned", "bo@x.test", "marco@x.test", "zoe@x.test", "yan@x.test", "#open", "ana@x.test"]);
-    expect(rows[1]).toMatchObject({ open: bo });
-    expect(rows[3]).toMatchObject({ name: "Zoe", open: null });
-    expect(rows[4]).toMatchObject({ name: "yan@x.test" });
+    expect(ids(rows)).toEqual(["#pinned", "bo@x.test", "marco@x.test", "#open", "ana@x.test"]);
+    // the address pinned, as it was spelled (a +tag is another address to the page's search)
+    expect(rows[1]).toMatchObject({ open: bo, email: "bo+x@x.test" });
+    // (Everyone's own row, the same object)
+    expect(rows[2]).toBe(peopleRows(list, "", null, null, "longest").find((r) => r.id === "marco@x.test"));
   });
 
   it("one the list leaves out (your own address) isn't drawn; none while searching", () => {
@@ -133,6 +134,16 @@ describe("plan 456: people pinned to the top", () => {
     // Bo held at 0 of Open as drawn (Ana pinned out of it): still first after his item goes
     const done = { ...list, open: [ana], everyone: [...list.everyone!, { name: "Bo", email: "bo@x.test", key: "bo@x.test", last: 1, written: true }] };
     expect(ids(peopleRows(done, "", null, { key: "bo@x.test", index: 0 }, "longest", pins)).slice(0, 4)).toEqual(["#pinned", "ana@x.test", "#open", "bo@x.test"]);
+  });
+});
+
+describe("plan 456 (Codex code review): Done on a pinned person's item", () => {
+  it("leaves their pinned row too: their next one, or nothing open", () => {
+    const two = open("ana@x.test", "Ana Ruiz", [waiting(1, "One"), waiting(2, "Two")]);
+    const list: PeopleList = { open: [two], everyone: [], everyoneVersion: 1, index: "ready", pinned: [{ key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", open: two }] };
+    const one = withoutListItem(list, "waiting:1");
+    expect(one.pinned![0]!.open!.items.map((i) => i.kind === "today" && i.item.id)).toEqual(["waiting:2"]);
+    expect(withoutListItem(one, "waiting:2").pinned![0]!.open).toBeNull();
   });
 });
 

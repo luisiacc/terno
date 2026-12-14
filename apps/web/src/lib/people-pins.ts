@@ -1,4 +1,4 @@
-import { PEOPLE_PINNED_MAX, personKey, type PersonPin } from "@terno/core";
+import { PEOPLE_PINNED_MAX, personKey, type PeoplePinEdit, type PersonPin } from "@terno/core";
 import { pinKeys } from "@terno/client/people";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
@@ -24,12 +24,21 @@ let inFlight = 0;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const same = (a: readonly PersonPin[], b: readonly PersonPin[]) => a.length === b.length && a.every((p, i) => p.email === b[i]!.email && p.name === b[i]!.name);
 
+/**
+ * What People does once the pins the backend holds have changed (set by `lib/people`: its list read again, so a pinned
+ * person's row has what's open with them): after an edit has answered, never before it's sent (Codex code review).
+ */
+export const pinEvents: { settled?: () => void } = {};
+
 /** draws `pins` (moved: the rows glide to their sections) */
 function draw(pins: readonly PersonPin[], moved: boolean): void {
   current = pins;
-  // (the update reads `current` when it runs: two quick toggles never commit an older one last)
+  // (the update reads `current` when it runs: two quick toggles never commit an older one last); a person pinned has no
+  // place in Open to be held at, let go in the same change (Codex code review: never a frame back in Everyone)
   const update = () => {
-    if (!same(usePeople.getState().pins, current)) usePeople.setState({ pins: current });
+    const { pins: drawn, held } = usePeople.getState();
+    if (same(drawn, current)) return;
+    usePeople.setState({ pins: current, ...(held && pinKeys(current).includes(held.key) && { held: null }) });
   };
   if (moved) morph(update);
   else update();
@@ -39,7 +48,9 @@ function draw(pins: readonly PersonPin[], moved: boolean): void {
 function take(s: AppState): void {
   if (inFlight) return;
   const next = s.settings?.peoplePinned ?? NONE;
-  if (!same(current, next)) draw(next, getApp().people);
+  if (same(current, next)) return;
+  draw(next, getApp().people);
+  pinEvents.settled?.();
 }
 
 /** Follows the settings (bootstrap's, another window's or device's change). Returns the unsubscribe. */
@@ -53,7 +64,7 @@ export function followPeoplePins(): () => void {
 export const isPersonPinned = (key: string): boolean => pinKeys(current).includes(key);
 
 /** One edit in the backend; the pins it answers become the settings' (the event that follows says the same). */
-async function edit(pin: PersonPin, on: boolean, at?: number): Promise<{ pins: PersonPin[]; at: number }> {
+async function edit(pin: PersonPin, on: boolean, at?: number): Promise<PeoplePinEdit> {
   inFlight++;
   try {
     const r = await client.call("people.pin", { email: pin.email, name: pin.name, on, ...(at !== undefined && { at }) });
@@ -62,17 +73,16 @@ async function edit(pin: PersonPin, on: boolean, at?: number): Promise<{ pins: P
     return r;
   } finally {
     inFlight--;
-    // the last one answered (or refused): what the backend holds is shown
+    // the last one answered (or refused): what the backend holds is shown, and People reads with it
     take(getApp());
+    pinEvents.settled?.();
   }
 }
 
-/** Shown now as `on` asks: first in Pinned, or out of it. */
+/** Shown now as `on` asks: first in Pinned (or at `at`), or out of it. */
 function shown(pin: PersonPin, on: boolean, at = 0): void {
   const key = personKey(pin.email);
   const rest = current.filter((p) => personKey(p.email) !== key);
-  // (a person just pinned has no place in Open to be held at)
-  if (on && usePeople.getState().held?.key === key) usePeople.setState({ held: null });
   draw(on ? [...rest.slice(0, at), pin, ...rest.slice(at)] : rest, getApp().people);
 }
 
@@ -86,17 +96,22 @@ export async function togglePersonPin(email: string, name: string): Promise<void
   if (on && current.length >= PEOPLE_PINNED_MAX) return void snack.error(t("people.pinsFull", { max: PEOPLE_PINNED_MAX }));
   const pin = { email, name: name === email ? "" : name };
   shown(pin, on);
-  let r: { pins: PersonPin[]; at: number };
+  let r: PeoplePinEdit;
   try {
     r = await edit(pin, on);
   } catch (error) {
     return void snack.error(t(on ? "pins.failed" : "pins.unpinFailed"), { description: errorText(error) });
   }
-  const at = r.at;
+  const message = t(on ? "people.pinnedSnack" : "people.unpinnedSnack");
+  // already so (another window did it first): nothing of this press to undo (Codex code review)
+  if (!r.changed || !r.pin) return void snack.success(message);
+  // the record itself goes back, where it was (never this row's spelling of the address, nor its name now)
+  const was = r.pin;
+  const at = Math.max(0, r.at);
   const undo = registerUndo(async () => {
-    shown(pin, !on, Math.max(0, at));
+    shown(was, !on, at);
     // (refused: the snack offers Undo again, and what the backend holds is shown)
-    await edit(pin, !on, on ? undefined : Math.max(0, at));
+    await edit(was, !on, on ? undefined : at);
   });
-  snack.success(t(on ? "people.pinnedSnack" : "people.unpinnedSnack"), { action: { label: t("common.undo"), name: t(on ? "pins.undoPin" : "pins.undoUnpin"), undo } });
+  snack.success(message, { action: { label: t("common.undo"), name: t(on ? "pins.undoPin" : "pins.undoUnpin"), undo } });
 }

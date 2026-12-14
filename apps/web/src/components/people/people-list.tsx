@@ -14,7 +14,7 @@ import { togglePersonPin } from "~/lib/people-pins";
 import { isMac } from "~/lib/select";
 import { LIST_TITLE } from "~/lib/list-title";
 import { listDate } from "~/lib/format";
-import { askLastEmails, enterPerson, enterSearch, inputCount, listInScope, morphName, peopleList, peopleSolo, refreshPeople, searchPeople, selectPerson } from "~/lib/people";
+import { askLastEmails, enterPerson, keepKeyboardOn, enterSearch, inputCount, listInScope, morphName, peopleList, peopleSolo, refreshPeople, searchPeople, selectPerson } from "~/lib/people";
 import { renderProbe } from "~/lib/render-probe";
 import { installScrollHairline } from "~/lib/scroll-hairline";
 import { useAppearance } from "~/lib/appearance";
@@ -326,7 +326,13 @@ function PersonRowMenu({ row, children }: { row: Extract<PeopleRow, { kind: "per
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-52" data-testid="person-row-menu">
-        <ContextMenuItem data-testid={pinned ? "person-menu-unpin" : "person-menu-pin"} onClick={() => void togglePersonPin(row.email, row.name)}>
+        <ContextMenuItem
+          data-testid={pinned ? "person-menu-unpin" : "person-menu-pin"}
+          onClick={() => {
+            void togglePersonPin(row.email, row.name);
+            keepKeyboardOn(row.key);
+          }}
+        >
           <PinTop className={cn(pinned && "fill-star text-star")} />
           <span className="min-w-0 flex-1 truncate">{t(pinned ? "actions.unpin" : "actions.pin")}</span>
           {keys && (
