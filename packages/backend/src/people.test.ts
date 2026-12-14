@@ -573,9 +573,10 @@ describe("people pinned to the top (plan 456)", () => {
     expect((await pin("ana@people.test")).pins.map((p) => p.email)).toEqual(["ana@people.test"]);
     expect((await pin("bob@people.test")).pins.map((p) => p.email)).toEqual(["bob@people.test", "ana@people.test"]);
     // the same person however spelled: kept where they are
-    expect(await pin("Ana+news@People.test")).toEqual({ pins: [{ email: "bob@people.test", name: "bob" }, { email: "ana@people.test", name: "ana" }], at: 1 });
-    // unpinned: where they were; Undo puts them back there, with one pinned meanwhile (another window) kept
-    expect((await pin("ana@people.test", false)).at).toBe(1);
+    expect(await pin("Ana+news@People.test")).toEqual({ pins: [{ email: "bob@people.test", name: "bob" }, { email: "ana@people.test", name: "ana" }], at: 1, changed: false });
+    // unpinned: where they were, the record itself (for Undo); Undo puts them back there, one pinned meanwhile kept
+    expect(await pin("ana+other@people.test", false)).toMatchObject({ at: 1, changed: true, pin: { email: "ana@people.test", name: "ana" } });
+    expect(await pin("ana@people.test", false)).toMatchObject({ at: -1, changed: false });
     await pin("cy@people.test");
     expect((await pin("ana@people.test", true, 1)).pins.map((p) => p.email)).toEqual(["cy@people.test", "ana@people.test", "bob@people.test"]);
     await expect.poll(() => heard.at(-1)).toBe(3);
@@ -591,7 +592,8 @@ describe("people pinned to the top (plan 456)", () => {
     const ana = await t.from("Ana Ruiz", "ana@people.test", { over: { date: NOW - 20 * DAY } });
     await t.to("Marco", "marco@people.test");
     await t.client.call("people.ready", {});
-    for (const email of ["ana@people.test", "me@terno.test", "zoe@people.test"]) await t.client.call("people.pin", { email, name: "", on: true });
+    // (Ana pinned as another spelling of her address: her row keeps it, Codex code review)
+    for (const email of ["ana+work@people.test", "me@terno.test", "zoe@people.test"]) await t.client.call("people.pin", { email, name: "", on: true });
     const list = await t.client.call("people.list", { filter: { within: "week" } });
     // Ana's last email is older than the week: out of Open, still pinned with what's open with her
     expect(list.open.map((p) => p.key)).not.toContain("ana@people.test");
@@ -600,6 +602,7 @@ describe("people pinned to the top (plan 456)", () => {
       ["ana@people.test", "Ana Ruiz", 1],
     ]);
     expect(list.pinned![1]!.open!.items[0]).toMatchObject({ kind: "today", item: { thread: { id: ana } } });
+    expect(list.pinned![1]!.email).toBe("ana+work@people.test");
     expect(list.pinnedOut).toEqual(["me@terno.test"]);
     expect(await t.client.call("people.list", { filter: { accounts: [] } })).toMatchObject({ pinned: [], pinnedOut: ["zoe@people.test", "me@terno.test", "ana@people.test"] });
   });

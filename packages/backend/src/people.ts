@@ -88,7 +88,8 @@ export class PeopleService {
       }
       const o = open.get(key) ?? null;
       const name = index?.person(pin.email)?.name || (o && o.name !== o.email ? o.name : "") || pin.name || pin.email;
-      out.push({ key, email: o?.email ?? pin.email, name, open: o });
+      // (the address pinned, as seen: an open item's may be another spelling of it, a +tag the page's search tells apart)
+      out.push({ key, email: pin.email, name, open: o });
     }
     return { pinned: out, pinnedOut };
   }

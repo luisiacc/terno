@@ -1,6 +1,6 @@
 # Plan 456: pin people to the top of People
 
-- **Status:** plan.
+- **Status:** built (2026-12-14), after Codex's plan critique and code review.
 - **Builds on:** plan 281 (People), plan 287 (its filter), plan 354 (Open's order), plan 388 (the Brief: rows and page), plan 179 (pinned conversations: the word, the key, the snack), plan 443 (accounts kept in view: a list of choices in the settings), plan 348 (settings sync between devices), plan 251 (morph), plan 106 (⇧F10 opens a row's menu).
 
 ## The request
@@ -106,3 +106,25 @@ Codex's critique of the plan (12 points), all taken. These override the sections
 10. **The row's menu:** on the live row only (first-run's sample row stays plain), `data-context-menu` for ⇧F10, and its open state kept so a row scrolled away while its menu is open closes it. Words reuse `actions.pin` / `actions.unpin` and `pins.undoPin` / `pins.undoUnpin`.
 11. **Motion:** the pin's change is recorded at once (the pin store) and drawn inside `morph()`; a second toggle before the first transition's callback reads the store, never the list drawn.
 12. **Focus follows the row:** the row the keyboard was on keeps it after it moves (`peopleList.toKey` once drawn); a pinned person who leaves the list on unpin (only the pin kept them in it) hands the keyboard to the search, as leaving a page does.
+
+## What Codex's code review changed
+
+Fifteen findings on the built series; these were fixed, each with a test that fails without the fix:
+
+1. **Undo only for a change made.** The edit answers `changed` and the record it added or took away (`PeoplePinEdit`). A person another window had pinned first gets the snack without Undo (its Undo would have unpinned the other window's pin).
+2. **A pinned row keeps the address pinned.** Its open items may be under another spelling of it (a `+tag`, which the page's exact search, Copy address and New message tell apart): the row, the page and the composer use the pin's.
+3. **Undo puts back the record itself.** An unpin from a row that spells the address otherwise, or names them otherwise now, is undone with the removed pin's own address, name and place.
+4. **People reads after the edit, not before.** The list read once the backend answers (or refuses), and when another window or device changes the pins (`pinEvents.settled`): a read sent before the edit can't leave a pinned person's row without what's open with them. Only the list reads, not the page, the search or the rows' dates.
+5. **Nobody drawn from a pin alone.** A pin the last read didn't cover shows from their row in Open or Everyone (someone the list already shows) until the next read says who they are; your own address, a filter of no account and a pin from another device wait for the backend's word. Open and Everyone are looked up once, only when a pin isn't in the read.
+6. **Done and Remove reach a pinned row.** `withoutListItem` takes the item off `list.pinned` too (their next item, or nothing open).
+7. **The keyboard follows the row.** After `p` or the row's menu, the keyboard goes to the person's row where it lands, else the search (only the pin kept them in the list), never nowhere, and not if the user went elsewhere meanwhile.
+8. **The hold is let go in the same change as the pin** (no frame back in Everyone), and for a pin from another window too.
+9. **The page's button is named for what it does** ("Pin to top", "Unpin") without also being "pressed".
+
+Not taken: an older settings event arriving after a newer edit's answer (the newer edit's own event follows it within 30 ms and corrects it); an import not heard by other windows (true of every imported setting, not this one's to fix); last-email dates keyed by person rather than address (one person's dates, a rare alias case); keeping pinned rows' identity across reads (at most 50 rows, drawn again only on a read).
+
+## Checks
+
+- Unit: `packages/core/src/people-view.test.ts`, `apps/web/src/state/people.test.ts`, `apps/web/src/lib/people-pins.test.ts`, `packages/backend/src/people.test.ts` (atomic edits, the list's pinned, export and import), `packages/backend/src/sync/kinds/personal.test.ts` (two devices).
+- e2e: `people-view.spec.ts` (3 tests) and `people.spec.ts`, passing; light and dark screenshots looked at.
+- Perf (`today.perf.test.ts`, which times People at 50k): IndexedDB passed with People; the SQLite run failed on What matters' own list (164 ms over 105), a path this series doesn't touch, measured under a load average of 33, and stopped before People's measure.

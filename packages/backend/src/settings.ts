@@ -9,7 +9,7 @@ import {
 } from "@terno/ai";
 import { AI_JOBS, AI_PROVIDER_IDS, aiCanRun, canonicalThemeId, customThemesSchema, COMPATIBLE_PRESETS, DEFAULT_DESIGN, DESIGN_IDS, DESIGN_PALETTE, DEV_AI_PROVIDERS, fitsMode, isDesignId, isStyleFont, JEV_DEFAULT_MODEL, managedRuns, SUMMARY_DEFAULT_MODEL, textRef, type DevAiKeys, themeMode, upgradeThemeTokens, type AiTaskName, type AiTaskTarget, type CustomTheme, type TextRef, type ThemeMode } from "@terno/core";
 import type { AiProfile, AiSettings, AppSettings, ManagedAi, SettingsPatch } from "@terno/core/rpc";
-import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, PEOPLE_PINNED_MAX, peoplePins, personKey, type AgentsSetting, type PersonPin, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
+import { DEFAULT_AGENTS, DEFAULT_DATED, DEFAULT_TODAY, editSpaces, FAVORITES_MAX, NUDGE_DEFAULT, UNDO_SEND_DEFAULT, withoutAccount, PEOPLE_PINNED_MAX, peoplePins, personKey, type AgentsSetting, type PeoplePinEdit, type PersonPin, type FavoriteFolder, type Space, type SpaceEdit, type SpaceEditError, type SpaceEditResult } from "@terno/core";
 import { isLanguageSetting, L, type Localized } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { unreadableSecrets } from "./keychain";
@@ -438,27 +438,28 @@ export async function editStoredSpaces(store: SettingsStore, change: { edit: Spa
 /**
  * Plan 456: one person pinned to People's top or not, read and written in one turn of the stored settings (a pin made
  * meanwhile in another window or on another device stays). Pinning puts them first, or at `at` (Undo of an unpin); one
- * pinned already stays where they are. `at` answers where an unpinned one was (-1: they weren't). "full": past the cap,
- * nothing changed.
+ * pinned already stays where they are. `at` answers where an unpinned one was (-1: they weren't); `pin`, the record added
+ * or taken away (an Undo puts back that one, not another spelling of their address); `changed` false: nothing to undo.
+ * "full": past the cap, nothing changed.
  */
-export async function editPeoplePins(store: SettingsStore, pin: PersonPin, on: boolean, at: number | undefined, sync: SyncedWrite = plainWrite): Promise<{ pins: PersonPin[]; at: number } | "full"> {
-  return sync.update<StoredSettings, { pins: PersonPin[]; at: number } | "full">(store, "app", {}, (raw) => {
+export async function editPeoplePins(store: SettingsStore, pin: PersonPin, on: boolean, at: number | undefined, sync: SyncedWrite = plainWrite): Promise<PeoplePinEdit | "full"> {
+  return sync.update<StoredSettings, PeoplePinEdit | "full">(store, "app", {}, (raw) => {
     const s = migrate(raw);
     const list = peoplePins(s.peoplePinned) ?? [];
     const key = personKey(pin.email);
     const was = list.findIndex((p) => personKey(p.email) === key);
     if (on) {
-      if (was >= 0) return { value: s, result: { pins: list, at: was } };
+      if (was >= 0) return { value: s, result: { pins: list, at: was, changed: false } };
       if (list.length >= PEOPLE_PINNED_MAX) return { value: s, result: "full" };
       const [kept] = peoplePins([pin]) ?? [];
-      if (!kept) return { value: s, result: { pins: list, at: -1 } };
+      if (!kept) return { value: s, result: { pins: list, at: -1, changed: false } };
       const i = Math.min(at ?? 0, list.length);
       const pins = [...list.slice(0, i), kept, ...list.slice(i)];
-      return { value: { ...s, peoplePinned: pins }, result: { pins, at: i } };
+      return { value: { ...s, peoplePinned: pins }, result: { pins, at: i, changed: true, pin: kept } };
     }
-    if (was < 0) return { value: s, result: { pins: list, at: -1 } };
+    if (was < 0) return { value: s, result: { pins: list, at: -1, changed: false } };
     const pins = list.filter((_, i) => i !== was);
-    return { value: { ...s, peoplePinned: pins }, result: { pins, at: was } };
+    return { value: { ...s, peoplePinned: pins }, result: { pins, at: was, changed: true, pin: list[was] } };
   });
 }
 

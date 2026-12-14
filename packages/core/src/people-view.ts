@@ -72,6 +72,17 @@ export interface PersonPin {
   name: string;
 }
 
+/**
+ * Plan 456: what one pin's edit did: the pins now, where the person is (or was, unpinned; -1: neither), whether it changed
+ * anything (not: there's nothing to undo), and the record added or taken away.
+ */
+export interface PeoplePinEdit {
+  pins: PersonPin[];
+  at: number;
+  changed: boolean;
+  pin?: PersonPin;
+}
+
 /** Plan 456: the most people pinned at once (the section is for the few kept at hand). */
 export const PEOPLE_PINNED_MAX = 50;
 const PIN_NAME_MAX = 200;

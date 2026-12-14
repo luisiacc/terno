@@ -1,5 +1,5 @@
 import { RpcError, type AppSettings, type SettingsPatch } from "@terno/core/rpc";
-import { messageOf, PEOPLE_PINNED_MAX, type Account, type AccountPatch, type PersonPin } from "@terno/core";
+import { messageOf, PEOPLE_PINNED_MAX, type Account, type AccountPatch, type PeoplePinEdit, type PersonPin } from "@terno/core";
 import { L } from "@terno/i18n";
 import { accountEdits } from "./sync/kinds/accounts";
 import type { BackendCore as Backend } from "./core";
@@ -54,11 +54,11 @@ export class SettingsCommands {
   }
 
   /** Plan 456: one person pinned to People's top or not, among the settings' writes; every window hears it */
-  pinPerson(pin: PersonPin, on: boolean, at?: number): Promise<{ pins: PersonPin[]; at: number }> {
+  pinPerson(pin: PersonPin, on: boolean, at?: number): Promise<PeoplePinEdit> {
     return this.queue(async () => {
       const r = await editPeoplePins(this.b.store, pin, on, at, this.b.personal.writes);
       if (r === "full") throw new RpcError("BAD_REQUEST", L("people.pinsFull", { max: PEOPLE_PINNED_MAX }));
-      this.tellWindows();
+      if (r.changed) this.tellWindows();
       return r;
     });
   }
