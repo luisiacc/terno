@@ -11,6 +11,7 @@
     "./ai-write": "./src/ai-write.ts",
     "./ask-citations": "./src/ask-citations.ts",
     "./ask-session": "./src/ask-session.ts",
+    "./ask-task-words": "./src/ask-task-words.ts",
     "./attachment-bytes": "./src/attachment-bytes.ts",
     "./attachment-stage": "./src/attachment-stage.ts",
     "./autosaved-list": "./src/autosaved-list.ts",

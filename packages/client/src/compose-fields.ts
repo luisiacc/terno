@@ -150,6 +150,16 @@ export function replyFields(mode: Exclude<DraftMode, "new">, detail: ThreadDetai
   };
 }
 
+/**
+ * Plan 446 §3.6 (plan 448: shared with the phone): a reply Ask writes goes to the one person it resolved. One whose email
+ * sends replies elsewhere (Reply-To) or to more is the user's to look at first: who it goes to, else null.
+ */
+export function askAudienceMismatch(d: Pick<DraftFields, "toText" | "ccText">, person: { email: string } | undefined): string | null {
+  const went = [...parseAddressList(d.toText), ...parseAddressList(d.ccText)];
+  const meant = person?.email.toLowerCase();
+  return went.length === 1 && went[0]!.email.toLowerCase() === meant ? null : formatAddressList(went) || "?";
+}
+
 export function newFields(accountId: number): DraftFields {
   return { accountId, threadId: null, mode: "new", toText: "", ccText: "", bccText: "", auto: { to: [], cc: [], bcc: [] }, subject: "", subjectEdited: false, bodyText: "", bodyHtml: "", quotedText: "", includeQuote: false, inReplyToMessageId: null, forwardOfMessageId: null, uiState: "open" };
 }

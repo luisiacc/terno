@@ -1,5 +1,6 @@
 import { BODY_READ_MAX, bodyAction, type AskTaskHandoff, FILL_GAPS_MAX, formatAddressList, parseAddressList, readBody, settleBody, WRITING_ONE_OFF_MAX, type BodyGap, type BodyRead, type BodyVerdict, type AiComposeResult, type AiErrorKind, type PreparedReply, type ReplyAnswerOffer, type AiIntentResult, type IntentPerson, type IntentQuestion } from "@terno/core";
 import { SHORTER, WARMER } from "@terno/client/ai-write";
+import { askAudienceMismatch } from "@terno/client/compose-fields";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { controllerFor, focusBody } from "~/components/composer/controller";
@@ -1025,9 +1026,7 @@ export async function writeFromAsk(h: AskTaskHandoff): Promise<"opened" | "exist
   const audience = (key: string): string | null => {
     if (h.mode !== "reply") return null;
     const d = draftOf(key);
-    const went = d ? [...parseAddressList(d.toText), ...parseAddressList(d.ccText)] : [];
-    const meant = h.to[0]?.email.toLowerCase();
-    return went.length === 1 && went[0]!.email.toLowerCase() === meant ? null : formatAddressList(went) || "?";
+    return askAudienceMismatch(d ?? { toText: "", ccText: "" }, h.to[0]);
   };
   const carry = (next: string) => {
     if (!instruction) return;

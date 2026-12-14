@@ -1,6 +1,7 @@
-import { ASK_QUESTION_MAX, isFullEmail, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTurn } from "@terno/core";
+import { ASK_QUESTION_MAX, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
+import { choiceLead, choiceRows, stepText, trailText, type AskTrailItem } from "@terno/client/ask-task-words";
 import { Button } from "@terno/ui/components/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { CloseButton } from "@terno/ui/components/close-button";
@@ -18,7 +19,7 @@ import { Marked } from "~/components/match-mark";
 import { answerBlocks, boldParts, citationRuns, unlinkedClaims } from "~/lib/ask-citations";
 import { cn } from "@terno/ui/lib/utils";
 import { imeKey } from "~/lib/ime-escape";
-import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openReady, type AskRunning, type AskTrailItem, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
+import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openReady, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
 import { pinAnswer, unpinAnswer } from "~/lib/pinned-ask";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { calendarDay, listDate, messageDate } from "~/lib/format";
@@ -400,24 +401,8 @@ function streamingText(text: string) {
   return text.split(/(\[\d+\])/).map((part, j) => (/^\[\d+\]$/.test(part) ? streamingMark(Number(part.slice(1, -1)), j) : part));
 }
 
-const STEP = { understanding: "ask.task.understanding", checkingAccount: "ask.task.checkingAccount", readingMail: "ask.task.readingMail", writing: "ask.task.writing" } as const;
-
-/** Plan 446: a task's step in the app's words, with the user's own (never mail's) where it names them. */
-export function stepText(step: NonNullable<AskRunning["step"]>): string {
-  if (step.phase === "lookingUp") return step.words ? t("ask.task.lookingUp", { words: step.words }) : t("ask.task.lookingUpSomeone");
-  if (step.phase === "searchingMail") return step.words ? t("ask.task.searchingMail", { words: step.words }) : t("ask.task.searchingMailPlain");
-  return t(STEP[step.phase]);
-}
-
-/** Plan 446: what a choice asks, in one line. */
-function choiceLead(c: NonNullable<ReturnType<typeof useAsk.getState>["choice"]>["choice"]): string {
-  const words = c.label?.trim() ?? "";
-  if (c.kind === "from") return c.to ? t("ask.task.choice.fromTo", { name: c.to.name || c.to.email }) : t("ask.task.choice.from");
-  if (c.kind === "source") return t("ask.task.choice.source");
-  if (!c.options.length) return t("ask.task.choice.nobody", { words });
-  if (c.suggested) return t("ask.task.choice.suggested", { words });
-  return words ? t("ask.task.choice.person", { words }) : t("ask.task.choice.personAny");
-}
+/** Plan 446: a task's step in the app's words (plan 448: shared with the phone) */
+export { stepText };
 
 /**
  * Plan 446 §5: a task's question back, in the request's frame: the header holds the request, this its one line (its
@@ -443,7 +428,7 @@ function TaskChoice({ echo }: { echo: boolean }) {
 function Trail({ done }: { done: readonly AskTrailItem[] | undefined }) {
   return done?.map((d, i) => (
     <p key={i} className="flex items-center gap-2 text-sm text-muted-foreground" data-testid={"picked" in d ? "ask-picked" : "ask-step-done"}>
-      <Check className="size-3.5 shrink-0" /> <span className="truncate">{"picked" in d ? d.picked : stepText(d).replace(/…$/, "")}</span>
+      <Check className="size-3.5 shrink-0" /> <span className="truncate">{trailText(d)}</span>
     </p>
   ));
 }
@@ -460,29 +445,8 @@ function ReturnMark() {
   );
 }
 
-type HeldChoice = NonNullable<ReturnType<typeof useAsk.getState>["choice"]>["choice"];
-
-/**
- * Plan 446 (ask446-r03): the rows the box's words leave: each word somewhere in a row's name, address, sender or opening
- * words (the box narrows the rows; it never asks something else in their place, which dropped the task). A full address
- * where one can be typed is a row of its own, first: Return takes it.
- */
-export function choiceRows(choice: HeldChoice, typed: string): { options: HeldChoice["options"]; address: string | null; ask: string | null } {
-  const words = typed.trim().toLowerCase();
-  // an address a row already has is that row (ask446-r04: it was two ways to the same person)
-  const address = choice.allowEmail && isFullEmail(words) && !choice.options.some((o) => o.detail.toLowerCase() === words) ? typed.trim() : null;
-  if (!words) return { options: choice.options, address, ask: null };
-  // a whole address a row has is that row alone: "sam@work.com" never also keeps "sam@work.com.au" (Codex review)
-  const exact = choice.options.filter((o) => o.detail.toLowerCase() === words);
-  if (exact.length) return { options: exact, address: null, ask: null };
-  const parts = words.split(/\s+/);
-  const options = choice.options.filter((o) => {
-    const hay = [o.title, o.detail, o.snippet ?? ""].join(" ").toLowerCase();
-    return parts.every((w) => hay.includes(w));
-  });
-  // words that fit no row ask something else, said as a row of its own: never silently in the choice's place
-  return { options, address, ask: !address && !options.length ? typed.trim() : null };
-}
+/** Plan 446 (ask446-r03): the rows the box's words leave (plan 448: shared with the phone) */
+export { choiceRows };
 
 /** An email's day and time, as a message's header says it: "Today, 1:42 PM", "Oct 20, 9:03 AM" (ask446-r03: a time alone). */
 function emailWhen(ms: number): string {

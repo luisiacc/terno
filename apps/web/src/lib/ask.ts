@@ -1,5 +1,6 @@
-import { ASK_QUESTION_MAX, ASK_TURNS_MAX, isFullEmail, type AiAskResult, type AiErrorKind, type AskChoice, type AskConversationSummary, type AskOlderOffer, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTaskPhase, type AskTurn, type TaskRefusal } from "@terno/core";
+import { ASK_QUESTION_MAX, ASK_TURNS_MAX, isFullEmail, type AiAskResult, type AiErrorKind, type AskChoice, type AskConversationSummary, type AskOlderOffer, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTaskPhase, type AskTurn } from "@terno/core";
 import { t } from "@terno/i18n";
+import { pickedText, REFUSED, STEPS_SHOWN, stepOf, type AskTrailItem } from "@terno/client/ask-task-words";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { localized } from "~/lib/i18n";
@@ -25,11 +26,8 @@ import { focusPane } from "~/lib/pane-focus";
  */
 export const ASK_RETURN_MS = 30 * 60_000;
 
-/** Plan 446 (ask446-r02): a task's steps done, shown above the one underway: the last few. */
-const STEPS_SHOWN = 6;
-
-/** Plan 446: a step a task went through, or (ask446-r03) what the user chose on the way */
-export type AskTrailItem = { phase: AskTaskPhase; words: string | null } | { picked: string };
+/** Plan 446: a step a task went through, or what the user chose on the way (plan 448: shared with the phone) */
+export type { AskTrailItem };
 
 export interface AskRunning {
   requestId: string;
@@ -233,16 +231,6 @@ async function settleCommand(requestId: string, question: string): Promise<void>
   opened(r, question);
 }
 
-const REFUSED = {
-  several: "ask.task.several",
-  mixed: "ask.task.mixed",
-  unclear: "ask.task.unclear",
-  notFound: "ask.task.notFound",
-  sourceGone: "ask.task.sourceGone",
-  hasReminder: "ask.task.hasReminder",
-  needsTime: "ask.task.needsTime",
-} as const satisfies Record<TaskRefusal, string>;
-
 /**
  * Plan 446: what a task came to. A choice replaces the status line; a draft opens, or waits if Ask was closed meanwhile;
  * a reminder set says when, with Undo; one without a clear time opens the picker on that conversation.
@@ -329,16 +317,6 @@ function landedText(h: AskTaskHandoff): string {
 async function sourceStillThere(messageId: number): Promise<boolean> {
   const views = await client.call("ai.askSources", { messageIds: [messageId] });
   return views[messageId]?.state === "ok";
-}
-
-/** Plan 446 (ask446-r03): a choice made, in a line: what the steps after it build on. */
-function pickedText(choice: AskChoice, selection: { optionId: string } | { email: string }): string | null {
-  if ("email" in selection) return t("ask.task.picked.to", { who: selection.email.trim() });
-  const o = choice.options.find((x) => x.id === selection.optionId);
-  if (!o) return null;
-  if (choice.kind === "from") return t("ask.task.picked.from", { account: o.title });
-  if (choice.kind === "source") return t("ask.task.picked.source", { subject: o.title });
-  return t("ask.task.picked.to", { who: o.detail && o.detail !== o.title ? `${o.title} · ${o.detail}` : o.title });
 }
 
 /** Plan 446: the answer to a task's choice: a pick, or (when it allows one) a typed address. */
@@ -443,7 +421,7 @@ export function installAsk(): void {
     const { running } = useAsk.getState();
     if (running?.requestId !== requestId) return;
     // plan 446: a task's step names the user's own words, never mail's: the backend sends where they are in the sentence
-    const step = phase && phase !== "searching" ? { phase, words: labelSpan ? running.question.slice(labelSpan.start, labelSpan.end).trim() || null : null } : undefined;
+    const step = stepOf(running.question, phase, labelSpan);
     // the step it leaves joins the trail (a handful: the last ones)
     const moved = step && running.step && (running.step.phase !== step.phase || running.step.words !== step.words);
     const done = moved ? { done: [...(running.done ?? []), running.step!].slice(-STEPS_SHOWN) } : {};
