@@ -117,6 +117,8 @@ Left out on purpose: that Apple knows its model is bad or that its own staff avo
 - **"Why should I trust it with my mail?"** "Check the code. It's all on GitHub: what it stores, what it sends and where." Link the repo and /privacy/#connections.
 - **"What does the AI see?"** Point to the privacy page: only the text a task needs, a switch per account, nothing kept by the relay, no training under Anthropic's and OpenAI's API terms. Spam never reaches the AI.
 - **"Google Workspace / school accounts?"** "Yes, both work, through Google's own sign-in (the app is Google-verified and passed its CASA security assessment). If your admin blocks third-party apps, Terno says so, and your admin can allow it."
+- **"Can I answer invitations?"** "On iCloud and other IMAP accounts, yes: Accept, Maybe and Decline right in the email. Gmail and Outlook keep invitations in their own calendars, and an answer sent by email doesn't update those, so for now you answer there. Answering them from Terno needs calendar access, which I haven't added yet."
+- **"Can I link to an email from Notes / Things / my CRM?"** "Yes: right-click the email (or ⌘K) → Copy link. A click on the link opens that email in Terno."
 - **"Phone app?"** "iPhone in the next few weeks. Android isn't planned yet."
 - **"vs Roost / Hyperbox / bytemail?"** Be generous: name what they do better, then one line on ours ("What matters", free app, Google-verified sign-in, Windows, the MCP).
 
