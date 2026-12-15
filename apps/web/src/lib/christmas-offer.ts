@@ -8,7 +8,7 @@ import { celebrating, finishCelebration, firstSnowfall } from "~/lib/celebrate";
 import { useSetup } from "~/lib/first-run";
 import { focusFooter } from "~/lib/sidebar-footer";
 import { registerUndo, snack, useSnack, withdrawSnack } from "~/lib/snack";
-import { getApp, setApp, useApp } from "~/state/app";
+import { getApp, useApp } from "~/state/app";
 
 /**
  * Plan 465: the sidebar's December card (Make it Christmas). Used or hidden, it stays gone for that year (the next
@@ -65,15 +65,14 @@ export interface ChristmasOfferFacts {
   closedYear: number | null;
   setup: boolean;
   demo: boolean;
-  /** Dev Stuff → Show Christmas Offer: shown whatever the month, the year, the mode or the palette (not over setup) */
+  /** Dev Stuff → Show Christmas Offer: shown whatever the month and after it was used or hidden (the other rules hold) */
   forced?: boolean;
 }
 
 /** The one rule: December, a light window not already in a Christmas palette, not used or hidden this year, outside setup and the demo. */
 export function christmasOfferShown(f: ChristmasOfferFacts): boolean {
-  if (f.forced) return !f.setup;
   const at = new Date(f.now);
-  if (at.getMonth() !== 11 || f.closedYear === at.getFullYear()) return false;
+  if (!f.forced && (at.getMonth() !== 11 || f.closedYear === at.getFullYear())) return false;
   if (f.mode !== "light" || f.setup || f.demo || f.lightTheme === undefined) return false;
   return !CHRISTMAS_THEMES.includes(f.lightTheme);
 }
@@ -97,15 +96,17 @@ export function useChristmasOfferShown(): boolean {
 }
 
 /**
- * Dev Stuff → Show Christmas Offer (a local build's menu only): the card now, in any month and after it was used or
- * hidden, until it's used or hidden again. Already in a Christmas palette, the light palette goes back to the style's
- * colours first, so Try has somewhere to switch from; a dialog over the sidebar closes.
+ * Dev Stuff → Show Christmas Offer (a local build's menu only): the card in any month and after it was used or hidden,
+ * until it's used or hidden again; every other rule holds (Codex's review: a light window, setup closed, not over a Try
+ * still saving). Already in a Christmas palette, the light palette goes back to the style's colours first, so Try has
+ * somewhere to switch from. In a dark window it says why nothing shows.
  */
 export function showChristmasOfferForDev(): void {
+  if (trying) return;
   finishCelebration();
+  if (useAppearance.getState().mode !== "light") return void snack(t("dev.christmas.lightOnly"));
   const light = getApp().settings?.lightTheme;
   if (light && CHRISTMAS_THEMES.includes(light)) void updateAppearance({ lightTheme: DESIGN_PALETTE });
-  setApp({ dialog: null });
   useChristmasOffer.setState({ forced: true });
 }
 

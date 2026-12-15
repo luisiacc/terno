@@ -49,8 +49,8 @@ vi.mock("~/lib/snack", async () => {
       useSnack.setState({ undo });
       return undo;
     },
-    snack: (message: string, o: { action: { undo: { run: () => unknown } } }) => {
-      fake.snacks.push({ message, undo: o.action.undo });
+    snack: (message: string, o?: { action: { undo: { run: () => unknown } } }) => {
+      fake.snacks.push({ message, undo: o?.action.undo as { run: () => unknown } });
       useSnack.setState({ current: { id: "christmas" } });
       return "christmas";
     },
@@ -240,21 +240,24 @@ describe("Codex's code review", () => {
 describe("Dev Stuff → Show Christmas Offer (a local build's menu)", () => {
   beforeEach(() => {
     fake.saves.length = 0;
+    fake.snacks.length = 0;
     useChristmasOffer.setState({ forced: false, year: null });
-    setApp({ dialog: null });
   });
 
-  it("shows the card in any month, after it was used or hidden, in either mode, whatever the palette; never over setup", () => {
-    const forced = { ...base, forced: true, now: new Date(2026, 6, 4).getTime(), closedYear: 2026, mode: "dark" as const, lightTheme: "first-snow-light" };
+  it("shows the card in any month and after it was used or hidden; every other rule holds (light, not already Christmas, not over setup)", () => {
+    const forced = { ...base, forced: true, now: new Date(2026, 6, 4).getTime(), closedYear: 2026 };
     expect(christmasOfferShown(forced)).toBe(true);
     expect(christmasOfferShown({ ...forced, setup: true })).toBe(false);
+    expect(christmasOfferShown({ ...forced, mode: "dark" })).toBe(false);
+    expect(christmasOfferShown({ ...forced, lightTheme: "first-snow-light" })).toBe(false);
   });
 
-  it("puts a Christmas light palette back to the style's colours (so Try has somewhere to switch from), closes a dialog, and lasts until the card is used or hidden", () => {
+  it("puts a Christmas light palette back to the style's colours (so Try has somewhere to switch from), and lasts until the card is used or hidden", () => {
     setApp({ settings: settings("first-snow-light"), dialog: "settings" });
     showChristmasOfferForDev();
     expect(getApp().settings?.lightTheme).toBe("design");
-    expect(getApp().dialog).toBe(null);
+    // a dialog is left as it is (Codex's review: closing it could lose an edit in it)
+    expect(getApp().dialog).toBe("settings");
     expect(useChristmasOffer.getState().forced).toBe(true);
     closeChristmasOffer();
     expect(useChristmasOffer.getState().forced).toBe(false);
@@ -265,5 +268,15 @@ describe("Dev Stuff → Show Christmas Offer (a local build's menu)", () => {
     showChristmasOfferForDev();
     expect(getApp().settings?.lightTheme).toBe("apple-light");
     expect(fake.saves).toEqual([]);
+  });
+
+  it("in a dark window says the card is light-only, and shows nothing", async () => {
+    const { useAppearance } = await import("~/lib/appearance");
+    useAppearance.setState({ mode: "dark" });
+    setApp({ settings: settings("apple-light") });
+    showChristmasOfferForDev();
+    expect(useChristmasOffer.getState().forced).toBe(false);
+    expect(fake.snacks.map((s) => s.message)).toEqual(["The Christmas card shows in light mode only."]);
+    useAppearance.setState({ mode: "light" });
   });
 });
