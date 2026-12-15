@@ -1,4 +1,6 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
+import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
+import { idbInvitationRows, invitationRecords } from "./invitations";
 import { decidedByPerson, mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
 import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, SENT_FILES_SCAN, SentHeadersTally, type SentRef } from "@terno/store";
 import { sentFileIds, sentFilesAsker, sentFilesInSlice, sentFilesParts, sentFileThreadIds, type SentFilesFound } from "./sent-files";
@@ -1891,6 +1893,8 @@ export class IdbMailStore implements MailStore {
         assertScheduledShare(this.c, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.c, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
+        // plan 460: an answer overtaken, or sent already, goes no further
+        if (p.invitation) checkAnswer(idbInvitationRows(this.c), p.accountId, p.invitation.answer);
         const account = getAccount(this.c, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
         const cfg = getAccountConfig<{ senderName?: string }>(this.c, p.accountId)!;
@@ -1903,7 +1907,7 @@ export class IdbMailStore implements MailStore {
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.c.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
-        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.c,
           [
@@ -1957,6 +1961,7 @@ export class IdbMailStore implements MailStore {
         if (p.draftId) T(this.c, "drafts").delete(p.draftId);
         if (p.forward) linkForwardSend(this.c, p.forward, opId, p.now);
         if (p.shared) linkSharedSend(this.c, p.shared, opId);
+        if (p.invitation) writeAnswer(idbInvitationRows(this.c), p.accountId, p.invitation.answer, opId, p.now);
         if (replyThreadId && p.recordReply) recordUserActions(this.c, [replyThreadId], "reply", p.now);
         const read = answered !== null && p.readAnswered ? this.readAnswered(answered, p.now) : undefined;
         return { opId, threadId: T(this.c, "messages").get(localId)!.thread_id as number, messageId: localId, deltas: ingest.deltas, ...(read && { read }) };
@@ -3107,6 +3112,12 @@ export class IdbMailStore implements MailStore {
   readonly links: MailStore["links"] = {
     find: (rfc) => this.read(() => findLinked(this.c, rfc)),
     newest: (threadIds) => this.read(() => newestLinked(this.c, threadIds)),
+  };
+
+  // plan 460
+  readonly invitations: MailStore["invitations"] = {
+    get: (accountId, keys) => this.read(() => invitationRecords(this.c, accountId, keys)),
+    noteSeen: (accountId, revisions) => this.command(() => noteSeenRows(idbInvitationRows(this.c), accountId, revisions)),
   };
 
   // plan 282: Put away

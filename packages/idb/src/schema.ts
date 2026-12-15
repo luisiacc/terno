@@ -194,6 +194,8 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "shown_senders", early: true, key: ["key"], indexes: {} },
   // plan 278: your word on who is a person (the facts read it, so it loads early)
   { name: "person_rules", early: true, key: ["key"], indexes: {} },
+  // plan 460: what an account has read of each invitation's event, and the answer sent (a few rows per invitation opened)
+  { name: "invitation_events", key: ["account_id", "uid", "recurrence_id"], indexes: fk("account_id") },
   // plan 282: one row per put-away conversation (a week's worth); the kept senders by category
   { name: "placements", early: true, key: ["thread_id"], indexes: { ...fk("thread_id") } },
   { name: "cls_kept_senders", early: true, key: ["category_id", "sender"], indexes: { ...fk("category_id") } },
@@ -274,6 +276,7 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("thread_categories", "thread_id", "threads"),
   c("reminders", "thread_id", "threads"),
   c("pins", "thread_id", "threads"),
+  c("invitation_events", "account_id", "accounts"),
   c("thread_categories", "category_id", "categories"),
   c("filter_applications", "filter_id", "filters"),
   c("filter_applications", "message_id", "messages"),
@@ -535,6 +538,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion >= 1 && event.oldVersion < 48) for (const name of ["shared_sends", "send_reports"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 371, Astra's review (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 49 && !db.objectStoreNames.contains("send_cancels")) db.createObjectStore("send_cancels");
+      // plan 460 (likewise)
+      if (event.oldVersion >= 1 && event.oldVersion < 50 && !db.objectStoreNames.contains("invitation_events")) db.createObjectStore("invitation_events");
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)

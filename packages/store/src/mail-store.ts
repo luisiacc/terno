@@ -237,6 +237,11 @@ export interface SendCommand {
    * ops; never a learning signal. A message that came after it stays unread.
    */
   readAnswered?: boolean;
+  /**
+   * plan 460: an answer to an invitation: its REPLY rides as the message's calendar alternative, and the answer is written
+   * with the send in this transaction (`checkAnswer`: STALE when another answer overtook it, or it's a second click)
+   */
+  invitation?: { ics: string; answer: import("./invitations").InvitationAnswerWrite };
   now: number;
 }
 
@@ -1191,6 +1196,9 @@ export interface MailStore {
 
   /** plan 282 */
   putAway: import("./put-away").PutAwayStore;
+
+  /** plan 460 */
+  invitations: import("./invitations").InvitationStore;
 
   settings: {
     get<T>(key: string, fallback: T): Promise<T>;

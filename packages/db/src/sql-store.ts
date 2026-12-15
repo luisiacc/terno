@@ -1,6 +1,8 @@
 import { bodyPrefix, bodyTestKey, bodyPartRange, CORPUS_TEXTS_MAX, finishBodyClose, readPassages, readThreadContext } from "@terno/store";
 import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange } from "@terno/store";
 import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno/store";
+import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
+import { invitationRecords, sqlInvitationRows } from "./invitations";
 import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
@@ -1205,6 +1207,8 @@ export class SqlMailStore implements MailStore {
         assertScheduledShare(this.db, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.db, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
+        // plan 460: an answer overtaken, or sent already, goes no further
+        if (p.invitation) checkAnswer(sqlInvitationRows(this.db), p.accountId, p.invitation.answer);
         const account = getAccount(this.db, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
         const cfg = getAccountConfig<{ senderName?: string }>(this.db, p.accountId)!;
@@ -1217,7 +1221,7 @@ export class SqlMailStore implements MailStore {
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.db.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
-        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.db,
           [
@@ -1274,6 +1278,7 @@ export class SqlMailStore implements MailStore {
         if (p.draftId) deleteDraft(this.db, p.draftId);
         if (p.forward) linkForwardSend(this.db, p.forward, opId, p.now);
         if (p.shared) linkSharedSend(this.db, p.shared, opId);
+        if (p.invitation) writeAnswer(sqlInvitationRows(this.db), p.accountId, p.invitation.answer, opId, p.now);
         if (replyThreadId && p.recordReply) recordUserActions(this.db, [replyThreadId], "reply", p.now);
         const threadId = this.db.get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE id = ?", localId)!.thread_id;
         const read = answered !== null && p.readAnswered ? this.readAnswered(answered, p.now) : undefined;
@@ -2061,6 +2066,12 @@ export class SqlMailStore implements MailStore {
   readonly links: MailStore["links"] = {
     find: async (rfc) => findLinked(this.db, rfc),
     newest: async (threadIds) => newestLinked(this.db, threadIds),
+  };
+
+  // plan 460
+  readonly invitations: MailStore["invitations"] = {
+    get: async (accountId, keys) => invitationRecords(this.db, accountId, keys),
+    noteSeen: async (accountId, revisions) => this.db.tx(() => noteSeenRows(sqlInvitationRows(this.db), accountId, revisions)),
   };
 
   // plan 282: Put away
