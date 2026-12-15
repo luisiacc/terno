@@ -176,6 +176,7 @@ Twelve findings, each fixed with a test that fails without the fix, unless noted
 The sample mailbox's stand-in AI answers at once with a debug line, so the pacing itself is checked by its unit tests, not by eye. What the screenshots found, and what changed:
 
 - **The To row wrapped** under the account button, leaving an empty line. At rest, with chips and nothing typed, the input takes no room of its own, so the chips and the account share one line. A tap beside the chips still types there.
+- **A long name beside a long account address still wrapped.** The account button is at most 150 pt wide, the address shortened in the middle (its full form is in the button's label and under Cc, Bcc, From).
 - **The refinements didn't fit** ("More fo…" cut off). Undo on the bar is an icon, and the tone is "Formal".
 - **The keyboard came back** after the AI wrote, because the body's input mounted again with autofocus. A reply opens with the caret in the body until the AI first writes.
 - **✕ on the refinements hid them for the same words written again.** A new run offers them again.

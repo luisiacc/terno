@@ -74,7 +74,7 @@ export function ComposerEnvelope({ f, account, folded, onFold, editable, wrong, 
             style={styles.account}
           >
             {account ? <AccountMark account={account} /> : null}
-            <Text numberOfLines={1} style={[type.subhead, styles.email, { color: p.ink2 }]}>
+            <Text numberOfLines={1} ellipsizeMode="middle" style={[type.subhead, styles.email, { color: p.ink2 }]}>
               {from}
             </Text>
             <Icon name={folded ? "down" : "up"} size={11} color={p.ink2} />
@@ -111,8 +111,9 @@ const styles = StyleSheet.create({
   field: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginLeft: metrics.gutter, paddingRight: metrics.gutter, borderBottomWidth: StyleSheet.hairlineWidth },
   grow: { flex: 1 },
   input: { paddingVertical: 10 },
-  // on the To line's first row, whatever the chips wrap to
-  account: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, maxWidth: 190, flexShrink: 1 },
+  // on the To line's first row, whatever the chips wrap to; narrow enough to leave a name its room (the address shortens
+  // in the middle, its full form in the label and under Cc, Bcc, From)
+  account: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, maxWidth: 150, flexShrink: 1 },
   email: { flexShrink: 1 },
   diamond: { width: 8, height: 8, transform: [{ rotate: "45deg" }], borderRadius: 1.5 },
 });
