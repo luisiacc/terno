@@ -39,6 +39,8 @@
     "./followups": "./src/followups.ts",
     "./format": "./src/format.ts",
     "./icon-fit": "./src/icon-fit.ts",
+    "./invitation-time": "./src/invitation-time.ts",
+    "./invitations": "./src/invitations.ts",
     "./notice-target": "./src/notice-target.ts",
     "./onboarding-sample": "./src/onboarding-sample.ts",
     "./paged": "./src/paged.ts",
