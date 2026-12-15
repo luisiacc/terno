@@ -1,0 +1,76 @@
+{
+  "name": "Gingerbread",
+  "idea": "Biscuit and icing by day, dark chocolate by night, a cinnamon accent and a candy-red unread. The warmest of the five: a kitchen in December rather than a tree.",
+  "light": {
+    "tokens": {
+      "background": "0.985 0.012 75",
+      "foreground": "0.25 0.035 50",
+      "pane": "0.985 0.012 75",
+      "card": "0.995 0.006 75",
+      "popover": "0.995 0.006 75",
+      "sidebar": "0.94 0.03 70",
+      "muted": "0.935 0.025 70",
+      "muted-foreground": "0.47 0.045 55",
+      "accent": "0.93 0.04 60",
+      "accent-foreground": "0.42 0.1 45",
+      "border": "0.25 0.035 50 / 15%",
+      "input": "0.25 0.035 50 / 17%",
+      "primary": "0.47 0.12 45",
+      "primary-foreground": "1 0 0",
+      "destructive": "0.52 0.18 25",
+      "success": "0.50 0.09 145",
+      "unread": "0.55 0.19 25",
+      "star": "0.58 0.13 72",
+      "row-hover": "0.965 0.018 72",
+      "row-selected": "0.92 0.045 65",
+      "row-selected-foreground": "0.25 0.035 50",
+      "sidebar-accent": "0.905 0.045 65"
+    },
+    "cats": [
+      ".58 .13 355",
+      ".6 .11 75",
+      ".58 .1 125",
+      ".55 .08 160",
+      ".55 .06 215",
+      ".52 .06 75",
+      ".55 .08 305",
+      ".56 .015 60"
+    ]
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.225 0.025 50",
+      "foreground": "0.94 0.02 80",
+      "pane": "0.225 0.025 50",
+      "card": "0.255 0.028 50",
+      "popover": "0.27 0.028 50",
+      "sidebar": "0.20 0.022 50",
+      "muted": "0.30 0.03 50",
+      "muted-foreground": "0.76 0.03 65",
+      "accent": "0.31 0.04 50",
+      "accent-foreground": "0.94 0.02 80",
+      "border": "1 0 0 / 14%",
+      "input": "1 0 0 / 17%",
+      "primary": "0.80 0.10 65",
+      "primary-foreground": "0.22 0.025 50",
+      "destructive": "0.71 0.16 25",
+      "success": "0.77 0.12 150",
+      "unread": "0.72 0.17 25",
+      "star": "0.85 0.13 85",
+      "row-hover": "1 0 0 / 5%",
+      "row-selected": "0.33 0.045 52",
+      "row-selected-foreground": "0.94 0.02 80",
+      "sidebar-accent": "0.31 0.04 52"
+    },
+    "cats": [
+      ".74 .13 355",
+      ".8 .12 75",
+      ".8 .12 125",
+      ".75 .1 160",
+      ".76 .08 215",
+      ".7 .05 75",
+      ".72 .12 305",
+      ".7 .015 60"
+    ]
+  }
+}

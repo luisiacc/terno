@@ -1,0 +1,405 @@
+<!-- The celebration prototype, appended to the mock by build.mts. The card sits in the sidebar's footer stack (where the
+     Pro box goes); its button switches Atelier's colours to First Snow, played one of three ways. -->
+<style>
+html,body{width:auto;height:auto;overflow:hidden}
+body{background:#141416;min-height:100vh}
+.stage{position:absolute;left:0;top:0;width:1440px;height:900px;transform-origin:0 0;background:var(--shell);overflow:hidden;border-radius:12px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+html.snow .side .ask .ai,html.snow .side .nav.on svg{color:var(--sidebar-count)}
+html.snow .side .dot,html.snow .side .dia{box-shadow:0 0 0 1.5px color-mix(in oklab,var(--sidebar-foreground) 55%,transparent)}
+.decor{pointer-events:none;user-select:none}
+.decor>svg{position:absolute;display:block;stroke:none;width:calc(100% + 19px);left:-8px;height:100%;max-height:204px;bottom:0;overflow:visible}
+.decor [data-part]{transform-box:fill-box;transform-origin:50% 50%}
+.decor [data-part=tier],.decor [data-part=trunk],.decor [data-part=fir],.decor [data-part=hill]{transform-origin:50% 100%}
+/* the card: the Pro box's shape (rounded, a hairline, no fill) */
+.xmas{position:relative;margin:0 2px 8px;padding:10px 12px 10px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--sidebar-border);font-size:12px;line-height:1.4;display:grid;grid-template-columns:30px 1fr;gap:2px 10px;color:var(--sidebar-foreground);overflow:hidden}
+.xmas .pic{grid-row:1/3;width:30px;height:38px;border-radius:8px;background:#084930;display:grid;place-items:end center;overflow:hidden}
+.xmas .pic svg{width:26px;height:32px;stroke:none}
+.xmas b{font-weight:600;font-size:12.5px;padding-right:18px}
+.xmas p{color:var(--muted-foreground)}
+.xmas button{grid-column:2;justify-self:start;margin-top:4px;font:500 12px/1 -apple-system,system-ui;color:var(--primary);background:none;border:0;padding:3px 0;cursor:pointer}
+.xmas button:hover{text-decoration:underline}
+.xmas .x{position:absolute;top:7px;right:7px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:var(--muted-foreground);background:var(--field)}
+.xmas .x svg{width:10px;height:10px}
+/* the controls, outside the window */
+.bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;align-items:center;padding:6px;border-radius:14px;background:rgba(40,40,44,.92);backdrop-filter:blur(12px);font:500 13px/1 -apple-system,system-ui;color:#eee;z-index:10;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.bar button{font:inherit;color:inherit;background:transparent;border:0;border-radius:9px;padding:8px 12px;cursor:pointer}
+.bar button[aria-pressed=true]{background:#fff;color:#111}
+.bar .sep{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 4px}
+.bar label{display:flex;gap:6px;align-items:center;padding:0 8px;color:#bbb}
+.bar .hint{color:#999;padding:0 8px;font-weight:400}
+/* effects drawn over the window, kept out of the colour change */
+.fx{position:absolute;inset:0;pointer-events:none;z-index:5}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-group(fx1),::view-transition-group(fx2),::view-transition-group(fx3),::view-transition-new(fx1),::view-transition-new(fx2),::view-transition-new(fx3){animation:none}
+::view-transition-old(fx1),::view-transition-old(fx2),::view-transition-old(fx3){display:none}
+.gift{position:absolute;width:120px;height:120px;left:0;top:0;z-index:6;pointer-events:none}
+.gift .box{position:absolute;left:10px;right:10px;bottom:0;height:78px;border-radius:8px;background:#BE1B31;box-shadow:inset 0 -10px 0 rgba(0,0,0,.12)}
+.gift .lid{position:absolute;left:2px;right:2px;top:22px;height:24px;border-radius:7px;background:#D02A3F;box-shadow:0 3px 0 rgba(0,0,0,.12)}
+.gift .rv,.gift .lid i{position:absolute;left:50%;width:18px;margin-left:-9px;top:0;bottom:0;background:#FFE59C}
+.gift .bow{position:absolute;left:50%;top:0;width:54px;height:30px;margin-left:-27px}
+</style>
+<script>
+(() => {
+  const SCENE = /*SCENE*/"";
+  const stage = document.createElement("div");
+  stage.className = "stage";
+  const win = document.querySelector(".win");
+  win.replaceWith(stage);
+  stage.append(win);
+  const fit = () => {
+    const s = Math.min((innerWidth - 40) / 1440, (innerHeight - 90) / 900, 1);
+    stage.style.transform = `translate(${(innerWidth - 1440 * s) / 2}px, ${Math.max(16, (innerHeight - 70 - 900 * s) / 2)}px) scale(${s})`;
+  };
+  fit();
+  addEventListener("resize", fit);
+  const html = document.documentElement;
+  const side = document.querySelector(".side");
+  const decor = document.getElementById("decor");
+  const ask = side.querySelector(".ask");
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const OVER = "cubic-bezier(.34,1.56,.64,1)";
+  const OUT = "cubic-bezier(.2,.8,.2,1)";
+  const IN_OUT = "cubic-bezier(.7,0,.2,1)";
+  const anim = (el, kf, o) => el.animate(kf, { fill: "both", easing: OUT, ...o });
+
+  // ---- the card ----
+  const tree = `<svg viewBox="0 0 26 32"><path d="M13 3 5 14h4l-6 8h5l-5 7h20l-5-7h5l-6-8h4z" fill="#199364"/><path d="M11.5 29h3v3h-3z" fill="#035134"/><circle cx="10" cy="15" r="1.6" fill="#ED2634"/><circle cx="16" cy="20" r="1.6" fill="#ED2634"/><circle cx="9" cy="24" r="1.6" fill="#FFE59C"/><circle cx="17" cy="26" r="1.6" fill="#ED2634"/><path d="m13 0 1.1 2.3 2.5.3-1.8 1.7.5 2.5L13 5.6l-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z" fill="#FFE59C"/></svg>`;
+  let card;
+  function showCard() {
+    card?.remove();
+    card = document.createElement("div");
+    card.className = "xmas";
+    card.innerHTML = `<span class="pic">${tree}</span><b>Make it Christmas</b><p>First Snow dresses Terno in evergreen and red for the season.</p><button type="button">Try First Snow</button><span class="x"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span>`;
+    side.insertBefore(card, ask);
+    card.querySelector("button").addEventListener("click", play);
+  }
+
+  // ---- the scene, in named parts so each can move on its own ----
+  function buildScene() {
+    decor.innerHTML = SCENE;
+    const svg = decor.querySelector("svg");
+    const kids = [...svg.children].filter((n) => n.tagName !== "defs");
+    const wrap = (nodes, part) => {
+      const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      g.dataset.part = part;
+      nodes[0].before(g);
+      g.append(...nodes);
+      return g;
+    };
+    const fill = (n) => n.getAttribute("fill") || "";
+    const parts = { sky: [], moon: [], hill: [], fir: [], cabin: [], drift: [], trunk: [], tier: [], garland: [], bauble: [], light: [], star: [], glint: [] };
+    let i = 0;
+    const take = (n) => kids.slice(i, (i += n));
+    // the order Astra drew it in
+    parts.sky.push(wrap(take(1), "sky"));
+    parts.sky.push(...take(5).map((n) => wrap([n], "spark")));
+    parts.moon.push(wrap(take(2), "moon"));
+    parts.hill.push(wrap(take(1), "hill"));
+    parts.fir.push(...take(9).map((n) => wrap([n], "fir")));
+    parts.hill.push(wrap(take(1), "hill"));
+    parts.cabin.push(wrap(take(1), "cabin"));
+    parts.drift.push(wrap(take(4), "hill"));
+    parts.trunk.push(wrap(take(1), "trunk"));
+    parts.tier.push(...take(4).map((n) => wrap([n], "tier")));
+    parts.garland.push(wrap(take(1), "garland"));
+    for (let b = 0; b < 13; b++) parts.bauble.push(wrap(take(3), "bauble"));
+    for (let l = 0; l < 12; l++) parts.light.push(wrap(take(2), "light"));
+    parts.star.push(wrap(take(3), "star"));
+    parts.glint.push(...take(2).map((n) => wrap([n], "spark")));
+    // baubles and lights from the top of the tree down
+    const y = (g) => g.getBBox().y;
+    parts.bauble.sort((a, b) => y(a) - y(b));
+    parts.light.sort((a, b) => y(a) - y(b));
+    return { svg, parts };
+  }
+
+  // the tree put up, piece by piece (A and C); `t0` ms after now
+  function grow(sc, t0 = 0) {
+    const { parts } = sc;
+    const all = Object.values(parts).flat();
+    all.forEach((g) => anim(g, [{ opacity: 0 }, { opacity: 0 }], { duration: 1 }));
+    anim(parts.sky[0], [{ opacity: 0 }, { opacity: 1 }], { delay: t0, duration: 900 });
+    parts.sky.slice(1).forEach((g, k) => anim(g, [{ opacity: 0, transform: "scale(0) rotate(-90deg)" }, { opacity: 1, transform: "none" }], { delay: t0 + 300 + k * 120, duration: 500, easing: OVER }));
+    anim(parts.moon[0], [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { delay: t0 + 100, duration: 900 });
+    parts.hill.forEach((g, k) => anim(g, [{ opacity: 0, transform: "translateY(50px)" }, { opacity: 1, transform: "none" }], { delay: t0 + k * 90, duration: 650, easing: OUT }));
+    parts.fir.forEach((g, k) => anim(g, [{ opacity: 0, transform: "scaleY(0)" }, { opacity: 1, transform: "none" }], { delay: t0 + 250 + k * 35, duration: 380, easing: OVER }));
+    anim(parts.cabin[0], [{ opacity: 0, transform: "translateY(24px) scale(.8)" }, { opacity: 1, transform: "none" }], { delay: t0 + 380, duration: 520, easing: OVER });
+    anim(parts.trunk[0], [{ opacity: 0, transform: "scaleY(0)" }, { opacity: 1, transform: "none" }], { delay: t0 + 520, duration: 220 });
+    // the four tiers, bottom first, each landing with a little bounce
+    parts.tier.forEach((g, k) => anim(g, [{ opacity: 0, transform: "scale(.35,0)" }, { opacity: 1, transform: "scale(1.06,1.08)", offset: 0.7 }, { opacity: 1, transform: "none" }], { delay: t0 + 640 + k * 170, duration: 460, easing: "cubic-bezier(.3,.9,.4,1)" }));
+    const gp = parts.garland[0].firstElementChild;
+    const len = gp.getTotalLength();
+    gp.style.strokeDasharray = len;
+    anim(parts.garland[0], [{ opacity: 1 }, { opacity: 1 }], { delay: t0 + 1300, duration: 1 });
+    anim(gp, [{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { delay: t0 + 1300, duration: 700, easing: IN_OUT });
+    parts.bauble.forEach((g, k) => anim(g, [{ opacity: 0, transform: "scale(0)" }, { opacity: 1, transform: "none" }], { delay: t0 + 1500 + k * 50, duration: 340, easing: OVER }));
+    lightsOn(parts, t0 + 2100);
+    starIn(sc, t0 + 2650);
+    parts.glint.forEach((g, k) => anim(g, [{ opacity: 0, transform: "scale(0)" }, { opacity: 1, transform: "scale(1.6) rotate(45deg)", offset: 0.5 }, { opacity: 1, transform: "none" }], { delay: t0 + 3100 + k * 140, duration: 600 }));
+  }
+  function lightsOn(parts, t0) {
+    parts.light.forEach((g, k) => anim(g, [{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 0.25, offset: 0.55 }, { opacity: 1 }], { delay: t0 + k * 55, duration: 360, easing: "linear" }));
+  }
+  function starIn({ parts, svg }, t0) {
+    const [glow, ...shape] = parts.star[0].children;
+    const s = parts.star[0];
+    anim(s, [{ opacity: 0, transform: "translateY(-46px) rotate(-200deg) scale(.4)" }, { opacity: 1, transform: "none" }], { delay: t0, duration: 720, easing: OVER });
+    glow.style.transformBox = "fill-box";
+    glow.style.transformOrigin = "50% 50%";
+    anim(glow, [{ transform: "scale(0)" }, { transform: "scale(2.4)", offset: 0.45 }, { transform: "none" }], { delay: t0 + 560, duration: 900, easing: OUT });
+    // a burst of rays as it lands
+    setTimeout(() => {
+      const NS = "http://www.w3.org/2000/svg";
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const line = document.createElementNS(NS, "line");
+        const r0 = 9, r1 = k % 2 ? 26 : 36;
+        line.setAttribute("x1", 170 + Math.cos(a) * r0); line.setAttribute("y1", 22 + Math.sin(a) * r0);
+        line.setAttribute("x2", 170 + Math.cos(a) * r1); line.setAttribute("y2", 22 + Math.sin(a) * r1);
+        line.setAttribute("stroke", "var(--sidebar-count)"); line.setAttribute("stroke-width", k % 2 ? 1.2 : 1.8); line.setAttribute("stroke-linecap", "round");
+        const len = r1 - r0;
+        line.style.strokeDasharray = `${len} ${len}`;
+        svg.append(line);
+        line.animate([{ strokeDashoffset: len, opacity: 1 }, { strokeDashoffset: 0, opacity: 1, offset: 0.4 }, { strokeDashoffset: -len, opacity: 0 }], { duration: 700, easing: OUT, fill: "both" }).finished.then(() => line.remove());
+      }
+    }, t0 + 560);
+  }
+
+  // ---- effects drawn over the window ----
+  function layer(name, tag = "canvas") {
+    const el = document.createElement(tag);
+    el.className = "fx";
+    el.style.viewTransitionName = name;
+    if (tag === "canvas") { el.width = 1440 * 2; el.height = 900 * 2; el.style.width = "1440px"; el.style.height = "900px"; }
+    stage.append(el);
+    return el;
+  }
+  // snow over the whole window; `stop()` lets the last flakes fall out
+  function snowfall(count = 170) {
+    const c = layer("fx1");
+    const ctx = c.getContext("2d");
+    ctx.scale(2, 2);
+    let stopping = false, raf;
+    const flake = (top) => ({ x: Math.random() * 1500 - 30, y: top ? -10 - Math.random() * 900 : -10, r: 1 + Math.random() * 2.6, vy: 0.7 + Math.random() * 1.4, ph: Math.random() * 6.3, sway: 0.4 + Math.random() * 0.9 });
+    const flakes = Array.from({ length: count }, () => flake(true));
+    let t = 0;
+    const tick = () => {
+      t += 1;
+      ctx.clearRect(0, 0, 1440, 900);
+      for (const f of flakes) {
+        f.y += f.vy * (1 + f.r * 0.25);
+        f.x += Math.sin(t / 40 + f.ph) * f.sway;
+        if (f.y > 910 && !stopping) Object.assign(f, flake(false));
+        ctx.globalAlpha = 0.75 + f.r * 0.08;
+        ctx.fillStyle = "#fff";
+        ctx.shadowColor = "rgba(30,60,90,.55)";
+        ctx.shadowBlur = 5;
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
+      }
+      if (stopping && flakes.every((f) => f.y > 910)) { c.remove(); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return { stop: () => (stopping = true), kill: () => { cancelAnimationFrame(raf); c.remove(); } };
+  }
+  // paper confetti from a point, falling with a little air
+  function confetti(x, y, count = 190) {
+    const c = layer("fx2");
+    const ctx = c.getContext("2d");
+    ctx.scale(2, 2);
+    const cols = ["#BE1B31", "#ED2634", "#199364", "#084930", "#FFE59C", "#FFFFFF", "#A36B00"];
+    const bits = Array.from({ length: count }, () => {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5;
+      const v = 6 + Math.random() * 12;
+      return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, w: 5 + Math.random() * 6, h: 3 + Math.random() * 4, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.4, c: cols[(Math.random() * cols.length) | 0], f: Math.random() * 6.3, star: Math.random() < 0.12 };
+    });
+    const born = performance.now();
+    return new Promise((done) => {
+      const tick = (now) => {
+        const age = now - born;
+        ctx.clearRect(0, 0, 1440, 900);
+        for (const b of bits) {
+          b.vy += 0.32; b.vx *= 0.985; b.vy *= 0.985;
+          b.x += b.vx + Math.sin(age / 180 + b.f) * 0.6; b.y += b.vy; b.r += b.vr;
+          ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.r);
+          ctx.globalAlpha = Math.max(0, Math.min(1, (2600 - age) / 600));
+          ctx.fillStyle = b.c;
+          if (b.star) { ctx.beginPath(); for (let k = 0; k < 10; k++) { const rr = k % 2 ? 2.2 : 5.2, aa = (k / 10) * Math.PI * 2; ctx.lineTo(Math.cos(aa) * rr, Math.sin(aa) * rr); } ctx.fill(); }
+          else { ctx.scale(1, Math.cos(age / 90 + b.f)); ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); }
+          ctx.restore();
+        }
+        if (age < 2600) requestAnimationFrame(tick); else { c.remove(); done(); }
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  // the colours themselves: Atelier → First Snow, revealed by `clip` on the new view
+  let scene;
+  async function swapTheme(clip, opts) {
+    const apply = () => { html.classList.replace("atelier", "snow"); card.remove(); scene = buildScene(); opts.hold?.(scene); };
+    if (!document.startViewTransition || reduced()) { apply(); return; }
+    const vt = document.startViewTransition(apply);
+    await vt.ready;
+    html.animate({ clipPath: clip }, { duration: opts.duration, easing: opts.easing ?? IN_OUT, pseudoElement: "::view-transition-new(root)" });
+    return vt.finished;
+  }
+  const localCenter = (el) => { const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect(), k = s.width / 1440; return { x: (r.left + r.width / 2 - s.left) / k, y: (r.top + r.height / 2 - s.top) / k, vx: r.left + r.width / 2, vy: r.top + r.height / 2 }; };
+  const viewR = () => Math.hypot(innerWidth, innerHeight);
+
+  // A · First snowfall: snow starts over the old colours, the new ones spread out from the card like frost, and the tree is put up as the snow settles
+  async function playSnow() {
+    const flakes = snowfall();
+    const at = localCenter(card.querySelector("button"));
+    anim(card, [{ transform: "none" }, { transform: "scale(.96)" }], { duration: 120 });
+    await sleep(650);
+    await swapTheme([`circle(0px at ${at.vx}px ${at.vy}px)`, `circle(${viewR()}px at ${at.vx}px ${at.vy}px)`], { duration: 1300, hold: (s) => grow(s, 700) });
+    await sleep(2600);
+    flakes.stop();
+  }
+  // B · Lights on: the room goes dark, a string of lights is hung across the window, and each bulb that lights turns its stretch Christmas; then the tree's own lights come on
+  async function playLights() {
+    const dim = layer("fx1", "div");
+    dim.style.background = "#050b14";
+    anim(dim, [{ opacity: 0 }, { opacity: 0.62 }], { duration: 500, easing: IN_OUT });
+    anim(card, [{ opacity: 1 }, { opacity: 0.6 }], { duration: 300 });
+    await sleep(500);
+    const wire = layer("fx2", "div");
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 1440 900");
+    svg.style.cssText = "position:absolute;inset:0;width:1440px;height:900px;overflow:visible";
+    // four swags along the top of the window
+    let d = "M-10 6";
+    const swags = 5, w = 1460 / swags;
+    for (let k = 0; k < swags; k++) d += ` Q${-10 + w * k + w / 2} ${k % 2 ? 62 : 74} ${-10 + w * (k + 1)} 6`;
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d); path.setAttribute("fill", "none"); path.setAttribute("stroke", "#1d2a22"); path.setAttribute("stroke-width", "2.2");
+    svg.append(path);
+    wire.append(svg);
+    const L = path.getTotalLength();
+    path.style.strokeDasharray = L;
+    anim(path, [{ strokeDashoffset: L }, { strokeDashoffset: 0 }], { duration: 650, easing: IN_OUT });
+    const cols = ["#ED2634", "#FFD45C", "#2BD17E", "#FF8A3D", "#7FD3FF"];
+    const bulbs = [];
+    for (let k = 0; k < 34; k++) {
+      const pt = path.getPointAtLength(((k + 0.5) / 34) * L);
+      const g = document.createElementNS(NS, "g");
+      g.setAttribute("transform", `translate(${pt.x} ${pt.y + 4}) rotate(${(k % 3) * 8 - 8})`);
+      g.innerHTML = `<circle r="26" fill="${cols[k % 5]}" opacity="0" class="halo" style="filter:blur(9px)"/><rect x="-3.5" y="-4" width="7" height="6" rx="1.5" fill="#2a332d"/><ellipse cy="8" rx="5.5" ry="8" fill="${cols[k % 5]}" class="bulb" opacity=".25"/>`;
+      svg.append(g);
+      bulbs.push(g);
+      anim(g, [{ opacity: 0, transform: `translate(${pt.x}px, ${pt.y - 10}px)` }, { opacity: 1, transform: `translate(${pt.x}px, ${pt.y + 4}px) rotate(${(k % 3) * 8 - 8}deg)` }], { delay: 200 + k * 12, duration: 300, easing: OVER });
+    }
+    await sleep(800);
+    const RUN = 1500;
+    bulbs.forEach((g, k) => {
+      const at = (k / bulbs.length) * RUN;
+      g.querySelector(".bulb").animate([{ opacity: 0.25 }, { opacity: 1 }], { delay: at, duration: 90, fill: "both" });
+      g.querySelector(".halo").animate([{ opacity: 0 }, { opacity: 0.95, offset: 0.25 }, { opacity: 0.55 }], { delay: at, duration: 600, fill: "both" });
+    });
+    await swapTheme(["inset(0 100% 0 0)", "inset(0 0 0 0)"], { duration: RUN, easing: "linear", hold: ({ parts }) => [...parts.light, ...parts.star].forEach((g) => anim(g, [{ opacity: 0 }, { opacity: 0 }], { duration: 1 })) });
+    await sleep(250);
+    anim(dim, [{ opacity: 0.62 }, { opacity: 0.32 }], { duration: 500, easing: IN_OUT });
+    lightsOn(scene.parts, 300);
+    starIn(scene, 300 + 12 * 55 + 150);
+    await sleep(300 + 12 * 55 + 900);
+    // the room comes back up, the string twinkles once and is taken down
+    anim(dim, [{ opacity: 0.32 }, { opacity: 0 }], { duration: 900, easing: IN_OUT });
+    bulbs.forEach((g, k) => g.querySelector(".halo").animate([{ opacity: 0.55 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { delay: (k % 7) * 60, duration: 700, fill: "both" }));
+    await sleep(600);
+    anim(wire, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-30px)" }], { duration: 600, easing: IN_OUT });
+    await sleep(900);
+    dim.remove(); wire.remove();
+  }
+  // C · The gift: the card's button becomes a present that lands in the middle of the window, its lid pops, the colours burst out of it with confetti, and its bow flies up to be the tree's star
+  async function playGift() {
+    const from = localCenter(card.querySelector("button"));
+    const host = layer("fx3", "div");
+    const gift = document.createElement("div");
+    gift.className = "gift";
+    gift.innerHTML = `<div class="box"><span class="rv"></span></div><div class="lid"><i></i></div><svg class="bow" viewBox="0 0 54 30"><path d="M27 24C20 8 4 2 3 14s14 12 24 10zM27 24C34 8 50 2 51 14s-14 12-24 10z" fill="#FFE59C" stroke="#A36B00" stroke-width="1.5"/><circle cx="27" cy="23" r="5" fill="#FFD45C" stroke="#A36B00" stroke-width="1.5"/></svg>`;
+    host.append(gift);
+    const cx = 720 + 160, cy = 430;
+    anim(card, [{ transform: "none" }, { transform: "scale(.96)" }], { duration: 120 });
+    // out of the card, up in an arc, into the middle
+    const fly = gift.animate([
+      { transform: `translate(${from.x - 60}px, ${from.y - 60}px) scale(.18)`, opacity: 0 },
+      { transform: `translate(${(from.x + cx) / 2 - 60}px, ${cy - 300}px) scale(.7) rotate(-12deg)`, opacity: 1, offset: 0.5 },
+      { transform: `translate(${cx - 60}px, ${cy - 60}px) scale(1.25) rotate(0deg)`, opacity: 1 },
+    ], { duration: 700, easing: "cubic-bezier(.3,.6,.3,1)", fill: "both" });
+    await fly.finished;
+    // a squash on landing, then two impatient wiggles
+    await gift.animate([
+      { transform: `translate(${cx - 60}px, ${cy - 60}px) scale(1.25)` },
+      { transform: `translate(${cx - 60}px, ${cy - 52}px) scale(1.42, 1.08)`, offset: 0.2 },
+      { transform: `translate(${cx - 60}px, ${cy - 60}px) scale(1.25) rotate(-7deg)`, offset: 0.45 },
+      { transform: `translate(${cx - 60}px, ${cy - 60}px) scale(1.25) rotate(6deg)`, offset: 0.65 },
+      { transform: `translate(${cx - 60}px, ${cy - 60}px) scale(1.25) rotate(-3deg)`, offset: 0.82 },
+      { transform: `translate(${cx - 60}px, ${cy - 60}px) scale(1.25)` },
+    ], { duration: 650, easing: "ease-in-out", fill: "both" }).finished;
+    const lid = gift.querySelector(".lid"), bow = gift.querySelector(".bow");
+    anim(lid, [{ transform: "none" }, { transform: "translate(-70px,-120px) rotate(-38deg)", opacity: 1, offset: 0.6 }, { transform: "translate(-110px,-60px) rotate(-70deg)", opacity: 0 }], { duration: 800, easing: "cubic-bezier(.2,.7,.4,1)" });
+    const s = stage.getBoundingClientRect(), k = s.width / 1440;
+    const vx = s.left + cx * k, vy = s.top + (cy + 10) * k;
+    confetti(cx, cy - 10);
+    // the colours burst out of the box
+    const swap = swapTheme([`circle(0px at ${vx}px ${vy}px)`, `circle(${viewR()}px at ${vx}px ${vy}px)`], { duration: 1000, easing: "cubic-bezier(.15,.7,.3,1)", hold: (sc) => grow(sc, 450) });
+    anim(gift.querySelector(".box"), [{ transform: "none", opacity: 1 }, { transform: "translateY(10px) scale(.9)", opacity: 0 }], { delay: 300, duration: 500 });
+    // the bow flies to the top of the tree and becomes its star (the star itself lands 2650 ms after the swap starts)
+    await sleep(40);
+    const star = scene.parts.star[0].getBoundingClientRect();
+    const bx = (star.left + star.width / 2 - s.left) / k, by = (star.top + star.height / 2 - s.top) / k;
+    const b0 = bow.getBoundingClientRect();
+    const ox = (b0.left + b0.width / 2 - s.left) / k, oy = (b0.top + b0.height / 2 - s.top) / k;
+    const free = bow.cloneNode(true);
+    free.style.cssText = `position:absolute;left:${ox - 34}px;top:${oy - 19}px;width:68px;height:38px;margin:0`;
+    host.append(free);
+    bow.remove();
+    await free.animate([
+      { transform: "none" },
+      { transform: `translate(${(bx - ox) * 0.4}px, ${-220}px) rotate(-180deg) scale(.9)`, offset: 0.45 },
+      { transform: `translate(${bx - ox}px, ${by - oy}px) rotate(-360deg) scale(.32)` },
+    ], { delay: 900, duration: 1650, easing: "cubic-bezier(.45,.05,.35,1)", fill: "both" }).finished;
+    anim(free, [{ opacity: 1 }, { opacity: 0 }], { duration: 160 });
+    await swap;
+    await sleep(1600);
+    host.remove();
+  }
+
+  // ---- controls ----
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  const variants = [["snow", "A · First snowfall", playSnow], ["lights", "B · Lights on", playLights], ["gift", "C · The gift", playGift]];
+  let pick = new URLSearchParams(location.search).get("v") || "snow";
+  bar.innerHTML = variants.map(([id, label]) => `<button data-v="${id}" aria-pressed="${id === pick}">${label}</button>`).join("") +
+    `<span class="sep"></span><label><input type="checkbox" id="rm"> Reduced motion</label><span class="sep"></span><button id="again">Reset</button><span class="hint">Click “Try First Snow” in the sidebar</span>`;
+  document.body.append(bar);
+  const reduced = () => document.getElementById("rm").checked;
+  let busy = false;
+  async function play() {
+    if (busy) return;
+    busy = true;
+    try {
+      if (reduced()) { swapTheme(null, {}); return; }
+      await variants.find(([id]) => id === pick)[2]();
+    } finally { busy = false; }
+  }
+  function reset() {
+    document.getAnimations().forEach((a) => a.cancel());
+    stage.querySelectorAll(".fx").forEach((n) => n.remove());
+    html.classList.replace("snow", "atelier");
+    decor.innerHTML = "";
+    busy = false;
+    showCard();
+  }
+  bar.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => {
+    pick = b.dataset.v;
+    bar.querySelectorAll("[data-v]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    reset();
+  }));
+  document.getElementById("again").addEventListener("click", reset);
+  showCard();
+  if (new URLSearchParams(location.search).has("autoplay")) setTimeout(play, 600);
+})();
+</script>

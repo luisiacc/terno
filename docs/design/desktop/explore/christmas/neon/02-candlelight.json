@@ -1,0 +1,86 @@
+{
+  "name": "Candlelight",
+  "idea": "Beeswax tapers and cream holiday stationery: warm ivory paper with burnished antique-brass controls and midnight fountain-pen unread dots, shifting at night to charred walnut and glowing candlelight gold.",
+  "light": {
+    "tokens": {
+      "background": "0.98 0.014 86",
+      "foreground": "0.225 0.022 56",
+      "pane": "0.98 0.014 86",
+      "card": "0.996 0.007 86",
+      "popover": "0.993 0.009 86",
+      "sidebar": "0.938 0.022 82",
+      "muted": "0.942 0.018 82",
+      "muted-foreground": "0.432 0.026 66",
+      "accent": "0.922 0.028 80",
+      "accent-foreground": "0.25 0.04 58",
+      "border": "0.26 0.028 58 / 15%",
+      "input": "0.26 0.028 58 / 19%",
+      "primary": "0.46 0.118 62",
+      "primary-foreground": "0.99 0.009 86",
+      "destructive": "0.495 0.185 26",
+      "success": "0.46 0.105 148",
+      "unread": "0.465 0.145 256",
+      "star": "0.56 0.135 72",
+      "row-hover": "0.959 0.017 84",
+      "row-selected": "0.931 0.029 82",
+      "row-selected-foreground": "0.215 0.026 56",
+      "sidebar-accent": "0.893 0.028 80"
+    },
+    "cats": [
+      ".54 .13 14",
+      ".55 .125 46",
+      ".55 .10 120",
+      ".51 .095 154",
+      ".52 .085 194",
+      ".48 .072 56",
+      ".52 .105 314",
+      ".52 .016 74"
+    ],
+    "overrides": {
+      "sidebar-glyph": "0.43 0.04 64",
+      "draft-foreground": "0.435 0.11 62"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.214 0.016 58",
+      "foreground": "0.942 0.018 84",
+      "pane": "0.214 0.016 58",
+      "card": "0.256 0.018 58",
+      "popover": "0.268 0.019 58",
+      "sidebar": "0.19 0.016 55",
+      "muted": "0.302 0.02 60",
+      "muted-foreground": "0.778 0.026 74",
+      "accent": "0.318 0.03 66",
+      "accent-foreground": "0.948 0.018 84",
+      "border": "0.94 0.025 82 / 15%",
+      "input": "0.94 0.025 82 / 19%",
+      "primary": "0.805 0.125 80",
+      "primary-foreground": "0.185 0.02 56",
+      "destructive": "0.715 0.18 24",
+      "success": "0.76 0.115 148",
+      "unread": "0.735 0.135 252",
+      "star": "0.84 0.14 82",
+      "row-hover": "0.268 0.02 60",
+      "row-selected": "0.338 0.035 72",
+      "row-selected-foreground": "0.96 0.02 84",
+      "sidebar-accent": "0.306 0.03 66"
+    },
+    "cats": [
+      ".72 .135 14",
+      ".77 .13 48",
+      ".78 .11 122",
+      ".74 .10 154",
+      ".76 .09 194",
+      ".70 .075 56",
+      ".74 .11 314",
+      ".71 .018 74"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.80 0.02 78",
+      "sidebar-glyph": "0.74 0.042 74",
+      "sidebar-accent-foreground": "0.955 0.018 84",
+      "draft-foreground": "0.805 0.125 80"
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "name": "Mulled Wine",
+  "idea": "Eggnog cream by day and a deep plum-black by night, with a cranberry-wine accent; unread is holly green. Warm, a little indulgent, like the evening of the 24th.",
+  "light": {
+    "tokens": {
+      "background": "0.99 0.008 80",
+      "foreground": "0.24 0.025 15",
+      "pane": "0.99 0.008 80",
+      "card": "1 0.004 80",
+      "popover": "1 0.004 80",
+      "sidebar": "0.96 0.014 75",
+      "muted": "0.95 0.014 75",
+      "muted-foreground": "0.48 0.03 30",
+      "accent": "0.945 0.022 15",
+      "accent-foreground": "0.40 0.12 15",
+      "border": "0.24 0.025 15 / 15%",
+      "input": "0.24 0.025 15 / 17%",
+      "primary": "0.42 0.14 15",
+      "primary-foreground": "1 0 0",
+      "destructive": "0.55 0.17 40",
+      "success": "0.50 0.09 150",
+      "unread": "0.50 0.12 148",
+      "star": "0.60 0.13 70",
+      "row-hover": "0.975 0.01 75",
+      "row-selected": "0.94 0.022 18",
+      "row-selected-foreground": "0.24 0.025 15",
+      "sidebar-accent": "0.925 0.022 60"
+    },
+    "cats": [
+      ".57 .12 5",
+      ".6 .11 70",
+      ".6 .1 115",
+      ".55 .07 190",
+      ".55 .07 235",
+      ".5 .07 50",
+      ".55 .08 305",
+      ".56 .015 40"
+    ]
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.215 0.022 10",
+      "foreground": "0.94 0.012 70",
+      "pane": "0.215 0.022 10",
+      "card": "0.245 0.024 10",
+      "popover": "0.26 0.024 10",
+      "sidebar": "0.195 0.02 10",
+      "muted": "0.29 0.025 10",
+      "muted-foreground": "0.75 0.02 40",
+      "accent": "0.30 0.035 10",
+      "accent-foreground": "0.94 0.012 70",
+      "border": "1 0 0 / 14%",
+      "input": "1 0 0 / 17%",
+      "primary": "0.76 0.11 12",
+      "primary-foreground": "0.2 0.02 10",
+      "destructive": "0.72 0.16 35",
+      "success": "0.76 0.12 150",
+      "unread": "0.76 0.13 150",
+      "star": "0.83 0.13 80",
+      "row-hover": "1 0 0 / 5%",
+      "row-selected": "0.32 0.04 10",
+      "row-selected-foreground": "0.94 0.012 70",
+      "sidebar-accent": "0.30 0.035 10"
+    },
+    "cats": [
+      ".72 .13 5",
+      ".8 .12 72",
+      ".8 .12 115",
+      ".74 .09 190",
+      ".74 .09 235",
+      ".7 .07 50",
+      ".72 .12 305",
+      ".7 .015 40"
+    ]
+  }
+}

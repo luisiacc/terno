@@ -1,0 +1,7 @@
+# renders are rebuilt with render.mts, gallery.mjs and celebrate/build.mts; only the inputs and the kit are kept
+**/shots/
+**/gallery/
+**/*.png
+**/*.jpg
+explore/christmas/**/[0-9][0-9]-*.html
+explore/christmas/celebrate/index.html

@@ -1,0 +1,86 @@
+{
+  "name": "Nordic Spruce",
+  "idea": "Scandinavian winter morning: snowy birch paper framed by frosted pine mist, deep Norway spruce controls, and pinpoint holly-berry unread dots; at night, deep conifer shadows with frosted pine needles and glowing berries.",
+  "light": {
+    "tokens": {
+      "background": "0.994 0.003 155",
+      "foreground": "0.215 0.018 158",
+      "pane": "0.994 0.003 155",
+      "card": "1 0 0",
+      "popover": "0.998 0.002 155",
+      "sidebar": "0.948 0.014 155",
+      "muted": "0.952 0.009 155",
+      "muted-foreground": "0.435 0.022 158",
+      "accent": "0.934 0.018 155",
+      "accent-foreground": "0.24 0.04 156",
+      "border": "0.215 0.02 158 / 14%",
+      "input": "0.215 0.02 158 / 18%",
+      "primary": "0.385 0.102 156",
+      "primary-foreground": "0.992 0.004 155",
+      "destructive": "0.505 0.19 25",
+      "success": "0.45 0.115 152",
+      "unread": "0.48 0.195 21",
+      "star": "0.575 0.13 78",
+      "row-hover": "0.972 0.007 155",
+      "row-selected": "0.941 0.019 155",
+      "row-selected-foreground": "0.205 0.024 158",
+      "sidebar-accent": "0.902 0.019 155"
+    },
+    "cats": [
+      ".55 .125 340",
+      ".57 .125 76",
+      ".55 .105 126",
+      ".51 .10 158",
+      ".53 .09 212",
+      ".50 .068 58",
+      ".53 .105 296",
+      ".53 .016 160"
+    ],
+    "overrides": {
+      "sidebar-glyph": "0.42 0.042 156",
+      "draft-foreground": "0.385 0.102 156"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.208 0.015 160",
+      "foreground": "0.948 0.008 145",
+      "pane": "0.208 0.015 160",
+      "card": "0.252 0.017 160",
+      "popover": "0.258 0.018 160",
+      "sidebar": "0.186 0.015 162",
+      "muted": "0.296 0.018 160",
+      "muted-foreground": "0.775 0.02 155",
+      "accent": "0.312 0.026 158",
+      "accent-foreground": "0.948 0.008 145",
+      "border": "0.92 0.015 155 / 14%",
+      "input": "0.92 0.015 155 / 18%",
+      "primary": "0.725 0.102 157",
+      "primary-foreground": "0.175 0.022 160",
+      "destructive": "0.71 0.185 24",
+      "success": "0.755 0.12 152",
+      "unread": "0.685 0.195 21",
+      "star": "0.835 0.135 82",
+      "row-hover": "0.264 0.019 160",
+      "row-selected": "0.334 0.036 157",
+      "row-selected-foreground": "0.96 0.01 148",
+      "sidebar-accent": "0.302 0.028 158"
+    },
+    "cats": [
+      ".73 .13 340",
+      ".80 .125 78",
+      ".78 .115 128",
+      ".74 .105 158",
+      ".76 .095 212",
+      ".71 .072 58",
+      ".74 .115 296",
+      ".71 .018 160"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.80 0.014 152",
+      "sidebar-glyph": "0.74 0.035 156",
+      "sidebar-accent-foreground": "0.955 0.008 145",
+      "draft-foreground": "0.725 0.102 157"
+    }
+  }
+}

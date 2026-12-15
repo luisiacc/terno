@@ -1,0 +1,106 @@
+{
+  "name": "Evergreen Parlor",
+  "idea": "Deep pine-forest sidebar and window frame with holly-crimson Inbox selection, Send button, and glass-bauble unread dots, anchored by a layered Scandinavian paper-cut Christmas tree whose upper-right boughs and dangling ruby bauble pop cleanly out across the sidebar seam onto the Inbox list margin.",
+  "light": {
+    "tokens": {
+      "background": "0.994 0.004 92",
+      "foreground": "0.21 0.02 152",
+      "pane": "0.994 0.004 92",
+      "card": "1 0 0",
+      "popover": "1 0 0",
+      "sidebar": "0.29 0.068 153",
+      "muted": "0.955 0.009 145",
+      "muted-foreground": "0.45 0.02 152",
+      "accent": "0.945 0.018 150",
+      "accent-foreground": "0.22 0.05 152",
+      "border": "0.21 0.025 152 / 15%",
+      "input": "0.21 0.025 152 / 18%",
+      "primary": "0.46 0.185 24",
+      "primary-foreground": "0.995 0.004 90",
+      "destructive": "0.47 0.185 22",
+      "success": "0.43 0.115 152",
+      "unread": "0.49 0.20 24",
+      "star": "0.59 0.135 80",
+      "row-hover": "0.968 0.009 148",
+      "row-selected": "0.935 0.024 150",
+      "row-selected-foreground": "0.18 0.035 152",
+      "sidebar-accent": "0.43 0.17 23"
+    },
+    "cats": [
+      ".54 .16 18",
+      ".57 .135 72",
+      ".52 .115 130",
+      ".48 .115 156",
+      ".51 .095 215",
+      ".47 .085 50",
+      ".51 .125 305",
+      ".50 .02 150"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.96 0.012 145",
+      "sidebar-glyph": "0.86 0.04 148",
+      "sidebar-accent-foreground": "0.995 0.005 90",
+      "sidebar-ring": "0.84 0.14 84",
+      "sidebar-primary-ink": "0.90 0.105 86",
+      "unread-ink": "0.46 0.19 24",
+      "ring": "0.46 0.185 24 / 70%"
+    },
+    "extra": {
+      "sidebar-muted": "0.86 0.03 142",
+      "sidebar-count": "0.92 0.11 88"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.205 0.014 155",
+      "foreground": "0.935 0.008 95",
+      "pane": "0.205 0.014 155",
+      "card": "0.24 0.016 155",
+      "popover": "0.255 0.016 155",
+      "sidebar": "0.19 0.048 154",
+      "muted": "0.29 0.018 154",
+      "muted-foreground": "0.74 0.016 150",
+      "accent": "0.285 0.028 152",
+      "accent-foreground": "0.94 0.01 95",
+      "border": "1 0 0 / 15%",
+      "input": "1 0 0 / 18%",
+      "primary": "0.675 0.21 21",
+      "primary-foreground": "0.15 0.04 20",
+      "destructive": "0.69 0.19 22",
+      "success": "0.73 0.14 152",
+      "unread": "0.67 0.21 22",
+      "star": "0.83 0.14 84",
+      "row-hover": "1 0 0 / 6%",
+      "row-selected": "0.295 0.036 152",
+      "row-selected-foreground": "0.96 0.008 95",
+      "sidebar-accent": "0.34 0.125 22"
+    },
+    "cats": [
+      ".72 .15 18",
+      ".80 .13 78",
+      ".77 .13 132",
+      ".74 .12 160",
+      ".76 .10 208",
+      ".72 .08 52",
+      ".73 .14 316",
+      ".71 .015 152"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.93 0.012 145",
+      "sidebar-glyph": "0.80 0.045 148",
+      "sidebar-accent-foreground": "0.985 0.005 90",
+      "sidebar-ring": "0.85 0.135 85",
+      "sidebar-primary-ink": "0.89 0.11 86",
+      "unread-ink": "0.71 0.19 22",
+      "ring": "0.675 0.21 21 / 75%"
+    },
+    "extra": {
+      "sidebar-muted": "0.81 0.03 145",
+      "sidebar-count": "0.89 0.125 86"
+    }
+  },
+  "decor": {
+    "css": ":root{--ep-p1:#145634;--ep-p2:#1A6C42;--ep-p3:#228250;--ep-p4:#2D9860;--ep-p5:#3AA96F;--ep-sh:rgba(5,24,14,.32);--ep-red:#C91E28;--ep-red-hi:#F48B8E;--ep-gold:#E4B038;--ep-gold-hi:#FBE28E;--ep-gold-lo:#A97310;--ep-pearl:#F8F1E1;--ep-pot:#6E3824;--ep-pot-lo:#4C2416;--ep-light-halo:0.22;--ep-star-halo:0.18}:root[data-mode=dark]{--ep-p1:#0F4529;--ep-p2:#165A36;--ep-p3:#1E6F44;--ep-p4:#288554;--ep-p5:#349B64;--ep-sh:rgba(0,0,0,.52);--ep-red:#DF2A34;--ep-red-hi:#FF9A9C;--ep-gold:#F0BE45;--ep-gold-hi:#FFF0AE;--ep-gold-lo:#B67F14;--ep-pearl:#F4EBD6;--ep-pot:#5C2D1C;--ep-pot-lo:#3D1C11;--ep-light-halo:0.88;--ep-star-halo:0.65}.win .side{z-index:5}.win .side .newmsg{box-shadow:0 0 0 .5px oklch(0.84 0.12 85 / 40%),0 2px 6px oklch(0 0 0 / 24%)}.win .side .nav.on{box-shadow:inset 0 0 0 .5px oklch(0.92 0.11 88 / 32%),0 1px 3px oklch(0 0 0 / 22%)}.win .side .ask .ai{color:var(--sidebar-count)}.win .side .ask .kbd{background:oklch(1 0 0 / 12%);color:var(--sidebar-muted)}.win .side .dot,.win .side .dia{box-shadow:0 0 0 1px oklch(1 0 0 / 24%)}.win .list .row.sel::before{content:'';position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 2px 2px 0;background:var(--primary)}.win .list .row .ud{width:7px;height:7px;left:3.5px;top:21.5px;background:radial-gradient(circle at 32% 30%,oklch(0.93 0.07 28),var(--unread) 56%,oklch(0.32 0.16 24));box-shadow:0 1px 1.5px oklch(0 0 0 / 18%)}.win .list .row .ud::before{content:'';position:absolute;top:-1.5px;left:2px;width:3px;height:1.5px;border-radius:1px;background:var(--star)}.win .decor .ep-wrap{position:absolute;right:-20px;bottom:14px;width:210px;height:200px;pointer-events:none}.win .decor svg.ep-tree{width:210px;height:200px;stroke:none;fill:none;overflow:visible;filter:drop-shadow(0 5px 10px var(--ep-sh))}",
+    "html": "<div class=\"ep-wrap\" aria-hidden=\"true\"><svg class=\"ep-tree\" viewBox=\"0 0 214 204\"><defs><radialGradient id=\"epStarGlow\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"var(--ep-gold-hi)\" stop-opacity=\"1\"/><stop offset=\"45%\" stop-color=\"var(--ep-gold)\" stop-opacity=\".4\"/><stop offset=\"100%\" stop-color=\"var(--ep-gold)\" stop-opacity=\"0\"/></radialGradient><radialGradient id=\"epBulbGlow\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"#FFF4C4\" stop-opacity=\"1\"/><stop offset=\"55%\" stop-color=\"#F5C242\" stop-opacity=\".38\"/><stop offset=\"100%\" stop-color=\"#F5C242\" stop-opacity=\"0\"/></radialGradient><linearGradient id=\"epPotG\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"><stop offset=\"0%\" stop-color=\"var(--ep-pot-lo)\"/><stop offset=\"35%\" stop-color=\"var(--ep-pot)\"/><stop offset=\"100%\" stop-color=\"var(--ep-pot-lo)\"/></linearGradient></defs><ellipse cx=\"104\" cy=\"196\" rx=\"56\" ry=\"6\" fill=\"rgba(0,0,0,.26)\"/><g><rect x=\"48\" y=\"178\" width=\"23\" height=\"17\" rx=\"2.5\" fill=\"var(--ep-red)\"/><rect x=\"57\" y=\"178\" width=\"4.8\" height=\"17\" fill=\"var(--ep-gold)\"/><rect x=\"48\" y=\"184.5\" width=\"23\" height=\"4.2\" fill=\"var(--ep-gold)\"/><path d=\"M59.4 178c-2.8-4.2-7.5-3.8-7-1.4.4 1.9 4.6 1.4 7 1.4zm0 0c2.8-4.2 7.5-3.8 7-1.4-.4 1.9-4.6 1.4-7 1.4z\" fill=\"var(--ep-gold-hi)\"/><rect x=\"68\" y=\"184\" width=\"16\" height=\"11\" rx=\"2\" fill=\"var(--ep-pearl)\"/><rect x=\"74.5\" y=\"184\" width=\"3\" height=\"11\" fill=\"var(--ep-p3)\"/><rect x=\"68\" y=\"188.2\" width=\"16\" height=\"2.8\" fill=\"var(--ep-p3)\"/></g><rect x=\"100\" y=\"156\" width=\"16\" height=\"19\" rx=\"2\" fill=\"var(--ep-pot-lo)\"/><path d=\"M86 173h44l-4.2 22h-35.6z\" fill=\"url(#epPotG)\"/><path d=\"M84 171.5h48a2 2 0 0 1 2 2v1.8a2 2 0 0 1-2 2H84a2 2 0 0 1-2-2v-1.8a2 2 0 0 1 2-2z\" fill=\"var(--ep-pot)\"/><path d=\"M87.5 181.5h41l-1 5.6h-39z\" fill=\"var(--ep-red)\"/><rect x=\"104.5\" y=\"181\" width=\"7\" height=\"6.6\" rx=\"1.4\" fill=\"none\" stroke=\"var(--ep-gold-hi)\" stroke-width=\"1.4\"/><path d=\"M108 114C80 123 53 138 35 156c8 5 18 6 28 3 9 5 20 7 31 4 10 5 21 6 32 3 11 4 23 5 34 1 14 3 30 0 42-8-14-16-40-30-68-40-9-3-18-5-26-5z\" fill=\"var(--ep-p1)\"/><path d=\"M50 134c19 8 41 12 63 12 22 0 46-5 66-13-13 13-35 20-59 21-26 1-51-5-70-20z\" fill=\"rgba(0,0,0,.22)\"/><path d=\"M108 84C83 94 60 109 44 127c8 5 18 6 28 3 9 6 21 7 32 4 10 5 22 5 33 2 11 5 23 4 34 0 10 2 19-1 26-7-14-15-35-28-58-38-11-5-22-7-31-7z\" fill=\"var(--ep-p2)\"/><path d=\"M62 102c18 8 37 11 56 11 20 0 39-4 56-12-13 12-31 19-52 20-25 1-46-5-60-19z\" fill=\"rgba(0,0,0,.20)\"/><path d=\"M108 56C87 66 68 80 55 98c8 5 17 5 26 3 9 5 20 6 30 3 10 4 22 4 34 1 13 4 26 3 39-2 10 2 19-1 25-7-15-15-37-27-61-34-14-4-27-6-40-6z\" fill=\"var(--ep-p3)\"/><path d=\"M73 76c16 6 33 8 50 8 18 0 36-4 52-11-12 11-28 17-47 17-22 1-41-4-55-14z\" fill=\"rgba(0,0,0,.18)\"/><path d=\"M108 35C92 44 78 56 68 72c7 4 15 4 23 2 8 4 17 4 26 2 9 3 20 3 30 0 11 3 22 1 30-5-13-13-29-23-48-31-7-3-14-5-21-5z\" fill=\"var(--ep-p4)\"/><path d=\"M108 20c-10 9-19 19-25 31 6 3 13 3 19 1 6 3 13 3 19 1 6 2 13 1 18-2-6-12-16-22-31-31z\" fill=\"var(--ep-p5)\"/><path d=\"M81 61c17 8 41 9 67 0\" fill=\"none\" stroke=\"var(--ep-gold)\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><path d=\"M64 90c26 12 67 14 110-1\" fill=\"none\" stroke=\"var(--ep-gold)\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M50 122c30 14 76 16 124 2\" fill=\"none\" stroke=\"var(--ep-gold)\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><path d=\"M44 152c36 14 89 16 142 2\" fill=\"none\" stroke=\"var(--ep-gold)\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><g fill=\"var(--ep-gold-hi)\"><circle cx=\"90\" cy=\"65\" r=\"1.5\"/><circle cx=\"106\" cy=\"68\" r=\"1.5\"/><circle cx=\"123\" cy=\"67\" r=\"1.5\"/><circle cx=\"139\" cy=\"63\" r=\"1.5\"/><circle cx=\"76\" cy=\"95\" r=\"1.6\"/><circle cx=\"94\" cy=\"99\" r=\"1.6\"/><circle cx=\"114\" cy=\"101\" r=\"1.6\"/><circle cx=\"134\" cy=\"100\" r=\"1.6\"/><circle cx=\"154\" cy=\"96\" r=\"1.6\"/><circle cx=\"172\" cy=\"91\" r=\"1.6\"/><circle cx=\"64\" cy=\"128\" r=\"1.7\"/><circle cx=\"86\" cy=\"133\" r=\"1.7\"/><circle cx=\"110\" cy=\"135\" r=\"1.7\"/><circle cx=\"134\" cy=\"134\" r=\"1.7\"/><circle cx=\"156\" cy=\"130\" r=\"1.7\"/><circle cx=\"60\" cy=\"158\" r=\"1.6\"/><circle cx=\"84\" cy=\"162\" r=\"1.6\"/><circle cx=\"110\" cy=\"164\" r=\"1.6\"/><circle cx=\"136\" cy=\"162\" r=\"1.6\"/><circle cx=\"164\" cy=\"158\" r=\"1.6\"/></g><g opacity=\"var(--ep-light-halo)\"><circle cx=\"100\" cy=\"49\" r=\"7\" fill=\"url(#epBulbGlow)\"/><circle cx=\"122\" cy=\"59\" r=\"7\" fill=\"url(#epBulbGlow)\"/><circle cx=\"83\" cy=\"82\" r=\"7.5\" fill=\"url(#epBulbGlow)\"/><circle cx=\"145\" cy=\"82\" r=\"7.5\" fill=\"url(#epBulbGlow)\"/><circle cx=\"184\" cy=\"88\" r=\"7.5\" fill=\"url(#epBulbGlow)\"/><circle cx=\"112\" cy=\"113\" r=\"8\" fill=\"url(#epBulbGlow)\"/><circle cx=\"69\" cy=\"116\" r=\"7.5\" fill=\"url(#epBulbGlow)\"/><circle cx=\"160\" cy=\"116\" r=\"8\" fill=\"url(#epBulbGlow)\"/><circle cx=\"92\" cy=\"147\" r=\"8\" fill=\"url(#epBulbGlow)\"/><circle cx=\"148\" cy=\"146\" r=\"8\" fill=\"url(#epBulbGlow)\"/></g><g fill=\"#FFF6D6\"><circle cx=\"100\" cy=\"49\" r=\"1.9\"/><circle cx=\"122\" cy=\"59\" r=\"1.9\"/><circle cx=\"83\" cy=\"82\" r=\"2\"/><circle cx=\"145\" cy=\"82\" r=\"2\"/><circle cx=\"184\" cy=\"88\" r=\"2\"/><circle cx=\"112\" cy=\"113\" r=\"2.1\"/><circle cx=\"69\" cy=\"116\" r=\"2\"/><circle cx=\"160\" cy=\"116\" r=\"2.1\"/><circle cx=\"92\" cy=\"147\" r=\"2.1\"/><circle cx=\"148\" cy=\"146\" r=\"2.1\"/></g><g><rect x=\"110.5\" y=\"38\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"112\" cy=\"44.5\" r=\"4.8\" fill=\"var(--ep-red)\"/><circle cx=\"110.2\" cy=\"42.8\" r=\"1.3\" fill=\"var(--ep-red-hi)\"/><rect x=\"89.5\" y=\"66\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"91\" cy=\"73\" r=\"5.3\" fill=\"var(--ep-gold)\"/><circle cx=\"89.1\" cy=\"71.1\" r=\"1.5\" fill=\"var(--ep-gold-hi)\"/><rect x=\"128.5\" y=\"69\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"130\" cy=\"76\" r=\"5.3\" fill=\"var(--ep-red)\"/><circle cx=\"128.1\" cy=\"74.1\" r=\"1.5\" fill=\"var(--ep-red-hi)\"/><line x1=\"173\" y1=\"71\" x2=\"173\" y2=\"78\" stroke=\"var(--ep-gold-hi)\" stroke-width=\"1.1\"/><rect x=\"171.5\" y=\"77\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"173\" cy=\"84\" r=\"5.2\" fill=\"var(--ep-red)\"/><circle cx=\"171.2\" cy=\"82.2\" r=\"1.5\" fill=\"var(--ep-red-hi)\"/><line x1=\"204\" y1=\"95\" x2=\"204\" y2=\"101\" stroke=\"var(--ep-gold-hi)\" stroke-width=\"1.1\"/><rect x=\"202.5\" y=\"100\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"204\" cy=\"107\" r=\"5.6\" fill=\"var(--ep-gold)\"/><circle cx=\"202\" cy=\"105\" r=\"1.6\" fill=\"var(--ep-gold-hi)\"/><rect x=\"70.5\" y=\"95\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"72\" cy=\"102.5\" r=\"5.6\" fill=\"var(--ep-red)\"/><circle cx=\"70\" cy=\"100.5\" r=\"1.5\" fill=\"var(--ep-red-hi)\"/><rect x=\"117.5\" y=\"95\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"119\" cy=\"102\" r=\"5\" fill=\"var(--ep-pearl)\"/><circle cx=\"117.2\" cy=\"100.2\" r=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"150.5\" y=\"99\" width=\"3\" height=\"2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"152\" cy=\"106.5\" r=\"5.6\" fill=\"var(--ep-gold)\"/><circle cx=\"150\" cy=\"104.5\" r=\"1.5\" fill=\"var(--ep-gold-hi)\"/><rect x=\"55.5\" y=\"134\" width=\"3.2\" height=\"2.2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"57\" cy=\"142\" r=\"5.8\" fill=\"var(--ep-gold)\"/><circle cx=\"54.9\" cy=\"139.9\" r=\"1.6\" fill=\"var(--ep-gold-hi)\"/><rect x=\"100.5\" y=\"133\" width=\"3.2\" height=\"2.2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"102\" cy=\"141\" r=\"6.2\" fill=\"var(--ep-red)\"/><circle cx=\"99.7\" cy=\"138.7\" r=\"1.8\" fill=\"var(--ep-red-hi)\"/><rect x=\"137.5\" y=\"135\" width=\"3.2\" height=\"2.2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"139\" cy=\"142.5\" r=\"5.3\" fill=\"var(--ep-pearl)\"/><circle cx=\"137.2\" cy=\"140.7\" r=\"1.5\" fill=\"#FFFFFF\"/><rect x=\"170.5\" y=\"137\" width=\"3.2\" height=\"2.2\" rx=\".6\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"172\" cy=\"145\" r=\"5.8\" fill=\"var(--ep-red)\"/><circle cx=\"169.9\" cy=\"142.9\" r=\"1.7\" fill=\"var(--ep-red-hi)\"/></g><circle cx=\"108\" cy=\"14\" r=\"19\" fill=\"url(#epStarGlow)\" opacity=\"var(--ep-star-halo)\"/><g transform=\"translate(108,14)\"><polygon points=\"0,-12.5 2.7,-3.4 11.5,-3.8 4.2,1.7 7.2,10.5 0,5 -7.2,10.5 -4.2,1.7 -11.5,-3.8 -2.7,-3.4\" fill=\"var(--ep-gold)\"/><polygon points=\"0,-12.5 2.7,-3.4 0,0\" fill=\"var(--ep-gold-hi)\"/><polygon points=\"11.5,-3.8 4.2,1.7 0,0\" fill=\"var(--ep-gold-lo)\"/><polygon points=\"7.2,10.5 0,5 0,0\" fill=\"var(--ep-gold-lo)\"/><polygon points=\"-11.5,-3.8 -2.7,-3.4 0,0\" fill=\"var(--ep-gold-hi)\"/><circle cx=\"0\" cy=\"0\" r=\"2\" fill=\"var(--ep-gold-hi)\"/></g></svg></div>"
+  }
+}

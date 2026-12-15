@@ -1,0 +1,106 @@
+{
+  "name": "Holly & Ribbon",
+  "idea": "Deep velvet cranberry-crimson sidebar and window bezel paired with deep holly-evergreen Inbox selection and Send button, featuring a crisp mid-century geometric pine tree whose brass starburst topper and right pine wing physically burst out of a centered, gold-rimmed snow-arch card inside the sidebar.",
+  "light": {
+    "tokens": {
+      "background": "0.993 0.005 78",
+      "foreground": "0.21 0.018 22",
+      "pane": "0.993 0.005 78",
+      "card": "1 0 0",
+      "popover": "1 0 0",
+      "sidebar": "0.30 0.115 17",
+      "muted": "0.955 0.009 45",
+      "muted-foreground": "0.45 0.02 22",
+      "accent": "0.945 0.02 150",
+      "accent-foreground": "0.22 0.05 152",
+      "border": "0.21 0.02 22 / 15%",
+      "input": "0.21 0.02 22 / 18%",
+      "primary": "0.40 0.112 153",
+      "primary-foreground": "0.995 0.004 95",
+      "destructive": "0.47 0.19 22",
+      "success": "0.42 0.11 152",
+      "unread": "0.48 0.195 22",
+      "star": "0.58 0.135 80",
+      "row-hover": "0.968 0.01 30",
+      "row-selected": "0.935 0.025 22",
+      "row-selected-foreground": "0.20 0.04 18",
+      "sidebar-accent": "0.34 0.088 153"
+    },
+    "cats": [
+      ".53 .16 16",
+      ".57 .135 72",
+      ".52 .115 130",
+      ".48 .115 156",
+      ".51 .095 215",
+      ".47 .085 50",
+      ".51 .125 305",
+      ".50 .02 25"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.97 0.01 75",
+      "sidebar-glyph": "0.88 0.045 80",
+      "sidebar-accent-foreground": "0.995 0.005 90",
+      "sidebar-ring": "0.85 0.13 85",
+      "sidebar-primary-ink": "0.90 0.105 86",
+      "unread-ink": "0.45 0.185 22",
+      "ring": "0.40 0.112 153 / 70%"
+    },
+    "extra": {
+      "sidebar-muted": "0.85 0.032 62",
+      "sidebar-count": "0.91 0.115 88"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.205 0.012 20",
+      "foreground": "0.94 0.008 75",
+      "pane": "0.205 0.012 20",
+      "card": "0.24 0.014 20",
+      "popover": "0.255 0.014 20",
+      "sidebar": "0.19 0.068 17",
+      "muted": "0.295 0.016 20",
+      "muted-foreground": "0.75 0.016 35",
+      "accent": "0.285 0.03 152",
+      "accent-foreground": "0.94 0.01 90",
+      "border": "1 0 0 / 15%",
+      "input": "1 0 0 / 18%",
+      "primary": "0.66 0.15 153",
+      "primary-foreground": "0.14 0.035 153",
+      "destructive": "0.70 0.19 22",
+      "success": "0.74 0.14 152",
+      "unread": "0.68 0.205 23",
+      "star": "0.84 0.14 84",
+      "row-hover": "1 0 0 / 6%",
+      "row-selected": "0.295 0.042 18",
+      "row-selected-foreground": "0.96 0.008 75",
+      "sidebar-accent": "0.28 0.072 153"
+    },
+    "cats": [
+      ".73 .15 16",
+      ".80 .13 78",
+      ".77 .13 132",
+      ".74 .12 160",
+      ".76 .10 208",
+      ".72 .08 52",
+      ".73 .14 316",
+      ".71 .015 30"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.94 0.01 75",
+      "sidebar-glyph": "0.83 0.05 80",
+      "sidebar-accent-foreground": "0.985 0.005 90",
+      "sidebar-ring": "0.85 0.13 85",
+      "sidebar-primary-ink": "0.89 0.11 86",
+      "unread-ink": "0.72 0.185 23",
+      "ring": "0.66 0.15 153 / 75%"
+    },
+    "extra": {
+      "sidebar-muted": "0.81 0.03 55",
+      "sidebar-count": "0.89 0.125 86"
+    }
+  },
+  "decor": {
+    "css": ":root{--hr-sky1:#F8F2E6;--hr-sky2:#EDE1CA;--hr-snow1:#FFFFFF;--hr-snow2:#E7DBC4;--hr-rim:#D7AE5A;--hr-gL:#0E5933;--hr-gR:#1D844E;--hr-gL2:#13693D;--hr-gR2:#26985C;--hr-red:#C41C28;--hr-gold:#E4B13A;--hr-gold-hi:#FDE593;--hr-ivory:#FFFBF0;--hr-night-stars:0;--hr-glow:0.16;--hr-sh:rgba(36,6,11,.36)}:root[data-mode=dark]{--hr-sky1:#0A1B24;--hr-sky2:#132E36;--hr-snow1:#203E47;--hr-snow2:#162D35;--hr-rim:#C99B3E;--hr-gL:#0D4E2D;--hr-gR:#1E7F4B;--hr-gL2:#126038;--hr-gR2:#29995D;--hr-red:#EC3A44;--hr-gold:#F2C24D;--hr-gold-hi:#FFF0A8;--hr-ivory:#F4EAD5;--hr-night-stars:0.95;--hr-glow:0.78;--hr-sh:rgba(0,0,0,.55)}.win .side{z-index:5}.win .side::after{content:'';position:absolute;right:0;top:44px;bottom:12px;width:1px;background:linear-gradient(to bottom,transparent,oklch(0.84 0.11 84 / 35%) 18%,oklch(0.84 0.11 84 / 35%) 82%,transparent);pointer-events:none}.win .side .newmsg{box-shadow:0 0 0 .5px oklch(0.84 0.12 85 / 42%),0 2px 6px oklch(0 0 0 / 26%)}.win .side .nav.on{box-shadow:inset 0 0 0 .5px oklch(0.88 0.11 85 / 38%),0 1px 3px oklch(0 0 0 / 24%)}.win .side .ask .ai{color:var(--sidebar-count)}.win .side .ask .kbd{background:oklch(1 0 0 / 13%);color:var(--sidebar-muted)}.win .side .dot,.win .side .dia{box-shadow:0 0 0 1px oklch(1 0 0 / 28%)}.win .list .row.sel::before{content:'';position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 2px 2px 0;background:var(--primary)}.win .decor .hr-wrap{position:absolute;left:0;right:-10px;bottom:8px;height:198px;pointer-events:none}.win .decor svg.hr-tree{width:235px;height:198px;stroke:none;fill:none;overflow:visible}",
+    "html": "<div class=\"hr-wrap\" aria-hidden=\"true\"><svg class=\"hr-tree\" viewBox=\"0 0 235 198\"><defs><linearGradient id=\"hrSky\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"var(--hr-sky1)\"/><stop offset=\"100%\" stop-color=\"var(--hr-sky2)\"/></linearGradient><clipPath id=\"hrArchClip\"><path d=\"M16 184V104a96.5 64 0 0 1 193 0v80a10 10 0 0 1-10 10H26a10 10 0 0 1-10-10z\"/></clipPath><radialGradient id=\"hrStarHalo\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"0%\" stop-color=\"var(--hr-gold-hi)\" stop-opacity=\"1\"/><stop offset=\"50%\" stop-color=\"var(--hr-gold)\" stop-opacity=\".35\"/><stop offset=\"100%\" stop-color=\"var(--hr-gold)\" stop-opacity=\"0\"/></radialGradient><filter id=\"hrPopSh\" x=\"-20%\" y=\"-20%\" width=\"150%\" height=\"150%\"><feDropShadow dx=\"2\" dy=\"4\" stdDeviation=\"3.5\" flood-color=\"#180408\" flood-opacity=\".40\"/></filter></defs><path d=\"M16 184V104a96.5 64 0 0 1 193 0v80a10 10 0 0 1-10 10H26a10 10 0 0 1-10-10z\" fill=\"url(#hrSky)\"/><g clip-path=\"url(#hrArchClip)\"><g opacity=\"var(--hr-night-stars)\" fill=\"var(--hr-gold-hi)\"><path d=\"M42 74l1.2 3.2 3.3 1.3-3.3 1.2L42 83l-1.2-3.3-3.3-1.2 3.3-1.3z\"/><path d=\"M178 68l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z\"/><path d=\"M162 54a6 6 0 1 0 7 7 4.6 4.6 0 1 1-7-7z\" opacity=\".85\"/><circle cx=\"62\" cy=\"58\" r=\"1.2\"/><circle cx=\"156\" cy=\"90\" r=\"1.1\"/><circle cx=\"34\" cy=\"106\" r=\"1\"/><circle cx=\"190\" cy=\"96\" r=\"1.2\"/><circle cx=\"74\" cy=\"50\" r=\"1\"/></g><path d=\"M16 172q50-13 102-2t91-4v28H16z\" fill=\"var(--hr-snow2)\"/><path d=\"M16 178q60-11 114 2t79 0v14H16z\" fill=\"var(--hr-snow1)\"/><ellipse cx=\"116\" cy=\"185\" rx=\"62\" ry=\"5\" fill=\"rgba(0,0,0,.14)\"/></g><path d=\"M16 184V104a96.5 64 0 0 1 193 0v80a10 10 0 0 1-10 10H26a10 10 0 0 1-10-10z\" fill=\"none\" stroke=\"var(--hr-rim)\" stroke-width=\"1.4\"/><path d=\"M20 182V105a92.5 60 0 0 1 185 0v77a6 6 0 0 1-6 6H26a6 6 0 0 1-6-6z\" fill=\"none\" stroke=\"var(--hr-rim)\" stroke-opacity=\".35\" stroke-width=\".8\"/><g><rect x=\"50\" y=\"167\" width=\"20\" height=\"16\" rx=\"1.5\" fill=\"var(--hr-red)\"/><rect x=\"58\" y=\"167\" width=\"4\" height=\"16\" fill=\"var(--hr-gold)\"/><rect x=\"50\" y=\"173\" width=\"20\" height=\"3.5\" fill=\"var(--hr-gold)\"/><polygon points=\"60,167 55,162.5 60,164.5 65,162.5\" fill=\"var(--hr-gold-hi)\"/><rect x=\"148\" y=\"171\" width=\"17\" height=\"13\" rx=\"1.5\" fill=\"var(--hr-gL)\"/><rect x=\"155\" y=\"171\" width=\"3\" height=\"13\" fill=\"var(--hr-ivory)\"/><rect x=\"148\" y=\"176\" width=\"17\" height=\"2.8\" fill=\"var(--hr-ivory)\"/></g><polygon points=\"107,166 125,166 129,184 103,184\" fill=\"var(--hr-gold)\"/><polygon points=\"107,166 116,166 116,184 103,184\" fill=\"#C48E24\"/><rect x=\"104\" y=\"164\" width=\"24\" height=\"3.5\" rx=\"1\" fill=\"var(--hr-gold-hi)\"/><g filter=\"url(#hrPopSh)\"><polygon points=\"116,108 34,168 116,168\" fill=\"var(--hr-gL)\"/><polygon points=\"116,108 225,168 116,168\" fill=\"var(--hr-gR)\"/><polygon points=\"116,126 52,140 116,145 198,139\" fill=\"rgba(0,0,0,.16)\"/><polygon points=\"116,78 48,134 116,134\" fill=\"var(--hr-gL2)\"/><polygon points=\"116,78 216,134 116,134\" fill=\"var(--hr-gR2)\"/><polygon points=\"116,96 66,106 116,110 184,104\" fill=\"rgba(0,0,0,.15)\"/><polygon points=\"116,49 64,98 116,98\" fill=\"var(--hr-gL)\"/><polygon points=\"116,49 186,98 116,98\" fill=\"var(--hr-gR)\"/><polygon points=\"116,24 86,65 116,65\" fill=\"var(--hr-gL2)\"/><polygon points=\"116,24 148,65 116,65\" fill=\"var(--hr-gR2)\"/><polyline points=\"95,53 140,63 76,84 174,97 58,122 198,132 46,158 212,165\" fill=\"none\" stroke=\"var(--hr-gold-hi)\" stroke-width=\"1.2\" stroke-opacity=\".82\"/><g fill=\"var(--hr-gold-hi)\"><polygon points=\"116,44 119.5,49 116,54 112.5,49\"/><polygon points=\"89,84 92.5,89 89,94 85.5,89\"/><polygon points=\"149,87 152.5,92 149,97 145.5,92\"/><polygon points=\"116,115 120,120.5 116,126 112,120.5\"/><polygon points=\"74,150 78,155.5 74,161 70,155.5\"/><polygon points=\"168,148 172,153.5 168,159 164,153.5\"/></g><g><circle cx=\"105\" cy=\"61\" r=\"4.2\" fill=\"var(--hr-red)\"/><circle cx=\"103.7\" cy=\"59.7\" r=\"1.2\" fill=\"#FF9EA0\"/><circle cx=\"132\" cy=\"72\" r=\"4.4\" fill=\"var(--hr-ivory)\"/><circle cx=\"107\" cy=\"93\" r=\"4.7\" fill=\"var(--hr-red)\"/><circle cx=\"105.5\" cy=\"91.5\" r=\"1.3\" fill=\"#FF9EA0\"/><circle cx=\"160\" cy=\"113\" r=\"4.8\" fill=\"var(--hr-red)\"/><circle cx=\"158.5\" cy=\"111.5\" r=\"1.3\" fill=\"#FF9EA0\"/><circle cx=\"196\" cy=\"127\" r=\"4.9\" fill=\"var(--hr-red)\"/><circle cx=\"194.5\" cy=\"125.5\" r=\"1.4\" fill=\"#FF9EA0\"/><circle cx=\"80\" cy=\"121\" r=\"4.4\" fill=\"var(--hr-ivory)\"/><circle cx=\"136\" cy=\"128\" r=\"4.8\" fill=\"var(--hr-gold)\"/><circle cx=\"134.5\" cy=\"126.5\" r=\"1.4\" fill=\"var(--hr-gold-hi)\"/><circle cx=\"104\" cy=\"154\" r=\"5\" fill=\"var(--hr-red)\"/><circle cx=\"102.4\" cy=\"152.4\" r=\"1.4\" fill=\"#FF9EA0\"/><circle cx=\"140\" cy=\"158\" r=\"4.5\" fill=\"var(--hr-ivory)\"/><circle cx=\"206\" cy=\"160\" r=\"5\" fill=\"var(--hr-red)\"/><circle cx=\"204.4\" cy=\"158.4\" r=\"1.4\" fill=\"#FF9EA0\"/></g></g><circle cx=\"116\" cy=\"16\" r=\"18\" fill=\"url(#hrStarHalo)\" opacity=\"var(--hr-glow)\"/><g transform=\"translate(116,16)\"><polygon points=\"0,-13.5 2.4,-2.7 13.5,0 2.4,2.7 0,13.5 -2.4,2.7 -13.5,0 -2.4,-2.7\" fill=\"var(--hr-gold-hi)\"/><polygon points=\"0,-13.5 2.4,-2.7 0,0\" fill=\"#FFF8D6\"/><polygon points=\"13.5,0 2.4,2.7 0,0\" fill=\"var(--hr-gold)\"/><polygon points=\"0,13.5 -2.4,2.7 0,0\" fill=\"var(--hr-gold)\"/><line x1=\"-6.2\" y1=\"-6.2\" x2=\"6.2\" y2=\"6.2\" stroke=\"var(--hr-gold)\" stroke-width=\"1.2\"/><line x1=\"6.2\" y1=\"-6.2\" x2=\"-6.2\" y2=\"6.2\" stroke=\"var(--hr-gold)\" stroke-width=\"1.2\"/><circle cx=\"0\" cy=\"0\" r=\"2.1\" fill=\"#FFFFFF\"/></g></svg></div>"
+  }
+}

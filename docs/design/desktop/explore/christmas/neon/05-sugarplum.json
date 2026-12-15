@@ -1,0 +1,86 @@
+{
+  "name": "Sugarplum",
+  "idea": "Advent twilight and Nutcracker frost: pearl paper with frosted pewter-plum chrome, damson velvet controls, and glacier-blue unread dots; at night, deep aubergine velvet lit by frosted plum and winter ice.",
+  "light": {
+    "tokens": {
+      "background": "0.993 0.004 314",
+      "foreground": "0.215 0.024 314",
+      "pane": "0.993 0.004 314",
+      "card": "1 0 0",
+      "popover": "0.997 0.003 314",
+      "sidebar": "0.948 0.014 314",
+      "muted": "0.952 0.01 314",
+      "muted-foreground": "0.435 0.026 314",
+      "accent": "0.934 0.02 314",
+      "accent-foreground": "0.28 0.065 312",
+      "border": "0.22 0.024 314 / 14%",
+      "input": "0.22 0.024 314 / 18%",
+      "primary": "0.385 0.122 312",
+      "primary-foreground": "0.992 0.004 314",
+      "destructive": "0.505 0.195 25",
+      "success": "0.46 0.105 154",
+      "unread": "0.48 0.138 238",
+      "star": "0.57 0.132 76",
+      "row-hover": "0.971 0.007 314",
+      "row-selected": "0.941 0.019 314",
+      "row-selected-foreground": "0.205 0.028 314",
+      "sidebar-accent": "0.898 0.02 314"
+    },
+    "cats": [
+      ".55 .135 16",
+      ".57 .125 68",
+      ".55 .105 128",
+      ".51 .10 160",
+      ".52 .09 192",
+      ".49 .068 50",
+      ".53 .115 288",
+      ".53 .018 314"
+    ],
+    "overrides": {
+      "sidebar-glyph": "0.43 0.042 314",
+      "draft-foreground": "0.385 0.122 312"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.202 0.024 314",
+      "foreground": "0.95 0.009 310",
+      "pane": "0.202 0.024 314",
+      "card": "0.246 0.026 314",
+      "popover": "0.254 0.027 314",
+      "sidebar": "0.18 0.023 316",
+      "muted": "0.292 0.027 314",
+      "muted-foreground": "0.78 0.028 312",
+      "accent": "0.312 0.04 314",
+      "accent-foreground": "0.955 0.01 310",
+      "border": "0.93 0.018 312 / 15%",
+      "input": "0.93 0.018 312 / 19%",
+      "primary": "0.725 0.115 310",
+      "primary-foreground": "0.168 0.026 314",
+      "destructive": "0.715 0.185 24",
+      "success": "0.76 0.115 154",
+      "unread": "0.755 0.125 236",
+      "star": "0.84 0.135 80",
+      "row-hover": "0.262 0.03 314",
+      "row-selected": "0.33 0.048 314",
+      "row-selected-foreground": "0.962 0.01 310",
+      "sidebar-accent": "0.302 0.038 314"
+    },
+    "cats": [
+      ".72 .14 16",
+      ".79 .125 70",
+      ".78 .115 128",
+      ".74 .105 160",
+      ".76 .095 192",
+      ".70 .072 52",
+      ".74 .12 288",
+      ".71 .02 314"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.80 0.02 312",
+      "sidebar-glyph": "0.745 0.042 314",
+      "sidebar-accent-foreground": "0.958 0.01 310",
+      "draft-foreground": "0.725 0.115 310"
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "name": "Pomander",
+  "idea": "Clove and dried orange warm the edges of a cream page, with cool teal unread marks like the ribbon on a pomander.",
+  "light": {
+    "tokens": {
+      "background": "#FFFBF2",
+      "foreground": "#30231C",
+      "pane": "#FEF8EA",
+      "card": "#FFFEF8",
+      "popover": "#FFFDFA",
+      "sidebar": "#F5E7CF",
+      "muted": "#F6EEDF",
+      "muted-foreground": "#6C594D",
+      "accent": "#FBE6D0",
+      "accent-foreground": "#803A1C",
+      "border": "0.22 0.006 70 / 15%",
+      "input": "0.22 0.006 70 / 18%",
+      "primary": "#A24312",
+      "primary-foreground": "#FFFFFF",
+      "destructive": "#B6302B",
+      "success": "#267349",
+      "unread": "#007A80",
+      "star": "#A05D1A",
+      "row-hover": "#F9EFDF",
+      "row-selected": "#F9DCB9",
+      "row-selected-foreground": "#542F16",
+      "sidebar-accent": "#EFD1AC"
+    },
+    "cats": [
+      "0.555 0.123 9",
+      "0.553 0.107 75",
+      "0.534 0.094 118",
+      "0.516 0.089 151",
+      "0.54 0.084 243",
+      "0.46 0.07 45",
+      "0.525 0.103 311",
+      "0.531 0.023 270"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#5E4331",
+      "sidebar-glyph": "#944819",
+      "sidebar-accent-foreground": "#542F16",
+      "menu-highlight": "#F9E2C9",
+      "control-edge": "#808084",
+      "control-edge-hover": "#6C594D",
+      "draft-foreground": "#803A1C"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "#2B221D",
+      "foreground": "#F7EDE1",
+      "pane": "#2D241D",
+      "card": "#352A21",
+      "popover": "#3D3026",
+      "sidebar": "#261D18",
+      "muted": "#413328",
+      "muted-foreground": "#C5B4A1",
+      "accent": "#563A25",
+      "accent-foreground": "#FFE1BB",
+      "border": "1 0 0 / 15%",
+      "input": "1 0 0 / 18%",
+      "primary": "#FFAA67",
+      "primary-foreground": "#261D18",
+      "destructive": "#FF8B80",
+      "success": "#84CE9B",
+      "unread": "#50D7DD",
+      "star": "#FFCA6E",
+      "row-hover": "#3E3025",
+      "row-selected": "#5B3D26",
+      "row-selected-foreground": "#FFECDD",
+      "sidebar-accent": "#51351F"
+    },
+    "cats": [
+      "0.72 0.126 9",
+      "0.765 0.13 75",
+      "0.76 0.103 118",
+      "0.742 0.105 151",
+      "0.74 0.091 243",
+      "0.69 0.075 45",
+      "0.72 0.113 311",
+      "0.708 0.022 270"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#DDC8AD",
+      "sidebar-glyph": "#E3B38A",
+      "sidebar-accent-foreground": "#FFECDD",
+      "menu-highlight": "#59402D",
+      "control-edge": "#98989D",
+      "control-edge-hover": "#C5B4A1",
+      "draft-foreground": "#FFE1BB"
+    }
+  }
+}

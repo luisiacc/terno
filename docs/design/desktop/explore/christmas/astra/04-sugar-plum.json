@@ -1,0 +1,94 @@
+{
+  "name": "Sugar Plum",
+  "idea": "A Nutcracker palette with violet velvet for actions, lilac silk for selections and a fleck of gold for every unread letter.",
+  "light": {
+    "tokens": {
+      "background": "#FFFDFE",
+      "foreground": "#2E2035",
+      "pane": "#FCF8FF",
+      "card": "#FFFFFF",
+      "popover": "#FFFDFF",
+      "sidebar": "#F0E6F6",
+      "muted": "#F3ECF7",
+      "muted-foreground": "#62536A",
+      "accent": "#EFDEF9",
+      "accent-foreground": "#5D2F76",
+      "border": "0.22 0.006 70 / 15%",
+      "input": "0.22 0.006 70 / 18%",
+      "primary": "#743799",
+      "primary-foreground": "#FFFFFF",
+      "destructive": "#B6302B",
+      "success": "#267349",
+      "unread": "#936A00",
+      "star": "#A35074",
+      "row-hover": "#F5EFF9",
+      "row-selected": "#EAD9F7",
+      "row-selected-foreground": "#421F57",
+      "sidebar-accent": "#E1CDED"
+    },
+    "cats": [
+      "0.555 0.123 353",
+      "0.553 0.107 39",
+      "0.534 0.094 133",
+      "0.516 0.089 167",
+      "0.54 0.084 223",
+      "0.46 0.07 22",
+      "0.525 0.103 303",
+      "0.531 0.023 262"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#584464",
+      "sidebar-glyph": "#764C8F",
+      "sidebar-accent-foreground": "#421F57",
+      "menu-highlight": "#EEDFF6",
+      "control-edge": "#808084",
+      "control-edge-hover": "#62536A",
+      "draft-foreground": "#5D2F76"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "#282030",
+      "foreground": "#F5EDF8",
+      "pane": "#271F31",
+      "card": "#31283C",
+      "popover": "#382E42",
+      "sidebar": "#211A2B",
+      "muted": "#3B3045",
+      "muted-foreground": "#BEAFCB",
+      "accent": "#4D3762",
+      "accent-foreground": "#EFD7FF",
+      "border": "1 0 0 / 15%",
+      "input": "1 0 0 / 18%",
+      "primary": "#D6A1FF",
+      "primary-foreground": "#211A2B",
+      "destructive": "#FF8B80",
+      "success": "#84CE9B",
+      "unread": "#FFD15D",
+      "star": "#F48FBB",
+      "row-hover": "#352942",
+      "row-selected": "#503660",
+      "row-selected-foreground": "#F3E6FC",
+      "sidebar-accent": "#472E57"
+    },
+    "cats": [
+      "0.72 0.126 353",
+      "0.765 0.13 39",
+      "0.76 0.103 133",
+      "0.742 0.105 167",
+      "0.74 0.091 223",
+      "0.69 0.075 22",
+      "0.72 0.113 303",
+      "0.708 0.022 262"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#D0BBDC",
+      "sidebar-glyph": "#C29FDC",
+      "sidebar-accent-foreground": "#F3E6FC",
+      "menu-highlight": "#513F61",
+      "control-edge": "#98989D",
+      "control-edge-hover": "#BEAFCB",
+      "draft-foreground": "#EFD7FF"
+    }
+  }
+}

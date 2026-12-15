@@ -1,0 +1,86 @@
+{
+  "name": "Mulled Wine",
+  "idea": "Burgundy sealing wax and gold thread on gallery cotton paper: alabaster reading panes, stone-blush sidebar, wax-seal garnet controls, and burnished gold unread dots; at night, deep merlot velvet and glowing ruby.",
+  "light": {
+    "tokens": {
+      "background": "0.994 0.004 20",
+      "foreground": "0.215 0.018 14",
+      "pane": "0.994 0.004 20",
+      "card": "1 0 0",
+      "popover": "0.998 0.003 20",
+      "sidebar": "0.952 0.01 16",
+      "muted": "0.954 0.008 18",
+      "muted-foreground": "0.435 0.02 14",
+      "accent": "0.936 0.016 14",
+      "accent-foreground": "0.28 0.065 14",
+      "border": "0.22 0.02 14 / 14%",
+      "input": "0.22 0.02 14 / 18%",
+      "primary": "0.415 0.142 14",
+      "primary-foreground": "0.992 0.004 20",
+      "destructive": "0.515 0.205 28",
+      "success": "0.455 0.105 152",
+      "unread": "0.575 0.148 74",
+      "star": "0.58 0.135 68",
+      "row-hover": "0.971 0.006 16",
+      "row-selected": "0.941 0.015 16",
+      "row-selected-foreground": "0.21 0.024 14",
+      "sidebar-accent": "0.902 0.016 15"
+    },
+    "cats": [
+      ".54 .13 354",
+      ".55 .14 40",
+      ".55 .10 132",
+      ".51 .095 160",
+      ".53 .085 212",
+      ".47 .068 34",
+      ".52 .105 302",
+      ".53 .014 18"
+    ],
+    "overrides": {
+      "sidebar-glyph": "0.43 0.032 14",
+      "draft-foreground": "0.415 0.142 14"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.184 0.021 14",
+      "foreground": "0.95 0.008 24",
+      "pane": "0.184 0.021 14",
+      "card": "0.224 0.022 14",
+      "popover": "0.236 0.022 14",
+      "sidebar": "0.166 0.019 12",
+      "muted": "0.276 0.023 14",
+      "muted-foreground": "0.775 0.022 18",
+      "accent": "0.294 0.038 14",
+      "accent-foreground": "0.955 0.01 20",
+      "border": "0.94 0.015 20 / 14%",
+      "input": "0.94 0.015 20 / 18%",
+      "primary": "0.642 0.188 18",
+      "primary-foreground": "0.148 0.022 14",
+      "destructive": "0.70 0.195 28",
+      "success": "0.75 0.115 152",
+      "unread": "0.825 0.142 82",
+      "star": "0.835 0.138 74",
+      "row-hover": "0.25 0.026 14",
+      "row-selected": "0.312 0.052 14",
+      "row-selected-foreground": "0.962 0.01 22",
+      "sidebar-accent": "0.294 0.036 14"
+    },
+    "cats": [
+      ".71 .135 354",
+      ".76 .142 42",
+      ".78 .11 132",
+      ".74 .10 160",
+      ".76 .09 212",
+      ".69 .07 36",
+      ".73 .115 302",
+      ".71 .016 18"
+    ],
+    "overrides": {
+      "sidebar-foreground": "0.80 0.015 20",
+      "sidebar-glyph": "0.74 0.036 16",
+      "sidebar-accent-foreground": "0.958 0.008 22",
+      "draft-foreground": "0.74 0.145 18"
+    }
+  }
+}

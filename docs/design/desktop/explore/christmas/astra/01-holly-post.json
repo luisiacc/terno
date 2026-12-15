@@ -1,0 +1,94 @@
+{
+  "name": "Holly Post",
+  "idea": "A fresh fir wreath on an ivory door, with holly berries marking new mail and soft spruce behind the open letter.",
+  "light": {
+    "tokens": {
+      "background": "#FFFEFA",
+      "foreground": "#192821",
+      "pane": "#FCFDF9",
+      "card": "#FFFFFF",
+      "popover": "#FFFFFC",
+      "sidebar": "#E5F1E9",
+      "muted": "#ECF3ED",
+      "muted-foreground": "#52655B",
+      "accent": "#DCF0E3",
+      "accent-foreground": "#154B36",
+      "border": "0.22 0.006 70 / 15%",
+      "input": "0.22 0.006 70 / 18%",
+      "primary": "0.46 0.104 158",
+      "primary-foreground": "#FFFFFF",
+      "destructive": "#B6302B",
+      "success": "#267349",
+      "unread": "#BA2141",
+      "star": "#A16C12",
+      "row-hover": "#F0F6F1",
+      "row-selected": "#D1EBDB",
+      "row-selected-foreground": "#14392C",
+      "sidebar-accent": "#C9E4D4"
+    },
+    "cats": [
+      "0.555 0.123 331",
+      "0.553 0.107 83",
+      "0.534 0.094 122",
+      "0.516 0.089 164",
+      "0.54 0.084 219",
+      "0.46 0.07 57",
+      "0.525 0.103 289",
+      "0.531 0.023 249"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#375647",
+      "sidebar-glyph": "#285E47",
+      "sidebar-accent-foreground": "#14392C",
+      "menu-highlight": "#DDEFE4",
+      "control-edge": "#808084",
+      "control-edge-hover": "#52655B",
+      "draft-foreground": "#154B36"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "#1D2924",
+      "foreground": "#E8F1E9",
+      "pane": "#1C2723",
+      "card": "#24332C",
+      "popover": "#283831",
+      "sidebar": "#15231D",
+      "muted": "#2C3D35",
+      "muted-foreground": "#ABBEB4",
+      "accent": "#304D3F",
+      "accent-foreground": "#C7F4D8",
+      "border": "1 0 0 / 15%",
+      "input": "1 0 0 / 18%",
+      "primary": "#79DBA8",
+      "primary-foreground": "#15231D",
+      "destructive": "#FF8B80",
+      "success": "#84CE9B",
+      "unread": "#FF7D8B",
+      "star": "#EAC270",
+      "row-hover": "#26362F",
+      "row-selected": "#304E3F",
+      "row-selected-foreground": "#E1F9EA",
+      "sidebar-accent": "#284739"
+    },
+    "cats": [
+      "0.72 0.126 331",
+      "0.765 0.13 83",
+      "0.76 0.103 122",
+      "0.742 0.105 164",
+      "0.74 0.091 219",
+      "0.69 0.075 57",
+      "0.72 0.113 289",
+      "0.708 0.022 249"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#BED1C4",
+      "sidebar-glyph": "#8FBCA3",
+      "sidebar-accent-foreground": "#E1F9EA",
+      "menu-highlight": "#354D40",
+      "control-edge": "#98989D",
+      "control-edge-hover": "#ABBEB4",
+      "draft-foreground": "#C7F4D8"
+    }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "name": "Red Ribbon",
+  "idea": "Crisp white wrapping and black type, with a single red ribbon running through the selected mail and tiny lacquer-red dots on new arrivals.",
+  "light": {
+    "tokens": {
+      "background": "#FFFFFF",
+      "foreground": "#222224",
+      "pane": "#FFFFFF",
+      "card": "#FFFFFF",
+      "popover": "#FFFFFF",
+      "sidebar": "#F0F0F0",
+      "muted": "#F2F2F3",
+      "muted-foreground": "#625E61",
+      "accent": "#FFE6E6",
+      "accent-foreground": "#7D1D27",
+      "border": "0.22 0.006 70 / 15%",
+      "input": "0.22 0.006 70 / 18%",
+      "primary": "#262628",
+      "primary-foreground": "#FFFFFF",
+      "destructive": "#B6302B",
+      "success": "#267349",
+      "unread": "#CE2428",
+      "star": "#995A23",
+      "row-hover": "#F6F5F5",
+      "row-selected": "#FFDCDD",
+      "row-selected-foreground": "#58171B",
+      "sidebar-accent": "#F9D4D6"
+    },
+    "cats": [
+      "0.555 0.095 343",
+      "0.553 0.082 88",
+      "0.534 0.072 127",
+      "0.516 0.069 161",
+      "0.54 0.065 218",
+      "0.46 0.054 63",
+      "0.525 0.079 295",
+      "0.531 0.018 252"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#454449",
+      "sidebar-glyph": "#535256",
+      "sidebar-accent-foreground": "#58171B",
+      "menu-highlight": "#FAE7E7",
+      "control-edge": "#808084",
+      "control-edge-hover": "#625E61",
+      "draft-foreground": "#7D1D27",
+      "ai": "#235991",
+      "link": "#235991"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "#242426",
+      "foreground": "#F3F2F1",
+      "pane": "#232325",
+      "card": "#2B2B2E",
+      "popover": "#303033",
+      "sidebar": "#1E1E21",
+      "muted": "#373639",
+      "muted-foreground": "#B9B5B6",
+      "accent": "#553336",
+      "accent-foreground": "#FFE5E5",
+      "border": "1 0 0 / 15%",
+      "input": "1 0 0 / 18%",
+      "primary": "#F4F2EE",
+      "primary-foreground": "#1E1E21",
+      "destructive": "#FF8B80",
+      "success": "#84CE9B",
+      "unread": "#FF756F",
+      "star": "#EFB46D",
+      "row-hover": "#323234",
+      "row-selected": "#593538",
+      "row-selected-foreground": "#FFECEC",
+      "sidebar-accent": "#542E33"
+    },
+    "cats": [
+      "0.72 0.097 343",
+      "0.765 0.1 88",
+      "0.76 0.079 127",
+      "0.742 0.081 161",
+      "0.74 0.07 218",
+      "0.69 0.058 63",
+      "0.72 0.087 295",
+      "0.708 0.017 252"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#CBCACB",
+      "sidebar-glyph": "#B5B4B5",
+      "sidebar-accent-foreground": "#FFECEC",
+      "menu-highlight": "#4F3C40",
+      "control-edge": "#98989D",
+      "control-edge-hover": "#B9B5B6",
+      "draft-foreground": "#FFE5E5",
+      "ai": "#94C6FB",
+      "link": "#94C6FB"
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "name": "Vespers",
+  "idea": "A midnight service in blue and brass, with candlelight on the controls and a point of sapphire beside each new message.",
+  "light": {
+    "tokens": {
+      "background": "#FCFDFF",
+      "foreground": "#152139",
+      "pane": "#F7FAFF",
+      "card": "#FFFFFF",
+      "popover": "#FEFEFF",
+      "sidebar": "#E2EAF9",
+      "muted": "#EAF0F9",
+      "muted-foreground": "#4E5D77",
+      "accent": "#E2ECFF",
+      "accent-foreground": "#2C4578",
+      "border": "0.22 0.006 70 / 15%",
+      "input": "0.22 0.006 70 / 18%",
+      "primary": "#865800",
+      "primary-foreground": "#FFFFFF",
+      "destructive": "#B6302B",
+      "success": "#267349",
+      "unread": "#225EDD",
+      "star": "#9D6C0C",
+      "row-hover": "#EBF1FB",
+      "row-selected": "#D5E4FA",
+      "row-selected-foreground": "#102D5F",
+      "sidebar-accent": "#CBDCF4"
+    },
+    "cats": [
+      "0.555 0.123 4",
+      "0.553 0.107 74",
+      "0.534 0.094 124",
+      "0.516 0.089 164",
+      "0.54 0.084 207",
+      "0.46 0.07 46",
+      "0.525 0.103 315",
+      "0.531 0.023 186"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#314565",
+      "sidebar-glyph": "#866530",
+      "sidebar-accent-foreground": "#102D5F",
+      "menu-highlight": "#DDE7FB",
+      "control-edge": "#808084",
+      "control-edge-hover": "#4E5D77",
+      "draft-foreground": "#2C4578"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "#192136",
+      "foreground": "#EAF0FF",
+      "pane": "#192136",
+      "card": "#212D48",
+      "popover": "#25314B",
+      "sidebar": "#131931",
+      "muted": "#2A3651",
+      "muted-foreground": "#ABB8D1",
+      "accent": "#2B426B",
+      "accent-foreground": "#D9E7FF",
+      "border": "1 0 0 / 15%",
+      "input": "1 0 0 / 18%",
+      "primary": "#F0C773",
+      "primary-foreground": "#131931",
+      "destructive": "#FF8B80",
+      "success": "#84CE9B",
+      "unread": "#77ADFF",
+      "star": "#F7D082",
+      "row-hover": "#212D47",
+      "row-selected": "#2D4266",
+      "row-selected-foreground": "#E6EFFF",
+      "sidebar-accent": "#293E65"
+    },
+    "cats": [
+      "0.72 0.126 4",
+      "0.765 0.13 74",
+      "0.76 0.103 124",
+      "0.742 0.105 164",
+      "0.74 0.091 207",
+      "0.69 0.075 46",
+      "0.72 0.113 315",
+      "0.708 0.022 186"
+    ],
+    "overrides": {
+      "sidebar-foreground": "#C0CEE7",
+      "sidebar-glyph": "#DFBD81",
+      "sidebar-accent-foreground": "#E6EFFF",
+      "menu-highlight": "#354969",
+      "control-edge": "#98989D",
+      "control-edge-hover": "#ABB8D1",
+      "draft-foreground": "#D9E7FF"
+    }
+  }
+}

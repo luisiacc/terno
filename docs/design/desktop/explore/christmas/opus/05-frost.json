@@ -1,0 +1,76 @@
+{
+  "name": "Frost",
+  "idea": "A white Christmas: icy silver paper and a glacier-blue accent, almost colourless, with one warm thing in the window, a holly-berry red on unread. By night, snow under a blue-grey sky rather than black.",
+  "light": {
+    "tokens": {
+      "background": "0.995 0.003 230",
+      "foreground": "0.24 0.02 245",
+      "pane": "0.995 0.003 230",
+      "card": "1 0 0",
+      "popover": "1 0 0",
+      "sidebar": "0.94 0.02 225",
+      "muted": "0.95 0.01 225",
+      "muted-foreground": "0.47 0.025 240",
+      "accent": "0.94 0.025 225",
+      "accent-foreground": "0.40 0.09 235",
+      "border": "0.24 0.02 245 / 15%",
+      "input": "0.24 0.02 245 / 17%",
+      "primary": "0.46 0.11 238",
+      "primary-foreground": "1 0 0",
+      "destructive": "0.53 0.18 22",
+      "success": "0.52 0.09 160",
+      "unread": "0.55 0.19 18",
+      "star": "0.62 0.13 75",
+      "row-hover": "0.975 0.006 225",
+      "row-selected": "0.93 0.03 225",
+      "row-selected-foreground": "0.24 0.02 245",
+      "sidebar-accent": "0.905 0.03 225"
+    },
+    "cats": [
+      ".56 .12 345",
+      ".6 .11 70",
+      ".58 .09 125",
+      ".55 .07 160",
+      ".56 .07 200",
+      ".5 .06 55",
+      ".55 .08 295",
+      ".56 .02 240"
+    ]
+  },
+  "dark": {
+    "tokens": {
+      "background": "0.25 0.015 240",
+      "foreground": "0.96 0.005 230",
+      "pane": "0.25 0.015 240",
+      "card": "0.28 0.017 240",
+      "popover": "0.295 0.017 240",
+      "sidebar": "0.225 0.014 240",
+      "muted": "0.32 0.018 240",
+      "muted-foreground": "0.78 0.02 230",
+      "accent": "0.33 0.025 235",
+      "accent-foreground": "0.96 0.005 230",
+      "border": "1 0 0 / 14%",
+      "input": "1 0 0 / 17%",
+      "primary": "0.86 0.07 220",
+      "primary-foreground": "0.22 0.02 240",
+      "destructive": "0.72 0.16 22",
+      "success": "0.78 0.12 160",
+      "unread": "0.74 0.15 15",
+      "star": "0.85 0.12 85",
+      "row-hover": "1 0 0 / 5%",
+      "row-selected": "0.355 0.03 235",
+      "row-selected-foreground": "0.96 0.005 230",
+      "sidebar-accent": "0.34 0.03 235"
+    },
+    "cats": [
+      ".74 .12 345",
+      ".8 .12 72",
+      ".8 .11 125",
+      ".76 .09 160",
+      ".78 .08 200",
+      ".72 .06 55",
+      ".74 .11 295",
+      ".72 .02 240"
+    ]
+  }
+}
