@@ -38,6 +38,7 @@ import { AskReturn } from "./ask-return";
 import { ActionRule } from "./action-preview-header";
 import { ScheduledReplyLine } from "./scheduled-popover";
 import { ForwardLine } from "./forward-line";
+import { InvitationCards } from "./invitation-card";
 import { closeFeedConversation } from "~/lib/feed-pane";
 import { closePersonConversation } from "~/lib/people";
 import { PersonPage } from "./people/person-page";
@@ -554,6 +555,7 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
       <div id={bodyId}>
         <Expand open={open} onOpening={(el) => keepInView(el.closest("article") ?? el)}>
           <div className={cn("pb-4", headless ? "pt-3" : "pt-2")}>
+            <InvitationCards message={m} />
             {m.bodyHtml ? (
               <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} />
             ) : m.bodyText !== null ? (

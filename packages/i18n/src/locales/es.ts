@@ -2116,7 +2116,7 @@ const es = {
   "invitation.invitedBy": "{name} te invitó",
   "invitation.organizedBy": "Organizado por {name}",
   "invitation.allDay": "Todo el día",
-  "invitation.otherZone": "{time}, hora de {zone}",
+  "invitation.otherZone": "{time} ({zone})",
   "invitation.repeats.DAILY": "Se repite cada día",
   "invitation.repeats.WEEKLY": "Se repite cada semana",
   "invitation.repeats.MONTHLY": "Se repite cada mes",

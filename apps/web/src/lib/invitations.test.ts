@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+/**
+ * Plan 460 in the window: one read a conversation however many of its messages carry an invitation, again only when
+ * one of them changes or an answer's send moves on, and an answer's card as the backend gives it back.
+ */
+import type { InvitationView } from "@terno/core";
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.hoisted(() => {
+  (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+});
+
+const calls: { method: string; params: Record<string, unknown> }[] = [];
+const listeners = new Map<string, (payload: unknown) => void>();
+let reply: (method: string, params: Record<string, unknown>) => unknown = () => [];
+vi.mock("~/rpc/connection", () => ({
+  client: {
+    call: async (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      return reply(method, params);
+    },
+    on: (event: string, fn: (payload: unknown) => void) => {
+      listeners.set(event, fn);
+      return () => {};
+    },
+    onAttach: () => () => {},
+  },
+}));
+
+const { answerInvitation, invitationKey, needInvitations, resetInvitations, useInvitations } = await import("./invitations");
+const { useSnack, resetSnacks } = await import("./snack");
+
+const view = (over: Partial<InvitationView> = {}): InvitationView => ({
+  messageId: 1, attachmentId: 10, method: "REQUEST", uid: "u1", recurrenceId: null, sequence: 0, stamp: "20261214T100000Z", title: "Review", start: null, end: null, repeats: null, location: null,
+  organizer: { name: "Ana", email: "ana@example.com" }, you: "sam@example.com", status: "open", route: "email", canAnswer: true, answer: null, earlierAnswer: null, delivery: null, opId: null, ...over,
+});
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const reads = () => calls.filter((c) => c.method === "invitations.read").length;
+const ics = { id: 10, filename: "invite.ics", mime: "text/calendar", size: 900, assetId: "a1" };
+
+beforeEach(() => {
+  setLocale("en", en);
+  calls.length = 0;
+  resetInvitations();
+  resetSnacks();
+  reply = () => [view()];
+});
+
+describe("invitation cards in the window", () => {
+  it("keys a message by its calendar parts and place, and gives none to a message without one", () => {
+    expect(invitationKey({ id: 1, attachments: [{ id: 3, filename: "a.pdf", mime: "application/pdf", size: 1 }] })).toBeNull();
+    const key = invitationKey({ id: 1, attachments: [ics] });
+    expect(key).not.toBeNull();
+    expect(invitationKey({ id: 1, attachments: [ics], isTrash: true })).not.toBe(key);
+  });
+
+  it("reads a conversation once for all of its messages, and again only when one changes", async () => {
+    needInvitations(7, "1:a");
+    needInvitations(7, "2:b");
+    await tick();
+    expect(reads()).toBe(1);
+    expect(useInvitations.getState().byThread.get(7)).toHaveLength(1);
+    needInvitations(7, "1:a");
+    await tick();
+    expect(reads()).toBe(1);
+    // the message went to Trash: its key changed
+    needInvitations(7, "1:a:t");
+    await tick();
+    expect(reads()).toBe(2);
+  });
+
+  it("reads again when a send a card shows moves on, not for other sends", async () => {
+    reply = () => [view({ opId: "op-1", delivery: "sending", answer: "accepted" })];
+    needInvitations(7, "1:a");
+    await tick();
+    listeners.get("op")?.({ id: "op-2", kind: "send", state: "succeeded" });
+    await tick();
+    expect(reads()).toBe(1);
+    listeners.get("op")?.({ id: "op-1", kind: "send", state: "failed" });
+    await tick();
+    expect(reads()).toBe(2);
+  });
+
+  it("keeps a bounded few conversations", async () => {
+    for (let id = 1; id <= 20; id++) needInvitations(id, `${id}:a`);
+    await tick();
+    expect(useInvitations.getState().byThread.size).toBeLessThanOrEqual(12);
+    expect(useInvitations.getState().byThread.has(20)).toBe(true);
+  });
+
+  it("takes the card an answer gives back and says where the answer goes; a refusal is said and the card read again", async () => {
+    needInvitations(7, "1:a");
+    await tick();
+    reply = (method) => (method === "invitations.answer" ? view({ answer: "accepted", delivery: "sending", opId: "op-1" }) : [view()]);
+    await answerInvitation(7, view(), "accepted");
+    expect(calls.at(-1)).toMatchObject({ method: "invitations.answer", params: { threadId: 7, messageId: 1, attachmentId: 10, uid: "u1", recurrenceId: null, sequence: 0, stamp: "20261214T100000Z", answer: "accepted" } });
+    expect(useInvitations.getState().byThread.get(7)?.[0]?.answer).toBe("accepted");
+    expect(useSnack.getState().current?.message).toBe("Accepted. Sending your answer to Ana.");
+    reply = (method) => {
+      if (method === "invitations.answer") throw new Error("This invitation changed. Look at it again.");
+      return [view({ sequence: 1 })];
+    };
+    await answerInvitation(7, view(), "declined");
+    await tick();
+    expect(useSnack.getState().current?.message).toBe("This invitation changed. Look at it again.");
+    expect(useInvitations.getState().byThread.get(7)?.[0]?.sequence).toBe(1);
+  });
+});
