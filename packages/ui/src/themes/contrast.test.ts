@@ -14,6 +14,11 @@ describe("WCAG AA in every built-in theme", () => {
     expect(failures).toEqual([]);
   });
 
+  // plan 465: a palette that draws a scene has a sidebar of another lightness than its page, held to what that needs too
+  it.each(THEMES.filter((t) => t.scene).map((t) => [t.id, t] as const))("%s holds the sidebar-ground pairs (plan 465)", (_id, theme) => {
+    expect(contrastFailures(theme, SIDEBAR_GROUND_PAIRS).map((f) => `${f.pair} = ${f.ratio} (needs ${f.min})`)).toEqual([]);
+  });
+
   it.each(["lumen-light", "lumen-dark", "atelier-light", "atelier-dark", "relief-light", "relief-dark"])("%s keeps its star readable on hovered, selected and checked rows", (id) => {
     expect(contrastFailures(THEMES.find((t) => t.id === id)!, STAR_ON_ROWS)).toEqual([]);
   });

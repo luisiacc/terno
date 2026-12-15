@@ -5,6 +5,8 @@ export const GENERATED_HEADER = "/* Generated from packages/ui/src/themes/regist
 
 function block(theme: Theme, selector: string): string {
   const lines = [`  color-scheme: ${theme.mode};`, ...THEME_TOKENS.map((k) => `  --${k}: ${theme.tokens[k]};`)];
+  // plan 465: a scene's own colours, in its palette's block alone (no other palette pays for them)
+  for (const [k, v] of Object.entries(theme.sceneColors ?? {})) lines.push(`  --scene-${k}: ${v};`);
   return `${selector} {\n${lines.join("\n")}\n}`;
 }
 

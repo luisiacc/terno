@@ -5137,6 +5137,9 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   // @ui
   "ui.theme.ternoLight": "Terno claro",
   "ui.theme.ternoDark": "Terno oscuro",
+  "ui.theme.firstSnow": "Primera nevada",
+  "ui.theme.glassBauble": "Bola de cristal",
+  "ui.theme.group.christmas": "Navidad",
   "ui.command.title": "Paleta de comandos",
   "ui.command.description": "Busca un comando para ejecutar…",
   "ui.command.navigate": "Navegar",

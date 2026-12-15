@@ -5207,6 +5207,10 @@ It contains none of your mail, contacts, settings or keys.
   // @ui
   "ui.theme.ternoLight": "Terno Light",
   "ui.theme.ternoDark": "Terno Dark",
+  // plan 465: the Christmas palettes, and their group at the top of the light palettes in December
+  "ui.theme.firstSnow": "First Snow",
+  "ui.theme.glassBauble": "Glass Bauble",
+  "ui.theme.group.christmas": "Christmas",
   "ui.command.title": "Command palette",
   "ui.command.description": "Search for a command to run…",
   "ui.command.navigate": "Navigate",

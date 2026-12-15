@@ -1,24 +1,26 @@
 import { BUILTIN_THEMES, CATEGORY_COLORS, customThemeSchema, DEFAULT_THEME, THEME_TOKENS } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { composite, contrast, oklchToRgb, parseColor } from "./color";
-import { builtinTheme, glassAlpha, resolveCustomTheme, THEMES, themesFor } from "./registry";
+import { builtinTheme, CHRISTMAS_THEMES, glassAlpha, resolveCustomTheme, SCENES, themeGroups, THEMES, themesFor } from "./registry";
 
 describe("theme registry", () => {
   it("matches core's built-in list, in order, with unique ids", () => {
     expect(THEMES.map((t) => ({ id: t.id, mode: t.mode }))).toEqual(BUILTIN_THEMES.map((t) => ({ id: t.id, mode: t.mode })));
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
-    expect(themesFor("light")).toHaveLength(11);
+    expect(themesFor("light")).toHaveLength(13);
     expect(themesFor("dark")).toHaveLength(13);
   });
 
   it("draws every palette's sidebar in the page's own inks and fills, so plan 465's sidebar tokens changed nothing", () => {
-    for (const t of THEMES) {
+    // (the palettes that draw a scene have a sidebar of their own lightness, in inks of its own)
+    for (const t of THEMES.filter((t) => !t.scene)) {
       const k = t.tokens;
       expect(k["sidebar-muted"], t.id).toBe(k["muted-foreground"]);
       expect(k["sidebar-count"], t.id).toBe(k["unread-ink"]);
       expect(k["sidebar-destructive-ink"], t.id).toBe(k["destructive-ink"]);
       expect(k["sidebar-field"], t.id).toBe(k.field);
       expect(k["sidebar-ghost"], t.id).toBe(k.muted);
+      expect(k["sidebar-unread"], t.id).toBe(k.unread);
       // the strong ink on the sidebar (Settings' heading, a hovered control) is the page's ink
       expect(k["sidebar-accent-foreground"], t.id).toBe(k.foreground);
       expect(k["sidebar-ring"], t.id).toBe(k.ring);
@@ -244,5 +246,43 @@ describe("plan 66: a hovered sidebar row", () => {
   it("follows a custom theme's own selected fill", () => {
     const t = resolveCustomTheme({ id: "custom-x", name: "X", mode: "light", extends: "terno-light", tokens: { "sidebar-accent": "oklch(0.9 0.02 250)" } })!;
     expect(t.tokens["sidebar-hover"]).toBe("oklch(0.9 0.02 250 / 0.6)");
+  });
+});
+
+describe("plan 465: the Christmas palettes", () => {
+  const ids = (ts: { id: string }[]) => ts.map((t) => t.id);
+  const at = (y: number, m: number, d: number) => new Date(y, m, d, 12).getTime();
+
+  it("are light only, each with a scene of its own, and no other palette has one", () => {
+    expect(CHRISTMAS_THEMES).toEqual(["first-snow-light", "glass-bauble-light"]);
+    for (const id of CHRISTMAS_THEMES) expect(builtinTheme(id)?.mode).toBe("light");
+    expect(THEMES.filter((t) => t.scene).map((t) => [t.id, t.scene])).toEqual([["first-snow-light", "first-snow"], ["glass-bauble-light", "glass-bauble"]]);
+    expect([...new Set(THEMES.flatMap((t) => (t.scene ? [t.scene] : [])))].sort()).toEqual([...SCENES].sort());
+  });
+
+  it("lead the light palettes under their own group in December, any year", () => {
+    for (const now of [at(2026, 11, 1), at(2027, 11, 31)]) {
+      const [christmas, rest] = themeGroups("light", now);
+      expect(christmas!.id).toBe("christmas");
+      expect(ids(christmas!.themes)).toEqual(CHRISTMAS_THEMES);
+      expect(rest!.id).toBe("all");
+      expect(ids(rest!.themes)).toEqual(ids(themesFor("light")).filter((id) => !CHRISTMAS_THEMES.includes(id)));
+    }
+  });
+
+  it("are at the end of the one light list the rest of the year, and never among the dark ones", () => {
+    for (const now of [at(2026, 10, 30), at(2027, 0, 1)]) {
+      const groups = themeGroups("light", now);
+      expect(groups).toHaveLength(1);
+      expect(ids(groups[0]!.themes).slice(-2)).toEqual(CHRISTMAS_THEMES);
+    }
+    const dark = themeGroups("dark", at(2026, 11, 24));
+    expect(dark).toHaveLength(1);
+    expect(ids(dark[0]!.themes)).toEqual(ids(themesFor("dark")));
+  });
+
+  it("a custom palette over one draws no scene", () => {
+    const custom = resolveCustomTheme({ id: "mine", name: "Mine", mode: "light", extends: "first-snow-light", tokens: { primary: "#112233" } } as never);
+    expect(custom.scene).toBeUndefined();
   });
 });

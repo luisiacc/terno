@@ -53,7 +53,13 @@ export interface ThemeInput {
   cats: readonly [string, string, string, string, string, string, string, string];
   /** any derived token, set explicitly */
   overrides?: Partial<Record<ThemeToken, string>>;
+  /** plan 465: a drawing in the sidebar (the Christmas palettes), and the colours only it uses, as `--scene-<name>` */
+  scene?: { id: SceneId; colors: Record<string, string> };
 }
+
+/** Plan 465: the drawings a palette may put in its sidebar (apps/web's sidebar-scene/) */
+export const SCENES = ["first-snow", "glass-bauble"] as const;
+export type SceneId = (typeof SCENES)[number];
 
 export interface Theme {
   id: string;
@@ -62,6 +68,9 @@ export interface Theme {
   vibrancy: boolean;
   /** every token, as a CSS color */
   tokens: Record<ThemeToken, string>;
+  /** plan 465: the sidebar's drawing, and its own colours (CSS colors, by name: `--scene-<name>` in the palette's block) */
+  scene?: SceneId;
+  sceneColors?: Record<string, string>;
 }
 
 const p = parseColor;
@@ -323,6 +332,8 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   def("sidebar-field", () => withAlpha(o("sidebar-accent-foreground"), FIELD_WASH));
   // a quiet (ghost) button's hover and open fill on the sidebar
   def("sidebar-ghost", () => o("muted"));
+  // a dot on the sidebar that marks something waiting (the Ask row's): the unread dot's own colour
+  def("sidebar-unread", () => o("unread"));
   // plan 137: an unchecked box's edge and an off switch's track; `input` also tints fields, so a palette that holds these to 3:1 sets this instead
   def("control-edge", () => o("input"));
   def("control-edge-hover", () => withAlpha(o("foreground"), 0.3));
@@ -386,7 +397,12 @@ const BUILTIN_INPUTS = new Map<string, ThemeInput>();
 
 export function defineTheme(input: ThemeInput): Theme {
   BUILTIN_INPUTS.set(input.id, input);
-  return { id: input.id, name: input.name, mode: input.mode, vibrancy: input.vibrancy, tokens: derive(input) };
+  const theme: Theme = { id: input.id, name: input.name, mode: input.mode, vibrancy: input.vibrancy, tokens: derive(input) };
+  if (input.scene) {
+    theme.scene = input.scene.id;
+    theme.sceneColors = Object.fromEntries(Object.entries(input.scene.colors).map(([k, v]) => [k, formatOklch(p(v))]));
+  }
+  return theme;
 }
 
 type Cats = ThemeInput["cats"];
@@ -796,6 +812,124 @@ export const THEMES: readonly Theme[] = [
     // the raised controls' lit top edge and their shadows (designs/depth.ts) are stronger than the flat palettes'
     overrides: { "sidebar-foreground": "#4A4A4A", "sidebar-glyph": "#4A4A4A", "sidebar-accent-foreground": "#1F1F1F", "control-edge": "#858585", "control-edge-hover": "#565656", highlight: "1 0 0 / 60%", "shadow-color": "0 0 0 / 16%", overlay: "0 0 0 / 24%" },
   }),
+  // plan 465 (the owner picked Astra's round-2 pair, light only): First Snow, a deep evergreen sidebar beside a white page,
+  // its chosen item a deep crimson (as soft a step off the green as plan 173 holds light selections to), gold counts and
+  // ring, and a snowy hillside with a decorated fir drawn at its foot. The sidebar's own inks carry everything on it
+  defineTheme({
+    id: "first-snow-light",
+    name: "First Snow",
+    mode: "light",
+    vibrancy: false,
+    tokens: {
+      background: "#FFFFFC",
+      foreground: "#182820",
+      pane: "#F9FCF9",
+      card: "#FFFFFF",
+      popover: "#FFFFFC",
+      sidebar: "#084930",
+      muted: "#EBF3ED",
+      "muted-foreground": "#4C6155",
+      accent: "#DEEFE4",
+      "accent-foreground": "#154B36",
+      border: "0.22 0.01 75 / 16%",
+      input: "0.22 0.01 75 / 20%",
+      primary: "#BE1B31",
+      "primary-foreground": "#FFFFFF",
+      destructive: "#B72B24",
+      success: "#206E40",
+      unread: "#C8192B",
+      star: "#A36B00",
+      "row-hover": "#EDF5EF",
+      // a step lighter than Astra's #CEEAD8: plan 173's ceiling for a light palette's open row
+      "row-selected": "#D3EEDD",
+      "row-selected-foreground": "#0C3A27",
+      // Astra's #AD1930, deepened to plan 173's soft step off the green (a crimson still plainly red beside it)
+      "sidebar-accent": "#93152A",
+    },
+    // Astra's hues, each at the lightness that holds 3:1 on the white page and on the green sidebar at once (a dot or diamond is on both)
+    cats: cats(".665 .135 333 | .655 .123 83 | .64 .122 126 | .635 .105 164 | .64 .097 218 | .655 .076 60 | .66 .127 291 | .65 .031 253"),
+    overrides: {
+      "sidebar-foreground": "#F8FFF7",
+      "sidebar-glyph": "#B9E1CA",
+      "sidebar-accent-foreground": "#FFFFFF",
+      "sidebar-primary": "#FFE59C",
+      "sidebar-primary-foreground": "#0C3A27",
+      "sidebar-primary-ink": "#FFE59C",
+      "sidebar-muted": "#F5EEDD",
+      "sidebar-count": "#FFE59C",
+      "sidebar-unread": "#FFE59C",
+      "sidebar-destructive-ink": "#FFB4A9",
+      "sidebar-ghost": "#13573B",
+      "sidebar-ring": "#FFE59C",
+      "menu-highlight": "#DDEDE2",
+      "draft-foreground": "#154B36",
+      // links in the evergreen: a red link reads as an error beside red Send and unread
+      link: "#006A41",
+      ring: "#AE1930",
+      "unread-ink": "#C8192B",
+    },
+    scene: {
+      id: "first-snow",
+      colors: { snow: "#E5F8EE", ice: "#B1DACB", grove: "#347862", pine: "#199364", shade: "#035134", berry: "#ED2634", gold: "#FFE59C", glint: "#FFF4CF" },
+    },
+  }),
+  // plan 465: Glass Bauble, a mint sidebar and a snow globe on a red ribbon: a faceted fir under glass, its gold star tipping
+  // out of the globe, on a red velvet base
+  defineTheme({
+    id: "glass-bauble-light",
+    name: "Glass Bauble",
+    mode: "light",
+    vibrancy: false,
+    tokens: {
+      background: "#FFFFFF",
+      foreground: "#152522",
+      pane: "#FAFDFC",
+      card: "#FFFFFF",
+      popover: "#FFFFFF",
+      sidebar: "#D0EFE2",
+      muted: "#E8F3EF",
+      "muted-foreground": "#475E56",
+      accent: "#D4F0E1",
+      "accent-foreground": "#06482F",
+      border: "0.22 0.01 75 / 16%",
+      input: "0.22 0.01 75 / 20%",
+      primary: "#BC1430",
+      "primary-foreground": "#FFFFFF",
+      destructive: "#B72B24",
+      success: "#206E40",
+      unread: "#C40F2B",
+      star: "#A36B00",
+      "row-hover": "#EAF5F1",
+      // lighter than Astra's #C0EBD7 and #8DD6B3: plan 173's ceiling for a light palette's selections
+      "row-selected": "#CDF0E0",
+      "row-selected-foreground": "#063E28",
+      "sidebar-accent": "#A6E0C6",
+    },
+    cats: cats(".516 .134 333 | .516 .113 83 | .517 .119 126 | .508 .11 164 | .52 .097 218 | .458 .07 60 | .511 .122 291 | .51 .031 253"),
+    overrides: {
+      "sidebar-foreground": "#154A37",
+      "sidebar-glyph": "#126444",
+      "sidebar-accent-foreground": "#003E28",
+      "sidebar-primary": "#8F0C28",
+      "sidebar-primary-ink": "#8F0C28",
+      "sidebar-muted": "#284F40",
+      "sidebar-count": "#8F0C28",
+      "sidebar-ring": "#8F0C28",
+      "menu-highlight": "#D7EDE4",
+      "draft-foreground": "#06482F",
+      link: "#006442",
+      ring: "#09643F",
+      "unread-ink": "#C40F2B",
+    },
+    scene: {
+      id: "glass-bauble",
+      colors: {
+        drift: "#D5F3EC", glass: "#A1DACA", shine: "#EFFFF9", snow: "#F8FFFF", edge: "#00583A", fir: "#12905B", fold: "#006A40", rim: "#FFFEF4",
+        lacquer: "#D3132F", "red-dark": "#870F23", "red-light": "#F33A45", "gem-light": "#FF9383", "gem-dark": "#9D0015",
+        "gold-dark": "#A6690B", gold: "#F6BA36", "gold-light": "#FFE598", "gold-pale": "#FFEFBA", "gold-deep": "#C7830C", cap: "#FFDE8F", white: "#FFFFFF", facet: "#9BFFBE",
+      },
+    },
+  }),
   defineTheme({
     id: "terno-dark",
     name: "Terno Dark",
@@ -1173,6 +1307,8 @@ export function themeName(theme: Pick<Theme, "id" | "name">): string {
   // the style it belongs to has a Spanish name; its colors go by the same one
   if (theme.id === "graphite-light" || theme.id === "graphite-dark") return t("design.graphite");
   if (theme.id === "relief-light" || theme.id === "relief-dark") return t("design.relief");
+  if (theme.id === "first-snow-light") return t("ui.theme.firstSnow");
+  if (theme.id === "glass-bauble-light") return t("ui.theme.glassBauble");
   return theme.name;
 }
 
@@ -1182,6 +1318,28 @@ export function builtinTheme(id: string): Theme | undefined {
 
 export function themesFor(mode: ThemeMode): Theme[] {
   return THEMES.filter((t) => t.mode === mode);
+}
+
+/** Plan 465: the Christmas palettes (light only), a group of their own at the top of the light palettes in December */
+export const CHRISTMAS_THEMES: readonly string[] = ["first-snow-light", "glass-bauble-light"];
+
+export interface ThemeGroup {
+  /** "christmas" gets a heading; "all" is the palettes as they've always been listed */
+  id: "christmas" | "all";
+  themes: Theme[];
+}
+
+/**
+ * A picker's palettes for `mode`, in groups: in December (the local month at `now`) the light palettes start with the
+ * Christmas group, then the rest; the rest of the year they're one list, the Christmas palettes at its end (core's order)
+ */
+export function themeGroups(mode: ThemeMode, now: number = Date.now()): ThemeGroup[] {
+  const all = themesFor(mode);
+  if (mode !== "light" || new Date(now).getMonth() !== 11) return [{ id: "all", themes: all }];
+  return [
+    { id: "christmas", themes: all.filter((t) => CHRISTMAS_THEMES.includes(t.id)) },
+    { id: "all", themes: all.filter((t) => !CHRISTMAS_THEMES.includes(t.id)) },
+  ];
 }
 
 /** A custom theme over its built-in base: its tokens, then everything derived from them that it didn't set. */

@@ -84,7 +84,7 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   // dot, a quiet button hovered (its words in the sidebar's strong ink, a toggle's quiet ink at rest) and the update pill
   // when it's loud (its words on the sidebar's accent)
   ...(["sidebar-accent-foreground", "sidebar-muted"] as const).map((fg): ContrastPair => ({ fg, bg: "sidebar-field", min: 4.5, overToken: "sidebar" })),
-  ...ui("unread", ["sidebar"]),
+  ...ui("sidebar-unread", ["sidebar"]),
   ...text("sidebar-accent-foreground", ["sidebar-ghost"]),
   ...text("sidebar-muted", ["sidebar-ghost"]),
   ...text("sidebar-primary-foreground", ["sidebar-primary"]),

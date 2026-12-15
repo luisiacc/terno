@@ -119,6 +119,8 @@ export const THEME_TOKENS = [
   "sidebar-destructive-ink",
   "sidebar-field",
   "sidebar-ghost",
+  // the Ask row's waiting dot, a fill on the sidebar (the unread dot's colour by default)
+  "sidebar-unread",
   // plan 94: a filled (primary) button under the pointer, a visible step whose text still reads
   "primary-hover",
   // plan 125: BoardUI's danger button, solid: its text, and the lower stop of its top light
@@ -152,6 +154,9 @@ export const BUILTIN_THEMES = [
   { id: "luma-light", mode: "light" },
   { id: "graphite-light", mode: "light" },
   { id: "relief-light", mode: "light" },
+  // plan 465: the Christmas palettes, light only (each draws a scene in its sidebar)
+  { id: "first-snow-light", mode: "light" },
+  { id: "glass-bauble-light", mode: "light" },
   { id: "terno-dark", mode: "dark" },
   { id: "dracula", mode: "dark" },
   { id: "monokai", mode: "dark" },
