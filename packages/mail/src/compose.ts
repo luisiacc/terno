@@ -42,6 +42,9 @@ export async function buildRaw(p: SendPayload, options: { keepBcc?: boolean; now
     text: streamedText(p.text, options.smtp),
     // with html, MailComposer writes multipart/alternative: the text first, the HTML last (the preferred one)
     ...(p.html ? { html: streamedText(p.html, options.smtp) } : {}),
+    // plan 460: the REPLY as one more alternative, base64 (RFC 6047 §2.5), as bytes so its CRLF lines (RFC 5545 §3.1) stay
+    // as they are; not `icalEvent`, which also attaches it as a file
+    ...(p.calendar ? { alternatives: [{ contentType: `text/calendar; method=${p.calendar.method}; charset=utf-8`, content: Buffer.from(p.calendar.ics, "utf8"), contentTransferEncoding: "base64" as const }] } : {}),
     messageId: `<${p.messageId}>`,
     inReplyTo: p.inReplyTo ? `<${p.inReplyTo}>` : undefined,
     references: p.references.length ? p.references.map((r) => `<${r}>`).join(" ") : undefined,

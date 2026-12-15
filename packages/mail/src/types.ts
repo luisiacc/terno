@@ -15,6 +15,11 @@ export interface SendPayload {
   text: string;
   /** plan 16: the text/html alternative (a rich draft); absent: a single text/plain part, as before */
   html?: string;
+  /**
+   * plan 460: an iTIP REPLY (RFC 6047 §2.4), the last alternative beside the text: `text/calendar; method=REPLY`. The
+   * backend builds it from its own copy of the invitation (`invitations.answer`), never from what a renderer sends.
+   */
+  calendar?: { method: "REPLY"; ics: string };
   /** Persisted as immutable refs; dispatch resolves dataBase64 before submission. */
   attachments?: (import("@terno/core").AttachmentRef & { dataBase64?: string })[];
   /** RFC Message-ID we generated, without angle brackets */

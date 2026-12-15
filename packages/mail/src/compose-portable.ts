@@ -140,16 +140,20 @@ export async function buildRawPortable(p: SendPayload, options: { now?: Date; sm
   const files = attachments.filter((a) => !inline.includes(a));
   const mixed = files.length ? boundary(p.messageId) + "mixed" : null;
   const related = inline.length ? boundary(p.messageId) + "related" : null;
-  const alternative = p.html ? boundary(p.messageId) + "alt" : null;
+  // plan 460: an iTIP REPLY is the last alternative (RFC 6047 §2.4), after the text and any HTML
+  const alternative = p.html || p.calendar ? boundary(p.messageId) + "alt" : null;
   const alternativeHeaders = alternative ? [`Content-Type: multipart/alternative; boundary="${alternative}"`] : ["Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64"];
   const contentHeaders = related ? [`Content-Type: multipart/related; type="multipart/alternative"; boundary="${related}"`] : alternativeHeaders;
   write([...headers, ...(mixed ? [`Content-Type: multipart/mixed; boundary="${mixed}"`] : contentHeaders)].join(CRLF) + CRLF + CRLF);
   if (mixed) write(`--${mixed}` + CRLF + contentHeaders.join(CRLF) + CRLF + CRLF);
   if (related) write(`--${related}` + CRLF + alternativeHeaders.join(CRLF) + CRLF + CRLF);
   if (alternative) {
-    for (const [type, content] of [["text/plain", p.text], ["text/html", p.html!]]) {
-      write(`--${alternative}` + CRLF + `Content-Type: ${type}; charset=utf-8` + CRLF + "Content-Transfer-Encoding: base64" + CRLF + CRLF);
-      await writeFolded(textBase64(content!), write);
+    const parts: [string, string][] = [["text/plain; charset=utf-8", p.text]];
+    if (p.html) parts.push(["text/html; charset=utf-8", p.html]);
+    if (p.calendar) parts.push([`text/calendar; method=${oneLine(p.calendar.method)}; charset=utf-8`, p.calendar.ics]);
+    for (const [type, content] of parts) {
+      write(`--${alternative}` + CRLF + `Content-Type: ${type}` + CRLF + "Content-Transfer-Encoding: base64" + CRLF + CRLF);
+      await writeFolded(textBase64(content), write);
       write(CRLF);
     }
     write(`--${alternative}--`);
