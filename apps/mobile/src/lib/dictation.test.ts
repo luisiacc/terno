@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SpeechEvents, SpeechPermission, TernoSpeechNative } from "../../modules/terno-speech";
-import { DictationSession, spaced } from "./dictation";
+import { DictationSession, FINISH_MS, spaced } from "./dictation";
 
 /** the speech module, played by the test: permission answers, start's outcome, and the events it sends */
 function fakeSpeech(o: { permission?: SpeechPermission; request?: SpeechPermission; available?: boolean | Error; start?: Error & { code?: string } } = {}) {
@@ -116,30 +116,61 @@ describe("DictationSession", () => {
     expect([...a.committed, ...b.committed]).toEqual([]);
   });
 
-  it("stop keeps the ghost as a phrase, at once, and a late final of it is dropped", async () => {
+  it("Done finishes gracefully: the recognizer's last final goes in, never the shorter ghost (Codex's code review, 4)", async () => {
     const speech = fakeSpeech();
     const { s, committed } = session(speech);
     await s.start();
     const id = speech.session;
-    speech.send("partial", { session: id, phrase: 1, text: "see you then" });
+    speech.send("partial", { session: id, phrase: 1, text: "see you" });
     s.stop();
+    expect(speech.native.stop).toHaveBeenCalledTimes(1);
+    expect(speech.native.cancel).not.toHaveBeenCalled();
+    expect(s.state.phase).toBe("finishing");
+    speech.send("final", { session: id, phrase: 1, text: "see you then" });
+    speech.send("end", { session: id, reason: "stopped" });
     expect(committed).toEqual(["see you then"]);
     expect(s.state).toEqual({ phase: "idle", ghost: "", level: 0, code: null });
-    expect(speech.native.cancel).toHaveBeenCalledTimes(1);
-    speech.send("final", { session: id, phrase: 1, text: "See you then." });
-    expect(committed).toEqual(["see you then"]);
   });
 
-  it("settle is stop, for Send and Close; with nothing heard it commits nothing", async () => {
+  it("a final that never comes: the ghost stands for it after FINISH_MS; flush keeps it at once", async () => {
+    vi.useFakeTimers();
+    try {
+      const speech = fakeSpeech();
+      const { s, committed } = session(speech);
+      await s.start();
+      speech.send("partial", { session: speech.session, phrase: 1, text: "see you then" });
+      const settled = vi.fn();
+      void s.settle().then(settled);
+      await vi.advanceTimersByTimeAsync(FINISH_MS - 1);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(committed).toEqual(["see you then"]);
+      expect(settled).toHaveBeenCalled();
+      expect(speech.native.cancel).toHaveBeenCalledTimes(1);
+
+      const b = session(speech);
+      await b.s.start();
+      speech.send("partial", { session: speech.session, phrase: 1, text: "right away" });
+      b.s.flush();
+      expect(b.committed).toEqual(["right away"]);
+      expect(b.s.state.phase).toBe("idle");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settle with nothing heard commits nothing and resolves", async () => {
     const speech = fakeSpeech();
     const { s, committed } = session(speech);
     await s.start();
-    speech.send("partial", { session: speech.session, phrase: 1, text: "  " });
-    s.settle();
+    const id = speech.session;
+    speech.send("partial", { session: id, phrase: 1, text: "  " });
+    const done = s.settle();
+    speech.send("end", { session: id, reason: "stopped" });
+    await done;
     expect(committed).toEqual([]);
     expect(s.state.phase).toBe("idle");
-    s.settle();
-    expect(speech.native.cancel).toHaveBeenCalledTimes(1);
+    await s.settle();
   });
 
   it("cancel drops the ghost", async () => {

@@ -3,7 +3,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fakeEngine, settle } from "../test/fake-engine";
-import { prepares, ReplyCard, type ReplyContext } from "./ai-replies";
+import { answersShown, prepares, ReplyCard, type ReplyContext } from "./ai-replies";
 import { composer } from "./composer";
 import { landReply } from "./reply-land";
 
@@ -223,5 +223,20 @@ describe("Use and a pill land in the reply composer (plan 339 on the phone)", ()
     expect(c.changed()).toBe(1);
     expect(c.calls.at(-1)!.params).toMatchObject({ action: "restore", revision: 2 });
     expect(c.card.state).toMatchObject({ phase: "ready", row: { revision: 3 } });
+  });
+});
+
+describe("the answers under the last message (plan 462 §5)", () => {
+  const ready = { phase: "ready" as const, row: row() };
+  const free = { composing: false, closing: false, drafted: false };
+  it("show a ready reply only, and never while drafting: the composer on it, a close still storing, a draft, drafts not read yet", () => {
+    expect(answersShown(ready, free)).toBe(ready);
+    expect(answersShown({ phase: "writing", text: "Sí" }, free)).toBeNull();
+    expect(answersShown(null, free)).toBeNull();
+    expect(answersShown(ready, { ...free, composing: true })).toBeNull();
+    // Codex's code review, 9: a reply closed by hand is still being stored, then the drafts are read again
+    expect(answersShown(ready, { ...free, closing: true })).toBeNull();
+    expect(answersShown(ready, { ...free, drafted: null })).toBeNull();
+    expect(answersShown(ready, { ...free, drafted: true })).toBeNull();
   });
 });

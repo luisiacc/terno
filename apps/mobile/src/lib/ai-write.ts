@@ -141,6 +141,12 @@ export class WriteSession {
   private before: Before | null = null;
   /** the words it last put in the body */
   private written: string | null = null;
+  /** the body as the last ask was made over it: Try Again over other words asks again from them (Codex's code review, 6) */
+  private askedOver: string | null = null;
+  /** the body Improve's suggestion was written for: Use over other words is refused (Codex's code review, 6) */
+  private suggestionFor: string | null = null;
+  /** bodies read as a note for the AI (the fast model's verdict, or written from as one): Send asks before sending one (Codex's code review, 2) */
+  private readonly notes = new Set<string>();
   /** an edited Undo's words, until the draft moves on */
   private undone: Undone | null = null;
   /** the prepared reply this draft was opened from, and how to give it back */
@@ -226,6 +232,7 @@ export class WriteSession {
       // the body changed while it was read: nothing is written from words no longer there
       if (this.draft.fields.bodyText !== d.bodyText) return;
       const settled = settleBody({ ...read, maybe } as BodyRead, verdict);
+      if (settled.action === "write") this.noteOf(d.bodyText);
       this.act(settled.action, settled.gaps, now);
     };
     this.rpc.call("ai.readDraft", params).then(
@@ -239,7 +246,10 @@ export class WriteSession {
   private act(action: "oneTap" | "write" | "fill" | "expand", gaps: readonly BodyGap[], now: WriteNow): boolean {
     const body = this.draft.fields.bodyText;
     if (action === "oneTap") return this.write({ op: { kind: "oneTap" } }, now);
-    if (action === "write") return this.write({ op: { kind: "note", note: body } }, now);
+    if (action === "write") {
+      this.noteOf(body);
+      return this.write({ op: { kind: "note", note: body } }, now);
+    }
     if (action === "fill") return this.write({ op: { kind: "fill", text: body, gaps: gaps.slice(0, FILL_GAPS_MAX).map(({ from, to }) => ({ from, to })) } }, now);
     return this.write({ op: { kind: "improve" } }, now);
   }
@@ -268,6 +278,7 @@ export class WriteSession {
     this.last = ask;
     const requestId = this.o.uuid();
     const fields = this.draft.fields;
+    this.askedOver = fields.bodyText;
     this.request = requestId;
     this.streamed = "";
     this.pace = PACE_START;
@@ -300,7 +311,10 @@ export class WriteSession {
         this.landing = {
           done: { text: result.text, subject: result.subject, cutOff: result.stop === "length" },
           land: (done) => {
-            if (into === "suggestion") return this.set({ ...this.base(), suggestion: done.text, cutOff: done.cutOff });
+            if (into === "suggestion") {
+              if (op.kind === "improve") this.suggestionFor = fields.bodyText;
+              return this.set({ ...this.base(), suggestion: done.text, cutOff: done.cutOff });
+            }
             if (!this.put(done.text, done.subject)) return this.fail(t("errors.ai.draftFailed"));
             this.set({ ...this.base(), canUndo: true, cutOff: done.cutOff, last: "write" });
             ask.written?.();
@@ -330,17 +344,38 @@ export class WriteSession {
       this.fail(other);
       return false;
     }
+    // words the ask carried (a note, a fill's text, a refinement of the body) changed since: asked again from the body as
+    // it is now, never the old words (Codex's code review, 6)
+    const kind = this.last.op.kind;
+    if (this.askedOver !== null && this.draft.fields.bodyText !== this.askedOver && (kind === "note" || kind === "fill" || (kind === "refine" && this.s.suggestion === null))) {
+      if (kind === "refine") {
+        this.set({ ...this.base() });
+        return false;
+      }
+      this.set({ ...this.base() });
+      return this.press(now);
+    }
     return this.write(this.last, now);
+  }
+
+  /** whether this body was read as a note for the AI, by the fast model or by being written from (plan 462 Codex 1, 2) */
+  isNote(body: string): boolean {
+    return this.notes.has(body.trim());
+  }
+
+  private noteOf(body: string): void {
+    if (this.notes.size > 20) this.notes.clear();
+    this.notes.add(body.trim());
   }
 
   /** Stop: the request ends (a read too, or a stream running out), and the draft stays as it was */
   stop(): void {
     const requestId = this.request;
     if (!requestId || !this.writing) return;
-    const reading = this.s.phase === "reading";
     this.finish();
     this.set({ ...this.base() });
-    if (!reading) void this.rpc.call("ai.cancel", { requestId }).catch(() => {});
+    // a read too: the backend lets the fast model's request go (Codex's code review, 10)
+    void this.rpc.call("ai.cancel", { requestId }).catch(() => {});
   }
 
   /** The failure or the wait read: back to the draft */
@@ -352,6 +387,11 @@ export class WriteSession {
   useSuggestion(): boolean {
     const text = this.s.suggestion;
     if (text === null || this.writing || this.ended) return false;
+    // written for other words than the body's now: it goes, and nothing is overwritten
+    if (this.suggestionFor !== null && this.draft.fields.bodyText !== this.suggestionFor) {
+      this.set({ ...this.base(), suggestion: null });
+      return false;
+    }
     if (!this.put(text, null)) return false;
     this.set({ ...this.base(), suggestion: null, canUndo: true, last: "write" });
     this.last?.written?.();
@@ -427,7 +467,7 @@ export class WriteSession {
   end(closed: "discarded" | "kept" | "deleted" | "sent"): void {
     if (this.ended) return;
     this.ended = true;
-    if (this.s.phase === "writing" && this.request) void this.rpc.call("ai.cancel", { requestId: this.request }).catch(() => {});
+    if (this.writing && this.request) void this.rpc.call("ai.cancel", { requestId: this.request }).catch(() => {});
     this.finish();
     this.off?.();
     this.off = null;
@@ -492,8 +532,10 @@ export class WriteSession {
       this.finish();
       return land.land(land.done);
     }
-    // more to let out: another frame
-    if (this.shown.length < target.length || land) this.schedule();
+    // more to let out: another frame; caught up with a stream that's paused (a word still arriving), none until the next
+    // delta (Codex's code review, 11)
+    if (land || (this.paced && this.pace.budget < target.length)) this.schedule();
+    else this.lastFrame = 0;
   }
 
   /** A fill's result: each gap's words in place, in one edit, against the text it was asked over */

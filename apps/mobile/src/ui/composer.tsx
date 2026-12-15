@@ -166,9 +166,11 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     }
     wasWriting.current = writingNow;
   }, [ai, write, session]);
-  /** a reply opens with the caret in the body, once: the body drawn again after the AI wrote doesn't take the keyboard back */
-  const [opening, setOpening] = useState(true);
-  useEffect(() => setOpening(false), []);
+  /** a reply opens with the caret in the body; once the AI has written, the body drawn again doesn't take the keyboard back */
+  const [aiWrote, setAiWrote] = useState(false);
+  useEffect(() => {
+    if (writing) setAiWrote(true);
+  }, [writing]);
   /** the page follows the words as they're written, unless the user scrolled away */
   const follow = useRef(true);
   useEffect(() => {
@@ -176,12 +178,29 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   }, [writing]);
   /** ✕ on the refinements: hidden for the text it was closed on */
   const [refineClosedOn, setRefineClosedOn] = useState<string | null>(null);
-  // the AI changed the draft (its words, an Undo): what's on screen follows
-  useEffect(() => write.subscribe(() => setF(session.fields)), [write, session]);
+  // a new run offers its refinements again, even if it wrote the same words
+  useEffect(() => {
+    if (writing) setRefineClosedOn(null);
+  }, [writing]);
   // plan 382 §5: snippets go in at the caret from the bar on the keyboard, with an Undo there (the snack is under this sheet)
   const lists = useWriting();
   const snippets = useWatched(lists.snippetCells.list);
+  /** the body as this screen last set it: a change from elsewhere (the AI) moves the caret to its end */
+  const f0 = useRef(f.bodyText);
   const selection = useRef({ start: f.bodyText.length, end: f.bodyText.length });
+  // the AI changed the draft (its words, an Undo): what's on screen follows, and the caret is at the end of the new
+  // words, where a phrase dictated next goes (not where it was in the words they replaced)
+  useEffect(
+    () =>
+      write.subscribe(() => {
+        const next = session.fields;
+        const end = next.bodyText.length;
+        if (next.bodyText !== f0.current) selection.current = { start: end, end };
+        f0.current = next.bodyText;
+        setF(next);
+      }),
+    [write, session],
+  );
   const bodyRef = useRef<TextInputInstance>(null);
   const [inserted, setInserted] = useState<{ name: string; undo: SnippetInserted["undo"] } | null>(null);
   // the list the snippets tool opens, read once this composer is
@@ -203,6 +222,9 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const edit = (patch: Partial<DraftFields>) => {
     // while it writes nothing here changes: the words are being written for the draft as it was
     if (write.writing || !session.edit(patch)) return;
+    // Improve's suggestion was for the words as they were: a snippet or a phrase changes them too (Codex's code review, 6)
+    if (patch.bodyText !== undefined) write.dropSuggestion();
+    f0.current = session.fields.bodyText;
     setF(session.fields);
     setProblem(null);
     setWrong(null);
@@ -225,23 +247,25 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   // the phone writes plain text: a rich draft's HTML would keep the old words beside the new (review, 9)
   const editBody = (bodyText: string) => {
     edit({ bodyText, ...(f.bodyHtml ? { bodyHtml: "" } : {}) });
-    // Improve's suggestion was for the words as they were (Codex 6)
-    write.dropSuggestion();
   };
-  // plan 462 §3: dictation on the device. A finished phrase goes in at the caret as one edit; the phrase still being
-  // heard is ghost text there, never in the draft
+  // plan 462 §3: dictation on the device. A finished phrase goes in at the caret as one edit, the first in place of what
+  // was selected as listening began (Codex's code review, 7); the phrase still being heard is ghost text there, never in
+  // the draft
   const heard = useRef<(text: string) => void>(() => {});
   heard.current = (text: string) => {
-    const at = Math.min(selection.current.start, session.fields.bodyText.length);
     const body = session.fields.bodyText;
-    const words = spaced(body, at, text);
-    editBody(body.slice(0, at) + words + body.slice(at));
+    const at = Math.min(selection.current.start, body.length);
+    const to = Math.min(Math.max(selection.current.end, at), body.length);
+    const words = spaced(body.slice(0, at) + body.slice(to), at, text);
+    editBody(body.slice(0, at) + words + body.slice(to));
     const caret = at + words.length;
     selection.current = { start: caret, end: caret };
   };
   const [dictation] = useState(() => new DictationSession(ternoSpeech, { locale: () => localeTag(), commit: (text) => heard.current(text) }));
   const dictated = useSyncExternalStore(useCallback((l: () => void) => dictation.subscribe(l), [dictation]), () => dictation.state);
-  const listening = dictated.phase === "listening" || dictated.phase === "asking";
+  const listening = dictated.phase === "listening" || dictated.phase === "asking" || dictated.phase === "finishing";
+  // whichever way the composer closes, what was heard goes in before the draft is stored (Codex's code review, 3)
+  useEffect(() => composer.beforeClose(open, () => dictation.flush()), [open, dictation]);
   const [micOffered, setMicOffered] = useState(false);
   useEffect(() => {
     let live = true;
@@ -279,7 +303,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") return;
       // what was heard stays (§3): it goes in before the draft is stored
-      dictation.settle();
+      dictation.flush();
       void session.flush();
     });
     return () => sub.remove();
@@ -334,7 +358,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   /** the one AI button (plan 462 §2) */
   const pressAi = () => {
     if (held) return;
-    dictation.settle();
+    dictation.flush();
     if (!write.press(now)) return;
     Keyboard.dismiss();
     setProblem(null);
@@ -349,8 +373,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
 
   const cancel = () => {
     if (held) return;
-    dictation.settle();
-    if (nothingTyped(f)) return void composer.close(open);
+    dictation.flush();
+    if (nothingTyped(session.fields)) return void composer.close(open);
     choose([{ label: t("compose.discard"), destructive: true, run: () => void composer.discard(open) }, { label: t("compose.collapse"), run: () => void composer.close(open) }]);
   };
 
@@ -381,7 +405,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
    */
   const send = async (asked: { empty?: boolean; note?: boolean } = {}, later?: Later) => {
     if (held) return;
-    dictation.settle();
+    // every word heard is in before it goes: the recognizer's last final, or the ghost (Codex's code review, 4)
+    if (dictation.listening || dictation.state.phase === "finishing") return void dictation.settle().then(() => send(asked, later));
     const d = commitRecipients();
     const bad = recipientProblem(d);
     if (bad) {
@@ -391,7 +416,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
       setProblem(null);
       return setWrong(bad);
     }
-    if (!asked.note && offered && readBody(d.bodyText, { limit: BODY_GLANCE_MAX }).kind === "instruction") {
+    if (!asked.note && offered && (readBody(d.bodyText, { limit: BODY_GLANCE_MAX }).kind === "instruction" || write.isNote(d.bodyText))) {
       Alert.alert(t("aiDraft.note.question"), undefined, [
         { text: t("common.cancel"), style: "cancel" },
         { text: t("aiDraft.note.sendAnyway"), onPress: () => void send({ ...asked, note: true }, later) },
@@ -606,13 +631,19 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
             bodyRef={bodyRef}
             text={f.bodyText}
             placeholder={t((offered ? AI_PLACEHOLDERS : PLACEHOLDERS)[f.mode])}
-            editable={!sending}
-            autoFocus={opening && (f.mode === "reply" || f.mode === "replyAll")}
+            editable={!sending && !writing}
+            autoFocus={!aiWrote && (f.mode === "reply" || f.mode === "replyAll")}
             write={write}
             ai={ai}
             now={now}
             files={files.length}
-            ghost={listening ? { at: Math.min(selection.current.start, f.bodyText.length), text: dictated.ghost } : null}
+            ghost={listening ? { at: Math.min(selection.current.start, f.bodyText.length), to: Math.min(Math.max(selection.current.end, selection.current.start), f.bodyText.length), text: dictated.ghost } : null}
+            undoHere={ai.canUndo && ai.phase === "idle" && mode.kind !== "refine" && mode.kind !== "filled"}
+            onAi={(run) => {
+              // the AI never writes over a phrase still being heard
+              dictation.flush();
+              if (!held) run();
+            }}
             onChange={editBody}
             onSelection={(sel) => void (selection.current = sel)}
             onBlur={() => void session.flush()}

@@ -28,6 +28,15 @@ export interface ReplyContext {
   mine: readonly string[];
 }
 
+/**
+ * Plan 462 §5: the reply the chips under the last message show. Only a ready one; never while drafting: the composer on
+ * the conversation, a close still storing its draft, a draft there, or the drafts not yet read (Codex's code review, 9).
+ */
+export function answersShown(reply: ReplyShown, c: { composing: boolean; closing: boolean; drafted: boolean | null }): ReplyShown {
+  if (reply?.phase !== "ready" || c.composing || c.closing || c.drafted !== false) return null;
+  return reply;
+}
+
 /** Whether a reply is prepared for this conversation as the reader shows it (the web's rules, plan 144 and 215). */
 export function prepares(detail: ThreadDetail, c: Omit<ReplyContext, "mine">, now = Date.now()): boolean {
   return c.offered && !c.preview && c.drafted === false && !c.composing && !detail.thread.inSpam && !detail.thread.inTrash && waitsForReply(detail.thread, now);

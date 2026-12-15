@@ -8,7 +8,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
-import { ReplyCard, type ReplyShown } from "../lib/ai-replies";
+import { answersShown, ReplyCard, type ReplyShown } from "../lib/ai-replies";
 import { SummaryCard, type SummaryShown } from "../lib/ai-summary";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
@@ -79,8 +79,9 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
     cards.summary.changed(sources);
   }, [cards, sources]);
   const mine = (boot?.accounts ?? []).map((a) => a.email);
-  // a composer opening or closing draws this again
+  // a composer opening, closing, or still storing its draft draws this again
   useSyncExternalStore(composer.subscribe, composer.generation);
+  const closing = useSyncExternalStore(composer.subscribe, composer.closing);
   const open = composer.current();
   // the composer's own draft isn't one beside it: a reply taken back to nothing there brings the answers back
   const drafted = drafts === null ? null : drafts.some((d) => d.id !== open?.session.stored?.id);
@@ -89,7 +90,8 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
     cards?.reply?.shows(detail, { offered: replies, preview: false, drafted, composing, mine });
   });
   const summary = useCard(cards?.summary ?? null, NOTHING);
-  const reply = useCard(cards?.reply ?? null, null);
+  // only a ready reply shows (the chips): one being written, every ~30 ms, draws nothing here (Codex's code review, 12)
+  const reply = useCard(cards?.reply ?? null, null, readyOnly);
   // plan 188: a summary that was being written and is ready says so, once (never its words as they come)
   const was = useRef(summary.kind);
   useEffect(() => {
@@ -110,17 +112,18 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
       changed: () => snack.error(t("mobile.replies.changed")),
     });
   };
-  // while drafting nothing of the reply shows (§5): the card says so too, a draft being there or the composer on it
-  const quiet = composing || drafted === true;
-  return { summary, reply: quiet ? null : reply, retry: () => cards?.summary?.retry(), answer };
+
+  return { summary, reply: answersShown(reply, { composing, closing, drafted }), retry: () => cards?.summary?.retry(), answer };
 }
 
-function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void } | null, none: S): S {
+function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void } | null, none: S, pick: (s: S) => S = (s) => s): S {
   return useSyncExternalStore(
     useCallback((l: () => void) => card?.subscribe(l) ?? (() => {}), [card]),
-    () => card?.state ?? none,
+    () => (card ? pick(card.state) : none),
   );
 }
+
+const readyOnly = (s: ReplyShown): ReplyShown => (s?.phase === "ready" ? s : null);
 
 /** The summary's card, from what it shows alone; `still` (plan 386's preview): words already there */
 export function AiCardView({ summary, onRetry, still = false }: { summary: SummaryShown; onRetry: () => void; still?: boolean }) {

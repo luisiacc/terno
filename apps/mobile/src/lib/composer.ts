@@ -61,8 +61,13 @@ let said: (closed: Closed) => void = () => {};
  */
 const settling = new Set<Promise<void>>();
 const settle = (work: Promise<void>): Promise<void> => {
-  const mine = work.finally(() => settling.delete(mine));
+  const mine = work.finally(() => {
+    settling.delete(mine);
+    // the reader's answers wait for this (plan 462, Codex's code review 9)
+    if (!settling.size) for (const l of listeners) l();
+  });
   settling.add(mine);
+  for (const l of listeners) l();
   return mine;
 };
 const settled = async (): Promise<void> => {
@@ -94,6 +99,10 @@ const bump = (): void => {
   for (const l of listeners) l();
 };
 
+/** what an open composer finishes before its draft is stored, whichever way it closes (plan 462, Codex's code review 3) */
+const finishing = new WeakMap<object, () => void>();
+const finish = (open: ComposerOpen): void => finishing.get(open.session)?.();
+
 export const composer = {
   /**
    * false: nothing opened (no account, the conversation's is gone, or the one open can't be put away now). `idle`: only
@@ -108,6 +117,7 @@ export const composer = {
     if (before && o.idle) return false;
     if (before) {
       if (held(before)) return false;
+      finish(before);
       const closed = await before.session.close();
       if (current !== before) return false;
       if (closed === "unsaved") {
@@ -157,6 +167,7 @@ export const composer = {
   close(open: ComposerOpen): Promise<void> {
     // files being added hold it, whichever way it's asked to go (a pull the sheet refused still asks; Back on Android)
     if (current?.session !== open.session || held(open)) return Promise.resolve();
+    finish(open);
     publish(null);
     return settle(
       (async () => {
@@ -179,6 +190,7 @@ export const composer = {
     const open = current;
     if (!open) return true;
     if (busy || held(open)) return false;
+    finish(open);
     publish(null);
     const closed = await open.session.close();
     bump();
@@ -211,6 +223,18 @@ export const composer = {
     open.write.end("sent");
     bump();
   },
+  /**
+   * Plan 462 §3: what the composer on screen finishes before its draft is stored, whichever way it closes (Close, a pull
+   * down, Back, another composer, another mailbox): dictation's words heard so far go in. The returned function lets go.
+   */
+  beforeClose(open: ComposerOpen, run: () => void): () => void {
+    finishing.set(open.session, run);
+    return () => {
+      if (finishing.get(open.session) === run) finishing.delete(open.session);
+    };
+  },
+  /** a close or delete is still storing its draft */
+  closing: (): boolean => settling.size > 0,
   current: (): ComposerOpen | null => current,
   busy: (): boolean => busy,
   attaching: (): boolean => attaching,

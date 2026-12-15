@@ -269,3 +269,39 @@ describe("plan 449 (Codex review 4): an Undo's draft never takes a composer's pl
     await composer.discard(composer.current()!);
   });
 });
+
+describe("plan 462: dictation's words go in however the composer closes (Codex's code review, 3, 9)", () => {
+  it("runs what the composer finishes before its draft is stored: a pull down, another composer, another mailbox", async () => {
+    const { rpc } = store();
+    const saved: string[] = [];
+    const watch = (o: NonNullable<ReturnType<typeof composer.current>>) =>
+      composer.beforeClose(o, () => {
+        o.session.edit({ bodyText: `${o.session.fields.bodyText} heard` });
+        saved.push(o.session.fields.bodyText);
+      });
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const first = composer.current()!;
+    first.session.edit({ bodyText: "pulled" });
+    watch(first);
+    const closing = composer.close(first);
+    // still storing: the reader's answers wait
+    expect(composer.closing()).toBe(true);
+    await closing;
+    expect(composer.closing()).toBe(false);
+    expect(saved).toEqual(["pulled heard"]);
+
+    await composer.open(rpc, { kind: "new" }, accounts);
+    const second = composer.current()!;
+    second.session.edit({ bodyText: "replaced" });
+    const off = watch(second);
+    await composer.open(rpc, { kind: "new" }, accounts);
+    expect(saved).toEqual(["pulled heard", "replaced heard"]);
+    off();
+
+    const third = composer.current()!;
+    third.session.edit({ bodyText: "away" });
+    watch(third);
+    expect(await composer.putAway()).toBe(true);
+    expect(saved).toEqual(["pulled heard", "replaced heard", "away heard"]);
+  });
+});

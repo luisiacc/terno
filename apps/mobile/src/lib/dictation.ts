@@ -6,12 +6,17 @@ import type { SpeechEvents, SpeechSubscription, TernoSpeechNative } from "../../
  * - `start` asks for the microphone and speech at the first use, then listens. What's being heard is `ghost` (the
  *   phrase's whole text as the recognizer revises it), never in the draft; each finished phrase goes to `commit` once,
  *   as the recognizer gave it (spacing and the caret are the composer's).
- * - `stop` and `settle` keep what was heard (the ghost too, as a phrase) and end at once; `cancel` drops the ghost.
- *   `end` is the composer going away.
+ * - `stop` finishes gracefully: the recognizer gives the phrase in progress as its final, then ends; a final that doesn't
+ *   come within `FINISH_MS` is the ghost (Codex's code review, 4). `settle` waits for that (Send). `flush` keeps what was
+ *   heard at once, the ghost as a phrase, for a close that can't wait. `cancel` drops the ghost; `end` is the composer
+ *   going away.
  * - Events from another session (an earlier one, another composer's) are dropped, and so is a phrase given twice.
  * - Nothing is subscribed while idle.
  */
-export type DictationPhase = "idle" | "asking" | "listening" | "unavailable" | "denied" | "failed";
+export type DictationPhase = "idle" | "asking" | "listening" | "finishing" | "unavailable" | "denied" | "failed";
+
+/** how long a stop waits for the recognizer's last final before the ghost stands for it */
+export const FINISH_MS = 1500;
 
 export interface DictationState {
   phase: DictationPhase;
@@ -52,6 +57,8 @@ export class DictationSession {
   /** bumped by anything that ends a start in progress (stop while asking, end) */
   private attempt = 0;
   private ended = false;
+  private finishTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly waiting: (() => void)[] = [];
 
   constructor(
     private readonly native: TernoSpeechNative | null,
@@ -120,14 +127,29 @@ export class DictationSession {
     }
   }
 
-  /** keep what was heard (the ghost as a phrase) and end now */
+  /** Done: the recognizer finishes the phrase in progress and ends; what was heard goes in */
   stop(): void {
-    this.settle();
+    if (this.s.phase === "asking") return this.drop();
+    if (this.s.phase !== "listening") return;
+    this.set({ ...this.s, phase: "finishing", level: 0 });
+    this.native?.stop();
+    const session = this.session;
+    this.finishTimer = setTimeout(() => {
+      this.finishTimer = null;
+      if (this.session === session && this.s.phase === "finishing") this.flush();
+    }, FINISH_MS);
   }
 
-  /** = stop, for Send, Close, the background and a new composer */
-  settle(): void {
-    const ghost = this.s.phase === "listening" ? this.s.ghost : "";
+  /** Send: stopped gracefully, resolved once every word heard is in (at most `FINISH_MS`) */
+  settle(): Promise<void> {
+    this.stop();
+    if (this.s.phase !== "finishing") return Promise.resolve();
+    return new Promise((resolve) => this.waiting.push(resolve));
+  }
+
+  /** a close that can't wait (a pull down, Back, the background): what was heard goes in now, the ghost as a phrase */
+  flush(): void {
+    const ghost = this.s.phase === "listening" || this.s.phase === "finishing" ? this.s.ghost : "";
     this.drop();
     this.keep(ghost);
   }
@@ -147,11 +169,13 @@ export class DictationSession {
   /** a start still checking or asking never listens; listening ends */
   private drop(): void {
     this.close();
-    if (this.s.phase === "asking" || this.s.phase === "listening") this.set(IDLE);
+    if (this.s.phase === "asking" || this.s.phase === "listening" || this.s.phase === "finishing") this.set(IDLE);
   }
 
   /** the native session ends without a final, nothing of it is heard any more, and a start in progress goes */
   private close(): void {
+    if (this.finishTimer) clearTimeout(this.finishTimer);
+    this.finishTimer = null;
     this.attempt++;
     if (this.session) this.native?.cancel();
     this.unlisten();
@@ -178,7 +202,7 @@ export class DictationSession {
         this.keep(e.text);
       }),
       events.addListener("level", (e) => {
-        if (!mine(e)) return;
+        if (!mine(e) || this.s.phase !== "listening") return;
         const level = Math.min(1, Math.max(0, e.level));
         if (level !== this.s.level) this.set({ ...this.s, level });
       }),
@@ -189,6 +213,8 @@ export class DictationSession {
         if (!mine(e)) return;
         // what was heard stays, whatever ended it
         const { ghost, code } = this.s;
+        if (this.finishTimer) clearTimeout(this.finishTimer);
+        this.finishTimer = null;
         this.unlisten();
         this.session = 0;
         this.keep(ghost);
@@ -206,6 +232,8 @@ export class DictationSession {
     if (next === this.s) return;
     this.s = next;
     for (const l of this.listeners) l();
+    // a settle waiting on the last words: they're in
+    if (next.phase !== "finishing" && next.phase !== "listening") for (const resolve of this.waiting.splice(0)) resolve();
   }
 }
 

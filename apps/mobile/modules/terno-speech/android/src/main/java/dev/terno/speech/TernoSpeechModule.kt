@@ -33,6 +33,8 @@ class TernoSpeechModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private val mainExecutor = Executor { main.post(it) }
   private var run: Run? = null
+  /** bumped by whatever ends listening (stop, cancel, the background, destroy): a start still checking its language never begins after it (Codex's code review, 1) */
+  private var starts = 0
 
   private class Run(val session: Int, val recognizer: SpeechRecognizer, val intent: Intent) {
     var phrase = 1
@@ -54,11 +56,17 @@ class TernoSpeechModule : Module() {
     Events("partial", "final", "level", "end", "error")
 
     OnDestroy {
-      onMain { run?.let { teardown(it) } }
+      onMain {
+        starts++
+        run?.let { teardown(it) }
+      }
     }
 
     OnActivityEntersBackground {
-      onMain { stop("stopped") }
+      onMain {
+        starts++
+        stop("stopped")
+      }
     }
 
     AsyncFunction("available") { locale: String, promise: Promise ->
@@ -80,11 +88,15 @@ class TernoSpeechModule : Module() {
     }
 
     Function("stop") {
-      onMain { stop("stopped") }
+      onMain {
+        starts++
+        stop("stopped")
+      }
     }
 
     Function("cancel") {
       onMain {
+        starts++
         run?.let {
           teardown(it)
           send("end", it, "reason" to "cancelled")
@@ -166,7 +178,10 @@ class TernoSpeechModule : Module() {
     if (run != null) return promise.reject("busy", "Dictation is already listening", null)
     if (!granted()) return promise.reject("denied", "Terno may not use the microphone", null)
     // checked again now: the language's model can go between `available` and the tap
+    val ticket = ++starts
     resolveLocale(locale) { tag ->
+      // stopped, cancelled or sent to the background while the language was checked: the microphone never opens
+      if (ticket != starts) return@resolveLocale promise.reject("cancelled", "Dictation was stopped before it began", null)
       val ctx = appContext.reactContext
       if (tag == null || ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return@resolveLocale promise.reject("unavailable", "On-device speech recognition isn't available for this language", null)

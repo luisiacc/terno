@@ -153,3 +153,31 @@ Codex (read-only, 12 points) against the code. Each is taken; this section overr
 - Dictation: `modules/terno-speech` (on-device only) and `lib/dictation.ts`'s `DictationSession`. The composer puts each finished phrase in at the caret as one edit (`spaced`), shows the phrase being heard as ghost text there, and settles what was heard before Send, Close, the AI button and the background.
 - The reader: `useReaderAi` (from `ReaderAi`) gives the summary to `AiCardView` under the subject and the answers to `reader-answers.tsx` under the last message. The answers are hidden while the composer is open on the conversation or a draft of it exists, heard through `composer.subscribe`.
 
+
+## Codex code review (round 1) and what it changed
+
+Twelve findings, each fixed with a test that fails without the fix, unless noted:
+
+1. **Android could open the microphone after a Stop.** A start still checking its language now never begins once stop, cancel, the background or destroy has run (`starts` ticket in `TernoSpeechModule.kt`). iOS was already safe: start and cancel run in order on one serial queue. Compiled; there's no unit test for the Kotlin.
+2. **A note read as one could be sent as the email.** `WriteSession.isNote` remembers bodies the fast model read as a note, or that were written from as one. Send (and Send later) asks before sending one, after a Stop, a failure or an Undo too.
+3. **A pull down, Back, another composer or another mailbox lost the phrase being heard.** `composer.beforeClose` runs before the draft is stored on every close path, and the composer flushes dictation there.
+4. **Done and Send cut off the last words.** Stop is graceful: the recognizer gives its last final, and the ghost stands in only after `FINISH_MS` (1.5 s). Send waits for it (`settle`); a close that can't wait flushes.
+5. **The body took typing while the AI read or wrote, and dropped it.** The body is read-only then, and every AI act from the body (Try Again, Use, Shorter) settles dictation first.
+6. **Try Again and Use acted on old words.** Try Again over a changed note or fill asks again from the body as it is now; Use over changed words (a snippet since) is refused and the suggestion goes. Every body edit drops the suggestion.
+7. **Dictating over a selection kept the selected words.** The first phrase replaces the selection as listening began, in the ghost and in the draft. A phrase-level Undo isn't built: the words are in the body to edit, as with the keyboard's own dictation. (Not covered by a unit test: the composer's wiring.)
+8. **Closing the refinements hid the only Undo.** The inline Restore shows whenever the bar doesn't offer Undo.
+9. **The answers could come back while a closed reply was still being stored.** They wait for the close to settle and for the drafts to be read again (`answersShown`).
+10. **Stop left the fast model's read running.** `ai.cancel` goes for a read too.
+11. **The pacer asked for frames while a stream paused on a half word.** No frames until the next delta.
+12. **A reply being prepared re-rendered the whole conversation every ~30 ms.** The reader subscribes only to the ready reply. (Not covered by a unit test: the selector is in the hook.)
+
+## Simulator check (Release build, iOS 26.1, the sample mailbox, light and dark)
+
+The sample mailbox's stand-in AI answers at once with a debug line, so the pacing itself is checked by its unit tests, not by eye. What the screenshots found, and what changed:
+
+- **The To row wrapped** under the account button, leaving an empty line. At rest, with chips and nothing typed, the input takes no room of its own, so the chips and the account share one line. A tap beside the chips still types there.
+- **The refinements didn't fit** ("More fo…" cut off). Undo on the bar is an icon, and the tone is "Formal".
+- **The keyboard came back** after the AI wrote, because the body's input mounted again with autofocus. A reply opens with the caret in the body until the AI first writes.
+- **✕ on the refinements hid them for the same words written again.** A new run offers them again.
+- **Dictation after the AI wrote put the caret at the top**, because the caret wasn't moved when the AI changed the body. A body change from the AI (its words, an Undo) puts the caret at the end.
+- **Permissions:** the first tap on the mic asks for speech recognition, then the microphone, each with Terno's privacy wording. The simulator can't recognize speech, so listening ends at once there. Real dictation still needs a device.

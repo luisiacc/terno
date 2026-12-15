@@ -403,6 +403,8 @@ describe("plan 462: the one button", () => {
     expect(s.write.state.phase).toBe("reading");
     expect(s.calls.find((c) => c.method === "ai.readDraft")!.params).toMatchObject({ text: note, accountId: 1, threadId: 7 });
     s.write.stop();
+    // the backend lets the read's request go too (Codex's code review, 10)
+    expect(s.calls.at(-1)).toEqual({ method: "ai.cancel", params: { requestId: "id2" } });
     verdict({ kind: "instruction", gaps: [] });
     await settle();
     expect(s.methods()).not.toContain("ai.compose");
@@ -433,5 +435,54 @@ describe("plan 462: the one button", () => {
     await s.drain();
     expect(s.draft.fields.bodyText).toBe("Hi Marta, Thursday at 10 works for me. See you then, Luis");
     expect(s.frames).toHaveLength(0);
+  });
+
+  it("a body read as a note stays one after Stop, a failure or Undo, so Send can ask before it goes (Codex's code review, 2)", async () => {
+    const note = "thursday works, sending lease + id";
+    const s = setup({ bodyText: note }, { "ai.readDraft": () => ({ kind: "instruction", gaps: [] }) });
+    expect(s.write.isNote(note)).toBe(false);
+    s.write.press(on());
+    await settle();
+    s.write.stop();
+    expect(s.draft.fields.bodyText).toBe(note);
+    expect(s.write.isNote(note)).toBe(true);
+    expect(s.write.isNote("thursday works")).toBe(false);
+  });
+
+  it("Try Again over words changed since asks from the body as it is now; Use over changed words is refused (Codex's code review, 6)", async () => {
+    const s = setup({ bodyText: "tell her thursday" }, { "ai.readDraft": () => ({ kind: "instruction", gaps: [] }) });
+    s.write.press(on());
+    await settle();
+    expect(composeCalls(s)[0]).toMatchObject({ instruction: "tell her thursday" });
+    s.refuse({ code: "INTERNAL", message: "x" });
+    await settle();
+    s.draft.edit({ bodyText: "tell her friday" });
+    expect(s.write.retry(on())).toBe(true);
+    await settle();
+    expect(composeCalls(s).at(-1)).toMatchObject({ instruction: "tell her friday" });
+
+    const mine = "Hi Marta, Thursday at 10 works. I'll send the signed lease and my ID tomorrow morning. Luis";
+    const u = setup({ bodyText: mine });
+    u.write.press(on());
+    u.answer(done("Fuller."));
+    await u.drain();
+    // a snippet went in after the suggestion was written
+    u.draft.edit({ bodyText: `${mine}\n\nP.S. snippet` });
+    expect(u.write.useSuggestion()).toBe(false);
+    expect(u.draft.fields.bodyText).toBe(`${mine}\n\nP.S. snippet`);
+    expect(u.write.state.suggestion).toBeNull();
+  });
+
+  it("a stream paused on a word still arriving asks for no frames until more comes (Codex's code review, 11)", async () => {
+    const s = setup();
+    s.write.press(on());
+    s.emit("aiCompose", { requestId: "id2", text: "Hi Marta, " });
+    for (let i = 0; i < 100 && s.frames.length; i++) s.paint();
+    expect(s.write.stream.text()).toBe("Hi Marta,");
+    expect(s.frames).toHaveLength(0);
+    s.emit("aiCompose", { requestId: "id2", text: "see you " });
+    expect(s.frames).toHaveLength(1);
+    for (let i = 0; i < 100 && s.frames.length; i++) s.paint();
+    expect(s.write.stream.text()).toBe("Hi Marta, see you");
   });
 });

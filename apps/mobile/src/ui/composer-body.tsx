@@ -23,7 +23,7 @@ const ATTACHED_PAUSE_MS = 600;
  * Again, a quiet notice, the Undo), Improve's fuller email on its card (Use this, Shorter, ✕), and "It says attached
  * and nothing is" with Add files. Never a fill behind the body's text (the owner, plan 162).
  */
-export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, write, ai, now, files, ghost, onChange, onSelection, onBlur, onUndo, onAttach }: {
+export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, write, ai, now, files, ghost, undoHere, onAi, onChange, onSelection, onBlur, onUndo, onAttach }: {
   bodyRef: Ref<TextInputInstance>;
   text: string;
   placeholder: string;
@@ -35,7 +35,12 @@ export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, 
   /** files attached: none, and the words say there are, and it says so */
   files: number;
   /** dictation: the words committed so far stay the body; what's being heard shows at `at` (§3) */
-  ghost: { at: number; text: string } | null;
+  /** dictating: what's heard, in place of `at`…`to` (the selection as listening began) */
+  ghost: { at: number; to: number; text: string } | null;
+  /** the inline way back: the bar doesn't offer its Undo now (typed over, or its refinements closed: Codex's code review, 8) */
+  undoHere: boolean;
+  /** an AI act from here: dictation settles first (Codex's code review, 5) */
+  onAi: (run: () => void) => void;
   onChange: (text: string) => void;
   onSelection: (selection: { start: number; end: number }) => void;
   onBlur: () => void;
@@ -56,8 +61,8 @@ export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, 
         <View accessibilityLabel={t("compose.body")} style={styles.streaming}>
           <Text style={[styles.text, { color: p.ink }]}>
             {text.slice(0, ghost.at)}
-            {ghost.text ? <Text style={{ color: p.ink3 }}>{spaced(text, ghost.at, ghost.text)}</Text> : null}
-            {text.slice(ghost.at)}
+            {ghost.text ? <Text style={{ color: p.ink3 }}>{spaced(text.slice(0, ghost.at) + text.slice(ghost.to), ghost.at, ghost.text)}</Text> : text.slice(ghost.at, ghost.to)}
+            {text.slice(ghost.to)}
           </Text>
         </View>
       ) : (
@@ -84,7 +89,7 @@ export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, 
             {ai.problem}
           </Text>
           <View style={styles.pills}>
-            {now.offered ? <Pill label={t("aiDraft.tryAgain")} onPress={() => void write.retry(now)} /> : null}
+            {now.offered ? <Pill label={t("aiDraft.tryAgain")} onPress={() => onAi(() => void write.retry(now))} /> : null}
             <Pill label={t("replies.dismiss")} onPress={() => write.dismiss()} />
           </View>
         </View>
@@ -102,8 +107,8 @@ export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, 
         <View style={styles.undo}>
           <Pill icon="undo" label={t("aiDraft.undoneUndo")} onPress={() => void write.bringBack()} />
         </View>
-      ) : ai.canUndo && ai.phase === "idle" && !write.untouched ? (
-        // typed over what it wrote: the bar's refinements are gone, the way back stays here until the draft moves on
+      ) : undoHere ? (
+        // the bar doesn't offer the way back now (typed over, or its refinements closed): it stays here
         <View style={styles.undo}>
           <Pill icon="undo" label={t("mobile.write.undo")} onPress={onUndo} />
         </View>
@@ -118,10 +123,10 @@ export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, 
             {ai.suggestion}
           </Text>
           <View style={styles.pills}>
-            <Pressable {...ripple(p)} accessibilityRole="button" onPress={() => void write.useSuggestion()} style={[styles.use, { backgroundColor: p.accent }]}>
+            <Pressable {...ripple(p)} accessibilityRole="button" onPress={() => onAi(() => void write.useSuggestion())} style={[styles.use, { backgroundColor: p.accent }]}>
               <Text style={[styles.useText, { color: p.onAccent }]}>{t("mobile.compose.ai.use")}</Text>
             </Pressable>
-            <Pill label={t("mobile.compose.ai.shorter")} onPress={() => void write.refine("brief", now)} disabled={!now.offered} />
+            <Pill label={t("mobile.compose.ai.shorter")} onPress={() => onAi(() => void write.refine("brief", now))} disabled={!now.offered} />
             <View style={styles.grow} />
             <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("replies.dismiss")} hitSlop={10} onPress={() => write.dropSuggestion()} style={styles.x}>
               <Icon name="close" size={14} color={p.ink2} />
