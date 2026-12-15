@@ -384,8 +384,9 @@ test.describe("the filters and the suggestions", () => {
     await expect(page.getByTestId("review-category")).toContainText("Facturas");
     await expect(page.getByTestId("review-total")).toHaveText(`${total} to sort`);
     await expect(page.getByTestId("row-review-accept").first()).toContainText("Add to Facturas");
-    // Esc: back to the Inbox it was entered from, the one row highlighted
-    await focusList(page);
+    // Esc: back to the Inbox it was entered from, the one row highlighted; from the closed switcher too (plan 469: a
+    // select keeps the letters it types, not Esc; Codex review)
+    await expect(page.getByTestId("review-category")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("list-title")).not.toHaveText("Sort into categories");
     await expect(inbox).toHaveAttribute("aria-current", "page");

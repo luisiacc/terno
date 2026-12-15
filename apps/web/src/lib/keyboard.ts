@@ -413,9 +413,12 @@ const hasTargets = () => keyThread() !== null || getApp().checked.size > 0;
 /** Plan 457: the digest's page (not the list beside a newsletter) has the keys: what acts on a conversation reaches none. */
 const digestOnPage = () => digestHasKeys() && !digestListBeside();
 
-function isEditable(el: Element | null): boolean {
+function isEditable(el: Element | null, e: KeyboardEvent): boolean {
   if (!el) return false;
   const tag = el.tagName;
+  // plan 469: a select (Base UI's trigger is a combobox) types to choose, as a native one does: e on "week" isn't
+  // Archive. Only what it types: Esc on a closed one still leaves Review (Codex review)
+  if (el.getAttribute("role") === "combobox" && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) return true;
   // a recipient chip has focus inside its field (plan 34): Backspace, Delete and letters are the field's, never the conversation's
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el as HTMLElement).isContentEditable || el.closest("[data-recipient-field]") !== null;
 }
@@ -454,7 +457,7 @@ export function installKeyboard(): () => void {
     const result = resolveKey(
       { key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, altGraph: e.getModifierState("AltGraph") },
       {
-        editable: isEditable(document.activeElement),
+        editable: isEditable(document.activeElement, e),
         composing: s.compose !== null && document.activeElement?.closest("[data-testid=composer]") !== null,
         // the context menu is modal for the keyboard: its arrows, Enter and typeahead apply
         // the setup, and its preview over a real mailbox, are modal too (the Codex code review: Delete behind it trashed mail)
