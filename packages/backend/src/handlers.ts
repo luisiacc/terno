@@ -1177,7 +1177,7 @@ export function createHandlers(b: Backend): Handlers {
       );
       return { senderName, offers, automated };
     },
-    // plan 460: the renderer's alone (an agent neither reads invitations this way nor answers for the user)
+    // plan 463: the renderer's alone (an agent neither reads invitations this way nor answers for the user)
     "invitations.read": ({ threadId }, ctx) => {
       if (ctx.origin !== "renderer") throw new RpcError("FORBIDDEN", L("invitation.refused.cantAnswer"));
       return b.invitations.read(threadId);

@@ -1,5 +1,5 @@
 /**
- * Plan 460: an invitation answered inside the email. Where email is the answer that counts (an iCloud or other IMAP
+ * Plan 463: an invitation answered inside the email. Where email is the answer that counts (an iCloud or other IMAP
  * mailbox), the card's Accept sends an iTIP REPLY to the organizer at once and the card says so; a change of mind sends
  * another. In Gmail the same invitation shows its details and says to answer in Google Calendar, with no buttons.
  */

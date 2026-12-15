@@ -1,4 +1,4 @@
-// Plan 460: a small, total iCalendar reader (RFC 5545) for one purpose: one invitation's event in an email. No recurrence
+// Plan 463: a small, total iCalendar reader (RFC 5545) for one purpose: one invitation's event in an email. No recurrence
 // expansion, no calendar: the few fields an answer needs and a card shows. It never throws (anything it can't read is
 // null) and reads at most ICS_MAX_BYTES and ICS_MAX_LINES.
 

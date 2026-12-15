@@ -238,7 +238,7 @@ export interface SendCommand {
    */
   readAnswered?: boolean;
   /**
-   * plan 460: an answer to an invitation: its REPLY rides as the message's calendar alternative, and the answer is written
+   * plan 463: an answer to an invitation: its REPLY rides as the message's calendar alternative, and the answer is written
    * with the send in this transaction (`checkAnswer`: STALE when another answer overtook it, or it's a second click)
    */
   invitation?: { ics: string; answer: import("./invitations").InvitationAnswerWrite };
@@ -1197,7 +1197,7 @@ export interface MailStore {
   /** plan 282 */
   putAway: import("./put-away").PutAwayStore;
 
-  /** plan 460 */
+  /** plan 463 */
   invitations: import("./invitations").InvitationStore;
 
   settings: {

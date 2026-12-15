@@ -2213,10 +2213,10 @@ ALTER TABLE drafts ADD COLUMN checks_json TEXT;
 ALTER TABLE scheduled_sends ADD COLUMN unless_after INTEGER;
 ALTER TABLE scheduled_sends ADD COLUMN unless_id INTEGER;
 ` },
-  // plan 460: what an account has read of each invitation's event (by UID and RECURRENCE-ID, '' the series): the newest
+  // plan 463: what an account has read of each invitation's event (by UID and RECURRENCE-ID, '' the series): the newest
   // revision seen and whether it's a cancellation, and the answer Terno sent (written with its send). A new table: shape
   // only. `answer` is descriptive (the store checks it, plan 267); `cancelled` a boolean.
-  { version: 101, name: "Answers to invitations (plan 460)", sql: `
+  { version: 101, name: "Answers to invitations (plan 463)", sql: `
 CREATE TABLE invitation_events (
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   uid TEXT NOT NULL,

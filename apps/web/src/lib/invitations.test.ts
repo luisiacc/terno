@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 460 in the window: one read a conversation however many of its messages carry an invitation, again only when
+ * Plan 463 in the window: one read a conversation however many of its messages carry an invitation, again only when
  * one of them changes or an answer's send moves on, and an answer's card as the backend gives it back.
  */
 import type { InvitationView } from "@terno/core";

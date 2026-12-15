@@ -1261,9 +1261,9 @@ export const contract = {
   /** the account's signature as its provider keeps it, with its pictures (Gmail only); null: it has none */
   "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id }), { timeoutMs: 120_000 }),
 
-  /** plan 460: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
+  /** plan 463: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),
-  /** plan 460: answers one by iTIP email, only as the card showed it (STALE when it changed); the card as it is now */
+  /** plan 463: answers one by iTIP email, only as the card showed it (STALE when it changed); the card as it is now */
   "invitations.answer": m<import("../invitations").InvitationView>()(
     z.object({
       threadId: id,

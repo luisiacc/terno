@@ -2,7 +2,7 @@ import { dateStyle, type IcsTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 
 /**
- * Plan 460: when an invitation's event is, as its card says it. The time is the reader's (where the Mac is), and a
+ * Plan 463: when an invitation's event is, as its card says it. The time is the reader's (where the Mac is), and a
  * second line gives the event's own clock when its zone keeps another time; a date is the same day everywhere, and a
  * floating time the same clock time (RFC 5545 §3.3.5), so neither gets one. A zone Terno can't resolve is said as
  * written, with its name, rather than guessed.

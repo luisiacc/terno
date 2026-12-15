@@ -198,7 +198,7 @@ it("plan 392: a message to Bcc alone has no To line, in both builders, and keeps
   }
 });
 
-it("plan 460: an iTIP REPLY is the last alternative, base64, in both builders; nothing else changes", async () => {
+it("plan 463: an iTIP REPLY is the last alternative, base64, in both builders; nothing else changes", async () => {
   const { buildRaw } = await import("./compose");
   const ics = "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nPRODID:-//Terno//Terno//EN\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:u1\r\nSUMMARY:Reunión ünï\r\nATTENDEE;PARTSTAT=ACCEPTED:mailto:luis@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
   const p = { ...base, text: "Luis Cordero accepted this invitation.", calendar: { method: "REPLY" as const, ics } };

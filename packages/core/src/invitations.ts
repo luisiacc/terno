@@ -1,4 +1,4 @@
-// Plan 460: a calendar invitation in an email, as the reader's card shows it, and whether (and how) it can be answered.
+// Plan 463: a calendar invitation in an email, as the reader's card shows it, and whether (and how) it can be answered.
 
 import { isValidEmail } from "./address";
 import type { IcsEvent, IcsInvitation, IcsTime } from "./ics";
@@ -16,7 +16,7 @@ export function invitationAnswerOf(v: unknown): InvitationAnswer | null {
 
 /**
  * Where an account's answer goes. Only "email" can answer from Terno: Gmail and Microsoft mailboxes keep the invitation on
- * their own calendar, which an emailed REPLY doesn't update (plan 460, "What answering means").
+ * their own calendar, which an emailed REPLY doesn't update (plan 463, "What answering means").
  */
 export type InvitationRoute = "email" | "google-calendar" | "outlook-calendar";
 

@@ -2126,7 +2126,7 @@ const en = {
   "threadText.copyFailed": "Couldn’t copy the conversation. Try again.",
   // plan 96
   "threadMenu.unsubscribe": "Unsubscribe",
-  // plan 460: answering a calendar invitation inside the email
+  // plan 463: answering a calendar invitation inside the email
   "invitation.label": "Invitation",
   "invitation.untitled": "Untitled event",
   "invitation.answer": "Your answer",

@@ -1,4 +1,4 @@
-// Plan 460: `invitation_events` on SQLite (the rules are the store's, `@terno/store` invitations).
+// Plan 463: `invitation_events` on SQLite (the rules are the store's, `@terno/store` invitations).
 import type { InvitationRecord } from "@terno/core";
 import { toInvitationRecord, type InvitationRow, type InvitationRows } from "@terno/store";
 import type { Db } from "./sqlite";

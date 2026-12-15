@@ -140,7 +140,7 @@ export async function buildRawPortable(p: SendPayload, options: { now?: Date; sm
   const files = attachments.filter((a) => !inline.includes(a));
   const mixed = files.length ? boundary(p.messageId) + "mixed" : null;
   const related = inline.length ? boundary(p.messageId) + "related" : null;
-  // plan 460: an iTIP REPLY is the last alternative (RFC 6047 §2.4), after the text and any HTML
+  // plan 463: an iTIP REPLY is the last alternative (RFC 6047 §2.4), after the text and any HTML
   const alternative = p.html || p.calendar ? boundary(p.messageId) + "alt" : null;
   const alternativeHeaders = alternative ? [`Content-Type: multipart/alternative; boundary="${alternative}"`] : ["Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64"];
   const contentHeaders = related ? [`Content-Type: multipart/related; type="multipart/alternative"; boundary="${related}"`] : alternativeHeaders;

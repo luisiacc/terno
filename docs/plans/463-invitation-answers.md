@@ -1,6 +1,6 @@
-# Plan 458: answer calendar invitations inside the email
+# Plan 463: answer calendar invitations inside the email
 
-- **Status:** planned (2026-12-14).
+- **Status:** built (2026-12-14). Where this plan and "Revisions after the Codex review", "What was built" or "What Codex's code review changed" differ, the later section holds.
 - **Builds on:** plan 96 (unsubscribe by mailto: a send the backend makes for one explicit click), plan 116 (forwarding: a send without a draft), plan 259 (Outlook over Graph), plan 272 (Show original), plan 97 (privacy), plan 15 (designs), plan 158 (the UI rating).
 
 ## The request
@@ -238,3 +238,61 @@ Shape only (a new table). Bounded by the invitations the user opens; an account'
 ### R2. The UI rating
 
 The rated screens (`docs/ui-rating.md`) are checked when building: if none shows an invitation, the card changes none of them and the rating isn't run; the card's light and dark screenshots, in every design, are looked at instead.
+
+## What was built
+
+Nine commits on `t3/invitation-answers`: the plan; core (the parser, the REPLY, the card's view, zone arithmetic shared with plan 210); mail (the REPLY as the last alternative in both builders); the store (`invitation_events` in SQLite v101 and IndexedDB v50, the answer written in the send's transaction, conformance); the backend (`invitations.read` / `invitations.answer`, renderer only); the reader's card; and three commits of fixes from Codex's two code review rounds. The plan was numbered 458, 459 and 460 in turn while other work took those numbers on main; it landed as 463.
+
+Where it differs from the design above:
+
+- **§6: no Open in Calendar** (revision 1), and the card is a hairline box (the radius and border of Put away's box, plan 282) above the body, not a band: the content line is the card's own, as Put away's is. The file tile stays.
+- **§5: a failed send** shows the answer that stood before it (Terno's earlier answer whose send didn't fail, else the invitation's own word for you), and "Your answer wasn't sent. Pick it again to retry." The snack is "Accepted. Sending your answer to {name}." (revision 6).
+- **§7: the renderer's data** (`apps/web/src/lib/invitations.ts`): read each time a message with a calendar part shows (one read a conversation, the other messages of the render joining it), when its parts or place change, when a send a card shows moves on, and after an answer; one read in flight a conversation; 12 conversations kept, so going back shows what was read at once and then what's true.
+- **§8: the copy** is the catalog's `invitation.*` keys (en and es); the other zone reads "4:00 – 5:00 PM (Central European Time)", the zone's name as Intl gives it in the reader's language, or the VTIMEZONE's name as written.
+- **The full view** (`full-message.tsx`) shows the card above the mail, through `HtmlBody`'s `fullHeader`.
+- **The REPLY** leaves out DTSTART, DTEND and DURATION when DTSTART names a zone the request didn't define (Google's and Apple's IANA names without a VTIMEZONE): a REPLY must define each zone it names (RFC 5546 §3.2.3) and those times are optional in a REPLY. The RECURRENCE-ID stays as written: the organizer matches the instance on it.
+- **Only the shown event's times are resolved** (the series, else the first instance): the other instances carry their revisions, which is all a card needs of them.
+
+## What Codex's code review changed
+
+Codex reviewed the six feature commits (15 findings). Thirteen were fixed, each with a regression test (the test for #1 was checked to fail without its fix):
+
+1. A REPLY (your answer synced back into Sent, or a guest's) was recorded as a revision and made the invitation look Updated: only REQUEST and CANCEL parts are noted (backend test).
+2. The send didn't re-check what another window may have read since the card: `checkAnswer` refuses, in the send's transaction, an answer to a revision a newer one or a cancellation (the event's, or the series' for an instance) has overtaken (conformance, both stores).
+3. `mailto:` addresses are percent-decoded (RFC 6068), and one that decodes to more than one address or a control character is none (core test).
+4. A changed answer whose send failed erased the one that stood: `invitation_events` keeps the answer behind the latest (`prev_answer`, `prev_answer_sequence`, `prev_answer_stamp`, `prev_op_id`, added to the unreleased v101), and the card shows it while the latest one's send has failed (core, conformance and backend tests).
+5. A reschedule that repeats your old PARTSTAT no longer reads as answered: once Terno answered an earlier revision, the invitation's own word doesn't stand in (core test).
+6. Hundreds of zoned instances took 143–613 ms to parse: zone formatters are kept (64 at most), and only the shown event's times are resolved (perf gate with 300-odd moved instances).
+7. The renderer kept a conversation's first read: now it reads again each time a message with a calendar part shows (back from Trash, reopened after a cancellation was read elsewhere), and a failed read is retried on the next showing (web test).
+8. A send that settled before the card knew its op could leave it at Sending, and reads could cross: one read in flight a conversation, one more after it when asked meanwhile, and a read after every answer (web test).
+10. Two different calendar parts with one UID were collapsed into one card: only identical scheduling messages (method, instances, revisions) collapse; parts that differ make no card, and every request and cancellation read is still noted (backend test).
+11. A REQUEST without DTSTART, or without a UTC DTSTAMP, has no buttons; a date no calendar has (February 30) is no date (core tests).
+12. The REPLY named zones it didn't define: see "What was built" (core test).
+13. A DURATION's days now count on the event's calendar and its hours as elapsed time, so a day across a DST change is 23 or 25 hours, for IANA zones and VTIMEZONEs alike (core test).
+15. The full-message view had no card: it has it, answerable from the keyboard (e2e).
+
+Not taken, as rare: **9**, a cancellation of "this and future" instances (`RANGE=THISANDFUTURE`) cancels only the instance it names; **14**, a time inside the hour a VTIMEZONE's clock skips (an event set at 2:30 on the spring-forward night, in an Exchange-defined zone) reads with the new offset rather than the old one. The IANA path handles that hour already.
+
+### The second round
+
+Codex then checked the fixes (8 findings; #1, #2, #5, #13 and #15 held). Fixed, each with a regression test that fails without it:
+
+- **#3 again:** the card named you as the invitation spelled it (`Sam%40example.com`), so the backend couldn't find the attendee to answer as: `you` is the decoded address; the REPLY keeps the invitation's spelling.
+- **#4 again:** two quick changes that both failed lost the answer that had gone: an answer still on its way doesn't displace one known to have gone.
+- **#11 again:** a DTSTAMP that names no real time (`20270230T120000Z`, `BAD`) is no revision: never recorded, and the request has no buttons.
+- **#12 again:** an instance whose RECURRENCE-ID names a zone the invitation doesn't define has no buttons: the REPLY must name the instance as the organizer did, and can't define that zone.
+- **#8 again:** a send that settles while a read is out is read again, and a read that began before an answer never shows over the answer's card.
+- **#7 again:** after a reconnection the conversations kept are read again (a card on screen stays mounted, so nothing else would ask).
+- **#6 again:** a conversation's many repeats of an event are recorded as one revision each (one row lookup an event).
+- **#10 again, in part:** a message the 20-part cap cuts short gets no card. Not taken: two parts that agree on UID, SEQUENCE and DTSTAMP but differ in content (an organizer contradicting itself within one revision).
+
+Review rounds stop here: what's left is rare.
+
+## Checks
+
+- Unit: core (ics, itip, invitations), mail (compose-portable, compose-wire), backend (invitations, forwarding, architecture), web (invitations, invitation-time), ai (dated: the shared zone arithmetic), db (migrations, migrations-shipped), idb (the upgrade tests), ui (source-scan); the store conformance for plan 463 on SQLite and IndexedDB.
+- e2e `invitations.spec.ts` (macOS): the iCloud card's details, Accept, the REPLY read off the captured SMTP message, a reload keeping it, Decline, the same answer again sending nothing, the full view answered by the keyboard, Gmail's details-only card; axe in light and dark.
+- Perf: `ics.perf.test.ts`, the largest part the caps allow at p50 3.5 ms and 334 moved instances at 1.3 ms (≤ 5 ms each); `migrations.perf.test.ts`, v101 within its second.
+- Screenshots in light and dark, macOS and Atelier, looked at.
+- The UI rating wasn't run (R2): no rated screen shows an invitation.
+

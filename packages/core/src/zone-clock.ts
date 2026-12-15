@@ -1,4 +1,4 @@
-// A region's clock, from the runtime's time zone data (plan 210's arithmetic, shared with plan 460's invitations).
+// A region's clock, from the runtime's time zone data (plan 210's arithmetic, shared with plan 463's invitations).
 
 /** A region's name, never an abbreviation: the runtime takes "IST" and "CST" as one place each. */
 export const IANA_NAME = /^(?:[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+|UTC)$/;
