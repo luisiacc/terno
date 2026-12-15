@@ -1,7 +1,7 @@
 import { aiCredentialResponse, APPLE_PRO_PRODUCTS, appleClaimResponse, appleIntervalOf, fromBase64Url, appleTransactionResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type ProInterval, type TrustedKey } from "@terno/cloud-protocol";
 import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type ApplePurchase, type AppleSubmitResult, type AppleSubmitState, type OfferTier, type Plan, type PlanState, type PlanStore, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
-import { getLocale, L } from "@terno/i18n";
+import { getLocale, L, localeTag } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import { ProAccessError, type ProAccess } from "../pro/types";
 import type { SecretAccess } from "../secret-access";
@@ -210,6 +210,8 @@ export class ProService implements ProAccess {
   /** plan 308: the plans' read in flight (every caller shares it), and when one last failed */
   private catalogFetch: Promise<boolean> | null = null;
   private catalogFailedAt = -Infinity;
+  /** plan 462: the last read of the plans was told there are none (one from before plan 308, a rollback) */
+  private plansMissing = false;
   /** plan 308: when the relay's hint was last kept */
   private hintKeptAt = -Infinity;
   /**
@@ -682,7 +684,9 @@ export class ProService implements ProAccess {
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
     let url: string;
     try {
-      url = await this.openCheckout(asked, askedTier, shown);
+      // plan 462: a window that showed a price but not which plans is held to that price
+      const revision = asked !== undefined && shown === undefined && price ? await this.revisionAt(askedTier ?? PRO_TIER_ID, asked, price) : shown;
+      url = await this.openCheckout(asked, askedTier, revision);
     } catch (error) {
       if (!(error instanceof OfferChanged)) throw error;
       // the owner (2026-11-29): the plans changed since they were shown; at the price shown it goes on, on the plans just
@@ -849,6 +853,24 @@ export class ProService implements ProAccess {
     const shownCents = price ? Math.round(price.amount * 100) : was?.cents;
     const shownCurrency = price?.currency ?? was?.currency;
     if (!(await this.readCatalog(true))) throw new RpcError("UNAVAILABLE", L("errors.cloud.unreachable"));
+    return this.soldAt(tier, interval, shownCents, shownCurrency);
+  }
+
+  /**
+   * Plan 462: a window that showed a price but not which plans (the built-in Pro, or plans read after it drew) buys only
+   * at that price: the plans kept, read first where none are (sharing a read under way), must sell it so; then their
+   * revision goes with the checkout. A server with no plans (one from before plan 308, a rollback) can't say what it
+   * charges, so nothing is bought from it: the price shown is unproven.
+   */
+  private async revisionAt(tier: string, interval: "month" | "year", price: Price): Promise<number> {
+    if (!(await this.load()).catalog && !(await (this.catalogFetch ?? this.readCatalog(true)))) {
+      throw new RpcError("UNAVAILABLE", L(this.plansMissing ? "errors.pro.planUnavailable" : "errors.cloud.unreachable"));
+    }
+    return this.soldAt(tier, interval, Math.round(price.amount * 100), price.currency);
+  }
+
+  /** the plans' revision when they sell the plan at the price shown; otherwise the one fact that stops it, said */
+  private async soldAt(tier: string, interval: "month" | "year", shownCents: number | undefined, shownCurrency: string | undefined): Promise<number> {
     const record = await this.load();
     const data = record.catalog?.data;
     const sold = data?.tiers.find((t) => t.id === tier);
@@ -856,7 +878,8 @@ export class ProService implements ProAccess {
     const now = sold && (interval === "year" ? sold.year : sold.month);
     if (!data || !now) throw new RpcError("BAD_REQUEST", L("errors.cloud.planGone", { name }));
     if (shownCents !== now.cents || shownCurrency !== now.currency) {
-      const amount = new Intl.NumberFormat(getLocale(), { style: "currency", currency: now.currency, maximumFractionDigits: now.cents % 100 ? 2 : 0 }).format(now.cents / 100);
+      // plan 462: as the windows write it (`es-MX`'s "USD 11.99", not `es`'s "11,99 US$" beside it)
+      const amount = new Intl.NumberFormat(localeTag(), { style: "currency", currency: now.currency, maximumFractionDigits: now.cents % 100 ? 2 : 0 }).format(now.cents / 100);
       throw new RpcError("BAD_REQUEST", L(interval === "year" ? "errors.cloud.priceNowYear" : "errors.cloud.priceNowMonth", { name, price: amount }));
     }
     return data.revision;
@@ -894,6 +917,8 @@ export class ProService implements ProAccess {
         this.host.log("warn", "Terno's plans weren't read", error instanceof CloudRequestError ? error.code : error instanceof Error ? error.name : error);
         // Codex code review #10: the server says it has no plans (one from before plan 308, a rollback): what it sells is
         // the built-in Pro, not plans kept from a newer one. Unreachable: the last read stands
+        // plan 462: set by every read, so an outage after a rollback doesn't keep saying there are no plans
+        this.plansMissing = error instanceof CloudRequestError && error.code === "not_found";
         if (kept && error instanceof CloudRequestError && error.code === "not_found") {
           await this.serial(async () => {
             const record = await this.load();
@@ -903,6 +928,7 @@ export class ProService implements ProAccess {
         }
         return false;
       }
+      this.plansMissing = false;
       await this.serial(async () => {
         const record = await this.load();
         await this.save({ ...record, catalog: { lang, at: now, data } });

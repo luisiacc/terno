@@ -7,6 +7,9 @@ import { BUILT_IN_PRO, proOfferEligible, type PlanState } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type HostInfo, type RpcError } from "@terno/core/rpc";
 import type { MailProvider, ProviderRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
+import { localeTag, setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { CloudRequestError } from "./cloud/client";
@@ -1146,6 +1149,82 @@ describe("plan 308: Terno's plans, from its server", () => {
     fake.subscription("ana@example.com", { status: "active", periodEnd: NOW + 30 * DAY, tier: "pro_plus", interval: "month" });
     await client.call("plan.refresh", {});
     expect(backend.pro.pausedUntil()).toBeNull();
+  });
+
+  describe("plan 462: a window that showed a price but not which plans buys only at that price", () => {
+    const BUILT_MONTH = { amount: BUILT_IN_PRO.monthly!.amount, currency: "USD" };
+    const atBuiltIn = (fake: FakeCloud, revision: number) => {
+      fake.plans = () => ({ revision, tiers: [{ ...PRO, month: { cents: Math.round(BUILT_IN_PRO.monthly!.amount * 100), currency: "USD" }, year: { cents: Math.round(BUILT_IN_PRO.yearly!.amount * 100), currency: "USD" } }], known: [{ id: "pro", rank: 10, name: "Pro" }] });
+    };
+
+    it("the built-in Pro, no plans read: they're read first; at another price nothing opens and the window hears it, at its own it goes on", async () => {
+      const fake = await cloud();
+      // the server still sells the price before the built-in's
+      sellPlus(fake, 3, { proMonth: 1500, noPlus: true });
+      const { client, events, opened } = setup({ cloud: fake });
+      expect((await errorOf(client.call("plan.checkout", { interval: "month", price: BUILT_MONTH })))?.message).toBe("Pro now costs $15 a month.");
+      expect(paths(fake)).not.toContain("/v1/checkout");
+      expect(opened).toEqual([]);
+      expect(plansRead(fake)).toBe(1);
+      expect(events.at(-1)?.offer.tiers[0]?.monthly).toEqual({ amount: 15, currency: "USD" });
+
+      const at = await cloud();
+      atBuiltIn(at, 7);
+      const fresh = setup({ cloud: at });
+      await fresh.client.call("plan.checkout", { interval: "year", price: { amount: BUILT_IN_PRO.yearly!.amount, currency: "USD" } });
+      expect(paths(at).filter((p) => p === "/v1/plans" || p === "/v1/checkout")).toEqual(["/v1/plans", "/v1/checkout"]);
+      expect(at.calls.at(-1)).toMatchObject({ path: "/v1/checkout", body: { interval: "year", tier: "pro", revision: 7 } });
+      expect(fresh.opened).toEqual([at.checkoutUrl]);
+    });
+
+    it("in Spanish, the new price is written as the windows write prices", async () => {
+      const fake = await cloud();
+      sellPlus(fake, 3, { proMonth: 1550, noPlus: true });
+      const { client } = setup({ cloud: fake });
+      setLocale("es", es);
+      try {
+        const price = new Intl.NumberFormat(localeTag(), { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(15.5);
+        const said = (await errorOf(client.call("plan.checkout", { interval: "month", price: BUILT_MONTH })))?.message;
+        expect(said).toContain(price);
+        expect(said).not.toContain("15,50 US$");
+      } finally {
+        setLocale("en", en);
+      }
+    });
+
+    it("plans read after the window drew: its price is checked against them, never bought at theirs unseen", async () => {
+      const fake = await cloud();
+      sellPlus(fake, 0, { proMonth: 1500, noPlus: true });
+      const { client, opened } = setup({ cloud: fake });
+      await client.call("plan.catalog", {});
+      expect((await errorOf(client.call("plan.checkout", { interval: "month", price: BUILT_MONTH })))?.message).toBe("Pro now costs $15 a month.");
+      expect(paths(fake)).not.toContain("/v1/checkout");
+      expect(opened).toEqual([]);
+      // at the plans' own price it goes on, on their revision, without reading them again
+      await client.call("plan.checkout", { interval: "month", price: { amount: 15, currency: "USD" } });
+      expect(plansRead(fake)).toBe(1);
+      expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/checkout", body: { interval: "month", revision: 0 } });
+    });
+
+    it("a read under way is shared, not made twice; a server with no plans or unreachable sells nothing at a price it can't confirm", async () => {
+      const fake = await cloud();
+      atBuiltIn(fake, 4);
+      const { client, opened } = setup({ cloud: fake });
+      await Promise.all([client.call("plan.catalog", {}), client.call("plan.checkout", { interval: "month", price: BUILT_MONTH })]);
+      expect(plansRead(fake)).toBe(1);
+      expect(opened).toEqual([fake.checkoutUrl]);
+
+      // a rollback to a server from before plan 308: it sells its own products, at prices it doesn't say
+      const old = await cloud();
+      old.noPlans = true;
+      const rolledBack = setup({ cloud: old });
+      expect((await errorOf(rolledBack.client.call("plan.checkout", { interval: "month", price: BUILT_MONTH })))?.message).toBe("That plan isn’t available right now. Try again later.");
+      // then an outage: said as one, not as no plans
+      old.down = true;
+      expect((await errorOf(rolledBack.client.call("plan.checkout", { interval: "month", price: BUILT_MONTH })))?.message).toBe("Terno’s server can’t be reached right now. Check your connection and try again.");
+      expect(paths(old)).not.toContain("/v1/checkout");
+      expect(rolledBack.opened).toEqual([]);
+    });
   });
 
   it("Codex code review #10: a server with no plans (from before plan 308, a rollback) sells the built-in Pro again; unreachable keeps the last", async () => {
