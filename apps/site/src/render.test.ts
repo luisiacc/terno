@@ -1165,6 +1165,13 @@ describe("the Privacy and Terms pages say what the app does (plan 341, Codex's r
       }
   });
 
+  it("plan 462: the Terms' Price point changed with Pro's price (plan 459, 2026-12-14), so the Terms are dated no earlier", () => {
+    const price = (lang: "en" | "es") => COPY[lang].pages.terms.sections.flatMap((x) => [...x.body, ...(x.points ?? [])]).find((p) => /^\*\*(Price|Precio)\.\*\*/.test(p))!;
+    expect(price("en")).toContain(`US$${PRO_MONTHLY.amount}`);
+    expect(price("es")).toContain(`${String(PRO_MONTHLY.amount).replace(".", ",")} US$`);
+    expect(POLICY_DATES.terms >= "2026-12-14").toBe(true);
+  });
+
   it("name only the systems Terno runs on: Mac and Linux, never Windows (a waitlist, not an app)", () => {
     for (const path of ["/privacy/", "/es/privacy/", "/terms/", "/es/terms/"]) expect(text(path), path).not.toMatch(/Windows|%APPDATA%/);
     expect(COPY.en.pages.privacy.sections.flatMap((x) => x.body).join(" ")).toContain("on every system it runs on (Mac and Linux)");

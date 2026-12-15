@@ -548,7 +548,7 @@ export const es: SiteCopy = {
     terms: {
       title: "Términos del servicio",
       intro: "Estos términos cubren el uso de Terno, la app de correo, sus funciones de IA, Terno Pro y este sitio web. Son breves y dicen con claridad qué puedes esperar de nosotros y qué esperamos de ti.",
-      updated: "Última actualización: 7 de diciembre de 2026",
+      updated: "Última actualización: 14 de diciembre de 2026",
       contents: "En esta página",
       sections: [
         {

@@ -621,7 +621,7 @@ export const en = {
     terms: {
       title: "Terms of Service",
       intro: "These terms cover using Terno, the email app, its AI features, Terno Pro and this website. They are short, and they say plainly what you can expect from us and what we expect from you.",
-      updated: "Last updated: December 7, 2026",
+      updated: "Last updated: December 14, 2026",
       contents: "On this page",
       sections: [
         {

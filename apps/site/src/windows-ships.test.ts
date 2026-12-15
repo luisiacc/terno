@@ -131,9 +131,15 @@ describe("plan 367: once Windows ships", () => {
       const copy = withWindows(base, windows(early));
       expect([copy.pages.terms.updated, copy.pages.privacy.updated], base.lang).toEqual([base.pages.terms.updated, base.pages.privacy.updated]);
     }
-    // between the two: only the older moves
-    const mid = withWindows(en, enWindows(new Date(`${POLICY_DATES.privacy}T00:00:00Z`)));
-    expect([mid.pages.terms.updated, mid.pages.privacy.updated]).toEqual(["Last updated: December 8, 2026", en.pages.privacy.updated]);
+    // between the two: only the older moves (plan 462: the Terms, December 14, are newer than the Privacy policy)
+    const older = POLICY_DATES.terms < POLICY_DATES.privacy ? "terms" : "privacy";
+    const newer = older === "terms" ? "privacy" : "terms";
+    expect(POLICY_DATES[older] < POLICY_DATES[newer]).toBe(true);
+    const mid = withWindows(en, enWindows(new Date(`${POLICY_DATES[newer]}T00:00:00Z`)));
+    const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${POLICY_DATES[newer]}T00:00:00Z`));
+    expect([mid.pages[older].updated, mid.pages[newer].updated]).toEqual([`Last updated: ${day}`, en.pages[newer].updated]);
+    // the Microsoft Store's first day (December 11) leaves the Terms' own date
+    expect(withWindows(en, enWindows(new Date("2026-12-11T00:00:00Z"))).pages.terms.updated).toBe("Last updated: December 14, 2026");
   });
 
   it("a swap must find its sentence in its own field, once", () => {
