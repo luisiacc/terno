@@ -1,3 +1,4 @@
+import { PRO_PRICE_SHORT } from "../pro-price.mjs";
 import type { BlogPost } from "./types";
 
 /** Role workflow & Mac/Linux/Themes guides (plan 361, batch 5). */
@@ -233,7 +234,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
           {
             type: "callout",
             title: "How AI runs for founders (and keeping personal mail out)",
-            text: "What matters, promise tracking, Follow-ups, and People come ready in **Terno Pro** (US$11.99/month or US$94.99/year, covering all your accounts). You can also use your own Claude/OpenAI API key or a local Ollama/LM Studio model in `Settings → AI`, and exclude any personal or legal account in `Settings → Accounts`.",
+            text: "What matters, promise tracking, Follow-ups, and People come ready in **Terno Pro** (" + PRO_PRICE_SHORT + ", covering all your accounts). You can also use your own Claude/OpenAI API key or a local Ollama/LM Studio model in `Settings → AI`, and exclude any personal or legal account in `Settings → Accounts`.",
           },
         ],
       },
@@ -285,7 +286,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
     faq: [
       {
         q: "Does one Terno Pro subscription cover all five of my startup and personal accounts?",
-        a: "Yes. Terno Pro (US$11.99/month or US$94.99/year) covers every email account you connect on your computer, with no per-account fee.",
+        a: "Yes. Terno Pro (" + PRO_PRICE_SHORT + ") covers every email account you connect on your computer, with no per-account fee.",
       },
       {
         q: "Can I keep a support@ or billing@ inbox synced without flooding my main view?",
@@ -635,7 +636,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
           {
             type: "callout",
             title: "Requires AI (Terno Pro, own key, or local model)",
-            text: "Thread summaries, What matters, promise tracking, and Ask your mail come with **Terno Pro** (US$11.99/month or US$94.99/year). You can also use your own Claude/OpenAI key or a local Ollama/LM Studio model in `Settings → AI`.",
+            text: "Thread summaries, What matters, promise tracking, and Ask your mail come with **Terno Pro** (" + PRO_PRICE_SHORT + "). You can also use your own Claude/OpenAI key or a local Ollama/LM Studio model in `Settings → AI`.",
           },
         ],
       },
@@ -969,7 +970,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
       },
       {
         q: "How much does Terno Pro cost for Follow-ups and People?",
-        a: "Terno Pro is US$11.99/month or US$94.99/year and covers all your accounts. You can also bring your own Claude/OpenAI key or local Ollama/LM Studio model in `Settings → AI`.",
+        a: "Terno Pro is " + PRO_PRICE_SHORT + " and covers all your accounts. You can also bring your own Claude/OpenAI key or local Ollama/LM Studio model in `Settings → AI`.",
       },
     ],
     related: ["track-emails-waiting-for-reply", "see-everything-open-with-one-person", "schedule-email-send-later"],
@@ -1145,7 +1146,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
           {
             type: "callout",
             title: "Executive privacy and AI governance",
-            text: "Your mailbox stays on your Mac or Linux computer, never on a Terno cloud server. With **Terno Pro** (US$11.99/month or US$94.99/year), AI requests go through a zero-retention relay under API non-training terms. You can also use your company’s Claude/OpenAI key or a local Ollama/LM Studio model in `Settings → AI`, and exclude board or personal accounts in `Settings → Accounts`.",
+            text: "Your mailbox stays on your Mac or Linux computer, never on a Terno cloud server. With **Terno Pro** (" + PRO_PRICE_SHORT + "), AI requests go through a zero-retention relay under API non-training terms. You can also use your company’s Claude/OpenAI key or a local Ollama/LM Studio model in `Settings → AI`, and exclude board or personal accounts in `Settings → Accounts`.",
           },
         ],
       },
@@ -1360,7 +1361,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
           {
             type: "callout",
             title: "Optional AI for one-line task lists",
-            text: "Everything above (`0` preview lines, `0 ms` motion, archive-similar sweeps, inline replies, snippets, and Remind me) is free in Terno. If turning long paragraphs into clear tasks is the hardest part, optional AI powers **What matters**. It works with **Terno Pro** (US$11.99/month or US$94.99/year), your own API key, or a local Ollama/LM Studio model. Incoming asks and sent promises become one plain line each that you clear with `D`.",
+            text: "Everything above (`0` preview lines, `0 ms` motion, archive-similar sweeps, inline replies, snippets, and Remind me) is free in Terno. If turning long paragraphs into clear tasks is the hardest part, optional AI powers **What matters**. It works with **Terno Pro** (" + PRO_PRICE_SHORT + "), your own API key, or a local Ollama/LM Studio model. Incoming asks and sent promises become one plain line each that you clear with `D`.",
           },
         ],
       },
@@ -1769,7 +1770,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
     faq: [
       {
         q: "Is Terno free on Ubuntu and Debian?",
-        a: "Yes. The desktop email app is free for personal or work use at an organization of any size on Linux and Mac, with no account and no card. Optional AI features work with Terno Pro (US$11.99/month or US$94.99/year), your own Claude/OpenAI key, or a local Ollama/LM Studio model in `Settings → AI`.",
+        a: "Yes. The desktop email app is free for personal or work use at an organization of any size on Linux and Mac, with no account and no card. Optional AI features work with Terno Pro (" + PRO_PRICE_SHORT + "), your own Claude/OpenAI key, or a local Ollama/LM Studio model in `Settings → AI`.",
       },
       {
         q: "Does installing a new .deb overwrite my synced mail or snippets?",
@@ -1895,7 +1896,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
       },
       {
         q: "Can I use Ollama or LM Studio on Fedora for local AI features?",
-        a: "Yes. Leave AI off to use the free email app as-is, or subscribe to Terno Pro (US$11.99/month or US$94.99/year). You can also point `Settings → AI` at your own Claude/OpenAI key or a local Ollama/LM Studio server.",
+        a: "Yes. Leave AI off to use the free email app as-is, or subscribe to Terno Pro (" + PRO_PRICE_SHORT + "). You can also point `Settings → AI` at your own Claude/OpenAI key or a local Ollama/LM Studio server.",
       },
     ],
     related: ["email-client-setup-ubuntu-debian", "developer-color-themes-email-client", "switch-email-apps-safely-without-losing-mail"],
@@ -1999,7 +2000,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
       },
       {
         q: "Is Terno free on Mac?",
-        a: "Yes. The email app is free for Mac and Linux, for personal or work use at an organization of any size, with no account or card. Terno Pro (US$11.99/month or US$94.99/year) is optional and adds Terno AI.",
+        a: "Yes. The email app is free for Mac and Linux, for personal or work use at an organization of any size, with no account or card. Terno Pro (" + PRO_PRICE_SHORT + ") is optional and adds Terno AI.",
       },
     ],
     related: ["why-email-apps-feel-slow", "email-app-battery-and-memory-usage", "switch-email-apps-safely-without-losing-mail"],
@@ -2333,7 +2334,7 @@ export const POSTS_BATCH_5: readonly BlogPost[] = [
       },
       {
         q: "Can I try Terno with all my accounts before deciding whether to add AI?",
-        a: "Yes. The full desktop email app is free for Mac and Linux with unlimited accounts. Use it with AI off forever, or try Terno Pro (US$11.99/month or US$94.99/year, 14-day guarantee). You can also plug in your own Claude/OpenAI key or a local Ollama/LM Studio model whenever you want.",
+        a: "Yes. The full desktop email app is free for Mac and Linux with unlimited accounts. Use it with AI off forever, or try Terno Pro (" + PRO_PRICE_SHORT + ", 14-day guarantee). You can also plug in your own Claude/OpenAI key or a local Ollama/LM Studio model whenever you want.",
       },
     ],
     related: ["what-is-local-first-email", "keep-local-copy-of-gmail-and-imap", "multiple-gmail-accounts-mac-linux"],

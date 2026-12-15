@@ -1,3 +1,4 @@
+import { PRO_PRICE, usd, YEARLY_MONTH, YEARLY_SAVING } from "../pro-price.mjs";
 import type { Lang } from "../site";
 import { isLater, POLICY_DATES, type WindowsCopy } from "./windows";
 
@@ -333,8 +334,8 @@ export const en = {
   },
   /** Terno Pro (plan 97): the AI features, bought in the app. Its own key so `features` keeps one shape. */
   pro: {
-    /** plan 307: monthly or yearly (plan 459: $11.99 and $94.99, the owner's prices), and the terms' 14-day refund said where the price is */
-    price: "US$11.99 a month, or US$94.99 a year (US$7.92 a month).",
+    /** plan 307: monthly or yearly (plan 459: $11.99 and $94.99, the owner's prices; plan 462: pro-price.mjs's), and the terms' 14-day refund said where the price is */
+    price: `${usd(PRO_PRICE.month)} a month, or ${usd(PRO_PRICE.year)} a year (${usd(YEARLY_MONTH)} a month).`,
     guarantee: "14-day money-back guarantee. [How refunds work](/terms/#refunds)",
     reply: {
       title: "Replies that sound like you.",
@@ -410,10 +411,10 @@ export const en = {
     pro: {
       name: "Pro",
       blurb: "Everything in Free, plus the AI behind “What matters”.",
-      save: "Save 34% yearly",
-      price: "US$11.99",
+      save: `Save ${YEARLY_SAVING}% yearly`,
+      price: usd(PRO_PRICE.month),
       per: "a month",
-      yearly: "or US$94.99 a year (US$7.92 a month)",
+      yearly: `or ${usd(PRO_PRICE.year)} a year (${usd(YEARLY_MONTH)} a month)`,
       /** under Pro's button: how it's bought and cancelled, then the guarantee on a line of its own */
       terms: "Subscribe in the app · Cancel anytime",
       guarantee: "[14-day money-back guarantee](/terms/#refunds)",
@@ -686,7 +687,7 @@ export const en = {
             "Our [Privacy policy](/privacy/#pro) says what Pro’s AI sends through Terno’s service and what that service keeps.",
           ],
           points: [
-            "**Price.** Pro is US$11.99 a month, or US$94.99 a year. The price, and any tax added for where you live, is shown at checkout before you pay.",
+            `**Price.** Pro is ${usd(PRO_PRICE.month)} a month, or ${usd(PRO_PRICE.year)} a year. The price, and any tax added for where you live, is shown at checkout before you pay.`,
             "**Payment.** Payments are handled by Creem (Armitage Labs OÜ), our reseller and merchant of record, which is the seller on your receipt and handles taxes, invoices and payment details. We never see your card.",
             "**Renewal.** Pro is billed in advance, monthly or yearly as you choose at checkout. Each billing period starts on the day you subscribed, and Pro renews automatically at the end of each one until you cancel.",
             "**Cancelling.** Cancel at any time from the app or from the link in your receipt. You won’t be charged again, and Pro keeps working until the end of the billing period you paid for.",

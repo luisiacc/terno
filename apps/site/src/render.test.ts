@@ -2,6 +2,7 @@ import { JSDOM } from "jsdom";
 import { describe, expect, it, vi } from "vitest";
 import { COPY } from "./copy";
 import { POLICY_DATES } from "./copy/windows";
+import { cents, figure, PRO_PRICE, PRO_PRICE_SHORT, usd, YEARLY_MONTH, YEARLY_SAVING } from "./pro-price.mjs";
 import { ASK_APPS } from "./parts/agents-ask";
 import { BLOG_POSTS, blogMarkdownPath, blogPath } from "./blog/posts";
 import { render, routes, staticTextFiles } from "./entry-server";
@@ -1152,6 +1153,40 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         const text = new JSDOM(render(homeIn(lang, design)).body).window.document.body.textContent!;
         expect(text, `${lang} ${design}`).not.toMatch(/open source|código abierto|Nothing slips|claude mcp add|Bloop|Bytemail|GotEmail|\bTern\b|\bScape\b|Sunflower/i);
       }
+  });
+});
+
+describe("plan 462: one Pro price for the whole site, the app's", () => {
+  it("is core's built-in Pro, to the cent, and says the yearly price's month and saving from it", () => {
+    expect([cents(PRO_PRICE.month), cents(PRO_PRICE.year), PRO_PRICE.currency]).toEqual([Math.round(PRO_MONTHLY.amount * 100), Math.round(PRO_YEARLY.amount * 100), PRO_MONTHLY.currency]);
+    expect(PRO_YEARLY.currency).toBe(PRO_PRICE.currency);
+    expect([YEARLY_MONTH, YEARLY_SAVING]).toEqual([Number(perMonth), 34]);
+    expect([usd(11.99), usd(15), figure(94.99, "es"), figure(94.99, "en")]).toEqual(["US$11.99", "US$15", "94,99", "94.99"]);
+    expect(PRO_PRICE_SHORT).toBe("US$11.99/month or US$94.99/year");
+  });
+
+  it("the Terms' Price point and Pro's line say it in either language", () => {
+    const point = (lang: "en" | "es") => COPY[lang].pages.terms.sections.find((x) => x.id === "pro")!.points!.find((p) => p.startsWith(lang === "es" ? "**Precio.**" : "**Price.**"));
+    expect(point("en")).toBe("**Price.** Pro is US$11.99 a month, or US$94.99 a year. The price, and any tax added for where you live, is shown at checkout before you pay.");
+    expect(point("es")).toBe("**Precio.** Pro cuesta 11,99 US$ al mes, o 94,99 US$ al año. El precio, y cualquier impuesto que corresponda según dónde vivas, se muestra al pagar, antes de que pagues.");
+    expect(COPY.en.pro.price).toBe("US$11.99 a month, or US$94.99 a year (US$7.92 a month).");
+    expect(COPY.es.pro.price).toBe("US$11.99 al mes, o US$94.99 al año (US$7.92 al mes).");
+  });
+
+  it("no page, post or text file says the old price", () => {
+    // a whole amount, or one with zero cents (US$15, US$15.00, US$15,00), then anything but more figures
+    const old = /US\$ ?(15|144|12)(?:[.,]00)?(?![\d]|[.,]\d)|\b(15|144|12)(?:[.,]00)? US\$|Save 20%|Ahorra un 20%/;
+    for (const said of ["US$15/month", "US$15, billed monthly", "US$144.", "US$15.00", "15 US$", "US$12/mo", "144 US$"]) expect(said).toMatch(old);
+    for (const fine of ["US$11.99", "US$94,99", "US$7.92", "US$150", "US$1.20", "US$0", "US$12.50"]) expect(fine).not.toMatch(old);
+    const all = routes();
+    for (const route of all) {
+      const page = render(route);
+      expect(`${page.head}${page.body}`, route.path).not.toMatch(old);
+    }
+    const texts = staticTextFiles(all);
+    for (const file of texts) expect(file.body, file.path).not.toMatch(old);
+    // the blog and its feeds say the new one
+    expect(texts.find((f) => f.path === "/llms-full.txt")!.body).toContain(PRO_PRICE_SHORT);
   });
 });
 
