@@ -307,3 +307,43 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 
 - **Try's label:** it is now **Try Christmas theme** / *Probar tema de Navidad*.
 - **The Pro box:** it no longer waits while the card shows. Both may show, with the card above it.
+
+## The owner, 2026-12-15: the scenes answer a hover
+
+> make it so when i hover near the moon, it tilts to the left, and when hovering the tree the lights shake a and move a bit, it must be nice
+
+> when hovering the tree, the start at the top has to shine as well a bit more
+
+> also add effects to the graph of the tree in the other christmass palette
+
+- **First Snow:**
+  - A hover near the moon tips it 24° to the left with an overshoot. It rocks back more slowly when the pointer leaves. The hover target is the moon's glow, a little wider than the moon itself.
+  - On the tree, each light swings once on its wire, from the top down. The swing is a sway about its top, a nudge and a flare.
+  - The star grows a touch, its glow opens out and warms, and the point lights its own halo while the pointer stays.
+- **Glass Bauble:** a hover over the globe wakes its tree. The lights swing and the star shines the same way. The globe's snow lifts, drifts and settles, each flake its own way, as if the globe had been shaken.
+- **Where it lives:**
+  - `sidebar-scene/hover.ts` holds `SCENE_HOVER` (every time), `wakeTree` (the WAAPI swing and swirl) and `hoverTimes` (the custom properties for the CSS).
+  - `sidebar-scene/scene.css` holds the tilt and the shine as transitions.
+  - The scene still takes no pointer, except over the moon and the tree or globe. Those sit in the room the nav leaves, never over a control.
+- **Motion rules:**
+  - **Owner's exception to the 100 ms cap:** this is the scene's own motion, like the snowfall's.
+  - **Motion off or reduced:** nothing moves (tested in e2e).
+  - **During the First snowfall:** nothing moves.
+  - **Hover cut short:** a swing that has started plays to its end, so a light never snaps back.
+  - **Repeated hovers:** a hover again while a piece is still moving doesn't restart it.
+- **The star's grey ring:** an earlier cut showed a grey ring on the star partway through its shine. A drop shadow missing at rest eases in from black, so its rest state is now a gold shadow of size 0.
+- **Tests:**
+  - Unit (`hover.test.ts`): `wakeTree`'s gates, its order and its once-only rule.
+  - e2e with motion on (`christmas-offer.spec`): the moon's tilt and return, the 12 lights swinging and then at rest, and the star's scale.
+  - e2e with motion off (`themes.spec`): a hover moves nothing.
+  - Frames were checked at 2× and at playback rate 0.1, for both palettes.
+
+### What Codex's review of the hover changed
+
+1. **Saved Motion off at startup.** The page can wear a saved Motion off before the app has read its settings. `wakeTree` now also reads the root's `data-motion` and `motion-paused` markers, as setup-motion does (unit test).
+2. **Motion turned off mid-swing.** The global CSS that stills everything else can't reach a script's animations. The started swings now listen to the appearance and cancel when motion goes off. The listener ends once they've finished (unit test).
+3. **Light order.** The lights now swing top down. The drawings list them in that order (the snowfall sorts them itself). An e2e test checks the swing delays against each light's height.
+4. **Star glow and the hover area.** The star's glow takes no pointer, so opening out doesn't widen the place a hover finds.
+5. **Motion-off e2e, checked while hovering.** The test now reads the moon while the pointer is still on it.
+6. **Motion-off e2e, the app's own setting.** The test uses the app's Motion off with the system not asking for reduced motion. Server-side settings reach an open page only on a reload. Without one the test had been running with motion on.
+7. **Glass Bauble in e2e.** Its globe now has a real hover in e2e: 5 lights swing top down, 15 flakes swirl, the star shines and everything settles.

@@ -1,0 +1,60 @@
+/*
+ * Plan 465: the Christmas scenes under the pointer (sidebar-scene/hover.ts has why and every time). A scene takes no
+ * pointer but over First Snow's moon and either tree (Glass Bauble's globe), which sit in the room the nav leaves, never
+ * over a control. The tilt and the shine move only with motion on and outside the First snowfall; the lights' swing and
+ * the globe's snow are hover.ts's.
+ */
+[data-sidebar-scene] [data-scene-hover] {
+  pointer-events: auto;
+}
+[data-sidebar-scene="first-snow"] [data-tilt] {
+  transform-box: view-box;
+  transform-origin: 46px 50px;
+  transition: transform var(--scene-tilt-out) var(--motion-ease);
+}
+[data-sidebar-scene] [data-bulb] {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+}
+[data-sidebar-scene] [data-flake] {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+[data-sidebar-scene] :is([data-part="star"], [data-part="star"] > *) {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition:
+    transform var(--scene-shine-out) var(--motion-ease),
+    filter var(--scene-shine-out) var(--motion-ease);
+}
+/* at rest as on a hover but for the amounts, so the shine opens from nothing (a filter that isn't there eases in from black) */
+[data-sidebar-scene] [data-part="star"] > circle {
+  filter: brightness(1) saturate(1);
+  /* the glow opens out on a hover; the place the pointer finds stays the tree's own (Codex) */
+  pointer-events: none;
+}
+[data-sidebar-scene] [data-part="star"] > path {
+  filter: brightness(1) drop-shadow(0 0 0 var(--scene-gold));
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"], [data-celebrating]) [data-sidebar-scene="first-snow"] [data-scene-hover="moon"]:hover [data-tilt] {
+    transform: rotate(var(--scene-tilt));
+    transition: transform var(--scene-tilt-in) var(--scene-overshoot);
+  }
+  :root:not([data-motion="off"], [data-celebrating]) [data-sidebar-scene] [data-scene-hover="tree"]:hover :is([data-part="star"], [data-part="star"] > *) {
+    transition:
+      transform var(--scene-shine-in) var(--scene-overshoot),
+      filter var(--scene-shine-in) var(--motion-ease);
+  }
+  /* the star grows a touch and lights its own halo; First Snow's glow opens out and warms */
+  :root:not([data-motion="off"], [data-celebrating]) [data-sidebar-scene] [data-scene-hover="tree"]:hover [data-part="star"] {
+    transform: scale(1.1);
+  }
+  :root:not([data-motion="off"], [data-celebrating]) [data-sidebar-scene] [data-scene-hover="tree"]:hover [data-part="star"] > circle {
+    transform: scale(1.75);
+    filter: brightness(1.35) saturate(1.2);
+  }
+  :root:not([data-motion="off"], [data-celebrating]) [data-sidebar-scene] [data-scene-hover="tree"]:hover [data-part="star"] > path {
+    filter: brightness(1.18) drop-shadow(0 0 2.5px var(--scene-gold));
+  }
+}

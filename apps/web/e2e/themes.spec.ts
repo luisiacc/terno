@@ -406,7 +406,7 @@ test.describe("the Christmas palettes", () => {
       await expect(grid.getByTestId("theme-card-design-light")).toBeFocused();
       await page.keyboard.press("Escape");
     });
-    await scenario("First Snow draws its scene in the sidebar: decorative, unreachable by Tab or pointer, axe-clean", async () => {
+    await scenario("First Snow draws its scene in the sidebar: decorative, unreachable by Tab, axe-clean; with motion off a hover moves nothing", async () => {
       await server.backend.server.invoke("settings.update", { theme: "light", lightTheme: "first-snow-light" }, ctx);
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.reload();
@@ -416,6 +416,18 @@ test.describe("the Christmas palettes", () => {
       await expect(scene.getByTestId("scene-first-snow")).toBeVisible();
       await expect(scene).toHaveAttribute("aria-hidden", "true");
       expect(await scene.evaluate((el) => [getComputedStyle(el).pointerEvents, el.querySelectorAll("a, button, input, [tabindex]").length])).toEqual(["none", 0]);
+      // only the moon and the tree take the pointer (sidebar-scene/hover.ts), and with the app's Motion off they stay
+      // still, though the system asks for no less motion (Codex)
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+      await scene.getByTestId("scene-moon").hover();
+      expect(await scene.locator("[data-tilt]").evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+      await scene.getByTestId("scene-tree").hover({ position: { x: 60, y: 110 } });
+      expect(await scene.evaluate((el) => [getComputedStyle(el.querySelector("[data-part=star]")!).transform, el.getAnimations({ subtree: true }).length])).toEqual(["none", 0]);
+      await page.emulateMedia({ reducedMotion: "reduce" });
       // what the switch puts up, piece by piece
       expect(await scene.evaluate((el) => [...new Set([...el.querySelectorAll("[data-part]")].map((p) => p.getAttribute("data-part")))].sort())).toEqual(["bauble", "cabin", "fir", "garland", "hill", "light", "moon", "sky", "spark", "star", "tier", "trunk"]);
       for (const id of ["first-snow-light", "glass-bauble-light"]) {

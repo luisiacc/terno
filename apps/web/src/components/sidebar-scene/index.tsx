@@ -3,14 +3,15 @@ import { cn } from "@terno/ui/lib/utils";
 import { useAppearance } from "~/lib/appearance";
 import { FirstSnowScene } from "./first-snow";
 import { GlassBaubleScene } from "./glass-bauble";
+import "./scene.css";
 
 const SCENES: Record<SceneId, () => React.JSX.Element> = { "first-snow": FirstSnowScene, "glass-bauble": GlassBaubleScene };
 
 /**
  * Plan 465: the painted palette's scene, in the room the sidebar's rows leave between them and its footer: pinned to the
  * bottom, never over a control (it only takes the space the nav doesn't need) and nothing at all under 120 px of room.
- * Decorative (hidden from screen readers, no pointer), and still: its only motion is the First snowfall switch, which
- * finds it by `data-sidebar-scene` and moves its `data-part`s. A custom palette has none (`useAppearance().scene`).
+ * Decorative (hidden from screen readers), and still: its motion is the First snowfall switch, which finds it by
+ * `data-sidebar-scene` and moves its `data-part`s, and a hover over its moon or tree (hover.ts), the only pointer it takes. A custom palette has none (`useAppearance().scene`).
  */
 export function SidebarScene() {
   const scene = useAppearance((s) => s.scene);

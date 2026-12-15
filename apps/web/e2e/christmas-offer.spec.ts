@@ -157,6 +157,48 @@ test.describe("the Christmas card", () => {
       expect(await page.evaluate(() => document.getAnimations().filter((a) => a.effect && (a.effect as KeyframeEffect).target?.closest?.("[data-sidebar-scene]")).length)).toBe(0);
       await expect(page.getByTestId("sidebar-scene").locator("line")).toHaveCount(0);
       await expect(page.getByTestId("snack").getByTestId("snack-message")).toHaveText("First Snow is on");
+
+      // then the scene answers a hover (sidebar-scene/hover.ts): near the moon it tips to the left and back
+      const scene = page.getByTestId("sidebar-scene");
+      const turn = () => scene.locator("[data-tilt]").evaluate((el) => Math.round((Math.asin(new DOMMatrix(getComputedStyle(el).transform).b) * 180) / Math.PI));
+      await scene.getByTestId("scene-moon").hover();
+      await expect.poll(turn).toBe(-24);
+      await page.mouse.move(600, 400);
+      await expect.poll(turn).toBe(0);
+      // on the tree, each light swings once and the star shines while the pointer stays
+      // on the tree, each light swings once, top down, and the star shines while the pointer stays
+      const woken = () =>
+        scene.evaluate((el) => ({
+          bulbs: [...el.querySelectorAll<SVGGraphicsElement>("[data-bulb]")].map((b) => [b.getBBox().y, Number(b.getAnimations()[0]?.effect?.getTiming().delay ?? -1)]),
+          flakes: [...el.querySelectorAll("[data-flake]")].filter((f) => f.getAnimations().length).length,
+          star: new DOMMatrix(getComputedStyle(el.querySelector("[data-part=star]")!).transform).a,
+        }));
+      const settled = () => scene.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.effect instanceof KeyframeEffect && a.effect.target?.closest("[data-bulb], [data-flake]")).length);
+      const swingsTopDown = (bulbs: number[][]) => {
+        expect(bulbs.every(([, delay]) => delay! >= 0)).toBe(true);
+        const byDelay = [...bulbs].sort((a, b) => a[1]! - b[1]!).map(([y]) => y!);
+        expect(byDelay).toEqual([...byDelay].sort((a, b) => a - b));
+      };
+      await scene.getByTestId("scene-tree").hover({ position: { x: 60, y: 110 } });
+      const fs = await woken();
+      expect(fs.bulbs).toHaveLength(12);
+      swingsTopDown(fs.bulbs);
+      await expect.poll(async () => (await woken()).star).toBeCloseTo(1.1);
+      await expect.poll(settled).toBe(0);
+
+      // Glass Bauble's globe wakes its tree the same way, and its snow swirls
+      await page.mouse.move(600, 400);
+      await server.backend.server.invoke("settings.update", { lightTheme: "glass-bauble-light" }, ctx);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await expect(scene).toHaveAttribute("data-sidebar-scene", "glass-bauble");
+      await scene.getByTestId("scene-tree").hover();
+      const gb = await woken();
+      expect(gb.bulbs).toHaveLength(5);
+      swingsTopDown(gb.bulbs);
+      expect(gb.flakes).toBe(15);
+      await expect.poll(async () => (await woken()).star).toBeCloseTo(1.1);
+      await expect.poll(settled).toBe(0);
     });
   });
 });
