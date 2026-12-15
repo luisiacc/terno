@@ -14,7 +14,7 @@ import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
 import { plainAnswer } from "./parts/faq";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
 import { THEME_SLIDES } from "../shots/themes";
@@ -1187,6 +1187,23 @@ describe("plan 462: one Pro price for the whole site, the app's", () => {
     for (const file of texts) expect(file.body, file.path).not.toMatch(old);
     // the blog and its feeds say the new one
     expect(texts.find((f) => f.path === "/llms-full.txt")!.body).toContain(PRO_PRICE_SHORT);
+  });
+
+  it("no copy writes Pro's price, its month or its saving itself: only pro-price.mjs does (Codex review: identical strings prove nothing)", () => {
+    const src = join(__dirname);
+    const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.(ts|tsx|mjs)$/.test(f) && !/\.test\.|\.d\.mts$|^pro-price\.mjs$/.test(f));
+    expect(files).toContain(join("copy", "en.ts"));
+    // Free's US$0 and the Terms' US$50 cap are the only other amounts the site says
+    const others = new Set(["US$0", "US$50", "50 US$"]);
+    const figures = [PRO_PRICE.month, PRO_PRICE.year, YEARLY_MONTH].flatMap((x) => [figure(x, "en"), figure(x, "es")]);
+    const found: string[] = [];
+    for (const file of files)
+      readFileSync(join(src, file), "utf8").split("\n").forEach((line, i) => {
+        if (/^\s*(\/\/|\/?\*)/.test(line)) return;
+        for (const m of line.matchAll(/US\$ ?\d[\d.,]*\d|US\$ ?\d|\d[\d.,]* US\$|Save \d+%|Ahorra un \d+%/g)) if (!others.has(m[0].replace(/[.,]$/, ""))) found.push(`${file}:${i + 1} ${m[0]}`);
+        for (const f of figures) if (line.includes(f)) found.push(`${file}:${i + 1} ${f}`);
+      });
+    expect(found).toEqual([]);
   });
 });
 
