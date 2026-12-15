@@ -24,7 +24,8 @@ import { useShown } from "../lib/use-shown";
 const PAGES = 2;
 
 /**
- * Plan 386's intro: two pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters), each a preview of the
+ * Plan 386's intro: two pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters, its words narrating its
+ * reel: plan 463), each a preview of the
  * real rows over its words. Skip (page 1) goes on to Add your mail; page 2's Continue to the Terno Pro step where the App
  * Store offers it (§3, `offersPro`, read as it's pressed) and the step hasn't already handed a purchase off, otherwise to
  * Add your mail. With Reduce Motion, Continue changes the page without moving it. The intro's seen (Skip, or page 2
@@ -121,12 +122,8 @@ export function IntroPager() {
           </View>
         </ScrollView>
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 1} importantForAccessibility={page !== 1 ? "no-hide-descendants" : "auto"}>
+          {/* plan 463: the picture and its words, on one clock (the words say what the picture does as it does it) */}
           <MattersReel sample={sample} rows={rows} playing={inView === 1 && shown} armed={armed} />
-          <View style={styles.words}>
-            <Text accessibilityRole="header" style={[type.largeTitle, styles.center, { color: p.ink }]}>{t("today.title")}</Text>
-            <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.lede")}</Text>
-            <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.pro")}</Text>
-          </View>
         </ScrollView>
       </ScrollView>
       {page === 0 ? (

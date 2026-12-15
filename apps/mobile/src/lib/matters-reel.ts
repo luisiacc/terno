@@ -4,31 +4,45 @@ import type { ReelRow } from "@terno/client/onboarding-sample";
 /**
  * Plan 398: the What matters reel's timeline, in milliseconds on one clock (0 → `end`). Pure numbers: the view reads them
  * in worklets, the cues (sounds and haptics) fire as the clock crosses their marks. The story: the pile rushes up and
- * brakes; the seven that matter light one after another, faster as they go, while the rest recede; a breath; the rest
- * fall away as the seven gather into three stacks on the rows' places; each stack resolves into its What matters row,
- * 110 ms apart; Maya's card rises under them.
+ * brakes; the seven that matter light, Lumio's three reminders first (one bill), a pause to read the line that says so,
+ * then Maya's two and Daniel's two, while the rest recede; a breath; the rest fall away as the seven gather into three
+ * stacks on the rows' places; each stack resolves into its What matters row, 110 ms apart; Maya's card rises under them.
+ *
+ * Plan 463: the words under the picture move on the same clock (`say`): "43 unread · Which ones need you?", then "Three
+ * emails, one bill." once Lumio's three have lit, then 43 rolls away for "Only 3 need you" as the stacks gather, then
+ * "Only 3" gives way to "What matters" as Maya's card rises.
  */
 export const REEL = {
-  /** the strip of forty rushes up and brakes */
-  rush: [0, 1250],
-  /** the first row lights here; the gaps between lights shorten (an accelerating cadence) */
-  litFrom: 1200,
-  litGaps: [135, 115, 100, 90, 80, 75],
+  /** the strip of forty-three rushes up and brakes */
+  rush: [0, 1400],
+  /** the first row lights here */
+  litFrom: 1400,
+  /** the gaps between lights: Lumio's three close together, a pause to read "Three emails, one bill.", then the pairs */
+  litGaps: [140, 140, 560, 120, 120, 120],
   /** a light's own fade in */
   litFade: 160,
   /** the noise recedes while the rows light */
-  dim: [1200, 1800],
-  /** a still beat (1.95–2.12 s), then the noise falls away */
-  exhale: [2120, 2650],
+  dim: [1400, 2600],
+  /** a still beat, then the noise falls away */
+  exhale: [2900, 3400],
   /** the seven glide onto the rows' places */
-  gather: [2250, 3000],
+  gather: [3000, 3750],
   /** the first stack resolves here, the next 110 ms after */
-  resolve: 3000,
+  resolve: 3750,
   resolveStagger: 110,
   resolveFor: 300,
   /** Maya's card rises in */
-  card: [3950, 4500],
-  end: 5000,
+  card: [5200, 5750],
+  end: 6200,
+  /** plan 463: the words' beats (each a crossfade in place from its first mark to its second) */
+  say: {
+    /** "Which ones need you?" gives way to "Three emails, one bill." once Lumio's three have lit */
+    bill: [1760, 1960],
+    /** "43 unread" rolls up and away; "Only 3 need you" rolls in, as the stacks gather */
+    only: [3500, 3800],
+    /** "Only 3" gives way to the view's name as Maya's card rises */
+    named: [5200, 5450],
+  },
 } as const;
 
 export type ReelSound = "tick-1" | "tick-2" | "tick-3" | "tick-4" | "tick-5" | "tick-6" | "tick-7" | "whoosh" | "chime";
@@ -69,17 +83,21 @@ export interface ReelPlan {
  */
 export function reelPlan(reel: readonly ReelRow[], feed: readonly FeedRow[], rows: number): ReelPlan {
   const slotOf = new Map(feed.map((r, i) => [r.id, i]));
+  // plan 463: they light by stack (Lumio's bill, then Maya's dinner, then Daniel's question), each stack in the stream's order
+  const matters = reel.flatMap((row, index) => {
+    const slot = row.rowId === null ? undefined : slotOf.get(row.rowId);
+    return slot === undefined ? [] : [{ index, slot }];
+  });
+  matters.sort((a, b) => a.slot - b.slot || a.index - b.index);
   const depths = new Map<number, number>();
   const lit: ReelLit[] = [];
   let at: number = REEL.litFrom;
-  reel.forEach((row, index) => {
-    const slot = row.rowId === null ? undefined : slotOf.get(row.rowId);
-    if (slot === undefined) return;
+  for (const { index, slot } of matters) {
     const depth = depths.get(slot) ?? 0;
     depths.set(slot, depth + 1);
     if (lit.length) at += REEL.litGaps[lit.length - 1] ?? REEL.litGaps.at(-1)!;
     lit.push({ index, slot, depth, litAt: at, kept: slot < rows });
-  });
+  }
   const stacks = depths.size;
   const cues: ReelCue[] = lit.map((l, i) => ({ at: l.litAt, sound: `tick-${Math.min(i + 1, 7)}` as ReelSound }));
   cues.push({ at: REEL.exhale[0] + 30, sound: "whoosh" });
@@ -95,6 +113,14 @@ export function reelPlan(reel: readonly ReelRow[], feed: readonly FeedRow[], row
   cues.push({ at: REEL.end, end: true });
   cues.sort((a, b) => a.at - b.at);
   return { lit, stacks, cues };
+}
+
+/** plan 463: where each word of `text` ends (a sample reply written in word by word) */
+export function wordEnds(text: string): number[] {
+  const ends: number[] = [];
+  const re = /\S+/g;
+  for (let m = re.exec(text); m; m = re.exec(text)) ends.push(m.index + m[0].length);
+  return ends;
 }
 
 /** when stack `slot` resolves into its row */
@@ -144,14 +170,20 @@ export interface ReelRunner {
 /**
  * Plan 398 (Astra's review, 2, 5, 7, 8): each time the page becomes active the reel runs from the start; leaving stops it
  * and silences it; a cue from a run that has since stopped or been replaced is dropped; the still never opens audio.
+ *
+ * Plan 463 (Codex's critique, 1 and 6): a run that has reached its end is ended, not stopped: `ended` says so once (the
+ * card's answers work from then), and a new layout after it (the card grown by a sample draft) never runs it again. The
+ * still is ended at once.
  */
-export function reelRunner(cues: ReelCues, clock: ReelClock, plan: () => ReelPlan): ReelRunner {
+export function reelRunner(cues: ReelCues, clock: ReelClock, plan: () => ReelPlan, ended: () => void = () => {}): ReelRunner {
   let run = 0;
   let going = false;
+  let over = false;
   let laidOut = "";
   const stop = () => {
     if (!going) return;
     going = false;
+    over = false;
     run++;
     clock.cancel();
     cues.stop();
@@ -161,8 +193,9 @@ export function reelRunner(cues: ReelCues, clock: ReelClock, plan: () => ReelPla
       if (still) {
         stop();
         clock.finish();
+        ended();
       } else if (!active) stop();
-      else if (!going || layout !== laidOut) {
+      else if (!going || (layout !== laidOut && !over)) {
         stop();
         going = true;
         laidOut = layout;
@@ -174,7 +207,14 @@ export function reelRunner(cues: ReelCues, clock: ReelClock, plan: () => ReelPla
     cue(r, index, late) {
       const cue = plan().cues[index];
       if (!going || r !== run || !cue) return;
-      if (cue.end) return cues.stop();
+      if (cue.end) {
+        cues.stop();
+        if (!over) {
+          over = true;
+          ended();
+        }
+        return;
+      }
       if (late <= LATE_CUE) cues.play(cue);
     },
     release() {

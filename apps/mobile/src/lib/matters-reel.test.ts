@@ -7,14 +7,30 @@ const sample = onboardingSample(Date.UTC(2026, 11, 11, 12));
 describe("plan 398: the What matters reel's timeline", () => {
   const plan = reelPlan(sample.reel, sample.feed, 3);
 
-  it("lights the seven that matter in the stream's order, faster as it goes, all before the breath", () => {
+  it("lights Lumio's three first, then a pause to read the line that names them, then Maya's two and Daniel's two (plan 463)", () => {
     expect(plan.lit).toHaveLength(7);
-    expect(plan.lit.map((l) => l.index)).toEqual(plan.lit.map((l) => l.index).sort((a, b) => a - b));
-    const gaps = plan.lit.slice(1).map((l, i) => l.litAt - plan.lit[i]!.litAt);
-    expect(gaps).toEqual([...gaps].sort((a, b) => b - a));
+    expect(plan.lit.map((l) => l.slot)).toEqual([0, 0, 0, 1, 1, 2, 2]);
+    // each stack in the stream's order
+    for (const s of [0, 1, 2]) {
+      const idx = plan.lit.filter((l) => l.slot === s).map((l) => l.index);
+      expect(idx).toEqual([...idx].sort((a, b) => a - b));
+    }
     expect(plan.lit[0]!.litAt).toBe(REEL.litFrom);
-    expect(plan.lit.at(-1)!.litAt + REEL.litFade).toBeLessThanOrEqual(1960);
-    expect(REEL.exhale[0]).toBeGreaterThan(1950);
+    // "Three emails, one bill." comes once Lumio's third has lit, and holds before the pairs light
+    expect(REEL.say.bill[0]).toBeGreaterThanOrEqual(plan.lit[2]!.litAt + REEL.litFade / 2);
+    expect(plan.lit[3]!.litAt - REEL.say.bill[1]).toBeGreaterThanOrEqual(250);
+    // all lit before the breath
+    expect(plan.lit.at(-1)!.litAt + REEL.litFade).toBeLessThanOrEqual(REEL.exhale[0]);
+  });
+
+  it("the words' beats keep the picture's order: the bill, then Only 3 as the stacks gather, then the name as the card rises (plan 463)", () => {
+    expect(REEL.say.bill[1]).toBeLessThan(REEL.say.only[0]);
+    expect(REEL.say.only[0]).toBeGreaterThanOrEqual(REEL.gather[0]);
+    expect(REEL.say.only[1]).toBeLessThanOrEqual(resolveAt(0) + REEL.resolveFor);
+    // "Only 3 need you" holds at least a second before it gives way
+    expect(REEL.say.named[0] - REEL.say.only[1]).toBeGreaterThanOrEqual(1000);
+    expect(REEL.say.named[0]).toBe(REEL.card[0]);
+    expect(REEL.say.named[1]).toBeLessThanOrEqual(REEL.end);
   });
 
   it("gathers them into three stacks, three, two and two, each on the What matters row it belongs to", () => {
@@ -32,7 +48,7 @@ describe("plan 398: the What matters reel's timeline", () => {
     const small = reelPlan(sample.reel, sample.feed, 2);
     expect(small.stacks).toBe(3);
     expect(small.lit.filter((l) => !l.kept).map((l) => l.slot)).toEqual([2, 2]);
-    expect(sample.feed.slice(0, 2).map((r) => r.entry!.thread.fromName)).toEqual([sample.reel[small.lit[0]!.index]!.from, sample.reel[small.lit[1]!.index]!.from]);
+    expect(sample.feed.slice(0, 2).map((r) => r.entry!.thread.fromName)).toEqual([0, 1].map((s) => sample.reel[small.lit.find((l) => l.slot === s)!.index]!.from));
     // the landing is felt with the last row kept
     expect(small.cues.filter((c) => c.haptic).map((c) => [c.haptic, c.at])).toEqual([["gather", REEL.gather[0]], ["landed", resolveAt(1)]]);
     expect(reelPlan(sample.reel, sample.feed, 1).cues.filter((c) => c.at === resolveAt(0))).toEqual([{ at: resolveAt(0), sound: "chime", haptic: "landed" }]);
@@ -48,7 +64,8 @@ describe("plan 398: the What matters reel's timeline", () => {
     expect(plan.cues.filter((c) => c.haptic).map((c) => [c.haptic, c.at])).toEqual([["gather", REEL.gather[0]], ["landed", resolveAt(2)]]);
     expect(plan.cues.map((c) => c.at)).toEqual(plan.cues.map((c) => c.at).sort((a, b) => a - b));
     expect(plan.cues.at(-1)!.at).toBeLessThanOrEqual(REEL.end);
-    expect(REEL.end).toBeLessThanOrEqual(5200);
+    // plan 463: longer by the words' beats, still a short watch
+    expect(REEL.end).toBeLessThanOrEqual(6500);
   });
 
   it("where the strip settles, all seven are in view, on the shortest picture and the tallest", () => {
@@ -143,6 +160,35 @@ describe("plan 398: a run's life", () => {
     // a cue of the replaced run is dropped
     runner.cue(1, 0, 0);
     expect(cues.play).not.toHaveBeenCalled();
+  });
+
+  it("says ended once at the run's end, and a new layout after it (the card grown by a sample draft) never runs it again (plan 463)", () => {
+    const cues = { prepare: vi.fn(async () => true), play: vi.fn(), stop: vi.fn(), release: vi.fn() } satisfies ReelCues;
+    const clock = { start: vi.fn(), finish: vi.fn(), cancel: vi.fn() };
+    const plan = reelPlan(sample.reel, sample.feed, 3);
+    const ended = vi.fn();
+    const runner = reelRunner(cues, clock, () => plan, ended);
+    runner.set({ active: true, still: false, layout: "a" });
+    const end = plan.cues.findIndex((c) => c.end);
+    // a stale run's end says nothing
+    runner.cue(0, end, 0);
+    expect(ended).not.toHaveBeenCalled();
+    runner.cue(1, end, 0);
+    runner.cue(1, end, 0);
+    expect(ended).toHaveBeenCalledTimes(1);
+    runner.set({ active: true, still: false, layout: "b" });
+    expect(clock.start).toHaveBeenCalledTimes(1);
+    // leaving and coming back runs it from the start again
+    runner.set({ active: false, still: false, layout: "b" });
+    runner.set({ active: true, still: false, layout: "b" });
+    expect(clock.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("the still is ended at once (plan 463)", () => {
+    const ended = vi.fn();
+    const runner = reelRunner({ prepare: vi.fn(async () => true), play: vi.fn(), stop: vi.fn(), release: vi.fn() }, { start: vi.fn(), finish: vi.fn(), cancel: vi.fn() }, () => reelPlan(sample.reel, sample.feed, 3), ended);
+    runner.set({ active: false, still: true, layout: "a" });
+    expect(ended).toHaveBeenCalledTimes(1);
   });
 
   it("release stops what's going and frees the players", () => {
