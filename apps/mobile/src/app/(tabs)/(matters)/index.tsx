@@ -44,7 +44,8 @@ export default function WhatMatters() {
   // plan 382 §6: a space's What matters
   const { reads } = useSpace();
   const client = useClient();
-  const { data: list, error, refresh } = useRpc("today.list", { ...ASK, ...reads }, ["todayChanged"]);
+  // the newsletters' row too: made, its senders left out, as the desktop's (`installToday`)
+  const { data: list, error, refresh } = useRpc("today.list", { ...ASK, ...reads }, ["todayChanged", "todayDigest"]);
   const pull = usePull(async () => {
     const checked = await checkForMail(client);
     return (await refresh()) && checked;

@@ -55,6 +55,13 @@ describe("feedRows (plan 375: the desktop's and the phone's What matters)", () =
     // still drawn while it's being made or has failed, each saying so
     for (const state of ["pending", "failed"] as const) expect(feedRows({ ...list, digest: { ...empty, state } }, { comingUpOpen: false, now: NOW }).some((r) => r.id === DIGEST_FEED_ROW)).toBe(true);
   });
+
+  it("draws Automated mail's row only while some of it is still in the Inbox, read or not (plan 312, as the backend)", () => {
+    const automated = (liveIds: number[], readIds: number[]) => feedRows({ ...list, digest: { ...digest, automated: true, items: [issue(1), issue(2)], liveIds, readIds } }, { comingUpOpen: false, now: NOW }).some((r) => r.id === DIGEST_FEED_ROW);
+    expect(automated([1], [])).toBe(true);
+    expect(automated([], [2])).toBe(true);
+    expect(automated([], [])).toBe(false);
+  });
 });
 
 describe("digestLabel", () => {

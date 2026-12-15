@@ -208,9 +208,10 @@ const inInbox = (digest: DigestRow): number => digest.liveIds.length + (digest.r
 /**
  * Whether the digest has a row in the feed: while it's being made or has failed (each says so), else while it lists
  * something. A ready digest that lists nothing (the model filed every issue under "other", every sender was left out, a
- * space holds none of them) said "0 archived" and opened an empty page.
+ * space holds none of them) said "0 archived" and opened an empty page. Automated mail's, while some is still in the
+ * Inbox, as the backend draws it (plan 312: "0 automated messages" stayed after the last one was archived from the reader).
  */
-export const digestHasRow = (digest: DigestRow): boolean => digest.state !== "ready" || digest.items.length > 0;
+export const digestHasRow = (digest: DigestRow): boolean => digest.state !== "ready" || (digest.automated ? inInbox(digest) > 0 : digest.items.length > 0);
 
 /**
  * What the digest's row says, and the header's way to it (plan 161). With nothing left in the Inbox (read ones are still

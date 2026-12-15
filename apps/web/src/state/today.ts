@@ -3,7 +3,7 @@ import { addressKey, dayKeyOf, DIGEST_FEED_ROW, DIGEST_ROW_ID, type DigestItem, 
 import { t } from "@terno/i18n";
 import { useState } from "react";
 import { create } from "zustand";
-import { comingBucket, comingUpCount, feedRows, type FeedRow } from "@terno/client/feed";
+import { comingBucket, comingUpCount, digestHasRow, feedRows, type FeedRow } from "@terno/client/feed";
 import type { TodayTask } from "~/lib/dated";
 import { momentsOfList, type Moment } from "~/lib/clear";
 import type { ReaderItem } from "~/lib/reader-items";
@@ -364,9 +364,13 @@ export function withoutSenders(digest: DigestRow, keys: ReadonlySet<string>): Di
   return { ...digest, items: digest.items.filter((i) => !gone.has(i.threadId)), liveIds: digest.liveIds.filter((id) => !gone.has(id)), readIds: digest.readIds?.filter((id) => !gone.has(id)) };
 }
 
+/** The digest as it's now known here, and the feed's rows without its row when it has none left (never drawn, never stepped onto). */
+const digestNow = (digest: DigestRow | null, rows: readonly FeedRow[]): { digest: DigestRow | null; rows?: FeedRow[] } =>
+  !digest || digestHasRow(digest) ? { digest } : { digest, rows: rows.filter((r) => r.threadId !== DIGEST_ROW_ID) };
+
 /** Plan 166: "Not a newsletter" (plan 235: or Hide sender): out of the digest everywhere at once (the page, Today's header), until `letBackIn`. */
 export function leaveOut(keys: readonly string[]): void {
-  useToday.setState(({ notNewsletters, digest }) => ({ notNewsletters: new Set([...notNewsletters, ...keys]), digest: digest && withoutSenders(digest, new Set(keys)) }));
+  useToday.setState(({ notNewsletters, digest, rows }) => ({ notNewsletters: new Set([...notNewsletters, ...keys]), ...digestNow(digest && withoutSenders(digest, new Set(keys)), rows) }));
 }
 
 /** Plan 166: its Undo, or Settings' Remove: the rows come back with the next read. */
@@ -506,10 +510,10 @@ export function leaveToDigest(targets: readonly number[]): boolean {
   if (back === null || !s.today || s.selectedId !== back || !targets.includes(back)) return false;
   // plan 457 (the owner): on to the next newsletter in place, the page only once none is left
   const next = nextInDigest(back, targets);
-  useToday.setState(({ digest, takenAway }) => ({
+  useToday.setState(({ digest, takenAway, rows }) => ({
     ...inInboxView([back], false),
     takenAway: new Set([...takenAway, back]),
-    digest: digest && { ...digest, liveIds: digest.liveIds.filter((id) => id !== back), readIds: digest.readIds?.filter((id) => id !== back) },
+    ...digestNow(digest && { ...digest, liveIds: digest.liveIds.filter((id) => id !== back), readIds: digest.readIds?.filter((id) => id !== back) }, rows),
   }));
   if (next === null) return backToDigest();
   moveOnInDigest(next);
@@ -622,7 +626,8 @@ export function todayAnswer(list: TodayList, before: readonly ThreadSummary[]): 
   const shown = rows.filter((r) => listed.has(r.threadId));
   const moments = momentsOfList(list);
   const answeredDay = dayKeyOf(list.now || Date.now());
-  const publish = () => useToday.setState(({ notNewsletters }) => ({ rows: shown, counts: list.counts, comingUp, moments, answered: true, answeredDay, digest: list.digest && withoutSenders(list.digest, notNewsletters) }));
+  // (senders left out since the answer came are out of its digest too, and its row with them when it has none left)
+  const publish = () => useToday.setState(({ notNewsletters }) => ({ rows: shown, counts: list.counts, comingUp, moments, answered: true, answeredDay, ...digestNow(list.digest && withoutSenders(list.digest, notNewsletters), shown) }));
   return { items, publish };
 }
 

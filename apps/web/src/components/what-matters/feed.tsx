@@ -21,7 +21,7 @@ import { listLayout } from "~/lib/page";
 import { renderProbe } from "~/lib/render-probe";
 import { getApp, useApp } from "~/state/app";
 import { listAnchor, loadMore, useList } from "~/state/list";
-import { comingBucket, digestHasRow, digestLabel, drawn, faceOf, itemWho, type Drawn, type Face, type FeedRow } from "@terno/client/feed";
+import { comingBucket, digestLabel, drawn, faceOf, itemWho, type Drawn, type Face, type FeedRow } from "@terno/client/feed";
 import { feedRow, openFeedRow, setComingUpOpen, useFeedRow, useToday } from "~/state/today";
 import { EmptyState } from "../empty-state";
 import { listScroller } from "~/lib/list-scroller";
@@ -555,8 +555,7 @@ function DigestItem({ centred }: { centred: boolean }) {
   const digest = useToday((s) => s.digest);
   const row = useToday((s) => s.rows.find((r) => r.threadId === DIGEST_ROW_ID));
   const open = useApp((s) => s.selectedId === DIGEST_ROW_ID);
-  // (a row whose senders were all just left out goes with the next answer; it says nothing meanwhile)
-  if (!digest || !row || !digestHasRow(digest)) return null;
+  if (!digest || !row) return null;
   const sentence = digestLabel(digest);
   return <Item row={row} sentence={sentence} meta={t("whatMatters.automatedLine")} when={null} tone="none" task={undefined} open={open} later={false} digest centred={centred} />;
 }

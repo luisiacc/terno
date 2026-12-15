@@ -306,7 +306,7 @@ describe("plan 204: Missed, Today, a day ahead and Coming up (plan 210: by day, 
     flattenToday(full(), []);
     expect(useToday.getState().rows.at(-1)).toMatchObject({ id: "dated:100", group: "coming:2026-11-20", ahead: true });
     const parcel = dated(11, "delivery", "Your parcel arrives", 13, { timed: true, h: 8 });
-    const digest = { day: day(12), state: "ready" as const, items: [ISSUE], automated: true, liveIds: [] };
+    const digest = { day: day(12), state: "ready" as const, items: [ISSUE], automated: true, liveIds: [1] };
     const sections: TodayList = {
       now,
       counts: NO_COUNTS,
@@ -419,7 +419,7 @@ describe("plan 204: Missed, Today, a day ahead and Coming up (plan 210: by day, 
     useToday.setState({ comingUpOpen: true });
     const visa = dated(21, "renew", "Renew the visa", 30);
     const passport = dated(22, "renew", "Renew the passport", 24);
-    const digest = { day: day(12), state: "ready" as const, items: [ISSUE], automated: true, liveIds: [] };
+    const digest = { day: day(12), state: "ready" as const, items: [ISSUE], automated: true, liveIds: [1] };
     const sections: TodayList = {
       now,
       counts: NO_COUNTS,
@@ -479,7 +479,7 @@ describe("plan 210: the history below the open part and the automated section, a
     const list: TodayList = {
       now: 0,
       counts: NO_COUNTS,
-      digest: { day: "2026-11-13", state: "ready", items: [ISSUE], automated: true, liveIds: [], errorKind: null },
+      digest: { day: "2026-11-13", state: "ready", items: [ISSUE], automated: true, liveIds: [1], errorKind: null },
       sections: [{ kind: "today", items: [{ id: "waiting:1", thread: thread(1), why: { kind: "waiting", wrote: true } }] }],
       history: { items: [line(2, 900), line(3, 800), line(4, 700, 1)], next: { at: 700, src: 0, id: 40 } },
     };
@@ -535,6 +535,19 @@ describe("plan 210: the history below the open part and the automated section, a
     useToday.setState({ notNewsletters: new Set(["a@brew.example", "b@brew.example"]) });
     todayAnswer({ now: 0, counts: NO_COUNTS, digest, sections: [] }, []).publish();
     expect(digestRows()).toBe(0);
+    useToday.setState({ notNewsletters: new Set() });
+  });
+
+  it("Not a newsletter on its last sender takes the digest's row out of the feed at once, not only with the next answer", async () => {
+    const { leaveOut } = await import("./today");
+    const digest = { day: "2026-12-14", state: "ready" as const, items: [{ ...ISSUE, threadId: 40, fromEmail: "a@brew.example" }, { ...ISSUE, threadId: 41, fromEmail: "b@brew.example" }], automated: false, liveIds: [40, 41] };
+    todayAnswer({ now: 0, counts: NO_COUNTS, digest, sections: [{ kind: "today", items: [{ id: "waiting:1", thread: thread(1), why: { kind: "waiting", wrote: true } }] }] }, []).publish();
+    const digestRows = () => useToday.getState().rows.filter((r) => r.id === DIGEST_FEED_ROW).length;
+    leaveOut(["a@brew.example"]);
+    expect(digestRows()).toBe(1);
+    leaveOut(["b@brew.example"]);
+    expect(digestRows()).toBe(0);
+    expect(feed()).toEqual([["waiting:1", 1, "today"]]);
     useToday.setState({ notNewsletters: new Set() });
   });
 

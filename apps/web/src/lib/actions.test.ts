@@ -258,7 +258,7 @@ describe("Undo puts the selection back (plan 158)", () => {
 
 describe("plan 145 (owner's decisions 2): a newsletter the digest opened, taken away", () => {
   const NEWSLETTER = 50;
-  const digest = () => ({ day: "d", state: "ready" as const, items: [], automated: false, liveIds: [], readIds: [NEWSLETTER] });
+  const digest = () => ({ day: "d", state: "ready" as const, items: [{ threadId: NEWSLETTER, messageId: NEWSLETTER, lastDate: 0, messageCount: 1, from: "Brew", subject: "Today", line: null }], automated: false, liveIds: [], readIds: [NEWSLETTER] });
   beforeEach(async () => {
     fake.handlers["threads.act"] = async () => ({ undoId: 9 });
     fake.handlers["threads.undo"] = async () => ({ restored: 1 });
@@ -289,6 +289,18 @@ describe("plan 145 (owner's decisions 2): a newsletter the digest opened, taken 
       expect(useSnack.getState().current?.action).toBeTruthy();
     });
   }
+
+  it("the digest's row stays (\"1 archived\"); Automated mail's goes at once with its last message, as the backend draws it (plan 312)", async () => {
+    const { useToday } = await import("~/state/today");
+    const digestRows = () => useToday.getState().rows.filter((r) => r.threadId === DIGEST_ROW_ID).length;
+    expect(digestRows()).toBe(1);
+    await act("archive");
+    expect(digestRows()).toBe(1);
+    setApp({ selectedId: NEWSLETTER });
+    useToday.setState({ fromDigest: NEWSLETTER, digest: { ...digest(), automated: true } });
+    await act("archive");
+    expect(digestRows()).toBe(0);
+  });
 
   it("its Undo is exact: the newsletter open again from the digest, with its way back and the row it came from", async () => {
     const { useToday } = await import("~/state/today");
