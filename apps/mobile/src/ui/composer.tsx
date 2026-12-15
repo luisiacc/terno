@@ -364,6 +364,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     setProblem(null);
   };
   const undoWrite = () => {
+    // a phrase still being heard goes in first: the Undo is exact over the words as they then are (Codex's round 2, 4)
+    dictation.flush();
     const undone = write.undo();
     if (!undone) return;
     // typed over since: those words are one Undo away (the desktop's edited Undo, plan 161); the snack says it to the reader
@@ -403,10 +405,20 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
    * the questions already answered (a message with nothing in it; plan 462 Codex 1, a note for AI that would go as the
    * email).
    */
+  const sendWaits = useRef(false);
   const send = async (asked: { empty?: boolean; note?: boolean } = {}, later?: Later) => {
     if (held) return;
     // every word heard is in before it goes: the recognizer's last final, or the ghost (Codex's code review, 4)
-    if (dictation.listening || dictation.state.phase === "finishing") return void dictation.settle().then(() => send(asked, later));
+    if (dictation.listening || dictation.state.phase === "finishing") {
+      // one Send waits; it goes on only if this composer is still the one open (a pull down meanwhile stores the draft
+      // instead: Codex's round 2, 1)
+      if (sendWaits.current) return;
+      sendWaits.current = true;
+      await dictation.settle();
+      sendWaits.current = false;
+      if (composer.current()?.session !== session) return;
+      return send(asked, later);
+    }
     const d = commitRecipients();
     const bad = recipientProblem(d);
     if (bad) {

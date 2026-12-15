@@ -121,6 +121,11 @@ export class DictationSession {
       this.unlisten();
       this.session = 0;
       const code = (e as { code?: unknown } | null)?.code;
+      // stopped while the language was checked (Android): nothing was heard, and nothing went wrong (Codex's round 2, 7)
+      if (code === "cancelled") {
+        this.close();
+        return this.set(IDLE);
+      }
       if (code === "unavailable") this.set({ ...IDLE, phase: "unavailable" });
       else if (code === "denied") this.set({ ...IDLE, phase: "denied" });
       else this.set({ ...IDLE, phase: "failed", code: typeof code === "string" ? code : "failed" });

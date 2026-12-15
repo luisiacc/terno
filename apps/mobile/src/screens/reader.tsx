@@ -168,7 +168,7 @@ export function Reader({ tab }: { tab: ListTab }) {
         </>
       ) : (
         <>
-          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} inert={preview} bare={bare} drafts={drafts} draftsRead={draftsRead} scheduled={scheduledHere} scheduledFailed={scheduledRead.error ? { text: scheduledRead.error, retry: () => void scheduledRead.refresh() } : null} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
+          <Conversation data={data} at={messageOfParam(message)} personTab={preview ? null : tab} inert={preview} bare={bare} drafts={drafts} draftsRead={draftsRead} draftsFailed={draftsError !== null} scheduled={scheduledHere} scheduledFailed={scheduledRead.error ? { text: scheduledRead.error, retry: () => void scheduledRead.refresh() } : null} ai={preview ? null : ai} remoteImages={boot?.settings.remoteImages ?? "ask"} appearance={boot?.settings.htmlMailAppearance ?? "auto"} />
           {/* back only from this screen while it's shown: a slow act answered after the user left goes nowhere (review, 7) */}
           {!preview && <Toolbar data={data} draft={drafts[0] ?? null} ai={ai} within={ids} back={bare ? back : null} acts={{ client, boot, place: listed ?? placeOf(data.thread), list: null, left: () => exit(false), newCategory: (id) => router.push(newCategoryHref(id)) }} />}
         </>
@@ -244,7 +244,7 @@ function Toolbar({ data, draft, ai, within, back, acts: given }: { data: ThreadD
  * `at`: a message asked for (an Ask source's), open and scrolled to once it's laid out, and kept there while what's above
  * it grows, until the user takes the scroll view (plan 400, Astra's review, 13: `readerAnchor`).
  */
-function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, scheduled, scheduledFailed, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; inert: boolean; bare: boolean; drafts: readonly Draft[]; draftsRead: boolean; scheduled: readonly ScheduledInfo[]; scheduledFailed: { text: string; retry: () => void } | null; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
+function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, draftsFailed, scheduled, scheduledFailed, ai, remoteImages, appearance }: { data: ThreadDetail; at: number | null; personTab: ListTab | null; inert: boolean; bare: boolean; drafts: readonly Draft[]; draftsRead: boolean; draftsFailed: boolean; scheduled: readonly ScheduledInfo[]; scheduledFailed: { text: string; retry: () => void } | null; ai: { current: ReaderAiHandle | null } | null; remoteImages: "ask" | "always"; appearance: "auto" | "paper" }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
@@ -254,7 +254,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, sc
   const mine = useMemo(() => identitiesIn(data, (boot?.accounts ?? []).map((a) => a.email)), [data, boot]);
   const last = messages[messages.length - 1];
   // plan 380 §4 and 462 §5: the summary under the subject, the reply answers under the last message (null `ai`: a preview)
-  const readerAi = useReaderAi(data, draftsRead ? drafts : null, ai);
+  const readerAi = useReaderAi(data, draftsRead ? drafts : null, ai, draftsFailed);
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;
   // each message keeps how it first showed: reading it (which this screen does) never folds it away
   const [shown, setShown] = useState(() => new Map(messages.map((m) => [m.id, opensAt(m)])));

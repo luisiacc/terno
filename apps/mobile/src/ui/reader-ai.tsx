@@ -43,7 +43,8 @@ export interface ReaderAiShown {
  * (nothing is prepared before: one may be there). The answers hide while the composer is open on it (heard as it opens
  * and closes: plan 462, Codex 11) or a draft of it is there.
  */
-export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | null, handle: { current: ReaderAiHandle | null } | null): ReaderAiShown {
+/** `draftsFailed`: the drafts couldn't be read: whether one is there isn't known, so the answers wait (Codex's round 2, 6) */
+export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | null, handle: { current: ReaderAiHandle | null } | null, draftsFailed = false): ReaderAiShown {
   const client = useClient();
   const boot = useBoot();
   const thread = detail.thread;
@@ -113,7 +114,7 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
     });
   };
 
-  return { summary, reply: answersShown(reply, { composing, closing, drafted }), retry: () => cards?.summary?.retry(), answer };
+  return { summary, reply: answersShown(reply, { composing, closing, drafted: draftsFailed ? null : drafted }), retry: () => cards?.summary?.retry(), answer };
 }
 
 function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void } | null, none: S, pick: (s: S) => S = (s) => s): S {

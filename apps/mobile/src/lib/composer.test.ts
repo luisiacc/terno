@@ -305,3 +305,25 @@ describe("plan 462: dictation's words go in however the composer closes (Codex's
     expect(saved).toEqual(["pulled heard", "replaced heard", "away heard"]);
   });
 });
+
+describe("plan 462 (Codex's round 2, 5): a composer gone is still storing as it goes", () => {
+  it("whoever hears the composer go hears it closing, on Close, Delete and a mailbox switch", async () => {
+    const { rpc } = store();
+    const heard: boolean[] = [];
+    const off = composer.subscribe(() => {
+      if (composer.current() === null) heard.push(composer.closing());
+    });
+    for (const how of ["close", "discard", "putAway"] as const) {
+      await composer.open(rpc, { kind: "new" }, accounts);
+      const open = composer.current()!;
+      open.session.edit({ bodyText: how });
+      heard.length = 0;
+      await (how === "close" ? composer.close(open) : how === "discard" ? composer.discard(open) : composer.putAway());
+      // the first it hears of it is closing; the last, done
+      expect(heard[0]).toBe(true);
+      expect(heard.at(-1)).toBe(false);
+    }
+    off();
+  });
+});
+

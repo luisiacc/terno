@@ -347,7 +347,7 @@ export class WriteSession {
     // words the ask carried (a note, a fill's text, a refinement of the body) changed since: asked again from the body as
     // it is now, never the old words (Codex's code review, 6)
     const kind = this.last.op.kind;
-    if (this.askedOver !== null && this.draft.fields.bodyText !== this.askedOver && (kind === "note" || kind === "fill" || (kind === "refine" && this.s.suggestion === null))) {
+    if (this.askedOver !== null && this.draft.fields.bodyText !== this.askedOver && (kind === "oneTap" || kind === "note" || kind === "fill" || (kind === "refine" && this.s.suggestion === null))) {
       if (kind === "refine") {
         this.set({ ...this.base() });
         return false;

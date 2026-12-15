@@ -485,4 +485,16 @@ describe("plan 462: the one button", () => {
     for (let i = 0; i < 100 && s.frames.length; i++) s.paint();
     expect(s.write.stream.text()).toBe("Hi Marta, see you");
   });
+
+  it("Try Again after a failed draft of an empty reply, typed in since, asks from what was typed (Codex's round 2, 3)", async () => {
+    const s = setup({}, { "ai.readDraft": () => ({ kind: "instruction", gaps: [] }) });
+    s.write.press(on());
+    s.refuse({ code: "INTERNAL", message: "x" });
+    await settle();
+    s.draft.edit({ bodyText: "tell her thursday" });
+    expect(s.write.retry(on())).toBe(true);
+    await settle();
+    expect(composeCalls(s).at(-1)).toMatchObject({ instruction: "tell her thursday" });
+  });
 });
+

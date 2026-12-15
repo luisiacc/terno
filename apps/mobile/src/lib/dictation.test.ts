@@ -173,6 +173,15 @@ describe("DictationSession", () => {
     await s.settle();
   });
 
+  it("a start stopped while its language was checked ends quietly, never as a failure (Codex's round 2, 7)", async () => {
+    const speech = fakeSpeech({ start: Object.assign(new Error("stopped"), { code: "cancelled" }) });
+    const { s, committed } = session(speech);
+    await s.start();
+    expect(s.state).toEqual({ phase: "idle", ghost: "", level: 0, code: null });
+    expect(committed).toEqual([]);
+    expect(speech.listening()).toBe(0);
+  });
+
   it("cancel drops the ghost", async () => {
     const speech = fakeSpeech();
     const { s, committed } = session(speech);

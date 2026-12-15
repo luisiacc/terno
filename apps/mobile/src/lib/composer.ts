@@ -168,9 +168,10 @@ export const composer = {
     // files being added hold it, whichever way it's asked to go (a pull the sheet refused still asks; Back on Android)
     if (current?.session !== open.session || held(open)) return Promise.resolve();
     finish(open);
-    publish(null);
-    return settle(
+    // closing before it's gone: nothing hears a composer gone with nothing storing (Codex's round 2, 5)
+    const storing = settle(
       (async () => {
+        await null;
         const closed = await open.session.close();
         bump();
         if (closed !== "unsaved") {
@@ -180,6 +181,8 @@ export const composer = {
         if (current === null) back(open, t("mobile.compose.notSaved"));
       })(),
     );
+    publish(null);
+    return storing;
   },
   /**
    * Before another mailbox opens (plan 379 §1, Neon 5): the open draft saved and closed, so nothing of this mailbox comes
@@ -191,22 +194,30 @@ export const composer = {
     if (!open) return true;
     if (busy || held(open)) return false;
     finish(open);
+    let kept = false;
+    const storing = settle(
+      (async () => {
+        await null;
+        const closed = await open.session.close();
+        bump();
+        if (closed !== "unsaved") {
+          open.write.end(closed);
+          kept = true;
+          return;
+        }
+        if (current === null) back(open, t("mobile.compose.notSaved"));
+      })(),
+    );
     publish(null);
-    const closed = await open.session.close();
-    bump();
-    if (closed !== "unsaved") {
-      open.write.end(closed);
-      return true;
-    }
-    if (current === null) back(open, t("mobile.compose.notSaved"));
-    return false;
+    await storing;
+    return kept;
   },
   /** Close's Delete Draft: back with why when it couldn't be deleted */
   discard(open: ComposerOpen): Promise<void> {
     if (current?.session !== open.session || held(open)) return Promise.resolve();
-    publish(null);
-    return settle(
+    const storing = settle(
       (async () => {
+        await null;
         const ok = await open.session.discard();
         bump();
         if (ok) {
@@ -216,6 +227,8 @@ export const composer = {
         if (current === null) back(open, t("mobile.compose.notDeleted"));
       })(),
     );
+    publish(null);
+    return storing;
   },
   /** sent or held: the session is done (`sendDraft` ended it) */
   sent(open: ComposerOpen): void {

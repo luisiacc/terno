@@ -181,3 +181,15 @@ The sample mailbox's stand-in AI answers at once with a debug line, so the pacin
 - **✕ on the refinements hid them for the same words written again.** A new run offers them again.
 - **Dictation after the AI wrote put the caret at the top**, because the caret wasn't moved when the AI changed the body. A body change from the AI (its words, an Undo) puts the caret at the end.
 - **Permissions:** the first tap on the mic asks for speech recognition, then the microphone, each with Terno's privacy wording. The simulator can't recognize speech, so listening ends at once there. Real dictation still needs a device.
+
+## Codex code review (round 2) and what it changed
+
+Seven findings on the fixes. Six are fixed; the review rounds stop here.
+
+1. **A Send waiting on dictation went on after a pull down.** One Send waits, and it goes on only if its composer is still the one open. (The composer's wiring; no unit test.)
+2. **A note's verdict is forgotten once the draft is closed and opened again.** Not fixed: it takes a failure, a close, a reopen and a Send of the unchanged note, in that order. The local rules still ask about anything they read as a note.
+3. **Try Again after a failed Draft reply, typed in since, sent an empty ask.** It asks from what was typed.
+4. **Restore and Bring back while dictating** let a late phrase land in the restored words. A phrase still being heard goes in first.
+5. **A composer gone with nothing yet storing** (put away, and for an instant on Close and Delete) let the answers show. Each close registers as closing before the composer goes.
+6. **A drafts list that couldn't be read counted as no draft.** The answers wait until the drafts are read.
+7. **Done during Android's language check showed a failure.** That start ends quietly.

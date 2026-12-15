@@ -105,7 +105,7 @@ export function ComposerBody({ bodyRef, text, placeholder, editable, autoFocus, 
       {ai.cutOff && ai.phase === "idle" && ai.suggestion === null ? <Text style={[type.footnote, styles.line, { color: p.ink2 }]}>{t("aiDraft.check.cutOff")}</Text> : null}
       {write.canBringBack ? (
         <View style={styles.undo}>
-          <Pill icon="undo" label={t("aiDraft.undoneUndo")} onPress={() => void write.bringBack()} />
+          <Pill icon="undo" label={t("aiDraft.undoneUndo")} onPress={() => onAi(() => void write.bringBack())} />
         </View>
       ) : undoHere ? (
         // the bar doesn't offer the way back now (typed over, or its refinements closed): it stays here
