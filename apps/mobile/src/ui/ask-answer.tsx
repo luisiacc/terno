@@ -39,13 +39,18 @@ export function Answer({ turn, onCite }: { turn: AskTurn; onCite: (n: number) =>
           {count ? <Text style={styles.count}>{t("mobile.ask.sources", { count })}</Text> : null}
         </Text>
         {/* the whole answer, without its marks (a paragraph's own words: a long press, as any text): both councils */}
+        {/* a word beside the glyph, in the secondary ink: a bare glyph in the count's grey went unseen (owner, 2026-12-14) */}
         {said ? (
-          <Text accessibilityLiveRegion="polite" style={[type.footnote, { color: p.ink2 }]}>
-            {said}
-          </Text>
+          <View style={styles.copy}>
+            <Icon name="check" size={14} color={p.ink2} />
+            <Text accessibilityLiveRegion="polite" style={[type.footnote, styles.copyWord, { color: p.ink2 }]}>
+              {said}
+            </Text>
+          </View>
         ) : (
-          <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.ask.copyAnswer")} hitSlop={12} onPress={copyAnswer} style={({ pressed }) => showsPressed(pressed) && styles.pressed}>
-            <Icon name="copy" size={16} color={p.snippet} />
+          <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.ask.copyAnswer")} hitSlop={12} onPress={copyAnswer} style={({ pressed }) => [styles.copy, showsPressed(pressed) && styles.pressed]}>
+            <Icon name="copy" size={14} color={p.ink2} />
+            <Text style={[type.footnote, styles.copyWord, { color: p.ink2 }]}>{t("common.copy")}</Text>
           </Pressable>
         )}
       </View>
@@ -208,6 +213,8 @@ const styles = StyleSheet.create({
   footText: { flex: 1 },
   count: { fontWeight: "600" },
   pressed: { opacity: 0.6 },
+  copy: { flexDirection: "row", alignItems: "center", gap: 5 },
+  copyWord: { fontWeight: "600" },
   note: { marginTop: 4 },
   looking: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 25 },
   lookingText: { flexShrink: 1 },
