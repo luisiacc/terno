@@ -131,3 +131,16 @@ Codex's critique made 12 points against the code, and all are taken:
 6. **Not taken: a pressed pill dims to 70 %.** That is the shared `Pill`'s brief press feedback, which every pill row on plain backgrounds has. The resting state and the chosen state keep AA, and plan 454 changed it only on the cards' canvas, where the dimmed words fell under AA at rest.
 7. **The line test could pass with no pills.** It now asserts exactly three pills, each a radio with its hint and disabled state. `Pill`'s radio role, checked state, hint and disabled state are tested on the real component in `pill-tabs.test.tsx`.
 8. **The phone's hook tests mocked React's effect.** They now mount the real hooks in jsdom (the `use-shown.test.tsx` way). They check reads per render, going behind and coming back, a key change, the release on unmount, and the old engine's listener removed when another mailbox's client takes over or a switch stops it.
+
+## Simulator check (Release build, iOS 26.1, iPhone 17 Pro, the sample mailbox, Mexico City time)
+
+The sample mailbox has no invitations, so a local patch that was never committed delivered four after its seed: three to the IMAP accounts and one to a Gmail one.
+
+- **Hermes:** a 16:00 Europe/Madrid event read "Wed, Dec 16 at 9:00 AM – 10:00 AM · your time", the right time in the device's zone. The repeated "AM" shows the hand-built range in use: Hermes has no `formatRange`, as the critique expected. An all-day event read "Fri, Dec 18 · All day".
+- **Answering:** Accept took the chosen pill's glass at once, and the answer joined the conversation as a message.
+- **Notes:** an invitation sent by an assistant said "Your answer goes to … (jorge.pena@example.org)." under the answers.
+- **Gmail:** its invitation showed no line, only the .ics tile.
+- **Unfolding:** reopened, the answered conversation folded the invitation under the answer. Unfolding it read the invitation and drew the line with Accept checked (the code review's 2).
+- **Light and dark:** the line keeps the body's column: the icon on the margin, the time and the pills on one indent, the hairline as wide as the body.
+- **Spanish at the largest accessibility size:** "mié, 16 dic, 9:00 – 10:00 · tu hora" wraps beside the icon, and Aceptar, Quizás and Rechazar stack one per row with nothing clipped. At that size the icon centres on the wrapped time rather than its first line, and that was accepted.
+- **VoiceOver:** the accessibility tree has the answers as radios with checked and unchecked states.
