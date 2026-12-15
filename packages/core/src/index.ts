@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./reminders";
+export * from "./relative-day";
 export * from "./text";
 export * from "./rules";
 export * from "./search";
