@@ -60,7 +60,7 @@ describe("the card", () => {
   it("a request to you is open, with its details", () => {
     const v = view(GOOGLE_INVITE);
     expect(v).toMatchObject({ method: "REQUEST", status: "open", canAnswer: true, title: "Design review", location: "Room 4, Riverside", organizer: { name: "Ana Ruiz", email: "ana.ruiz@example.org" }, you: "sam@example.com", answer: null, delivery: null });
-    expect(view(OUTLOOK_INVITE).you).toBe("Sam@Example.com");
+    expect(view(OUTLOOK_INVITE).you).toBe("sam@example.com");
   });
 
   it("has no buttons where the route isn't email", () => {
@@ -120,8 +120,18 @@ describe("the card", () => {
   it("a request without DTSTART, or without a UTC DTSTAMP, has no buttons (Codex code review #11)", () => {
     expect(view(invite({ start: "", end: null })).status).toBe("unanswerable");
     expect(view(invite({ stamp: "20261214T100000" })).status).toBe("unanswerable");
-    // February 30 isn't a date: no start
+    // February 30 isn't a date: no start, and no stamp (Codex's second round)
     expect(view(invite({ start: ":20270230T100000Z" })).start).toBeNull();
+    expect(view(invite({ stamp: "20270230T120000Z" })).status).toBe("unanswerable");
+    // nor a revision to record: it would overtake a real one
+    expect(invitationRevisions(parseInvitation(invite({ stamp: "BAD" }))!)).toEqual([]);
+  });
+
+  it("answers as the decoded address, and not an instance whose RECURRENCE-ID names a zone it doesn't define (Codex's second round)", () => {
+    expect(view(invite({ attendees: ["ATTENDEE;PARTSTAT=NEEDS-ACTION:MAILTO:Sam%40example.com"] }))).toMatchObject({ canAnswer: true, you: "sam@example.com" });
+    expect(view(invite({ recurrenceId: ";TZID=Europe/Madrid:20270301T100000" })).status).toBe("unanswerable");
+    // with the zone defined (Google's fixture names Europe/London and carries it), the instance can be answered
+    expect(view(GOOGLE_INVITE.replace("UID:", "RECURRENCE-ID;TZID=Europe/London:20270115T160000\r\nUID:"), { accountEmail: "sam@example.com" }).status).toBe("open");
   });
 
   it("an answer to an earlier revision asks again", () => {

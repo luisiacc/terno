@@ -106,6 +106,13 @@ describe("reading a conversation's invitations", () => {
     expect(views.map((v) => v.uid)).toEqual(Array.from({ length: INVITATION_PARTS_MAX }, (_, i) => `e${i + 3}`));
   });
 
+  it("a message the part cap cuts short gets no card (Codex's second round)", async () => {
+    const t = await setup();
+    const parts = Array.from({ length: INVITATION_PARTS_MAX + 2 }, (_, i) => part(invite({ uid: "same" }), `p${i}.ics`));
+    const { threadId } = await t.deliver("many", parts);
+    expect(await t.read(threadId)).toEqual([]);
+  });
+
   it("is the renderer's alone", async () => {
     const t = await setup();
     const { threadId } = await t.deliver("g", [part(GOOGLE_INVITE)]);
@@ -188,6 +195,16 @@ describe("answering", () => {
     await t.backend.store.ops.complete(a!.id, undefined, NOW);
     await t.backend.store.ops.fail(b!.id, "refused", false, NOW);
     expect((await t.read(threadId))[0]).toMatchObject({ answer: "accepted", delivery: "failed" });
+  });
+
+  it("answers an invitation that writes your address percent-encoded, as the invitation spelled it (Codex's second round)", async () => {
+    const t = await setup();
+    const { threadId } = await t.deliver("enc", [part(invite({ attendees: ["ATTENDEE;CN=Sam;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:sam%40example.com"] }))]);
+    const [v] = await t.read(threadId);
+    expect(v).toMatchObject({ canAnswer: true, you: "sam@example.com" });
+    expect(await t.answer(v!, threadId, "accepted")).toMatchObject({ answer: "accepted", delivery: "sending" });
+    const reply = parseInvitation((await t.sends())[0]!.payload.calendar!.ics)!;
+    expect(reply.events[0]!.attendees[0]!.prop.value).toBe("mailto:sam%40example.com");
   });
 
   it("parts that differ (two revisions of one event) make no card, but what they say is seen (Codex code review #10)", async () => {

@@ -2,6 +2,7 @@
 
 import { isValidEmail } from "./address";
 import type { IcsEvent, IcsInvitation, IcsTime } from "./ics";
+import { stampMs } from "./itip";
 import type { AccountKind } from "./types";
 
 export type InvitationAnswer = "accepted" | "tentative" | "declined";
@@ -69,7 +70,7 @@ export interface InvitationView {
   repeats: IcsEvent["repeats"];
   location: string | null;
   organizer: { name: string | null; email: string } | null;
-  /** the attendee address that is the account's, as the invitation spells it */
+  /** the attendee address that is the account's (decoded, lower case; the REPLY keeps the invitation's own spelling) */
   you: string | null;
   status: InvitationStatus;
   route: InvitationRoute;
@@ -120,10 +121,20 @@ export function shownEvent(inv: IcsInvitation): IcsEvent | null {
   return inv.events.length === 1 ? inv.events[0]! : null;
 }
 
+/**
+ * An instance whose RECURRENCE-ID names a zone the invitation doesn't define: its REPLY must name the instance as the
+ * organizer wrote it, and a REPLY defines every zone it names (RFC 5546 §3.2.3), so it can't be answered correctly.
+ */
+function undefinedInstanceZone(inv: IcsInvitation, e: IcsEvent): boolean {
+  const rid = e.component.props.find((p) => p.name === "RECURRENCE-ID");
+  return !!rid && (rid.params.TZID ?? []).some((id) => !inv.zones.has(id));
+}
+
 /** The revisions an invitation tells of, for `noteSeen`: one per component (a cancellation of several instances names each). */
 export function invitationRevisions(inv: IcsInvitation): { uid: string; recurrenceId: string; sequence: number; stamp: string; cancelled: boolean }[] {
   const cancel = inv.method === "CANCEL";
-  return inv.events.map((e) => ({ uid: inv.uid, recurrenceId: e.recurrenceId ?? "", sequence: e.sequence, stamp: e.stamp, cancelled: cancel || e.status === "CANCELLED" }));
+  // a revision without a real UTC DTSTAMP can't be ordered: it's never recorded (it would overtake a real one)
+  return inv.events.filter((e) => isUtcStamp(e.stamp)).map((e) => ({ uid: inv.uid, recurrenceId: e.recurrenceId ?? "", sequence: e.sequence, stamp: e.stamp, cancelled: cancel || e.status === "CANCELLED" }));
 }
 
 /** The latest instant an event can be over by (its end, else its start); null when it never ends (it repeats) or has no time. */
@@ -172,8 +183,8 @@ export interface ViewInput {
 
 type OpStateLike = "queued" | "running" | "succeeded" | "failed" | "unknown" | null;
 
-/** A DTSTAMP as RFC 5546 requires it on a request: a UTC date-time. */
-const UTC_STAMP = /^\d{8}T\d{6}Z$/;
+/** A DTSTAMP as RFC 5546 requires it on a request: a UTC date-time that exists (`stampMs` reads only real ones). */
+export const isUtcStamp = (stamp: string): boolean => stampMs(stamp) !== null;
 
 const ANSWER_OF: Readonly<Record<string, InvitationAnswer>> = { ACCEPTED: "accepted", TENTATIVE: "tentative", DECLINED: "declined" };
 
@@ -201,7 +212,7 @@ export function invitationView(i: ViewInput): InvitationView | null {
   else if (newer(rec)) status = "updated";
   else if (!attendee) status = "notInvited";
   // (RFC 5546 §3.2.2: a request has a DTSTART and a UTC DTSTAMP; without them its revision and its REPLY are guesses)
-  else if (!shownEvent(inv) || event.organizers !== 1 || !organizerEmail || !isValidEmail(organizerEmail) || !event.start || !UTC_STAMP.test(event.stamp)) status = "unanswerable";
+  else if (!shownEvent(inv) || event.organizers !== 1 || !organizerEmail || !isValidEmail(organizerEmail) || !event.start || !isUtcStamp(event.stamp) || undefinedInstanceZone(inv, event)) status = "unanswerable";
   else if (over !== null && over <= i.now) status = "ended";
   else status = "open";
 
@@ -236,7 +247,7 @@ export function invitationView(i: ViewInput): InvitationView | null {
     repeats: event.repeats,
     location: event.location,
     organizer,
-    you: attendee ? attendee.prop.value.replace(/^mailto:/i, "").trim() : null,
+    you: attendee?.email ?? null,
     status,
     route: i.route,
     canAnswer: status === "open" && i.route === "email",

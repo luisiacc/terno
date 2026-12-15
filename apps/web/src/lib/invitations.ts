@@ -18,6 +18,8 @@ interface Entry {
   loading: boolean;
   /** asked again while a read was in flight: one more when it ends */
   again: boolean;
+  /** bumped by an answer's card: a read that began before it is older than what shows */
+  version: number;
 }
 
 interface InvitationsState {
@@ -49,7 +51,12 @@ function listen(): void {
   // an answer's send moved on: its card says so (sent, failed, not sure)
   client.on("op", (op) => {
     if (op.kind !== "send") return;
-    for (const [threadId, e] of entries) if (e.views?.some((v) => v.opId === op.id)) refresh(threadId);
+    // a read in flight may come back without the op it would have named: it reads once more after
+    for (const [threadId, e] of entries) if (e.loading || e.views?.some((v) => v.opId === op.id)) refresh(threadId);
+  });
+  // back from a disconnection: what settled meanwhile (the cards on screen stay mounted, so nothing else asks)
+  client.onAttach(() => {
+    for (const threadId of entries.keys()) refresh(threadId);
   });
 }
 
@@ -58,7 +65,7 @@ export function needInvitations(threadId: number): void {
   listen();
   let e = entries.get(threadId);
   if (e) entries.delete(threadId);
-  else e = { views: null, loading: false, again: false };
+  else e = { views: null, loading: false, again: false, version: 0 };
   // the most recently shown is the last let go
   entries.set(threadId, e);
   for (const id of entries.keys()) {
@@ -83,9 +90,15 @@ function refresh(threadId: number): void {
 
 async function load(threadId: number, e: Entry): Promise<void> {
   e.again = false;
+  const version = e.version;
   try {
     const views = await client.call("invitations.read", { threadId });
     if (entries.get(threadId) !== e) return;
+    // an answer's card came back while this read was out: it's newer (the read after the answer says the rest)
+    if (e.version !== version) {
+      e.again = true;
+      return;
+    }
     e.views = views;
     publish();
   } catch {
@@ -99,6 +112,7 @@ async function load(threadId: number, e: Entry): Promise<void> {
 function replace(threadId: number, view: InvitationView): void {
   const e = entries.get(threadId);
   if (!e?.views) return;
+  e.version++;
   e.views = e.views.map((v) => (v.messageId === view.messageId && v.attachmentId === view.attachmentId ? view : v));
   publish();
 }

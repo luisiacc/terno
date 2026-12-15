@@ -150,7 +150,10 @@ export class Invitations {
     for (const message of candidates) {
       if (tried >= INVITATION_PARTS_MAX) break;
       const found: { part: AttachmentInfo; invitation: IcsInvitation }[] = [];
-      for (const part of message.attachments.filter(isCalendarPart)) {
+      const parts = message.attachments.filter(isCalendarPart);
+      // a message the cap cuts short could hold a part that differs: no card for it (what was read is still seen)
+      const whole = tried + parts.length <= INVITATION_PARTS_MAX;
+      for (const part of parts) {
         if (tried++ >= INVITATION_PARTS_MAX) break;
         const invitation = await this.readPart(message.accountId, part);
         // (a REPLY, yours in Sent or a guest's, is no revision of the event: it never makes the invitation look updated)
@@ -159,7 +162,7 @@ export class Invitations {
       for (const f of found) seen.push({ accountId: message.accountId, invitation: f.invitation });
       // Google sends the invitation twice (the inline part and invite.ics): the same scheduling message is one card;
       // parts that differ (two events, two instances, two revisions) leave which one an answer means unclear: none
-      if (found.length && found.every((f) => schedulingKey(f.invitation) === schedulingKey(found[0]!.invitation))) parsed.push({ message, ...found[0]! });
+      if (whole && found.length && found.every((f) => schedulingKey(f.invitation) === schedulingKey(found[0]!.invitation))) parsed.push({ message, ...found[0]! });
     }
     if (!seen.length) return [];
 

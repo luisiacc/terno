@@ -99,6 +99,25 @@ export function defineInvitationsConformance(fresh: () => Promise<MailStore>, re
       expect(await store.invitations.get(a!, [{ uid: "ev1", recurrenceId: "" }])).toMatchObject([{ answer: "tentative", prevAnswer: "accepted", prevOpId: accept.opId }]);
     });
 
+    it("keeps an answer that went behind two quick changes still on their way (Codex's second round)", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      const accept = await s.compose.queueSend(send(a!, answer()));
+      await s.ops.claimReady(NOW, 10);
+      await s.ops.complete(accept.opId, undefined, NOW);
+      await s.compose.queueSend(send(a!, answer({ answer: "tentative", expectReplyStamp: "20261214T120000Z", replyStamp: "20261214T120001Z" }), NOW + 1));
+      await s.compose.queueSend(send(a!, answer({ answer: "declined", expectReplyStamp: "20261214T120001Z", replyStamp: "20261214T120002Z" }), NOW + 2));
+      expect(await s.invitations.get(a!, [{ uid: "ev1", recurrenceId: "" }])).toMatchObject([{ answer: "declined", prevAnswer: "accepted", prevOpId: accept.opId }]);
+    });
+
+    it("records a conversation's many repeats of an event as its newest revision, a cancellation winning at the same one", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      const r = (sequence: number, cancelled: boolean) => ({ uid: "ev1", recurrenceId: "i1", sequence, stamp: "20261214T100000Z", cancelled });
+      await s.invitations.noteSeen(a!, [r(1, false), r(2, false), r(2, true), r(2, false), r(0, true)]);
+      expect(await s.invitations.get(a!, [{ uid: "ev1", recurrenceId: "i1" }])).toMatchObject([{ seenSequence: 2, cancelled: true }]);
+    });
+
     it("an answer to a newer revision than seen records it seen; the account's rows go with it", async () => {
       const s = await fresh();
       const [a, b] = await withAccounts(s, 2);

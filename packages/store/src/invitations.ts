@@ -110,8 +110,22 @@ const blank = (accountId: number, uid: string, recurrenceId: string, sequence: n
   prev_op_id: null,
 });
 
-export function noteSeenRows(rows: InvitationRows, accountId: number, revisions: readonly InvitationRevision[]): void {
+/** One revision an event's: the newest of those given, a cancellation winning at the same revision (as `noteSeenRows` keeps them). */
+function newestEach(revisions: readonly InvitationRevision[]): InvitationRevision[] {
+  const out = new Map<string, InvitationRevision>();
   for (const r of revisions) {
+    const key = `${r.uid}\n${r.recurrenceId}`;
+    const was = out.get(key);
+    const order = was ? compareRevision(r, was) : 1;
+    if (order > 0) out.set(key, r);
+    else if (order === 0 && r.cancelled && !was!.cancelled) out.set(key, r);
+  }
+  return [...out.values()];
+}
+
+export function noteSeenRows(rows: InvitationRows, accountId: number, revisions: readonly InvitationRevision[]): void {
+  // a conversation's updates repeat the same instances: one lookup an event, whatever the count of parts
+  for (const r of newestEach(revisions)) {
     if (!validKey(r.uid, r.recurrenceId) || !Number.isSafeInteger(r.sequence) || r.sequence < 0) continue;
     const row = rows.get(accountId, r.uid, r.recurrenceId);
     if (!row) {
@@ -149,8 +163,11 @@ export function writeAnswer(rows: InvitationRows, accountId: number, a: Invitati
   const row = rows.get(accountId, a.uid, a.recurrenceId) ?? blank(accountId, a.uid, a.recurrenceId, a.sequence, a.stamp);
   // the revision answered was seen, whatever was noted before
   const seen = compareRevision(a, { sequence: row.seen_sequence, stamp: row.seen_stamp }) > 0 ? { seen_sequence: a.sequence, seen_stamp: a.stamp, cancelled: 0 } : {};
-  // the answer this one replaces stands behind it, unless its own send failed (then the one before it still does)
-  const stood = row.answer && row.op_id && rows.opState(row.op_id) !== "failed";
+  // the answer this one replaces stands behind it, unless its own send failed (then the one before it still does), or
+  // it's still on its way while the one before it is known to have gone (two quick changes that both fail keep that one)
+  const state = row.op_id ? rows.opState(row.op_id) : undefined;
+  const settledBefore = !!row.prev_op_id && rows.opState(row.prev_op_id) === "succeeded";
+  const stood = row.answer && row.op_id && state !== "failed" && !(settledBefore && (state === "queued" || state === "running"));
   const prev = stood ? { prev_answer: row.answer, prev_answer_sequence: row.answer_sequence, prev_answer_stamp: row.answer_stamp, prev_op_id: row.op_id } : {};
   rows.put({ ...row, ...seen, ...prev, answer: a.answer, answer_sequence: a.sequence, answer_stamp: a.stamp, reply_stamp: a.replyStamp, answered_at: now, op_id: opId });
 }

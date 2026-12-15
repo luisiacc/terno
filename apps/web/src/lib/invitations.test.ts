@@ -20,6 +20,10 @@ vi.mock("~/rpc/connection", () => ({
       calls.push({ method, params });
       return reply(method, params);
     },
+    onAttach: (fn: () => void) => {
+      listeners.set("attach", fn as (payload: unknown) => void);
+      return () => {};
+    },
     on: (event: string, fn: (payload: unknown) => void) => {
       listeners.set(event, fn);
       return () => {};
@@ -86,6 +90,50 @@ describe("invitation cards in the window", () => {
     await tick();
     expect(reads()).toBe(2);
     expect(useInvitations.getState().byThread.get(7)?.[0]?.sequence).toBe(2);
+  });
+
+  it("a send that settles while a read is out (before any card names its op) is read again (Codex's second round)", async () => {
+    let release: (() => void) | null = null;
+    let n = 0;
+    reply = () => (++n === 1 ? new Promise((r) => (release = () => r([view({ answer: "accepted", delivery: "sending", opId: "op-9" })]))) : [view({ answer: "accepted", delivery: "sent", opId: "op-9" })]);
+    needInvitations(7);
+    await tick();
+    listeners.get("op")?.({ id: "op-9", kind: "send", state: "succeeded" });
+    release!();
+    await tick();
+    await tick();
+    expect(reads()).toBe(2);
+    expect(useInvitations.getState().byThread.get(7)?.[0]?.delivery).toBe("sent");
+  });
+
+  it("a read that began before an answer never shows over the answer's card (Codex's second round)", async () => {
+    let release: (() => void) | null = null;
+    let n = 0;
+    reply = (method) => {
+      if (method === "invitations.answer") return view({ answer: "accepted", delivery: "sending", opId: "op-9" });
+      n++;
+      if (n === 1) return [view()];
+      if (n === 2) return new Promise((r) => (release = () => r([view()])));
+      throw new Error("offline");
+    };
+    needInvitations(7);
+    await tick();
+    // shown again: a read goes out, then the answer comes back before it
+    needInvitations(7);
+    await tick();
+    await answerInvitation(7, view(), "accepted");
+    release!();
+    await tick();
+    await tick();
+    expect(useInvitations.getState().byThread.get(7)?.[0]).toMatchObject({ answer: "accepted", delivery: "sending" });
+  });
+
+  it("reads every conversation kept again after a reconnection (Codex's second round)", async () => {
+    needInvitations(7);
+    await tick();
+    listeners.get("attach")?.(undefined);
+    await tick();
+    expect(reads()).toBe(2);
   });
 
   it("reads again when a send a card shows moves on, not for other sends", async () => {
