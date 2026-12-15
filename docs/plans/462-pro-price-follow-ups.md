@@ -20,8 +20,25 @@ Each comes with the fix and fails without it.
 
 1. `render.test.ts` "plan 462: the Terms' Price point changed…"; `windows-ships.test.ts` "between the two".
 2. `plan.test.ts` "plan 462: a window that showed a price but not which plans buys only at that price".
-3. `worker.test.ts` the deploy's steps and `priceProblem`.
-4. `render.test.ts` the price module against core and the old-price scan.
+3. `worker.test.ts` the deploy's steps, `priceProblem` and `pricesAt`.
+4. `render.test.ts` the price module against core, the old-price scan of every page and text file, and the source scan.
+
+Run: the site's unit tests (257), `plan.test.ts` (77), the site's and the backend's typecheck, lint, and the e2e specs `pro-offer.spec.ts` and `first-run.spec.ts` (Pro's offer).
+
+## What landed
+
+1–4 as above. In 4, every page, post and text file renders byte for byte as plan 459 wrote it (checked by dumping all routes and text files before and after); the Spanish pages keep plan 459's "US$11.99", the Spanish Terms its "11,99 US$". Against production on 2026-12-14, `GET /v1/plans` answers 1199 and 9499 cents USD, so the deploy check passes today.
+
+5 didn't apply: its commits conflict in seven files with plan 459's admin work (`usage-read.ts`, `usage-pages.ts`, `charts.ts`, `catalog.ts`, `wrangler.jsonc`, `scripts/deploy.mjs`, `yearly.test.ts`). It stays on `t3/pro-price-1199-first` (`ed4ebfe0e`, `6cbd13f5b`). Plan 459's margins against fixed US$11.99 and US$94.99 / 12 are right until the price next changes.
+
+## Codex code review (of this series only)
+
+1. **A pre-308 server rollback after the plans were kept** would open its own checkout at its own price: it ignores the revision and says no tier, which reads as Pro. Not changed: main already does the same for any window that sends a revision, and it needs production rolled back past plan 308 while an app holds plans from the newer server.
+2. **A price without an interval skipped the check.** The contract says "monthly unless said", so a price shown is now a monthly choice, held to that price like any other (never Open checkout again). Test: `plan.test.ts` "a price shown without an interval…", fails without the fix.
+3. **A malformed catalog with the right prices passes the deploy.** Not changed: an app that can't read the catalog falls back to the built-in Pro, which is the site's price, so terno.app still says what checkout charges.
+4. **An outage read as a price change.** A catalog that can't be read now says so ("couldn't be read, so the price isn't confirmed: deploy again once cloud.terno.app answers"), at either check, never "put the new price on sale" or "the price changed". Test: `worker.test.ts`, the steps' test, fails without the fix.
+5. **The deploy's tests mocked the read itself.** The read is now `pricesAt` beside the steps, tested with its own fetch (one request, `no-store`, `redirect: manual`, a timeout; 503, a redirect, not JSON and offline all unread), and a preview runs every step without asking once. Fails without the fix.
+6. **The copy's tests passed with the prices hardcoded** (the strings are the same). A scan of the site's source now refuses Pro's price, its month or its saving anywhere but `pro-price.mjs` (only Free's US$0 and the Terms' US$50 cap are allowed). With plan 459's copy back, it lists 142 places.
 
 ## Out of scope
 
