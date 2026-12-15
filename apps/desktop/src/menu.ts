@@ -201,6 +201,8 @@ export function devMenu(send: (command: DevCommand) => void): MenuItemConstructo
       { id: "simulate-purchase", label: t("menu.simulatePurchase"), click: () => send("dev.simulatePurchase") },
       // plan 348: the sidebar box's offer, whatever the offer is (a build that sells nothing says so beside Get Pro)
       { id: "show-pro-offer", label: t("menu.showProOffer"), click: () => send("dev.showProOffer") },
+      // plan 465: the sidebar's Christmas card, any month, even used or hidden this year
+      { id: "show-christmas-offer", label: t("menu.showChristmasOffer"), click: () => send("dev.showChristmasOffer") },
       { type: "separator" },
       { id: "show-setup", label: t("menu.showSetup"), click: () => send("setup.show") },
     ],

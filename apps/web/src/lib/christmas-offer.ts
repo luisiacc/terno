@@ -1,4 +1,5 @@
 import type { AppSettings } from "@terno/core/rpc";
+import { DESIGN_PALETTE } from "@terno/core";
 import { t } from "@terno/i18n";
 import { builtinTheme, CHRISTMAS_THEMES, themeName } from "@terno/ui/themes/registry";
 import { create } from "zustand";
@@ -7,7 +8,7 @@ import { celebrating, finishCelebration, firstSnowfall } from "~/lib/celebrate";
 import { useSetup } from "~/lib/first-run";
 import { focusFooter } from "~/lib/sidebar-footer";
 import { registerUndo, snack, useSnack, withdrawSnack } from "~/lib/snack";
-import { getApp, useApp } from "~/state/app";
+import { getApp, setApp, useApp } from "~/state/app";
 
 /**
  * Plan 465: the sidebar's December card (Make it Christmas). Used or hidden, it stays gone for that year (the next
@@ -31,12 +32,12 @@ function readYear(): number | null {
  * moment kept here held a December card into January), the count only asks for that read when nothing else would (no
  * timer: a window left open from November shows the card when it's next looked at in December).
  */
-export const useChristmasOffer = create<{ year: number | null; seen: number }>(() => ({ year: readYear(), seen: 0 }));
+export const useChristmasOffer = create<{ year: number | null; seen: number; forced: boolean }>(() => ({ year: readYear(), seen: 0, forced: false }));
 
 /** used (Try) or hidden (×): not again this year */
 export function closeChristmasOffer(now: number = Date.now()): void {
   const year = new Date(now).getFullYear();
-  useChristmasOffer.setState({ year });
+  useChristmasOffer.setState({ year, forced: false });
   try {
     localStorage.setItem(CHRISTMAS_OFFER_KEY, String(year));
   } catch {
@@ -64,10 +65,13 @@ export interface ChristmasOfferFacts {
   closedYear: number | null;
   setup: boolean;
   demo: boolean;
+  /** Dev Stuff → Show Christmas Offer: shown whatever the month, the year, the mode or the palette (not over setup) */
+  forced?: boolean;
 }
 
 /** The one rule: December, a light window not already in a Christmas palette, not used or hidden this year, outside setup and the demo. */
 export function christmasOfferShown(f: ChristmasOfferFacts): boolean {
+  if (f.forced) return !f.setup;
   const at = new Date(f.now);
   if (at.getMonth() !== 11 || f.closedYear === at.getFullYear()) return false;
   if (f.mode !== "light" || f.setup || f.demo || f.lightTheme === undefined) return false;
@@ -88,7 +92,21 @@ export function useChristmasOfferShown(): boolean {
   const lightTheme = useApp((s) => s.settings?.lightTheme);
   const demo = useApp((s) => s.demo);
   const setup = useSetup((s) => s.open);
-  return christmasOfferShownToday({ mode, lightTheme, closedYear: year, setup, demo });
+  const forced = useChristmasOffer((s) => s.forced);
+  return christmasOfferShownToday({ mode, lightTheme, closedYear: year, setup, demo, forced });
+}
+
+/**
+ * Dev Stuff → Show Christmas Offer (a local build's menu only): the card now, in any month and after it was used or
+ * hidden, until it's used or hidden again. Already in a Christmas palette, the light palette goes back to the style's
+ * colours first, so Try has somewhere to switch from; a dialog over the sidebar closes.
+ */
+export function showChristmasOfferForDev(): void {
+  finishCelebration();
+  const light = getApp().settings?.lightTheme;
+  if (light && CHRISTMAS_THEMES.includes(light)) void updateAppearance({ lightTheme: DESIGN_PALETTE });
+  setApp({ dialog: null });
+  useChristmasOffer.setState({ forced: true });
 }
 
 /** a Try on its way, from the click until its Undo is offered (or not): a second press is the same Try */

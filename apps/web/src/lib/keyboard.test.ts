@@ -38,6 +38,9 @@ vi.mock("~/lib/input-way", async (actual) => ({ ...(await actual<typeof import("
 vi.mock("~/components/snack-dock", () => ({ focusDock: () => false, inDock: () => false, dockCameFrom: () => null }));
 vi.mock("~/components/thread-menu", () => ({ openMenuForSelection() {} }));
 vi.mock("~/components/category-snackbar", () => ({ snackbarControls: { current: null } }));
+// plan 465: the card's own rules are christmas-offer.test's; here only that the menu reaches it
+const showChristmas = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/christmas-offer", () => ({ showChristmasOfferForDev: showChristmas }));
 
 const { installKeyboard, move, sendShownDraft } = await import("./keyboard");
 const { isMac } = await import("~/lib/select");
@@ -390,6 +393,18 @@ describe("Dev Stuff → Show Pro Offer (plan 348, a local build's menu)", () => 
     menu("dev.showProOffer");
     expect(getApp().dialog).toBe("proOffer");
     setApp({ dialog: null });
+    uninstall();
+    delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
+  });
+});
+
+describe("Dev Stuff → Show Christmas Offer (plan 465, a local build's menu)", () => {
+  it("shows the sidebar's Christmas card", () => {
+    let menu!: (command: string) => void;
+    (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
+    const uninstall = installKeyboard();
+    menu("dev.showChristmasOffer");
+    expect(showChristmas).toHaveBeenCalledOnce();
     uninstall();
     delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
   });

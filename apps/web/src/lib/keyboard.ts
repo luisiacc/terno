@@ -37,6 +37,7 @@ import { popupOpen } from "~/components/composer/controller";
 import { feedPlace, feedScroller, focusFeed, openFeedKeyRow } from "~/lib/feed-focus";
 import { snackbarControls } from "~/components/category-snackbar";
 import { setListFilter, toggleUnreadFilter } from "~/lib/unread";
+import { showChristmasOfferForDev } from "~/lib/christmas-offer";
 import { openProOffer } from "~/lib/pro-offer";
 import { useAskOffer } from "~/lib/ask-offer";
 import { markKeyed } from "~/lib/input-way";
@@ -513,6 +514,8 @@ export function installKeyboard(): () => void {
     if (command === "dev.simulatePurchase") return void simulatePurchase();
     // plan 348: Dev Stuff → Show Pro Offer (a local build only): in place of whatever dialog is open
     if (command === "dev.showProOffer") return void openProOffer();
+    // plan 465: Dev Stuff → Show Christmas Offer (a local build only): the sidebar's card, whatever the month
+    if (command === "dev.showChristmasOffer") return void showChristmasOfferForDev();
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's): what they open is there at once

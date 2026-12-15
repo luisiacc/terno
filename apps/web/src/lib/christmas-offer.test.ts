@@ -61,7 +61,7 @@ vi.mock("~/lib/snack", async () => {
   };
 });
 
-const { christmasOfferShown, christmasOfferShownToday, closeChristmasOffer, tryChristmasTheme, useChristmasOffer, CHRISTMAS_OFFER_KEY } = await import("./christmas-offer");
+const { christmasOfferShown, christmasOfferShownToday, closeChristmasOffer, showChristmasOfferForDev, tryChristmasTheme, useChristmasOffer, CHRISTMAS_OFFER_KEY } = await import("./christmas-offer");
 const { useSnack, registerUndo } = await import("~/lib/snack");
 const { getApp, setApp } = await import("~/state/app");
 
@@ -234,5 +234,36 @@ describe("Codex's code review", () => {
     const run = fake.snacks[0]!.undo.run() as Promise<unknown>;
     fake.saves[1]!.resolve(null);
     await expect(run).rejects.toThrow();
+  });
+});
+
+describe("Dev Stuff → Show Christmas Offer (a local build's menu)", () => {
+  beforeEach(() => {
+    fake.saves.length = 0;
+    useChristmasOffer.setState({ forced: false, year: null });
+    setApp({ dialog: null });
+  });
+
+  it("shows the card in any month, after it was used or hidden, in either mode, whatever the palette; never over setup", () => {
+    const forced = { ...base, forced: true, now: new Date(2026, 6, 4).getTime(), closedYear: 2026, mode: "dark" as const, lightTheme: "first-snow-light" };
+    expect(christmasOfferShown(forced)).toBe(true);
+    expect(christmasOfferShown({ ...forced, setup: true })).toBe(false);
+  });
+
+  it("puts a Christmas light palette back to the style's colours (so Try has somewhere to switch from), closes a dialog, and lasts until the card is used or hidden", () => {
+    setApp({ settings: settings("first-snow-light"), dialog: "settings" });
+    showChristmasOfferForDev();
+    expect(getApp().settings?.lightTheme).toBe("design");
+    expect(getApp().dialog).toBe(null);
+    expect(useChristmasOffer.getState().forced).toBe(true);
+    closeChristmasOffer();
+    expect(useChristmasOffer.getState().forced).toBe(false);
+  });
+
+  it("leaves a palette that isn't a Christmas one as it is", () => {
+    setApp({ settings: settings("apple-light") });
+    showChristmasOfferForDev();
+    expect(getApp().settings?.lightTheme).toBe("apple-light");
+    expect(fake.saves).toEqual([]);
   });
 });

@@ -3445,6 +3445,7 @@ It contains none of your mail, contacts, settings or keys.
   "menu.devStuff": "Dev Stuff",
   "menu.simulatePurchase": "Simulate a Pro Purchase",
   "menu.showProOffer": "Show Pro Offer",
+  "menu.showChristmasOffer": "Show Christmas Offer",
   "dev.purchase.noStandIn": "This run has no local Pro server to simulate with. It starts with pnpm dev:desktop or ./run.sh demo, unless --withserver points the run at staging or production.",
   "dev.purchase.alreadyPro": "Pro is already on. Restart Terno to simulate a purchase again.",
   "dev.purchase.noButton": "Get Pro isn’t offered here (a purchase already paid, or Pro bought).",

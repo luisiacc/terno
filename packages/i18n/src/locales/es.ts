@@ -3412,6 +3412,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "menu.devStuff": "Desarrollo",
   "menu.simulatePurchase": "Simular una compra de Pro",
   "menu.showProOffer": "Mostrar oferta de Pro",
+  "menu.showChristmasOffer": "Mostrar oferta de Navidad",
   "dev.purchase.noStandIn": "Esta sesión no tiene un servidor de Pro local con el que simular. Arranca con pnpm dev:desktop o ./run.sh demo, salvo que --withserver la dirija a staging o producción.",
   "dev.purchase.alreadyPro": "Pro ya está activo. Reinicia Terno para simular otra compra.",
   "dev.purchase.noButton": "Aquí no se ofrece Obtener Pro (una compra ya pagada o Pro ya comprado).",
