@@ -6,7 +6,7 @@ import { RadioCard, RadioDot, RadioGroup } from "@terno/ui/components/radio-grou
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { DESIGNS, designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
-import { builtinTheme, everydayThemes } from "@terno/ui/themes/registry";
+import { builtinTheme, CHRISTMAS_THEMES, everydayThemes } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
@@ -275,8 +275,9 @@ export function FirstRun() {
             const slot = m === "light" ? "lightTheme" : "darkTheme";
             const chosen = settings[slot] === DESIGN_PALETTE ? DESIGN_PALETTE : resolveTheme(settings, m).id;
             const own = builtinTheme(design.palette[m])!;
-            // plan 465: no Christmas palettes here in any month; a new user meets them through the card and its snowfall
-            const palettes = everydayThemes(m);
+            // plan 465: no Christmas palettes here in any month; a new user meets them through the card and its snowfall. One
+            // already chosen (in Settings, during setup) stays, last, so the list still shows what's set (Codex)
+            const palettes = CHRISTMAS_THEMES.includes(chosen) ? [...everydayThemes(m), builtinTheme(chosen)!] : everydayThemes(m);
             const choose = (id: string) => {
               setPickedMode(m);
               pick({ [slot]: id });

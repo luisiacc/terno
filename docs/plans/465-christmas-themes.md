@@ -397,3 +397,7 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 - **Tests:**
   - Unit (registry): setup's list has neither palette and keeps every other.
   - e2e (`first-run.spec`), in December: no Christmas card or heading in setup's palettes, and no card during setup. Once setup is done, the card shows.
+- **Codex's review:**
+  - **A Christmas palette already chosen:** if one was picked in Settings while setup was waiting, setup keeps it in the list, last and checked. The list still shows what's set (e2e).
+  - **Outside December:** the setup test now covers November too.
+  - **Left open:** if the account finishes connecting while Settings has setup closed, setup's `open` can stay set until a reload. That keeps both this card and Pro's box hidden. The bug predates this change and is rare.
