@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { dismissUpgradePrompt } from "~/lib/pro-account";
 import { dismissProBox, openProOffer, purchaseUnderway, useProBox, useProOffered } from "~/lib/pro-offer";
 import { focusFooter } from "~/lib/sidebar-footer";
+import { useChristmasOfferShown } from "~/lib/christmas-offer";
 import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
 
 /** plan 334: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
@@ -32,7 +33,9 @@ export function ProOfferCard() {
   const setup = useSetup((s) => s.open);
   // plan 347: a dev demo's simulated Pro is bought from My Account only, so a demo's sidebar stays as recorded
   const demo = useApp((s) => s.demo);
-  if (!offered || dismissed || setup || demo) return null;
+  // plan 465: the Christmas card has this turn in December (one card in the stack at a time)
+  const christmas = useChristmasOfferShown();
+  if (!offered || dismissed || setup || demo || christmas) return null;
   return <ProOfferBox />;
 }
 

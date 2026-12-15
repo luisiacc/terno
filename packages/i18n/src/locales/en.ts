@@ -803,6 +803,13 @@ const en = {
   "pro.box.followups.body": "If not, Pro reminds you in Follow-ups.",
   "pro.box.digest.title": "Newsletters, in brief.",
   "pro.box.digest.body": "Pro sums up the recent ones in one digest.",
+  // plan 465: the sidebar's December card, and the snack after its Try
+  "christmas.offer.title": "Make it Christmas",
+  "christmas.offer.body": "{name} dresses Terno in evergreen and red for the season.",
+  "christmas.offer.try": "Try {name}",
+  "christmas.offer.dismiss": "Hide this",
+  "christmas.on": "{name} is on",
+  "christmas.undo": "Undo {name}",
   "pro.box.dismiss": "Hide this",
   "pro.get": "Get Pro · {price} a month",
   "pro.interval.label": "Billing",

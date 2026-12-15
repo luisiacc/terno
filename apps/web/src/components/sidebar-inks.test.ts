@@ -21,6 +21,7 @@ const FILES = [
   "apps/web/src/components/space-squares.tsx",
   "apps/web/src/components/accounts-fold-tip.tsx",
   "apps/web/src/components/pro-offer-card.tsx",
+  "apps/web/src/components/christmas-offer-card.tsx",
   // Settings' own sidebar
   "apps/web/src/components/settings-dialog.tsx#<nav data-dialog-handle..</nav>",
   // the setup's preview: its sidebar alone (its list and reader are the page's)

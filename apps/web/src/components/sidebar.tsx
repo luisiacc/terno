@@ -41,6 +41,7 @@ import { ConnectionPill } from "./connection-pill";
 import { SignInMarker, SignInNotice } from "./sign-in-notice";
 import { UpdatePill } from "./update-pill";
 import { ProOfferCard, ProUpgradePrompt } from "./pro-offer-card";
+import { ChristmasOfferCard } from "./christmas-offer-card";
 import { AskOfferPopover } from "./ask-offer-popover";
 import { useAskOffer } from "~/lib/ask-offer";
 import { useAsk } from "~/lib/ask";
@@ -1880,7 +1881,9 @@ export function Sidebar() {
         <ConnectionPill />
         <FirstSyncPill />
         <UpdatePill />
-        {/* plan 297: last, so it sits right above the footer; plan 308: a subscriber's upgrade prompt in its place (one or the other) */}
+        {/* plan 297: last, so it sits right above the footer; plan 308: a subscriber's upgrade prompt in its place (one or the other);
+            plan 465: in December, the Christmas card takes the Pro box's turn (one card at a time) */}
+        <ChristmasOfferCard />
         <ProOfferCard />
         <ProUpgradePrompt />
       </div>

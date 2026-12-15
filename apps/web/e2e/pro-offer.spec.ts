@@ -1,5 +1,5 @@
 /** Plans 297 and 298: where Pro is offered after setup: the sidebar box above the footer, and Settings → My Account; plan 432: Ask's row. */
-import { E2E_CHECKOUT } from "./constants";
+import { E2E_CHECKOUT, E2E_NOW } from "./constants";
 import { axeBothModes, expect, fresh, focusList, test } from "./fixtures";
 
 test.describe("Pro's offer", () => {
@@ -246,7 +246,8 @@ test.describe("Pro's offer", () => {
   test("plan 334: after an hour seen the message changes in view, fading and rising within the motion cap; Settings over it stops the count; no motion when it's off", async ({ app: page }) => {
     // the suite runs with reduced motion (playwright.config.ts): this test needs motion first
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.clock.install();
+    // the suite's October: in December the Christmas card (plan 465) would hold the box back
+    await page.clock.install({ time: E2E_NOW });
     await page.reload();
     const msg = page.getByTestId("pro-offer-message");
     const shown = msg.locator(":scope > div:not(.invisible)");

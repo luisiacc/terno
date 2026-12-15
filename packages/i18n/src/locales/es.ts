@@ -792,6 +792,13 @@ const es = {
   "pro.box.followups.body": "Si no, Pro te lo recuerda en Seguimientos.",
   "pro.box.digest.title": "Boletines, en breve.",
   "pro.box.digest.body": "Pro junta los recientes en un solo resumen.",
+  // plan 465: la tarjeta de diciembre de la barra lateral, y el aviso tras probarla
+  "christmas.offer.title": "Ponle Navidad",
+  "christmas.offer.body": "{name} viste Terno de verde abeto y rojo para estas fiestas.",
+  "christmas.offer.try": "Probar {name}",
+  "christmas.offer.dismiss": "Ocultar",
+  "christmas.on": "{name} está puesta",
+  "christmas.undo": "Deshacer {name}",
   "pro.box.dismiss": "Ocultar",
   "pro.get": "Obtener Pro · {price} al mes",
   "pro.interval.label": "Facturación",

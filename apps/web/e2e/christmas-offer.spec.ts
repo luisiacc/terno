@@ -1,0 +1,121 @@
+/** Plan 465: the sidebar's December card, its Try (the First snowfall into First Snow) and Undo, and when it's gone. */
+import type { Page } from "@playwright/test";
+import { expect, scenario, test } from "./fixtures";
+
+const ctx = { clientId: "setup", origin: "dev" as const };
+const DECEMBER = new Date(2026, 11, 14, 12);
+
+/** the page's clock in December (or another day), read from the first frame on */
+async function at(page: Page, day: Date): Promise<void> {
+  await page.clock.setFixedTime(day);
+  await page.reload();
+  await page.locator("[data-ready]").waitFor();
+}
+
+test.describe("the Christmas card", () => {
+  // a demo (the seeded mailbox without owner claims) keeps its sidebar as recorded: no card there, like the Pro box
+  test.use({ backendOptions: { ownerClaims: true } });
+
+  test("Try: First Snow comes in, Undo puts the palette back, and the card is gone for the year", async ({ app: page }) => {
+    const card = page.getByTestId("christmas-offer");
+    const html = page.locator("html");
+    let before = "";
+    await scenario("not in October", async () => {
+      await expect(page.getByTestId("sidebar")).toBeVisible();
+      await expect(card).toHaveCount(0);
+    });
+    await scenario("in December, above the footer, with First Snow's tree in its own colours", async () => {
+      await at(page, DECEMBER);
+      await expect(card).toBeVisible();
+      await expect(card).toContainText("Make it Christmas");
+      await expect(card).toContainText("First Snow dresses Terno in evergreen and red for the season.");
+      await expect(page.getByTestId("christmas-offer-try")).toHaveText("Try First Snow");
+      // the picture is First Snow's whatever the window wears
+      await expect(page.getByTestId("christmas-offer-picture")).toHaveAttribute("data-theme", "first-snow-light");
+      const [cardBottom, footerTop] = await Promise.all([card.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("open-settings").boundingBox().then((b) => b!.y)]);
+      expect(footerTop).toBeGreaterThanOrEqual(cardBottom);
+      before = (await html.getAttribute("data-theme"))!;
+      expect(before).not.toBe("first-snow-light");
+    });
+    await scenario("Try (motion off here): First Snow at once, its scene, focus in the footer, a snack with Undo", async () => {
+      await page.getByTestId("christmas-offer-try").click();
+      await expect(html).toHaveAttribute("data-theme", "first-snow-light");
+      await expect(card).toHaveCount(0);
+      await expect(page.getByTestId("sidebar-scene")).toHaveAttribute("data-sidebar-scene", "first-snow");
+      await expect(html).not.toHaveAttribute("data-celebrating");
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toMatch(/^open-(ask|settings)$/);
+      const snack = page.getByTestId("snack");
+      await expect(snack.getByTestId("snack-message")).toHaveText("First Snow is on");
+      await snack.getByRole("button", { name: "Undo First Snow" }).click();
+      await expect(html).toHaveAttribute("data-theme", before);
+      await expect(page.getByTestId("sidebar-scene")).toHaveCount(0);
+    });
+    await scenario("used: not offered again this year, even back in the old colours", async () => {
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await expect(page.getByTestId("sidebar")).toBeVisible();
+      await expect(card).toHaveCount(0);
+    });
+  });
+
+  test("× hides it for the year; never in a dark window or outside December", async ({ app: page, server }) => {
+    const card = page.getByTestId("christmas-offer");
+    await scenario("not in November, nor in a dark window in December", async () => {
+      await at(page, new Date(2026, 10, 30, 12));
+      await expect(page.getByTestId("sidebar")).toBeVisible();
+      await expect(card).toHaveCount(0);
+      await server.backend.server.invoke("settings.update", { theme: "dark" }, ctx);
+      await at(page, DECEMBER);
+      await expect(page.getByTestId("sidebar")).toBeVisible();
+      await expect(card).toHaveCount(0);
+      await server.backend.server.invoke("settings.update", { theme: "light" }, ctx);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await expect(card).toBeVisible();
+    });
+    await scenario("× hides it, focus to the footer, and it stays hidden after a reload", async () => {
+      await page.getByTestId("christmas-offer-dismiss").focus();
+      await page.keyboard.press("Enter");
+      await expect(card).toHaveCount(0);
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))).toMatch(/^open-(ask|settings)$/);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await expect(page.getByTestId("sidebar")).toBeVisible();
+      await expect(card).toHaveCount(0);
+    });
+  });
+
+  test.describe("beside Pro's offer", () => {
+    test.use({ backendOptions: { pro: true, ownerClaims: true } });
+
+    test("the Pro box waits while the card shows, and comes back once it's hidden", async ({ app: page }) => {
+      await expect(page.getByTestId("pro-offer")).toBeVisible();
+      await at(page, DECEMBER);
+      await expect(page.getByTestId("christmas-offer")).toBeVisible();
+      await expect(page.getByTestId("pro-offer")).toHaveCount(0);
+      await page.getByTestId("christmas-offer-dismiss").click();
+      await expect(page.getByTestId("pro-offer")).toBeVisible();
+    });
+  });
+
+  test.describe("with motion on", () => {
+    test.use({ reducedMotion: "no-preference" });
+
+    test("the First snowfall plays and leaves nothing behind: no snow, no transition, no animation", async ({ app: page, server }) => {
+      await server.backend.server.invoke("settings.update", { motionMs: 75 }, ctx);
+      await at(page, DECEMBER);
+      const html = page.locator("html");
+      await expect(html).toHaveAttribute("data-motion", "on");
+      await page.getByTestId("christmas-offer-try").click();
+      await expect(html).toHaveAttribute("data-celebrating", "");
+      await expect(page.locator("canvas.celebrate-snow")).toHaveCount(1);
+      await expect(html).toHaveAttribute("data-theme", "first-snow-light");
+      // over in well under ten seconds (lib/celebrate/timeline.ts SNOWFALL_MAX_MS), everything at rest
+      await expect(html).not.toHaveAttribute("data-celebrating", { timeout: 10_000 });
+      await expect(page.locator("canvas.celebrate-snow")).toHaveCount(0);
+      expect(await page.evaluate(() => document.getAnimations().filter((a) => a.effect && (a.effect as KeyframeEffect).target?.closest?.("[data-sidebar-scene]")).length)).toBe(0);
+      await expect(page.getByTestId("sidebar-scene").locator("line")).toHaveCount(0);
+      await expect(page.getByTestId("snack").getByTestId("snack-message")).toHaveText("First Snow is on");
+    });
+  });
+});
