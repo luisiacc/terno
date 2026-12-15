@@ -6,6 +6,7 @@ import { clearAsk } from "./ask";
 import { clearOpenedAttachments } from "./attachment-open";
 import { composer } from "./composer";
 import { heldSend } from "./held-send";
+import { stopInvitations } from "./invitations";
 import { codeHandoff } from "./code-handoff";
 import { newslettersArchived } from "./newsletters-archived";
 import { clearRemoteConsent } from "./remote-consent";
@@ -34,5 +35,7 @@ export async function putAwayForSwitch(): Promise<string | null> {
   clearOpenedAttachments();
   codeHandoff.clear();
   clearAsk();
+  // plan 466: its invitations, and nothing said of an answer that settles after
+  stopInvitations();
   return null;
 }

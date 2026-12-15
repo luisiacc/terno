@@ -56,8 +56,11 @@ export const RELEASE = [
  * What squished bounces back, once: on the press that chooses it, with its pop, or as the finger leaves without choosing.
  * Never by whether it's chosen by then: a quick tap's press-out comes up to 130 ms after its press (React Native's
  * shortest press), when the pill is already the chosen one (Codex's review of §11, 11).
+ *
+ * `role`: a tab among a screen's peers, or a radio among answers (plan 466's Accept, Maybe, Decline: checked to VoiceOver,
+ * and `disabled` while one is on its way).
  */
-export function Pill({ tab, on, onChoose, cards = false }: { tab: PillTab<string>; on: boolean; onChoose: () => void; cards?: boolean }) {
+export function Pill({ tab, on, onChoose, cards = false, role = "tab", disabled = false }: { tab: PillTab<string>; on: boolean; onChoose: () => void; cards?: boolean; role?: "tab" | "radio"; disabled?: boolean }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const scale = useSharedValue(1);
@@ -72,9 +75,10 @@ export function Pill({ tab, on, onChoose, cards = false }: { tab: PillTab<string
   return (
     // a 44 pt target round a 32 pt pill (Astra's review of plan 419, 13): the ScrollView would clip a hitSlop
     <Pressable
-      accessibilityRole="tab"
+      accessibilityRole={role}
       accessibilityLabel={said}
-      accessibilityState={{ selected: on }}
+      accessibilityState={role === "radio" ? { checked: on, selected: on, disabled } : { selected: on }}
+      disabled={disabled}
       onPressIn={() => {
         if (on) return;
         haptic.press();
