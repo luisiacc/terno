@@ -296,3 +296,13 @@ Review rounds stop here: what's left is rare.
 - Screenshots in light and dark, macOS and Atelier, looked at.
 - The UI rating wasn't run (R2): no rated screen shows an invitation.
 
+
+## The owner's review: one line, only where Terno answers
+
+The owner, on the screenshots: "i'm concerned about google calendar invitations and other invitations that already tell this information , and we would be duplicatingit basically". Google Calendar's and iCloud's invitation emails already carry the title, the time, the place, the guests and their own answer links, so the card repeated the body. Asked between one line, answers only, a card only when the body lacks details, and keeping the card, the owner picked **one line**:
+
+- **Plain IMAP accounts (the email route):** one row above the body on the body's content line, with no box and a hairline under it. It holds a calendar icon, the time in the reader's zone (with "your time" when the event's own zone keeps another clock, since the body may show that one), and Accept · Maybe · Decline at the end of the line. The title, the event's own zone, repeats, the place and the organizer are gone: the body says them.
+- **When the row says something the body can't:** an invitation updated or cancelled since this email keeps the row, with that line in place of the answers. A failed, uncertain or still-sending answer, or an answer to an earlier version, adds one muted line under the row.
+- **No row at all:** in Gmail and Outlook (their calendars already hold the invitation, and Google's body links answer in Google Calendar). Also none for the cancellation itself, an ended event, your own event, one you aren't invited to, one Terno can't answer, and in Trash. Each of these emails says what it is itself.
+- **The `.ics` tile stays:** opening it is how a plain IMAP user puts the event in Calendar.app (Terno doesn't sync calendars). So the tile is kept, not hidden as the question first proposed.
+- **Copy:** `invitation.yourTime` "your time" / "tu hora". The keys only the old card used are removed from both locales.
