@@ -1,4 +1,4 @@
-# Plan 466: Swipe left to archive on the phone's Newsletters page
+# Plan 466: Swipe to archive on the phone's Newsletters page
 
 - **Status:** built
 - **Builds on:** plan 375 §4 (the phone's Newsletters page), plans 397 and 399 (the swipe row and rows that leave), plan 312 (what's archived leaves the digest page)
@@ -32,7 +32,6 @@ The screenshot: What matters → Boletines (Newsletters), one row, Qdrant Team, 
 ## Out of scope
 
 - Settings → Swipes choosing the Newsletters page's act.
-- A leading (swipe right) act.
 
 ## Revisions after the Codex code review
 
@@ -46,3 +45,9 @@ Six points, all taken:
 6. **An open More kept Archive** after another device archived the conversation: its menu's identity includes whether Archive is offered, so it closes.
 
 Tests: `lib/newsletters-archived.test.ts` (kept across the page, forgotten, cleared, a new snapshot each change). The screen has no mount harness on the phone. On the simulator (Release build, sample mail, light and dark): a short swipe rests open on More and Archive, Archive takes the row off with "Archived" and Undo, a long swipe archives, Undo brings the row back at once (1), the row archived stays off after Back and in again (5), a read row swipes too, and More's menu has Open, Archive, Not a newsletter. The races in 2, 3 and 6 weren't reproduced there. `ui/leaving.test.ts` was failing on main (its mock had no `FadeIn` since `ROW_IN`); fixed.
+
+## The owner's review
+
+> if i swipe right it should also archive it
+
+Swiping right (leading) is Archive too, alone on its side (More stays with the trailing one), with the same leaving, Undo and long-swipe arming. The same act on both sides, so the row still has one thing to do by swipe.

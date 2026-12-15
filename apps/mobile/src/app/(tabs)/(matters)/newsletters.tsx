@@ -34,7 +34,7 @@ const TODAY = {};
  * all takes the unread ones out of the Inbox (plan 145: read mail stays), with Undo; a long press (iOS's menu, Android's
  * sheet) opens it or says its sender isn't a newsletter, with Undo. Opening one reads it in this stack. Until the digest
  * comes, a spinner; a failure says so with Retry; Archive all is held while it runs (plan 400, Astra's review 21). One
- * in the Inbox, read or not, swipes left to Archive (plan 466), also in its menu: it leaves at once, the rows below glide
+ * in the Inbox, read or not, swipes either way to Archive (plan 466; right too, the owner), also in its menu: it leaves at once, the rows below glide
  * up, and it stays off while it's out of the Inbox (plan 312), so an Undo brings it back.
  */
 export default function Newsletters() {
@@ -179,8 +179,10 @@ function Newsletter({ item, unread, icon, first, onArchive }: { item: DigestItem
   const menu: MenuEntry[] | null = acts.length ? [{ key: "open", label: t("common.open"), icon: "open", onPress: () => router.push(href) }, ...acts] : null;
   // an open menu closes when Archive comes or goes (archived elsewhere: Codex's code review, 6)
   const openMenu = useOwnedMenu(`${item.threadId}:${!!archive}`);
+  // either way is Archive (the owner): leading alone, trailing with More beside it
+  const swipe = archive ? { color: p.swipe.archive, icon: "archive" as const, label: t("actions.archive"), run: archive, leaves: true } : null;
   return (
-    <SwipeRow id={`${item.threadId}:${attempt}`} trailing={archive ? { color: p.swipe.archive, icon: "archive", label: t("actions.archive"), run: archive, leaves: true } : null} more={menu ? () => openMenu(menu) : null}>
+    <SwipeRow id={`${item.threadId}:${attempt}`} leading={swipe} trailing={swipe} more={menu ? () => openMenu(menu) : null}>
       <ContextRow href={href} menu={menu} style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={() => router.push(href)}>
         {content}
       </ContextRow>
