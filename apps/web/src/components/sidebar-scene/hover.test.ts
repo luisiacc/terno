@@ -1,6 +1,6 @@
 /**
  * Plan 465: a hover wakes a Christmas tree only when the user can see motion and the First snowfall isn't putting the
- * scene up; each light and flake plays its move once, a piece still moving isn't restarted, and the flakes go their own
+ * scene up; each bauble and flake plays its move once, a piece still moving isn't restarted, and the flakes go their own
  * ways. The look itself is checked in frames.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,11 +36,11 @@ function piece() {
     },
   };
 }
-function tree(bulbs: number, flakes: number) {
-  const b = Array.from({ length: bulbs }, piece);
+function tree(baubles: number, flakes: number) {
+  const b = Array.from({ length: baubles }, piece);
   const f = Array.from({ length: flakes }, piece);
-  const el = { querySelectorAll: (s: string) => (s === "[data-bulb]" ? b : s === "[data-flake]" ? f : []) } as unknown as Element;
-  return { el, bulbs: b, flakes: f };
+  const el = { querySelectorAll: (s: string) => (s === "[data-ornament]" ? b : s === "[data-flake]" ? f : []) } as unknown as Element;
+  return { el, baubles: b, flakes: f };
 }
 
 beforeEach(() => {
@@ -51,25 +51,25 @@ beforeEach(() => {
 });
 
 describe("a hover wakes the tree", () => {
-  it("swings every light once, top down one after another, and swirls the globe's snow", () => {
+  it("swings every bauble once, top down one after another, and swirls the globe's snow", () => {
     const t = tree(3, 4);
     wakeTree(t.el);
-    expect(t.bulbs.map((b) => b.played.length)).toEqual([1, 1, 1]);
-    expect(t.bulbs.map((b) => b.played[0]!.delay)).toEqual([0, 1, 2].map((k) => k * SCENE_HOVER.shake.step));
-    expect(t.bulbs[0]!.played[0]!.duration).toBe(SCENE_HOVER.shake.duration);
+    expect(t.baubles.map((b) => b.played.length)).toEqual([1, 1, 1]);
+    expect(t.baubles.map((b) => b.played[0]!.delay)).toEqual([0, 1, 2].map((k) => k * SCENE_HOVER.jiggle.step));
+    expect(t.baubles[0]!.played[0]!.duration).toBe(SCENE_HOVER.jiggle.duration);
     expect(t.flakes.map((f) => f.played[0]!.duration)).toEqual(Array(4).fill(SCENE_HOVER.swirl.duration));
     // each flake its own way, and every move ends where it began
     const peaks = t.flakes.map((f) => f.played[0]!.keyframes[1]!.transform);
     expect(new Set(peaks).size).toBe(4);
-    for (const p of [...t.bulbs, ...t.flakes]) expect(p.played[0]!.keyframes.at(-1)!.transform).toBe("none");
+    for (const p of [...t.baubles, ...t.flakes]) expect(p.played[0]!.keyframes.at(-1)!.transform).toBe("none");
   });
 
   it("doesn't restart a piece still moving: hovering again mid-swing leaves it to finish, the rest play", () => {
     const t = tree(2, 0);
     wakeTree(t.el);
-    t.bulbs[1]!.finish();
+    t.baubles[1]!.finish();
     wakeTree(t.el);
-    expect(t.bulbs.map((b) => b.played.length)).toEqual([1, 2]);
+    expect(t.baubles.map((b) => b.played.length)).toEqual([1, 2]);
   });
 
   it("does nothing with motion off or reduced, or while the First snowfall plays", () => {
@@ -83,7 +83,7 @@ describe("a hover wakes the tree", () => {
     state.celebrating = false;
     state.root.dataset = { motion: "off" };
     wakeTree(t.el);
-    expect([...t.bulbs, ...t.flakes].every((p) => p.played.length === 0)).toBe(true);
+    expect([...t.baubles, ...t.flakes].every((p) => p.played.length === 0)).toBe(true);
   });
 
   it("motion turned off mid-swing puts every piece back at rest, and nothing listens once they've finished (Codex)", async () => {
@@ -91,15 +91,15 @@ describe("a hover wakes the tree", () => {
     wakeTree(t.el);
     expect(state.listeners.size).toBe(1);
     state.change(); // another setting: they keep going
-    expect([...t.bulbs, ...t.flakes].some((p) => p.played[0]!.cancelled)).toBe(false);
+    expect([...t.baubles, ...t.flakes].some((p) => p.played[0]!.cancelled)).toBe(false);
     state.motion = 0;
     state.change();
-    expect([...t.bulbs, ...t.flakes].every((p) => p.played[0]!.cancelled)).toBe(true);
+    expect([...t.baubles, ...t.flakes].every((p) => p.played[0]!.cancelled)).toBe(true);
     await vi.waitFor(() => expect(state.listeners.size).toBe(0));
     state.motion = 75;
     const u = tree(1, 0);
     wakeTree(u.el);
-    u.bulbs[0]!.finish();
+    u.baubles[0]!.finish();
     await vi.waitFor(() => expect(state.listeners.size).toBe(0));
   });
 

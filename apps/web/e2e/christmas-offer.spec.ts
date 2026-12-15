@@ -165,24 +165,27 @@ test.describe("the Christmas card", () => {
       await expect.poll(turn).toBe(-24);
       await page.mouse.move(600, 400);
       await expect.poll(turn).toBe(0);
-      // on the tree, each light swings once and the star shines while the pointer stays
-      // on the tree, each light swings once, top down, and the star shines while the pointer stays
+      // on the tree, each bauble swings on its hook once, top down, the lights stay as they are, and the star shines
+      // while the pointer stays (the owner: "the adornments, the red circles, they can jiggle around a bit, not the lights")
       const woken = () =>
         scene.evaluate((el) => ({
-          bulbs: [...el.querySelectorAll<SVGGraphicsElement>("[data-bulb]")].map((b) => [b.getBBox().y, Number(b.getAnimations()[0]?.effect?.getTiming().delay ?? -1)]),
+          baubles: [...el.querySelectorAll<SVGGraphicsElement>("[data-ornament]")].map((b) => [b.getBBox().y, Number(b.getAnimations()[0]?.effect?.getTiming().delay ?? -1)]),
+          lights: el.querySelectorAll("[data-part=light]").length,
+          lightsMoving: [...el.querySelectorAll("[data-part=light]")].filter((l) => l.getAnimations({ subtree: true }).length).length,
           flakes: [...el.querySelectorAll("[data-flake]")].filter((f) => f.getAnimations().length).length,
           star: new DOMMatrix(getComputedStyle(el.querySelector("[data-part=star]")!).transform).a,
         }));
-      const settled = () => scene.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.effect instanceof KeyframeEffect && a.effect.target?.closest("[data-bulb], [data-flake]")).length);
-      const swingsTopDown = (bulbs: number[][]) => {
-        expect(bulbs.every(([, delay]) => delay! >= 0)).toBe(true);
-        const byDelay = [...bulbs].sort((a, b) => a[1]! - b[1]!).map(([y]) => y!);
+      const settled = () => scene.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.effect instanceof KeyframeEffect && a.effect.target?.closest("[data-ornament], [data-flake]")).length);
+      const swingsTopDown = (baubles: number[][]) => {
+        expect(baubles.every(([, delay]) => delay! >= 0)).toBe(true);
+        const byDelay = [...baubles].sort((a, b) => a[1]! - b[1]!).map(([y]) => y!);
         expect(byDelay).toEqual([...byDelay].sort((a, b) => a - b));
       };
       await scene.getByTestId("scene-tree").hover({ position: { x: 60, y: 110 } });
       const fs = await woken();
-      expect(fs.bulbs).toHaveLength(12);
-      swingsTopDown(fs.bulbs);
+      expect(fs.baubles).toHaveLength(13);
+      swingsTopDown(fs.baubles);
+      expect([fs.lights, fs.lightsMoving]).toEqual([12, 0]);
       await expect.poll(async () => (await woken()).star).toBeCloseTo(1.1);
       await expect.poll(settled).toBe(0);
 
@@ -194,8 +197,9 @@ test.describe("the Christmas card", () => {
       await expect(scene).toHaveAttribute("data-sidebar-scene", "glass-bauble");
       await scene.getByTestId("scene-tree").hover();
       const gb = await woken();
-      expect(gb.bulbs).toHaveLength(5);
-      swingsTopDown(gb.bulbs);
+      expect(gb.baubles).toHaveLength(9);
+      swingsTopDown(gb.baubles);
+      expect([gb.lights, gb.lightsMoving]).toEqual([5, 0]);
       expect(gb.flakes).toBe(15);
       await expect.poll(async () => (await woken()).star).toBeCloseTo(1.1);
       await expect.poll(settled).toBe(0);

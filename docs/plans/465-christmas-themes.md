@@ -318,9 +318,9 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 
 - **First Snow:**
   - A hover near the moon tips it 24° to the left with an overshoot. It rocks back more slowly when the pointer leaves. The hover target is the moon's glow, a little wider than the moon itself.
-  - On the tree, each light swings once on its wire, from the top down. The swing is a sway about its top, a nudge and a flare.
+  - On the tree, each bauble swings once on its hook, from the top down. The lights stay as they are (the owner's correction below).
   - The star grows a touch, its glow opens out and warms, and the point lights its own halo while the pointer stays.
-- **Glass Bauble:** a hover over the globe wakes its tree. The lights swing and the star shines the same way. The globe's snow lifts, drifts and settles, each flake its own way, as if the globe had been shaken.
+- **Glass Bauble:** a hover over the globe wakes its tree. The baubles swing and the star shines the same way. The globe's snow lifts, drifts and settles, each flake its own way, as if the globe had been shaken.
 - **Where it lives:**
   - `sidebar-scene/hover.ts` holds `SCENE_HOVER` (every time), `wakeTree` (the WAAPI swing and swirl) and `hoverTimes` (the custom properties for the CSS).
   - `sidebar-scene/scene.css` holds the tilt and the shine as transitions.
@@ -334,7 +334,7 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 - **The star's grey ring:** an earlier cut showed a grey ring on the star partway through its shine. A drop shadow missing at rest eases in from black, so its rest state is now a gold shadow of size 0.
 - **Tests:**
   - Unit (`hover.test.ts`): `wakeTree`'s gates, its order and its once-only rule.
-  - e2e with motion on (`christmas-offer.spec`): the moon's tilt and return, the 12 lights swinging and then at rest, and the star's scale.
+  - e2e with motion on (`christmas-offer.spec`): the moon's tilt and return, the 13 baubles swinging and then at rest, and the star's scale.
   - e2e with motion off (`themes.spec`): a hover moves nothing.
   - Frames were checked at 2× and at playback rate 0.1, for both palettes.
 
@@ -346,4 +346,13 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 4. **Star glow and the hover area.** The star's glow takes no pointer, so opening out doesn't widen the place a hover finds.
 5. **Motion-off e2e, checked while hovering.** The test now reads the moon while the pointer is still on it.
 6. **Motion-off e2e, the app's own setting.** The test uses the app's Motion off with the system not asking for reduced motion. Server-side settings reach an open page only on a reload. Without one the test had been running with motion on.
-7. **Glass Bauble in e2e.** Its globe now has a real hover in e2e: 5 lights swing top down, 15 flakes swirl, the star shines and everything settles.
+7. **Glass Bauble in e2e.** Its globe now has a real hover in e2e: 9 baubles swing top down, 15 flakes swirl, the star shines and everything settles.
+
+### The owner, 2026-12-15: the baubles, not the lights
+
+> sry i didn't mean the lights, i mean the adornments , the red circles, they can jiggle around a bit, not the lights
+
+- **What swings now:** the baubles, in both scenes. Each one swings on a hook a little above it, out, back past rest, and settles, top down a moment apart (`SCENE_HOVER.jiggle`).
+- **The lights:** they don't move.
+- **The drawings:** the baubles in both drawings are now a list, ordered top down.
+- **Tests:** e2e checks that 13 baubles (First Snow) and 9 (Glass Bauble) swing top down, and that no light moves.

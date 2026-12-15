@@ -1,11 +1,16 @@
 import { hoverTimes, wakeTree } from "./hover";
 import { useSvgId } from "./svg-id";
 
+/** the gems on the tree, top down (the order they swing in on a hover): centre and radius, a cap rim and a glint */
+const BAUBLES: readonly (readonly [number, number, number])[] = [
+  [110, 66, 4.8], [132, 68, 4.2], [144, 87, 4.6], [101, 90, 5.4], [125, 91, 5.3], [154, 112, 4.2], [93, 115, 5.4], [139, 119, 5.7], [116, 121, 5.6],
+];
+
 /**
  * Plan 465: Glass Bauble's scene (Astra's round-2 drawing): a snow globe on a red ribbon across the sidebar, a faceted fir
  * inside it hung with gems and gold lights, its star tipping out of the glass, on a red velvet base. Every colour is the
  * palette's own (`--scene-*`) or its star; each piece a `data-part`, still at rest but for the globe under the pointer
- * (hover.ts): its snow swirls, the lights swing and the star shines.
+ * (hover.ts): its snow swirls, the baubles swing and the star shines.
  */
 export function GlassBaubleScene() {
   const velvet = useSvgId();
@@ -100,76 +105,29 @@ export function GlassBaubleScene() {
         <g data-part="garland">
           <path d="M105 62Q123 76 140 60M95 86Q120 101 148 81M87 111Q119 128 158 108" fill="none" stroke="var(--scene-gold-light)" strokeWidth="1.65" />
         </g>
-        <g data-part="bauble">
-          <circle cx="110" cy="66" r="5.45" fill="var(--scene-cap)" />
-          <circle cx="110" cy="66" r="4.8" fill={`url(#${gem})`} />
-          <circle cx="108.32" cy="63.984" r="0.96" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="132" cy="68" r="4.85" fill="var(--scene-cap)" />
-          <circle cx="132" cy="68" r="4.2" fill={`url(#${gem})`} />
-          <circle cx="130.53" cy="66.236" r="0.84" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="101" cy="90" r="6.05" fill="var(--scene-cap)" />
-          <circle cx="101" cy="90" r="5.4" fill={`url(#${gem})`} />
-          <circle cx="99.11" cy="87.732" r="1.08" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="125" cy="91" r="5.95" fill="var(--scene-cap)" />
-          <circle cx="125" cy="91" r="5.3" fill={`url(#${gem})`} />
-          <circle cx="123.145" cy="88.774" r="1.06" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="144" cy="87" r="5.25" fill="var(--scene-cap)" />
-          <circle cx="144" cy="87" r="4.6" fill={`url(#${gem})`} />
-          <circle cx="142.39" cy="85.068" r="0.92" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="93" cy="115" r="6.05" fill="var(--scene-cap)" />
-          <circle cx="93" cy="115" r="5.4" fill={`url(#${gem})`} />
-          <circle cx="91.11" cy="112.732" r="1.08" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="116" cy="121" r="6.25" fill="var(--scene-cap)" />
-          <circle cx="116" cy="121" r="5.6" fill={`url(#${gem})`} />
-          <circle cx="114.04" cy="118.648" r="1.12" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="139" cy="119" r="6.35" fill="var(--scene-cap)" />
-          <circle cx="139" cy="119" r="5.7" fill={`url(#${gem})`} />
-          <circle cx="137.005" cy="116.606" r="1.14" fill="var(--scene-white)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="154" cy="112" r="4.85" fill="var(--scene-cap)" />
-          <circle cx="154" cy="112" r="4.2" fill={`url(#${gem})`} />
-          <circle cx="152.53" cy="110.236" r="0.84" fill="var(--scene-white)" />
-        </g>
-        {/* top down: the order they swing in */}
-        <g data-part="light">
-          <g data-bulb>
-            <circle cx="120" cy="53" r="3.8" fill={`url(#${gold})`} />
+        {BAUBLES.map(([cx, cy, r]) => (
+          <g data-part="bauble" key={`${cx},${cy}`}>
+            <g data-ornament>
+              <circle cx={cx} cy={cy} r={r + 0.65} fill="var(--scene-cap)" />
+              <circle cx={cx} cy={cy} r={r} fill={`url(#${gem})`} />
+              <circle cx={cx - r * 0.35} cy={cy - r * 0.42} r={r * 0.2} fill="var(--scene-white)" />
+            </g>
           </g>
+        ))}
+        <g data-part="light">
+          <circle cx="120" cy="53" r="3.8" fill={`url(#${gold})`} />
         </g>
         <g data-part="light">
-          <g data-bulb>
-            <circle cx="137" cy="78" r="2.5" fill={`url(#${gold})`} />
-          </g>
+          <circle cx="137" cy="78" r="2.5" fill={`url(#${gold})`} />
         </g>
         <g data-part="light">
-          <g data-bulb>
-            <circle cx="114" cy="81" r="3.5" fill={`url(#${gold})`} />
-          </g>
+          <circle cx="114" cy="81" r="3.5" fill={`url(#${gold})`} />
         </g>
         <g data-part="light">
-          <g data-bulb>
-            <circle cx="128" cy="107" r="4" fill={`url(#${gold})`} />
-          </g>
+          <circle cx="128" cy="107" r="4" fill={`url(#${gold})`} />
         </g>
         <g data-part="light">
-          <g data-bulb>
-            <circle cx="105" cy="108" r="3.5" fill={`url(#${gold})`} />
-          </g>
+          <circle cx="105" cy="108" r="3.5" fill={`url(#${gold})`} />
         </g>
         <g data-part="star">
           <path d="M122 6L126.8 16.4L138.17 17.75L129.76 25.52L131.99 36.75L122 31.16L112.01 36.75L114.24 25.52L105.83 17.75L117.2 16.4Z" fill="var(--scene-gold-dark)" />

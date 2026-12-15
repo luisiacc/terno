@@ -1,7 +1,12 @@
 import { hoverTimes, wakeTree } from "./hover";
 import { useSvgId } from "./svg-id";
 
-/** the tree's lights, top down (the order they come on in the snowfall and swing in on a hover) */
+/** the tree's baubles, top down by their tops (the order they swing in on a hover): centre and the red's radius, a gold rim and a glint */
+const BAUBLES: readonly (readonly [number, number, number])[] = [
+  [161, 55, 3.6], [180, 62, 4], [194, 79, 4.6], [152, 81, 4.5], [178, 84, 3.4], [204, 104, 3.6], [141, 106, 4.5], [190, 110, 4.8], [165, 115, 5], [207, 133, 4.6], [131, 137, 5], [183, 143, 5.5], [154, 143, 3.7],
+];
+
+/** the tree's lights, top down (the order they come on in the snowfall) */
 const LIGHTS: readonly (readonly [number, number])[] = [
   [170, 39], [171, 58], [163, 73], [187, 76], [148, 95], [197, 97], [178, 101], [138, 122], [175, 126], [196, 128], [216, 128], [160, 131],
 ];
@@ -184,77 +189,19 @@ export function FirstSnowScene() {
         <g data-part="garland">
           <path d="M156 50Q168 65 188 55M146 77Q169 94 197 74M135 100Q164 122 207 99M121 130Q163 150 217 125" fill="none" stroke="var(--scene-gold)" strokeWidth="1.45" />
         </g>
-        <g data-part="bauble">
-          <circle cx="161" cy="55" r="4.25" fill="var(--scene-gold)" />
-          <circle cx="161" cy="55" r="3.6" fill="var(--scene-berry)" />
-          <circle cx="159.92" cy="53.812" r="0.972" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="180" cy="62" r="4.65" fill="var(--scene-gold)" />
-          <circle cx="180" cy="62" r="4" fill="var(--scene-berry)" />
-          <circle cx="178.8" cy="60.68" r="1.08" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="152" cy="81" r="5.15" fill="var(--scene-gold)" />
-          <circle cx="152" cy="81" r="4.5" fill="var(--scene-berry)" />
-          <circle cx="150.65" cy="79.515" r="1.215" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="178" cy="84" r="4.05" fill="var(--scene-gold)" />
-          <circle cx="178" cy="84" r="3.4" fill="var(--scene-berry)" />
-          <circle cx="176.98" cy="82.878" r="0.918" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="194" cy="79" r="5.25" fill="var(--scene-gold)" />
-          <circle cx="194" cy="79" r="4.6" fill="var(--scene-berry)" />
-          <circle cx="192.62" cy="77.482" r="1.242" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="141" cy="106" r="5.15" fill="var(--scene-gold)" />
-          <circle cx="141" cy="106" r="4.5" fill="var(--scene-berry)" />
-          <circle cx="139.65" cy="104.515" r="1.215" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="165" cy="115" r="5.65" fill="var(--scene-gold)" />
-          <circle cx="165" cy="115" r="5" fill="var(--scene-berry)" />
-          <circle cx="163.5" cy="113.35" r="1.35" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="190" cy="110" r="5.45" fill="var(--scene-gold)" />
-          <circle cx="190" cy="110" r="4.8" fill="var(--scene-berry)" />
-          <circle cx="188.56" cy="108.416" r="1.296" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="204" cy="104" r="4.25" fill="var(--scene-gold)" />
-          <circle cx="204" cy="104" r="3.6" fill="var(--scene-berry)" />
-          <circle cx="202.92" cy="102.812" r="0.972" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="131" cy="137" r="5.65" fill="var(--scene-gold)" />
-          <circle cx="131" cy="137" r="5" fill="var(--scene-berry)" />
-          <circle cx="129.5" cy="135.35" r="1.35" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="154" cy="143" r="4.35" fill="var(--scene-gold)" />
-          <circle cx="154" cy="143" r="3.7" fill="var(--scene-berry)" />
-          <circle cx="152.89" cy="141.779" r="0.999" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="183" cy="143" r="6.15" fill="var(--scene-gold)" />
-          <circle cx="183" cy="143" r="5.5" fill="var(--scene-berry)" />
-          <circle cx="181.35" cy="141.185" r="1.485" fill="var(--scene-glint)" />
-        </g>
-        <g data-part="bauble">
-          <circle cx="207" cy="133" r="5.25" fill="var(--scene-gold)" />
-          <circle cx="207" cy="133" r="4.6" fill="var(--scene-berry)" />
-          <circle cx="205.62" cy="131.482" r="1.242" fill="var(--scene-glint)" />
-        </g>
+        {BAUBLES.map(([cx, cy, r]) => (
+          <g data-part="bauble" key={`${cx},${cy}`}>
+            <g data-ornament>
+              <circle cx={cx} cy={cy} r={r + 0.65} fill="var(--scene-gold)" />
+              <circle cx={cx} cy={cy} r={r} fill="var(--scene-berry)" />
+              <circle cx={cx - r * 0.3} cy={cy - r * 0.33} r={r * 0.27} fill="var(--scene-glint)" />
+            </g>
+          </g>
+        ))}
         {LIGHTS.map(([cx, cy]) => (
           <g data-part="light" key={`${cx},${cy}`}>
-            <g data-bulb>
-              <circle cx={cx} cy={cy} r="8" fill={`url(#${glow})`} />
-              <circle cx={cx} cy={cy} r="2.2" fill="var(--scene-gold)" />
-            </g>
+            <circle cx={cx} cy={cy} r="8" fill={`url(#${glow})`} />
+            <circle cx={cx} cy={cy} r="2.2" fill="var(--scene-gold)" />
           </g>
         ))}
         <g data-part="star">
