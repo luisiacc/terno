@@ -143,3 +143,11 @@ Codex reviewed the two commits (48799cd4d, e8f4e279a) and gave eleven findings. 
 9. **The dock still collapsed when Pro or a paid purchase arrived during Restore**: the screens remember whether Get Pro showed as Restore started, and keep it until Restore ends. One that wasn't showing doesn't appear.
 10. **The same-account Restore test accepted any final answer**: it now asserts `active`, that the session went with the request, and that a yearly renewal then reaches the plan.
 11. **The preference tests carried no other product**: the renewal fixture takes `product` and `next` (`autoRenewProductId`), and each direction names the other product.
+
+## Looked at
+
+- A Release simulator build of e8f4e279a, made from a separate worktree because the shared checkout held another session's native work. Two worktree-only patches, never committed: the staging server, and StoreKit's two products as a fixture. Prebuild doesn't put `Terno.storekit` in the scheme, so a command-line build gets no prices. On an iPhone 17 (402 × 874), setup's Terno Pro step at the default text size:
+  - Monthly chosen: Monthly | Yearly ("Save $48.89" under Yearly), "Get Pro · $11.99 a month", the monthly terms. One pain fits.
+  - Yearly chosen: "Get Pro · $94.99 a year" and "Terno Pro, $94.99 billed yearly ($7.92 a month), renews automatically…". The button, the terms and the links don't move.
+- **Open: the iPhone SE (375 × 667).** The device tools don't offer an SE or a 16e simulator on this machine, so it wasn't seen. Measured on the iPhone 17, the title, sample rows and card take about 312 pt, and the dock about 310 pt. On the SE that comes to about 690 pt of 667, so setup's page would scroll by a line or two at the default text size, which breaks plan 421's no-scroll rule there. Before this plan, the dock was about 60 pt shorter and fit. This needs a compact layout on short screens, and that's a design decision for the owner (Codex review, 7).
+- Not seen: a larger text size, Spanish, and Settings' copy of the offer. Settings shows the same `OfferBuy` under a shorter dock.
