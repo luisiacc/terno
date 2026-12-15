@@ -40,7 +40,7 @@ describe("plan 340: wrangler.jsonc's environments", () => {
 
   it("production sells Creem's live products, sends from terno.app only, and its vars pass the Worker's rule with live secrets", () => {
     const p = config.env.production;
-    expect(p.vars).toMatchObject({ CREEM_BASE_URL: "https://api.creem.io", CREEM_PRODUCT_ID: "prod_RYdtNdC1qlwtcfhdF0LDO", CREEM_PRODUCT_ID_YEARLY: "prod_38blXW8UkoCJuL8isFWs5w", MAIL_FROM: "signin@terno.app" });
+    expect(p.vars).toMatchObject({ CREEM_BASE_URL: "https://api.creem.io", CREEM_PRODUCT_ID: "prod_1kQHPl3dSOGzoShDXq3Yrn", CREEM_PRODUCT_ID_YEARLY: "prod_2A6YjqOIX0zAnGhiLTmKHA", MAIL_FROM: "signin@terno.app" });
     expect(p.send_email).toEqual([{ name: "EMAIL", allowed_sender_addresses: ["signin@terno.app"] }]);
     expect(p.observability.logs.invocation_logs).toBe(false);
     const secrets = { CREEM_API_KEY: "creem_live_shaped", CREEM_WEBHOOK_SECRET: "whsec_0123456789abcdef", SIGNING_KEY: "k", SIGNING_KEY_ID: "production-1", CODE_HMAC_SECRET: "x".repeat(32) };

@@ -22,8 +22,8 @@ const here = new URL("../", import.meta.url);
 const { values } = parseArgs({
   options: {
     "creem-key-file": { type: "string" },
-    product: { type: "string", default: "prod_6GGmbR31PwG8GghNUzop5N" },
-    "product-yearly": { type: "string", default: "prod_7i6cYKd2eqKkr6K6JHi370" },
+    product: { type: "string", default: "prod_ZDmSKpOcII2R75zMHGwaR" },
+    "product-yearly": { type: "string", default: "prod_2nXkFk1PcY0URcLj9MyQ21" },
     "env-file": { type: "string" },
     rotate: { type: "boolean", default: false },
   },

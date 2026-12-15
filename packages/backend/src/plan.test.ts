@@ -1087,6 +1087,28 @@ describe("plan 308: Terno's plans, from its server", () => {
     expect(opened).toHaveLength(2);
   });
 
+  it("plan 459 (Codex review #1): a checkout opened before the price changed isn't reopened for a new choice; Open checkout again still reopens it", async () => {
+    const fake = await cloud();
+    sellPlus(fake, 2, { noPlus: true });
+    const { client, opened } = setup({ cloud: fake });
+    await client.call("plan.catalog", {});
+    await client.call("plan.checkout", { tier: "pro", interval: "month", revision: 2, price: { amount: 15, currency: "USD" } });
+    const checkouts = () => fake.calls.filter((c) => c.path === "/v1/checkout").length;
+    expect(checkouts()).toBe(1);
+    // the same choice on the same plans: the one open, nothing asked
+    await client.call("plan.checkout", { tier: "pro", interval: "month", revision: 2, price: { amount: 15, currency: "USD" } });
+    expect(checkouts()).toBe(1);
+    // Pro now costs $11.99: the window shows it, and Get Pro asks the server for a checkout at that price
+    sellPlus(fake, 3, { noPlus: true, proMonth: 1199 });
+    await client.call("plan.checkout", { tier: "pro", interval: "month", revision: 3, price: { amount: 11.99, currency: "USD" } });
+    expect(fake.calls.at(-1)).toMatchObject({ path: "/v1/checkout", body: { interval: "month", tier: "pro", revision: 3 } });
+    expect(checkouts()).toBe(2);
+    // Open checkout again (nothing chosen) reopens the one pending, as it is
+    await client.call("plan.checkout", {});
+    expect(checkouts()).toBe(2);
+    expect(opened).toHaveLength(4);
+  });
+
   it("a subscriber is offered the plan up in their interval; Upgrade moves them, names the new plan and lifts the old limit's pause", async () => {
     const fake = await cloud();
     const { client, backend } = await proRun(fake);

@@ -88,6 +88,8 @@ export interface Claim {
   interval: "month" | "year";
   /** plan 308: the plan it buys (one kept before plan 308 bought Pro) */
   tier: string;
+  /** plan 459: the plans' revision it was opened on; a new choice reopens it only on the same one (a price may have changed) */
+  revision?: number;
 }
 
 /** at most this many purchases are kept (the oldest goes first); and none past 30 days, when the server lets them go too */
@@ -141,7 +143,7 @@ function readClaim(raw: unknown): Claim | null {
   if (!raw || typeof raw !== "object") return null;
   const c = raw as Record<string, unknown>;
   const id = str(c.id), checkoutUrl = str(c.checkoutUrl);
-  return id && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], ...(checkoutUrl ? { checkoutUrl } : {}), createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month", tier: TIER_ID.test(str(c.tier) ?? "") ? (c.tier as string) : "pro" } : null;
+  return id && CLAIM_STATES.has(c.state as string) ? { id, state: c.state as Claim["state"], ...(checkoutUrl ? { checkoutUrl } : {}), createdAt: num(c.createdAt), interval: c.interval === "year" ? "year" : "month", tier: TIER_ID.test(str(c.tier) ?? "") ? (c.tier as string) : "pro", ...(Number.isInteger(c.revision) ? { revision: c.revision as number } : {}) } : null;
 }
 
 /** What's stored, read field by field: an unknown or broken value reads as nothing (plan 267: values in the app). */

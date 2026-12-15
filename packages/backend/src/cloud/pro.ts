@@ -778,7 +778,12 @@ export class ProService implements ProAccess {
       const interval = asked ?? pending?.interval ?? "month";
       // plan 308: the plan chosen; none said (Open checkout again, an app from before plan 308): the pending one's, else Pro
       const tier = askedTier ?? (asked === undefined ? pending?.tier : undefined) ?? PRO_TIER_ID;
-      if (pending?.checkoutUrl && pending.interval === interval && pending.tier === tier && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(this.claimName(pending.id)))) return pending.checkoutUrl;
+      // plan 308: on the plans the user was shown (a change since is refused, `offer_changed`, and they're read again)
+      // (Codex code review #1: the window's, where it says which it showed)
+      const revision = shown ?? record.catalog?.data.revision;
+      // plan 459 (Codex review #1): a new choice reopens the pending checkout only on the plans it was opened on, as its
+      // price may have changed since; Open checkout again (nothing chosen) reopens it as it is
+      if (pending?.checkoutUrl && pending.interval === interval && pending.tier === tier && (asked === undefined || pending.revision === revision) && this.host.now() - pending.createdAt < CLAIM_REUSE_MS && (await this.host.store.secrets.has(this.claimName(pending.id)))) return pending.checkoutUrl;
       try {
         // review #4: the purchases already made are asked about first (unreachable: nothing changes); a paid one is
         // confirmed, never bought again, and a new one is added beside the rest, never in place of one
@@ -788,9 +793,6 @@ export class ProService implements ProAccess {
         }
         const installed = await this.install(record);
         record = installed.record;
-        // plan 308: on the plans the user was shown (a change since is refused, `offer_changed`, and they're read again)
-        // (Codex code review #1: the window's, where it says which it showed)
-        const revision = shown ?? record.catalog?.data.revision;
         // plan 372 (Astra's review, 5): with the session held here, so an App Store subscriber isn't sold a second one
         const made = await this.need().post("/v1/checkout", { interval, tier, ...(revision !== undefined ? { revision } : {}), ...(await this.heldSession(record)) }, checkoutResponse, installed.auth);
         if (!checkoutUrlAllowed(made.checkoutUrl)) throw new RpcError("UNAVAILABLE", L("errors.pro.openFailed"));
@@ -801,7 +803,7 @@ export class ProService implements ProAccess {
         if ((made.tier ?? PRO_TIER_ID) !== tier) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
         await this.host.secrets.put(this.claimName(made.claimId), made.claimSecret, "other");
         // a checkout the server offered again replaces its own entry (Codex #6), never a second of the same purchase
-        const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval, tier }];
+        const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, checkoutUrl: made.checkoutUrl, createdAt: this.host.now(), interval, tier, ...(revision !== undefined ? { revision } : {}) }];
         await this.keepClaims(record, claims, made.claimId);
         return made.checkoutUrl;
       } catch (error) {
