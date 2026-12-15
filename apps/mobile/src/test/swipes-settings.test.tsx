@@ -42,7 +42,7 @@ function page(right?: string, left?: string) {
     const inside = [...elements(section.props.children as ReactNode)];
     const picture = inside.find((e) => typeof e.type === "function")!;
     const still = [...elements((picture.type as (p: object) => ReactNode)(picture.props))].find((e) => e.type === "SwipeOpenStill") as Still;
-    return { rows: inside.filter((e) => e.type === "Row") as ChoiceRow[], still: still.props };
+    return { rows: inside.filter((e) => e.type === "Row") as ChoiceRow[], still: still.props, note: section.props.note };
   };
   const note = tree.find((e) => e.type === "Section" && !e.props.title)!.props.note;
   return { right: way("mobile.swipes.right"), left: way("mobile.swipes.left"), note };
@@ -62,6 +62,12 @@ describe("Settings → Swipes (plan 455)", () => {
     expect(right.rows.map((r) => r.props.label)).toEqual([t("mobile.swipes.read"), t("actions.archive"), t("actions.trash"), t("mobile.swipes.star"), t("mobile.swipes.none")]);
     expect(ticked(right.rows)).toEqual([t("mobile.swipes.star")]);
     expect(ticked(left.rows)).toEqual([t("actions.trash")]);
+  });
+
+  it("each way says what it does in What matters, whatever it's set to", () => {
+    const { right, left } = page("archive", "none");
+    expect(right.note).toBe(t("mobile.swipes.rightInMatters"));
+    expect(left.note).toBe(t("mobile.swipes.leftInMatters"));
   });
 
   it("a value this build doesn't know ticks that way's default, never nothing (Codex's critique, 4)", () => {

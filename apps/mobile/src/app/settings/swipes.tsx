@@ -17,7 +17,8 @@ import { swipeLook, ThreadRowStill } from "../../ui/thread-row";
 /**
  * Settings → Swipes (plan 455): what a conversation's swipe does each way, the phone's own. Each way: a
  * picture of a row resting open that way (the act's button, with More beside a left swipe's, as a short swipe leaves it),
- * then the choices: Read or unread, Archive, Delete, Star or unstar, None. A tap shows at once and is put back if it can't
+ * then the choices: Read, Archive, Delete, Star, None (each a toggle where it can be), and what that way does in What matters,
+ * which isn't this setting's (Done right, Later left: `FeedRow`). A tap shows at once and is put back if it can't
  * be saved (the live bootstrap's `changeSettings`). The pictures are hidden from VoiceOver; each choice is named with its
  * way, since both groups hold the same words (Codex's critique, 12).
  */
@@ -42,8 +43,8 @@ export default function Swipes() {
     <>
       <Stack.Screen options={{ title: t("mobile.swipes.title") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        {WAYS.map(({ way, key, title }) => (
-          <Section key={way} title={t(title)}>
+        {WAYS.map(({ way, key, title, matters }) => (
+          <Section key={way} title={t(title)} note={t(matters)}>
             <SwipePicture way={way} ways={ways} preview={s.phonePreviewLines} sender={s.phoneSenderLine} />
             {PHONE_SWIPE_ACTS.map((choice) => (
               <Row key={choice} first={false} label={t(CHOICE_WORD[choice])} name={t("mobile.swipes.choice", { way: t(title), choice: t(CHOICE_WORD[choice]) })} accessory={{ kind: "check", on: ways[way] === choice }} onPress={() => change({ [key]: choice })} />
@@ -59,8 +60,8 @@ export default function Swipes() {
 
 /** right is the row's leading side, left its trailing one */
 const WAYS = [
-  { way: "right", key: "phoneSwipeRight", title: "mobile.swipes.right" },
-  { way: "left", key: "phoneSwipeLeft", title: "mobile.swipes.left" },
+  { way: "right", key: "phoneSwipeRight", title: "mobile.swipes.right", matters: "mobile.swipes.rightInMatters" },
+  { way: "left", key: "phoneSwipeLeft", title: "mobile.swipes.left", matters: "mobile.swipes.leftInMatters" },
 ] as const;
 
 const CHOICE_WORD = { read: "mobile.swipes.read", archive: "actions.archive", trash: "actions.trash", star: "mobile.swipes.star", none: "mobile.swipes.none" } as const satisfies Record<PhoneSwipeAct, string>;
