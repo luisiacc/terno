@@ -25,8 +25,11 @@ import { scheduleChanges } from "../../today-schedule";
  * a hash of its words as the reader first wrote them (`today.identities`, SQL v92). The value carries a fallback: the item's
  * kind and due day as read. An act lands on the item its key names, else on the message's one item of that kind and day
  * (two devices that worded it differently) when the act's own device read only one of that kind and day there too
- * (`oneKind`), else (plan 420) on the message's one item from that source whatever its day (or kind, but a follow-up's role),
- * when the act's own device read the message so too (`one`), else it waits.
+ * (`oneKind`), else, when both read as many of that kind and day, on the one of them whose words are its own's and no other's
+ * of the act's device (`words`, `others`: two promises of one message, due alike, worded otherwise on each device), else
+ * (plan 420) on the message's one item
+ * from that source whatever its day (or kind, but a follow-up's role), when the act's own device read the message so too
+ * (`one`), else it waits.
  *
  * **Waiting** (plan 420). An act whose message or item isn't here waits in the mirror (anchored by its message key) and lands
  * when the reader writes the item (`extracted`, after the reader's commit), for as long as it lives (120 days from its
@@ -83,7 +86,17 @@ export type ItemState = { state: "open"; until: number | null; sched: ItemSched 
  * may another device's lone item of the source take it whatever its day. `oneKind`: its only one from its source of its kind
  * and day (Astra's re-check, 3): only then may another device's one item of that kind and day take it.
  */
-export type ItemActValue = { src: ItemSource; kind: string; day: string; at: number; one?: true; oneKind?: true } & ItemState;
+export type ItemActValue = { src: ItemSource; kind: string; day: string; at: number; one?: true; oneKind?: true } & Partial<ItemWords> & ItemState;
+
+/**
+ * The item's words as its device first read them, and those of its message's other items from the source of its kind and day
+ * (2026-12-15): another device that read as many of them, worded otherwise, finds it by them.
+ */
+export type ItemWords = { words: string; others: string[] };
+/** an item's words in an act, at most */
+const WORDS_MAX = 400;
+/** the other items' words an act carries, at most (a message's items of one kind and day are a handful) */
+const OTHERS_MAX = 12;
 export type ReplyActValue = { src: "reply"; state: Extract<ReplyState, "used" | "dismissed" | "ready">; at: number };
 export type ActValue = ItemActValue | ReplyActValue;
 
@@ -160,7 +173,9 @@ export function readAct(raw: unknown): ActValue | null {
   if (!isObject(raw) || !time(raw.at)) return null;
   if (raw.src === "reply") return raw.state === "used" || raw.state === "dismissed" || raw.state === "ready" ? { src: "reply", state: raw.state, at: raw.at } : null;
   if ((raw.src !== "dated" && raw.src !== "promise" && raw.src !== "wanted") || !text(raw.kind, 40) || !text(raw.day, 10)) return null;
-  const base: Pick<ItemActValue, "src" | "kind" | "day" | "at" | "one" | "oneKind"> = { src: raw.src, kind: raw.kind, day: raw.day, at: raw.at, ...(raw.one === true && { one: true as const }), ...(raw.oneKind === true && { oneKind: true as const }) };
+  const others = Array.isArray(raw.others) && raw.others.length <= OTHERS_MAX && raw.others.every((o) => text(o, WORDS_MAX)) ? (raw.others as string[]) : null;
+  const words = text(raw.words, WORDS_MAX) && raw.words && others ? { words: raw.words, others } : null;
+  const base: Pick<ItemActValue, "src" | "kind" | "day" | "at" | "one" | "oneKind" | "words" | "others"> = { src: raw.src, kind: raw.kind, day: raw.day, at: raw.at, ...(raw.one === true && { one: true as const }), ...(raw.oneKind === true && { oneKind: true as const }), ...words };
   if (raw.state === "done" || raw.state === "dismissed") return { ...base, state: raw.state };
   if (raw.state === "handed") {
     const to = raw.to;
@@ -199,37 +214,82 @@ const stateKey = (s: ItemState): string => (s.state === "open" ? `open|${s.until
  * device read only one of them there too, else its one item from the source when the act's device read only one there too.
  * A key two items here share names neither (it waits).
  */
-export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource; item: number; hash: string }, value: Pick<ItemActValue, "kind" | "day" | "one" | "oneKind">): ItemIdentity | null {
+export function matchItem(items: readonly ItemIdentity[], key: { src: ItemSource; item: number; hash: string }, value: Pick<ItemActValue, "kind" | "day" | "one" | "oneKind" | "words" | "others">): ItemIdentity | null {
   const mine = items.filter((i) => i.source === key.src);
   const exact = mine.filter((i) => i.item === key.item && itemHash(i) === key.hash);
   if (exact.length) return exact.length === 1 ? exact[0]! : null;
   const loose = mine.filter((i) => i.kind === value.kind && i.day === value.day);
   // Astra's re-check, 3: one of its kind and day on both devices (water and electricity due the same day on the act's, only
   // electricity here: never the electricity). An act recorded before `oneKind` waits: a missed match leaves an item open
-  if (loose.length) return loose.length === 1 && (value.oneKind || value.one) ? loose[0]! : null;
+  if (loose.length === 1 && (value.oneKind || value.one)) return loose[0]!;
+  // 2026-12-15: two or more of its kind and day (two promises of one message, due alike) on both devices, worded otherwise
+  // here: its words tell which, only among as many as the act's device read (one fewer here: which is missing can't be told)
+  const said = value.words !== undefined && value.others && loose.length === value.others.length + 1 ? byWords(loose, value.words, value.others) : null;
+  if (said) return said;
+  if (loose.length) return null;
   // plan 420 (revision 9): the message's one item from the source, whatever its day or kind (read before v92, another
   // prompt). Astra's review, 2: only when both readings were unambiguous (the act's device read one item there too), and a
   // follow-up only in its own role (a wait never takes a promise of yours): a missed match leaves an item open, a wrong one
   // closes another task
   if (!value.one || mine.length !== 1) return null;
-  return key.src !== "promise" || mine[0]!.kind === value.kind ? mine[0]! : null;
+  return sameRole(key.src, mine[0]!.kind, value.kind) ? mine[0]! : null;
 }
 
-type Alone = Pick<ItemIdentity, "messageId" | "source" | "kind" | "day">;
+/** a follow-up keeps its role (a wait never takes a promise of yours); a dated or wanted item's kind may be read otherwise */
+const sameRole = (src: ItemSource, a: string, b: string): boolean => src !== "promise" || a === b;
+
+/** words, as their overlap compares them: lower case, letters and digits */
+const tokens = (s: string): Set<string> => new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+/** how alike two items' words are: the share of their words they have in common (Dice), 0 to 1 */
+function alike(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  let common = 0;
+  for (const t of a) if (b.has(t)) common++;
+  return (2 * common) / (a.size + b.size);
+}
+
+/** an item's words find another reading of it at least this alike… */
+const WORDS_ALIKE = 0.6;
+/** …and this much more alike than any other pairing could be (else it waits) */
+const WORDS_MARGIN = 0.15;
 
 /**
- * Of these items, what an act on one says of its reading: whether it's its message's only one from its source (`one`), and
- * its only one from its source of its kind and day (`oneKind`), as fields of the act's value.
+ * Of as many candidates here as the act's device read, the one that reads as the act's item: the most alike its words, clearly,
+ * and more alike them than any of the act's device's others (`others`), clearly (else it may be another's reading: it waits).
  */
-async function lonely(store: Pick<MailStore, "today">, ids: readonly Pick<ItemIdentity, "messageId">[]): Promise<(i: Alone) => Pick<ItemActValue, "one" | "oneKind">> {
+function byWords(candidates: readonly ItemIdentity[], words: string, others: readonly string[]): ItemIdentity | null {
+  const own = tokens(words);
+  const scored = candidates.map((i) => ({ i, t: tokens(i.text), score: alike(own, tokens(i.text)) })).sort((x, y) => y.score - x.score);
+  const [best, next] = scored;
+  if (!best || best.score < WORDS_ALIKE || (next && best.score - next.score < WORDS_MARGIN)) return null;
+  for (const o of others) if (best.score - alike(best.t, tokens(o)) < WORDS_MARGIN) return null;
+  return best.i;
+}
+
+type Read = Pick<ItemIdentity, "id" | "messageId" | "source" | "kind" | "day" | "text">;
+
+/**
+ * Of these items, what an act on one says of its reading: whether it's its message's only one from its source (`one`), its
+ * only one from its source of its kind and day (`oneKind`), and its words and those of the others of its kind and day there
+ * (`words`, `others`), as fields of the act's value.
+ */
+async function readingOf(store: Pick<MailStore, "today">, ids: readonly Pick<ItemIdentity, "messageId">[]): Promise<(i: Read) => Pick<ItemActValue, "one" | "oneKind"> & ItemWords> {
   const count = new Map<string, number>();
   const add = (k: string) => count.set(k, (count.get(k) ?? 0) + 1);
   const messageIds = [...new Set(ids.map((i) => i.messageId))];
-  for (const i of messageIds.length ? await store.today.identities({ messageIds }) : []) {
+  const all = messageIds.length ? await store.today.identities({ messageIds }) : [];
+  for (const i of all) {
     add(`${i.messageId}:${i.source}`);
     add(`${i.messageId}:${i.source}${PART}${i.kind}${PART}${i.day}`);
   }
-  return (i) => ({ ...(count.get(`${i.messageId}:${i.source}`) === 1 && { one: true as const }), ...(count.get(`${i.messageId}:${i.source}${PART}${i.kind}${PART}${i.day}`) === 1 && { oneKind: true as const }) });
+  const clip = (s: string) => s.slice(0, WORDS_MAX);
+  return (i) => ({
+    ...(count.get(`${i.messageId}:${i.source}`) === 1 && { one: true as const }),
+    ...(count.get(`${i.messageId}:${i.source}${PART}${i.kind}${PART}${i.day}`) === 1 && { oneKind: true as const }),
+    words: clip(i.text),
+    others: all.filter((o) => o.messageId === i.messageId && o.source === i.source && o.id !== i.id && o.kind === i.kind && o.day === i.day).slice(0, OTHERS_MAX).map((o) => clip(o.text)),
+  });
 }
 
 /** an act past its lifetime (120 days from its clock), at `now` */
@@ -557,7 +617,7 @@ export class AiActsSync {
     if (!engine || !after.length) return null;
     const found = await this.deps.store.today.identities({ refs: after.map((a) => ({ source: a.source, id: a.row.id })) });
     const ids = new Map(found.map((i) => [`${i.source}:${i.id}`, i]));
-    const lone = await lonely(this.deps.store, found);
+    const reading = await readingOf(this.deps.store, found);
     const now = this.deps.now();
     const parts: (SyncChange | null)[] = [];
     for (const { source, row } of after) {
@@ -568,7 +628,7 @@ export class AiActsSync {
       if (!ref) continue;
       // a closing's own moment (Astra's review, 1: the act that put the row so is the one made when the row says)
       const at = state.state !== "open" && row.closedAt != null ? row.closedAt : now;
-      const value: ItemActValue = { src: source, kind: id.kind, day: id.day, at, ...lone(id), ...state };
+      const value: ItemActValue = { src: source, kind: id.kind, day: id.day, at, ...reading(id), ...state };
       const change = await engine.change(ACT_KIND, recordKey(ref.account, `${ref.msgKey}${PART}${itemPart(id)}`), { value: whole(value) }, { holds: ref.account, anchors: [ref.msgKey] });
       parts.push(change ? { ...change, mirror: (change.mirror ?? []).map((m) => ({ ...m, threadId: id.threadId })) } : null);
     }
@@ -595,7 +655,7 @@ export class AiActsSync {
     const h = engine ? handoffOfTarget(targetJson) : null;
     if (!engine || !h) return null;
     const items = await this.deps.store.today.identities({ refs: h.items.map((i) => ({ source: i.source, id: i.id })) });
-    const lone = await lonely(this.deps.store, items);
+    const reading = await readingOf(this.deps.store, items);
     const prepared = new Map<string, { key: string; holds: string; anchors: string[]; threadId: number; id: ItemIdentity }>();
     for (const id of items) {
       const ref = await this.threads.messageRef(id.messageId);
@@ -608,7 +668,7 @@ export class AiActsSync {
       make(
         closed.flatMap((i) => {
           const p = prepared.get(`${i.source}:${i.id}`);
-          return p ? [{ key: p.key, holds: p.holds, anchors: p.anchors, threadId: p.threadId, value: whole({ src: p.id.source, kind: p.id.kind, day: p.id.day, at, ...lone(p.id), state: "handed", to }) }] : [];
+          return p ? [{ key: p.key, holds: p.holds, anchors: p.anchors, threadId: p.threadId, value: whole({ src: p.id.source, kind: p.id.kind, day: p.id.day, at, ...reading(p.id), state: "handed", to }) }] : [];
         }),
       );
   }
@@ -660,14 +720,14 @@ export class AiActsSync {
     if (!source) return { values: [], next: null };
     const rows = await this.deps.store.today.decided({ source, since: Math.max(since, this.now() - ACT_TTL_MS), after: cursor.at === null ? null : { at: cursor.at, id: cursor.id }, limit });
     const refs = await this.threads.messageRefs(rows.map((r) => r.messageId));
-    const lone = await lonely(this.deps.store, rows);
+    const reading = await readingOf(this.deps.store, rows);
     const explained = await this.explained(rows, refs);
     const values: PastValue[] = [];
     for (const r of rows) {
       const state = stateOf(r.source, { id: r.id, kind: r.kind, state: r.state, closedReason: r.closedReason, deferredUntil: null, dueAt: 0, handedTo: r.handedTo });
       const ref = refs.get(r.messageId);
       if (!state || state.state === "open" || !ref || explained.has(rowRef(r))) continue;
-      const value: ItemActValue = { src: r.source, kind: r.kind, day: r.day, at: r.closedAt, ...lone(r), ...state };
+      const value: ItemActValue = { src: r.source, kind: r.kind, day: r.day, at: r.closedAt, ...reading(r), ...state };
       values.push({ key: recordKey(ref.account, `${ref.msgKey}${PART}${itemPart(r)}`), value: JSON.stringify(whole(value)), holds: ref.account, anchors: [ref.msgKey], threadId: r.threadId, at: r.closedAt, state: pastState(value), ref: rowRef(r) });
     }
     const last = rows.at(-1);
@@ -951,6 +1011,6 @@ const rowRef = (r: DecidedItem): string => `${r.source}:${r.id}:${r.revision}`;
 
 /** every field present (a missing one would keep the mirror's older value when the engine writes onto it) */
 function whole(v: ItemActValue): Record<string, unknown> {
-  const all = { ...v, one: v.one === true, oneKind: v.oneKind === true };
+  const all = { ...v, one: v.one === true, oneKind: v.oneKind === true, words: v.words ?? null, others: v.others ?? null };
   return v.state === "open" ? { ...all, to: null } : v.state === "handed" ? { ...all, until: null, sched: null } : { ...all, until: null, sched: null, to: null };
 }

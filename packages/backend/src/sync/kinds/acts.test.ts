@@ -20,7 +20,7 @@ import { RecordsEngine } from "../engine";
 import { FakeShare } from "../testing/fake-share";
 import { ACCOUNT, access, shareKeys, yieldTurn } from "../testing/fixtures";
 import { ShareTransport, TimeSync } from "../transport";
-import { ACT_KIND, textHash } from "./acts";
+import { ACT_KIND, itemHash, matchItem, readAct, textHash } from "./acts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -1128,4 +1128,60 @@ describe("plan 420, Astra's re-check", () => {
       await B.pull();
       expect((await B.items("AN1"))[0]).toMatchObject({ state: "done", closedReason: "user" });
     });
+});
+
+describe("two promises of one message, worded otherwise on each device (owner, 2026-12-15)", () => {
+  it("Done on one and Later on the other reach the device that worded them otherwise", async () => {
+    const { A, B } = await pair();
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "TW2", providerThreadId: "TTW2", from: me, to: [bob], isSent: true, isRead: true, inInbox: false })]);
+    const promises = (texts: [string, string]) => texts.map((text, item) => ({ kind: "promise" as const, item, text, quote: null, personName: bob.name, personEmail: bob.email, dueAt: NOW + 4 * DAY, dated: false }));
+    const words = { A: ["have more team members check the drafts against the product", "get back to Sam Estrin when we've done the things you mentioned"], B: ["have more team members check drafts against the product", "get back to Sam Estrin after completing the things he mentioned"] } as const;
+    for (const [m, texts] of [[A, words.A], [B, words.B]] as const) {
+      const id = await m.messageId("TW2");
+      await m.store.followups.marks.queueScan([id], NOW);
+      await m.store.followups.finish({ messageId: id, threadId: await m.threadOf("TW2"), fromScan: true, rows: promises([...texts]), kept: [], now: NOW, model: "m", provider: "p", promptVersion: 1, clearGeneration: m.store.followups.clearGeneration() });
+      await m.backend.aiActs.extracted([id]);
+    }
+    const rowsOf = async (m: Mac) => {
+      const ids = (await m.store.today.identities({ messageIds: [await m.messageId("TW2")] })).sort((x, y) => x.item - y.item);
+      return Promise.all(ids.map(async (i) => (await m.store.followups.get(i.id))!));
+    };
+    const [check, sam] = await rowsOf(A);
+    await A.backend.today.act([{ source: "promise", id: check!.id, revision: check!.revision }], "done");
+    await A.backend.followups.act(sam!.id, sam!.revision, "later", NOW + 3 * DAY);
+    await A.flush();
+    await B.pull();
+    expect(await rowsOf(B)).toEqual([expect.objectContaining({ state: "done", closedReason: "user" }), expect.objectContaining({ state: "open", deferredUntil: NOW + 3 * DAY })]);
+  });
+
+  const idOf = (id: number, item: number, text: string, over: Partial<ItemIdentity> = {}): ItemIdentity => ({ source: "dated", id, threadId: 1, messageId: 1, item, kind: "pay", text, day: "2026-12-15", ...over });
+  const water = idOf(1, 0, "Pay the water bill");
+  const electricity = idOf(2, 1, "Pay the electricity bill");
+  const keyOf = (i: ItemIdentity) => ({ src: i.source, item: i.item, hash: itemHash(i) });
+  const fallback = { kind: "pay", day: "2026-12-15" };
+
+  it("words tell which of as many items of its kind and day as the act's device read, only clearly (Codex's review)", () => {
+    const here = [idOf(11, 0, "Pay water bill by the 15th"), idOf(12, 1, "Pay the electricity bill before the 15th")];
+    expect(matchItem(here, keyOf(water), { ...fallback, words: water.text, others: [electricity.text] })).toBe(here[0]);
+    expect(matchItem(here, keyOf(electricity), { ...fallback, words: electricity.text, others: [water.text] })).toBe(here[1]);
+    // one fewer here than the act's device read, however alike (1: the electricity alone, its sibling paraphrased): it waits
+    expect(matchItem([idOf(12, 0, "Pay the electricity bill"), idOf(13, 1, "Renew the passport", { kind: "renew" })], keyOf(water), { ...fallback, words: water.text, others: ["Settle electricity charges"] })).toBeNull();
+    // another kind or day here, however alike the words (2: "Dispute the water bill" is not paying it)
+    expect(matchItem([idOf(11, 0, "Dispute the water bill", { kind: "respond" }), idOf(12, 1, "Pay the water bill", { day: "2026-12-20" })], keyOf(water), { ...fallback, words: water.text, others: [electricity.text] })).toBeNull();
+    // the best reads more as one of the act's device's others than as its own: it waits
+    const online = "Pay the water bill online through the portal";
+    expect(matchItem([idOf(11, 0, online), idOf(12, 1, "Renew the passport")], keyOf(water), { ...fallback, words: water.text, others: [online] })).toBeNull();
+    // two here as alike the act's words as each other
+    expect(matchItem([idOf(11, 0, "Pay the water bill now"), idOf(12, 1, "Pay the water bill today")], keyOf(water), { ...fallback, words: water.text, others: ["Pay the gas bill"] })).toBeNull();
+    // words too far apart
+    expect(matchItem(here, keyOf(water), { ...fallback, words: "Renew the passport", others: [electricity.text] })).toBeNull();
+    // an act recorded before words were carried waits as before
+    expect(matchItem(here, keyOf(water), fallback)).toBeNull();
+  });
+
+  it("an act's words are read back only whole and within bounds", () => {
+    const base = { src: "dated", kind: "pay", day: "2026-12-15", at: NOW, state: "done" };
+    expect(readAct({ ...base, words: "Pay the water bill", others: ["Pay the electricity bill"] })).toMatchObject({ words: "Pay the water bill", others: ["Pay the electricity bill"] });
+    for (const bad of [{ words: "Pay", others: null }, { words: null, others: [] }, { words: "x".repeat(401), others: [] }, { words: "Pay", others: [1] }, { words: "Pay", others: Array(13).fill("a") }]) expect(readAct({ ...base, ...bad })).not.toHaveProperty("words");
+  });
 });

@@ -437,3 +437,81 @@ on its own and its test failed: ten removals.
     best of three.
   - The sweep's work is unchanged unless it's resumed. Notes are read only for linked rows.
 - The phone's worker bundles don't include this code (no `@terno/backend`), so none was regenerated.
+
+## Two items of one message, worded otherwise (2026-12-15)
+
+### The report (owner)
+
+> i'm seeing this on the phnone, but here in this pc i have that pro accounts as well and i already moved those for later
+> or marked them as done, they should not show on the app, we are not properly syncing this, lets please debug this
+
+The phone's What matters showed two promises from one sent mail: "have more team members check drafts against the
+product" and "get back to Sam Estrin after completing the things he mentioned". On the Mac (1.1.10), the first was Done
+at 09:42:01 and the second put off to Dec 18 at 09:42:59. Both acts were recorded and pushed (outbox empty); the phone
+still showed both open half an hour later.
+
+### Diagnosis
+
+- A copy of the Mac's database: both acts in `sync_local`, keyed `p:0:<hash>` and `p:1:<hash>`, `one: false`,
+  `oneKind: false`, both `kind: "promise"`, `day: "2026-12-15"`.
+- The phone read the mail itself, in other words (no shared reading: the Mac read it on Dec 11 at prompt 17, before the
+  phone joined, so the phone's call missed the call cache). So the key's hash names nothing there.
+- `matchItem`'s fallbacks can't help: the message has two promises of the same kind and day on both devices (`oneKind`
+  false, `loose` two), and two items from the source (`one` false). The act waits, by design, for 120 days.
+- Not the phone missing sync altogether: 203 of the Mac's 235 acts are `one: true` and land on the phone whatever the
+  words. Items the Mac closed in the same thread on Dec 12 and 14 don't show there.
+- Reproduced with two real backends in `acts.test.ts` ("two promises of one message, worded otherwise on each device"):
+  red before the fix, both rows open on B.
+
+### The fix
+
+- An item's act carries its words as its device first read them (`words`, the identity's text, the hash's input), and
+  the words of its message's other items from the same source **of its kind and day** (`others`, at most 12, 400
+  characters each). The values are sealed like every record's. An older device reads past the fields; an act without
+  them matches as before.
+- `matchItem` gets a step after the kind-and-day match and before the lone item: when both devices read as many items
+  of the act's kind and day (two or more here, `others` plus one there), `byWords` picks the one whose words are at
+  least 0.6 alike the act's (Dice over lower-cased letter and digit words), at least 0.15 more alike than the next, and
+  at least 0.15 more alike the act's words than any of `others`. Otherwise the act waits, as before.
+  - Kind and day must agree, so a word match never takes another task ("Dispute the water bill" isn't paying it).
+  - The counts must agree, so a missing sibling can't be mistaken for the act's item (the Mac reads water and
+    electricity bills due the same day; the phone reads only the electricity: the water's Done waits).
+  - The margin over `others` keeps a candidate that reads more like the act device's other item from being taken.
+  - The owner's pair: two promises with no date, due 3 days after sending at the next 9:00 (`followupDue`, the same on
+    both devices), worded 1.0 and 0.70 alike.
+- Acts already on the server have no words, so these two items still wait after the update. One tap on the phone
+  settles them.
+
+### Revisions after the Codex review
+
+Codex reviewed the first version, where `byWords` ran over every candidate in the act's role with `others` any sibling,
+and found four ways a word match could take the wrong row. Each is fixed by the scoping above, with a case in the
+`matchItem` test:
+
+1. Two acts resolving to one row through different fallbacks (words, and the kind and day): words now choose only within
+   the act's kind and day, among two or more, where the kind-and-day match never applies.
+2. A paraphrased sibling ("Settle electricity charges") defeating the `others` check when the phone read only the
+   electricity: the counts must agree. Fails without the count check.
+3. Overlapping words across kinds and days ("Dispute the water bill", another day): the kind and day must agree.
+4. A row added by a later reading moving an applied act to it: the counts no longer agree, so the act names no row
+   (the row it closed stays as it is).
+
+The margins are load-bearing too: taking out either check, or the step itself, fails a test.
+
+### Tests
+
+- `acts.test.ts`: the owner's two promises, Done on one and Later on the other, reach B worded otherwise. Fails without
+  the words step.
+- `matchItem` cases: each item found by its words, and each of the four ways above waiting.
+- `readAct`: words read back only whole and within bounds.
+
+### Codex's re-check
+
+Findings 1–3 fixed; 4 partly. Two points left, both taken as very rare (the review's round cap) and not built:
+
+- A word match taking a row that another device's act names exactly, when the reader on one device swapped two
+  items' days (water on Tuesday there, Wednesday here) and kept the other's words and place. Needs the AI to swap dates
+  between two items of one message.
+- An act matched by words stops matching when a later reading adds another item of that kind and day to the same message
+  (its clock then leaves the fold). The kind-and-day and lone-item fallbacks already behave so. A lasting binding of
+  each applied act to its row would close it.
