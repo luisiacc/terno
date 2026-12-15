@@ -1,0 +1,146 @@
+/**
+ * Plan 465: the First snowfall never stands between the user and the change. With motion off the palette changes at
+ * once; cut short at any moment (motion off meanwhile, another palette, a second switch) the change is made exactly
+ * once and nothing is left running. Runs in Node with a fake document: the motion itself is checked in e2e and frames.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const fake = vi.hoisted(() => {
+  const dataset: Record<string, string> = {};
+  const transitions: { update: () => void; skipped: boolean; ran: boolean }[] = [];
+  const html = {
+    dataset,
+    classList: { contains: () => false },
+    animate: () => ({ finish() {}, cancel() {}, finished: new Promise(() => {}) }),
+  };
+  const g = globalThis as Record<string, unknown>;
+  g.window = globalThis;
+  g.innerWidth = 1440;
+  g.innerHeight = 900;
+  g.requestAnimationFrame = () => 0;
+  g.cancelAnimationFrame = () => {};
+  g.getComputedStyle = () => ({ getPropertyValue: () => "" });
+  const doc = {
+    documentElement: html,
+    body: { append() {} },
+    // a canvas without a context: the snow ends at once (its drawing isn't this test's)
+    createElement: () => ({ dataset: {}, style: {}, setAttribute() {}, remove() {}, getContext: () => null }),
+    querySelector: () => null,
+    startViewTransition: undefined as unknown,
+  };
+  g.document = doc;
+  return { html, doc, transitions, motion: 75 };
+});
+
+vi.mock("~/lib/appearance", async () => ({
+  useAppearance: (await import("zustand")).create(() => ({ themeKey: "atelier-light:" })),
+  motionMs: () => fake.motion,
+}));
+vi.mock("react-dom", () => ({ flushSync: (f: () => void) => f() }));
+vi.mock("./celebrate.css", () => ({}));
+
+const { celebrating, finishCelebration, firstSnowfall } = await import("./index");
+const { SNOWFALL, SNOWFALL_MAX_MS } = await import("./timeline");
+const { useAppearance } = await import("~/lib/appearance");
+
+function withTransitions() {
+  fake.doc.startViewTransition = (update: () => void) => {
+    const t = { update, skipped: false, ran: false };
+    fake.transitions.push(t);
+    // the browser runs the update on its next frame (a skip still runs it)
+    queueMicrotask(() => {
+      if (t.ran) return;
+      t.ran = true;
+      update();
+    });
+    return { ready: Promise.resolve(), finished: Promise.resolve(), skipTransition: () => void (t.skipped = true) };
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  fake.motion = 75;
+  fake.transitions.length = 0;
+  fake.doc.startViewTransition = undefined;
+  useAppearance.setState({ themeKey: "atelier-light:" });
+});
+afterEach(() => {
+  finishCelebration();
+  vi.useRealTimers();
+});
+
+describe("the First snowfall", () => {
+  it("with motion off, or no view transitions, makes the change at once and plays nothing", async () => {
+    // motion off (with transitions there), then motion on in a browser without them
+    for (const [motion, transitions] of [[0, true], [75, false]] as const) {
+      fake.motion = motion;
+      fake.doc.startViewTransition = undefined;
+      if (transitions) withTransitions();
+      const apply = vi.fn();
+      const applied = vi.fn();
+      await firstSnowfall(apply, null, applied);
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(applied).toHaveBeenCalledTimes(1);
+      expect(fake.transitions).toHaveLength(0);
+      expect(celebrating()).toBe(false);
+      expect(fake.html.dataset.celebrating).toBeUndefined();
+    }
+  });
+
+  it("plays: snow first, the change inside the transition after the lead, and it's over by its longest", async () => {
+    withTransitions();
+    const apply = vi.fn(() => useAppearance.setState({ themeKey: "first-snow-light:" }));
+    const done = firstSnowfall(apply, null);
+    expect(celebrating()).toBe(true);
+    expect(fake.html.dataset.celebrating).toBe("");
+    expect(apply).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(SNOWFALL.lead);
+    expect(fake.transitions).toHaveLength(1);
+    expect(apply).toHaveBeenCalledTimes(1);
+    finishCelebration();
+    await done;
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(celebrating()).toBe(false);
+    expect(fake.html.dataset.celebrating).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(SNOWFALL_MAX_MS).toBeLessThan(7000);
+  });
+
+  it("cut short before the change (motion turned off in the first moment): the change is still made, once", async () => {
+    withTransitions();
+    const apply = vi.fn();
+    const done = firstSnowfall(apply, null);
+    fake.motion = 0;
+    useAppearance.setState({ themeKey: "atelier-light:" });
+    await done;
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(fake.transitions).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("another palette painted after ours ends it at once (Undo, a pick in Settings)", async () => {
+    withTransitions();
+    const apply = vi.fn(() => useAppearance.setState({ themeKey: "first-snow-light:" }));
+    const done = firstSnowfall(apply, null);
+    await vi.advanceTimersByTimeAsync(SNOWFALL.lead);
+    expect(celebrating()).toBe(true);
+    useAppearance.setState({ themeKey: "atelier-light:" });
+    await done;
+    expect(celebrating()).toBe(false);
+    expect(fake.transitions[0]!.skipped).toBe(true);
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second switch ends the first (made once) before its own", async () => {
+    withTransitions();
+    const first = vi.fn();
+    const second = vi.fn();
+    const one = firstSnowfall(first, null);
+    void firstSnowfall(second, null);
+    await one;
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(SNOWFALL.lead);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+});

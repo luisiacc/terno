@@ -1,0 +1,32 @@
+/*
+ * Plan 465: the First snowfall's own view transition (lib/celebrate). While `data-celebrating` is on the root, the old
+ * picture stays whole and the new palette is revealed over it by a clip the script animates; the snow is a layer of its
+ * own above both, never clipped. Nothing here touches the layout morphs (plan 251) or setup's moves (plan 306).
+ */
+:root[data-celebrating]::view-transition-old(root),
+:root[data-celebrating]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-celebrating]::view-transition-group(celebrate-snow),
+:root[data-celebrating]::view-transition-new(celebrate-snow) {
+  animation: none;
+}
+:root[data-celebrating]::view-transition-old(celebrate-snow) {
+  display: none;
+}
+.celebrate-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+  view-transition-name: celebrate-snow;
+}
+/* the scene's pieces move about their own boxes: a tier, the trunk, a fir and a hill grow up from their foot */
+:root[data-celebrating] [data-sidebar-scene] [data-part] {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+:root[data-celebrating] [data-sidebar-scene] :is([data-part="tier"], [data-part="trunk"], [data-part="fir"], [data-part="hill"]) {
+  transform-origin: 50% 100%;
+}
