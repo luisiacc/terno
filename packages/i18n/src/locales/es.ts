@@ -2543,6 +2543,9 @@ const es = {
   "actions.send.unknown": "No sabemos si se envió: {summary}",
   "actions.send.unknownHint": "Revisa Enviados antes de reintentar.",
   "actions.send.failed": "Falló: {summary}",
+  "actions.op.failed": "No se pudo completar: {summary}",
+  "actions.op.unknown": "No sabemos si se completó: {summary}",
+  "actions.op.unknownHint": "Revisa tus mensajes en la app de tu proveedor antes de volver a intentarlo.",
   "category.picker.title": "Categorías",
   "category.picker.applied.sr": ", aplicada",
   "category.picker.remove.sr": ", aplicada. Elígela para quitarla.",
@@ -3539,7 +3542,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.originalGone": "El mensaje original ya no existe.",
   "errors.send.alreadyAccepted": "Este mensaje ya fue aceptado para su envío y no se puede volver a enviar. La aceptación no confirma su entrega.",
   "errors.send.checkFailed": "No se pudo comprobar si este mensaje ya salió. Inténtalo de nuevo cuando tengas conexión.",
-  "errors.opResolved": "Ese envío ya se resolvió.",
+  "errors.opResolved": "Esa acción ya se resolvió.",
   // settings
   "errors.themeUnknownLight": "Tema desconocido para el modo claro: {id}",
   "errors.themeUnknownDark": "Tema desconocido para el modo oscuro: {id}",
@@ -4557,6 +4560,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "backend.op.move": { one: "Mover # mensaje", other: "Mover # mensajes" },
   "backend.op.other": { one: "{kind} · # mensaje", other: "{kind} · # mensajes" },
   "backend.op.senderOverride": "Ordenar el correo de un remitente en la Bandeja de entrada prioritaria de Outlook",
+  "backend.op.tab": { one: "Mover # mensaje a otra pestaña", other: "Mover # mensajes a otra pestaña" },
+  "backend.op.senderOverrideUndo": "Deshacer el orden del correo de un remitente en la Bandeja de entrada prioritaria de Outlook",
   // why the categorization engine filed or suggests a conversation (reader)
   "reason.sameSender": { one: "mismo remitente que # conversación en {category}", other: "mismo remitente que # conversaciones en {category}" },
   "reason.sameList": { one: "misma lista que # conversación en {category}", other: "misma lista que # conversaciones en {category}" },

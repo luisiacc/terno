@@ -294,12 +294,20 @@ const OP_SUMMARY = {
   moveToFolder: "backend.op.move",
   leaveFolder: "backend.op.move",
   returnTo: "backend.op.move",
+  // plan 471: a Gmail tab or Outlook's Focused/Other, never "toPromotions · 3 messages" (the tab's name differs by kind)
+  toNoCategory: "backend.op.tab",
+  toPrimary: "backend.op.tab",
+  toPromotions: "backend.op.tab",
+  toSocial: "backend.op.tab",
+  toUpdates: "backend.op.tab",
+  toForums: "backend.op.tab",
+  toOther: "backend.op.tab",
 } as const;
 
 /** What an op is, for the outbox and failure notices: English, plus the catalog message the renderer shows. */
 export function opSummary(kind: string, subject: string, count: number): Pick<OpInfo, "summary" | "summaryI18n"> {
   // plan 275: Focused Inbox's sender override is the account's, with no messages to count
-  const m = kind === "send" ? L("backend.op.send", { subject }) : kind === CLASSIFY_SENDER || kind === UNCLASSIFY_SENDER ? L("backend.op.senderOverride") : Object.hasOwn(OP_SUMMARY, kind) ? L(OP_SUMMARY[kind as keyof typeof OP_SUMMARY], { count }) : L("backend.op.other", { kind, count });
+  const m = kind === "send" ? L("backend.op.send", { subject }) : kind === CLASSIFY_SENDER ? L("backend.op.senderOverride") : kind === UNCLASSIFY_SENDER ? L("backend.op.senderOverrideUndo") : Object.hasOwn(OP_SUMMARY, kind) ? L(OP_SUMMARY[kind as keyof typeof OP_SUMMARY], { count }) : L("backend.op.other", { kind, count });
   return { summary: m.message, summaryI18n: textRef(m)! };
 }
 

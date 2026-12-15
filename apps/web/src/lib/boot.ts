@@ -7,13 +7,13 @@ import { installPeople } from "~/lib/people";
 import { installShownSenders } from "~/state/shown-senders";
 import { installPersonRules } from "~/state/person-rules";
 import { installSendWarnings } from "./send-warning";
+import { opNotice } from "~/lib/op-notice";
 import { reconcileAccounts, rememberFocus, restoredFocus } from "~/lib/account-folders";
 import { installSpaces, restoredSpace, spaceAccounts } from "~/lib/spaces";
 import { reconcileAccountsUi } from "~/lib/account-ui-storage";
 import { followNewAccounts, followSettings as followSidebarAccounts } from "~/lib/sidebar-accounts";
 import { followPeoplePins } from "~/lib/people-pins";
 import { setSyncProgress } from "~/state/sync-progress";
-import { localized } from "~/lib/i18n";
 import { t } from "@terno/i18n";
 import { FREE_PLAN, leadScreen, type DesignId } from "@terno/core";
 import { acquireDraftHold, trackDraftComposition, draftsSaved, dropRemovedDrafts, flushAllDrafts, loadDrafts, shownDraftKey, useDrafts } from "~/lib/drafts";
@@ -244,8 +244,9 @@ export async function boot(): Promise<void> {
         const account = getApp().accounts.find((a) => a.id === op.accountId);
         if (account) announceParkedSend(account);
       }
-      if (op.state === "unknown") snack.warning(t("actions.send.unknown", { summary: localized(op.summary, op.summaryI18n) }), { description: t("actions.send.unknownHint"), duration: 10_000, background: true });
-      if (op.state === "failed") snack.error(t("actions.send.failed", { summary: localized(op.summary, op.summaryI18n) }), { description: localized(op.lastError, op.lastErrorI18n) ?? undefined, background: true });
+      const notice = opNotice(op);
+      if (notice?.tone === "warning") snack.warning(notice.title, { description: notice.description, duration: 10_000, background: true });
+      else if (notice) snack.error(notice.title, { description: notice.description, background: true });
     });
     // plan 24: history and pages; a reload on a conversation (List) reopens it before the list's first answer can pick row 0
     installPage();

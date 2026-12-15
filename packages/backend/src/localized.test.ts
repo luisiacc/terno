@@ -98,4 +98,10 @@ describe("op summaries", () => {
     expect(shown("trash", 1)).toBe("Mover 1 mensaje a la papelera");
     expect(shown("markUnread", 2)).toBe("Marcar 2 mensajes como no leídos");
   });
+
+  it("word a tab move and a sender sort's undo, never as a raw kind (plan 471)", () => {
+    for (const kind of ["toNoCategory", "toPrimary", "toPromotions", "toSocial", "toUpdates", "toForums", "toOther"]) expect(opSummary(kind, "", 3).summary).toBe("Move 3 messages to another tab");
+    expect(opSummary("classifySender", "", 0).summary).toBe("Sort a sender's mail in Outlook's Focused Inbox");
+    expect(opSummary("unclassifySender", "", 0).summary).toBe("Undo sorting a sender's mail in Outlook's Focused Inbox");
+  });
 });

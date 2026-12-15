@@ -2566,6 +2566,9 @@ const en = {
   "actions.send.unknown": "Not sure it was sent: {summary}",
   "actions.send.unknownHint": "Check Sent before trying again.",
   "actions.send.failed": "Couldn’t send: {summary}",
+  "actions.op.failed": "Couldn’t complete: {summary}",
+  "actions.op.unknown": "Not sure it went through: {summary}",
+  "actions.op.unknownHint": "Check your messages in your provider’s app before trying again.",
   "category.picker.title": "Categories",
   "category.picker.applied.sr": ", applied",
   "category.picker.remove.sr": ", applied. Choose it to remove it.",
@@ -3574,7 +3577,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.originalGone": "The original message no longer exists.",
   "errors.send.alreadyAccepted": "This message was already accepted for submission and cannot be sent again. Acceptance does not confirm delivery.",
   "errors.send.checkFailed": "Couldn’t check whether this message already went. Try again when you’re online.",
-  "errors.opResolved": "That send was already resolved.",
+  "errors.opResolved": "That action was already resolved.",
   // settings
   "errors.themeUnknownLight": "Unknown light theme: {id}",
   "errors.themeUnknownDark": "Unknown dark theme: {id}",
@@ -4626,6 +4629,8 @@ It contains none of your mail, contacts, settings or keys.
   "backend.op.move": { one: "Move # message", other: "Move # messages" },
   "backend.op.other": { one: "{kind} · # message", other: "{kind} · # messages" },
   "backend.op.senderOverride": "Sort a sender's mail in Outlook's Focused Inbox",
+  "backend.op.tab": { one: "Move # message to another tab", other: "Move # messages to another tab" },
+  "backend.op.senderOverrideUndo": "Undo sorting a sender's mail in Outlook's Focused Inbox",
   // why the categorization engine filed or suggests a conversation (reader)
   "reason.sameSender": { one: "same sender as # conversation in {category}", other: "same sender as # conversations in {category}" },
   "reason.sameList": { one: "same list as # conversation in {category}", other: "same list as # conversations in {category}" },
