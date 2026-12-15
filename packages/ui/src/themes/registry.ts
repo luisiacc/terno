@@ -843,8 +843,9 @@ export const THEMES: readonly Theme[] = [
       // a step lighter than Astra's #CEEAD8: plan 173's ceiling for a light palette's open row
       "row-selected": "#D3EEDD",
       "row-selected-foreground": "#0C3A27",
-      // Astra's #AD1930, deepened to plan 173's soft step off the green (a crimson still plainly red beside it)
-      "sidebar-accent": "#93152A",
+      // the owner (2026-12-14, "a different red shade for the selected items, its almost not visible"): Send's own red, 1.69:1
+      // off the green. Plan 173's soft step is for a light sidebar; a deep one is held like dark's (contrast.test.ts)
+      "sidebar-accent": "#BE1B31",
     },
     // Astra's hues, each at the lightness that holds 3:1 on the white page and on the green sidebar at once (a dot or diamond is on both)
     cats: cats(".665 .135 333 | .655 .123 83 | .64 .122 126 | .635 .105 164 | .64 .097 218 | .655 .076 60 | .66 .127 291 | .65 .031 253"),

@@ -239,7 +239,10 @@ describe("boundaries as drawn (plan 160)", () => {
   // Relief's were firm for a while (plan 208) until the owner had them soft again
   it.each(THEMES.filter((t) => t.mode === "light").map((t) => t.id))("%s keeps its selections soft (plan 173)", (id) => {
     const theme = THEMES.find((t) => t.id === id)!;
-    for (const why of ["the open row", "the sidebar's selection"]) {
+    // a deep sidebar in a light palette (First Snow's evergreen) is held like dark's: a soft step there is a selection nobody
+    // sees (the owner, plan 465), so only its floor applies (BOUNDARY_STEPS)
+    const deepSidebar = parseColor(theme.tokens.sidebar).l < 0.6;
+    for (const why of ["the open row", ...(deepSidebar ? [] : ["the sidebar's selection"])]) {
       const step = BOUNDARY_STEPS.find((s) => s.mode === "light" && s.why.startsWith(why))!;
       expect(boundaryStep(theme, step), `${id}: ${step.why}`).toBeLessThanOrEqual(1.22);
     }
