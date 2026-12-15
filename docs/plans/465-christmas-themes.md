@@ -356,3 +356,35 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 - **The lights:** they don't move.
 - **The drawings:** the baubles in both drawings are now a list, ordered top down.
 - **Tests:** e2e checks that 13 baubles (First Snow) and 9 (Glass Bauble) swing top down, and that no light moves.
+
+## The owner, 2026-12-15: performance
+
+> ok looks fine, lets make sure these animations are performant now
+
+**How it was measured:** frames (rAF intervals and long animation frames) and Chromium trace work. The trace covered paint, Layerize, commit, raster and each process's busy time. Runs were at 1× and 2×, unthrottled and with the CPU throttled 4×.
+
+**The hovers:** they hold the frame rate even at 4× throttle (p95 17–18 ms, no long frames).
+- **Their remaining cost is Layerize,** about 1 ms a frame at 4×. That's page-wide compositing work that any repaint pays, because SVG pieces can't move on the GPU.
+- **Two isolation attempts made no difference:** `contain: strict` on the scene, and its own layer (`will-change`). Neither was kept.
+
+**The snowfall:** it carried the cost. At 2× and 4× throttle the commit took 774 ms and the GPU compositor was busy about 3 s over the run.
+- **Canvas at 1×:** the snow is drawn on a canvas of one pixel to a CSS pixel on any screen (`FLAKE.scale`). This halved the commit time (774 → 327 ms) and took about 37% off the GPU compositor's time. The flakes are soft dots and look the same, because the shadow's blur is scaled to match. A unit test holds the canvas at the window's CSS size on a 2× screen.
+- **Flake sprites:** each flake size is drawn once with its shade (`flakeSprites`), so a frame stamps images instead of blurring a shadow on every fill. Headless Chromium draws the GPU in software and showed no measurable difference from this one. Kept, because a per-fill blur is GPU work on a real screen.
+- **What's left in the long frames:** the click (setting up the snow) and the palette change itself. The palette change is the whole window restyled, the same as any palette switch.
+
+**The gate:** `perf.spec.ts`, "the Christmas animations keep frames smooth", runs over the 3,000-thread demo.
+- **Snowfall:** frame p95 ≤ 20 ms. Its longest frame, the palette change at 51–67 ms, is reported, not gated.
+- **Hovers:** First Snow's moon and tree, and Glass Bauble's globe. Each holds frame p95 ≤ 20 ms and no frame over 50 ms (17–18 and 19–21 ms measured). Nothing is left running after them.
+- **Stability:** it passed 3 out of 3 repeats.
+
+**What Codex's review of the performance work changed:**
+1. **The gate measured synthetic frames.** `page.clock.setFixedTime` installs Playwright's clock, which drives rAF from its own timers. That's why every frame read exactly 16 or 17 ms. The gate now moves only the date to December (an init script) and reads real frames.
+   - This affects the earlier measurements above: their frame numbers were synthetic too. Their trace work (commit, raster, the GPU compositor's time) was real, so the comparisons hold.
+   - With real frames, the snowfall's p95 is 16.7–16.8 ms and its longest frame 33–50 ms. Each hover's p95 is 16.7–16.8 ms and its longest 16.8 ms. There were no long animation frames, and 3 out of 3 repeats passed.
+2. **The shared frame recorder** (`startFrames`) gives each run its own state and cancels its frame loop when stopped. A stopped recorder no longer records into the next one; this helps every gate that uses it.
+3. **Mailbox load:** the gate waits for the mailbox's first rows after each reload, so startup work isn't measured.
+4. **Flake opacity:** it's capped at 1. The three largest sizes went over 1, which canvas ignores, so those flakes kept the previous flake's opacity. This bug predated the change.
+5. **Hovers through their end:** each hover is measured until it is back at rest, the star's return included.
+6. **Each hover seen to start:** the gate checks the moon's tilt, the tree's 13 baubles and the globe's 15 flakes are moving.
+7. **Separate gates:** the moon and the tree each have their own.
+

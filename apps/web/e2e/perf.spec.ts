@@ -113,18 +113,21 @@ test("holding j: every move commits within a frame and the DOM stays bounded", a
  */
 async function startFrames(page: import("@playwright/test").Page) {
   await page.evaluate(() => {
-    const w = window as unknown as { __frames: { deltas: number[]; loaf: number; stop: boolean; obs?: PerformanceObserver } };
-    w.__frames = { deltas: [], loaf: 0, stop: false };
+    const w = window as unknown as { __frames: { deltas: number[]; loaf: number; stop: boolean; obs?: PerformanceObserver; raf?: number } };
+    // each recorder keeps its own state and ends its own frame loop: one stopped never records into the next (Codex)
+    const own: typeof w.__frames = { deltas: [], loaf: 0, stop: false };
+    w.__frames = own;
     let last = 0;
     const tick = (t: number) => {
-      if (last) w.__frames.deltas.push(t - last);
+      if (own.stop) return;
+      if (last) own.deltas.push(t - last);
       last = t;
-      if (!w.__frames.stop) requestAnimationFrame(tick);
+      own.raf = requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
+    own.raf = requestAnimationFrame(tick);
     try {
-      w.__frames.obs = new PerformanceObserver((l) => (w.__frames.loaf += l.getEntries().length));
-      w.__frames.obs.observe({ type: "long-animation-frame" });
+      own.obs = new PerformanceObserver((l) => (own.loaf += l.getEntries().length));
+      own.obs.observe({ type: "long-animation-frame" });
     } catch {
       /* no LoAF: the rAF intervals still bound the longest frame */
     }
@@ -132,8 +135,9 @@ async function startFrames(page: import("@playwright/test").Page) {
 }
 async function stopFrames(page: import("@playwright/test").Page): Promise<{ deltas: number[]; loaf: number }> {
   return page.evaluate(() => {
-    const w = window as unknown as { __frames: { deltas: number[]; loaf: number; stop: boolean; obs?: PerformanceObserver } };
+    const w = window as unknown as { __frames: { deltas: number[]; loaf: number; stop: boolean; obs?: PerformanceObserver; raf?: number } };
     w.__frames.stop = true;
+    cancelAnimationFrame(w.__frames.raf ?? 0);
     // entries not yet delivered to the callback count too
     w.__frames.loaf += w.__frames.obs?.takeRecords().length ?? 0;
     w.__frames.obs?.disconnect();
@@ -1673,4 +1677,68 @@ test.describe("List layout: dragging onto the sidebar", () => {
     // no drop happened, and nothing opened
     await expect(page.getByTestId("list-page")).toHaveCount(0);
   });
+});
+
+/**
+ * Plan 465: the Christmas animations keep the frame rate over the 3,000-thread demo: the First snowfall (snow over the
+ * whole window, the colours opening out, the tree going up), then a hover on each scene (First Snow's moon, its tree,
+ * Glass Bauble's globe), each measured on its own through its return to rest. The snowfall's p95 is gated; its longest
+ * frame holds the palette change itself (the whole window restyled, as any palette switch) and the view transition's
+ * capture, so it's reported. The hovers are gated whole, each seen to start, and when they're over nothing is left
+ * running. December comes from the date alone: Playwright's clock would drive the frames from its own timers (Codex).
+ */
+test("the Christmas animations keep frames smooth: the First snowfall, then a hover on each scene", async ({ app: page, server }) => {
+  const ctx = { clientId: "setup", origin: "dev" as const };
+  await server.backend.server.invoke("settings.update", { motionMs: 75, theme: "light" }, ctx);
+  await page.addInitScript((target) => {
+    const Real = Date;
+    const offset = target - Real.now();
+    class December extends Real {
+      constructor(...a: unknown[]) {
+        if (a.length) super(...(a as [number]));
+        else super(Real.now() + offset);
+      }
+      static override now() {
+        return Real.now() + offset;
+      }
+    }
+    globalThis.Date = December as DateConstructor;
+  }, new Date(2026, 11, 14, 12).getTime());
+  const load = async () => {
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await rows(page).first().waitFor();
+  };
+  await load();
+  const html = page.locator("html");
+  await startFrames(page);
+  await page.getByTestId("christmas-offer-try").click();
+  await expect(html).toHaveAttribute("data-celebrating", "");
+  await expect(html).not.toHaveAttribute("data-celebrating", { timeout: 15_000 });
+  const snow = await stopFrames(page);
+  const s = stat("First snowfall: frame interval", 20, snow.deltas);
+  stats.push({ name: `First snowfall: long animation frames ${snow.loaf}`, budgetMs: 0, p50: 0, p95: 0, max: 0, iterations: 1 });
+  expect(s.p95, "First snowfall frame p95").toBeLessThanOrEqual(20 * MULT);
+
+  const scene = page.getByTestId("sidebar-scene");
+  const moving = (selector: string) => scene.evaluate((el, sel) => [...el.querySelectorAll(sel)].filter((p) => p.getAnimations().length).length, selector);
+  const still = () => expect.poll(() => scene.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+  /** a hover from its start to the scene at rest again, the pointer gone */
+  const hover = async (label: string, target: () => Promise<void>, started: () => Promise<void>, hold: number) => {
+    await page.mouse.move(700, 400);
+    await still();
+    await startFrames(page);
+    await target();
+    await started();
+    await page.waitForTimeout(hold);
+    await page.mouse.move(700, 400);
+    await still();
+    frameGate(label, await stopFrames(page));
+  };
+  await hover("First Snow: moon hover", () => scene.getByTestId("scene-moon").hover(), async () => expect.poll(() => moving("[data-tilt]")).toBe(1), 700);
+  await hover("First Snow: tree hover", () => scene.getByTestId("scene-tree").hover({ position: { x: 60, y: 110 } }), async () => expect(await moving("[data-ornament]")).toBe(13), 1600);
+
+  await server.backend.server.invoke("settings.update", { lightTheme: "glass-bauble-light" }, ctx);
+  await load();
+  await hover("Glass Bauble: globe hover", () => scene.getByTestId("scene-tree").hover(), async () => expect(await moving("[data-flake]")).toBe(15), 2000);
 });

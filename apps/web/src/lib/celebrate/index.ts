@@ -194,16 +194,49 @@ function sceneColors(): { flake: string; shadow: string } {
   }
 }
 
+/**
+ * The flakes: radius in CSS pixels (the smallest and the range above it), how many sizes are drawn, and their shade's
+ * blur in screen pixels. `scale` is the canvas's pixels to a CSS pixel, 1 whatever the screen: soft dots need no Retina
+ * sharpness, and a full-window canvas at 2× is four times the pixels to clear, draw and hand the compositor every frame
+ * (measured at 2×, throttled: half the commit time, a third less of the GPU compositor's work).
+ */
+const FLAKE = { r: 1, spread: 2.6, sizes: 12, blur: 5, scale: 1 } as const;
+
+/**
+ * Each flake size drawn once, its soft shade with it, so a frame only stamps images: a canvas shadow is a blur pass on
+ * every fill. A shadow's blur is in canvas pixels, so it's the screen's blur over the screen's density at the canvas's
+ * scale: the shade looks as it did on a full-density canvas.
+ */
+function flakeSprites(colors: { flake: string; shadow: string }, scale: number): { image: HTMLCanvasElement; size: number }[] {
+  const blur = (FLAKE.blur * scale) / (window.devicePixelRatio || 1);
+  return Array.from({ length: FLAKE.sizes }, (_, k) => {
+    const r = FLAKE.r + (FLAKE.spread * k) / (FLAKE.sizes - 1);
+    const px = Math.ceil(2 * (r * scale + 2 * blur));
+    const image = document.createElement("canvas");
+    image.width = image.height = px;
+    const c = image.getContext("2d");
+    if (c) {
+      c.fillStyle = colors.flake;
+      c.shadowColor = colors.shadow;
+      c.shadowBlur = blur;
+      c.beginPath();
+      c.arc(px / 2, px / 2, r * scale, 0, Math.PI * 2);
+      c.fill();
+    }
+    return { image, size: px / scale };
+  });
+}
+
 /** flakes over the whole window, drifting as they fall; the count follows the window's area */
 function snowfall(colors: { flake: string; shadow: string }): Snow {
   const canvas = document.createElement("canvas");
   canvas.className = "celebrate-snow";
   canvas.setAttribute("aria-hidden", "true");
-  const dpr = window.devicePixelRatio || 1;
+  const scale = FLAKE.scale;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
   canvas.style.width = `${w}px`;
   canvas.style.height = `${h}px`;
   document.body.append(canvas);
@@ -222,9 +255,14 @@ function snowfall(colors: { flake: string; shadow: string }): Snow {
     end();
     return { stop: () => {}, kill: () => {}, done };
   }
-  ctx.scale(dpr, dpr);
+  ctx.scale(scale, scale);
+  const sprites = flakeSprites(colors, scale);
   const count = Math.min(260, Math.round((170 * w * h) / (1440 * 900)));
-  const flake = (fromTop: boolean) => ({ x: Math.random() * (w + 60) - 30, y: fromTop ? -10 - Math.random() * h : -10, r: 1 + Math.random() * 2.6, vy: 0.7 + Math.random() * 1.4, phase: Math.random() * Math.PI * 2, sway: 0.4 + Math.random() * 0.9 });
+  const flake = (fromTop: boolean) => {
+    const size = Math.floor(Math.random() * FLAKE.sizes);
+    const r = FLAKE.r + (FLAKE.spread * size) / (FLAKE.sizes - 1);
+    return { x: Math.random() * (w + 60) - 30, y: fromTop ? -10 - Math.random() * h : -10, r, sprite: sprites[size]!, vy: 0.7 + Math.random() * 1.4, phase: Math.random() * Math.PI * 2, sway: 0.4 + Math.random() * 0.9 };
+  };
   const flakes = Array.from({ length: count }, () => flake(true));
   let last = performance.now();
   let age = 0;
@@ -234,9 +272,6 @@ function snowfall(colors: { flake: string; shadow: string }): Snow {
     last = now;
     age += step;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = colors.flake;
-    ctx.shadowColor = colors.shadow;
-    ctx.shadowBlur = 5;
     // no new flakes once stopped, and the ones still falling fade as they go
     const left = stoppedAt === null ? 1 : Math.max(0, 1 - (age - stoppedAt) / (T.snowFade / (1000 / 60)));
     let falling = 0;
@@ -248,10 +283,10 @@ function snowfall(colors: { flake: string; shadow: string }): Snow {
         Object.assign(f, flake(false));
       }
       falling++;
-      ctx.globalAlpha = (0.75 + f.r * 0.08) * left;
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      ctx.fill();
+      // at most 1: canvas ignores an alpha above it, and the flake would keep the last one drawn (Codex)
+      ctx.globalAlpha = Math.min(1, 0.75 + f.r * 0.08) * left;
+      const { image, size } = f.sprite;
+      ctx.drawImage(image, f.x - size / 2, f.y - size / 2, size, size);
     }
     if (stoppedAt !== null && (falling === 0 || left === 0)) return end();
     frame = requestAnimationFrame(tick);

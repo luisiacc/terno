@@ -112,6 +112,29 @@ describe("the First snowfall", () => {
     expect(SNOWFALL_MAX_MS).toBeLessThan(7000);
   });
 
+  it("snows on a canvas of one pixel to a CSS pixel, even on a 2× screen (a full-window canvas at 2× was half the frame's commit)", async () => {
+    const g = globalThis as Record<string, unknown>;
+    g.devicePixelRatio = 2;
+    const made: { className?: string; width?: number; height?: number }[] = [];
+    const create = fake.doc.createElement;
+    fake.doc.createElement = () => {
+      const el = create();
+      made.push(el as (typeof made)[number]);
+      return el;
+    };
+    try {
+      withTransitions();
+      const done = firstSnowfall(vi.fn(), null);
+      await vi.advanceTimersByTimeAsync(SNOWFALL_MAX_MS);
+      await done;
+    } finally {
+      fake.doc.createElement = create;
+      delete g.devicePixelRatio;
+    }
+    const snow = made.find((el) => el.className === "celebrate-snow");
+    expect([snow?.width, snow?.height]).toEqual([1440, 900]);
+  });
+
   it("cut short before the change (motion turned off in the first moment): the change is still made, once", async () => {
     withTransitions();
     const apply = vi.fn();
