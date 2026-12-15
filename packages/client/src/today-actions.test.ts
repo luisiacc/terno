@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RpcLike } from "./rpc";
-import { archiveNewsletters, notNewsletter, notNewsletterThreads, taskAct, taskMenu } from "./today-actions";
+import { archiveNewsletter, archiveNewsletters, newsletterShown, notNewsletter, notNewsletterThreads, taskAct, taskMenu } from "./today-actions";
 
 function fake(undoId: string | null = "u1") {
   const calls: [string, unknown][] = [];
@@ -59,6 +59,26 @@ describe("What matters' acts, on every host (plan 375)", () => {
       ["today.notNewsletter", { senders: [{ email: "a@x.example", name: "A" }] }],
       ["today.notNewslettersUndo", { remove: [{ email: "a@x.example", id: "a@1" }], restore: [] }],
     ]);
+  });
+
+  it("plan 466: one newsletter's Archive is the conversation's, with its Undo", async () => {
+    const { rpc, calls } = fake("u7");
+    const undo = await archiveNewsletter(rpc, 5);
+    await undo!();
+    expect(calls).toEqual([
+      ["threads.act", { threadIds: [5], action: "archive" }],
+      ["threads.undo", { undoId: "u7" }],
+    ]);
+    expect(await archiveNewsletter(fake(null).rpc, 5)).toBeNull();
+  });
+
+  it("plan 466 (plan 312's rule): one archived here stays off while it's out of the Inbox, and is back once it's in again", () => {
+    const here = new Set([5]);
+    expect(newsletterShown(5, new Set(), here)).toBe(false);
+    // an Undo, or an Archive that failed: in the Inbox, so listed
+    expect(newsletterShown(5, new Set([5]), here)).toBe(true);
+    // archived elsewhere: listed, muted (plan 145)
+    expect(newsletterShown(6, new Set(), here)).toBe(true);
   });
 
   it("Not a newsletter's Undo puts back the sender the cap dropped (Astra's review of plan 419, 5)", async () => {

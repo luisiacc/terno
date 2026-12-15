@@ -76,6 +76,21 @@ export async function archiveNewsletters(rpc: RpcLike, items: readonly DigestIte
 }
 
 /**
+ * Plan 466: one newsletter archived from its page (a swipe, its menu): the conversation's Archive, as the Inbox's, not plan
+ * 145's checks for Archive all (a person picking one row means it, read or starred), with the threads' Undo.
+ */
+export async function archiveNewsletter(rpc: RpcLike, threadId: number): Promise<UndoRun | null> {
+  const { undoId } = await rpc.call("threads.act", { threadIds: [threadId], action: "archive" });
+  return undoId === null ? null : () => rpc.call("threads.undo", { undoId }).then(() => undefined);
+}
+
+/**
+ * Plan 466, by plan 312's rule: a newsletter archived from its page stays off it while it's out of the Inbox (the truth, so
+ * an Undo anywhere, or an act that failed, brings it back); one archived elsewhere stays, muted (plan 145).
+ */
+export const newsletterShown = (threadId: number, inInbox: ReadonlySet<number>, archivedHere: ReadonlySet<number>): boolean => !archivedHere.has(threadId) || inInbox.has(threadId);
+
+/**
  * Plan 419: "Not a newsletter" for conversations (the phone's Newsletters pill): the backend names the sender it classified
  * each by, never the row's last sender, and the Undo is plan 166's. Null when every sender was listed already.
  */

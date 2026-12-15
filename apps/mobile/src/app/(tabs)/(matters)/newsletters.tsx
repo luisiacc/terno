@@ -1,10 +1,12 @@
 import { initials } from "@terno/client/format";
-import { archiveNewsletters, notNewsletter } from "@terno/client/today-actions";
+import { said } from "@terno/client/thread-actions";
+import type { RpcLike } from "@terno/client/rpc";
+import { archiveNewsletter, archiveNewsletters, newsletterShown, notNewsletter } from "@terno/client/today-actions";
 import type { DigestItem } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
-import { useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { readerHref } from "../../../routes";
@@ -16,6 +18,12 @@ import { Empty } from "../../../ui/empty";
 import { FailedLine } from "../../../ui/failed-line";
 import { snack } from "../../../ui/snack-store";
 import { Loading, ripple } from "../../../ui/kit";
+import { useLeaving, ROW_MOVE, ROW_OUT } from "../../../ui/leaving";
+import { useOwnedMenu, type MenuEntry } from "../../../ui/menu-store";
+import { useReduceMotion } from "../../../ui/reduce-motion";
+import { swipeOpen } from "../../../ui/swipe-open";
+import { SwipeRow } from "../../../ui/swipe-row";
+import Animated from "react-native-reanimated";
 
 const TODAY = {};
 
@@ -24,7 +32,9 @@ const TODAY = {};
  * row per newsletter, its line under its subject, those still unread in the Inbox in full ink and the rest quieter. Archive
  * all takes the unread ones out of the Inbox (plan 145: read mail stays), with Undo; a long press (iOS's menu, Android's
  * sheet) opens it or says its sender isn't a newsletter, with Undo. Opening one reads it in this stack. Until the digest
- * comes, a spinner; a failure says so with Retry; Archive all is held while it runs (plan 400, Astra's review 21).
+ * comes, a spinner; a failure says so with Retry; Archive all is held while it runs (plan 400, Astra's review 21). One
+ * in the Inbox, read or not, swipes left to Archive (plan 466), also in its menu: it leaves at once, the rows below glide
+ * up, and it stays off while it's out of the Inbox (plan 312), so an Undo brings it back.
  */
 export default function Newsletters() {
   const p = usePalette();
@@ -35,7 +45,16 @@ export default function Newsletters() {
   const live = new Set(digest?.liveIds ?? []);
   // plan 445: the backend's word on which may show a website icon (in the Inbox, nothing in Spam); without it, initials
   const iconed = new Set(digest?.iconIds ?? []);
-  const archivable = digest?.items.filter((i) => live.has(i.threadId)) ?? [];
+  const inbox = useMemo(() => new Set([...(digest?.liveIds ?? []), ...(digest?.readIds ?? [])]), [digest]);
+  const reduced = useReduceMotion();
+  const { gone, leave } = useLeaving(digest);
+  const [archivedHere, setArchivedHere] = useState<ReadonlySet<number>>(() => new Set());
+  const items = useMemo(() => (digest?.items ?? []).filter((i) => !gone.has(String(i.threadId)) && newsletterShown(i.threadId, inbox, archivedHere)), [digest, inbox, gone, archivedHere]);
+  const archivable = items.filter((i) => live.has(i.threadId));
+  const archiveOne = (threadId: number) => {
+    setArchivedHere((was) => new Set(was).add(threadId));
+    leave(String(threadId), archiveSaid(client, threadId));
+  };
   const archive = async () => {
     if (archiving) return;
     setArchiving(true);
@@ -65,24 +84,40 @@ export default function Newsletters() {
         }}
       />
       {/* mounted from the start, its spinner inside it, so the header's insets never change under it */}
-      <FlatList
+      <Animated.FlatList
         contentInsetAdjustmentBehavior="automatic"
         style={{ backgroundColor: p.bg }}
         contentContainerStyle={{ flexGrow: 1 }}
-        data={digest?.items ?? []}
+        data={items}
         keyExtractor={(i) => String(i.threadId)}
+        // a row archived: the rows below glide into its place
+        itemLayoutAnimation={reduced ? undefined : ROW_MOVE}
+        onScrollBeginDrag={swipeOpen.closeAny}
         ListEmptyComponent={
           error ? <FailedLine where="list" text={error} onRetry={retry} /> : digest === undefined ? <Loading label={t("today.newsletters")} /> : <Empty inList text={t("today.digest.allDone")} />
         }
         // a later ask that failed: the digest shown stays, the failure under it
-        ListFooterComponent={error && digest?.items.length ? <FailedLine text={error} onRetry={retry} /> : undefined}
-        renderItem={({ item, index }) => <Newsletter item={item} unread={live.has(item.threadId)} icon={iconed.has(item.threadId)} first={index === 0} />}
+        ListFooterComponent={error && items.length ? <FailedLine text={error} onRetry={retry} /> : undefined}
+        renderItem={({ item, index }) => (
+          // from its menu (no swipe to carry it off) it fades
+          <Animated.View exiting={reduced ? undefined : ROW_OUT}>
+            <Newsletter item={item} unread={live.has(item.threadId)} icon={iconed.has(item.threadId)} first={index === 0} onArchive={inbox.has(item.threadId) ? () => archiveOne(item.threadId) : null} />
+          </Animated.View>
+        )}
       />
     </>
   );
 }
 
-function Newsletter({ item, unread, icon, first }: { item: DigestItem; unread: boolean; icon: boolean; first: boolean }) {
+/** The conversation's Archive (plan 466): "Archived" with its Undo, or what went wrong; true when it was done (`Leave`) */
+function archiveSaid(client: RpcLike, threadId: number): Promise<boolean> {
+  return archiveNewsletter(client, threadId).then(
+    (undo) => (snack.show(said("archive", 1), undo), true),
+    (error: unknown) => (snack.error(t("actions.failed", { error: error instanceof Error ? error.message : String(error) })), false),
+  );
+}
+
+function Newsletter({ item, unread, icon, first, onArchive }: { item: DigestItem; unread: boolean; icon: boolean; first: boolean; onArchive: (() => void) | null }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -114,18 +149,21 @@ function Newsletter({ item, unread, icon, first }: { item: DigestItem; unread: b
       </View>
     </>
   );
-  const actions = item.fromEmail ? [{ name: "notNewsletter", label: t("today.digest.notNewsletter") }] : undefined;
-  const onAction = () => void notOne();
-  const menu = item.fromEmail
-    ? [
-        { key: "open", label: t("common.open"), icon: "open" as const, onPress: () => router.push(href) },
-        { key: "notNewsletter", label: t("today.digest.notNewsletter"), icon: "remove" as const, onPress: onAction },
-      ]
-    : null;
+  // the row's acts, in its menu and as VoiceOver's (the swipe is their shortcut: plan 397): Archive while it's in the Inbox
+  const acts: MenuEntry[] = [
+    ...(onArchive ? [{ key: "archive", label: t("actions.archive"), icon: "archive" as const, onPress: onArchive }] : []),
+    ...(item.fromEmail ? [{ key: "notNewsletter", label: t("today.digest.notNewsletter"), icon: "remove" as const, onPress: () => void notOne() }] : []),
+  ];
+  const actions = acts.length ? acts.map((a) => ({ name: a.key, label: a.label })) : undefined;
+  const onAction = (e: AccessibilityActionEvent) => acts.find((a) => a.key === e.nativeEvent.actionName)?.onPress?.();
+  const menu: MenuEntry[] | null = acts.length ? [{ key: "open", label: t("common.open"), icon: "open", onPress: () => router.push(href) }, ...acts] : null;
+  const openMenu = useOwnedMenu(item.threadId);
   return (
-    <ContextRow href={href} menu={menu} style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={() => router.push(href)}>
-      {content}
-    </ContextRow>
+    <SwipeRow id={item.threadId} trailing={onArchive ? { color: p.swipe.archive, icon: "archive", label: t("actions.archive"), run: onArchive, leaves: true } : null} more={menu ? () => openMenu(menu) : null}>
+      <ContextRow href={href} menu={menu} style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={() => router.push(href)}>
+        {content}
+      </ContextRow>
+    </SwipeRow>
   );
 }
 
