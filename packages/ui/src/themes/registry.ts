@@ -313,6 +313,16 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   // a blue, held to 4.5:1 on the surfaces a link is drawn on
   def("link", () => stepUntil(o("primary").c >= AI_MIN_CHROMA ? o("primary") : p(light ? "0.53 0.17 262" : "0.74 0.13 258"), ["background", "pane", "card", "popover"].map((k) => formatOklch(o(k as ThemeToken))), 4.5, bg, o("foreground"), light));
   def("sidebar-primary-ink", () => stepUntil(o("sidebar-primary"), [formatOklch(o("sidebar")), formatOklch(o("sidebar-accent"))], 4.5, bg, o("sidebar-foreground"), light));
+  // plan 465: the sidebar's own inks and fills, each the page's own unless a palette sets it (one whose sidebar is another
+  // lightness than its page, First Snow's deep green beside white, can't draw its sidebar in the page's inks)
+  def("sidebar-muted", () => o("muted-foreground"));
+  def("sidebar-count", () => o("unread-ink"));
+  def("sidebar-destructive-ink", () => o("destructive-ink"));
+  // a field or a key on the sidebar: the field's wash of the sidebar's ink (the page's ink in every palette before plan 465,
+  // so the page's own field there)
+  def("sidebar-field", () => withAlpha(o("sidebar-accent-foreground"), FIELD_WASH));
+  // a quiet (ghost) button's hover and open fill on the sidebar
+  def("sidebar-ghost", () => o("muted"));
   // plan 137: an unchecked box's edge and an off switch's track; `input` also tints fields, so a palette that holds these to 3:1 sets this instead
   def("control-edge", () => o("input"));
   def("control-edge-hover", () => withAlpha(o("foreground"), 0.3));

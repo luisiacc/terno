@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contrast, parseColor, withAlpha } from "./color";
-import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep, SWITCH_KNOB_LIGHT, SWITCH_OFF, SWITCH_ON } from "./contrast";
+import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, SIDEBAR_GROUND_PAIRS, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep, SWITCH_KNOB_LIGHT, SWITCH_OFF, SWITCH_ON } from "./contrast";
+import { THEME_TOKENS } from "@terno/core";
 import { DESIGNS } from "../designs/index";
 import { AI_MIN_CHROMA, resolveCustomTheme, THEMES } from "./registry";
 
@@ -90,7 +91,24 @@ describe("WCAG AA in every built-in theme", () => {
     // plan 324: What matters' calmer ink on a row's three unselected fills
     // plan 331: a search's match on the palette's found mail, on the panel and its chosen row
     // plan 297: the quiet ink on dialogs too (the setup's Pro rows not chosen), and the focus ring on them
-    expect(CONTRAST_PAIRS).toHaveLength(2 + 4 + 49 + 2 + 4 + 2 + 6 + 4 + 3 + 3 + 4 + 40 + 2 + 5 + 1 + 1 + 1 + 8 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 3 + 6 + 12 + 4 + 6 + 3 + 7 + 4 + 7 + 4 + 3 + 3 + 2 + 1 + 1);
+    // plan 465: the sidebar in its own inks (one pair fewer: the page's ink on the sidebar's accent was the accent's own
+    // ink's pair already), then a key and Settings' field on it, the waiting dot, a ghost button hovered, the loud update pill
+    expect(CONTRAST_PAIRS).toHaveLength(2 + 4 + 49 + 2 + 4 + 2 + 6 + 4 + 3 + 3 + 4 + 40 + 2 + 5 + 1 + 1 + 1 + 8 + 1 + 2 + 1 + 2 + 2 + 2 + 2 + 3 + 6 + 12 + 4 + 6 + 3 + 7 + 4 + 7 + 4 + 3 + 3 + 2 + 1 + 1 - 1 + 6);
+  });
+
+  it("the sidebar-ground pairs are pairs of tokens, none already among every palette's (plan 465)", () => {
+    expect(SIDEBAR_GROUND_PAIRS.length).toBeGreaterThan(0);
+    for (const p of SIDEBAR_GROUND_PAIRS) {
+      expect(THEME_TOKENS).toContain(p.fg);
+      expect(THEME_TOKENS).toContain(p.bg);
+      expect(CONTRAST_PAIRS.some((q) => q.fg === p.fg && q.bg === p.bg && q.overToken === p.overToken)).toBe(false);
+    }
+  });
+
+  it("the sidebar draws in its own inks: no page ink is held to the sidebar's grounds (plan 465)", () => {
+    const grounds = ["sidebar", "sidebar-accent", "sidebar-hover", "sidebar-field", "sidebar-ghost"];
+    const page = ["foreground", "muted-foreground", "unread-ink", "ring", "destructive-ink"];
+    expect(CONTRAST_PAIRS.filter((p) => grounds.includes(p.bg) && page.includes(p.fg))).toEqual([]);
   });
 
   it("reports a failing pair with its ratio", () => {

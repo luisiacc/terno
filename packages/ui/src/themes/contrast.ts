@@ -28,8 +28,11 @@ const ui = (fg: ThemeToken, bgs: ThemeToken[]): ContrastPair[] => bgs.map((bg) =
  * inputs are decorative and exempt.
  */
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
-  ...text("foreground", ["background", "pane", "card", "popover", "muted", "row-hover", "accent", "sidebar", "sidebar-accent"]),
-  ...text("muted-foreground", ["background", "pane", "card", "popover", "muted", "row-hover", "row-selected", "sidebar", "sidebar-accent"]),
+  ...text("foreground", ["background", "pane", "card", "popover", "muted", "row-hover", "accent"]),
+  ...text("muted-foreground", ["background", "pane", "card", "popover", "muted", "row-hover", "row-selected"]),
+  // plan 465: the sidebar in its own inks (the page's own in every palette before it): its strong and quiet text
+  ...text("sidebar-accent-foreground", ["sidebar"]),
+  ...text("sidebar-muted", ["sidebar", "sidebar-accent"]),
   ...text("primary-foreground", ["primary"]),
   // plan 125: BoardUI's link button (Button variant="link") on panes and cards (on the tint it fails AA in three palettes: links there are the ink)
   ...text("primary", ["background", "popover", "pane", "card"]),
@@ -61,20 +64,30 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   // the success ink, on People's list (a row hovered or selected), a person's page and the card in a chip's menu
   ...ui("unread", ["popover", "menu-highlight"]),
   ...ui("success-ink", ["pane", "row-hover", "row-selected", "popover", "menu-highlight"]),
-  ...ui("ring", ["tint", "sidebar", "popover"]),
+  ...ui("ring", ["tint", "popover"]),
+  ...ui("sidebar-ring", ["sidebar"]),
   ...ui("primary", ["tint"]),
   ...text("sidebar-foreground", ["sidebar", "sidebar-accent"]),
   ...text("sidebar-accent-foreground", ["sidebar-accent"]),
   // plan 15: "N unread" and unread counts as text; avatars and badges on rows hovered, selected and checked, on drafts and panes
-  ...text("unread-ink", ["background", "pane", "sidebar", "sidebar-accent"]),
+  ...text("unread-ink", ["background", "pane"]),
+  ...text("sidebar-count", ["sidebar", "sidebar-accent"]),
   // plan 282: a text link in blue
   ...text("link", ["background", "pane", "card", "popover"]),
   ...text("sidebar-primary-ink", ["sidebar", "sidebar-accent"]),
   // plan 94: a filled button under the pointer
   ...text("primary-foreground", ["primary-hover"]),
   // plan 66: a hovered sidebar row's text, counts and glyph, its translucent fill painted over the sidebar
-  ...(["sidebar-foreground", "sidebar-accent-foreground", "muted-foreground", "unread-ink"] as const).map((fg): ContrastPair => ({ fg, bg: "sidebar-hover", min: 4.5, overToken: "sidebar" })),
+  ...(["sidebar-foreground", "sidebar-accent-foreground", "sidebar-muted", "sidebar-count"] as const).map((fg): ContrastPair => ({ fg, bg: "sidebar-hover", min: 4.5, overToken: "sidebar" })),
   { fg: "sidebar-glyph", bg: "sidebar-hover", min: 3, overToken: "sidebar" },
+  // plan 465: on the sidebar, a key and Settings' search field (the sidebar's field: its ink's wash), the Ask row's waiting
+  // dot, a quiet button hovered (its words in the sidebar's strong ink, a toggle's quiet ink at rest) and the update pill
+  // when it's loud (its words on the sidebar's accent)
+  ...(["sidebar-accent-foreground", "sidebar-muted"] as const).map((fg): ContrastPair => ({ fg, bg: "sidebar-field", min: 4.5, overToken: "sidebar" })),
+  ...ui("unread", ["sidebar"]),
+  ...text("sidebar-accent-foreground", ["sidebar-ghost"]),
+  ...text("sidebar-muted", ["sidebar-ghost"]),
+  ...text("sidebar-primary-foreground", ["sidebar-primary"]),
   ...CAT_NAMES.flatMap((c) => (["pane", "tint", "row-hover", "row-selected", "accent"] as const).map((over): ContrastPair => ({ fg: `cat-${c}-ink`, bg: `cat-${c}`, tint: true, min: 4.5, overToken: over }))),
   // plan 34: an invalid recipient chip's mark (its dotted underline and alert glyph) on the chip's fill
   ...ui("destructive", ["muted"]),
@@ -130,6 +143,21 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   ),
   // translucent menus: their text over anything (black or white) behind them
   ...GLASS_TEXT.flatMap((fg) => GLASS_BACKDROPS.map((over): ContrastPair => ({ fg, bg: "popover-glass", min: 4.5, over: `oklch(${over})` }))),
+];
+
+/**
+ * Plan 465: what a sidebar of another lightness than its page (First Snow's deep green beside white) must also hold, as
+ * drawn: an error on the sidebar and hovered (the update pill's, a folder's), the category dots and account diamonds, the
+ * focus ring around the selected row, and the sidebar's accent as text on a hovered row. Palettes before plan 465 aren't
+ * held to these (a light sidebar a step off a light page: Apple's and Solarized's error ink and dots sit under them), only
+ * the palettes that draw a scene in their sidebar (contrast.test.ts).
+ */
+export const SIDEBAR_GROUND_PAIRS: readonly ContrastPair[] = [
+  ...text("sidebar-destructive-ink", ["sidebar"]),
+  { fg: "sidebar-destructive-ink", bg: "sidebar-hover", min: 4.5, overToken: "sidebar" },
+  ...CAT_NAMES.map((c): ContrastPair => ({ fg: `cat-${c}`, bg: "sidebar", min: 3 })),
+  ...ui("sidebar-ring", ["sidebar-accent"]),
+  { fg: "sidebar-primary-ink", bg: "sidebar-hover", min: 4.5, overToken: "sidebar" },
 ];
 
 /**

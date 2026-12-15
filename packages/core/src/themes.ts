@@ -111,6 +111,14 @@ export const THEME_TOKENS = [
   "shell-translucent",
   // plan 66: a sidebar row under the pointer, a step softer than the selected one
   "sidebar-hover",
+  // plan 465: the sidebar's own inks and fills, so a sidebar of another lightness than the page (First Snow's deep green
+  // beside a white page) reads: its quiet text, its unread counts, its error text, a field or key on it (the ink at the
+  // field's wash) and a quiet button's hover. Each is the page's own by default: no palette before plan 465 changes
+  "sidebar-muted",
+  "sidebar-count",
+  "sidebar-destructive-ink",
+  "sidebar-field",
+  "sidebar-ghost",
   // plan 94: a filled (primary) button under the pointer, a visible step whose text still reads
   "primary-hover",
   // plan 125: BoardUI's danger button, solid: its text, and the lower stop of its top light

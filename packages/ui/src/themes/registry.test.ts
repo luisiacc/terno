@@ -11,6 +11,20 @@ describe("theme registry", () => {
     expect(themesFor("dark")).toHaveLength(13);
   });
 
+  it("draws every palette's sidebar in the page's own inks and fills, so plan 465's sidebar tokens changed nothing", () => {
+    for (const t of THEMES) {
+      const k = t.tokens;
+      expect(k["sidebar-muted"], t.id).toBe(k["muted-foreground"]);
+      expect(k["sidebar-count"], t.id).toBe(k["unread-ink"]);
+      expect(k["sidebar-destructive-ink"], t.id).toBe(k["destructive-ink"]);
+      expect(k["sidebar-field"], t.id).toBe(k.field);
+      expect(k["sidebar-ghost"], t.id).toBe(k.muted);
+      // the strong ink on the sidebar (Settings' heading, a hovered control) is the page's ink
+      expect(k["sidebar-accent-foreground"], t.id).toBe(k.foreground);
+      expect(k["sidebar-ring"], t.id).toBe(k.ring);
+    }
+  });
+
   it("has defaults for both modes", () => {
     expect(builtinTheme(DEFAULT_THEME.light)?.mode).toBe("light");
     expect(builtinTheme(DEFAULT_THEME.dark)?.mode).toBe("dark");
