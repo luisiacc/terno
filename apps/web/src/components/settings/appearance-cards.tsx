@@ -2,6 +2,8 @@ import { CUSTOM_PREFIX, THEME_TOKENS } from "@terno/core";
 import { themeName, type Theme } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { RadioCard, RadioDot } from "@terno/ui/components/radio-group";
+import { t } from "@terno/i18n";
+import { SceneSwatch } from "../sidebar-scene";
 
 /**
  * A live mini-mock of the app in a theme, as wide as its card: sidebar, three rows (one
@@ -18,8 +20,15 @@ export function ThemePreview({ theme, base, compact }: { theme: Theme; base: str
         <span className="h-2 rounded-sm bg-primary" />
         <span className="h-1 w-4/5 rounded-full bg-muted-foreground" />
         <span className="h-1 w-3/5 rounded-full bg-muted-foreground" />
-        <span className={cn("size-1.5 rounded-full bg-cat-amber", !compact && "mt-1")} />
-        <span className="size-1.5 rounded-full bg-cat-emerald" />
+        {/* plan 465: a palette with a scene shows its fir where the category dots would be */}
+        {theme.scene ? (
+          <SceneSwatch scene={theme.scene} compact={compact} />
+        ) : (
+          <>
+            <span className={cn("size-1.5 rounded-full bg-cat-amber", !compact && "mt-1")} />
+            <span className="size-1.5 rounded-full bg-cat-emerald" />
+          </>
+        )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col bg-pane">
         {(compact ? [0, 1, 2] : [0, 1, 2, 3]).map((i) => (
@@ -61,4 +70,22 @@ export function ThemeCard({ theme, base, value, note, name, testId, compact }: {
       {note && <span className="text-2xs">{note}</span>}
     </RadioCard>
   );
+}
+
+/**
+ * Plan 465: a group's heading inside a palette grid (the Christmas palettes, first in December), across the grid's whole
+ * row; the cards after the group start a row of their own. Inside the radio group, so arrow keys still run through every
+ * card in order
+ */
+export function ThemeGroupHeading({ group }: { group: "christmas" }) {
+  return (
+    <p className="col-span-full text-xs font-medium text-muted-foreground" data-testid={`theme-group-${group}`}>
+      {t("ui.theme.group.christmas")}
+    </p>
+  );
+}
+
+/** the row break after a group: what follows starts on a row of its own (a little apart from the group) */
+export function ThemeGroupEnd() {
+  return <span aria-hidden className="col-span-full -mb-0.5" />;
 }

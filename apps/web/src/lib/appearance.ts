@@ -2,7 +2,7 @@ import { CUSTOM_PREFIX, DEFAULT_DESIGN, DEFAULT_THEME, DESIGN_PALETTE, isDesignI
 import type { AppSettings, PreviewLines, SettingsPatch } from "@terno/core/rpc";
 import { applyCustomTheme, clampMotion, motionOff, motionVars, opaqueBackground, opaqueForeground } from "@terno/ui/themes/apply";
 import { toHex } from "@terno/ui/themes/color";
-import { builtinTheme, resolveCustomTheme, type Theme } from "@terno/ui/themes/registry";
+import { builtinTheme, resolveCustomTheme, type SceneId, type Theme } from "@terno/ui/themes/registry";
 import { designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
 import { flushSync } from "react-dom";
 import { captureDesignAnchors, loadDesignFaces } from "~/lib/design";
@@ -37,7 +37,7 @@ export interface CachedAppearance {
 }
 
 /** The resolved mode (anything that needs "light" | "dark"). */
-export const useAppearance = create<{ mode: ThemeMode; design: DesignId; font: StyleFont | null; layout: Layout; density: AppSettings["density"]; previewLines: PreviewLines; reducedMotion: boolean; motionMs: number; themeKey: string }>(() => ({
+export const useAppearance = create<{ mode: ThemeMode; design: DesignId; font: StyleFont | null; layout: Layout; density: AppSettings["density"]; previewLines: PreviewLines; reducedMotion: boolean; motionMs: number; themeKey: string; scene: SceneId | null }>(() => ({
   mode: document.documentElement.classList.contains("dark") ? "dark" : "light",
   /** what theme.js painted, so the first render matches it */
   design: isDesignId(document.documentElement.dataset.design) ? document.documentElement.dataset.design : DEFAULT_DESIGN,
@@ -52,7 +52,15 @@ export const useAppearance = create<{ mode: ThemeMode; design: DesignId; font: S
   themeKey: "",
   reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
   motionMs: 75,
+  /** plan 465: the painted palette's sidebar scene; a custom palette (its tokens inline) has none, even over a built-in's */
+  scene: paintedScene(),
 }));
+
+function paintedScene(): SceneId | null {
+  const html = document.documentElement;
+  if (html.style.getPropertyValue("--background")) return null;
+  return builtinTheme(html.dataset.theme ?? "")?.scene ?? null;
+}
 
 /** The effective animation duration right now: 0 when motion is off (setting or OS). JS animations read this. */
 export function motionMs(): number {
@@ -198,7 +206,7 @@ export function applyAppearance(a: Appearance): void {
   }
 
   // after the DOM: listeners (the mail iframe) read the painted colors
-  useAppearance.setState({ mode, design: design.id, font, layout, density, previewLines, reducedMotion: reduced, motionMs: ms, themeKey: `${theme.id}:${custom ? JSON.stringify(theme.tokens) : ""}` });
+  useAppearance.setState({ mode, design: design.id, font, layout, density, previewLines, reducedMotion: reduced, motionMs: ms, themeKey: `${theme.id}:${custom ? JSON.stringify(theme.tokens) : ""}`, scene: theme.scene ?? null });
 
   const light = resolveTheme(a, "light");
   const dark = resolveTheme(a, "dark");

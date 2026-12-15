@@ -6,7 +6,7 @@ import { RadioCard, RadioDot, RadioGroup } from "@terno/ui/components/radio-grou
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { DESIGNS, designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
-import { builtinTheme, themesFor } from "@terno/ui/themes/registry";
+import { builtinTheme, themeGroups } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
@@ -24,7 +24,7 @@ import { baseId, resolveTheme, updateAppearance, useAppearance } from "~/lib/app
 import { designDescription, designName } from "~/lib/design";
 import { OnboardingNudge } from "~/lib/web-parts";
 import { AddAccountForm, EMPTY_ACCOUNT_DRAFT } from "./add-account-dialog";
-import { ThemeCard } from "./settings/appearance-cards";
+import { ThemeCard, ThemeGroupEnd, ThemeGroupHeading } from "./settings/appearance-cards";
 import { previewChoices } from "./settings/list-settings";
 import { FirstRunPreview } from "./first-run-preview";
 import { sampleMailbox } from "@terno/client/first-run-sample";
@@ -275,6 +275,7 @@ export function FirstRun() {
             const slot = m === "light" ? "lightTheme" : "darkTheme";
             const chosen = settings[slot] === DESIGN_PALETTE ? DESIGN_PALETTE : resolveTheme(settings, m).id;
             const own = builtinTheme(design.palette[m])!;
+            const groups = themeGroups(m);
             const choose = (id: string) => {
               setPickedMode(m);
               pick({ [slot]: id });
@@ -285,8 +286,18 @@ export function FirstRun() {
                 {following && <h4 className="mb-1 text-xs font-medium text-muted-foreground">{label}</h4>}
                 <RadioGroup aria-label={label} value={chosen} onValueChange={(id) => choose(id as string)} onReselect={(id) => choose(id as string)} className="grid auto-rows-min grid-cols-3 gap-2" data-testid={`first-run-palettes-${m}`}>
                   {/* three to a row, as the styles above: two left a dozen palettes a long scroll */}
+                  {/* plan 465: in December the Christmas palettes lead, under their own heading */}
+                  {groups.length > 1 && (
+                    <>
+                      <ThemeGroupHeading group="christmas" />
+                      {groups[0]!.themes.map((p) => (
+                        <ThemeCard compact key={p.id} theme={p} base={p.id} value={p.id} />
+                      ))}
+                      <ThemeGroupEnd />
+                    </>
+                  )}
                   <ThemeCard compact theme={own} base={own.id} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${m}`} value={DESIGN_PALETTE} />
-                  {themesFor(m).map((p) => (
+                  {groups[groups.length - 1]!.themes.map((p) => (
                     <ThemeCard compact key={p.id} theme={p} base={p.id} value={p.id} />
                   ))}
                 </RadioGroup>

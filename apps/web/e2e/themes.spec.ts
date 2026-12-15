@@ -8,6 +8,7 @@ import { formatOklch, parseColor, toHex } from "../../../packages/ui/src/themes/
 import { builtinTheme, THEMES } from "../../../packages/ui/src/themes/registry";
 import type { Page } from "@playwright/test";
 import { crc32, deflateSync } from "node:zlib";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, openRow, stabilize, test, fresh, scenario } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
@@ -375,6 +376,84 @@ test.describe("themes", () => {
     await expect(page.getByTestId("theme-card-custom:rosa")).toHaveCount(0);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "terno-dark");
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--primary"))).toBe("");
+  });
+});
+
+// plan 465: the Christmas palettes, their scene in the sidebar and their December group
+test.describe("the Christmas palettes", () => {
+  test("a group at the top in December, a scene in the sidebar that takes no row's room and no focus", async ({ app: page, server }) => {
+    const lightGrid = () => page.getByTestId("theme-grid-light");
+    const cardsIn = (grid: ReturnType<typeof lightGrid>) => grid.evaluate((el) => [...el.querySelectorAll("[role=radio]")].map((c) => c.getAttribute("data-testid")));
+    await scenario("in October, no group: First Snow and Glass Bauble end the light palettes", async () => {
+      await openAppearance(page);
+      await expect(page.getByTestId("theme-group-christmas")).toHaveCount(0);
+      expect((await cardsIn(lightGrid())).slice(-2)).toEqual(["theme-card-first-snow-light", "theme-card-glass-bauble-light"]);
+    });
+    await scenario("in December, a Christmas heading and its two palettes lead the light grid (the dark grid as it was)", async () => {
+      await page.clock.setFixedTime(new Date(2026, 11, 14, 12));
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await openAppearance(page);
+      const grid = lightGrid();
+      await expect(grid.getByTestId("theme-group-christmas")).toHaveText("Christmas");
+      expect(await grid.evaluate((el) => el.firstElementChild?.getAttribute("data-testid"))).toBe("theme-group-christmas");
+      expect((await cardsIn(grid)).slice(0, 3)).toEqual(["theme-card-first-snow-light", "theme-card-glass-bauble-light", "theme-card-design-light"]);
+      expect((await cardsIn(grid)).filter((id) => id?.includes("first-snow"))).toHaveLength(1);
+      await expect(page.getByTestId("theme-grid-dark").getByTestId("theme-group-christmas")).toHaveCount(0);
+      // one radio group: the arrow keys run from the Christmas palettes on into the rest
+      await grid.getByTestId("theme-card-glass-bauble-light").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(grid.getByTestId("theme-card-design-light")).toBeFocused();
+      await page.keyboard.press("Escape");
+    });
+    await scenario("First Snow draws its scene in the sidebar: decorative, unreachable by Tab or pointer, axe-clean", async () => {
+      await server.backend.server.invoke("settings.update", { theme: "light", lightTheme: "first-snow-light" }, ctx);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      const scene = page.getByTestId("sidebar-scene");
+      await expect(scene).toHaveAttribute("data-sidebar-scene", "first-snow");
+      await expect(scene.getByTestId("scene-first-snow")).toBeVisible();
+      await expect(scene).toHaveAttribute("aria-hidden", "true");
+      expect(await scene.evaluate((el) => [getComputedStyle(el).pointerEvents, el.querySelectorAll("a, button, input, [tabindex]").length])).toEqual(["none", 0]);
+      // what the switch puts up, piece by piece
+      expect(await scene.evaluate((el) => [...new Set([...el.querySelectorAll("[data-part]")].map((p) => p.getAttribute("data-part")))].sort())).toEqual(["bauble", "cabin", "fir", "garland", "hill", "light", "moon", "sky", "spark", "star", "tier", "trunk"]);
+      for (const id of ["first-snow-light", "glass-bauble-light"]) {
+        await server.backend.server.invoke("settings.update", { lightTheme: id }, ctx);
+        await page.reload();
+        await page.locator("[data-ready]").waitFor();
+        const { violations } = await new AxeBuilder({ page }).include("[data-testid=sidebar]").setLegacyMode().analyze();
+        expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 120)).join(", ")}`), id).toEqual([]);
+      }
+    });
+    await scenario("the rows keep the room they need: the scene takes what's left, and nothing when that's under 120 px", async () => {
+      await server.backend.server.invoke("settings.update", { lightTheme: "first-snow-light" }, ctx);
+      const nav = page.getByTestId("sidebar").locator("nav").first();
+      const scene = page.getByTestId("sidebar-scene");
+      // tall: every row shows without scrolling, the scene below them
+      await page.setViewportSize({ width: 1280, height: 1400 });
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      const tall = await nav.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, bottom: el.getBoundingClientRect().bottom }));
+      expect(tall.client).toBe(tall.scroll);
+      const box = (await scene.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(tall.bottom - 1);
+      await expect(scene.getByTestId("scene-first-snow")).toBeVisible();
+      // short: the rows scroll, the scene draws nothing, the last row is still there to reach
+      await page.setViewportSize({ width: 1280, height: 560 });
+      await expect(scene.getByTestId("scene-first-snow")).toBeHidden();
+      const lastRow = nav.locator("[data-testid^=nav-]").last();
+      await lastRow.scrollIntoViewIfNeeded();
+      await expect(lastRow).toBeInViewport();
+    });
+    await scenario("a custom palette over First Snow draws no scene", async () => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await server.backend.server.invoke("settings.update", { customThemes: [{ id: "mine", name: "Mine", mode: "light", extends: "first-snow-light", tokens: { primary: "#1144AA" } }], lightTheme: "custom:mine" }, ctx);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "first-snow-light");
+      await expect(page.getByTestId("sidebar-scene")).toHaveCount(0);
+    });
   });
 });
 

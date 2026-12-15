@@ -6,12 +6,12 @@ import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { contrastFailures, switchPairs } from "@terno/ui/themes/contrast";
-import { builtinTheme, resolveCustomTheme, themeName, themesFor } from "@terno/ui/themes/registry";
+import { builtinTheme, resolveCustomTheme, themeGroups, themeName } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Copy, Pencil, Play, Trash2, Upload } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
 import { useId, useRef, useState } from "react";
-import { ThemeCard } from "./appearance-cards";
+import { ThemeCard, ThemeGroupEnd, ThemeGroupHeading } from "./appearance-cards";
 import { useApp } from "~/state/app";
 import { snack } from "~/lib/snack";
 import { DESIGNS, designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
@@ -271,11 +271,24 @@ export function AppearanceTab({ settings, update }: { settings: AppSettings; upd
     const prevCustom = prevId?.startsWith(CUSTOM_PREFIX) ? settings.customThemes.find((c) => `${CUSTOM_PREFIX}${c.id}` === prevId && c.mode === m) : undefined;
     const prevTheme = !prevId || prevId === own.id ? undefined : prevCustom ? resolveCustomTheme(prevCustom) : builtinTheme(prevId);
     const prevBase = prevCustom ? (builtinTheme(prevCustom.extends)?.id ?? prevCustom.extends) : prevTheme?.id;
+    const groups = themeGroups(m);
     return (
       <RadioGroup aria-labelledby={a["aria-labelledby"]} aria-describedby={a["aria-describedby"]} value={selected} onValueChange={(id) => pick(m, id as string)} className="grid grid-cols-[repeat(auto-fill,minmax(144px,1fr))] gap-2" data-testid={`theme-grid-${m}`}>
+        {/* plan 465: in December the Christmas palettes lead, under their own heading */}
+        {groups.length > 1 && (
+          <>
+            <ThemeGroupHeading group="christmas" />
+            {groups[0]!.themes
+              .filter((theme) => theme.id !== prevTheme?.id)
+              .map((theme) => (
+                <ThemeCard key={theme.id} theme={theme} base={theme.id} value={theme.id} note={selected === theme.id ? note : undefined} />
+              ))}
+            <ThemeGroupEnd />
+          </>
+        )}
         <ThemeCard theme={own} base={own.id} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${m}`} value={DESIGN_PALETTE} note={selected === DESIGN_PALETTE ? note : undefined} />
         {prevTheme && prevBase && <ThemeCard key={`previous-${prevTheme.id}`} theme={prevTheme} base={prevBase} testId={`theme-card-previous-${m}`} value={prevTheme.id} note={t("settings.appearance.previous")} />}
-        {themesFor(m)
+        {groups[groups.length - 1]!.themes
           .filter((theme) => theme.id !== prevTheme?.id)
           .map((theme) => (
             <ThemeCard key={theme.id} theme={theme} base={theme.id} value={theme.id} note={selected === theme.id ? note : undefined} />

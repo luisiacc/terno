@@ -9,6 +9,8 @@ import { cn } from "@terno/ui/lib/utils";
 import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Send, Settings2, AiMark, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
 import { openCompose } from "~/lib/actions";
 import { useDesign, variant } from "~/lib/design";
+import { useAppearance } from "~/lib/appearance";
+import { SidebarScene } from "./sidebar-scene";
 import { formatNumber, t } from "@terno/i18n";
 import { viewLabel } from "~/lib/format";
 import { getApp, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
@@ -447,7 +449,7 @@ function AskRow() {
             as unread mail is, its dot where the key was; work still going on, a spinner there */}
         <span className="min-w-0 flex-1 truncate text-left" data-testid="open-ask-label">{said ?? t("sidebar.ask")}</span>
         {working && <Spinner aria-hidden className="size-3 shrink-0" />}
-        {flagged && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-unread" />}
+        {flagged && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-sidebar-unread" />}
         {/* the key is said by aria-keyshortcuts, not read into the name */}
         {keys && !flagged && !working && (
           <span aria-hidden className="shrink-0">
@@ -1638,6 +1640,7 @@ export function Sidebar() {
   const categories = useApp((s) => s.categories);
   const counts = useApp((s) => s.counts);
   const design = useDesign();
+  const scene = useAppearance((s) => s.scene);
   const inboxTone: CountTone = useInboxHidden() ? "hidden" : design.surfaces.inboxCount;
   // the owner: an account's own number (its row, and its Inbox's when it's open) only with Settings → Accounts' switch on;
   // focused on one, its Inbox is the sidebar's Inbox (inboxTone)
@@ -1864,10 +1867,12 @@ export function Sidebar() {
       {/* plan 169: where a moved category or account now is, for a screen reader */}
       <div role="status" aria-live="polite" aria-atomic className="sr-only" data-testid="sidebar-reorder-live" />
       {variant(design.variants.compose, { "list-header": null, "sidebar-outline": <ComposeOutline />, "sidebar-pill": <ComposePill />, "sidebar-row": <ComposeRow /> })}
-      <nav ref={navRef} data-drop-scroll aria-label={soloAccount ? t("sidebar.solo.nav", { account: soloAccount.displayName }) : undefined} className="min-h-0 flex-1 overflow-y-auto px-(--sidebar-pad) pb-3">
+      {/* plan 465: with a scene below, the rows take the room they need (scrolling past it) and the scene only what's left */}
+      <nav ref={navRef} data-drop-scroll aria-label={soloAccount ? t("sidebar.solo.nav", { account: soloAccount.displayName }) : undefined} className={cn("min-h-0 overflow-y-auto px-(--sidebar-pad) pb-3", scene ? "flex-[0_1_auto]" : "flex-1")}>
         {/* keyed: another account focused is another sidebar (Codex code review #1: never the last one's rows) */}
         {soloAccount ? <SoloSidebar key={soloAccount.id} account={soloAccount} countTone={inboxTone} /> : all}
       </nav>
+      <SidebarScene />
       {/* The last pill stands clear of the footer; empty, the stack takes no room. The stack spaces its cards, 8 px
           apart as a popover stands off its card, so none sits on another */}
       <div className="flex shrink-0 flex-col gap-2 px-(--sidebar-pad) pt-1 pb-2 empty:hidden">
