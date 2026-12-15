@@ -23,6 +23,14 @@ export const datedGroup = (kind: DatedKind): DatedGroup => (kind === "ask" ? "ne
 export const ANSWERED_KINDS: readonly DatedKind[] = ["respond", "ask"];
 
 /**
+ * Plan 470: a request your reply after it may answer waits, unshown, for that reply's reading (`repliedAt`: the newest such
+ * reply in its conversation still to be read, yours for certain). The reading decides: answered, a promise of yours in its
+ * place, or back. A bill is left to the reading: whether a reply pays it depends on whom the reply went to.
+ */
+export const awaitsReplyVerdict = (row: Pick<DatedRow, "kind" | "state" | "arrivedAt">, repliedAt: number | undefined): boolean =>
+  repliedAt !== undefined && row.state === "open" && ANSWERED_KINDS.includes(row.kind) && row.arrivedAt < repliedAt;
+
+/**
  * Plan 210 (round 16, Sam's electric): what a reply of yours may be read as answering. A request, as `ANSWERED_KINDS`; and a
  * bill from someone the reply writes to (`recipients`: its To and Cc, by `addressKey`), theirs to be told it's paid (a
  * roommate's "your half is $48.20", answered "just venmo'd you"). A biller's bill, its sender not written to, isn't; nor,

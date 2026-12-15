@@ -14,7 +14,7 @@ import { listRules, removeRule, restoreRule, setRule } from "./person-rules";
 import { activeWanted, actWanted, addWantedMark, clearLookMarks, clearVerdicts, clearWanted, countWantedMarks, finishWanted, getDraft, getPreferences, getVerdicts, getWanted, pruneVerdicts, pruneWantedMarks, putDraft, putVerdicts, reconcileWanted, restoreWanted, savePreferences, threadWanted, wantedLookCandidates, wantedMarkPage } from "./what-matters";
 import { clearOwedMarks, consumeOwedMark, finishOwed, markOwedMail, openOwedFor, readableOwed, owedMarkCount, owedMarkPage, owedScanCandidates, owedSource, pruneOwedMarks, queueOwedScan, requeueOwed } from "./owed";
 import { activeDated, addDatedMute, datedMutes, removeDatedMute, closedDatedPage, claimDatedLook, releaseDatedLook, clearDated, datedMarkCount, datedMarksAmong, datedPendingOn, datedMarkPage, datedMarksRaw, datedScanCandidates, datedSource, finishDated, getDated, markDatedMail, openDatedFor, pruneDated, pruneDatedMarks, queueDatedScan, restoreDated, threadDated, datedWritten, updateDated } from "./dated";
-import { activeFollowups, closedFollowupPage, claimFollowupNotice, clearFollowups, closeAnsweredFollowups, endFollowupTop, finishFollowups, followupLiveSent, followupsInTrashOrSpam, followupScanCandidates, followupSendConfirmed, followupSource, getFollowup, makeFollowupsDue, nextFollowupDue, pruneFollowups, pruneSentMarks, queueScan, restoreFollowups, sentMarkCount, sentMarkPage, threadFollowups, updateFollowup } from "./followups";
+import { activeFollowups, closedFollowupPage, claimFollowupNotice, clearFollowups, closeAnsweredFollowups, endFollowupTop, finishFollowups, followupLiveSent, followupsInTrashOrSpam, followupScanCandidates, followupSendConfirmed, followupSource, getFollowup, makeFollowupsDue, nextFollowupDue, pruneFollowups, pruneSentMarks, queueScan, restoreFollowups, sentMarkCount, sentMarkPage, sentMarksYoursIn, threadFollowups, updateFollowup } from "./followups";
 import { findLinked, newestLinked } from "./links";
 import { addAskTurn, askAccountsOf, askCandidates, askHeaders, askNewest, askTurnCount, askTurns, clearAsk, listAskConversations, removeAskConversation, removeAskForAccount, restoreAskConversation } from "./ask";
 import { ACCOUNT_OPS, bodyCode, codeSubject, storedReply, projectBodyTokens, messageBodiesReleased } from "@terno/store";
@@ -1625,7 +1625,8 @@ export class IdbMailStore implements MailStore {
             if (row) touched.push(adoptProviderThread(this.c, row.thread_id, op.account_id, result.providerThreadId, undefined, deltas));
           }
         }
-        return { touched, deltas, ...(handed && { handed }), ...(refreshNeeded && { flagReconcileAccounts: [op.account_id] }) };
+        const sentThread = op.kind === "send" && localId ? (T(this.c, "messages").get(localId)?.thread_id as number | undefined) : undefined;
+        return { touched, deltas, ...(handed && { handed }), ...(sentThread !== undefined && { sentThread }), ...(refreshNeeded && { flagReconcileAccounts: [op.account_id] }) };
       }),
     fail: (id, error, retryable, now, park) =>
       this.preparedFlagOutcome(id, () => {
@@ -2393,6 +2394,7 @@ export class IdbMailStore implements MailStore {
       page: (after, limit) => this.read(() => sentMarkPage(this.c, after, limit)),
       count: () => this.read(() => sentMarkCount(this.c)),
       queueScan: (ids, now) => this.command(() => queueScan(this.c, ids, now)),
+      yoursIn: (ids) => this.read(() => sentMarksYoursIn(this.c, ids)),
       consume: (id) => this.command(() => void T(this.c, "ai_sent_mail").delete(id)),
       clear: () => this.command(() => {
         const marks = T(this.c, "ai_sent_mail");

@@ -165,6 +165,11 @@ export interface FollowupStore {
     count(): Promise<number>;
     /** the 30-day check (plan 211: the backend's, per account) */
     queueScan(messageIds: readonly number[], now: number): Promise<number>;
+    /**
+     * Plan 470: of these conversations, those with a reply of yours for certain still to be read (as `source`'s `trusted`:
+     * only such a reply's verdict decides), each with the newest one's sent moment
+     */
+    yoursIn(threadIds: readonly number[]): Promise<Map<number, number>>;
     /** read and found nothing to do, or never to be read */
     consume(messageId: number): Promise<void>;
     clear(): Promise<void>;

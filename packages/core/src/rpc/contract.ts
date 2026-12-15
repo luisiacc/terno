@@ -2230,7 +2230,8 @@ export interface Events {
   /** plan 145: the digest moved on: never MCP */
   todayDigest: { day: string };
   /** plan 204: what Today holds changed by itself (an item read, settled, acted on, or the clock): never MCP */
-  todayChanged: Record<string, never>;
+  /** plan 470: `replied`, a reply of yours confirmed sent there: its open row is let go when the list no longer has it (the user finished it) */
+  todayChanged: { replied?: number };
   /** plan 240: the senders always shown in What matters, newest first (every window's menus) */
   shownSenders: { senders: ShownSender[] };
   /** plan 278: your word on who is a person, newest first (every window's menus and Settings) */

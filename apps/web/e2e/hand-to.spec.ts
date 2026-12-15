@@ -165,3 +165,26 @@ test("Hand to… from the reader's line, in Spanish: the forward's line and Earl
   await shoot(page, "earlier-es");
   await server.backend.server.invoke("settings.update", { language: "en" }, dev);
 });
+
+test("plan 470: a reply to the request, sent and confirmed: the row leaves the open part at once, the reader stays on the conversation", async ({ app: page, server }) => {
+  await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true }, followups: { enabled: true }, undoSend: false, today: { finished: true } }, dev);
+  const form = await seed(server);
+  await fresh(page);
+  await page.getByTestId("nav-today").click();
+  await expect(openItem(page)).toBeVisible({ timeout: 15_000 });
+  await openItem(page).getByTestId("wm-item-open").click();
+  await expect(page.getByTestId("reader")).toBeVisible();
+  await page.getByTestId("quick-reply").click();
+  const body = page.getByTestId("compose-body");
+  await expect(body).toBeFocused();
+  await page.keyboard.type("Here's the signed form.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByTestId("snack").filter({ hasText: "Message sent" })).toBeVisible({ timeout: 15_000 });
+  // not held in place while it's open, as a row that leaves on its own is: the user finished it
+  await expect(openItem(page)).toHaveCount(0, { timeout: 2_000 });
+  // the reader stays on the conversation, nothing in the feed open; the reading of the reply settles the request
+  await expect(page.getByTestId("reader-subject")).toHaveText("Field trip form");
+  await expect(page.locator(`${FEED} [data-testid=wm-item][data-open]`)).toHaveCount(0);
+  await expect.poll(async () => (await server.backend.store.dated.get(form.id))!.closedReason, { timeout: 15_000 }).toBe("answered");
+  await expect(openItem(page)).toHaveCount(0);
+});

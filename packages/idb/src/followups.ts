@@ -109,6 +109,17 @@ export function sentMarkPage(c: Ctx, after: { sentAt: number; messageId: number 
     .map(toMark);
 }
 
+/** Plan 470: as SQL's (`sentMarksYoursIn`): a confirmed mark, or the message yours for certain (`trustedSend`). */
+export function sentMarksYoursIn(c: Ctx, threadIds: readonly number[]): Map<number, number> {
+  const marks = T(c, "ai_sent_mail");
+  const messages = T(c, "messages");
+  const out = new Map<number, number>();
+  for (const id of new Set(threadIds))
+    for (const r of marks.by("thread", id))
+      if ((r.confirmed === 1 || trustedSend(messages.get(r.message_id) ?? {})) && r.sent_at > (out.get(id) ?? -Infinity)) out.set(id, r.sent_at);
+  return out;
+}
+
 export const sentMarkCount = (c: Ctx): number => [...T(c, "ai_sent_mail").all()].length;
 
 export function queueScan(c: Ctx, messageIds: readonly number[], now: number): number {

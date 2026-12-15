@@ -698,12 +698,17 @@ export class BackendCore {
         // plan 204: a promise made, done, moved or come due changes What matters: its list and count reload, its clock re-arms
         this.today.changed();
       },
-      statusChanged: (status) => this.server.emit("followupsStatus", status, { origins: ["renderer", "dev"] }),
+      statusChanged: (status) => {
+        this.server.emit("followupsStatus", status, { origins: ["renderer", "dev"] });
+        // plan 470: stopped or going again, the requests waiting for a reply's reading show or leave with it
+        this.today.verdictsChanged();
+      },
       notify: (notice) => this.attention.remind(notice),
       summaries: (ids) => this.store.threads.summaries(ids),
       // plan 210 (iteration 3): a reply waits only on a reader that's running
       datedPending: async (threadId, before) => this.dated.isActive && !this.dated.blockedBy && (await this.store.dated.marks.pendingOn(threadId, before)),
       requestsAnswered: () => this.today.changed(),
+      replyRead: (threadId) => this.today.replyRead(threadId),
       extracted: (ids) => void this.aiActs.extracted(ids),
       acts: { get syncing() { return acts().syncing; }, items: (after) => acts().items(after), written: (change) => acts().written(change) },
       runBudgeted: (items, work) => this.runBudgeted(items, work),
@@ -4408,7 +4413,11 @@ export class BackendCore {
       // plan 320 §6: the person's Hand to… is recorded with what the confirmation closes, in its commit
       const handed = op.kind === "send" ? await this.aiActs.handedMaker(op.target_json).catch(() => null) : null;
       const done = await this.store.ops.complete(op.id, { ...result, ...(sendAccepted && { sendAccepted }), ...(warning !== undefined && { warning: encodeText(warning) }) }, this.now(), { followup: this.followups.isActive, since: this.followups.since, nudgeAfterDays: this.followups.nudgeAfterDays, handed });
-      if (sending) this.followups.wake();
+      if (sending) {
+        this.followups.wake();
+        // plan 470: a request it may answer leaves What matters now, before its reading
+        if (done.sentThread !== undefined) this.today.replySent(done.sentThread);
+      }
       // plan 210 (iteration 4): a forward's hand-off closed its items in that commit: What matters and Follow-ups read again
       if (done.handed) {
         this.today.handed();

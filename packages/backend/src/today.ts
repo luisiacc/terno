@@ -5,6 +5,7 @@ import {
   type AccountScope,
   addressKey,
   aiFeaturesAvailable,
+  awaitsReplyVerdict,
   BRIEF_NOTICE_THREAD,
   DEFAULT_TODAY,
   showsFinished,
@@ -180,6 +181,8 @@ export class TodayService {
   private readonly waitingWho = new Map<string, { from: string; fromName: string; subject: string }>();
   /** plan 249: v16's rows with the words' wanted ones after them, as last built */
   private wantedCache: { generation: number; dated: readonly DatedRow[]; rows: readonly DatedRow[] } | null = null;
+  /** plan 470: the rows with the requests a reply of yours awaits the reading of left out, as last built (the ids left out) */
+  private awaitingCache: { from: readonly DatedRow[]; key: string; rows: readonly DatedRow[] } | null = null;
   private datedGeneration = 0;
   private clockSeq = 0;
 
@@ -665,7 +668,8 @@ export class TodayService {
     // plan 249: what the user's words brought joins after the links are reconciled (it's never linked, answered or merged)
     // plan 326: a space's items only, cut before they're placed: a merged row's lead, its other promises and what it
     // answers are all the space's (the links themselves were reconciled over every account's, above)
-    const placing = await this.datedWithin(settings.dated?.enabled ? await this.withWanted(dated) : dated, scope);
+    // plan 470: after the links too (a member waiting for a reply's reading is still a member), for every account at once
+    const placing = await this.datedWithin(await this.withoutAwaiting(settings.dated?.enabled ? await this.withWanted(dated) : dated, promises), scope);
     const needing = await this.needs(dated, await this.within(await this.aiMade(promises), (p) => p.threadId, scope));
     const items = o.forPeople ? placeItems(placing, needing, now, { away, keepDeferred: true }) : this.placed(placing, needing, now, o.count === true, away, scopeKeyOf(scope));
     const endOfDay = new Date(now);
@@ -704,6 +708,39 @@ export class TodayService {
       return !!t && !t.inSpam && !t.inTrash;
     };
     return { ...projectRows(items, { ...fact, live }, o), threads, hidden: visibility?.hidden ?? EMPTY_IDS };
+  }
+
+  /**
+   * Plan 470: the requests a reply of yours after them may answer, left out while that reply waits for its reading (the
+   * reading settles them, or they're back): they leave as the send is confirmed, not when a model has read it. Only while
+   * replies are read (`readsReplies`, and the conversation's account's follow-ups on): otherwise there's no reading to wait
+   * for. Only a request that's a row of its own: one a promise of yours answers, or one linked with others into one row,
+   * stays as the links make it (Codex's critique: a duplicate must never show for the member left out). The same array
+   * while nothing is left out, and the same one while the same are, so the caches built on it hold.
+   */
+  private async withoutAwaiting(rows: readonly DatedRow[], promises: readonly FollowupRow[]): Promise<readonly DatedRow[]> {
+    if (!this.b.followups.readsReplies) return rows;
+    const linked = new Set<string>();
+    for (const r of rows) if (r.sameAs != null) linked.add(r.sameAs);
+    for (const p of promises) {
+      if (p.sameAs != null) linked.add(p.sameAs);
+      if (p.answers != null && (p.state === "open" || p.state === "due")) linked.add(refKey({ source: "dated", id: p.answers }));
+    }
+    const answerable = rows.filter((r) => r.id > 0 && r.sameAs == null && !linked.has(refKey({ source: "dated", id: r.id })) && awaitsReplyVerdict(r, Infinity));
+    const replied = answerable.length ? await this.b.store.followups.marks.yoursIn([...new Set(answerable.map((r) => r.threadId))]) : null;
+    const waiting = replied?.size ? answerable.filter((r) => awaitsReplyVerdict(r, replied.get(r.threadId))) : [];
+    // the account's own follow-ups switch: off, its replies are never read (the worker drops their marks)
+    if (!waiting.length) return rows;
+    const accounts = new Map((await this.b.store.filters.actionFacts([...new Set(waiting.map((r) => r.threadId))])).map((f) => [f.id, f.accountId]));
+    const wanted = new Set<number>();
+    for (const a of new Set(accounts.values())) if (await this.b.followupsWanted(a)) wanted.add(a);
+    const left = waiting.filter((r) => wanted.has(accounts.get(r.threadId) ?? -1));
+    if (!left.length) return rows;
+    const key = left.map((r) => r.id).join();
+    if (this.awaitingCache?.from === rows && this.awaitingCache.key === key) return this.awaitingCache.rows;
+    const out = new Set(left);
+    this.awaitingCache = { from: rows, key, rows: rows.filter((r) => !out.has(r)) };
+    return this.awaitingCache.rows;
   }
 
   /**
@@ -1554,9 +1591,9 @@ export class TodayService {
   /** Plan 281: bumped with every `todayChanged` and every mail change, so what's built from the rows (People's grouping) knows it's stale. */
   revision = 0;
 
-  private emitChanged(): void {
+  private emitChanged(replied?: number): void {
     this.revision++;
-    this.b.server.emit("todayChanged", {}, { origins: ["renderer", "dev"] });
+    this.b.server.emit("todayChanged", replied === undefined ? {} : { replied }, { origins: ["renderer", "dev"] });
   }
 
   /** An item read, settled or acted on, a setting: the list and the count read again, and the clock re-arms. */
@@ -1566,6 +1603,30 @@ export class TodayService {
     this.emitChanged();
     this.b.countsChanged();
     void this.armClock().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
+  }
+
+  /**
+   * Plan 470: a send of yours confirmed in this conversation: a request it may answer leaves now, before its reading
+   * (`withoutAwaiting`), and a conversation it answered isn't waiting on you; the feed lets go of its open row there (the
+   * user finished it, as with Done). No item changed, so nothing is read again but the projection.
+   */
+  replySent(threadId: number): void {
+    if (this.stopped) return;
+    this.emitChanged(threadId);
+    this.b.countsChanged();
+  }
+
+  /**
+   * Plan 470: a reply's reading ended (its mark gone): a request left out for it in that conversation is back, unless the
+   * reading settled it. Read from the open items as cached, not from what the last projection left out (one under way may
+   * have read the mark before it went); a reading that settled one already read them again (`changed`), so nothing here.
+   */
+  replyRead(threadId: number): void {
+    const cached = this.datedCache;
+    if (this.stopped || !cached || cached.generation !== this.datedGeneration) return;
+    if (!cached.rows.some((r) => r.threadId === threadId && awaitsReplyVerdict(r, Infinity))) return;
+    this.emitChanged();
+    this.b.countsChanged();
   }
 
   /**

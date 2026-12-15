@@ -114,6 +114,17 @@ export function sentMarkPage(db: Db, after: { sentAt: number; messageId: number 
   return db.all<Parameters<typeof toMark>[0]>(`SELECT * FROM ai_sent_mail${from} ORDER BY sent_at, message_id LIMIT ?`, ...(after ? [after.sentAt, after.sentAt, after.messageId] : []), limit).map(toMark);
 }
 
+/** Plan 470: see the store's `marks.yoursIn` (`source`'s `trusted` rule: a confirmed mark, or the message yours for certain). */
+export function sentMarksYoursIn(db: Db, threadIds: readonly number[]): Map<number, number> {
+  if (!threadIds.length) return new Map();
+  const rows = db.all<{ thread_id: number; at: number }>(
+    `SELECT s.thread_id, max(s.sent_at) AS at FROM ai_sent_mail s JOIN messages ON messages.id = s.message_id
+     WHERE s.thread_id IN (SELECT value FROM json_each(?)) AND (s.confirmed = 1 OR (${TRUSTED_SENT})) GROUP BY s.thread_id`,
+    JSON.stringify([...new Set(threadIds)]),
+  );
+  return new Map(rows.map((r) => [r.thread_id, r.at]));
+}
+
 export const sentMarkCount = (db: Db): number => db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_sent_mail")!.n;
 
 export function queueScan(db: Db, messageIds: readonly number[], now: number): number {

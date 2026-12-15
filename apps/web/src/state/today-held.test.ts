@@ -10,10 +10,11 @@ type Params = { held?: string[] };
 const calls: Params[] = [];
 let answer: (p: Params) => Promise<TodayList> = async () => list([]);
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+const handlers = new Map<string, (e: unknown) => void>();
 vi.mock("~/rpc/connection", () => ({
   client: {
     connectionVersion: 0,
-    on: () => () => {},
+    on: (name: string, fn: (e: unknown) => void) => (handlers.set(name, fn), () => {}),
     call: (method: string, params: Params) => {
       if (method !== "today.list") return new Promise(() => {});
       calls.push(params);
@@ -95,4 +96,49 @@ it("plan 210 (iteration 4): a row held only because its conversation was open le
   expect(closeFeedConversation()).toBe(true);
   await new Promise((r) => setTimeout(r, 20));
   expect(calls).toEqual([]);
+});
+
+it("plan 470: a reply confirmed from the open conversation: its row goes when the answer drops it (not held), the reader stays, no row open nor the keys on another's", async () => {
+  answer = async () => list([10, 11, 12]);
+  setApp({ today: true, view: "all", selectedId: null, checked: new Set() });
+  await reloadList({ keepSelection: true });
+  await vi.waitFor(() => expect(shown()).toEqual([10, 11, 12]));
+  open(11);
+  calls.length = 0;
+  answer = async () => list([10, 12]);
+  handlers.get("todayChanged")!({ replied: 11 });
+  await vi.waitFor(() => expect(shown()).toEqual([10, 12]));
+  expect(calls.at(-1)!.held).toEqual([]);
+  expect(getApp().selectedId).toBe(11);
+  expect(useFeedRow.getState()).toMatchObject({ opened: null, cursor: null });
+  // noted only till its row went: a row that leaves on its own later is held as before
+  answer = async () => list([10, 11, 12]);
+  await reloadList({ keepSelection: true });
+  await vi.waitFor(() => expect(shown()).toEqual([10, 11, 12]));
+  open(11);
+  answer = async () => list([10, 12]);
+  await reloadList({ keepSelection: true });
+  expect(shown()).toEqual([10, 11, 12]);
+});
+
+it("plan 470 (Codex code review): confirmed while another conversation was open, then opened again before the read lands: still not held", async () => {
+  answer = async () => list([10, 11, 12]);
+  setApp({ today: true, view: "all", selectedId: null, checked: new Set() });
+  await reloadList({ keepSelection: true });
+  await vi.waitFor(() => expect(shown()).toEqual([10, 11, 12]));
+  open(12);
+  handlers.get("todayChanged")!({ replied: 11 });
+  open(11);
+  answer = async () => list([10, 12]);
+  await reloadList({ keepSelection: true });
+  await vi.waitFor(() => expect(shown()).toEqual([10, 12]));
+  // another conversation opened: it's forgotten
+  answer = async () => list([10, 11, 12]);
+  await reloadList({ keepSelection: true });
+  handlers.get("todayChanged")!({ replied: 11 });
+  open(10);
+  open(11);
+  answer = async () => list([10, 12]);
+  await reloadList({ keepSelection: true });
+  expect(shown()).toEqual([10, 11, 12]);
 });

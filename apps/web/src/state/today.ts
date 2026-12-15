@@ -537,7 +537,10 @@ export function installToday(): void {
     if (getApp().today) void reloadList({ keepSelection: true });
   });
   // plan 204: a dated item came, was done, moved, or its time came round (the backend's one timer)
-  client.on("todayChanged", () => {
+  client.on("todayChanged", ({ replied }) => {
+    // plan 470: a reply confirmed from a conversation: its open row goes with this read, not held (noted whichever is open
+    // now: one opened again before the read lands is it, Codex code review)
+    if (replied !== undefined) repliedHere = replied;
     if (getApp().today) void reloadList({ keepSelection: true });
   });
 
@@ -545,6 +548,7 @@ export function installToday(): void {
   // means (the reader's arrows, a search, a link) opens its first row; none open, none
   useApp.subscribe((s, prev) => {
     if (s.selectedId === prev.selectedId) return;
+    if (repliedHere !== s.selectedId) repliedHere = null;
     const { opened } = useFeedRow.getState();
     // the digest's page (however it came back: Esc from a newsletter it opened too) is the digest's row
     const want = s.selectedId === null ? null : s.selectedId === DIGEST_ROW_ID ? DIGEST_FEED_ROW : undefined;
@@ -583,6 +587,35 @@ export function flattenToday(list: TodayList, before: readonly ThreadSummary[]):
 }
 
 /**
+ * Plan 470: the open conversation a reply of the user's was just confirmed sent from (the backend's `todayChanged`): its
+ * open row isn't held when the answer no longer has it (a request the reply answers, a conversation no longer waiting).
+ * Forgotten once that row has gone, or when a conversation other than it opens.
+ */
+let repliedHere: number | null = null;
+
+/**
+ * Plan 470: the open row the answer let go of (`repliedHere`): the feed's open row moves to another row of the same
+ * conversation if it has one, else none is open; the reader stays on the conversation (the confirmation comes after the
+ * send, so nothing moves under the user).
+ */
+function letGoOfReplied(prior: readonly FeedRow[], shown: readonly FeedRow[]): void {
+  if (repliedHere === null) return;
+  const threadId = repliedHere;
+  const { opened } = useFeedRow.getState();
+  const was = prior.findIndex((r) => r.id === opened);
+  // (an answer read before the reply was confirmed still has it: kept for the next one)
+  if (was < 0 || prior[was]!.threadId !== threadId || shown.some((r) => r.id === opened) || getApp().selectedId !== threadId) return;
+  repliedHere = null;
+  const still = shown.find((r) => r.threadId === threadId && !r.line);
+  if (still) {
+    useFeedRow.setState(({ moves }) => ({ opened: still.id, cursor: null, moves: moves + 1 }));
+    return;
+  }
+  // no place on another conversation's row while this one is read, which D and B would act on (Codex code review)
+  useFeedRow.setState(({ moves }) => ({ opened: null, cursor: null, carried: null, moves: moves + 1 }));
+}
+
+/**
  * The rows the feed holds where they are while they leave the backend's answer (revision 9): the open one, and the rows of
  * checked conversations. Plan 210 (iteration 2): by their ids; a history line is the history's, never held.
  */
@@ -591,7 +624,8 @@ export function heldRows(): FeedRowId[] {
   const { opened } = useFeedRow.getState();
   const open = feedRow(opened);
   const ids = new Set<FeedRowId>();
-  if (open && !open.line && open.threadId === s.selectedId && open.threadId !== DIGEST_ROW_ID) ids.add(open.id);
+  // plan 470: not the open row of a conversation the user's reply just went from: they finished it, as with Done
+  if (open && !open.line && open.threadId === s.selectedId && open.threadId !== DIGEST_ROW_ID && open.threadId !== repliedHere) ids.add(open.id);
   if (s.checked.size) for (const r of useToday.getState().rows) if (!r.line && s.checked.has(r.threadId) && r.threadId !== DIGEST_ROW_ID) ids.add(r.id);
   return [...ids].slice(0, 500);
 }
@@ -627,7 +661,11 @@ export function todayAnswer(list: TodayList, before: readonly ThreadSummary[]): 
   const moments = momentsOfList(list);
   const answeredDay = dayKeyOf(list.now || Date.now());
   // (senders left out since the answer came are out of its digest too, and its row with them when it has none left)
-  const publish = () => useToday.setState(({ notNewsletters }) => ({ rows: shown, counts: list.counts, comingUp, moments, answered: true, answeredDay, ...digestNow(list.digest && withoutSenders(list.digest, notNewsletters), shown) }));
+  const prior = useToday.getState().rows;
+  const publish = () => {
+    useToday.setState(({ notNewsletters }) => ({ rows: shown, counts: list.counts, comingUp, moments, answered: true, answeredDay, ...digestNow(list.digest && withoutSenders(list.digest, notNewsletters), shown) }));
+    letGoOfReplied(prior, shown);
+  };
   return { items, publish };
 }
 

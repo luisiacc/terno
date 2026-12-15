@@ -1142,6 +1142,27 @@ export function defineDatedConformance(fresh: () => Promise<MailStore>, reopen: 
         expect(await store.dated.get(request.id)).toMatchObject({ state: "settled", closedReason: "answered" });
       });
 
+      it("plan 470: a conversation's replies still to be read that are yours for certain, the newest's moment; read, gone", async () => {
+        const { store, accountId, got, asked, reply, read } = await talk();
+        const elsewhere = await got({ date: NOW - 8000 });
+        expect(await store.followups.marks.yoursIn([asked.thread, elsewhere.thread])).toEqual(new Map());
+        // a forged From (no SENT label) isn't yours for certain; Gmail's copy is, and the newer of two is the moment
+        await reply({ gmailLabels: [] }, NOW - 4000);
+        expect(await store.followups.marks.yoursIn([asked.thread])).toEqual(new Map());
+        const first = await reply({}, NOW - 3000);
+        const second = await reply({}, NOW - 2000);
+        expect(await store.followups.marks.yoursIn([asked.thread, elsewhere.thread, asked.thread])).toEqual(new Map([[asked.thread, NOW - 2000]]));
+        // Terno's own send, confirmed: yours with no label
+        const send = await store.compose.queueSend({ accountId, to: [bank], cc: [], bcc: [], subject: "Re", bodyText: "Here it is", inReplyToMessageId: asked.id, recordReply: false, now: NOW });
+        await store.ops.claimReady(NOW, 20);
+        await store.ops.complete(send.opId, { providerMsgId: "confirmed-470" }, NOW, { followup: true });
+        expect(await store.followups.marks.yoursIn([asked.thread])).toEqual(new Map([[asked.thread, NOW]]));
+        await read(first);
+        await read(second);
+        await read({ id: send.messageId, thread: send.threadId });
+        expect(await store.followups.marks.yoursIn([asked.thread])).toEqual(new Map());
+      });
+
       it("a request read after replies of yours marks the first few again for their verdict: yours for certain, since follow-ups went on, not marked now", async () => {
         const { store, accountId, got, item, finish } = await setup();
         const asked = await got({ rfcMessageId: "late@v", date: NOW - 20_000 });

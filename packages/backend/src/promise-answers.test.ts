@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig, type SentMailResult } from "@terno/ai";
+import { AiError, createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig, type SentMailResult } from "@terno/ai";
 import type { TodayItem } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
@@ -99,7 +99,7 @@ async function setup(o: { dated?: boolean; followups?: boolean } = {}) {
     await backend.dated.start();
     await backend.dated.checkAccounts([account.id]);
   };
-  return { backend, client, model, clock, ingest, request, reply, datedDone, followupsDone, rows, sentPrompts, check };
+  return { backend, client, model, clock, account, ingest, request, reply, datedDone, followupsDone, rows, sentPrompts, check };
 }
 
 describe("a reply's checked verdict (the Codex review of iteration 3, revision 1)", () => {
@@ -457,6 +457,93 @@ describe("a promise that answers a request keeps its deadline (iteration 3)", ()
     await reply(asked, "Here's the signed slip, finally.");
     await followupsDone();
     expect(await backend.store.dated.get(req!.id)).toMatchObject({ state: "settled", closedReason: "answered" });
+  });
+});
+
+describe("plan 470: an answered request leaves as the reply is sent", () => {
+  /** the school's request read and shown; the reading of your replies held until `release` */
+  async function asked() {
+    const t = await setup();
+    t.model.dated = () => dated([slip]);
+    const asked = await t.request();
+    await t.datedDone();
+    const [req] = await t.backend.store.dated.ofThread(asked.thread);
+    let release!: (c: Completion) => void;
+    const reading = new Promise<Completion>((r) => (release = r));
+    t.model.sent = (() => reading) as unknown as typeof t.model.sent;
+    let told = 0;
+    t.client.on("todayChanged", () => told++);
+    const shown = async () => ({ rows: (await t.rows()).map((r) => r.why.text), count: (await t.client.call("counts.get", {})).today ?? 0 });
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
+    return { ...t, asked, req: req!, release, shown, told: () => told };
+  }
+
+  it("Terno's confirmed send: gone from the list and the count as it's confirmed, before any reading; the reading settles it", async () => {
+    const { backend, client, account, req, release, shown, told, followupsDone } = await asked();
+    const before = told();
+    await client.call("compose.send", { accountId: account.id, to: [school], subject: "Re: Field trip", bodyText: "Here's the signed slip.", inReplyToMessageId: req.messageId });
+    await backend.runWorker();
+    // confirmed, its reading under way: the request waits for it, unshown, and What matters was told
+    expect(await backend.store.followups.marks.count()).toBe(1);
+    await expect.poll(told).toBeGreaterThan(before);
+    expect(await shown()).toEqual({ rows: [], count: 0 });
+    expect(await backend.store.dated.get(req.id)).toMatchObject({ state: "open" });
+    release(sent({ answers: [{ label: "q1", verdict: "fulfilled", evidence: "Here's the signed slip" }] }));
+    await followupsDone();
+    expect(await backend.store.dated.get(req.id)).toMatchObject({ state: "settled", closedReason: "answered" });
+    expect(await shown()).toEqual({ rows: [], count: 0 });
+  });
+
+  it("a reply that answers nothing: back once it's read, and What matters is told; one sent before it arrived, or not yours for certain, never hides it", async () => {
+    const { backend, asked: talk, reply, release, shown, told, followupsDone } = await asked();
+    // Gmail's copy of your reply (its SENT label: yours for certain)
+    await reply(talk, "Thanks, will look at it tonight.");
+    expect(await shown()).toEqual({ rows: [], count: 0 });
+    const before = told();
+    release(sent());
+    await followupsDone();
+    expect(await backend.store.dated.get((await backend.store.dated.ofThread(talk.thread))[0]!.id)).toMatchObject({ state: "open" });
+    await expect.poll(told).toBeGreaterThan(before);
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
+    // a forged From (no SENT label, not Terno's send): its reading decides nothing, so nothing waits for it
+    await reply(talk, "Here's the signed slip.", { gmailLabels: [] });
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
+  });
+
+  it("follow-ups off for the account, or a reading stopped till the user acts: the request stays", async () => {
+    const { backend, client, account, asked: talk, reply, release, shown } = await asked();
+    await client.call("accounts.update", { id: account.id, followups: false });
+    await reply(talk, "Here's the signed slip.");
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
+    await client.call("accounts.update", { id: account.id, followups: true });
+    await reply(talk, "Here's the signed slip, again.");
+    expect(await shown()).toEqual({ rows: [], count: 0 });
+    const paused = backend.followups as unknown as { paused: unknown };
+    paused.paused = { kind: "auth", message: "x" };
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
+    paused.paused = null;
+    expect(await shown()).toEqual({ rows: [], count: 0 });
+    release(sent());
+  });
+
+  it("Codex code review: its reading waiting out a failure, the account's follow-ups or the setting turned off: back, and What matters is told", async () => {
+    const { backend, client, account, model, asked: talk, reply, shown, told } = await asked();
+    model.sent = () => {
+      throw new AiError("busy", "unavailable");
+    };
+    await reply(talk, "Here's the signed slip.");
+    await expect.poll(() => backend.store.followups.marks.count()).toBe(1);
+    expect(await shown()).toEqual({ rows: [], count: 0 });
+    let before = told();
+    await client.call("accounts.update", { id: account.id, followups: false });
+    await expect.poll(told).toBeGreaterThan(before);
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
+    await client.call("accounts.update", { id: account.id, followups: true });
+    expect(await shown()).toEqual({ rows: [], count: 0 });
+    before = told();
+    await client.call("settings.update", { followups: { enabled: false } });
+    await expect.poll(told).toBeGreaterThan(before);
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
   });
 });
 

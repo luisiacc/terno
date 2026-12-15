@@ -62,6 +62,8 @@ export interface FollowupHost {
   datedPending(threadId: number, before: number): Promise<boolean>;
   /** Plan 210 (iteration 3): a reply settled a request or a promise answers one: What matters reads again */
   requestsAnswered(): void;
+  /** plan 470: a reply's reading ended (its mark gone: read, dropped or given up), so what waited for it shows again */
+  replyRead(threadId: number): void;
   /** plan 320 §6: the reader wrote these messages' items (after its commit): another device's acts waiting for them land */
   extracted?(messageIds: readonly number[]): void;
   /** plan 320 §6: the records of the person's act on a follow-up (null while this Mac doesn't sync), and that it was committed */
@@ -537,6 +539,10 @@ export class FollowupWorker {
   get blockedBy(): { kind: AiErrorKind; message: string } | null {
     return this.paused;
   }
+  /** Plan 470: sent replies are read now or soon: on, and stopped neither till the user acts nor by a limit till tomorrow */
+  get readsReplies(): boolean {
+    return this.isActive && !this.paused && this.limited !== new Date(this.host.now()).toDateString();
+  }
 
   /** `checks: false`: the upgrade of the offers' answers failed (Codex code review 3): nothing is checked until a start where it worked. */
   async start(o: { checks?: boolean } = {}): Promise<void> {
@@ -572,6 +578,8 @@ export class FollowupWorker {
     void this.checks.withdrawn(accountId);
     void this.owedChecks.withdrawn(accountId);
     if (this.leaving?.accountId === accountId) this.leaving.stop.abort();
+    // plan 470 (Codex code review): a request waiting for a reply's reading there shows again, even while a retry holds the queue
+    this.host.requestsAnswered();
   }
 
   /** Plan 211 (revision 9): an account's sync pass ended with it synced: checked once, a lookup after. */
@@ -626,7 +634,8 @@ export class FollowupWorker {
     if (off) {
       this.generation.abort();
       this.generation = new AbortController();
-      void this.host.store.followups.marks.clear().catch(() => {});
+      // plan 470 (Codex code review): no reading to wait for, so a request that waited for one shows again
+      void this.host.store.followups.marks.clear().then(() => this.host.requestsAnswered(), () => {});
       void this.host.store.followups.owed.marks.clear().catch(() => {});
       void this.look().catch(() => {});
       return;
@@ -663,7 +672,8 @@ export class FollowupWorker {
     const today = new Date(this.host.now()).toDateString();
     if (this.prunedDay === today) return;
     this.prunedDay = today;
-    await this.host.store.followups.marks.prune(this.host.now());
+    // plan 470 (Codex's critique): a reply's mark gone unread, a request that waited for its reading is back
+    if (await this.host.store.followups.marks.prune(this.host.now())) this.host.requestsAnswered();
     await this.host.store.followups.owed.marks.prune(this.host.now());
     await this.host.store.followups.prune(this.host.now());
     await this.retire();
@@ -753,7 +763,10 @@ export class FollowupWorker {
           held.add(s.threadId);
           continue;
         }
-        const next = await this.consider(s, generation);
+        // (the conversation as the reading found it: a merge meanwhile moved the mark, Codex code review)
+        const at = { threadId: s.threadId };
+        const next = await this.consider(s, generation, at);
+        if (next === "next") this.host.replyRead(at.threadId);
         if (next === "stop" || this.rewound) return;
         if (next === "hold") held.add(s.threadId);
         continue;
@@ -776,13 +789,14 @@ export class FollowupWorker {
     }
   }
 
-  private async consider(mark: SentMark, generation: AbortController): Promise<"next" | "hold" | "stop"> {
+  private async consider(mark: SentMark, generation: AbortController, at: { threadId: number }): Promise<"next" | "hold" | "stop"> {
     const { store } = this.host;
     const clearGeneration = store.followups.clearGeneration();
     const settings = await this.host.settings();
     if (!settings.followups.enabled) return "stop";
     // plan 320 §4.6: what it answers is from someone else by every device's accounts, so two devices ask alike
     const src = await store.followups.source(mark.messageId, { alsoOwn: await (this.host.promptIdentity?.() ?? localIdentity(store)) });
+    if (src) at.threadId = src.threadId;
     const drop = async () => {
       await store.followups.marks.consume(mark.messageId);
       return "next" as const;
@@ -1053,6 +1067,8 @@ export class FollowupWorker {
   private async failed(messageId: number, error: unknown, consume: () => Promise<void>): Promise<"next" | "hold" | "stop"> {
     if (error instanceof DailyLimitError || error instanceof MonthlyLimitError) {
       this.limited = new Date(this.host.now()).toDateString();
+      // plan 470: what waited for a reply's reading shows again till then (the status is the same; What matters reads it)
+      this.host.statusChanged(this.status());
       return "stop";
     }
     if (!(error instanceof AiError)) captureError(error instanceof Error ? new Error(error.name) : new Error("error"), { code: "ai.failed" });
