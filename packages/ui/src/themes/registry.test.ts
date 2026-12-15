@@ -27,6 +27,12 @@ describe("theme registry", () => {
     }
   });
 
+  // Codex's code review: a custom palette keeps its own field on the sidebar too (its keycaps, Settings' search)
+  it("a custom palette's own field is its sidebar's field", () => {
+    const custom = resolveCustomTheme({ id: "mine", name: "Mine", mode: "light", extends: "atelier-light", tokens: { field: "0.5 0.2 30 / 12%" } } as never);
+    expect(custom.tokens["sidebar-field"]).toBe(custom.tokens.field);
+  });
+
   it("has defaults for both modes", () => {
     expect(builtinTheme(DEFAULT_THEME.light)?.mode).toBe("light");
     expect(builtinTheme(DEFAULT_THEME.dark)?.mode).toBe("dark");

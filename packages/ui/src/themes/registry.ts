@@ -327,9 +327,9 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   def("sidebar-muted", () => o("muted-foreground"));
   def("sidebar-count", () => o("unread-ink"));
   def("sidebar-destructive-ink", () => o("destructive-ink"));
-  // a field or a key on the sidebar: the field's wash of the sidebar's ink (the page's ink in every palette before plan 465,
-  // so the page's own field there)
-  def("sidebar-field", () => withAlpha(o("sidebar-accent-foreground"), FIELD_WASH));
+  // a field or a key on the sidebar: the page's field (a custom palette's own included, Codex's code review); a palette
+  // whose sidebar is another lightness sets the field's wash of its sidebar's ink
+  def("sidebar-field", () => o("field"));
   // a quiet (ghost) button's hover and open fill on the sidebar
   def("sidebar-ghost", () => o("muted"));
   // a dot on the sidebar that marks something waiting (the Ask row's): the unread dot's own colour
@@ -861,6 +861,8 @@ export const THEMES: readonly Theme[] = [
       "sidebar-unread": "#FFE59C",
       "sidebar-destructive-ink": "#FFB4A9",
       "sidebar-ghost": "#13573B",
+      // the field's wash of the sidebar's white ink (the page's field is a dark wash, lost on the green)
+      "sidebar-field": "1 0 0 / 7%",
       "sidebar-ring": "#FFE59C",
       "menu-highlight": "#DDEDE2",
       "draft-foreground": "#154B36",
@@ -915,6 +917,8 @@ export const THEMES: readonly Theme[] = [
       "sidebar-primary-ink": "#8F0C28",
       "sidebar-muted": "#284F40",
       "sidebar-count": "#8F0C28",
+      // the field's wash of the sidebar's own ink
+      "sidebar-field": "0.322 0.07 162.2 / 7%",
       "sidebar-ring": "#8F0C28",
       "menu-highlight": "#D7EDE4",
       "draft-foreground": "#06482F",
