@@ -2,7 +2,7 @@ import { dateStyle, type IcsTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 
 /**
- * Plans 464 and 466: when an invitation's event is, as its line says it, on every host. The time is the reader's (where
+ * Plans 464 and 467: when an invitation's event is, as its line says it, on every host. The time is the reader's (where
  * the device is); `elsewhere` says the event's own zone keeps another clock then, so the line can say "your time" (the
  * email's body may give the other). A date is the same day everywhere, and a floating time the same clock time
  * (RFC 5545 §3.3.5), so neither is elsewhere. A zone Terno can't resolve is said as written, with its name, rather than

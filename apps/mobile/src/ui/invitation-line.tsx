@@ -13,7 +13,7 @@ import { type } from "./type";
 const ANSWER_LABEL = { accepted: "invitation.accept", tentative: "invitation.maybe", declined: "invitation.decline" } as const;
 
 /**
- * Plan 466: the desktop's invitation line (plan 464, the owner's review) above a message's body on the phone, with the
+ * Plan 467: the desktop's invitation line (plan 464, the owner's review) above a message's body on the phone, with the
  * same rules (`invitationLine`): when the event is in your time, and Accept, Maybe and Decline where Terno's email answer
  * is the one that counts. The body says what, where and who. Two rows, a phone being narrow: when, then the answers as
  * the Inbox's soft pills (a radio group), wrapping at large text; one line each for what else it has to say; a hairline

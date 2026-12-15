@@ -7,7 +7,7 @@ import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 
 /**
- * Plans 464 and 466: the invitation lines of the conversations open in this window, on the shared engine
+ * Plans 464 and 467: the invitation lines of the conversations open in this window, on the shared engine
  * (`@terno/client/invitations`, which says when a conversation is read and what a line says): this host keeps what's
  * shown in a zustand store, says what the engine has to say in the snack, and reads again on a reconnection.
  */

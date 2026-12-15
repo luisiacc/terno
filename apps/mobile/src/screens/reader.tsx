@@ -259,7 +259,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
   const last = messages[messages.length - 1];
   // plan 380 §4 and 462 §5: the summary under the subject, the reply answers under the last message (null `ai`: a preview)
   const readerAi = useReaderAi(data, draftsRead ? drafts : null, ai, draftsFailed);
-  // plan 466: its invitations read when it's really opened and in front, again as it comes back into view (Codex's critique 3, 4)
+  // plan 467: its invitations read when it's really opened and in front, again as it comes back into view (Codex's critique 3, 4)
   const inFront = useShown();
   useInvitationsRead(client, thread.id, conversationInvitationKey(messages), !inert && inFront);
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;
@@ -397,7 +397,7 @@ function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, s
       {!lead && <MessageHeader message={message} open={open} toggle={toggle} personTab={personTab} mine={mine} inert={inert} icon={icon} />}
       {open && (
         <Animated.View entering={fades ? OPENS : undefined} style={!lead && styles.body}>
-          {/* plan 466: an invitation's line, never in a preview */}
+          {/* plan 467: an invitation's line, never in a preview */}
           {!inert && <InvitationLines message={message} />}
           {message.bodyHtml ? <MailFrame message={message} spam={spam} remoteImages={remoteImages} appearance={appearance} onLink={onLink} /> : <PlainBody text={message.bodyText ?? message.snippet} />}
           {files.length > 0 && <Files message={message} files={files} />}

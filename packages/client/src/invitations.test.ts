@@ -1,5 +1,5 @@
 /**
- * Plans 464 and 466: one read a conversation however many of its messages carry an invitation, again only when one of
+ * Plans 464 and 467: one read a conversation however many of its messages carry an invitation, again only when one of
  * them changes or an answer's send moves on, and an answer's view as the backend gives it back; on a fake connection, as
  * every host uses it.
  */
@@ -62,7 +62,7 @@ describe("the invitations engine", () => {
     const key = invitationKey({ id: 1, attachments: [ics] });
     expect(key).not.toBeNull();
     expect(invitationKey({ id: 1, attachments: [ics], isTrash: true })).not.toBe(key);
-    // a conversation's: every message's parts, so a folded one changing changes it (plan 466, Codex's critique 5)
+    // a conversation's: every message's parts, so a folded one changing changes it (plan 467, Codex's critique 5)
     const pdf = { id: 2, attachments: [{ id: 3, filename: "a.pdf", mime: "application/pdf", size: 1 }] };
     expect(conversationInvitationKey([pdf])).toBeNull();
     const both = conversationInvitationKey([{ id: 1, attachments: [ics] }, { id: 2, attachments: [{ ...ics, id: 11, assetId: undefined }] }]);
@@ -147,7 +147,7 @@ describe("the invitations engine", () => {
     expect(reads()).toBe(2);
   });
 
-  it("reads nothing for a conversation no one shows: not after a send, a reconnection or an answer, and again once it shows (plan 466, Codex's code review, 1)", async () => {
+  it("reads nothing for a conversation no one shows: not after a send, a reconnection or an answer, and again once it shows (plan 467, Codex's code review, 1)", async () => {
     reply = (method) => (method === "invitations.answer" ? view({ answer: "accepted", delivery: "sending", opId: "op-1" }) : [view({ opId: "op-1", delivery: "sending", answer: "accepted" })]);
     const release = engine.watch(7);
     await tick();
@@ -166,7 +166,7 @@ describe("the invitations engine", () => {
     expect(reads()).toBe(2);
   });
 
-  it("asks in one render are one read, and an unfolded message's ask later is another (plan 466, Codex's code review, 2)", async () => {
+  it("asks in one render are one read, and an unfolded message's ask later is another (plan 467, Codex's code review, 2)", async () => {
     // the conversation and its open line watch together
     engine.watch(7);
     engine.watch(7);
@@ -179,7 +179,7 @@ describe("the invitations engine", () => {
     expect(reads()).toBe(2);
   });
 
-  it("starts no read asked for just before it stopped or was let go (plan 466, Codex's code review, 1)", async () => {
+  it("starts no read asked for just before it stopped or was let go (plan 467, Codex's code review, 1)", async () => {
     engine.watch(7);
     engine.stop();
     await tick();
@@ -301,7 +301,7 @@ describe("invitationLine: what a line says, on every host (plan 464, the owner's
     expect(line(at({ organizer: { name: null, email: "sam@example.org" } }))?.notes).toEqual(["Your answer goes to sam@example.org."]);
   });
 
-  it("goes by the message's place now, not the last read's: nothing in Spam, no answers in Trash (plan 466, Codex's critique 6)", () => {
+  it("goes by the message's place now, not the last read's: nothing in Spam, no answers in Trash (plan 467, Codex's critique 6)", () => {
     expect(line(at(), { isSpam: true })).toBeNull();
     expect(line(at(), { isTrash: true })).toBeNull();
     expect(line(at({ answer: "accepted", delivery: "failed" }), { isTrash: true })).toMatchObject({ canAnswer: false, notes: ["Your answer wasn’t sent."] });
@@ -312,7 +312,7 @@ describe("invitationLine: what a line says, on every host (plan 464, the owner's
     }
   });
 
-  it("nothing for a part the message no longer has, whatever the last read kept (plan 466, Codex's code review, 3)", () => {
+  it("nothing for a part the message no longer has, whatever the last read kept (plan 467, Codex's code review, 3)", () => {
     expect(line(at(), { attachments: [] })).toBeNull();
     expect(line(at(), { attachments: [{ ...ics, id: 11 }] })).toBeNull();
     expect(line(at(), { attachments: [{ ...ics, mime: "application/pdf", filename: "a.pdf" }] })).toBeNull();

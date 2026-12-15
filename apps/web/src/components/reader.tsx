@@ -676,7 +676,7 @@ type Fold = ReturnType<typeof useFold>;
 function Conversation({ threadId, messages, fold, icons, people, headless }: { threadId: number; messages: MessageDetail[]; fold: Fold; icons: boolean; people: boolean; headless: boolean }) {
   const marks = useBodyMatch();
   renderProbe("Conversation");
-  // plan 466: its invitations read on showing, and again when any message's calendar parts or place change
+  // plan 467: its invitations read on showing, and again when any message's calendar parts or place change
   useInvitationsRead(threadId, conversationInvitationKey(messages));
   const { isOpen, toggle, reveal, revealed, current, leaveCurrent } = fold;
   const days = new Map<string, number>();

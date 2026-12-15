@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 /**
- * Plan 466: the phone as the shared engine's host, its hooks mounted for real (Codex's code review, 8). It reads when
+ * Plan 467: the phone as the shared engine's host, its hooks mounted for real (Codex's code review, 8). It reads when
  * the reader is really opened and in front, again when it comes back, never on a re-render, and lets go when it leaves
  * (review, 1). Its one engine is the open mailbox's (Codex's critique 2): another mailbox's client starts its own and
  * stops the last, a switch stops it, and nothing of one mailbox shows, or is said, in the next.

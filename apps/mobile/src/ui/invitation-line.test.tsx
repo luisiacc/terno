@@ -5,7 +5,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 /**
- * Plan 466: the phone's invitation line, rendered by hand (its rules are `@terno/client/invitations`' tests): the answers
+ * Plan 467: the phone's invitation line, rendered by hand (its rules are `@terno/client/invitations`' tests): the answers
  * a radio group of three soft pills, the shown one checked; none while one is on its way; what it has to say instead.
  */
 vi.mock("react-native", () => ({ StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));

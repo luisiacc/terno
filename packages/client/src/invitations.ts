@@ -5,7 +5,7 @@ import { eventWhen, type EventWhen } from "./invitation-time";
 import type { RpcLike } from "./rpc";
 
 /**
- * Plans 464 and 466: an invitation's line above its message, for every host (moved from the web for the phone). What a
+ * Plans 464 and 467: an invitation's line above its message, for every host (moved from the web for the phone). What a
  * line says is `invitationLine`'s; when a conversation's invitations are read is the engine's (`invitations`). The host
  * keeps what's shown in a cell it draws from (the web's zustand store, the phone's `cell`) and says what the engine has
  * to say (`sent`, `error`).
@@ -23,7 +23,7 @@ export function invitationKey(m: Placed): string | null {
 
 /**
  * The same for a whole conversation: the backend reads every message's parts together, so a folded one changing (a
- * cancellation's part arriving) changes what the open one says (plan 466, Codex's critique 5). Null: none has a part.
+ * cancellation's part arriving) changes what the open one says (plan 467, Codex's critique 5). Null: none has a part.
  */
 export function conversationInvitationKey(messages: readonly Placed[]): string | null {
   const keys = messages.map(invitationKey).filter((k): k is string => k !== null);

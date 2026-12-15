@@ -1,4 +1,6 @@
-# Plan 466: answer invitations on the phone too
+# Plan 467: answer invitations on the phone too
+
+Written as plan 466. The number was taken on main meanwhile (`466-phone-newsletter-swipe-archive.md`), so this is 467.
 
 ## The request
 

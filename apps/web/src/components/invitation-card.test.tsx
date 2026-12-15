@@ -41,7 +41,7 @@ function show(v: InvitationView, pending: ReadonlyMap<string, InvitationAnswer> 
   return { line, notes, answers: host.querySelector('[role="group"]') };
 }
 
-it("plans 464 and 466: a line drawn from what was read, as the shared rules say (their cases: @terno/client/invitations' tests)", () => {
+it("plans 464 and 467: a line drawn from what was read, as the shared rules say (their cases: @terno/client/invitations' tests)", () => {
   const mine = show(view());
   expect(mine.line).not.toBeNull();
   expect(mine.answers?.getAttribute("aria-label")).toBe("Your answer");
@@ -53,12 +53,12 @@ it("plans 464 and 466: a line drawn from what was read, as the shared rules say 
   expect(show(view({ organizer: { name: "Sam Lee", email: "sam@example.org" } })).notes).toEqual(["Your answer goes to Sam Lee (sam@example.org)."]);
 });
 
-it("a message with a calendar part reads its conversation as it shows (unfolded), keyed by its own parts (plan 466, Codex's code review, 2)", () => {
+it("a message with a calendar part reads its conversation as it shows (unfolded), keyed by its own parts (plan 467, Codex's code review, 2)", () => {
   show(view());
   expect(watched).toHaveBeenLastCalledWith(7, expect.stringContaining("11/a1"));
 });
 
-it("an answer on its way shows at once and takes no other (plan 466, Codex's critique 7)", () => {
+it("an answer on its way shows at once and takes no other (plan 467, Codex's critique 7)", () => {
   const going = show(view(), new Map([["7:1:11", "tentative"]]));
   const pressed = [...going.answers!.querySelectorAll<HTMLElement>("button")].map((b) => b.getAttribute("aria-pressed"));
   expect(pressed).toEqual(["false", "true", "false"]);

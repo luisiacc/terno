@@ -121,7 +121,7 @@ describe("plan 419 §2, plan 437 §4: the pills", () => {
     expect(onChoose).toHaveBeenCalledWith("newsletters");
   });
 
-  it("an answer among answers (plan 466): a radio, checked to VoiceOver, saying what it's an answer to, and not to be pressed while disabled", () => {
+  it("an answer among answers (plan 467): a radio, checked to VoiceOver, saying what it's an answer to, and not to be pressed while disabled", () => {
     const onChoose = vi.fn();
     const radio = (on: boolean, disabled: boolean) => [...elements(Pill({ tab: { key: "accepted", label: "Accept", count: 0 }, on, onChoose, role: "radio", disabled, hint: "Your answer" }))].find((e) => e.type === "Pressable")!;
     expect(radio(true, false).props).toMatchObject({ accessibilityRole: "radio", accessibilityLabel: "Accept", accessibilityHint: "Your answer", accessibilityState: { checked: true, selected: true, disabled: false }, disabled: false });

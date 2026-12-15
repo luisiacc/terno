@@ -1,5 +1,5 @@
 /**
- * Plans 464 and 466: the line's when, in the reader's zone, and whether the event's own clock differs; with Intl's
+ * Plans 464 and 467: the line's when, in the reader's zone, and whether the event's own clock differs; with Intl's
  * formatRange and without (Hermes, the phone).
  */
 import { setLocale } from "@terno/i18n";

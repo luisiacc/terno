@@ -35,7 +35,7 @@ export async function putAwayForSwitch(): Promise<string | null> {
   clearOpenedAttachments();
   codeHandoff.clear();
   clearAsk();
-  // plan 466: its invitations, and nothing said of an answer that settles after
+  // plan 467: its invitations, and nothing said of an answer that settles after
   stopInvitations();
   return null;
 }

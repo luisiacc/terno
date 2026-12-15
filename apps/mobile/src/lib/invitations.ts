@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { snack } from "../ui/snack-store";
 
 /**
- * Plan 466: the phone as a host of the shared invitations engine (`@terno/client/invitations`: when a conversation's
+ * Plan 467: the phone as a host of the shared invitations engine (`@terno/client/invitations`: when a conversation's
  * invitations are read, and what a line says). One engine, the open mailbox's client's: asking for another client's stops
  * the last one, and so does a mailbox switch (`stopInvitations`), so nothing of one mailbox shows or is said in another,
  * not even an answer that settles after (Codex's critique 2). Its engine runs in the app, so there's no reconnection.

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plans 464 and 466: the web as a host of the shared invitations engine (whose rules are `@terno/client/invitations`'s
+ * Plans 464 and 467: the web as a host of the shared invitations engine (whose rules are `@terno/client/invitations`'s
  * tests): its store, its snack, and a reconnection reading again through the client's own `onAttach`, bound.
  */
 import type { InvitationView } from "@terno/core";

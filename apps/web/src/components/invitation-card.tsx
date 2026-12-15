@@ -10,7 +10,7 @@ const ANSWER_LABEL = { accepted: "invitation.accept", tentative: "invitation.may
 type Shown = Pick<MessageDetail, "id" | "threadId" | "from" | "attachments" | "isTrash" | "isSpam">;
 
 /**
- * Plans 464 and 466 (the owner's review): one line above a message's body, only where Terno's email answer is the one
+ * Plans 464 and 467 (the owner's review): one line above a message's body, only where Terno's email answer is the one
  * that counts: when the event is in the reader's time, and Accept, Maybe and Decline. The body already says what, where
  * and who, so the line doesn't repeat it; what shows is `invitationLine`'s, shared with the phone. The conversation reads
  * its invitations, and so does a message with a calendar part as it unfolds (`useInvitationsRead`); this draws what was read. An answer can't be taken back, only changed (as Mail
