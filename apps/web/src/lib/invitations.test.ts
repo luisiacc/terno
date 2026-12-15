@@ -24,7 +24,6 @@ vi.mock("~/rpc/connection", () => ({
       listeners.set(event, fn);
       return () => {};
     },
-    onAttach: () => () => {},
   },
 }));
 
@@ -55,24 +54,43 @@ describe("invitation cards in the window", () => {
     expect(invitationKey({ id: 1, attachments: [ics], isTrash: true })).not.toBe(key);
   });
 
-  it("reads a conversation once for all of its messages, and again only when one changes", async () => {
-    needInvitations(7, "1:a");
-    needInvitations(7, "2:b");
+  it("reads a conversation once for all of its messages, and again each time it shows (Codex code review #7)", async () => {
+    needInvitations(7);
+    needInvitations(7);
     await tick();
     expect(reads()).toBe(1);
     expect(useInvitations.getState().byThread.get(7)).toHaveLength(1);
-    needInvitations(7, "1:a");
-    await tick();
-    expect(reads()).toBe(1);
-    // the message went to Trash: its key changed
-    needInvitations(7, "1:a:t");
+    // shown again (back from Trash, reopened after a cancellation was read elsewhere): what's kept shows, then what's true
+    reply = () => [view({ status: "wasCancelled", canAnswer: false })];
+    needInvitations(7);
+    expect(useInvitations.getState().byThread.get(7)?.[0]?.status).toBe("open");
     await tick();
     expect(reads()).toBe(2);
+    expect(useInvitations.getState().byThread.get(7)?.[0]?.status).toBe("wasCancelled");
+  });
+
+  it("keeps one read in flight a conversation; one asked meanwhile follows it, and the newest is what shows (Codex code review #8)", async () => {
+    let release: (() => void) | null = null;
+    let n = 0;
+    reply = () => {
+      const i = ++n;
+      return i === 1 ? new Promise((r) => (release = () => r([view({ sequence: 1 })]))) : [view({ sequence: 2 })];
+    };
+    needInvitations(7);
+    await tick();
+    needInvitations(7);
+    await tick();
+    expect(reads()).toBe(1);
+    release!();
+    await tick();
+    await tick();
+    expect(reads()).toBe(2);
+    expect(useInvitations.getState().byThread.get(7)?.[0]?.sequence).toBe(2);
   });
 
   it("reads again when a send a card shows moves on, not for other sends", async () => {
     reply = () => [view({ opId: "op-1", delivery: "sending", answer: "accepted" })];
-    needInvitations(7, "1:a");
+    needInvitations(7);
     await tick();
     listeners.get("op")?.({ id: "op-2", kind: "send", state: "succeeded" });
     await tick();
@@ -83,20 +101,27 @@ describe("invitation cards in the window", () => {
   });
 
   it("keeps a bounded few conversations", async () => {
-    for (let id = 1; id <= 20; id++) needInvitations(id, `${id}:a`);
+    for (let id = 1; id <= 20; id++) needInvitations(id);
     await tick();
     expect(useInvitations.getState().byThread.size).toBeLessThanOrEqual(12);
     expect(useInvitations.getState().byThread.has(20)).toBe(true);
   });
 
-  it("takes the card an answer gives back and says where the answer goes; a refusal is said and the card read again", async () => {
-    needInvitations(7, "1:a");
+  it("takes the card an answer gives back, says where the answer goes, and reads again after (a send that settled first is caught)", async () => {
+    needInvitations(7);
     await tick();
-    reply = (method) => (method === "invitations.answer" ? view({ answer: "accepted", delivery: "sending", opId: "op-1" }) : [view()]);
+    // the send fails before the card ever knew its op: the read after the answer says so
+    reply = (method) => (method === "invitations.answer" ? view({ answer: "accepted", delivery: "sending", opId: "op-1" }) : [view({ answer: null, delivery: "failed", opId: "op-1" })]);
     await answerInvitation(7, view(), "accepted");
-    expect(calls.at(-1)).toMatchObject({ method: "invitations.answer", params: { threadId: 7, messageId: 1, attachmentId: 10, uid: "u1", recurrenceId: null, sequence: 0, stamp: "20261214T100000Z", answer: "accepted" } });
-    expect(useInvitations.getState().byThread.get(7)?.[0]?.answer).toBe("accepted");
+    expect(calls.find((c) => c.method === "invitations.answer")).toMatchObject({ params: { threadId: 7, messageId: 1, attachmentId: 10, uid: "u1", recurrenceId: null, sequence: 0, stamp: "20261214T100000Z", answer: "accepted" } });
     expect(useSnack.getState().current?.message).toBe("Accepted. Sending your answer to Ana.");
+    await tick();
+    expect(useInvitations.getState().byThread.get(7)?.[0]?.delivery).toBe("failed");
+  });
+
+  it("says a refusal in the backend's words and reads the card again", async () => {
+    needInvitations(7);
+    await tick();
     reply = (method) => {
       if (method === "invitations.answer") throw new Error("This invitation changed. Look at it again.");
       return [view({ sequence: 1 })];

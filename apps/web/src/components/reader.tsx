@@ -557,7 +557,7 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
           <div className={cn("pb-4", headless ? "pt-3" : "pt-2")}>
             <InvitationCards message={m} />
             {m.bodyHtml ? (
-              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} />
+              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} fullHeader={<InvitationCards message={m} />} />
             ) : m.bodyText !== null ? (
               <TextBody text={m.bodyText} marks={marks} quotes={quotes} accountId={m.accountId} />
             ) : (

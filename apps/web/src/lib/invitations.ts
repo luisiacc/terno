@@ -5,18 +5,18 @@ import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 
 /**
- * Plan 460: the invitation cards of the conversations open in this window. Read on open (one `invitations.read` a
- * conversation, however many of its messages carry a calendar part), again when a message of it changes what the
- * backend would say (a new part, a move to or from Trash), and when a send it shows the progress of moves on (the `op`
- * event): never on a timer and never for the list. A bounded few conversations are kept, so going back is instant.
+ * Plan 460: the invitation cards of the conversations open in this window. Read whenever a message with a calendar part
+ * shows (one `invitations.read` a conversation, however many of its messages carry one), so a conversation opened again
+ * shows what's kept at once and then what's true now (a cancellation read elsewhere since, a send that settled); again
+ * when a message's parts or place change (a part arriving, a move to or from Trash), when a send a card waits on moves on
+ * (the `op` event), and after an answer. One read in flight a conversation, the newest asked for last: never on a timer,
+ * never for the list. A bounded few conversations are kept.
  */
 
 interface Entry {
-  /** what each message asked for, by its parts and place: the views answer these */
-  asked: Set<string>;
   views: readonly InvitationView[] | null;
   loading: boolean;
-  /** a message asked for something the read in flight didn't */
+  /** asked again while a read was in flight: one more when it ends */
   again: boolean;
 }
 
@@ -49,46 +49,39 @@ function listen(): void {
   // an answer's send moved on: its card says so (sent, failed, not sure)
   client.on("op", (op) => {
     if (op.kind !== "send") return;
-    for (const [threadId, e] of entries) if (e.views?.some((v) => v.opId === op.id)) void load(threadId);
-  });
-  // another backend (a reconnect): what was read may not hold
-  client.onAttach(() => {
-    for (const e of entries.values()) e.asked.clear();
+    for (const [threadId, e] of entries) if (e.views?.some((v) => v.opId === op.id)) refresh(threadId);
   });
 }
 
-/** A message with a calendar part is on screen: its conversation's cards are read, once for all its messages. */
-export function needInvitations(threadId: number, key: string): void {
+/** A message with a calendar part shows (or its parts or place changed): its conversation is read, once for all its messages. */
+export function needInvitations(threadId: number): void {
   listen();
   let e = entries.get(threadId);
-  if (e?.asked.has(key)) {
-    // the most recently shown is the last let go
-    entries.delete(threadId);
-    entries.set(threadId, e);
-    return;
+  if (e) entries.delete(threadId);
+  else e = { views: null, loading: false, again: false };
+  // the most recently shown is the last let go
+  entries.set(threadId, e);
+  for (const id of entries.keys()) {
+    if (entries.size <= KEEP) break;
+    if (id !== threadId) entries.delete(id);
   }
-  if (!e) {
-    e = { asked: new Set(), views: null, loading: false, again: false };
-    entries.set(threadId, e);
-    for (const id of entries.keys()) {
-      if (entries.size <= KEEP) break;
-      if (id !== threadId) entries.delete(id);
-    }
-  }
-  e.asked.add(key);
+  refresh(threadId);
+}
+
+/** Reads a conversation's cards: now, or once the read in flight ends (so the last answer published is the newest). */
+function refresh(threadId: number): void {
+  const e = entries.get(threadId);
+  if (!e) return;
   if (e.loading) {
     e.again = true;
     return;
   }
-  // the other messages of the same render ask before it goes
   e.loading = true;
-  queueMicrotask(() => void load(threadId));
+  // the other messages of the same render ask before it goes
+  queueMicrotask(() => void load(threadId, e));
 }
 
-async function load(threadId: number): Promise<void> {
-  const e = entries.get(threadId);
-  if (!e) return;
-  e.loading = true;
+async function load(threadId: number, e: Entry): Promise<void> {
   e.again = false;
   try {
     const views = await client.call("invitations.read", { threadId });
@@ -96,10 +89,10 @@ async function load(threadId: number): Promise<void> {
     e.views = views;
     publish();
   } catch {
-    // the card stays as it was (or absent): the file tile is still there to open
+    // the card stays as it was (or absent: the file tile is still there to open); the next showing reads again
   } finally {
     e.loading = false;
-    if (e.again && entries.get(threadId) === e) void load(threadId);
+    if (e.again && entries.get(threadId) === e) refresh(threadId);
   }
 }
 
@@ -110,7 +103,10 @@ function replace(threadId: number, view: InvitationView): void {
   publish();
 }
 
-/** Answers the card as it shows: the backend refuses when the invitation changed under it, and the card is read again. */
+/**
+ * Answers the card as it shows: the backend refuses when the invitation changed under it. Either way the conversation is
+ * read again after, so a send that settled before the card knew its op (or a read that crossed the answer) is caught.
+ */
 export async function answerInvitation(threadId: number, v: InvitationView, answer: InvitationAnswer): Promise<void> {
   try {
     const now = await client.call("invitations.answer", { threadId, messageId: v.messageId, attachmentId: v.attachmentId, uid: v.uid, recurrenceId: v.recurrenceId, sequence: v.sequence, stamp: v.stamp, answer });
@@ -118,7 +114,8 @@ export async function answerInvitation(threadId: number, v: InvitationView, answ
     if (now.delivery === "sending" || now.delivery === "sent") snack(t(`invitation.sent.${answer}`, { name: v.organizer?.name || v.organizer?.email || "" }));
   } catch (error) {
     snack.error(error instanceof Error ? error.message : String(error));
-    void load(threadId);
+  } finally {
+    refresh(threadId);
   }
 }
 

@@ -18,8 +18,9 @@ const URL = /\bhttps?:\/\/[^\s<>"]+/i;
  */
 export function InvitationCards({ message }: { message: Pick<MessageDetail, "id" | "threadId" | "attachments" | "isTrash" | "isSpam"> }) {
   const key = invitationKey(message);
+  // on showing, and when its parts or place change (the key): never on a re-render
   useEffect(() => {
-    if (key) needInvitations(message.threadId, key);
+    if (key) needInvitations(message.threadId);
   }, [key, message.threadId]);
   const views = useInvitations((s) => s.byThread.get(message.threadId));
   if (!key || !views) return null;

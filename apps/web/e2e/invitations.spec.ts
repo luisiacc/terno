@@ -21,13 +21,16 @@ async function captured(server: { smtp: CapturedMail[] }, n: number): Promise<Ca
 test("an invitation's card: answered by email where that counts, details only in Gmail", async ({ app: page, server }) => {
   const store = server.backend.store, accounts = await store.accounts.list();
   const icloud = accounts.find((a) => a.email.endsWith("@icloud.com"))!, gmail = accounts.find((a) => a.kind === "gmail")!;
-  const deliver = async (accountId: number, email: string, id: string, subject: string) => {
+  const deliver = async (accountId: number, email: string, id: string, subject: string, bodyHtml: string | null = null) => {
     const ics = invite({ uid: `${id}@example.org`, summary: subject, start: ";TZID=Europe/Madrid:20270301T160000", end: ";TZID=Europe/Madrid:20270301T170000", attendees: [`ATTENDEE;CN=Luis;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${email}`], extra: ["LOCATION:https://meet.example.org/abc"] });
-    const { touched } = await store.sync.ingest([msg({ accountId, providerMsgId: id, rfcMessageId: `<${id}@example.org>`, subject: `Invitation: ${subject}`, from: { name: "Ana Ruiz", email: "ana.ruiz@example.org" }, to: [{ name: "Luis", email }], bodyText: "You're invited.", hasAttachments: true, attachments: [part(ics)] })], { applyFilters: false, now: Date.now(), classifier: null });
+    const { touched } = await store.sync.ingest([msg({ accountId, providerMsgId: id, rfcMessageId: `<${id}@example.org>`, subject: `Invitation: ${subject}`, from: { name: "Ana Ruiz", email: "ana.ruiz@example.org" }, to: [{ name: "Luis", email }], bodyText: "You're invited.", bodyHtml, hasAttachments: true, attachments: [part(ics)] })], { applyFilters: false, now: Date.now(), classifier: null });
     return touched[0]!;
   };
   const iThread = await deliver(icloud.id, icloud.email, "inv-icloud", "Roadmap review");
   const gThread = await deliver(gmail.id, gmail.email, "inv-gmail", "Budget sync");
+  // a long designed invitation, read in the full view
+  const tall = `<div>${Array.from({ length: 1400 }, (_, i) => `<p style="margin:0;height:20px">Agenda item ${i}</p>`).join("")}</div>`;
+  const tThread = await deliver(icloud.id, icloud.email, "inv-tall", "Offsite agenda", tall);
   await page.reload();
   const card = page.getByTestId("invitation-card");
 
@@ -70,6 +73,18 @@ test("an invitation's card: answered by email where that counts, details only in
     await card.getByTestId("invitation-declined").click();
     await page.waitForTimeout(300);
     expect(server.smtp).toHaveLength(2);
+  });
+
+  await scenario("a long invitation's full view keeps its card, answerable from the keyboard (Codex code review #15)", async () => {
+    await selectThread(page, tThread, 'subject:"Offsite agenda"');
+    await page.getByRole("button", { name: "Show full message", exact: true }).click();
+    const full = page.getByTestId("full-message");
+    await expect(full.getByTestId("invitation-title")).toHaveText("Offsite agenda");
+    await full.getByTestId("invitation-tentative").focus();
+    await page.keyboard.press("Enter");
+    await expect(full.getByTestId("invitation-tentative")).toHaveAttribute("aria-pressed", "true");
+    expect((await parseRaw((await captured(server, 3)).raw)).subject).toBe("Tentative: Offsite agenda");
+    await page.getByRole("button", { name: "Back to conversation", exact: true }).click();
   });
 
   await scenario("Gmail: the details and where to answer, without buttons", async () => {

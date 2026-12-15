@@ -1,6 +1,6 @@
 import { cidImageSources, type AttachmentInfo, type MessageDetail } from "@terno/core";
 import DOMPurify from "dompurify";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { frameHeight, rememberHeight } from "~/lib/frame-heights";
 import { installInputWay } from "~/lib/input-way";
 import { createPortal, flushSync } from "react-dom";
@@ -139,9 +139,9 @@ function paint(root: HTMLElement, look: MailLook): void {
   root.dataset.mail = look.mail;
 }
 
-export interface HtmlBodyProps { /** plan 158: a search's words (plan 317: or the find bar's phrase), marked in the loaded mail */ marks?: BodyMatch | null; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles; /** plan 351: the user's own mail (sent, held): its inline pictures show at once */ inlineImages?: boolean; /** plan 394: the earlier mail this one quotes, when the conversation holds it: answers written inside the history keep it in view */ quotes?: Pick<MessageDetail, "bodyHtml" | "bodyText"> | null }
+export interface HtmlBodyProps { /** plan 158: a search's words (plan 317: or the find bar's phrase), marked in the loaded mail */ marks?: BodyMatch | null; attachments?: AttachmentInfo[]; accountId?: number; html: string; messageId: number; /** spam never loads on its own, whatever the setting */ spam?: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; section?: boolean; onExit?: () => void; onSectionHeight?: (height: number) => boolean; hydrate?: (doc: Document, signal: AbortSignal) => Promise<void>; onHydrationError?: () => void; /** plan 188: the frame's name, whose message it is ("Message from Ana, …"); else "Message content" */ label?: string; /** plan 315: the whole mail's kept stylesheet, for a full view's section (its slice has none) */ styles?: MailStyles; /** plan 351: the user's own mail (sent, held): its inline pictures show at once */ inlineImages?: boolean; /** plan 394: the earlier mail this one quotes, when the conversation holds it: answers written inside the history keep it in view */ quotes?: Pick<MessageDetail, "bodyHtml" | "bodyText"> | null; /** plan 460: what sits above the message in its full view too (its invitation's card) */ fullHeader?: ReactNode }
 
-export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given, inlineImages = false, quotes }: HtmlBodyProps) {
+export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, appearance, attachments = [], accountId, section = false, onExit, onSectionHeight, hydrate, onHydrationError, label, styles: given, inlineImages = false, quotes, fullHeader }: HtmlBodyProps) {
   const ref = useRef<HTMLIFrameElement>(null);
   const loaded = useRef<{ markup: string; doc: Document; tabs: WeakMap<Node, string | null> } | null>(null);
   const hydrateRef = useRef(hydrate);
@@ -610,7 +610,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
       }}>{t("reader.full.show")}</button>}
       {view?.active === lease && view.target && createPortal(
         <FullMessageBoundary onClose={() => view.close(lease)} key={opening}>
-          <FullMessage source={source} html={visibleHtml} styles={styles} messageId={messageId} accountId={accountId} attachments={attachments} remoteImages={remoteImages} appearance={paper ? "paper" : appearance} onClose={() => view.close(lease)} controls={<>{inlineControl}{remoteControl}</>} copyText={() => { if (copiedText === null) throw new Error("Message selection is not ready"); return copiedText; }} />
+          <FullMessage source={source} html={visibleHtml} styles={styles} messageId={messageId} accountId={accountId} attachments={attachments} remoteImages={remoteImages} appearance={paper ? "paper" : appearance} onClose={() => view.close(lease)} controls={<>{fullHeader}{inlineControl}{remoteControl}</>} copyText={() => { if (copiedText === null) throw new Error("Message selection is not ready"); return copiedText; }} />
         </FullMessageBoundary>, view.target)}
     </div>
   );
