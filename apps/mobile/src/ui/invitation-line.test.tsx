@@ -14,7 +14,8 @@ vi.mock("./icon", () => ({ Icon: "Icon" }));
 vi.mock("./pill-tabs", () => ({ Pill: "Pill" }));
 vi.mock("./type", () => ({ type: { subhead: {}, footnote: {} } }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
-vi.mock("../lib/invitations", () => ({ answerInvitation: vi.fn(), useInvitations: () => ({ byThread: new Map(), pending: new Map() }) }));
+vi.mock("../lib/invitations", () => ({ answerInvitation: vi.fn(), useInvitations: () => ({ byThread: new Map(), pending: new Map() }), useInvitationsRead: vi.fn() }));
+vi.mock("../lib/use-shown", () => ({ useShown: () => true }));
 
 const { InvitationLine } = await import("./invitation-line");
 
@@ -48,17 +49,17 @@ it("says when, in your time, then the answers as a radio group of three pills, t
   const d = draw(line({ answer: "tentative" }));
   expect(d.when).toBe("Mon, Mar 1, 9:00 – 10:00 AM · your time");
   expect(d.group?.props.accessibilityLabel).toBe("Your answer");
-  expect(d.pills.map((p) => [(p.props.tab as { label: string }).label, p.props.role, p.props.on, p.props.disabled])).toEqual([
-    ["Accept", "radio", false, false],
-    ["Maybe", "radio", true, false],
-    ["Decline", "radio", false, false],
+  expect(d.pills.map((p) => [(p.props.tab as { label: string }).label, p.props.role, p.props.on, p.props.disabled, p.props.hint])).toEqual([
+    ["Accept", "radio", false, false, "Your answer"],
+    ["Maybe", "radio", true, false, "Your answer"],
+    ["Decline", "radio", false, false, "Your answer"],
   ]);
   (d.pills[2]!.props.onChoose as () => void)();
   expect(d.onAnswer).toHaveBeenCalledWith("declined");
 });
 
 it("takes no answer while one is on its way (Codex's critique 7)", () => {
-  expect(draw(line({ answer: "accepted" }), true).pills.every((p) => p.props.disabled === true)).toBe(true);
+  expect(draw(line({ answer: "accepted" }), true).pills.map((p) => p.props.disabled)).toEqual([true, true, true]);
 });
 
 it("says an update since in place of the answers, and its notes under it", () => {

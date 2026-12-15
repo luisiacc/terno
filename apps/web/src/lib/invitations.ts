@@ -1,5 +1,5 @@
-import { conversationInvitationKey, invitations, NO_INVITATIONS, type InvitationsState } from "@terno/client/invitations";
-import type { InvitationAnswer, InvitationView, MessageDetail } from "@terno/core";
+import { invitations, NO_INVITATIONS, type InvitationsState } from "@terno/client/invitations";
+import type { InvitationAnswer, InvitationView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect } from "react";
 import { create } from "zustand";
@@ -22,15 +22,13 @@ const engine = invitations({
   error: (message) => snack.error(message),
 });
 
-/** A conversation with a calendar part shows (or one of its messages' parts or places changed): it's read, once for all. */
-export const needInvitations = (threadId: number): void => engine.need(threadId);
-
-/** A conversation's reader: its invitations read as it shows, and again when any message's calendar parts or place change. */
-export function useInvitationsRead(threadId: number, messages: readonly Pick<MessageDetail, "id" | "attachments" | "isTrash" | "isSpam">[]): void {
-  const key = conversationInvitationKey(messages);
-  useEffect(() => {
-    if (key) needInvitations(threadId);
-  }, [threadId, key]);
+/**
+ * A conversation's invitations read while it shows: the conversation watches with its messages' key (any calendar part
+ * or place changing: `conversationInvitationKey`), and each line with its own message's (`invitationKey`), so a message
+ * unfolded reads again, as the card's mount did before (Codex's code review, 2). Reads asked in one render are one.
+ */
+export function useInvitationsRead(threadId: number, key: string | null): void {
+  useEffect(() => (key ? engine.watch(threadId) : undefined), [threadId, key]);
 }
 
 export const answerInvitation = (threadId: number, v: InvitationView, answer: InvitationAnswer): Promise<void> => engine.answer(threadId, v, answer);

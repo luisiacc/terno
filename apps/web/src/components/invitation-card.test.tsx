@@ -8,7 +8,8 @@ import { afterEach, expect, it, vi } from "vitest";
 
 // the store is the real one, set by hand: no backend, no read in flight, so an absent line is a decision, not a wait
 const answered = vi.fn(async () => {});
-vi.mock("~/lib/invitations", async (real) => ({ ...(await real<typeof import("~/lib/invitations")>()), answerInvitation: answered }));
+const watched = vi.fn();
+vi.mock("~/lib/invitations", async (real) => ({ ...(await real<typeof import("~/lib/invitations")>()), answerInvitation: answered, useInvitationsRead: watched }));
 
 const { useInvitations } = await import("~/lib/invitations");
 const { InvitationCards } = await import("./invitation-card");
@@ -19,6 +20,7 @@ const root = createRoot(host);
 afterEach(() => {
   act(() => root.render(null));
   answered.mockClear();
+  watched.mockClear();
 });
 
 const START = Date.UTC(2027, 2, 1, 15);
@@ -29,7 +31,7 @@ const view = (over: Partial<InvitationView> = {}): InvitationView => ({
   status: "open", route: "email", canAnswer: true, answer: null, earlierAnswer: null, delivery: null, opId: null,
   ...over,
 });
-const message = { id: 1, threadId: 7, from: { name: "Ana Ruiz", email: "Ana.Ruiz@example.org" }, isTrash: false, isSpam: false } as never;
+const message = { id: 1, threadId: 7, from: { name: "Ana Ruiz", email: "Ana.Ruiz@example.org" }, attachments: [{ id: 11, filename: "invite.ics", mime: "text/calendar", size: 900, assetId: "a1" }], isTrash: false, isSpam: false } as never;
 
 function show(v: InvitationView, pending: ReadonlyMap<string, InvitationAnswer> = new Map()) {
   act(() => useInvitations.setState({ byThread: new Map([[7, [v]]]), pending }));
@@ -49,6 +51,11 @@ it("plans 464 and 466: a line drawn from what was read, as the shared rules say 
   expect(updated.answers).toBeNull();
   expect(updated.notes).toEqual(["This invitation was updated. Answer the newest one."]);
   expect(show(view({ organizer: { name: "Sam Lee", email: "sam@example.org" } })).notes).toEqual(["Your answer goes to Sam Lee (sam@example.org)."]);
+});
+
+it("a message with a calendar part reads its conversation as it shows (unfolded), keyed by its own parts (plan 466, Codex's code review, 2)", () => {
+  show(view());
+  expect(watched).toHaveBeenLastCalledWith(7, expect.stringContaining("11/a1"));
 });
 
 it("an answer on its way shows at once and takes no other (plan 466, Codex's critique 7)", () => {

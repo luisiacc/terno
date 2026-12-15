@@ -1,7 +1,7 @@
 import { cell } from "@terno/client/autosaved-list";
-import { conversationInvitationKey, invitations, NO_INVITATIONS, type Invitations, type InvitationsState } from "@terno/client/invitations";
+import { invitations, NO_INVITATIONS, type Invitations, type InvitationsState } from "@terno/client/invitations";
 import type { RpcLike } from "@terno/client/rpc";
-import type { InvitationAnswer, InvitationView, MessageDetail } from "@terno/core";
+import type { InvitationAnswer, InvitationView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useSyncExternalStore } from "react";
 import { snack } from "../ui/snack-store";
@@ -47,15 +47,14 @@ export function useInvitations(client: object): InvitationsState {
 }
 
 /**
- * A conversation's reader: its invitations read when it's really opened and in front (`active`: never a long press's
- * preview, nor the reader loaded under one, Codex's critique 3), again each time it comes back into view (another screen
- * may have read a cancellation meanwhile: critique 4), and when any message's calendar parts or place change (critique 5).
+ * A conversation's invitations read while it's really open and in front (`active`: never a long press's preview, nor the
+ * reader loaded under one, Codex's critique 3), again each time it comes back into view (another screen may have read a
+ * cancellation meanwhile: critique 4), and when a key changes. The conversation watches with its messages' key (any
+ * calendar part or place changing, critique 5: `conversationInvitationKey`), each line with its own message's
+ * (`invitationKey`), so a message unfolded reads again (Codex's code review, 2). Reads asked in one render are one.
  */
-export function useInvitationsRead(client: RpcLike, threadId: number, messages: readonly Pick<MessageDetail, "id" | "attachments" | "isTrash" | "isSpam">[], active: boolean): void {
-  const key = conversationInvitationKey(messages);
-  useEffect(() => {
-    if (key && active) engineOf(client).need(threadId);
-  }, [client, threadId, key, active]);
+export function useInvitationsRead(client: RpcLike, threadId: number, key: string | null, active: boolean): void {
+  useEffect(() => (key && active ? engineOf(client).watch(threadId) : undefined), [client, threadId, key, active]);
 }
 
 export const answerInvitation = (client: RpcLike, threadId: number, v: InvitationView, answer: InvitationAnswer): Promise<void> => engineOf(client).answer(threadId, v, answer);

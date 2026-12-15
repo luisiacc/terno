@@ -113,3 +113,21 @@ Codex's critique made 12 points against the code, and all are taken:
 12. **Large text:**
     - The pills wrap onto further rows (`flexWrap`) and keep 44-point targets (`hitSlop`), with notes wrapping freely.
     - The simulator check sets the largest accessibility size, in Spanish, with a long organizer address.
+
+## Codex code review
+
+`codex exec -s read-only` on `8fce75044..e7e7fbafb` returned eight findings. Seven were taken, each with a test that fails without its fix.
+
+1. **Reads went on after the reader closed.** An answer that settled, a send that moved on or a reconnection read the conversation again even when no screen showed it, and `invitations.read` notes the revisions it finds.
+   - The engine's `need` became `watch`, which returns a release. Only a conversation with a watcher is read again after an op, a reconnection or an answer; one let go is read when it next shows. A watched conversation is never evicted by the bound of 12.
+   - A read queued just before `stop()` or a release no longer goes out.
+   - Tests: the client engine (no read after leaving, none after stopping, kept past the bound while on screen) and the phone's hooks mounted for real (an op after the reader unmounts reads nothing).
+2. **Unfolding no longer read again.** The old web card read on mount. If the first read failed, opening a folded invitation later never tried again.
+   - Each line now watches with its own message's key, and the conversation watches with the conversation-wide one. Asks from one render join a read that hasn't started, so opening a conversation is still one read. This applies on both hosts; on the phone the line's watch also follows `useShown`.
+   - Tests: two watches in one render make one read and a later one makes another (client); the web card watches with its message's key.
+3. **A calendar part removed left its line.** `invitationLine` now takes the message's attachments, and it draws nothing for a view whose part the message no longer has (or no longer has as a calendar part). Tested in the client.
+4. **VoiceOver didn't name the group.** iOS reads no name for a radio group, so each answer pill now carries "Your answer" as its hint (`Pill`'s new `hint`). Tested on the real `Pill` and on the line.
+5. **An update or cancellation since showed in Trash.** In Trash a line now shows only an answer that didn't surely go, with no "updated" or "cancelled" text. Tested for both statuses, with and without a failed answer.
+6. **Not taken: a pressed pill dims to 70 %.** That is the shared `Pill`'s brief press feedback, which every pill row on plain backgrounds has. The resting state and the chosen state keep AA, and plan 454 changed it only on the cards' canvas, where the dimmed words fell under AA at rest.
+7. **The line test could pass with no pills.** It now asserts exactly three pills, each a radio with its hint and disabled state. `Pill`'s radio role, checked state, hint and disabled state are tested on the real component in `pill-tabs.test.tsx`.
+8. **The phone's hook tests mocked React's effect.** They now mount the real hooks in jsdom (the `use-shown.test.tsx` way). They check reads per render, going behind and coming back, a key change, the release on unmount, and the old engine's listener removed when another mailbox's client takes over or a switch stops it.

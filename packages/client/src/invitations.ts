@@ -12,6 +12,7 @@ import type { RpcLike } from "./rpc";
  */
 
 type Placed = Pick<MessageDetail, "id" | "attachments" | "isTrash" | "isSpam">;
+type Shown = Pick<MessageDetail, "from" | "attachments" | "isSpam" | "isTrash">;
 
 /** What would make the backend say differently of a message: its calendar parts and its place. Null: it has none. */
 export function invitationKey(m: Placed): string | null {
@@ -52,10 +53,12 @@ const OVERTAKEN = { updated: "invitation.status.updated", wasCancelled: "invitat
  * (never lost to a later state). Every other state its email says itself, and Gmail and Outlook hold the invitation in
  * their calendars. `sender`: the message's From address; `picked`: an answer on its way from this screen.
  */
-export function invitationLine(v: InvitationView, message: Pick<MessageDetail, "from" | "isSpam" | "isTrash">, picked: InvitationAnswer | null = null, now = Date.now()): InvitationLine | null {
-  const overtaken = v.status === "updated" || v.status === "wasCancelled";
+export function invitationLine(v: InvitationView, message: Shown, picked: InvitationAnswer | null = null, now = Date.now()): InvitationLine | null {
+  // the message as it is now, not as the last read found it (Codex's critique 6): a part it no longer has shows nothing
+  // (Codex's code review, 3), Spam shows nothing, and Trash only an answer that didn't surely go (review, 5)
+  if (!message.attachments.some((a) => a.id === v.attachmentId && isCalendarPart(a))) return null;
+  const overtaken = !message.isTrash && (v.status === "updated" || v.status === "wasCancelled");
   const unsure = v.delivery === "failed" || v.delivery === "uncertain";
-  // the message's place as it is now, not as the last read found it (Codex's critique 6): Spam shows nothing, Trash answers nothing
   if (message.isSpam || v.route !== "email" || v.you === null) return null;
   const canAnswer = v.canAnswer && !message.isTrash;
   if (!((canAnswer && v.status === "open") || overtaken || unsure)) return null;
@@ -92,8 +95,11 @@ export interface InvitationsHost {
 }
 
 export interface Invitations {
-  /** A message with a calendar part shows (or its parts or place changed): its conversation is read, once for all its messages. */
-  need(threadId: number): void;
+  /**
+   * A conversation with a calendar part shows (or a message with one unfolds, or their parts or place changed): it's read,
+   * once however many ask in the same render, and kept up to date until every watcher lets go (the returned function).
+   */
+  watch(threadId: number): () => void;
   /** Answers a line as it shows (nothing while another answer to it is on its way); the backend refuses when the invitation changed under it. */
   answer(threadId: number, view: InvitationView, answer: InvitationAnswer): Promise<void>;
   /** Forgets every conversation and stops listening. */
@@ -102,6 +108,10 @@ export interface Invitations {
 
 interface Entry {
   views: readonly InvitationView[] | null;
+  /** screens showing it: only these are read again after a send or a reconnection (Codex's code review, 1) */
+  watchers: number;
+  /** a read asked for this render, not yet gone: a later ask joins it */
+  queued: boolean;
   loading: boolean;
   /** asked again while a read was in flight: one more when it ends */
   again: boolean;
@@ -109,14 +119,15 @@ interface Entry {
   version: number;
 }
 
-/** how many conversations are kept: the most recently shown */
+/** how many conversations are kept: the most recently shown, and every one on screen */
 const KEEP = 12;
 
 /**
  * Read whenever a message with a calendar part shows (one `invitations.read` a conversation, however many of its messages
- * carry one), so a conversation opened again shows what's kept at once and then what's true now; again when a message's
- * parts or place change, when a send a line waits on moves on (the `op` event), on a reconnection, and after an answer.
- * One read in flight a conversation, the newest asked for last: never on a timer, never for the list.
+ * ask in the same render), so a conversation opened again shows what's kept at once and then what's true now; again when
+ * a message's parts or place change, and while it's on screen when a send a line waits on moves on (the `op` event), on
+ * a reconnection, and after an answer. A read notes the revisions it finds, so none is made for a conversation no one is
+ * looking at. One read in flight a conversation, the newest asked for last: never on a timer, never for the list.
  */
 export function invitations(host: InvitationsHost): Invitations {
   const entries = new Map<number, Entry>();
@@ -138,27 +149,34 @@ export function invitations(host: InvitationsHost): Invitations {
       host.rpc.on("op", (op) => {
         if (op.kind !== "send") return;
         // a read in flight may come back without the op it would have named: it reads once more after
-        for (const [threadId, e] of entries) if (e.loading || e.views?.some((v) => v.opId === op.id)) refresh(threadId);
+        for (const [threadId, e] of entries) if (e.watchers > 0 && (e.loading || e.views?.some((v) => v.opId === op.id))) refresh(threadId);
       }),
     );
     // back from a disconnection: what settled meanwhile (the lines on screen stay mounted, so nothing else asks)
-    if (host.onAttach) offs.push(host.onAttach(() => entries.forEach((_, threadId) => refresh(threadId))));
+    if (host.onAttach) offs.push(host.onAttach(() => entries.forEach((e, threadId) => e.watchers > 0 && refresh(threadId))));
   };
 
   /** now, or once the read in flight ends (so the last one published is the newest) */
   const refresh = (threadId: number) => {
     const e = entries.get(threadId);
-    if (!e || stopped) return;
+    if (!e || stopped || e.queued) return;
     if (e.loading) {
       e.again = true;
       return;
     }
     e.loading = true;
-    // the other messages of the same render ask before it goes
+    e.queued = true;
+    // the other messages of the same render ask before it goes, and join it
     queueMicrotask(() => void load(threadId, e));
   };
 
   const load = async (threadId: number, e: Entry) => {
+    e.queued = false;
+    // stopped, or let go, before it went (Codex's code review, 1): no read
+    if (stopped || entries.get(threadId) !== e) {
+      e.loading = false;
+      return;
+    }
     e.again = false;
     const version = e.version;
     try {
@@ -175,7 +193,8 @@ export function invitations(host: InvitationsHost): Invitations {
       // the line stays as it was (or absent: the file is still there to open); the next showing reads again
     } finally {
       e.loading = false;
-      if (e.again && entries.get(threadId) === e) refresh(threadId);
+      // the newest asked for, if it's still on screen: one that isn't is read when it shows again
+      if (e.again && e.watchers > 0 && entries.get(threadId) === e) refresh(threadId);
     }
   };
 
@@ -188,19 +207,27 @@ export function invitations(host: InvitationsHost): Invitations {
   };
 
   return {
-    need(threadId) {
-      if (stopped) return;
+    watch(threadId) {
+      if (stopped) return () => {};
       listen();
       let e = entries.get(threadId);
       if (e) entries.delete(threadId);
-      else e = { views: null, loading: false, again: false, version: 0 };
-      // the most recently shown is the last let go
+      else e = { views: null, watchers: 0, queued: false, loading: false, again: false, version: 0 };
+      e.watchers++;
+      // the most recently shown is the last let go, and none on screen is
       entries.set(threadId, e);
-      for (const id of entries.keys()) {
+      for (const [id, other] of entries) {
         if (entries.size <= KEEP) break;
-        if (id !== threadId) entries.delete(id);
+        if (other.watchers === 0) entries.delete(id);
       }
       refresh(threadId);
+      const watched = e;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        watched.watchers--;
+      };
     },
     async answer(threadId, v, answer) {
       const key = pendingKey(threadId, v);
@@ -219,8 +246,8 @@ export function invitations(host: InvitationsHost): Invitations {
         pending.delete(key);
         if (!stopped) {
           publish();
-          // a send that settled before the line knew its op, or a read that crossed the answer, is caught
-          refresh(threadId);
+          // a send that settled before the line knew its op, or a read that crossed the answer, is caught (left: when it shows again)
+          if ((entries.get(threadId)?.watchers ?? 0) > 0) refresh(threadId);
         }
       }
     },

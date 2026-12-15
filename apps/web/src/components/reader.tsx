@@ -3,6 +3,7 @@ import { backToDigest, useToday } from "~/state/today";
 import { digestMorph } from "~/lib/morph";
 import { useOpenedByKey } from "~/lib/input-way";
 import { useInvitationsRead } from "~/lib/invitations";
+import { conversationInvitationKey } from "@terno/client/invitations";
 import "~/lib/replies";
 import { folderName } from "~/lib/account-folders";
 import { ReaderAttachments, ThreadAttachments } from "./attachments";
@@ -676,7 +677,7 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
   const marks = useBodyMatch();
   renderProbe("Conversation");
   // plan 466: its invitations read on showing, and again when any message's calendar parts or place change
-  useInvitationsRead(threadId, messages);
+  useInvitationsRead(threadId, conversationInvitationKey(messages));
   const { isOpen, toggle, reveal, revealed, current, leaveCurrent } = fold;
   const days = new Map<string, number>();
   const messageDays: string[] = [];

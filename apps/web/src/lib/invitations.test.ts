@@ -6,7 +6,9 @@
 import type { InvitationView } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => {
   (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 });
@@ -34,7 +36,7 @@ vi.mock("~/rpc/connection", () => ({
 }));
 
 const { client } = (await import("~/rpc/connection")) as unknown as { client: { attached: Set<() => void> } };
-const { answerInvitation, needInvitations, useInvitations } = await import("./invitations");
+const { answerInvitation, useInvitations, useInvitationsRead } = await import("./invitations");
 const { useSnack, resetSnacks } = await import("./snack");
 
 const view = (over: Partial<InvitationView> = {}): InvitationView => ({
@@ -42,6 +44,15 @@ const view = (over: Partial<InvitationView> = {}): InvitationView => ({
   organizer: { name: "Ana", email: "ana@example.com" }, you: "sam@example.com", status: "open", route: "email", canAnswer: true, answer: null, earlierAnswer: null, delivery: null, opId: null, ...over,
 });
 const tick = () => new Promise((r) => setTimeout(r, 0));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const root = createRoot(document.createElement("div"));
+/** a conversation with a calendar part on screen */
+function Reader() {
+  useInvitationsRead(7, "k");
+  return null;
+}
+const open = () => act(async () => root.render(createElement(Reader)));
+afterEach(() => act(() => root.render(null)));
 const reads = () => calls.filter((c) => c.method === "invitations.read").length;
 
 beforeEach(() => {
@@ -53,7 +64,7 @@ beforeEach(() => {
 
 describe("invitations in the window", () => {
   it("keeps what's shown in its store, and reads again after a reconnection", async () => {
-    needInvitations(7);
+    await open();
     await tick();
     expect(useInvitations.getState().byThread.get(7)).toHaveLength(1);
     expect(client.attached.size).toBe(1);
@@ -63,7 +74,7 @@ describe("invitations in the window", () => {
   });
 
   it("says an answer on its way, and a refusal in the backend's words, in the snack", async () => {
-    needInvitations(7);
+    await open();
     await tick();
     reply = (method) => (method === "invitations.answer" ? view({ answer: "accepted", delivery: "sending", opId: "op-1" }) : [view()]);
     await answerInvitation(7, view(), "accepted");

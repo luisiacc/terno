@@ -121,6 +121,17 @@ describe("plan 419 §2, plan 437 §4: the pills", () => {
     expect(onChoose).toHaveBeenCalledWith("newsletters");
   });
 
+  it("an answer among answers (plan 466): a radio, checked to VoiceOver, saying what it's an answer to, and not to be pressed while disabled", () => {
+    const onChoose = vi.fn();
+    const radio = (on: boolean, disabled: boolean) => [...elements(Pill({ tab: { key: "accepted", label: "Accept", count: 0 }, on, onChoose, role: "radio", disabled, hint: "Your answer" }))].find((e) => e.type === "Pressable")!;
+    expect(radio(true, false).props).toMatchObject({ accessibilityRole: "radio", accessibilityLabel: "Accept", accessibilityHint: "Your answer", accessibilityState: { checked: true, selected: true, disabled: false }, disabled: false });
+    expect(radio(false, true).props).toMatchObject({ accessibilityState: { checked: false, selected: false, disabled: true }, disabled: true });
+    (radio(false, false).props.onPress as () => void)();
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    // a tab stays a tab, said selected, with no hint
+    expect(pressables("main")[0]!.props).toMatchObject({ accessibilityRole: "tab", accessibilityState: { selected: true }, accessibilityHint: undefined });
+  });
+
   it("says each pill's unread, and which is chosen", () => {
     expect(pressables("main").map((p) => [p.props.accessibilityLabel, (p.props.accessibilityState as { selected: boolean }).selected])).toEqual([["Inbox, 3", true], ["Newsletters", false]]);
   });

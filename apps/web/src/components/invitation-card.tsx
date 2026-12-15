@@ -1,22 +1,23 @@
-import { invitationLine, pendingKey, type InvitationLine } from "@terno/client/invitations";
+import { invitationKey, invitationLine, pendingKey, type InvitationLine } from "@terno/client/invitations";
 import { INVITATION_ANSWERS, type InvitationAnswer, type InvitationView, type MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { CalendarDays } from "@terno/ui/icons";
-import { answerInvitation, useInvitations } from "~/lib/invitations";
+import { answerInvitation, useInvitations, useInvitationsRead } from "~/lib/invitations";
 
 const ANSWER_LABEL = { accepted: "invitation.accept", tentative: "invitation.maybe", declined: "invitation.decline" } as const;
 
-type Shown = Pick<MessageDetail, "id" | "threadId" | "from" | "isTrash" | "isSpam">;
+type Shown = Pick<MessageDetail, "id" | "threadId" | "from" | "attachments" | "isTrash" | "isSpam">;
 
 /**
  * Plans 464 and 466 (the owner's review): one line above a message's body, only where Terno's email answer is the one
  * that counts: when the event is in the reader's time, and Accept, Maybe and Decline. The body already says what, where
  * and who, so the line doesn't repeat it; what shows is `invitationLine`'s, shared with the phone. The conversation reads
- * its invitations (`useInvitationsRead`); this draws what was read. An answer can't be taken back, only changed (as Mail
+ * its invitations, and so does a message with a calendar part as it unfolds (`useInvitationsRead`); this draws what was read. An answer can't be taken back, only changed (as Mail
  * and Calendar): a pick sends at once, and picking another later sends that.
  */
 export function InvitationCards({ message }: { message: Shown }) {
+  useInvitationsRead(message.threadId, invitationKey(message));
   const views = useInvitations((s) => s.byThread.get(message.threadId));
   const pending = useInvitations((s) => s.pending);
   if (!views) return null;

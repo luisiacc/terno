@@ -19,6 +19,7 @@ import { composer } from "../lib/composer";
 import { outsideSpace, readOnOpen } from "../lib/read-on-open";
 import { readerAnchor } from "../lib/reader-anchor";
 import { useInvitationsRead } from "../lib/invitations";
+import { conversationInvitationKey } from "@terno/client/invitations";
 import { useShown } from "../lib/use-shown";
 import { useSpace } from "../lib/space";
 import { messageOfParam, newCategoryHref, placeOfParam, type ListTab } from "../routes";
@@ -260,7 +261,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
   const readerAi = useReaderAi(data, draftsRead ? drafts : null, ai, draftsFailed);
   // plan 466: its invitations read when it's really opened and in front, again as it comes back into view (Codex's critique 3, 4)
   const inFront = useShown();
-  useInvitationsRead(client, thread.id, messages, !inert && inFront);
+  useInvitationsRead(client, thread.id, conversationInvitationKey(messages), !inert && inFront);
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;
   // each message keeps how it first showed: reading it (which this screen does) never folds it away
   const [shown, setShown] = useState(() => new Map(messages.map((m) => [m.id, opensAt(m)])));

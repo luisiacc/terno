@@ -58,9 +58,9 @@ export const RELEASE = [
  * shortest press), when the pill is already the chosen one (Codex's review of §11, 11).
  *
  * `role`: a tab among a screen's peers, or a radio among answers (plan 466's Accept, Maybe, Decline: checked to VoiceOver,
- * and `disabled` while one is on its way).
+ * and `disabled` while one is on its way); `hint`: what VoiceOver adds after a pause (what the choice is of).
  */
-export function Pill({ tab, on, onChoose, cards = false, role = "tab", disabled = false }: { tab: PillTab<string>; on: boolean; onChoose: () => void; cards?: boolean; role?: "tab" | "radio"; disabled?: boolean }) {
+export function Pill({ tab, on, onChoose, cards = false, role = "tab", disabled = false, hint }: { tab: PillTab<string>; on: boolean; onChoose: () => void; cards?: boolean; role?: "tab" | "radio"; disabled?: boolean; hint?: string }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const scale = useSharedValue(1);
@@ -77,6 +77,7 @@ export function Pill({ tab, on, onChoose, cards = false, role = "tab", disabled 
     <Pressable
       accessibilityRole={role}
       accessibilityLabel={said}
+      accessibilityHint={hint}
       accessibilityState={role === "radio" ? { checked: on, selected: on, disabled } : { selected: on }}
       disabled={disabled}
       onPressIn={() => {

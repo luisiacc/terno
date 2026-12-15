@@ -1,9 +1,10 @@
-import { invitationLine, pendingKey, type InvitationLine as Line } from "@terno/client/invitations";
+import { invitationKey, invitationLine, pendingKey, type InvitationLine as Line } from "@terno/client/invitations";
 import { INVITATION_ANSWERS, type InvitationAnswer, type MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
-import { answerInvitation, useInvitations } from "../lib/invitations";
+import { answerInvitation, useInvitations, useInvitationsRead } from "../lib/invitations";
+import { useShown } from "../lib/use-shown";
 import { usePalette } from "../theme";
 import { Icon } from "./icon";
 import { Pill } from "./pill-tabs";
@@ -16,10 +17,12 @@ const ANSWER_LABEL = { accepted: "invitation.accept", tentative: "invitation.may
  * same rules (`invitationLine`): when the event is in your time, and Accept, Maybe and Decline where Terno's email answer
  * is the one that counts. The body says what, where and who. Two rows, a phone being narrow: when, then the answers as
  * the Inbox's soft pills (a radio group), wrapping at large text; one line each for what else it has to say; a hairline
- * under it. The conversation reads its invitations (`useInvitationsRead`); this draws what was read.
+ * under it. The conversation reads its invitations, and so does a message with a calendar part as it unfolds in front
+ * (`useInvitationsRead`); this draws what was read. Never drawn in a long press's preview (the reader's `inert`).
  */
-export function InvitationLines({ message }: { message: Pick<MessageDetail, "id" | "threadId" | "from" | "isTrash" | "isSpam"> }) {
+export function InvitationLines({ message }: { message: Pick<MessageDetail, "id" | "threadId" | "from" | "attachments" | "isTrash" | "isSpam"> }) {
   const client = useClient();
+  useInvitationsRead(client, message.threadId, invitationKey(message), useShown());
   const { byThread, pending } = useInvitations(client);
   const views = byThread.get(message.threadId);
   if (!views) return null;
@@ -46,10 +49,11 @@ export function InvitationLine({ line, busy, onAnswer }: { line: Line; busy: boo
         </Text>
       </View>
       {line.canAnswer ? (
+        // iOS reads no group's name, so each answer says it's yours as its hint (Codex's code review, 4)
         <View accessibilityRole="radiogroup" accessibilityLabel={t("invitation.answer")} style={styles.answers}>
           {INVITATION_ANSWERS.map((a) => (
             // the one shown does nothing again (Pill's own rule); none while an answer is on its way
-            <Pill key={a} role="radio" disabled={busy} tab={{ key: a, label: t(ANSWER_LABEL[a]), count: 0 }} on={line.answer === a} onChoose={() => onAnswer(a)} />
+            <Pill key={a} role="radio" disabled={busy} hint={t("invitation.answer")} tab={{ key: a, label: t(ANSWER_LABEL[a]), count: 0 }} on={line.answer === a} onChoose={() => onAnswer(a)} />
           ))}
         </View>
       ) : line.overtaken ? (
