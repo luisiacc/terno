@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native-reanimated", () => {
-  const chain = { duration: () => chain, easing: () => chain };
-  return { Easing: { bezier: () => () => 0 }, FadeOut: chain, LinearTransition: chain };
+  const chain = { duration: () => chain, easing: () => chain, delay: () => chain };
+  return { Easing: { bezier: () => () => 0 }, FadeIn: chain, FadeOut: chain, LinearTransition: chain };
 });
 
 const { answered, began, ended } = await import("./leaving");

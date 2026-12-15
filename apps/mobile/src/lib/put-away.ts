@@ -7,6 +7,7 @@ import { clearOpenedAttachments } from "./attachment-open";
 import { composer } from "./composer";
 import { heldSend } from "./held-send";
 import { codeHandoff } from "./code-handoff";
+import { newslettersArchived } from "./newsletters-archived";
 import { clearRemoteConsent } from "./remote-consent";
 import { storageJob } from "./storage-job";
 
@@ -29,6 +30,7 @@ export async function putAwayForSwitch(): Promise<string | null> {
   snack.clear();
   menuSheet.clear();
   clearRemoteConsent();
+  newslettersArchived.clear();
   clearOpenedAttachments();
   codeHandoff.clear();
   clearAsk();

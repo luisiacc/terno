@@ -7,6 +7,7 @@ import { t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { newslettersArchived, useNewslettersArchived } from "../../../lib/newsletters-archived";
 import { useSpace } from "../../../lib/space";
 import { useRpc } from "../../../lib/use-rpc";
 import { readerHref } from "../../../routes";
@@ -40,20 +41,25 @@ export default function Newsletters() {
   const p = usePalette();
   const client = useClient();
   const { reads } = useSpace();
-  const { data: digest, error, refresh } = useRpc("today.digest", { ...TODAY, ...reads }, ["todayChanged", "changed"]);
+  const { data: digest, error, refresh } = useRpc("today.digest", { ...TODAY, ...reads }, ["todayChanged", "todayDigest", "changed"]);
   const [archiving, setArchiving] = useState(false);
   const live = new Set(digest?.liveIds ?? []);
   // plan 445: the backend's word on which may show a website icon (in the Inbox, nothing in Spam); without it, initials
   const iconed = new Set(digest?.iconIds ?? []);
   const inbox = useMemo(() => new Set([...(digest?.liveIds ?? []), ...(digest?.readIds ?? [])]), [digest]);
   const reduced = useReduceMotion();
-  const { gone, leave } = useLeaving(digest);
-  const [archivedHere, setArchivedHere] = useState<ReadonlySet<number>>(() => new Set());
+  const { gone, leave, release } = useLeaving(digest);
+  const archivedHere = useNewslettersArchived();
   const items = useMemo(() => (digest?.items ?? []).filter((i) => !gone.has(String(i.threadId)) && newsletterShown(i.threadId, inbox, archivedHere)), [digest, inbox, gone, archivedHere]);
   const archivable = items.filter((i) => live.has(i.threadId));
-  const archiveOne = (threadId: number) => {
-    setArchivedHere((was) => new Set(was).add(threadId));
-    leave(String(threadId), archiveSaid(client, threadId));
+  const archiveOne = (threadId: number): Promise<boolean> => {
+    newslettersArchived.add(threadId);
+    const work = archiveSaid(client, threadId, () => {
+      newslettersArchived.forget(threadId);
+      release(String(threadId));
+    });
+    leave(String(threadId), work);
+    return work;
   };
   const archive = async () => {
     if (archiving) return;
@@ -109,15 +115,26 @@ export default function Newsletters() {
   );
 }
 
-/** The conversation's Archive (plan 466): "Archived" with its Undo, or what went wrong; true when it was done (`Leave`) */
-function archiveSaid(client: RpcLike, threadId: number): Promise<boolean> {
+/**
+ * The conversation's Archive (plan 466): "Archived" with its Undo, which lets the row back at once (`back`), or what went
+ * wrong, the row back too; true when it was done (`Leave`). Nothing archived (Archive all took it meanwhile) says nothing,
+ * so its snack and Undo stay (Codex's code review, 3).
+ */
+function archiveSaid(client: RpcLike, threadId: number, back: () => void): Promise<boolean> {
   return archiveNewsletter(client, threadId).then(
-    (undo) => (snack.show(said("archive", 1), undo), true),
-    (error: unknown) => (snack.error(t("actions.failed", { error: error instanceof Error ? error.message : String(error) })), false),
+    (undo) => {
+      if (undo) snack.show(said("archive", 1), () => (back(), undo()));
+      return true;
+    },
+    (error: unknown) => {
+      back();
+      snack.error(t("actions.failed", { error: error instanceof Error ? error.message : String(error) }));
+      return false;
+    },
   );
 }
 
-function Newsletter({ item, unread, icon, first, onArchive }: { item: DigestItem; unread: boolean; icon: boolean; first: boolean; onArchive: (() => void) | null }) {
+function Newsletter({ item, unread, icon, first, onArchive }: { item: DigestItem; unread: boolean; icon: boolean; first: boolean; onArchive: (() => Promise<boolean>) | null }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();
@@ -130,6 +147,9 @@ function Newsletter({ item, unread, icon, first, onArchive }: { item: DigestItem
       snack.error(t("today.digest.notNewsletterFailed", { sender }));
     }
   };
+  // a failed Archive is a new swipe: one that failed as it went (before the row was drawn without it) never stays off screen (Codex's code review, 2)
+  const [attempt, setAttempt] = useState(0);
+  const archive = onArchive && (() => void onArchive().then((ok) => ok || setAttempt((n) => n + 1)));
   const label = [item.from, item.subject, item.line].filter(Boolean).join(", ");
   const content = (
     <>
@@ -151,15 +171,16 @@ function Newsletter({ item, unread, icon, first, onArchive }: { item: DigestItem
   );
   // the row's acts, in its menu and as VoiceOver's (the swipe is their shortcut: plan 397): Archive while it's in the Inbox
   const acts: MenuEntry[] = [
-    ...(onArchive ? [{ key: "archive", label: t("actions.archive"), icon: "archive" as const, onPress: onArchive }] : []),
+    ...(archive ? [{ key: "archive", label: t("actions.archive"), icon: "archive" as const, onPress: archive }] : []),
     ...(item.fromEmail ? [{ key: "notNewsletter", label: t("today.digest.notNewsletter"), icon: "remove" as const, onPress: () => void notOne() }] : []),
   ];
   const actions = acts.length ? acts.map((a) => ({ name: a.key, label: a.label })) : undefined;
   const onAction = (e: AccessibilityActionEvent) => acts.find((a) => a.key === e.nativeEvent.actionName)?.onPress?.();
   const menu: MenuEntry[] | null = acts.length ? [{ key: "open", label: t("common.open"), icon: "open", onPress: () => router.push(href) }, ...acts] : null;
-  const openMenu = useOwnedMenu(item.threadId);
+  // an open menu closes when Archive comes or goes (archived elsewhere: Codex's code review, 6)
+  const openMenu = useOwnedMenu(`${item.threadId}:${!!archive}`);
   return (
-    <SwipeRow id={item.threadId} trailing={onArchive ? { color: p.swipe.archive, icon: "archive", label: t("actions.archive"), run: onArchive, leaves: true } : null} more={menu ? () => openMenu(menu) : null}>
+    <SwipeRow id={`${item.threadId}:${attempt}`} trailing={archive ? { color: p.swipe.archive, icon: "archive", label: t("actions.archive"), run: archive, leaves: true } : null} more={menu ? () => openMenu(menu) : null}>
       <ContextRow href={href} menu={menu} style={styles.row} first={first} label={label} actions={actions} onAction={onAction} onPress={() => router.push(href)}>
         {content}
       </ContextRow>

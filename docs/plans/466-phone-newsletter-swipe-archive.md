@@ -33,3 +33,16 @@ The screenshot: What matters → Boletines (Newsletters), one row, Qdrant Team, 
 
 - Settings → Swipes choosing the Newsletters page's act.
 - A leading (swipe right) act.
+
+## Revisions after the Codex code review
+
+Six points, all taken:
+
+1. **A quick Undo could leave the row hidden:** the digest after the Undo can match the last one shown, and `watchRpc` doesn't push an answer that's alike, so `useLeaving` never let the row back. `useLeaving` now has `release(key)`, and the Undo lets the row back at once (as the Inbox's does).
+2. **A failure that came before the row was drawn without it** left the swipe slid off, its row blank. A failed Archive is a new swipe (`SwipeRow`'s id carries an attempt count), so the row is drawn as it rests.
+3. **Archive all during the swipe's slide** could be answered by the swipe's own Archive with nothing archived, replacing Archive all's Undo with an "Archived" that undid nothing. Nothing archived now says nothing.
+4. **The automated list (no AI digest) missed its rescan:** the page now listens for `todayDigest`, as What matters does. (The backend's 30-second scan, which can still leave an Undone newsletter off the page until it's read again, is older than this and the same on the desktop.)
+5. **Back and in again brought an archived newsletter back, muted:** the archived-here set lives for the session (`lib/newsletters-archived.ts`, plan 312's `takenAway`), forgotten on Undo, on failure and when another mailbox opens (`putAwayForSwitch`).
+6. **An open More kept Archive** after another device archived the conversation: its menu's identity includes whether Archive is offered, so it closes.
+
+Tests: `lib/newsletters-archived.test.ts` (kept across the page, forgotten, cleared, a new snapshot each change). The screen's races (1–3, 6) have no mount harness on the phone; they were checked on the simulator. `ui/leaving.test.ts` was failing on main (its mock had no `FadeIn` since `ROW_IN`); fixed.

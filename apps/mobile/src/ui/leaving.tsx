@@ -50,10 +50,11 @@ export function answered(was: Acted): Acted {
 }
 
 /**
- * `data` is the list as last answered (a new object each answer). The keys to leave out now, and `leave`, which takes a
- * row's key and its act's outcome (true when done).
+ * `data` is the list as last answered (a new object each answer). The keys to leave out now, `leave`, which takes a
+ * row's key and its act's outcome (true when done), and `release`, which lets a row back at once (its act's Undo: the
+ * list's answer after it may be the same as the last, and none comes: plan 466, Codex's code review 1).
  */
-export function useLeaving(data: unknown): { gone: ReadonlySet<string>; leave: Leave } {
+export function useLeaving(data: unknown): { gone: ReadonlySet<string>; leave: Leave; release: (key: string) => void } {
   const [acted, setActed] = useState<Acted>(() => new Map());
   useEffect(() => setActed(answered), [data]);
   const leave = useCallback<Leave>((key, work) => {
@@ -63,6 +64,7 @@ export function useLeaving(data: unknown): { gone: ReadonlySet<string>; leave: L
       () => setActed((was) => ended(was, key, false)),
     );
   }, []);
+  const release = useCallback((key: string) => setActed((was) => ended(was, key, false)), []);
   const gone = useMemo(() => new Set(acted.keys()), [acted]);
-  return { gone, leave };
+  return { gone, leave, release };
 }
