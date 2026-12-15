@@ -52,7 +52,7 @@ export async function landReply(o: {
     }
     open.write.linked(() => void card.giveBack(used));
     if (o.answer === null) open.write.place(row.body ?? "");
-    else open.write.write({ said: "", tone: null, decision: o.answer }, o.now(open.session.fields));
+    else open.write.write({ op: { kind: "decision", decision: o.answer } }, o.now(open.session.fields));
   });
 }
 

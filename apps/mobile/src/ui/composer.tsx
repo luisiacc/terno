@@ -1,5 +1,5 @@
 import { draftingOffered } from "@terno/client/ai-offer";
-import type { WriteTone } from "@terno/client/ai-write";
+import { oneButton } from "@terno/client/one-button";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
 import { changeFrom, emptyMessage, sendDraft } from "@terno/client/send-draft";
 import { askedSend, canWaitForReply, sendsAt, type Later } from "@terno/client/send-later";
@@ -8,14 +8,16 @@ import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/sig
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
 import { formatBytes } from "@terno/client/format";
 import { derive, serialize, type FieldState } from "@terno/client/recipient-field";
-import { signatureImageHash, type Account, type Snippet } from "@terno/core";
-import { t } from "@terno/i18n";
+import { BODY_GLANCE_MAX, readBody, signatureImageHash, type Snippet } from "@terno/core";
+import { localeTag, t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type HostInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
+import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type HostInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
+import { ternoSpeech } from "../../modules/terno-speech";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
 import { attachToDraft } from "../lib/attach";
+import { DictationSession, spaced } from "../lib/dictation";
 import { useBoot } from "../lib/boot";
 import { fromChoices } from "../lib/compose-open";
 import { composer, type ComposerOpen } from "../lib/composer";
@@ -27,20 +29,21 @@ import { commitFields, type RecipientName } from "../lib/recipient-entry";
 import { sentSignature } from "../lib/sent-signature";
 import { useSignaturePictures } from "../lib/signature-pictures";
 import { useWatched, useWriting } from "../lib/use-writing";
-import { markOf, metrics, usePalette } from "../theme";
-import { FadeWords } from "./fade-words";
+import { metrics, usePalette } from "../theme";
+import { ComposerBody } from "./composer-body";
+import { ComposerEnvelope } from "./composer-envelope";
+import { ComposerHead } from "./composer-head";
+import { ComposerTools, type ToolsMode } from "./composer-tools";
 import { Icon } from "./icon";
 import { KEYBOARD_BAR_HEIGHT, KeyboardBar } from "./keyboard-bar";
 import { Pill, ripple } from "./kit";
 import { menuSheet, type MenuEntry } from "./menu-store";
-import { composerTools, titleInset } from "./composer-bar";
-import { RecipientField, type RecipientFieldHandle } from "./recipient-field";
+import type { RecipientFieldHandle } from "./recipient-field";
 import { SignatureImage } from "./signature-image";
 import { snack } from "./snack-store";
 import { type } from "./type";
 import { useReduceMotion } from "./reduce-motion";
-import { WriteSheet } from "./write-sheet";
-import { SendButton, SendLaterSheet } from "./send-later";
+import { SendLaterSheet } from "./send-later";
 import { ModalPage } from "./modal-page";
 
 composer.sayWith((closed) => {
@@ -53,18 +56,20 @@ composer.sayWith((closed) => {
  * To, then Cc/Bcc and From folded into one line until tapped, Subject, and the message in plain text with the signature
  * under it and the quote folded. It's saved as it's written (`DraftSession`); pulling it down keeps it. Send checks the
  * recipients, asks before a message with nothing in it, and holds it for the Undo window (the pill, `HeldSendPill`).
- * Plan 380 §5: Write with AI (✦ beside Attach, where the gate offers it) opens its sheet over this one; while it writes,
- * the words come into the body's place and nothing else here can be changed, sent or closed.
+ * Plan 462 ("One button"): To and the account on one line (Cc, Bcc, From and a reply's Subject behind it), Send later a
+ * clock beside Send, the quote a "…", and the tools on a bar riding the keyboard, with one AI button (where the gate
+ * offers it) that reads the body and drafts, writes, fills or improves; while it writes, the words come into the body's
+ * place at a reading pace and nothing else here can be changed, sent or closed.
  */
 export function ComposerHost() {
-  // what Back closes first (Android: the Modal hears it, never a BackHandler): Write's sheet, when it's open
+  // what Back closes first (Android: the Modal hears it, never a BackHandler): Send later's sheet, when it's open
   const back = useRef<(() => boolean) | null>(null);
   const open = useSyncExternalStore(composer.subscribe, composer.current);
   const busy = useSyncExternalStore(composer.subscribe, composer.busy);
   const attaching = useSyncExternalStore(composer.subscribe, composer.attaching);
   const writing = useSyncExternalStore(composer.subscribe, composer.writing);
-  // Write's sheet open inside: a swipe would take the composer away under it (iOS ends the outer sheet before anyone
-  // hears), so the sheet holds it; Back and Cancel close Write first (plan 399 §8, Astra's UI review, 8)
+  // Send later's sheet open inside: a swipe would take the composer away under it (iOS ends the outer sheet before anyone
+  // hears), so the sheet holds it; Back and Cancel close it first (plan 399 §8, Astra's UI review, 8)
   const [inner, setInner] = useState(false);
   const reduced = useReduceMotion();
   // the last one stays drawn while its sheet slides away
@@ -90,6 +95,8 @@ export function ComposerHost() {
 
 const TITLES = { new: "compose.newMessage", reply: "compose.form.replyEmpty", replyAll: "compose.bar.replyAll", forward: "compose.form.forwardEmpty" } as const;
 const PLACEHOLDERS = { new: "compose.bodyPlaceholder.new", reply: "compose.bodyPlaceholder.reply", replyAll: "compose.bodyPlaceholder.reply", forward: "compose.bodyPlaceholder.forward" } as const;
+/** plan 462: where the AI button is there, the body says it takes a note too */
+const AI_PLACEHOLDERS = { new: "mobile.compose.placeholder.newAi", reply: "mobile.compose.placeholder.replyAi", replyAll: "mobile.compose.placeholder.replyAi", forward: "compose.bodyPlaceholder.forward" } as const;
 
 function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current: (() => boolean) | null }; onInner: (shown: boolean) => void }) {
   const p = usePalette();
@@ -118,71 +125,80 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const write = open.write;
   // read every frame while it writes: subscribed once per session, not per render
   const ai = useSyncExternalStore(useCallback((l: () => void) => write.subscribe(l), [write]), () => write.state);
-  const writing = ai.phase === "writing";
+  const writing = ai.phase === "writing" || ai.phase === "reading";
   const held = sending || adding > 0 || picking || writing;
-  // Write's sheet, and what's typed in it (kept while this composer is open, and until it has written)
-  const [sheet, setSheet] = useState(false);
-  const [said, setSaid] = useState("");
-  const [tone, setTone] = useState<WriteTone | null>(null);
   const offered = draftingOffered({ devAi: boot?.devAi ?? null, settings: boot?.settings ?? null, accounts }, f.accountId);
-  const writeShown = sheet && !held && offered;
-  // plan 449 §3 (Codex 10): Send later's sheet, the composer's own as Write's is; one of the two at a time
+  // plan 449 §3 (Codex 10): Send later's sheet, the composer's own
   const [later, setLater] = useState(false);
-  const laterShown = later && !held && !writeShown;
-  const sheetShown = writeShown || laterShown;
-  const writeButton = useRef<HostInstance>(null);
+  const laterShown = later && !held;
+  const sheetShown = laterShown;
+  const aiButton = useRef<HostInstance>(null);
   const sendButton = useRef<HostInstance>(null);
-  /** the sheet went by the user's hand: the screen reader goes back to what opened it (Write, or Send) */
-  const refocus = useRef<"write" | "send" | null>(null);
-  const closeSheet = useCallback(() => {
-    refocus.current = "write";
-    setSheet(false);
-  }, []);
+  const laterButton = useRef<HostInstance>(null);
+  /** the sheet went by the user's hand: the screen reader goes back to what opened it (the clock, or a held Send) */
+  const refocus = useRef<"send" | "clock" | null>(null);
+  const opener = useRef<"send" | "clock">("clock");
   const closeLater = useCallback(() => {
-    refocus.current = "send";
+    refocus.current = opener.current;
     setLater(false);
   }, []);
-  // plan 449 §3: "Hold Send to send it later", once on this phone, in the first composer that opens
-  const [tip] = useState(() => !sendLaterRecord.tipShown());
   useEffect(() => {
-    if (tip) sendLaterRecord.markTipShown();
-  }, [tip]);
-  // the gate closed under it (Pro ended, the account's AI turned off): it goes
-  useEffect(() => {
-    if (!offered) setSheet(false);
-  }, [offered]);
-  useEffect(() => {
-    back.current = writeShown ? () => (closeSheet(), true) : laterShown ? () => (closeLater(), true) : null;
+    back.current = laterShown ? () => (closeLater(), true) : null;
     onInner(sheetShown);
     return () => {
       back.current = null;
       onInner(false);
     };
-  }, [back, writeShown, laterShown, sheetShown, closeSheet, closeLater, onInner]);
+  }, [back, laterShown, sheetShown, closeLater, onInner]);
   useEffect(() => {
     if (sheetShown || !refocus.current) return;
-    const to = refocus.current === "send" ? sendButton.current : writeButton.current;
+    const to = refocus.current === "send" ? sendButton.current : laterButton.current;
     refocus.current = null;
     if (to) AccessibilityInfo.sendAccessibilityEvent(to, "focus");
   }, [sheetShown]);
+  // plan 462 (Codex 12): said once when the words are in, never each frame as they come
+  const wasWriting = useRef(false);
+  useEffect(() => {
+    const writingNow = ai.phase === "writing";
+    if (wasWriting.current && !writingNow && ai.phase === "idle") {
+      const words = (ai.suggestion ?? (write.untouched ? session.fields.bodyText : "")).trim();
+      if (words) AccessibilityInfo.announceForAccessibility(t("aiDraft.live.ready", { count: words.split(/\s+/).length }));
+    }
+    wasWriting.current = writingNow;
+  }, [ai, write, session]);
+  /** a reply opens with the caret in the body, once: the body drawn again after the AI wrote doesn't take the keyboard back */
+  const [opening, setOpening] = useState(true);
+  useEffect(() => setOpening(false), []);
+  /** the page follows the words as they're written, unless the user scrolled away */
+  const follow = useRef(true);
+  useEffect(() => {
+    if (writing) follow.current = true;
+  }, [writing]);
+  /** ✕ on the refinements: hidden for the text it was closed on */
+  const [refineClosedOn, setRefineClosedOn] = useState<string | null>(null);
   // the AI changed the draft (its words, an Undo): what's on screen follows
   useEffect(() => write.subscribe(() => setF(session.fields)), [write, session]);
   // plan 382 §5: snippets go in at the caret from the bar on the keyboard, with an Undo there (the snack is under this sheet)
   const lists = useWriting();
   const snippets = useWatched(lists.snippetCells.list);
-  const [bodyFocused, setBodyFocused] = useState(false);
   const selection = useRef({ start: f.bodyText.length, end: f.bodyText.length });
   const bodyRef = useRef<TextInputInstance>(null);
   const [inserted, setInserted] = useState<{ name: string; undo: SnippetInserted["undo"] } | null>(null);
+  // the list the snippets tool opens, read once this composer is
   useEffect(() => {
-    if (bodyFocused) lists.snippets.load();
-  }, [bodyFocused, lists]);
+    lists.snippets.load();
+  }, [lists]);
   // the body gives way to the AI's words (no blur comes from a field that's gone), and what it wrote isn't a snippet's to take out
   useEffect(() => {
     if (!writing) return;
-    setBodyFocused(false);
     setInserted(null);
   }, [writing]);
+  // a snippet's Undo is there for a moment, then the tools come back
+  useEffect(() => {
+    if (!inserted) return;
+    const timer = setTimeout(() => setInserted(null), SNIPPET_UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [inserted]);
 
   const edit = (patch: Partial<DraftFields>) => {
     // while it writes nothing here changes: the words are being written for the draft as it was
@@ -207,14 +223,67 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     if (problem && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(problem);
   }, [problem]);
   // the phone writes plain text: a rich draft's HTML would keep the old words beside the new (review, 9)
-  const editBody = (bodyText: string) => edit({ bodyText, ...(f.bodyHtml ? { bodyHtml: "" } : {}) });
+  const editBody = (bodyText: string) => {
+    edit({ bodyText, ...(f.bodyHtml ? { bodyHtml: "" } : {}) });
+    // Improve's suggestion was for the words as they were (Codex 6)
+    write.dropSuggestion();
+  };
+  // plan 462 §3: dictation on the device. A finished phrase goes in at the caret as one edit; the phrase still being
+  // heard is ghost text there, never in the draft
+  const heard = useRef<(text: string) => void>(() => {});
+  heard.current = (text: string) => {
+    const at = Math.min(selection.current.start, session.fields.bodyText.length);
+    const body = session.fields.bodyText;
+    const words = spaced(body, at, text);
+    editBody(body.slice(0, at) + words + body.slice(at));
+    const caret = at + words.length;
+    selection.current = { start: caret, end: caret };
+  };
+  const [dictation] = useState(() => new DictationSession(ternoSpeech, { locale: () => localeTag(), commit: (text) => heard.current(text) }));
+  const dictated = useSyncExternalStore(useCallback((l: () => void) => dictation.subscribe(l), [dictation]), () => dictation.state);
+  const listening = dictated.phase === "listening" || dictated.phase === "asking";
+  const [micOffered, setMicOffered] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void DictationSession.offered(ternoSpeech, localeTag()).then((yes) => live && setMicOffered(yes));
+    return () => {
+      live = false;
+      dictation.end();
+    };
+  }, [dictation]);
+  // what went wrong, said by the Send bar; the caret comes back to the body when it's done
+  useEffect(() => {
+    if (dictated.phase === "denied") setProblem(t("mobile.compose.dictate.denied"));
+    else if (dictated.phase === "unavailable") setProblem(t("mobile.compose.dictate.unavailable"));
+    else if (dictated.phase === "failed") setProblem(t("mobile.compose.dictate.failed"));
+  }, [dictated.phase]);
+  const wasListening = useRef(false);
+  useEffect(() => {
+    if (wasListening.current && !listening) {
+      const caret = selection.current.start;
+      requestAnimationFrame(() => {
+        bodyRef.current?.focus();
+        bodyRef.current?.setSelection(caret, caret);
+      });
+    }
+    wasListening.current = listening;
+  }, [listening]);
+  const dictate = () => {
+    if (held) return;
+    setProblem(null);
+    Keyboard.dismiss();
+    void dictation.start();
+  };
   // the last words are stored before the app goes to the background (review, 3)
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
-      if (state !== "active") void session.flush();
+      if (state === "active") return;
+      // what was heard stays (§3): it goes in before the draft is stored
+      dictation.settle();
+      void session.flush();
     });
     return () => sub.remove();
-  }, [session]);
+  }, [session, dictation]);
   const files = (f.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
   const account = accounts.find((a) => a.id === f.accountId);
   const signatures = boot?.signatures ?? null;
@@ -262,22 +331,25 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     pick(t("settings.tab.snippets"), snippets.map((s): MenuEntry => ({ key: s.id, label: s.name || t("snippets.untitled"), subtitle: s.bodyText.split("\n").find((l) => l.trim())?.trim().slice(0, 80) ?? "", onPress: () => putSnippet(s) })));
   };
 
-  const startWrite = () => {
-    // what was said stays through a Stop or a failure, for the next opening; it goes once it has written
-    if (!write.write({ said, tone, written: () => setSaid("") }, now)) return;
-    setSheet(false);
+  /** the one AI button (plan 462 §2) */
+  const pressAi = () => {
+    if (held) return;
+    dictation.settle();
+    if (!write.press(now)) return;
+    Keyboard.dismiss();
     setProblem(null);
   };
   const undoWrite = () => {
     const undone = write.undo();
     if (!undone) return;
     // typed over since: those words are one Undo away (the desktop's edited Undo, plan 161); the snack says it to the reader
-    if (undone.edited) snack.show(t("aiDraft.undone"), async () => void write.bringBack());
-    else AccessibilityInfo.announceForAccessibility(t("mobile.write.restored"));
+    // typed over since: "Bring back" stays under the body until the draft moves on (Codex 6: the snack is under this sheet)
+    AccessibilityInfo.announceForAccessibility(t(undone.edited ? "aiDraft.undone" : "mobile.write.restored"));
   };
 
   const cancel = () => {
     if (held) return;
+    dictation.settle();
     if (nothingTyped(f)) return void composer.close(open);
     choose([{ label: t("compose.discard"), destructive: true, run: () => void composer.discard(open) }, { label: t("compose.collapse"), run: () => void composer.close(open) }]);
   };
@@ -302,9 +374,14 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     return session.fields;
   };
 
-  /** `later` (plan 449, Codex 1): Send later's choice, taken as it was picked through every question on the way */
-  const send = async (confirmed = false, later?: Later) => {
+  /**
+   * `later` (plan 449, Codex 1): Send later's choice, taken as it was picked through every question on the way. `asked`:
+   * the questions already answered (a message with nothing in it; plan 462 Codex 1, a note for AI that would go as the
+   * email).
+   */
+  const send = async (asked: { empty?: boolean; note?: boolean } = {}, later?: Later) => {
     if (held) return;
+    dictation.settle();
     const d = commitRecipients();
     const bad = recipientProblem(d);
     if (bad) {
@@ -314,10 +391,18 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
       setProblem(null);
       return setWrong(bad);
     }
-    if (!confirmed && emptyMessage(d)) {
+    if (!asked.note && offered && readBody(d.bodyText, { limit: BODY_GLANCE_MAX }).kind === "instruction") {
+      Alert.alert(t("aiDraft.note.question"), undefined, [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: t("aiDraft.note.sendAnyway"), onPress: () => void send({ ...asked, note: true }, later) },
+        { text: t("mobile.compose.ai.writeIt"), style: "default", onPress: pressAi },
+      ]);
+      return;
+    }
+    if (!asked.empty && emptyMessage(d)) {
       Alert.alert(t("compose.emptySend.question"), undefined, [
         { text: t("common.cancel"), style: "cancel" },
-        { text: t("common.send"), onPress: () => void send(true, later) },
+        { text: t("common.send"), onPress: () => void send({ ...asked, empty: true }, later) },
       ]);
       return;
     }
@@ -413,9 +498,6 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     { label: t("mobile.compose.chooseFile"), run: () => void attachFrom("files") },
   ];
   const attach = () => choose(attachChoices);
-  // a narrow phone's More: Write, then Attach's choices in one menu (plan 400, Astra's review 16)
-  const tools = composerTools(screenWidth, offered);
-  const more = () => pick(undefined, [{ key: "write", label: t("aiDraft.button"), onPress: () => setSheet(true) }, ...attachChoices.map((c): MenuEntry => ({ key: c.label, label: c.label, onPress: c.run }))]);
 
   /**
    * Plan 448: the time Ask's sentence named exactly, while it's ahead, is what Send schedules (a guess is only offered in
@@ -432,8 +514,9 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const unlessReply = useSyncExternalStore(sendLaterRecord.subscribe, sendLaterRecord.unlessReply);
   const askedLater = (): Later | undefined => askedSend(exactAt, { reply: canWaitForReply(f), unlessReply });
 
-  const openLater = () => {
+  const openLater = (from: "send" | "clock") => {
     if (held) return;
+    opener.current = from;
     // the sheet sits at the page's foot: the keyboard would cover its times (Codex review 5)
     Keyboard.dismiss();
     haptic.held();
@@ -442,49 +525,42 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   // the sheet goes, then the send it chose (Send's own checks and questions, the time with them)
   const pickLater = (chosen: Later) => {
     setLater(false);
-    void send(false, chosen);
+    void send({}, chosen);
   };
   const sendNow = () => {
     setLater(false);
     void send();
   };
 
+  // what the bar shows (plan 462): Stop while the AI works; the ways to change what it just wrote; a snippet's Undo; the tools
+  const gapsLeft = ai.last === "fill" && readBody(f.bodyText, { limit: BODY_GLANCE_MAX }).gaps.length > 0;
+  const mode: ToolsMode = writing
+    ? { kind: "busy", reading: ai.phase === "reading" }
+    : listening
+      ? { kind: "listening", level: dictated.level }
+      : inserted
+      ? { kind: "snippet", name: inserted.name }
+      : ai.phase === "idle" && ai.suggestion === null && write.untouched && refineClosedOn !== f.bodyText && ai.last === "write" && offered
+        ? { kind: "refine" }
+        : ai.phase === "idle" && write.untouched && refineClosedOn !== f.bodyText && ai.last === "fill"
+          ? { kind: "filled", again: gapsLeft && offered }
+          : { kind: "tools", button: offered ? oneButton(f) : null };
+
   return (
     <View style={[styles.sheet, { backgroundColor: p.bg }]}>
-      {/* under Write's sheet, nothing here is read out or reached (it's modal) */}
+      {/* under Send later's sheet, nothing here is read out or reached (it's modal) */}
       <View style={styles.grow} accessibilityElementsHidden={sheetShown} importantForAccessibility={sheetShown ? "no-hide-descendants" : "auto"}>
-        <View style={styles.bar}>
-          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("common.close")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={cancel} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
-            <Icon name="close" size={17} color={p.ink} />
-          </Pressable>
-          {/* centred on the sheet, as iOS's own bars, whatever sits on each side (clear of Write's pair when it's there) */}
-          <View pointerEvents="none" style={[styles.titleBox, { left: titleInset(tools), right: titleInset(tools) }]}>
-            <Text accessibilityRole="header" numberOfLines={1} style={[type.headline, styles.title, { color: p.ink }]}>
-              {t(TITLES[f.mode])}
-            </Text>
-          </View>
-          <View style={styles.grow} />
-          {tools === "more" ? (
-            <Pressable {...ripple(p)} ref={writeButton} accessibilityRole="button" accessibilityLabel={t("threadMenu.more")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={more} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
-              <Icon name="ellipsis" size={18} color={p.ink} />
-            </Pressable>
-          ) : tools === "pair" ? (
-            // Write and Attach share one capsule, as the design's paired glass buttons: the title keeps its room
-            <View style={[styles.pair, { backgroundColor: p.fill }, held && styles.dim]}>
-              <Pressable {...ripple(p)} ref={writeButton} accessibilityRole="button" accessibilityLabel={t("aiDraft.button")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={() => setSheet(true)} style={styles.half}>
-                <Icon name="write" size={18} color={p.ink} />
-              </Pressable>
-              <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={styles.half}>
-                <Icon name="attachment" size={18} color={p.ink} />
-              </Pressable>
-            </View>
-          ) : (
-            <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.compose.attach")} accessibilityState={{ disabled: held }} disabled={held} hitSlop={6} onPress={attach} style={[styles.round, { backgroundColor: p.fill }, held && styles.dim]}>
-              <Icon name="attachment" size={18} color={p.ink} />
-            </Pressable>
-          )}
-          <SendButton ref={sendButton} sending={sending} held={held} label={exactAt !== null ? t("sendLater.asked", { when: reminderWhen(exactAt) }) : undefined} onSend={() => void send(false, askedLater())} onLater={openLater} />
-        </View>
+        <ComposerHead
+          title={t(TITLES[f.mode])}
+          held={held}
+          sending={sending}
+          sendLabel={exactAt !== null ? t("sendLater.asked", { when: reminderWhen(exactAt) }) : undefined}
+          sendRef={sendButton}
+          laterRef={laterButton}
+          onClose={cancel}
+          onSend={() => void send({}, askedLater())}
+          onLater={() => openLater(sendButton.current && Keyboard.isVisible() ? "send" : "clock")}
+        />
         {/* by Send, never at the top of a long draft scrolled away (plan 400, Astra's review 15) */}
         {problem ? (
           <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[type.subhead, styles.problem, { color: p.danger }]}>
@@ -493,99 +569,56 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
         ) : exactAt !== null ? (
           // plan 448: the time Ask's sentence named is what Send does, said by it (the desktop's Send says it on itself)
           <Text style={[type.footnote, styles.tip, { color: p.ink2 }]}>{t("mobile.compose.sendsAt", { when: reminderWhen(exactAt) })}</Text>
-        ) : tip ? (
-          <Text style={[type.footnote, styles.tip, { color: p.ink2 }]}>{t("mobile.sendLater.tip")}</Text>
         ) : null}
         {/* the keyboard follows the finger down on iOS (plan 400, Astra's review 16) */}
-        <ScrollView ref={page} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"} automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.page, bodyFocused && styles.pageOverBar]}>
+        <ScrollView
+          ref={page}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+          automaticallyAdjustKeyboardInsets
+          onScrollBeginDrag={() => void (follow.current = false)}
+          onContentSizeChange={() => {
+            if (writing && follow.current) page.current?.scrollToEnd({ animated: false });
+          }}
+          contentContainerStyle={styles.page}
+        >
           {status === "gone" ? (
             <View style={styles.gone}>
               <Text style={[type.subhead, { color: p.ink2 }]}>{t("compose.recovery.missing")}</Text>
               <Pill label={t("compose.recovery.copy")} onPress={() => void session.saveAsNew()} />
             </View>
           ) : null}
-          <RecipientField editable={!sending && !writing} label={t("compose.to")} value={f.toText} others={[f.ccText, f.bccText]} accountId={f.accountId} autoFocus={f.mode === "new" || f.mode === "forward"} ref={toRef} problem={wrong?.field === "to" ? wrong.message : null} onChange={(toText) => edit({ toText })} onState={liveState("to")} />
-          {folded ? (
-            <Pressable {...ripple(p)} accessibilityRole="button" onPress={() => setFolded(false)} style={[styles.field, { borderBottomColor: p.hair }]}>
-              <Text numberOfLines={1} style={[type.body, { color: p.ink2 }]}>
-                {t("mobile.compose.ccBccFrom")} <Text style={{ color: p.inkRead }}>{account?.email ?? ""}</Text>
-              </Text>
-            </Pressable>
-          ) : (
-            <>
-              <RecipientField editable={!sending && !writing} label={t("compose.cc")} value={f.ccText} others={[f.toText, f.bccText]} accountId={f.accountId} ref={ccRef} problem={wrong?.field === "cc" ? wrong.message : null} onChange={(ccText) => edit({ ccText })} onState={liveState("cc")} />
-              <RecipientField editable={!sending && !writing} label={t("compose.bcc")} value={f.bccText} others={[f.toText, f.ccText]} accountId={f.accountId} ref={bccRef} problem={wrong?.field === "bcc" ? wrong.message : null} onChange={(bccText) => edit({ bccText })} onState={liveState("bcc")} />
-              <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${t("compose.from")}: ${account?.email ?? ""}`} disabled={froms.length < 2 || writing} onPress={pickFrom} style={[styles.field, { borderBottomColor: p.hair }]}>
-                <Text style={[type.body, { color: p.ink2 }]}>{t("compose.from")}:</Text>
-                {account ? <AccountMark account={account} /> : null}
-                <Text numberOfLines={1} style={[type.body, styles.grow, { color: p.ink }]}>
-                  {account?.email ?? ""}
-                </Text>
-                {froms.length > 1 && !fromLocked ? <Icon name="down" size={13} color={p.ink2} /> : null}
-              </Pressable>
-            </>
-          )}
-          <View style={[styles.field, { borderBottomColor: p.hair }]}>
-            <Text style={[type.body, { color: p.ink2 }]}>{t("compose.subject")}:</Text>
-            <TextInput
-              accessibilityLabel={t("compose.subject")}
-              value={f.subject}
-              onChangeText={(subject) => edit({ subject, subjectEdited: true })}
-              editable={!sending && !writing}
-              style={[type.body, styles.grow, styles.input, { color: p.ink }]}
-              returnKeyType="next"
-              // Next goes on to the message, the keyboard staying up (plan 400, Astra's review 16)
-              submitBehavior="submit"
-              onSubmitEditing={() => bodyRef.current?.focus()}
-            />
-          </View>
-          {writing ? (
-            // the AI's words as they come, in the body's place: nothing can be typed here until it's done or stopped
-            <View accessibilityLiveRegion="polite" style={styles.streaming}>
-              {ai.text ? <FadeWords text={ai.text} color={p.ink} style={styles.streamText} /> : <Text style={[styles.streamText, { color: p.ink2 }]}>{t("mobile.write.writing")}</Text>}
-              <View style={styles.pills}>
-                <Pill label={t("replies.stop")} onPress={() => write.stop()} />
-              </View>
-            </View>
-          ) : (
-          <TextInput
-            ref={bodyRef}
-            accessibilityLabel={t("compose.body")}
-            value={f.bodyText}
-            onChangeText={editBody}
-            onSelectionChange={(e) => void (selection.current = e.nativeEvent.selection)}
-            onFocus={() => setBodyFocused(true)}
-            onBlur={() => {
-              setBodyFocused(false);
-              void session.flush();
-            }}
-            editable={!sending}
-            placeholder={t(PLACEHOLDERS[f.mode])}
-            placeholderTextColor={p.ink3}
-            multiline
-            scrollEnabled={false}
-            autoFocus={f.mode === "reply" || f.mode === "replyAll"}
-            textAlignVertical="top"
-            style={[styles.body, { color: p.ink }]}
+          <ComposerEnvelope
+            f={f}
+            account={account}
+            folded={folded}
+            onFold={setFolded}
+            editable={!sending && !writing}
+            wrong={wrong}
+            refs={{ to: toRef, cc: ccRef, bcc: bccRef }}
+            canPickFrom={froms.length > 1 && !fromLocked}
+            onPickFrom={pickFrom}
+            onEdit={edit}
+            liveState={liveState}
+            onSubjectDone={() => bodyRef.current?.focus()}
           />
-          )}
-          {ai.phase === "failed" || ai.phase === "waitingBody" ? (
-            <View style={[styles.aiNote, { backgroundColor: p.aiCard }]}>
-              <Text accessibilityRole="alert" style={[type.subhead, { color: p.ink2 }]}>
-                {ai.problem}
-              </Text>
-              <View style={styles.pills}>
-                {offered ? <Pill label={t("aiDraft.tryAgain")} onPress={() => void write.retry(now)} /> : null}
-                <Pill label={t("replies.dismiss")} onPress={() => write.dismiss()} />
-              </View>
-            </View>
-          ) : ai.canUndo && !writing ? (
-            <View style={styles.undo}>
-              {/* stopped at the model's length: the words are kept, and it says so */}
-              {ai.cutOff ? <Text style={[type.subhead, { color: p.ink2 }]}>{t("aiDraft.check.cutOff")}</Text> : null}
-              <Pill icon="undo" label={t("mobile.write.undo")} onPress={undoWrite} />
-            </View>
-          ) : null}
+          <ComposerBody
+            bodyRef={bodyRef}
+            text={f.bodyText}
+            placeholder={t((offered ? AI_PLACEHOLDERS : PLACEHOLDERS)[f.mode])}
+            editable={!sending}
+            autoFocus={opening && (f.mode === "reply" || f.mode === "replyAll")}
+            write={write}
+            ai={ai}
+            now={now}
+            files={files.length}
+            ghost={listening ? { at: Math.min(selection.current.start, f.bodyText.length), text: dictated.ghost } : null}
+            onChange={editBody}
+            onSelection={(sel) => void (selection.current = sel)}
+            onBlur={() => void session.flush()}
+            onUndo={undoWrite}
+            onAttach={attach}
+          />
           {files.length > 0 || open.missing.length > 0 || adding > 0 ? (
             <View style={styles.files}>
               {files.map((a) => (
@@ -626,36 +659,54 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
           ) : null}
           {f.quotedText && f.includeQuote ? (
             <View style={styles.quote}>
-              <View style={styles.pills}>
-                <Pill label={t(quoteShown ? "compose.quote.hide" : "compose.quote.show")} expanded={quoteShown} onPress={() => setQuoteShown((s) => !s)} />
-                {quoteShown ? <Pill label={t("compose.quote.remove")} onPress={() => edit({ includeQuote: false })} /> : null}
-              </View>
               {quoteShown ? (
-                <Text selectable style={[styles.quoted, { color: p.ink2 }]}>
-                  {f.quotedText}
-                </Text>
-              ) : null}
+                <>
+                  <View style={styles.pills}>
+                    <Pill label={t("compose.quote.hide")} expanded onPress={() => setQuoteShown(false)} />
+                    <Pill label={t("compose.quote.remove")} onPress={() => edit({ includeQuote: false })} />
+                  </View>
+                  <Text selectable style={[styles.quoted, { color: p.ink2 }]}>
+                    {f.quotedText}
+                  </Text>
+                </>
+              ) : (
+                // plan 462 §1: the quote is a "…", as Mail's
+                <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("compose.quote.show")} accessibilityState={{ expanded: false }} hitSlop={8} onPress={() => setQuoteShown(true)} style={[styles.more, { backgroundColor: p.fill }]}>
+                  <Icon name="ellipsis" size={15} color={p.ink2} />
+                </Pressable>
+              )}
             </View>
           ) : null}
         </ScrollView>
-        {bodyFocused && !writing ? (
-          <KeyboardBar>
-            <Pill icon="snippet" label={t("settings.tab.snippets")} disabled={held} onPress={pickSnippet} />
-            {inserted ? <Pill icon="undo" label={t("mobile.compose.snippetUndo", { name: inserted.name })} disabled={held} onPress={undoSnippet} /> : null}
-          </KeyboardBar>
-        ) : null}
+        <KeyboardBar>
+          <ComposerTools
+            mode={mode}
+            disabled={held}
+            aiRef={aiButton}
+            acts={{
+              attach,
+              photos: () => void attachFrom("photos"),
+              snippets: pickSnippet,
+              mic: micOffered && !held ? dictate : null,
+              press: pressAi,
+              stop: () => write.stop(),
+              undo: undoWrite,
+              refine: (tone) => void write.refine(tone, now),
+              fillAgain: () => void write.fillAgain(now),
+              close: () => setRefineClosedOn(f.bodyText),
+              undoSnippet,
+              stopListening: () => dictation.stop(),
+            }}
+          />
+        </KeyboardBar>
       </View>
       {laterShown ? <SendLaterSheet reply={canWaitForReply(f)} asked={open.asked} onLater={pickLater} onNow={sendNow} onClose={closeLater} /> : null}
-      {writeShown ? <WriteSheet reply={f.mode === "reply" || f.mode === "replyAll"} words={f.bodyText.trim().length > 0} said={said} tone={tone} onSaid={setSaid} onTone={setTone} onWrite={startWrite} onClose={closeSheet} /> : null}
     </View>
   );
 }
 
-/** an account's mark: its diamond, in its color (accounts are diamonds, categories dots) */
-function AccountMark({ account }: { account: Account }) {
-  const p = usePalette();
-  return <View style={[styles.diamond, { backgroundColor: markOf(p, account.color) }]} />;
-}
+/** a snippet's Undo stays on the bar this long */
+const SNIPPET_UNDO_MS = 6000;
 
 /**
  * Plan 382: one of a list that may be long (snippets, signatures): iOS's action sheet, which scrolls; Android's menu
@@ -681,35 +732,19 @@ function choose(options: { label: string; destructive?: boolean; run: () => void
 }
 
 /** what's written, a little airier than reading's body: 25 on iOS (as before), 27 on Android */
-const WRITING_LINE = type.body.lineHeight! + 3;
 
 const styles = StyleSheet.create({
   sheet: { flex: 1 },
-  bar: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
-  round: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  // on the buttons' line, clear of Close on one side and the tools and Send on the other (its insets: `titleInset`)
-  titleBox: { position: "absolute", top: 14, height: 40, justifyContent: "center" },
-  pair: { flexDirection: "row", height: 40, borderRadius: 20, overflow: "hidden" },
-  half: { width: 38, height: 40, alignItems: "center", justifyContent: "center" },
-  title: { textAlign: "center" },
-  page: { paddingBottom: 40 },
-  pageOverBar: { paddingBottom: 40 + KEYBOARD_BAR_HEIGHT },
+  page: { paddingBottom: 40 + KEYBOARD_BAR_HEIGHT },
   signatureChoice: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: metrics.gutter, marginTop: 6 },
   problem: { marginHorizontal: metrics.gutter, marginVertical: 8 },
   tip: { marginHorizontal: metrics.gutter, marginTop: 2, marginBottom: 6, textAlign: "right" },
   gone: { marginHorizontal: metrics.gutter, marginVertical: 8, gap: 8, alignItems: "flex-start" },
-  field: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, marginLeft: metrics.gutter, paddingRight: metrics.gutter, borderBottomWidth: StyleSheet.hairlineWidth },
   grow: { flex: 1 },
-  input: { paddingVertical: 10 },
-  diamond: { width: 8, height: 8, transform: [{ rotate: "45deg" }], borderRadius: 1.5 },
-  body: { ...type.body, lineHeight: WRITING_LINE, paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160 },
-  streaming: { paddingHorizontal: metrics.gutter, paddingTop: 12, minHeight: 160, gap: 12 },
-  streamText: { ...type.body, lineHeight: WRITING_LINE },
-  aiNote: { marginHorizontal: metrics.gutter - 8, marginTop: 12, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 16, gap: 10 },
-  undo: { paddingHorizontal: metrics.gutter, marginTop: 10, gap: 8, alignItems: "flex-start" },
   signature: { ...type.subhead, lineHeight: type.subhead.lineHeight! + 1, paddingHorizontal: metrics.gutter, marginTop: 14 },
   signaturePictures: { paddingHorizontal: metrics.gutter, marginTop: 8, gap: 6, alignItems: "flex-start" },
-  quote: { paddingHorizontal: metrics.gutter, marginTop: 16, gap: 10 },
+  quote: { paddingHorizontal: metrics.gutter, marginTop: 16, gap: 10, alignItems: "flex-start" },
+  more: { width: 40, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   quoted: { ...type.subhead, lineHeight: type.subhead.lineHeight! + 1 },
   files: { paddingHorizontal: metrics.gutter, marginTop: 14, gap: 8 },

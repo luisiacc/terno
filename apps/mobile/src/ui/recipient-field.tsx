@@ -1,7 +1,7 @@
 import { emailsIn, tokenAt } from "@terno/client/recipients";
 import { chipLabel, chipName, chipNoReply, derive, remove, serialize, summaryNames, type Chip, type FieldState } from "@terno/client/recipient-field";
 import { formatList, t } from "@terno/i18n";
-import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { memo, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View, type AccessibilityActionEvent, type TextInputInstance } from "react-native";
 import { useClient } from "../client-context";
 import { backspace, commitText, pickPerson, tapChip, typed, type Selection, type Typed } from "../lib/recipient-entry";
@@ -29,7 +29,7 @@ const nameOf = (a: { name: string; email: string }) => a.name || a.email;
  * Plan 400 (Astra's review 15): what Send found wrong in it is said under it, where it's fixed (Android's live region
  * reads it; the composer, which moves the caret here, has VoiceOver say it).
  */
-export function RecipientField({ ref, label, value, others, accountId, autoFocus, editable, problem, onChange, onState }: { ref?: Ref<RecipientFieldHandle>; label: string; value: string; /** the draft's other recipient fields */ others: readonly string[]; accountId: number; autoFocus?: boolean; editable: boolean; /** why Send refused this field, until it's edited */ problem?: string | null; onChange: (text: string) => void; /** its chips and what's typed, as they stand (Send commits what's typed in every field by one rule) */ onState?: (state: FieldState | null) => void }) {
+export function RecipientField({ ref, label, value, others, accountId, autoFocus, editable, problem, trailing, onChange, onState }: { ref?: Ref<RecipientFieldHandle>; label: string; /** plan 462: drawn at the row's end, on its first line (the composer's account) */ trailing?: ReactNode; value: string; /** the draft's other recipient fields */ others: readonly string[]; accountId: number; autoFocus?: boolean; editable: boolean; /** why Send refused this field, until it's edited */ problem?: string | null; onChange: (text: string) => void; /** its chips and what's typed, as they stand (Send commits what's typed in every field by one rule) */ onState?: (state: FieldState | null) => void }) {
   const p = usePalette();
   const client = useClient();
   const input = useRef<TextInputInstance>(null);
@@ -136,10 +136,15 @@ export function RecipientField({ ref, label, value, others, accountId, autoFocus
   const chipView = (c: Chip) => <ChipView key={c.key} chip={c} selected={selected === c.key} editable={editable} onTap={handlers.tap} onRemove={handlers.remove} onEdit={handlers.edit} />;
 
   // an entry that isn't an address is never folded away: Send names it, and it has to be seen to be fixed
+  // plan 462: at rest, with chips and nothing typed, the input takes no room of its own: the chips and the row's end
+  // (the account) stay on one line; focused, it has its width to type in again
+  const resting = !focused && field.chips.length > 0 && !field.text;
   const collapsed = !focused && field.chips.length > COLLAPSE_OVER && !field.text && field.chips.every((c) => c.valid);
   return (
     <>
       <View style={[styles.field, { borderBottomColor: p.hair }]}>
+        {/* a tap beside the chips types there (at rest the input has no room of its own) */}
+        <Pressable accessible={false} disabled={!editable} onPress={() => input.current?.focus()} style={styles.flow}>
         <Text style={[type.body, styles.label, { color: p.ink2 }]}>{label}:</Text>
         {collapsed ? (
           <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={`${label}: ${formatList(field.chips.map(chipName))}`} disabled={!editable} onPress={() => input.current?.focus()} style={styles.summary}>
@@ -189,9 +194,11 @@ export function RecipientField({ ref, label, value, others, accountId, autoFocus
           textContentType="emailAddress"
           returnKeyType="next"
           // shown collapsed, the summary is the field: the input stays (it holds the keyboard's focus) with no width
-          style={[type.body, styles.input, collapsed ? styles.hidden : null, { color: p.ink }]}
+          style={[type.body, styles.input, collapsed ? styles.hidden : null, resting ? styles.resting : null, { color: p.ink }]}
         />
         {collapsed ? null : field.chips.slice(field.at).map(chipView)}
+        </Pressable>
+        {trailing}
       </View>
       {problem ? (
         <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[type.subhead, styles.problem, { color: p.danger }]}>
@@ -262,11 +269,13 @@ const ChipView = memo(function ChipView({ chip, selected, editable, onTap, onRem
 
 const styles = StyleSheet.create({
   // the composer's field rows: on the gutter, a hairline under; chips wrap within it
-  field: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 6, minHeight: 44, marginLeft: metrics.gutter, paddingRight: metrics.gutter, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  field: { flexDirection: "row", alignItems: "flex-start", gap: 8, minHeight: 44, marginLeft: metrics.gutter, paddingRight: metrics.gutter, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  flow: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 6, minHeight: 32 },
   label: { marginRight: 2 },
   summary: { flex: 1, minHeight: 32, justifyContent: "center" },
   // room to type on the chips' line; a new line only once what's typed needs one
   input: { flexGrow: 1, minWidth: 80, paddingVertical: 4 },
+  resting: { minWidth: 1, flexGrow: 0 },
   hidden: { position: "absolute", width: 1, height: 1, opacity: 0 },
   chip: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 28, maxWidth: "100%", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   chipText: { flexShrink: 1 },

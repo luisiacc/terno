@@ -1,6 +1,8 @@
 {
   "ios": {
     "NSPhotoLibraryUsageDescription": "Terno abre tus fotos solo cuando eliges las que quieres adjuntar o añadir a una firma.",
-    "NSCameraUsageDescription": "Terno usa la cámara solo cuando haces una foto para adjuntarla."
+    "NSCameraUsageDescription": "Terno usa la cámara solo cuando haces una foto para adjuntarla.",
+    "NSMicrophoneUsageDescription": "Terno solo escucha mientras dictas un mensaje, y solo en este iPhone.",
+    "NSSpeechRecognitionUsageDescription": "Terno convierte lo que dices en texto en este iPhone, solo mientras dictas. Lo que dices nunca sale de él."
   }
 }

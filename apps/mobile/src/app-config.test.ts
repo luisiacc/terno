@@ -1,4 +1,5 @@
 import { LOCALE_IDS } from "@terno/i18n";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -54,10 +55,32 @@ describe("app.json", () => {
     expect(ios.entitlements?.["aps-environment"]).toBeUndefined();
     expect(JSON.stringify(expo.plugins)).not.toContain("expo-notifications");
   });
-  // plan 398: the reel's sounds play in front only; expo-audio's plugin otherwise asks for the microphone, background
-  // audio (a mode App Review questions) and Android's recording and foreground services
-  it("plays sound without the microphone or background audio", () => {
+  // plan 398: the reel's sounds play in front only; expo-audio's plugin otherwise asks for background audio (a mode App
+  // Review questions) and Android's recording and foreground services. Plan 462 §3: the microphone is on, for dictation
+  // only: both plugins that set its reason give Terno's (`false` deletes the reason, and the picker's blocks
+  // RECORD_AUDIO), and expo-audio's own recording stays off
+  it("plays sound without background audio, and asks for the microphone for dictation only", () => {
     const entry = expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-audio");
-    expect(entry?.[1]).toEqual({ microphonePermission: false, recordAudioAndroid: false, enableBackgroundPlayback: false, enableBackgroundRecording: false });
+    const picker = expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-image-picker");
+    expect(entry?.[1]).toEqual({ microphonePermission: picker[1].microphonePermission, recordAudioAndroid: false, enableBackgroundPlayback: false, enableBackgroundRecording: false });
+    expect(typeof picker[1].microphonePermission).toBe("string");
+  });
+
+  // what prebuild makes of the plugins together, as `expo config --type introspect` shows it
+  it("generates the microphone and speech reasons, RECORD_AUDIO unblocked, and no background audio or recording service", () => {
+    const out = execFileSync(join(root, "node_modules/.bin/expo"), ["config", "--type", "introspect", "--json"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, EXPO_NO_TELEMETRY: "1" } });
+    const config = JSON.parse(out);
+    const plist = config._internal.modResults.ios.infoPlist;
+    const audio = expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-audio")[1];
+    expect(plist.NSMicrophoneUsageDescription).toBe(audio.microphonePermission);
+    expect(plist.NSSpeechRecognitionUsageDescription).toBe(ios.infoPlist.NSSpeechRecognitionUsageDescription);
+    expect(plist.UIBackgroundModes).toEqual(["fetch"]);
+    const manifest = config._internal.modResults.android.manifest.manifest;
+    const permissions: { $: Record<string, string> }[] = manifest["uses-permission"];
+    const record = permissions.filter((p) => p.$["android:name"] === "android.permission.RECORD_AUDIO");
+    expect(record).toEqual([{ $: { "android:name": "android.permission.RECORD_AUDIO" } }]);
+    const names = permissions.map((p) => p.$["android:name"]);
+    expect(names.filter((n) => n.includes("FOREGROUND_SERVICE") || n === "android.permission.POST_NOTIFICATIONS")).toEqual([]);
+    expect(manifest.application[0].service ?? []).toEqual([]);
   });
 });

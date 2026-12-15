@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- plan 462 §3: the microphone, for dictation only -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+</manifest>

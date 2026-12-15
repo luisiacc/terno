@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Plan 462 §3: dictation on the device (SpeechRecognizer.createOnDeviceSpeechRecognizer), as a local Expo module.
+group = 'dev.terno'
+version = '0.1.0'
+
+android {
+  namespace "dev.terno.speech"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}

@@ -5,7 +5,7 @@ import { validRecipients, type DraftFields } from "./draft-fields";
 /**
  * Plan 133's writing, as every host asks it (plan 380 §5, moved from the web's ai-draft for the phone): the styles a
  * draft can be asked in, and the `ai.compose` request a draft's fields make. The styles are words for the model, never
- * shown: the desktop's strip sends them as its Shorter and Warmer, the phone's Write sheet as its tones.
+ * shown: the desktop's strip sends them as its Shorter and Warmer, the phone's bar as its refinements (plan 462).
  */
 export const SHORTER = "Shorter. Keep every fact and commitment.";
 export const WARMER = "Warmer, the way this person would be. Keep every fact and commitment.";
@@ -38,14 +38,31 @@ export const composeKind = (mode: DraftFields["mode"]): "reply" | "new" => (mode
 /** Only a new message with no subject asks the model for one. */
 export const needsSubject = (d: Pick<DraftFields, "mode" | "subject">): boolean => d.mode === "new" && !d.subject.trim();
 
+/**
+ * Plan 462 §2 (Codex 4): what one request asks of the model, as each control means it.
+ *
+ * - `asIs`: what to say (a tone's words with it), the words already in the body as what the author means (Ask's tasks)
+ * - `oneTap`: nothing written: what the conversation needs
+ * - `note`: the body was a note about the email: it is the instruction, and no draft
+ * - `improve`: the body is their own email: a fuller one from it (`draft`)
+ * - `refine`: the text it wrote, again in a tone (`previousDraft`)
+ * - `fill`: only the gaps in their email
+ * - `decision`: a ready reply's pill (plan 339)
+ */
+export type ComposeOp =
+  | { kind: "asIs"; instruction: string }
+  | { kind: "oneTap" }
+  | { kind: "note"; note: string }
+  | { kind: "improve" }
+  | { kind: "refine"; previous: string; tone: WriteTone }
+  | { kind: "fill"; text: string; gaps: readonly { from: number; to: number }[] }
+  | { kind: "decision"; decision: ReplyAnswerOffer };
+
 export interface ComposeAsk {
   requestId: string;
   /** one draft's refinement session (`ai.composeEnd` lets it go) */
   session: string;
-  /** what to say, with its tone (`writeInstruction`) */
-  instruction: string;
-  /** plan 339: a ready reply's pill */
-  decision?: ReplyAnswerOffer;
+  op: ComposeOp;
   /** the text of the signature it goes with; null: none */
   signature: string | null;
   timezone: string;
@@ -62,14 +79,29 @@ export interface WriteScope {
 /** the message a draft answers: a reply's, or a forward's (plan 448: the desktop's `answeringOf`); a new one answers none */
 export const answeringOf = (d: Pick<DraftFields, "mode" | "inReplyToMessageId" | "forwardOfMessageId">): number | null => (d.mode === "new" ? null : d.mode === "forward" ? d.forwardOfMessageId : d.inReplyToMessageId);
 
+/** the words for the model a request carries, as `op` means them */
+function instructionOf(op: ComposeOp): string {
+  switch (op.kind) {
+    case "asIs":
+      return op.instruction;
+    case "note":
+      return writeInstruction(op.note, null);
+    case "refine":
+      return TONE_WORDS[op.tone];
+    default:
+      return "";
+  }
+}
+
 /**
  * `ai.compose`'s request for a draft as it stands: who it's for, its subject, the conversation and the message it answers
- * (a forward's too), its files by name, the words already in it as what the author means to say (`draft`), and a task's
- * space and reference mail.
+ * (a forward's too), its files by name, a task's space and reference mail, and what `op` asks: the words already in the
+ * body go as the author's (`draft`) only where the op means them so (as they stand, Improve, a pill over words typed).
  */
 export function composeRequest(d: DraftFields, ask: ComposeAsk): ParamsOf<"ai.compose"> {
   const kind = composeKind(d.mode);
-  const written = d.bodyText.trim();
+  const op = ask.op;
+  const written = (op.kind === "asIs" || op.kind === "improve" || op.kind === "decision") && d.bodyText.trim();
   const answering = answeringOf(d);
   return {
     requestId: ask.requestId,
@@ -85,9 +117,11 @@ export function composeRequest(d: DraftFields, ask: ComposeAsk): ParamsOf<"ai.co
     cc: validRecipients(d.ccText),
     subject: d.subject,
     needsSubject: needsSubject(d),
-    instruction: ask.instruction,
+    instruction: instructionOf(op),
     ...(written ? { draft: d.bodyText } : {}),
-    ...(ask.decision ? { decision: { kind: ask.decision.kind, label: ask.decision.label } } : {}),
+    ...(op.kind === "refine" ? { previousDraft: op.previous } : {}),
+    ...(op.kind === "fill" ? { fill: { text: op.text, gaps: op.gaps.map(({ from, to }) => ({ from, to })) } } : {}),
+    ...(op.kind === "decision" ? { decision: { kind: op.decision.kind, label: op.decision.label } } : {}),
     // the files the user attached, never the signature's own pictures
     attachments: (d.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null).map((a) => a.filename),
     timezone: ask.timezone,

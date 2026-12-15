@@ -21,12 +21,14 @@
           "es"
         ],
         "UIBackgroundModes": ["fetch"],
-        "BGTaskSchedulerPermittedIdentifiers": ["dev.terno.mobile.refresh"]
+        "BGTaskSchedulerPermittedIdentifiers": ["dev.terno.mobile.refresh"],
+        "NSSpeechRecognitionUsageDescription": "Terno turns what you say into text on this iPhone, only while you dictate. What you say never leaves it."
       }
     },
     "android": {
       "package": "dev.terno.mobile",
-      "allowBackup": false
+      "allowBackup": false,
+      "permissions": ["android.permission.RECORD_AUDIO"]
     },
     "plugins": [
       "./plugins/android-auth",
@@ -44,7 +46,7 @@
         {
           "photosPermission": "Terno opens your photos only when you choose ones to attach or to add to a signature.",
           "cameraPermission": "Terno uses the camera only when you take a photo to attach.",
-          "microphonePermission": false
+          "microphonePermission": "Terno listens only while you dictate a message, and only on this iPhone."
         }
       ],
       [
@@ -59,7 +61,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": false,
+          "microphonePermission": "Terno listens only while you dictate a message, and only on this iPhone.",
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false,
           "enableBackgroundRecording": false

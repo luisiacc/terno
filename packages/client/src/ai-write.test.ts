@@ -7,7 +7,7 @@ const fields = (over: Partial<DraftFields> = {}): DraftFields => ({
   accountId: 1, threadId: 7, mode: "reply", toText: "Marta Ruiz <marta@example.com>, not an address", ccText: "", bccText: "", auto: NO_AUTO,
   subject: "Re: Lease", subjectEdited: false, bodyText: "", bodyHtml: "", quotedText: "", includeQuote: true, inReplyToMessageId: 42, forwardOfMessageId: null, uiState: "open", ...over,
 });
-const ask = { requestId: "r1", session: "s1", instruction: "Say yes", signature: "Luis", timezone: "Europe/Madrid" };
+const ask = { requestId: "r1", session: "s1", op: { kind: "asIs", instruction: "Say yes" }, signature: "Luis", timezone: "Europe/Madrid" } as const;
 
 describe("Write's request (plan 380 §5, the desktop's ai.compose rules)", () => {
   it("a tone is the desktop's words for the model, on their own line after what to say, kept whole at the limit", () => {
@@ -26,7 +26,7 @@ describe("Write's request (plan 380 §5, the desktop's ai.compose rules)", () =>
   });
 
   it("a new message with no subject asks for one; a forward is written as new mail; a pill's answer goes as its decision", () => {
-    const r = composeRequest(fields({ mode: "new", threadId: null, subject: " ", inReplyToMessageId: null }), { ...ask, decision: { kind: "yes", label: "Signed" } });
+    const r = composeRequest(fields({ mode: "new", threadId: null, subject: " ", inReplyToMessageId: null }), { ...ask, op: { kind: "decision", decision: { kind: "yes", label: "Signed" } } } as const);
     expect(r).toMatchObject({ kind: "new", needsSubject: true, decision: { kind: "yes", label: "Signed" } });
     expect(r).not.toHaveProperty("threadId");
     expect(r).not.toHaveProperty("answeringMessageId");
@@ -41,6 +41,24 @@ describe("Write's request (plan 380 §5, the desktop's ai.compose rules)", () =>
     const plain = composeRequest(fields(), { ...ask, scope: { accounts: null, references: [] } });
     expect(plain).not.toHaveProperty("accounts");
     expect(plain).not.toHaveProperty("sourceMessageIds");
+  });
+
+  it("plan 462 (Codex 4): each op sends only what it means: a note as the instruction, Improve the body as the draft, a refinement the text it rewrites, a fill the gaps", () => {
+    const body = fields({ bodyText: "thursday works, sending lease + id" });
+    const note = composeRequest(body, { ...ask, op: { kind: "note", note: "thursday works, sending lease + id" } });
+    expect(note).toMatchObject({ instruction: "thursday works, sending lease + id" });
+    expect(note).not.toHaveProperty("draft");
+    expect(composeRequest(fields(), { ...ask, op: { kind: "oneTap" } })).toMatchObject({ instruction: "" });
+    const improve = composeRequest(fields({ bodyText: "Hi Marta, Thursday is fine." }), { ...ask, op: { kind: "improve" } });
+    expect(improve).toMatchObject({ instruction: "", draft: "Hi Marta, Thursday is fine." });
+    const refine = composeRequest(fields({ bodyText: "Hi Marta, Thursday at 10 works." }), { ...ask, op: { kind: "refine", previous: "Hi Marta, Thursday at 10 works.", tone: "warm" } });
+    expect(refine).toMatchObject({ instruction: WARMER, previousDraft: "Hi Marta, Thursday at 10 works." });
+    expect(refine).not.toHaveProperty("draft");
+    const fill = composeRequest(fields({ bodyText: "See you [day]." }), { ...ask, op: { kind: "fill", text: "See you [day].", gaps: [{ from: 8, to: 13 }] } });
+    expect(fill).toMatchObject({ instruction: "", fill: { text: "See you [day].", gaps: [{ from: 8, to: 13 }] } });
+    expect(fill).not.toHaveProperty("draft");
+    // a task's space stays on every op (plan 448)
+    expect(composeRequest(fields(), { ...ask, op: { kind: "refine", previous: "x", tone: "brief" }, scope: { accounts: [2], references: [8] } })).toMatchObject({ accounts: [2], sourceMessageIds: [8], instruction: SHORTER });
   });
 
   it("names the files attached, never the signature's own pictures", () => {

@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["TernoSpeechModule"]
+  },
+  "android": {
+    "modules": ["dev.terno.speech.TernoSpeechModule"]
+  }
+}

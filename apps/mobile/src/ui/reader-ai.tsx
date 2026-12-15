@@ -6,7 +6,7 @@ import type { Draft } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { ReplyCard, type ReplyShown } from "../lib/ai-replies";
 import { SummaryCard, type SummaryShown } from "../lib/ai-summary";
@@ -16,8 +16,7 @@ import { landReply } from "../lib/reply-land";
 import { usePalette } from "../theme";
 import { FadeWords } from "./fade-words";
 import { AiCard } from "./ai-card";
-import { Icon } from "./icon";
-import { Pill, ripple, showsPressed } from "./kit";
+import { Pill } from "./kit";
 import { snack } from "./snack-store";
 import { type } from "./type";
 
@@ -29,19 +28,28 @@ export interface ReaderAiHandle {
 const NOTHING: SummaryShown = { kind: "nothing" };
 const uuid = () => globalThis.crypto.randomUUID();
 
+/** what the reader draws of its AI: the summary under the subject, the answers at the thread's foot (plan 462 §5) */
+export interface ReaderAiShown {
+  summary: SummaryShown;
+  reply: ReplyShown;
+  retry: () => void;
+  answer: (answer: ReplyAnswerOffer | null) => void;
+}
+
 /**
- * Plan 380 §4 (design 04): the conversation's AI card, under its subject. Asked only while the reader is open and in
- * focus (never a preview): the summary where `summariesOffered` lets it, and the reply answers where `repliesOffered` does,
- * on one Whisper card. `handle` gets what the toolbar needs of it. `drafts`: the conversation's, null until they're read
- * (nothing is prepared before: one may be there).
+ * Plan 380 §4 (design 04): the conversation's AI. Asked only while the reader is open and in focus (never a preview,
+ * `handle` null): the summary where `summariesOffered` lets it, and the reply answers where `repliesOffered` does, one
+ * focus-owned card each. `handle` gets what the toolbar needs of it. `drafts`: the conversation's, null until they're read
+ * (nothing is prepared before: one may be there). The answers hide while the composer is open on it (heard as it opens
+ * and closes: plan 462, Codex 11) or a draft of it is there.
  */
-export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; drafts: readonly Draft[] | null; handle: { current: ReaderAiHandle | null } }) {
+export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | null, handle: { current: ReaderAiHandle | null } | null): ReaderAiShown {
   const client = useClient();
   const boot = useBoot();
   const thread = detail.thread;
   const offer = { devAi: boot?.devAi ?? null, settings: boot?.settings ?? null, accounts: boot?.accounts ?? [] };
-  const summaries = summariesOffered(offer, thread.accountId) && summarizable(thread);
-  const replies = repliesOffered(offer, thread.accountId);
+  const summaries = handle !== null && summariesOffered(offer, thread.accountId) && summarizable(thread);
+  const replies = handle !== null && repliesOffered(offer, thread.accountId);
   // plan 279: where the showing's unread mail began, from its first drawing (the reader marks it read as it opens)
   const since = useRef<ShownUnread | undefined>(undefined);
   const drawn = useRef<number | null>(null);
@@ -52,6 +60,7 @@ export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; dra
   const [cards, setCards] = useState<{ summary: SummaryCard | null; reply: ReplyCard | null } | null>(null);
   useFocusEffect(
     useCallback(() => {
+      if (!handle) return;
       const made = { summary: summaries ? new SummaryCard(client, thread.id, { uuid, since: () => since.current?.id }) : null, reply: replies ? new ReplyCard(client, thread.id) : null };
       setCards(made);
       handle.current = { composing: () => made.reply?.composing() };
@@ -70,8 +79,10 @@ export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; dra
     cards.summary.changed(sources);
   }, [cards, sources]);
   const mine = (boot?.accounts ?? []).map((a) => a.email);
+  // a composer opening or closing draws this again
+  useSyncExternalStore(composer.subscribe, composer.generation);
   const open = composer.current();
-  // the composer's own draft isn't one beside it: a reply taken back to nothing there brings the card back
+  // the composer's own draft isn't one beside it: a reply taken back to nothing there brings the answers back
   const drafted = drafts === null ? null : drafts.some((d) => d.id !== open?.session.stored?.id);
   const composing = open?.session.fields.threadId === thread.id;
   useEffect(() => {
@@ -85,8 +96,7 @@ export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; dra
     if (summary.kind === "ready" && was.current === "writing") AccessibilityInfo.announceForAccessibility(t("summary.ready"));
     was.current = summary.kind;
   }, [summary.kind]);
-  if (summary.kind === "nothing" && !reply) return null;
-  const land = (answer: ReplyAnswerOffer | null) => {
+  const answer = (answer: ReplyAnswerOffer | null) => {
     if (!cards?.reply) return;
     const accounts = boot?.accounts ?? [];
     void landReply({
@@ -100,7 +110,9 @@ export function ReaderAi({ detail, drafts, handle }: { detail: ThreadDetail; dra
       changed: () => snack.error(t("mobile.replies.changed")),
     });
   };
-  return <AiCardView summary={summary} reply={reply} onRetry={() => cards?.summary?.retry()} onAnswer={land} />;
+  // while drafting nothing of the reply shows (§5): the card says so too, a draft being there or the composer on it
+  const quiet = composing || drafted === true;
+  return { summary, reply: quiet ? null : reply, retry: () => cards?.summary?.retry(), answer };
 }
 
 function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void } | null, none: S): S {
@@ -110,88 +122,39 @@ function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void }
   );
 }
 
-/** The card from what it shows alone: the summary's part, then the reply's; `still` (plan 386's preview): words already there */
-export function AiCardView({ summary, reply, onRetry, onAnswer, still = false }: { summary: SummaryShown; reply: ReplyShown; onRetry: () => void; onAnswer: (answer: ReplyAnswerOffer | null) => void; still?: boolean }) {
+/** The summary's card, from what it shows alone; `still` (plan 386's preview): words already there */
+export function AiCardView({ summary, onRetry, still = false }: { summary: SummaryShown; onRetry: () => void; still?: boolean }) {
   const p = usePalette();
-  const answers = reply?.phase === "ready" && !reply.row.body ? reply.row.answers : [];
-  const written = reply?.phase === "ready" && reply.row.body ? reply.row.body : null;
+  if (summary.kind === "nothing") return null;
   return (
     <View style={styles.wrap}>
       <AiCard>
-        {summary.kind !== "nothing" ? (
-          <>
-            <View style={styles.head}>
-              <Text accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
-                {t("summary.label")}
-              </Text>
-            </View>
-            {summary.kind === "ready" ? (
-              still ? (
-                <Text style={[styles.text, { color: p.ink }]}>{summary.summary.summary}</Text>
-              ) : (
-                <FadeWords selectable text={summary.summary.summary} color={p.ink} style={styles.text} />
-              )
-            ) : summary.kind === "writing" ? (
-              <View accessibilityLiveRegion="polite" style={styles.line}>
-                <Text style={[type.subhead, { color: p.ink2 }]}>{t("summary.running")}</Text>
-                <ActivityIndicator size="small" />
-              </View>
-            ) : (
-              <View style={styles.failed}>
-                <Text accessibilityRole="alert" style={[type.subhead, { color: p.ink2 }]}>
-                  {summary.message}
-                </Text>
-                <Pill label={t("summary.tryAgain")} onPress={onRetry} />
-              </View>
-            )}
-          </>
-        ) : null}
-        {reply?.phase === "writing" ? (
-          <View accessibilityLiveRegion="polite" style={[styles.line, summary.kind !== "nothing" && styles.after]}>
-            <Text style={[type.footnote, { color: p.ink2 }]}>{t("replies.writing")}</Text>
+        <View style={styles.head}>
+          <Text accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
+            {t("summary.label")}
+          </Text>
+        </View>
+        {summary.kind === "ready" ? (
+          still ? (
+            <Text style={[styles.text, { color: p.ink }]}>{summary.summary.summary}</Text>
+          ) : (
+            <FadeWords selectable text={summary.summary.summary} color={p.ink} style={styles.text} />
+          )
+        ) : summary.kind === "writing" ? (
+          <View accessibilityLiveRegion="polite" style={styles.line}>
+            <Text style={[type.subhead, { color: p.ink2 }]}>{t("summary.running")}</Text>
             <ActivityIndicator size="small" />
           </View>
-        ) : null}
-        {answers.length > 0 ? (
-          <>
-            <Text nativeID="reply-lead" style={[type.footnote, summary.kind !== "nothing" && styles.after, { color: p.ink2 }]}>
-              {t("replies.answersLead")}
+        ) : (
+          <View style={styles.failed}>
+            <Text accessibilityRole="alert" style={[type.subhead, { color: p.ink2 }]}>
+              {summary.message}
             </Text>
-            <View accessibilityRole="list" accessibilityLabel={t("replies.answersLead")} style={styles.answers}>
-              {answers.map((a) => (
-                <Answer key={a.kind} label={a.label} onPress={() => onAnswer(a)} />
-              ))}
-            </View>
-          </>
-        ) : null}
-        {written !== null ? (
-          <View style={[styles.written, summary.kind !== "nothing" && styles.after]}>
-            <Text accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
-              {t("replies.title")}
-            </Text>
-            <Text numberOfLines={4} style={[type.subhead, { color: p.inkRead }]}>
-              {written}
-            </Text>
-            <View style={styles.answers}>
-              <Answer label={t("replies.use")} onPress={() => onAnswer(null)} />
-            </View>
+            <Pill label={t("summary.tryAgain")} onPress={onRetry} />
           </View>
-        ) : null}
+        )}
       </AiCard>
     </View>
-  );
-}
-
-/** a pill on the card: it finishes "Write a reply that says…" (or Use) */
-function Answer({ label, onPress }: { label: string; onPress: () => void }) {
-  const p = usePalette();
-  return (
-    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} style={({ pressed }) => [styles.answer, { backgroundColor: showsPressed(pressed) ? p.fill : p.aiPill, borderColor: p.hair }]}>
-      <Icon name="pen" size={13} color={p.ink2} />
-      <Text numberOfLines={1} style={[styles.answerText, { color: p.ink }]}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -202,9 +165,4 @@ const styles = StyleSheet.create({
   text: { fontSize: 15.5, lineHeight: 21.5, letterSpacing: -0.28 },
   line: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 22 },
   failed: { gap: 10, alignItems: "flex-start" },
-  after: { marginTop: 11 },
-  answers: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 },
-  answer: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, maxWidth: "100%" },
-  answerText: { fontSize: 14.5, fontWeight: "500", flexShrink: 1 },
-  written: { gap: 4 },
 });

@@ -83,6 +83,6 @@ export async function landAsk(h: AskTaskHandoff, c: LandContext): Promise<Landed
   if (!open) return { kind: "opened" };
   // the task's space and reference mail for every run, Write with AI by hand too (Codex's code review, 4)
   open.write.forTask({ accounts: h.accounts, references: h.referenceMessageIds }, elsewhere);
-  if (writes && c.still()) open.write.write({ said: instruction, tone: null, task: true }, c.now(open.session.fields));
+  if (writes && c.still()) open.write.write({ op: { kind: "asIs", instruction }, task: true }, c.now(open.session.fields));
   return { kind: "opened" };
 }

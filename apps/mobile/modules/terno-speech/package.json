@@ -1,0 +1,7 @@
+{
+  "name": "terno-speech",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Plan 462 §3: dictation for the composer, on the device's own recognizer only (never a network one), audio in memory",
+  "license": "SEE LICENSE IN LICENSE"
+}

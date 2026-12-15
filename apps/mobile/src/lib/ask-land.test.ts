@@ -133,10 +133,10 @@ describe("Codex's code review of plan 448", () => {
     expect(composer.current()).toBeNull();
   });
 
-  it("4: a task's draft opened with nothing to write still keeps to its space and reference mail when Write with AI is used", async () => {
+  it("4: a task's draft opened with nothing to write still keeps to its space and reference mail when the AI button is used", async () => {
     const s = setup();
     await landAsk(handoff({ instruction: "" }), s.c);
-    composer.current()!.write.write({ said: "shorter", tone: null }, NOW);
+    composer.current()!.write.press(NOW);
     expect(s.calls.find((c) => c.method === "ai.compose")!.params).toMatchObject({ accounts: [1], sourceMessageIds: [8] });
   });
 

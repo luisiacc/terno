@@ -9,6 +9,7 @@ import { LATE_CUE, REEL, reelGeometry, reelPlan, reelRunner, resolveAt, type Ree
 import { metrics, usePalette, type Palette } from "../theme";
 import { FeedItemStill } from "./feed-row";
 import { AiCardView } from "./reader-ai";
+import { ReaderAnswers } from "./reader-answers";
 import { useReduceMotion, useScreenReader } from "./reduce-motion";
 
 const none = () => {};
@@ -108,7 +109,8 @@ export function MattersReel({ sample, rows, playing, armed }: { sample: Onboardi
         </EndRow>
       ))}
       <EndCard clock={clock} onLayout={onCard}>
-        <AiCardView still summary={{ kind: "ready", summary: sample.card.summary }} reply={{ phase: "ready", row: sample.card.reply }} onRetry={none} onAnswer={none} />
+        <AiCardView still summary={{ kind: "ready", summary: sample.card.summary }} onRetry={none} />
+        <ReaderAnswers reply={{ phase: "ready", row: sample.card.reply }} onAnswer={none} />
       </EndCard>
       {ready && !still && armed ? <Overlay p={p} clock={clock} reel={sample.reel} lit={plan.lit} rows={rows} measured={measured} /> : null}
     </View>

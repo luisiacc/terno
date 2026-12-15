@@ -29,7 +29,8 @@ import { FailedLine } from "../ui/failed-line";
 import { Icon } from "../ui/icon";
 import { Pill, ripple, showsPressed } from "../ui/kit";
 import { MailFrame, openWebLink } from "../ui/mail-frame";
-import { ReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
+import { AiCardView, useReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
+import { ReaderAnswers } from "../ui/reader-answers";
 import { backBelow, ReaderToolbar } from "../ui/reader-toolbar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -252,6 +253,8 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, sc
   // yours, however it's spelled, and any alias the conversation shows you sending as (Reply's rule: Astra's review of plan 422, 3)
   const mine = useMemo(() => identitiesIn(data, (boot?.accounts ?? []).map((a) => a.email)), [data, boot]);
   const last = messages[messages.length - 1];
+  // plan 380 §4 and 462 §5: the summary under the subject, the reply answers under the last message (null `ai`: a preview)
+  const readerAi = useReaderAi(data, draftsRead ? drafts : null, ai);
   const opensAt = (m: MessageDetail) => !m.isRead || m.id === last?.id || m.id === at;
   // each message keeps how it first showed: reading it (which this screen does) never folds it away
   const [shown, setShown] = useState(() => new Map(messages.map((m) => [m.id, opensAt(m)])));
@@ -306,12 +309,14 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, sc
         onScrollToTop={anchor.release}
       >
         <ReaderTop subject={thread.subject} lead={lead} article={news} placed={lead?.id === at ? reached : undefined} personTab={personTab} mine={mine} inert={inert} icon={lead !== null && icon(lead)} />
-        {ai && <ReaderAi detail={data} drafts={draftsRead ? drafts : null} handle={ai} />}
+        <AiCardView summary={readerAi.summary} onRetry={readerAi.retry} />
         {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
         <ThreadFollowups thread={thread} messages={messages} />
         {messages.map((m, i) => (
           <Message key={m.id} message={m} first={i === 0} lead={lead !== null} inert={inert} onPlaced={m.id === at && !lead ? reached : undefined} open={lead !== null || isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} icon={icon(m)} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} />
         ))}
+        {/* plan 462 §5: what a reply could say, under the last message; never while drafting */}
+        <ReaderAnswers reply={readerAi.reply} onAnswer={readerAi.answer} />
         {drafts.map((d) => (
           <Pressable
             {...ripple(p)}

@@ -73,6 +73,7 @@ const ICONS = {
   rules: { ios: "line.3.horizontal.decrease.circle", android: "filter_alt" },
   signature: { ios: "signature", android: "signature" },
   photo: { ios: "photo", android: "image" },
+  mic: { ios: "mic", android: "mic" },
   snippet: { ios: "text.quote", android: "short_text" },
   offline: { ios: "wifi.slash", android: "wifi_off" },
   person: { ios: "person.crop.circle", android: "account_circle" },

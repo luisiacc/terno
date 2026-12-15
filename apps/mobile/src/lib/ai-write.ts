@@ -1,48 +1,53 @@
 import { localized } from "@terno/client/account-status";
-import { composeRequest, localTimezone, writeInstruction, type WriteScope, type WriteTone } from "@terno/client/ai-write";
+import { composeRequest, localTimezone, type ComposeOp, type WriteScope, type WriteTone } from "@terno/client/ai-write";
 import { validRecipients, type DraftFields } from "@terno/client/draft-fields";
 import type { DraftSession } from "@terno/client/draft-session";
+import { oneButton } from "@terno/client/one-button";
 import type { RpcLike } from "@terno/client/rpc";
-import type { AiErrorKind, ReplyAnswerOffer } from "@terno/core";
+import { PACE_START, paceDone, paceStep, shownOf, type Pace } from "@terno/client/stream-pace";
+import { BODY_READ_MAX, FILL_GAPS_MAX, readBody, settleBody, WRITING_ONE_OFF_MAX, type AiErrorKind, type BodyGap, type BodyRead, type BodyVerdict } from "@terno/core";
 import { t } from "@terno/i18n";
 
 /**
- * Plan 380 §5 (design 14): one composer's Write with AI, framework-free over the connection and the draft's session.
+ * Plan 462 (after plan 380 §5): one composer's writing with AI, framework-free over the connection and the draft's session.
  *
- * - `write` asks `ai.compose` for the draft as it stands (its words are what the author means to say), with what to say
- *   and a tone, or a ready reply's answer (`decision`, plan 339). The text streams in (`aiCompose`), painted a frame at a
- *   time; the composer shows it in the body's place and nothing can be typed there meanwhile (`writing`).
- * - Stop (`ai.cancel`) leaves the draft as it was.
- * - The answer replaces the body, fills an empty subject, and is recorded as written (`writing.commitGeneration`, after
- *   the save that gives the draft its id); the words it replaced are kept for one Undo ("Restore what you wrote"). An
- *   answer cut off at the model's length is kept, and said to be (`cutOff`).
- * - The Undo puts the subject back only while it's still the one it filled. Over words typed since it wrote, it keeps
- *   those for `bringBack` (the snack's Undo), as the desktop's edited Undo does (plan 161): nothing typed is lost.
- * - Every submission, Try Again too, reads the composer as it is then (`WriteNow`): the gate, and the signature of the
- *   account the draft is from now.
+ * - `press` is the one button: it reads the body as the desktop does (plan 163's rules, the fast model only when they
+ *   can't tell) and drafts the reply, writes the mail from a note, fills only the gaps, or offers a fuller one beside the
+ *   user's own (`suggestion`, outside the draft until Use).
+ * - `refine` writes the text it wrote, or the suggestion, again in a tone. `write` is a request as given (Ask's task, a
+ *   ready reply's pill).
+ * - The text streams in (`aiCompose`), let out at a reading pace a frame at a time (`stream`, its own store, so the
+ *   composer doesn't draw again every frame) and ends on the result's own text. A fill's gaps show their words in place.
+ * - Stop (`ai.cancel`) leaves the draft as it was. Every request reads the composer as it is then (`WriteNow`).
+ * - What it puts in the body is recorded as written (`writing.commitGeneration`); the words it replaced are kept for one
+ *   Undo, written again over its own words or not, and an Undo over words typed since keeps those for `bringBack`.
  * - `end` (the composer closed) stops what's running and lets the session's snapshot go (`ai.composeEnd`).
  *
  * A reply's pill or Use (plan 339) lands here too, `linked` to its prepared row: taking the draft back to nothing (the
- * Undo) or deleting it gives the row back to the reader's card.
+ * Undo) or deleting it gives the row back to the reader.
  */
-export type WritePhase = "idle" | "writing" | "waitingBody" | "failed";
+export type WritePhase = "idle" | "reading" | "writing" | "waitingBody" | "failed";
 
 export interface WriteState {
   phase: WritePhase;
-  /** the words so far, while it writes */
-  text: string;
+  /** where the words show while it writes: the body's place, or the suggestion's card under it */
+  into: "body" | "suggestion";
   /** what went wrong, in words (`failed`, `waitingBody`) */
   problem: string | null;
+  /** said quietly under the body, nothing to do about it (a fill that left gaps as written) */
+  notice: string | null;
   /** an Undo is there: the words it replaced can come back */
   canUndo: boolean;
   /** the words it last wrote stopped at the model's length: they're kept, and said to be cut off */
   cutOff: boolean;
+  /** Improve's fuller email, beside the user's own until Use or ✕ */
+  suggestion: string | null;
+  /** how the body's words came: written (Shorter, Warmer, Formal follow) or filled (Fill again follows) */
+  last: "write" | "fill" | null;
 }
 
 export interface WriteAsk {
-  said: string;
-  tone: WriteTone | null;
-  decision?: ReplyAnswerOffer;
+  op: ComposeOp;
   /** it wrote (this ask, or Try Again of it): what was asked is done with */
   written?: () => void;
   /** plan 448: Ask's task's own words, which Try Again checks the draft's people against first (`forTask`) */
@@ -55,6 +60,12 @@ export interface WriteNow {
   offered: boolean;
   /** the text of the signature the draft goes with now; null: none */
   signature: string | null;
+}
+
+/** The streamed words as they're shown, a store of their own (read every frame by the one component that draws them) */
+export interface WriteStream {
+  text(): string;
+  subscribe(listener: () => void): () => void;
 }
 
 interface Before {
@@ -74,12 +85,22 @@ interface Undone {
   subject: Before["subject"] | null;
   before: Before;
   written: string | null;
+  last: WriteState["last"];
+}
+
+/** A fill under way: the text it was asked over, its gaps, and each gap's words so far */
+interface Filling {
+  text: string;
+  gaps: BodyGap[];
+  words: string[];
 }
 
 export interface WriteOptions {
   uuid: () => string;
   /** runs `paint` before the next frame; returns how to cancel it */
   frame?: (paint: () => void) => () => void;
+  /** a clock in ms for the pace (tests drive it) */
+  clock?: () => number;
   timezone?: () => string;
 }
 
@@ -92,15 +113,26 @@ const defaultFrame = (paint: () => void): (() => void) => {
   return () => clearTimeout(id);
 };
 
-const IDLE: WriteState = { phase: "idle", text: "", problem: null, canUndo: false, cutOff: false };
+const IDLE: WriteState = { phase: "idle", into: "body", problem: null, notice: null, canUndo: false, cutOff: false, suggestion: null, last: null };
+
+type Done = { text: string; subject: string | null; cutOff: boolean; fills?: (string | null)[] };
 
 export class WriteSession {
   /** `ai.compose`'s session for this draft (`ai.composeEnd` lets it go) */
   readonly id: string;
   private s: WriteState = IDLE;
   private readonly listeners = new Set<() => void>();
+  private readonly streamListeners = new Set<() => void>();
+  private shown = "";
+  readonly stream: WriteStream;
   private request: string | null = null;
   private streamed = "";
+  private pace: Pace = PACE_START;
+  private paced = false;
+  private lastFrame = 0;
+  /** the result, while what's left of the stream runs out */
+  private landing: { done: Done; land: (done: Done) => void } | null = null;
+  private filling: Filling | null = null;
   private cancelPaint: (() => void) | null = null;
   private off: (() => void) | null = null;
   private asked = false;
@@ -124,15 +156,27 @@ export class WriteSession {
     private readonly o: WriteOptions,
   ) {
     this.id = o.uuid().slice(0, 64);
+    this.stream = {
+      text: () => this.shown,
+      subscribe: (l) => {
+        this.streamListeners.add(l);
+        return () => this.streamListeners.delete(l);
+      },
+    };
   }
 
   get state(): WriteState {
     return this.s;
   }
 
-  /** streaming: the body, Send, Close, From and Attach wait */
+  /** reading or streaming: the body, Send, Close, From and Attach wait */
   get writing(): boolean {
-    return this.s.phase === "writing";
+    return this.s.phase === "writing" || this.s.phase === "reading";
+  }
+
+  /** the body is still what it wrote: the bar's refinements (or Fill again) are for it */
+  get untouched(): boolean {
+    return this.written !== null && this.draft.fields.bodyText === this.written;
   }
 
   subscribe(listener: () => void): () => void {
@@ -154,42 +198,122 @@ export class WriteSession {
     this.check = check ?? null;
   }
 
+  /**
+   * The one button (plan 462 §2): what the body holds decides. False: not now (already writing, the composer closed, the
+   * AI not offered, or nothing to write from).
+   */
+  press(now: WriteNow): boolean {
+    if (!this.can(now)) return false;
+    const d = this.draft.fields;
+    const button = oneButton(d);
+    if (!button) return false;
+    if (button.act !== "read") {
+      const read = readBody(d.bodyText, { limit: BODY_READ_MAX });
+      return this.act(button.act === "improve" ? "expand" : button.act, read.gaps, now);
+    }
+    // the rules can't tell: the fast model reads what was typed (and nothing else) first; Stop drops its answer
+    const read = readBody(d.bodyText, { limit: BODY_READ_MAX });
+    const requestId = this.o.uuid();
+    this.request = requestId;
+    this.set({ ...this.base(), phase: "reading" });
+    const text = d.bodyText.slice(0, WRITING_ONE_OFF_MAX * 4);
+    const maybe = read.maybe.filter((g) => g.to <= text.length).slice(0, FILL_GAPS_MAX);
+    const params = { requestId, text, maybe: maybe.map(({ from, to }) => ({ from, to })), accountId: d.accountId, ...(d.threadId !== null ? { threadId: d.threadId } : {}) };
+    const settle = (verdict: BodyVerdict | null) => {
+      if (this.request !== requestId || this.ended) return;
+      this.request = null;
+      this.set({ ...this.base() });
+      // the body changed while it was read: nothing is written from words no longer there
+      if (this.draft.fields.bodyText !== d.bodyText) return;
+      const settled = settleBody({ ...read, maybe } as BodyRead, verdict);
+      this.act(settled.action, settled.gaps, now);
+    };
+    this.rpc.call("ai.readDraft", params).then(
+      (v) => settle({ kind: v.kind, gaps: v.gaps.filter((i) => Number.isInteger(i) && i >= 0 && i < maybe.length) }),
+      () => settle(null),
+    );
+    return true;
+  }
+
+  /** what `press` settled on, run */
+  private act(action: "oneTap" | "write" | "fill" | "expand", gaps: readonly BodyGap[], now: WriteNow): boolean {
+    const body = this.draft.fields.bodyText;
+    if (action === "oneTap") return this.write({ op: { kind: "oneTap" } }, now);
+    if (action === "write") return this.write({ op: { kind: "note", note: body } }, now);
+    if (action === "fill") return this.write({ op: { kind: "fill", text: body, gaps: gaps.slice(0, FILL_GAPS_MAX).map(({ from, to }) => ({ from, to })) } }, now);
+    return this.write({ op: { kind: "improve" } }, now);
+  }
+
+  /**
+   * The bar's Shorter, Warmer, Formal: the suggestion while there is one, else the words it wrote, written again in that
+   * tone. Never after a fill (its words are the user's, a few gaps aside).
+   */
+  refine(tone: WriteTone, now: WriteNow): boolean {
+    const previous = this.s.suggestion ?? (this.s.last === "write" && this.untouched ? this.written : null);
+    if (previous === null) return false;
+    return this.write({ op: { kind: "refine", previous, tone } }, now);
+  }
+
+  /** Fill again: the gaps it left, read from the body as it is now */
+  fillAgain(now: WriteNow): boolean {
+    const read = readBody(this.draft.fields.bodyText, { limit: BODY_READ_MAX });
+    if (!read.gaps.length) return false;
+    return this.act("fill", read.gaps, now);
+  }
+
   /** false: not now (already writing, the composer closed, or the AI isn't offered for this draft) */
   write(ask: WriteAsk, now: WriteNow): boolean {
-    if (this.ended || this.writing || this.draft.isFrozen || !now.offered) return false;
+    if (!this.can(now)) return false;
+    const op = ask.op;
     this.last = ask;
     const requestId = this.o.uuid();
     const fields = this.draft.fields;
     this.request = requestId;
     this.streamed = "";
+    this.pace = PACE_START;
+    this.paced = op.kind !== "fill";
+    this.landing = null;
     this.asked = true;
+    this.filling = op.kind === "fill" ? { text: op.text, gaps: op.gaps.map((g) => ({ ...g, text: op.text.slice(g.from, g.to) })), words: op.gaps.map(() => "") } : null;
+    this.show(op.kind === "fill" ? op.text : "");
     this.listen();
-    this.set({ ...IDLE, phase: "writing", canUndo: this.s.canUndo });
-    const params = composeRequest(fields, {
-      requestId,
-      session: this.id,
-      instruction: writeInstruction(ask.said, ask.tone),
-      ...(ask.decision ? { decision: ask.decision } : {}),
-      signature: now.signature,
-      timezone: (this.o.timezone ?? localTimezone)(),
-      ...(this.scope ? { scope: this.scope } : {}),
-    });
+    // Improve, and a refinement of its suggestion, write on the card; everything else in the body's place
+    const into = op.kind === "improve" || (op.kind === "refine" && this.s.suggestion !== null) ? "suggestion" : "body";
+    this.set({ ...this.base(), phase: "writing", into, suggestion: into === "suggestion" ? this.s.suggestion : null });
+    const params = composeRequest(fields, { requestId, session: this.id, op, signature: now.signature, timezone: (this.o.timezone ?? localTimezone)(), ...(this.scope ? { scope: this.scope } : {}) });
     this.rpc.call("ai.compose", params).then(
       (result) => {
         if (this.request !== requestId) return;
-        this.finish();
-        if (result.status === "waitingBody") return this.set({ ...IDLE, phase: "waitingBody", problem: t("aiDraft.downloading"), canUndo: this.s.canUndo });
-        if (!result.text.trim()) return this.fail(t("errors.ai.draftFailed"));
-        if (!this.put(result.text, result.subject)) return this.fail(t("errors.ai.draftFailed"));
-        this.set({ ...IDLE, canUndo: true, cutOff: result.stop === "length" });
-        ask.written?.();
+        if (result.status === "waitingBody") {
+          this.finish();
+          return this.set({ ...this.base(), phase: "waitingBody", problem: t("aiDraft.downloading") });
+        }
+        if (op.kind === "fill") {
+          this.finish();
+          return this.landFill(op.text, result.fills ?? [], ask);
+        }
+        if (!result.text.trim()) {
+          this.finish();
+          return this.fail(t("errors.ai.draftFailed"));
+        }
+        // what's left of the stream runs out to the result's own text, then it lands
+        this.landing = {
+          done: { text: result.text, subject: result.subject, cutOff: result.stop === "length" },
+          land: (done) => {
+            if (into === "suggestion") return this.set({ ...this.base(), suggestion: done.text, cutOff: done.cutOff });
+            if (!this.put(done.text, done.subject)) return this.fail(t("errors.ai.draftFailed"));
+            this.set({ ...this.base(), canUndo: true, cutOff: done.cutOff, last: "write" });
+            ask.written?.();
+          },
+        };
+        this.schedule();
       },
       (error: unknown) => {
         if (this.request !== requestId) return;
         this.finish();
         const e = (error ?? {}) as { code?: string; message?: string; details?: { aiErrorKind?: AiErrorKind }; i18n?: { key: string; params?: Readonly<Record<string, string | number>> } };
         // stopped: nothing was written, and nothing's said
-        if (e.code === "CANCELLED" || e.details?.aiErrorKind === "cancelled") return this.set({ ...IDLE, canUndo: this.s.canUndo });
+        if (e.code === "CANCELLED" || e.details?.aiErrorKind === "cancelled") return this.set({ ...this.base() });
         this.fail(e.i18n ? localized(e.message ?? "", e.i18n) : t("errors.ai.draftFailed"));
       },
     );
@@ -209,18 +333,34 @@ export class WriteSession {
     return this.write(this.last, now);
   }
 
-  /** Stop: the request ends, and the draft stays as it was */
+  /** Stop: the request ends (a read too, or a stream running out), and the draft stays as it was */
   stop(): void {
     const requestId = this.request;
     if (!requestId || !this.writing) return;
+    const reading = this.s.phase === "reading";
     this.finish();
-    this.set({ ...IDLE, canUndo: this.s.canUndo });
-    void this.rpc.call("ai.cancel", { requestId }).catch(() => {});
+    this.set({ ...this.base() });
+    if (!reading) void this.rpc.call("ai.cancel", { requestId }).catch(() => {});
   }
 
   /** The failure or the wait read: back to the draft */
   dismiss(): void {
-    if (this.s.phase === "failed" || this.s.phase === "waitingBody") this.set({ ...IDLE, canUndo: this.s.canUndo });
+    if (this.s.phase === "failed" || this.s.phase === "waitingBody" || this.s.notice) this.set({ ...this.base(), phase: "idle", notice: null });
+  }
+
+  /** Improve's Use: its words in the body, with the Undo back to the user's own */
+  useSuggestion(): boolean {
+    const text = this.s.suggestion;
+    if (text === null || this.writing || this.ended) return false;
+    if (!this.put(text, null)) return false;
+    this.set({ ...this.base(), suggestion: null, canUndo: true, last: "write" });
+    this.last?.written?.();
+    return true;
+  }
+
+  /** Improve's ✕, or the body changed under it: the suggestion goes, never saved nor recorded */
+  dropSuggestion(): void {
+    if (this.s.suggestion !== null && !this.writing) this.set({ ...this.base(), suggestion: null });
   }
 
   /**
@@ -229,7 +369,7 @@ export class WriteSession {
   place(text: string): boolean {
     if (this.ended || this.writing || !text.trim()) return false;
     if (!this.put(text, null)) return false;
-    this.set({ ...IDLE, canUndo: true });
+    this.set({ ...this.base(), canUndo: true, last: "write" });
     return true;
   }
 
@@ -246,8 +386,9 @@ export class WriteSession {
     // a subject the user changed since is theirs
     const subject = before.subject && d.subject === before.subject.filled ? before.subject : null;
     if (!this.draft.edit({ bodyText: before.bodyText, bodyHtml: before.bodyHtml, ...(subject ? { subject: subject.was, subjectEdited: subject.wasEdited } : {}) })) return false;
-    this.undone = edited ? { bodyText: d.bodyText, bodyHtml: d.bodyHtml, left: before.bodyText, subject, before, written: this.written } : null;
+    this.undone = edited ? { bodyText: d.bodyText, bodyHtml: d.bodyHtml, left: before.bodyText, subject, before, written: this.written, last: this.s.last } : null;
     this.before = null;
+    this.written = null;
     this.set({ ...IDLE });
     if (!edited && !before.bodyText.trim() && this.link) {
       const back = this.link;
@@ -257,21 +398,25 @@ export class WriteSession {
     return { edited };
   }
 
+  /** there's an edited Undo's words to bring back (the composer offers it in place, plan 462 Codex 6) */
+  get canBringBack(): boolean {
+    const u = this.undone;
+    return !!u && !this.ended && !this.writing && !this.before && this.draft.fields.bodyText === u.left;
+  }
+
   /**
-   * The snack's Undo after an edited Restore: the words typed over the AI's come back, its subject with them, and the
-   * Restore is offered again. False once the draft has moved on (typed in, written again, or closed).
+   * After an edited Restore: the words typed over the AI's come back, its subject with them, and the Restore is offered
+   * again. False once the draft has moved on (typed in, written again, or closed).
    */
   bringBack(): boolean {
     const u = this.undone;
-    if (!u || this.ended || this.writing || this.before) return false;
-    const d = this.draft.fields;
-    if (d.bodyText !== u.left) return false;
-    const subject = u.subject && d.subject === u.subject.was ? { subject: u.subject.filled, subjectEdited: true } : {};
+    if (!u || !this.canBringBack) return false;
+    const subject = u.subject && this.draft.fields.subject === u.subject.was ? { subject: u.subject.filled, subjectEdited: true } : {};
     if (!this.draft.edit({ bodyText: u.bodyText, bodyHtml: u.bodyHtml, ...subject })) return false;
     this.undone = null;
     this.before = u.before;
     this.written = u.written;
-    this.set({ ...IDLE, canUndo: true });
+    this.set({ ...IDLE, canUndo: true, last: u.last });
     return true;
   }
 
@@ -282,7 +427,7 @@ export class WriteSession {
   end(closed: "discarded" | "kept" | "deleted" | "sent"): void {
     if (this.ended) return;
     this.ended = true;
-    if (this.writing && this.request) void this.rpc.call("ai.cancel", { requestId: this.request }).catch(() => {});
+    if (this.s.phase === "writing" && this.request) void this.rpc.call("ai.cancel", { requestId: this.request }).catch(() => {});
     this.finish();
     this.off?.();
     this.off = null;
@@ -290,29 +435,111 @@ export class WriteSession {
     if ((closed === "discarded" || closed === "deleted") && this.link) this.link();
     this.link = null;
     this.listeners.clear();
+    this.streamListeners.clear();
+  }
+
+  private can(now: WriteNow): boolean {
+    return !this.ended && !this.writing && !this.draft.isFrozen && now.offered;
+  }
+
+  /** the state between runs: the Undo and the last way of writing kept, nothing said */
+  private base(): WriteState {
+    return { ...IDLE, canUndo: this.s.canUndo, last: this.untouched ? this.s.last : null, suggestion: this.s.suggestion };
   }
 
   private listen(): void {
     if (this.off) return;
-    this.off = this.rpc.on("aiCompose", (delta) => {
-      if (delta.requestId !== this.request || !this.writing) return;
+    const offCompose = this.rpc.on("aiCompose", (delta) => {
+      if (delta.requestId !== this.request || this.s.phase !== "writing" || this.filling) return;
       this.streamed += delta.text;
-      // a frame at most: the text comes faster than anything can be read
-      this.cancelPaint ??= (this.o.frame ?? defaultFrame)(() => {
-        this.cancelPaint = null;
-        if (this.writing) this.set({ ...this.s, text: this.streamed });
-      });
+      this.schedule();
     });
+    const offFill = this.rpc.on("aiFill", (delta) => {
+      const f = this.filling;
+      if (delta.requestId !== this.request || !f) return;
+      const i = delta.gap - 1;
+      if (i < 0 || i >= f.words.length) return;
+      f.words[i] = delta.text;
+      this.schedule();
+    });
+    this.off = () => (offCompose(), offFill());
+  }
+
+  /** a frame is asked for while there's something to show */
+  private schedule(): void {
+    if (this.cancelPaint) return;
+    this.lastFrame = this.lastFrame || this.now();
+    this.cancelPaint = (this.o.frame ?? defaultFrame)(() => {
+      this.cancelPaint = null;
+      this.paint();
+    });
+  }
+
+  private paint(): void {
+    if (this.s.phase !== "writing") return;
+    const at = this.now();
+    const dt = at - this.lastFrame;
+    this.lastFrame = at;
+    const f = this.filling;
+    if (f) return this.show(previewFill(f));
+    const land = this.landing;
+    const target = land ? land.done.text : this.streamed;
+    if (this.paced) {
+      this.pace = paceStep(this.pace, target, dt, land !== null);
+      this.show(shownOf(this.pace, target, land !== null));
+    } else this.show(target);
+    if (land && (!this.paced || paceDone(this.pace, target, true))) {
+      this.finish();
+      return land.land(land.done);
+    }
+    // more to let out: another frame
+    if (this.shown.length < target.length || land) this.schedule();
+  }
+
+  /** A fill's result: each gap's words in place, in one edit, against the text it was asked over */
+  private landFill(text: string, fills: (string | null)[], ask: WriteAsk): void {
+    const op = ask.op.kind === "fill" ? ask.op : null;
+    if (!op) return this.fail(t("errors.ai.draftFailed"));
+    // the body changed while it filled: nothing lands on words no longer there
+    if (this.draft.fields.bodyText !== text) return this.set({ ...this.base(), notice: t("aiDraft.fill.changed") });
+    let out = text;
+    let filled = 0;
+    for (let i = op.gaps.length - 1; i >= 0; i--) {
+      const words = fills[i];
+      const g = op.gaps[i]!;
+      if (!words?.trim()) continue;
+      out = out.slice(0, g.from) + words + out.slice(g.to);
+      filled++;
+    }
+    const left = op.gaps.length - filled;
+    if (filled === 0) return this.set({ ...this.base(), notice: t("aiDraft.fill.none", { count: left }) });
+    if (!this.put(out, null)) return this.fail(t("errors.ai.draftFailed"));
+    this.set({ ...this.base(), canUndo: true, last: "fill", notice: left > 0 ? t("aiDraft.check.fillLeft", { count: left }) : null });
+    ask.written?.();
+  }
+
+  private now(): number {
+    return (this.o.clock ?? Date.now)();
+  }
+
+  private show(text: string | false): void {
+    const next = text || "";
+    if (next === this.shown) return;
+    this.shown = next;
+    for (const l of this.streamListeners) l();
   }
 
   private finish(): void {
     this.request = null;
+    this.landing = null;
+    this.filling = null;
     this.cancelPaint?.();
     this.cancelPaint = null;
+    this.lastFrame = 0;
   }
 
   private fail(problem: string): void {
-    this.set({ ...IDLE, phase: "failed", problem, canUndo: this.s.canUndo });
+    this.set({ ...this.base(), phase: "failed", problem });
   }
 
   /** The text in the body, an empty subject filled; what it replaced kept for the Undo. False: the draft refused it. */
@@ -345,4 +572,15 @@ export class WriteSession {
     this.s = next;
     for (const l of this.listeners) l();
   }
+}
+
+/** the text a fill was asked over, each gap showing its words so far (or as written, until they come) */
+function previewFill(f: Filling): string {
+  let out = f.text;
+  for (let i = f.gaps.length - 1; i >= 0; i--) {
+    const words = f.words[i];
+    const g = f.gaps[i]!;
+    if (words) out = out.slice(0, g.from) + words + out.slice(g.to);
+  }
+  return out;
 }
