@@ -247,6 +247,9 @@ describe("Dev Stuff → Show Christmas Offer (a local build's menu)", () => {
   it("shows the card in any month and after it was used or hidden; every other rule holds (light, not already Christmas, not over setup)", () => {
     const forced = { ...base, forced: true, now: new Date(2026, 6, 4).getTime(), closedYear: 2026 };
     expect(christmasOfferShown(forced)).toBe(true);
+    // in the demo too (its own December card stays off, so a recording's sidebar is as recorded)
+    expect(christmasOfferShown({ ...forced, demo: true })).toBe(true);
+    expect(christmasOfferShown({ ...base, demo: true })).toBe(false);
     expect(christmasOfferShown({ ...forced, setup: true })).toBe(false);
     expect(christmasOfferShown({ ...forced, mode: "dark" })).toBe(false);
     expect(christmasOfferShown({ ...forced, lightTheme: "first-snow-light" })).toBe(false);

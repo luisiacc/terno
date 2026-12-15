@@ -65,7 +65,7 @@ export interface ChristmasOfferFacts {
   closedYear: number | null;
   setup: boolean;
   demo: boolean;
-  /** Dev Stuff → Show Christmas Offer: shown whatever the month and after it was used or hidden (the other rules hold) */
+  /** Dev Stuff → Show Christmas Offer: shown whatever the month, after it was used or hidden, and in the demo (the other rules hold) */
   forced?: boolean;
 }
 
@@ -73,7 +73,8 @@ export interface ChristmasOfferFacts {
 export function christmasOfferShown(f: ChristmasOfferFacts): boolean {
   const at = new Date(f.now);
   if (!f.forced && (at.getMonth() !== 11 || f.closedYear === at.getFullYear())) return false;
-  if (f.mode !== "light" || f.setup || f.demo || f.lightTheme === undefined) return false;
+  // the demo's sidebar stays as recorded (as the Pro box's, plan 347), unless Dev Stuff asks for the card (the owner, 2026-12-15)
+  if (f.mode !== "light" || f.setup || (f.demo && !f.forced) || f.lightTheme === undefined) return false;
   return !CHRISTMAS_THEMES.includes(f.lightTheme);
 }
 
