@@ -75,16 +75,26 @@ export function knownImagesOnly(slice: Slice, known: (cid: string) => boolean): 
 
 // ── placeholders: a dropped image at its spot while it is staged
 
-type Pending = { id: string; url: string; width: number | null };
+/** url null: an anchor, nothing shown: the spot files still being read will take (plan 468) */
+type Pending = { id: string; url: string | null; width: number | null };
 type Meta = { add: { pos: number; images: Pending[] } } | { remove: string[] };
 export const placeholderKey = new PluginKey<DecorationSet>("rt-image-placeholders");
+/**
+ * The placeholders still being staged. A draft closed meanwhile keeps its editor state, placeholders and all: one whose
+ * staging ended while no editor showed it is dropped by the next editor that does (Codex review, plan 468).
+ */
+const staging = new Set<string>();
+const settled = (set: DecorationSet): DecorationSet => {
+  const stale = set.find(undefined, undefined, (spec) => !staging.has(spec.id as string));
+  return stale.length ? set.remove(stale) : set;
+};
 
 export const placeholderPlugin = new Plugin<DecorationSet>({
   key: placeholderKey,
   state: {
     init: () => DecorationSet.empty,
     apply(tr, set) {
-      set = set.map(tr.mapping, tr.doc);
+      set = settled(set.map(tr.mapping, tr.doc));
       const meta = tr.getMeta(placeholderKey) as Meta | undefined;
       if (meta && "add" in meta) {
         // before the caret (what is typed meanwhile goes after them), in the order dropped
@@ -96,10 +106,11 @@ export const placeholderPlugin = new Plugin<DecorationSet>({
       return set;
     },
   },
-  props: { decorations: (state) => placeholderKey.getState(state) },
+  props: { decorations: (state) => settled(placeholderKey.getState(state)!) },
 });
 
 function placeholderDom(p: Pending): HTMLElement {
+  if (p.url === null) return document.createElement("span");
   const img = document.createElement("img");
   img.className = "rt-image";
   img.dataset.state = "adding";
@@ -111,6 +122,7 @@ function placeholderDom(p: Pending): HTMLElement {
 }
 
 export function addPlaceholders(view: EditorView, pos: number, images: Pending[]): void {
+  for (const p of images) staging.add(p.id);
   view.dispatch(view.state.tr.setMeta(placeholderKey, { add: { pos, images } } satisfies Meta).setMeta("addToHistory", false));
 }
 
@@ -126,13 +138,25 @@ export function placeImages(view: EditorView, placed: { id: string; node: PMNode
     const at = placeholderAt(view.state, id);
     tr = tr.insert(at === null ? Selection.atEnd(tr.doc).from : tr.mapping.map(at), node);
   }
+  for (const p of placed) staging.delete(p.id);
   tr.setMeta(placeholderKey, { remove: placed.map((p) => p.id) } satisfies Meta);
   // its own undo step: ⌘Z takes the images out, nothing typed before or after them
   view.dispatch(closeHistory(tr));
   view.dispatch(closeHistory(view.state.tr));
 }
 
+/** Plan 468: holds a spot (mapped through what is typed meanwhile) for files that arrive later; its id. */
+export function addAnchor(view: EditorView, pos: number): string {
+  const id = crypto.randomUUID();
+  addPlaceholders(view, pos, [{ id, url: null, width: null }]);
+  return id;
+}
+
+/** Where an anchor is now (the caret, when its spot is gone). */
+export const anchorPos = (view: EditorView, id: string): number => placeholderAt(view.state, id) ?? view.state.selection.to;
+
 export function dropPlaceholders(view: EditorView, ids: string[]): void {
+  for (const id of ids) staging.delete(id);
   if (view.isDestroyed) return;
   view.dispatch(view.state.tr.setMeta(placeholderKey, { remove: ids } satisfies Meta).setMeta("addToHistory", false));
 }

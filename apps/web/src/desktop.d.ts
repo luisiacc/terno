@@ -21,6 +21,18 @@ export interface DesktopDiag {
   onChange(listener: () => void): () => void;
 }
 
+/** Plan 468: the files of a Finder copy the user pasted, as main lists them (apps/desktop/src/clipboard-files.ts): never paths. */
+export interface DesktopClipboardFiles {
+  /** within the paste event: its files (none: `files: []`, the page's own paste), under a snapshot that `read` names */
+  list(): unknown;
+  read(snapshot: number, index: number): Promise<
+    | { status: "ok"; name: string; type: string; bytes: ArrayBuffer }
+    | { status: "folder" | "gone" | "denied" | "failed"; name: string }
+    | { status: "too-large"; name: string; size: number }
+    | null
+  >;
+}
+
 /** A print job for main (apps/desktop/src/print-policy.ts validates it). */
 export interface DesktopPrintJob {
   html: string;
@@ -103,6 +115,8 @@ export interface DesktopBridge {
   showSaved?(exportId: string): Promise<boolean>;
   /** plan 212: opens an attachment in the app the OS picks, from a private copy; older shells don't have it */
   openAttachment?(name: string, bytes: ArrayBuffer): Promise<{ status: "opened" | "busy" | "failed" }>;
+  /** plan 468: the files on the system clipboard (a Finder copy), read by main; older shells don't have it */
+  clipboardFiles?: DesktopClipboardFiles;
   /** plan 107: a folder's .mbox, written by main (older shells don't have it) */
   mboxExport?: DesktopMboxExport;
   /** the menu's commands (Archivo, Ver) */

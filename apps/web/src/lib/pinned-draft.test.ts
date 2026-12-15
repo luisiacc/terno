@@ -19,6 +19,7 @@ const { draftMaxHeight, usePinned } = await import("./pinned-draft-state");
 const { useSnack, resetSnacks } = await import("./snack");
 const { setApp } = await import("~/state/app");
 const { useDraftRecovery } = await import("./draft-recovery-ui");
+const { attachFilesInTurn } = await import("./attachments");
 
 let saves: number;
 let fail: boolean;
@@ -98,6 +99,18 @@ describe("unpinning away from its conversation", () => {
     await settle();
     expect(useDrafts.getState().drafts[key]).toBeUndefined();
     expect(useSnack.getState().current).toBeNull();
+  });
+
+  it("keeps an untouched new message whose pasted files are still being read (plan 468, Codex review)", async () => {
+    const key = createDraft(newFields(1));
+    pinDraft(key);
+    let read!: (r: { files: File[] }) => void;
+    const staging = attachFilesInTurn(key, new Promise((resolve) => { read = resolve; }));
+    unpinDraft(key, { focus: false });
+    await settle();
+    expect(useDrafts.getState().drafts[key]).toBeDefined();
+    read({ files: [] });
+    await staging;
   });
 
   it("saves what was written and says so, with Open", async () => {

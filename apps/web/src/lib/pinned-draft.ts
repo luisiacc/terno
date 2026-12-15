@@ -1,4 +1,5 @@
 import { t } from "@terno/i18n";
+import { attachmentUploading } from "~/lib/attachments";
 import { focusDraft, openStoredDraft, supersedeCompose } from "~/lib/compose";
 import { authored, draftEditsHeld, draftPresentationThread, flushDraft, forgetDraft, setDraftUi, useDrafts } from "~/lib/drafts";
 import { useAppearance } from "~/lib/appearance";
@@ -85,7 +86,8 @@ export function unpinDraft(key: string | null = pinnedKey(), { focus = true }: {
     return;
   }
   if (focus) queueMicrotask(focusReading);
-  if (!authored(d)) {
+  // a file on its way (a paste still being read, plan 468) is something written, as when a new message closes
+  if (!authored(d) && !attachmentUploading(key)) {
     if (d.mode === "new") forgetDraft(key);
     return;
   }

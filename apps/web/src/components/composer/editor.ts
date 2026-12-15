@@ -11,6 +11,7 @@ import { autolinkRule, liveLinks, textSlice, withAutolink } from "./autolink";
 import type { FormatCommand, FormatState } from "./controller";
 import { keepEditorBody, keptEditorBody, forgetEditorBody, type KeptEditorBody } from "~/lib/drafts";
 import { focusers } from "~/lib/compose-focus-move";
+import { clipboardFiles } from "~/lib/clipboard-files";
 import { gapsPlugin } from "./gaps";
 import { fillsPlugin } from "./fills";
 import { draggingInPage } from "../composer-drop";
@@ -349,6 +350,8 @@ export interface EditorHooks {
   /** plan 76: the draft's images, and files dropped or pasted into the text (at these coordinates, or the caret) */
   images?: ImageHooks;
   files?(files: File[], coords: { x: number; y: number } | null): void;
+  /** plan 468: a Finder copy pasted: its files, still being read from the clipboard (at the caret) */
+  copied?(files: Promise<File[]>): void;
   /**
    * Plan 351: ↓ on the last line or ↑ on the first: another editor below or above takes the caret (the draft's
    * signature under its text); true when one did.
@@ -463,8 +466,16 @@ export function createPlugins(): Plugin[] {
           // plan 76: a pasted file (a screenshot, an image copied alone): an image goes in at the caret, anything else
           // attaches; with text beside it (a copy from a document) the text is what is pasted
           const files = filesOf(event.clipboardData);
+          const hooks = viewHooks.get(view);
+          // plan 468: a Finder copy, read from the clipboard by the desktop app (the page is handed only the first file,
+          // or the name as text and the icon when it can't read them); asked only for a paste carrying files
+          const copied = files.length && hooks?.copied ? clipboardFiles() : null;
+          if (copied) {
+            hooks!.copied!(copied);
+            return true;
+          }
           if (files.length && !event.clipboardData?.getData("text/plain").trim()) {
-            viewHooks.get(view)?.files?.(files, null);
+            hooks?.files?.(files, null);
             return true;
           }
           // ⇧⌘V (ProseMirror's own plain-paste test): the text goes in as text, a URL included

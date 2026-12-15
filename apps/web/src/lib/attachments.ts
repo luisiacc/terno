@@ -69,7 +69,8 @@ export function attachFilesInTurn(key: string, files: readonly File[] | Promise<
   // the drop is draft work from now on (a quit or a store switch waits for it), not only once its staging starts
   const finish = beginDraftWork();
   if (!finish) return Promise.resolve(false);
-  const run = (queued.get(key) ?? Promise.resolve()).then(() => idle(key)).then(async () => { const r = await ready; return attachFiles(key, r.files, r.o); }).finally(finish);
+  // its turn once its files are ready: a staging begun meanwhile (the paperclip) is waited for, never refused into (plan 468)
+  const run = (queued.get(key) ?? Promise.resolve()).then(async () => { const r = await ready; await idle(key); return attachFiles(key, r.files, r.o); }).finally(finish);
   const tail = run.catch(() => false);
   queued.set(key, tail);
   if (!useAttachmentUploads.getState().waiting.has(key)) useAttachmentUploads.setState((s) => ({ waiting: new Set([...s.waiting, key]) }));
@@ -120,6 +121,13 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
     const staged: AttachmentRef[] = [];
     let adopted = false;
     try {
+      // the first files: the draft's From is saved before they join (a save never changes account and adds files at
+      // once: both stores refuse it), as with a forward's; a From changed while pasted files were read (plan 468, Codex review)
+      if (!draft.attachments?.length && !draft.attachmentOwner && draft.id !== null) {
+        const rev = current(true).localRev;
+        await flushDraft(key);
+        if (current(true).savedRev < rev) throw new Error(t("attachments.unavailable"));
+      }
       // plan 293 (CASA 5.2.1): on a Gmail account, a file Gmail won't send (its type, an archive holding one, a protected
       // archive, a program by its content) is said and left out; the others still attach, each with its own content id
       // (one file at a time, and none when the batch is past what a message carries: it's refused for its size below, and

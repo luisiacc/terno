@@ -51,7 +51,7 @@ import { openLink } from "../mail-body";
 import { togglePalette } from "~/lib/palette-open";
 import { isMac } from "~/lib/select";
 import { EMPTY_FORMAT, focusSignature, registerController, useController, useFormatBar, useFormatController, useFormatState, type Align, type ComposerController, type FormatCommand, type FormatState } from "./controller";
-import { addPlaceholders, dropPlaceholders, dropPos, inlineFile, placeImages, type ImageHooks } from "./images";
+import { addAnchor, addPlaceholders, anchorPos, dropPlaceholders, dropPos, inlineFile, placeImages, type ImageHooks } from "./images";
 import { attachFilesInTurn } from "~/lib/attachments";
 import { imageUrl, isInlineImage, newImageCid, seedImageUrl } from "~/lib/inline-images";
 import { snack } from "~/lib/snack";
@@ -256,6 +256,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           openLink,
           images: imageHooks(draftKey),
           files: (files, coords) => { if (viewRef.current) void placeFiles(draftKey, viewRef.current, files, coords, canMutate); },
+          copied: (files) => { if (viewRef.current) void placeFiles(draftKey, viewRef.current, files, null, canMutate); },
           // plan 351: ↓ on the last line, into the signature
           leave: (direction) => direction === "down" && focusSignature(draftKey),
           // what was done last outside the text (Remove quoted text) goes back first, while nothing was typed since
@@ -601,34 +602,45 @@ function bubbleBounds(wrap: HTMLElement): { top: number; bottom: number } | null
   return { top: Math.max(reader.top, bar?.bottom ?? 0), bottom: foot ? Math.min(reader.bottom, foot.top) : reader.bottom };
 }
 
-async function placeFiles(draftKey: string, view: EditorView, files: File[], coords: { x: number; y: number } | null, canMutate: () => boolean): Promise<void> {
-  if (!canMutate() || !files.length) return;
-  // a pasted screenshot is "image.png" each time: numbered, so the recipient can tell them apart
-  if (!coords) {
-    const taken = new Set(useDrafts.getState().drafts[draftKey]?.attachments?.map((a) => a.filename));
-    let n = 1;
-    files = files.map((f) => {
-      if (!/^image\.(png|jpe?g|gif)$/i.test(f.name)) return f;
-      let name: string;
-      do name = `${t("compose.pastedImage", { n: n++ })}.${f.name.split(".").pop()}`; while (taken.has(name));
-      taken.add(name);
-      return new File([f], name, { type: f.type });
-    });
-  }
-  // at once, at the pointer (or the caret): each image dimmed in its spot, following the edits around it
-  const spots = files.map((f) => (isInlineImage(f) ? { id: crypto.randomUUID(), url: URL.createObjectURL(f), width: null } : null));
-  const pending = spots.filter((p) => p !== null);
-  if (pending.length) {
-    addPlaceholders(view, dropPos(view, coords), pending);
-    view.focus();
-  }
+async function placeFiles(draftKey: string, view: EditorView, given: File[] | Promise<File[]>, coords: { x: number; y: number } | null, canMutate: () => boolean): Promise<void> {
+  if (!canMutate() || (Array.isArray(given) && !given.length)) return;
+  // plan 468: a Finder copy's files arrive once read from the clipboard: the draft is adding files from the paste on (Send
+  // and a quit wait), and the caret's spot is held for its images, through what is typed meanwhile
+  const copied = !Array.isArray(given);
+  const anchor = copied ? addAnchor(view, dropPos(view, null)) : null;
+  let pending: { id: string; url: string; width: null }[] = [];
   try {
     // what our reader shows inline goes in the text (a photo too big for it, scaled down); the rest attaches.
     // Queued at once, the draft is adding files from the drop on (Send waits) while that is worked out.
-    const prepared = Promise.all(files.map((f, i) => (spots[i] ? inlineFile(f) : null))).then((ready) => {
+    const prepared = Promise.resolve(given).then(async (arrived) => {
+      let files = arrived;
+      // a pasted screenshot is "image.png" each time: numbered, so the recipient can tell them apart (a Finder copy keeps its names)
+      if (!coords && !copied) {
+        const taken = new Set(useDrafts.getState().drafts[draftKey]?.attachments?.map((a) => a.filename));
+        let n = 1;
+        files = files.map((f) => {
+          if (!/^image\.(png|jpe?g|gif)$/i.test(f.name)) return f;
+          let name: string;
+          do name = `${t("compose.pastedImage", { n: n++ })}.${f.name.split(".").pop()}`; while (taken.has(name));
+          taken.add(name);
+          return new File([f], name, { type: f.type });
+        });
+      }
+      // at once, at the pointer (or the caret): each image dimmed in its spot, following the edits around it
+      const spots = files.map((f) => (isInlineImage(f) ? { id: crypto.randomUUID(), url: URL.createObjectURL(f), width: null } : null));
+      pending = spots.filter((p) => p !== null);
+      // the editor showing the draft now: reopened while a paste was read, its kept state holds the anchor (Codex review)
+      const live = liveViews.get(draftKey);
+      const at = copied && live && !live.isDestroyed ? live : view;
+      if (pending.length && !at.isDestroyed) {
+        addPlaceholders(at, anchor ? anchorPos(at, anchor) : dropPos(at, coords), pending);
+        // (a paste is where the caret is already: it keeps the focus wherever the user has moved it since)
+        if (!copied) at.focus();
+      }
+      const ready = await Promise.all(files.map((f, i) => (spots[i] ? inlineFile(f) : null)));
       const attach = spots.flatMap((p, i) => (p && !ready[i] ? [p.id] : []));
       if (attach.length) {
-        dropPlaceholders(view, attach);
+        dropPlaceholders(at, attach);
         // the pill said it would go in the text: say why it didn't
         const names = files.filter((_, i) => spots[i] && !ready[i]).map((f) => f.name);
         snack(t("compose.drop.attachedInstead", { names: formatList(names), count: names.length }));
@@ -652,7 +664,9 @@ async function placeFiles(draftKey: string, view: EditorView, files: File[], coo
     });
     await attachFilesInTurn(draftKey, prepared);
   } finally {
-    if (pending.length) dropPlaceholders(view, pending.map((p) => p.id));
+    const held = [...(anchor ? [anchor] : []), ...pending.map((p) => p.id)];
+    // from the editor now showing the draft too: reopened meanwhile, its kept state carries them (Codex review)
+    if (held.length) for (const v of new Set([view, liveViews.get(draftKey)])) if (v) dropPlaceholders(v, held);
     // (the placeholders' own: a placed image is shown from its asset's URL)
     for (const p of pending) URL.revokeObjectURL(p.url);
   }
@@ -662,7 +676,8 @@ async function placeFiles(draftKey: string, view: EditorView, files: File[], coo
 function placeStaged(draftKey: string, dropped: EditorView, nodes: { id: string; node: PMNode }[]): void {
   const view = liveViews.get(draftKey);
   if (view === dropped && !view.isDestroyed) return placeImages(view, nodes);
-  if (view && !view.isDestroyed) return placeImages(view, nodes.map((n) => ({ ...n, id: "" })));
+  // reopened since: its kept state carries their placeholders, where they were dropped (else they join the end)
+  if (view && !view.isDestroyed) return placeImages(view, nodes);
   // the draft was closed while they were staged: they join the end of its text (never a file the text doesn't show)
   const d = materialize(draftKey);
   if (!d) return;

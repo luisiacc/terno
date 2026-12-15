@@ -92,3 +92,26 @@ it("plan 293 (Codex code review #6): a blocked file before an inline image leave
   expect(placed[0]).toBeUndefined();
   expect(placed[1]).toMatchObject({ filename: "photo.png", contentId: "cid-photo" });
 });
+
+it("a saved draft's From changed before its first files are staged is saved first, never with them (plan 468, Codex review)", async () => {
+  setApp({ accounts: [{ id: 1 }, { id: 2 }] as import("@terno/core").Account[] });
+  call.mockImplementation(async (method: string, p: { filename?: string }) => (method === "attachments.create" ? { assetId: "00000000-0000-4000-8000-000000000009", filename: p.filename, mime: "text/plain", size: 1, contentId: null } : { ok: true }));
+  const saves: { accountId: number; files: number }[] = [];
+  setDraftTransport(async (_m, params) => {
+    const p = params as { accountId: number; attachments?: unknown[] };
+    saves.push({ accountId: p.accountId, files: p.attachments?.length ?? 0 });
+    return { id: 1, revision: saves.length };
+  });
+  const key = createDraft(newFields(1));
+  editDraft(key, { bodyText: "hi" });
+  const { flushDraft } = await import("./drafts");
+  await flushDraft(key);
+  // the person picks another From while the pasted files are read
+  editDraft(key, { accountId: 2 });
+  expect(await attachFiles(key, [new File(["x"], "a.txt", { type: "text/plain" })])).toBe(true);
+  const first = saves.findIndex((s) => s.files > 0);
+  expect(first).toBeGreaterThan(0);
+  // the account change reached the store before, and alone
+  expect(saves.slice(0, first).some((s) => s.accountId === 2 && s.files === 0)).toBe(true);
+  expect(saves[first]!.accountId).toBe(2);
+});

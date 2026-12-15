@@ -24,3 +24,29 @@ it("a drop is draft work, and holds Send, from the moment it lands: while its im
   await vi.waitFor(() => expect(attachmentUploading(key)).toBe(false));
   expect(draftWorkPending()).toBe(false);
 });
+
+it("files still being read wait for a staging begun meanwhile (the paperclip), rather than being refused into it (plan 468, Codex review)", async () => {
+  setApp({ accounts: [{ id: 1 } as import("@terno/core").Account] });
+  let n = 0;
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  call.mockImplementation(async (method: string, params: { filename?: string }) => {
+    if (method !== "attachments.create") return { ok: true };
+    // the paperclip's file is slow to store
+    if (params.filename === "clip.txt") await held;
+    return { assetId: `00000000-0000-4000-8000-00000000000${++n}`, filename: params.filename, mime: "text/plain", size: 1, contentId: null };
+  });
+  setDraftTransport(async () => ({ id: 1, revision: 1 }));
+  const key = createDraft(newFields(1));
+  let read!: (v: { files: File[] }) => void;
+  const pasted = attachFilesInTurn(key, new Promise((r) => { read = r; }));
+  const { attachFiles, useAttachmentUploads } = await import("./attachments");
+  const clip = attachFiles(key, [new File(["c"], "clip.txt", { type: "text/plain" })]);
+  // the paperclip's staging has begun
+  await vi.waitFor(() => expect(useAttachmentUploads.getState().keys.has(key)).toBe(true));
+  read({ files: [new File(["p"], "pasted.txt", { type: "text/plain" })] });
+  release();
+  expect(await clip).toBe(true);
+  expect(await pasted).toBe(true);
+  expect(useDrafts.getState().drafts[key]!.attachments!.map((a) => a.filename).sort()).toEqual(["clip.txt", "pasted.txt"]);
+});
