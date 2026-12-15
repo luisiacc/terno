@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { deploySteps, runSteps } from "../deploy-steps.mjs";
+import { deploySteps, PLANS_URL, priceProblem, runSteps } from "../deploy-steps.mjs";
 import { downloadsQuery, formatReport, githubCounts, sinceDay } from "../downloads-report.mjs";
 import { csvCell, rowsFromWrangler, toCsv, waitlistQuery } from "../waitlist-csv.mjs";
 import { countable, countDownload, fromOf, isBot, osOf, talliesOf } from "./download-counts";
@@ -596,10 +596,44 @@ describe("deploy", () => {
       for (const s of steps.filter((s) => s.args?.includes("wrangler") && !s.args.includes("whoami"))) expect(s.args).toEqual(expect.arrayContaining(["--env", preview ? "preview" : ""]));
       expect(steps.find((s) => s.name === "database")!.ensureDatabase).toBe(preview ? "terno-site-waitlist-preview" : "terno-site-waitlist");
       const ran: string[] = [];
-      const result = await runSteps(steps, { exec: async (s: { name: string }) => (ran.push(s.name), { ok: s.name !== "migrations", stdout: "" }), ensureDatabase: async () => (ran.push("database"), true) });
+      const result = await runSteps(steps, { exec: async (s: { name: string }) => (ran.push(s.name), { ok: s.name !== "migrations", stdout: "" }), ensureDatabase: async () => (ran.push("database"), true), checkPrices: async () => (ran.push("prices"), true) });
       expect(result).toMatchObject({ ok: false, failed: "migrations" });
       expect(ran).not.toContain("deploy");
     });
+
+  it("plan 462: production checks the price checkout charges before anything else is built; a disagreeing price stops it, a preview doesn't ask", async () => {
+    const names = deploySteps({ preview: false }).map((s) => s.name);
+    expect(names.slice(0, 3)).toEqual(["signed in", "prices", "tests"]);
+    // and again just before going live
+    expect(names.slice(-2)).toEqual(["prices again", "deploy"]);
+    expect(deploySteps({ preview: false }).find((s) => s.name === "prices")!.checkPrices).toBe(PLANS_URL);
+    expect(PLANS_URL).toBe("https://cloud.terno.app/v1/plans?lang=en");
+    expect(deploySteps({ preview: true }).map((s) => s.name)).not.toContain("prices");
+    const ran: string[] = [];
+    const result = await runSteps(deploySteps({ preview: false }), { exec: async (s: { name: string }) => (ran.push(s.name), { ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async (url: string) => (ran.push(url), false) });
+    expect(result).toMatchObject({ ok: false, failed: "prices" });
+    expect(ran).toEqual(["signed in", PLANS_URL]);
+    // a price changed during the build: nothing goes live
+    const late: string[] = [];
+    let asked = 0;
+    const changed = await runSteps(deploySteps({ preview: false }), { exec: async (s: { name: string }) => (late.push(s.name), { ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async () => ++asked === 1 });
+    expect(changed).toMatchObject({ ok: false, failed: "prices again" });
+    expect(late).not.toContain("deploy");
+  });
+
+  it("plan 462: the site's price agrees with the catalog only when Pro is sold monthly and yearly at it, in US dollars", () => {
+    const tier = (month: unknown, year: unknown, id = "pro") => ({ revision: 3, tiers: [{ id, rank: 10, lang: "", name: "Pro", tagline: "", benefits: [], month, year }], known: [] });
+    const usd = (cents: number) => ({ cents, currency: "USD" });
+    expect(priceProblem(tier(usd(1199), usd(9499)))).toBeNull();
+    expect(priceProblem(tier(usd(1500), usd(14_400)))).toBe("production's catalog sells monthly Pro at 1500 cents USD; the site says 1199 cents USD");
+    expect(priceProblem(tier(usd(1199), usd(14_400)))).toBe("production's catalog sells yearly Pro at 14400 cents USD; the site says 9499 cents USD");
+    expect(priceProblem(tier(usd(1199), null))).toBe("production's catalog sells no yearly Pro; the site says 9499 cents USD");
+    expect(priceProblem(tier({ cents: 1199, currency: "EUR" }, usd(9499)))).toMatch(/monthly Pro at 1199 cents EUR/);
+    expect(priceProblem(tier(usd(1199), usd(9499), "pro_plus"))).toBe("production's catalog doesn't sell Pro");
+    for (const junk of [null, {}, { tiers: "x" }, "<html>"]) expect(priceProblem(junk)).toBe("production's catalog doesn't sell Pro");
+    // another price, as a later change would have it
+    expect(priceProblem(tier(usd(1500), usd(14_400)), { month: 15, year: 144, currency: "USD" })).toBeNull();
+  });
 });
 
 /** a Worker's context: what it's asked to finish after the response */
