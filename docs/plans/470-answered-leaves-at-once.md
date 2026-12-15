@@ -123,3 +123,15 @@ Not changed:
 - **A fast verdict with Earlier open:** the open row can be the request's Earlier line, as when you open one from Earlier.
 - **A checked row:** checked rows are held by the selection's own rule (plan 210, revision 9).
 - **A send recovered through Retry** writes no follow-up mark at all, so nothing waits for a reading there.
+
+## The phone
+
+The phone runs the same engine (`BackendCore` in `apps/mobile/src/host/engine.ts`), so the hide applies there unchanged.
+Its What matters (`(tabs)/(matters)/index.tsx`) holds no rows (`held: []`) and asks again on `todayChanged`, or once
+when it comes back to the front (plan 425), so it needs nothing of the desktop's `repliedHere`.
+
+Checked on an iOS 26.1 simulator, Release build, sample mail with the offline demo model:
+- A reply to "Tell Natasha how many A3 sheets you need" saying "here's what I need: …": the row stayed while the
+  "Sent to Natasha · Undo" pill showed, and left with the count ("5 to do today" → "4") the moment the pill went.
+- A reply to Margaret Okafor's request with neither "here's" nor a promise: the demo model reads it as answering
+  nothing, so the request stayed, as designed.
