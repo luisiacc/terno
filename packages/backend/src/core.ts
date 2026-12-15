@@ -54,6 +54,7 @@ import { TabsBackfill } from "./tabs";
 import { ScheduledSends, type ComposeSendParams } from "./scheduled";
 import { ScheduledSync } from "./sync/scheduled-sync";
 import { Forwarding } from "./forwarding";
+import { Invitations } from "./invitations";
 import { ForwardHomes } from "./sync/homes";
 import { ForwardTakeover } from "./sync/takeover";
 import { createHandlers } from "./handlers";
@@ -538,6 +539,8 @@ export class BackendCore {
   private readonly mailCheckedAt = new Map<number, number>();
   /** plan 116: forwards of new mail: one timer for the next one, sent through compose's own durable path */
   readonly forwards: Forwarding;
+  /** plan 460: invitations in a conversation, and answering them by email */
+  readonly invitations: Invitations;
   /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
   readonly forwardHomes: ForwardHomes;
   /** plan 321 §5: taking a home over from a device that's away, and what the windows show of the homes */
@@ -896,6 +899,17 @@ export class BackendCore {
     });
     for (const k of this.scheduledSync.adapters()) this.syncKinds.register(k);
     this.scheduled.useShare(this.scheduledSync);
+    this.invitations = new Invitations({
+      store: this.store,
+      now: () => this.now(),
+      yieldTo: () => this.yieldTurn(),
+      language: async () => (await readPolicy(this.store)).language,
+      queued: (deltas, threadId) => {
+        this.categorizer.apply(deltas);
+        this.notifyChanged([threadId]);
+        this.kickWorker();
+      },
+    });
     this.forwards = new Forwarding({
       store: this.store,
       now: () => this.now(),

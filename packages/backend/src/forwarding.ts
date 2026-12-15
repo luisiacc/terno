@@ -17,7 +17,7 @@ import {
 } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { RpcError } from "@terno/core/rpc";
-import { DEFAULT_LOCALE, isLocaleId, LOCALES, type LocaleId } from "@terno/i18n";
+import { mailLocale } from "./mail-locale";
 import type { OpState } from "@terno/core";
 import type { ForwardFiling, ForwardFloor, ForwardRow, MailStore, ModelDelta, SendCommand } from "@terno/store";
 
@@ -56,7 +56,7 @@ const WORK_PAGE = 50;
 /** eligible messages per sweep page at start */
 const SWEEP_PAGE = 200;
 /** where the renderer's language is kept for a "system" setting (the backend can't see the system's) */
-export const UI_LOCALE_KEY = "ui:locale";
+export { UI_LOCALE_KEY } from "./mail-locale";
 
 export interface ForwardingHost {
   readonly store: MailStore;
@@ -400,15 +400,9 @@ export class Forwarding {
 
   /** The language the forward is written in: the setting, else the windows' (a "system" setting), else English. */
   private async wording() {
-    const setting = await this.host.language();
-    let locale: LocaleId = DEFAULT_LOCALE;
-    if (isLocaleId(setting)) locale = setting;
-    else {
-      const ui = await this.host.store.settings.get<string | null>(UI_LOCALE_KEY, null);
-      if (isLocaleId(ui)) locale = ui;
-    }
+    const { locale, catalog } = await mailLocale(this.host);
     const format = fullDateFormat(locale);
-    return catalogWording(locale, await LOCALES[locale].load(), (ms) => format.format(new Date(ms)));
+    return catalogWording(locale, catalog, (ms) => format.format(new Date(ms)));
   }
 
   private async snapshot(rows: readonly ForwardRow[]): Promise<ForwardSnapshot> {

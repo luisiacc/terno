@@ -1261,6 +1261,23 @@ export const contract = {
   /** the account's signature as its provider keeps it, with its pictures (Gmail only); null: it has none */
   "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id }), { timeoutMs: 120_000 }),
 
+  /** plan 460: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
+  "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),
+  /** plan 460: answers one by iTIP email, only as the card showed it (STALE when it changed); the card as it is now */
+  "invitations.answer": m<import("../invitations").InvitationView>()(
+    z.object({
+      threadId: id,
+      messageId: id,
+      attachmentId: id,
+      uid: z.string().min(1).max(1024),
+      recurrenceId: z.string().max(1024).nullable(),
+      sequence: z.number().int().min(0).max(999_999_999),
+      stamp: z.string().max(32),
+      answer: z.enum(["accepted", "tentative", "declined"]),
+    }),
+    { timeoutMs: 30_000 },
+  ),
+
   /** plan 96: what Unsubscribe would do for this conversation; null: nothing found (no menu item) */
   "unsubscribe.find": m<import("../unsubscribe").UnsubscribeOffer | null>()(z.object({ threadId: id })),
   /** plan 96: does what `find` offered, only if the conversation still offers exactly that */
