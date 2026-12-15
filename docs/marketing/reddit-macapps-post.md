@@ -2,7 +2,7 @@
 
 Not posted yet. Written 2026-12-14 from Roost's "one month later" post in r/macapps and its comments, then revised the same day with the owner's decisions: Pro at $11.99 a month or $94.99 a year, Windows shipped (Microsoft Store, since 2026-12-11), the iPhone app in late December or early January, "What matters" as the showcase (said plainly to be AI and Pro), and the case against Apple Intelligence and local models.
 
-Every claim about Terno here was checked against the site copy (`apps/site/src/copy/en.ts`, `copy/windows.ts`) and the code on main that day. Lines marked **[check]** wait on a measurement or a change that hasn't landed yet. Section 2 says which.
+Every claim about Terno here was checked against the site copy (`apps/site/src/copy/en.ts`, `copy/windows.ts`) and the code on main that day. Section 2 says what still has to happen before posting.
 
 ---
 
@@ -37,16 +37,20 @@ Done:
 - [x] Windows: on the Microsoft Store since 2026-12-11, and the site already says so.
 - [x] **The numbers for the Electron paragraph**, measured 2026-12-14 on 1.1.8. "How the numbers were measured" below has the method, so a reply can quote it.
 
+Also done:
+
+- [x] **terno.app shows $11.99 / $94.99** (deployed 2026-12-14, run 49453149188): English and Spanish home pages, and the Terms dated December 14, 2026. A production deploy now refuses to go live unless the site's price matches the catalog's (plan 462).
+- [x] **The "0 archived" row** no longer shows (`2bd6b09a4`).
+
 Waiting:
 
-- [ ] **terno.app showing $11.99 / $94.99.** The price change is on main (plan 459): new Creem products in test and live, staging and production catalogs answer 1199 and 9499, and the App Store is at US$11.99. The live site still says $15 until it's deployed. Deploy it before posting, since the post must match terno.app on the day.
-- [ ] **The video** is rendered: `~/projects/terno-launch-films/renders/1080p/Terno - L What matters - 1080p.mp4` (18 s, 1080p, 4.9 MB) with a poster PNG beside it; the source is `film-l-matters/`. It says "22 unread. Only 4 need you." and labels What matters as AI and Pro twice. Before using it: watch it with sound, and decide on two things in the What matters shot: rows dated "since Oct 13" and "since Oct 19" look two months stale in a December post, and a "0 archived" row looks like a bug. Re-capture with fresher demo dates if either bothers you.
-- [ ] **Copy link to this email** landed on main (plan 458, `fd1ad8525`) and ships in the next release. Before posting, paste one link into Apple Notes and one into a to-do app, and check that a click opens the email. Then reply "already done" if someone asks.
-- [ ] **Invitation answers** (its own thread). If they land, drop that line from "Not done yet".
-- [ ] Read the sub's current rules and flair list in a browser (our fetcher is blocked from Reddit). Pick the pricing flair that fits "free app, optional subscription" (likely Free or Freemium). Not `[OS]`: BSL is source-available, not open source, and someone will say so.
+- [ ] **A release (1.1.9) before posting.** Copy link (plan 458, `fd1ad8525`), invitation answers (plan 464, `bf25d69cb`) and the "0 archived" fix are on main but not in 1.1.8. The post says both features exist, so they must be in the version people download. If the release slips, drop the copy-link line from "What's free" and change the invitation line in "Not done yet" to "No calendar, and no Accept/Decline on invitations yet."
+- [ ] **After the release:** paste a copied link into Apple Notes and into a to-do app, and check that a click opens the email. Answer one invitation from an iCloud account and check the organizer's calendar shows the answer.
+- [ ] **The video** (v7, rendering as of this writing): `~/projects/terno-launch-films/renders/1080p/Terno - L What matters - 1080p.mp4`, with the poster PNG beside it. Free first: the unified inbox labelled free, search, archive one, then archive everything like it. Then What matters, ending on "What matters: available with Terno Pro". About 25 s. Watch it once with sound before posting (nobody has listened to the mix yet). Earlier versions are in `renders/previous/`.
+- [ ] Read the sub's current rules and flair list in a browser (our fetcher is blocked from Reddit). Pick the pricing flair that fits "free app, optional subscription" (likely Free or Freemium). Not `[OS]`: BSL is source-available, not open source, and someone will say so. Check too that a video post may carry body text; if not, make it a text post with the clip's link on the first line.
 - [ ] Look at the Dock icon in macOS 26's dark and tinted modes (`resources/icon.icon` has no dark specialization). Draw one only if the automatic one looks wrong.
-- [ ] The iPhone line: if it's on the App Store by posting day, change "coming" to the link.
-- [ ] Post on a weekday morning, US Eastern, and keep the next 6 hours free to reply.
+- [ ] The iPhone line: if it's on the App Store by posting day, change "coming in the next few weeks" to the link.
+- [ ] Post on a weekday morning, US Eastern, and keep the next 6 hours free to reply (section 4 has the replies).
 
 ### How the numbers were measured
 
@@ -88,84 +92,17 @@ The scripts were throwaway, not checked in: a shell loop over `footprint -p` and
 
 ## 3. The post
 
-### Title options
+The final title and body are in [reddit-macapps-post-ready.md](reddit-macapps-post-ready.md), ready to paste. Edit them there, so only one copy exists.
 
-1. Terno: a free email app for Mac (and Windows) that keeps your mail on your computer, and shows you only the email that needs you
+Title options that were weighed:
+
+1. Terno: a free email app for Mac (and Windows) that keeps your mail on your computer, and shows you only the email that needs you **(picked: it names the price, the privacy and the one thing nobody else does)**
 2. Terno: one inbox for Gmail, Outlook, iCloud and any IMAP, free and local, with an optional "What matters" view that finds what needs you
 3. I built Terno, a free mail app with instant search across every account, and a "What matters" view for the few emails that actually need you
 
-Pick 1. It names the price, the privacy and the one thing nobody else does.
+In the final body, "What's free" comes before "What matters", the same order as the clip. That way the reader knows what's free before reaching the AI part, and doesn't read the Pro feature as covered by "free".
 
-### Body
-
-> I'm the developer. Terno is an email app for Mac (Apple chip or Intel, macOS 13 or later), Windows and Linux. The email app is free, with no account and no sign-up, and your mail stays on your computer.
->
-> **Problem**
->
-> I have four inboxes, and the emails that mattered kept getting buried under receipts and newsletters. Terno puts Gmail (Google Workspace and school accounts included), Outlook (Microsoft 365 work and school too), iCloud and any IMAP account in one keyboard-first window, and keeps a searchable copy on your computer.
->
-> **"What matters"** *(this part is AI, and it's in Pro)*
->
-> The thing I built Terno for. It reads your email as it arrives and lists only what needs you, one plain sentence each, with when: "Review Joaquín's draft, by Friday." "You said you'd call Emma." "Javier is waiting on your answer about the payments API." What you missed comes first, then what's due today and who's waiting on you, then the week ahead.
->
-> - Write "I'll send it Tuesday" in a reply, and it's on the list for Tuesday.
-> - Newsletters fold into one row at the end. A bill that's already paid gets no line at all.
-> - Press D when something's done. When nothing's left, it tells you: "You're free until 3:00 PM."
-> - When someone is waiting on you, a reply is ready under their message, in your voice, for you to edit and send. Terno's AI never sends an email on its own.
->
-> Your Inbox still has everything. "What matters" is a view on top of it, and you can leave any account out of it, or out of AI entirely.
->
-> **What's free, with no AI at all**
->
-> - One inbox for every account, and every row says which account it's for, so you never reply from the wrong one.
-> - Search every account, archive included, as you type, even offline. About 10 ms from a keystroke to results, even with 50,000 conversations.
-> - Archive one promotion, and Terno offers to archive every one like it, plus whatever comes next. A plain rule, not AI. One key, one undo.
-> - Everything from the keyboard, a command palette, snippets (⌘;), sign-in codes with a copy button right on the message.
-> - Six designs and twenty-four color themes, light and dark.
-> - Claude Code, Codex, Cursor or Claude Desktop can read your mail through Terno, on your computer, read only unless you allow more.
->
-> **Why not Apple Intelligence or a local model?**
->
-> I tested Apple's on-device model on Terno's own tasks (macOS 26, this month). About half the summaries it wrote held a claim that could make you act wrongly. Two in three of its drafts added a fact or a promise you never made. It put mail in the right category about 3 times in 10. "What matters" didn't fit in its 4,096-token window at all. In email, a wrong summary is worse than none.
->
-> A local model that's good enough means gigabytes of memory and a busy GPU, all day, just so your email app can read your mail. I don't want my email app to do that to my computer, and I don't think you do either.
->
-> So Pro runs on Claude and OpenAI models, each chosen for its job by testing on real mail. They're far more accurate at finding what needs you, much better at drafting in your voice, and they sort mail the way you asked. If you'd still rather use your own Claude or OpenAI key, or a local model, that's in Settings → AI, no Pro needed.
->
-> **Comparison**
->
-> *Apple Mail:* it's already on your Mac, and it's native. Terno is better at searching across accounts, at the keyboard, and at clearing out the mail you don't need.
->
-> *Mimestream:* better if you only use Gmail. It speaks the Gmail API and has years of polish. Terno covers Outlook, iCloud and IMAP too, and the app is free (Mimestream is $49.99 a year).
->
-> *Spark:* better if you need Android, iPad or shared team inboxes today, and its servers give it real push. Terno has no server that holds your mail or your logins: it syncs straight from your computer to your provider.
->
-> *Roost:* native Swift, pay once, and it has an iPhone app and a calendar today. Terno is free, Gmail, Google Workspace and school accounts sign in with Google's own sign-in (no app passwords: Google verified the app, and it passed Google's security assessment), and it runs on macOS 13 and on Windows.
->
-> *About Electron:* yes, Terno is Electron, and I know how this sub feels about that. Here's what it costs, measured on 1.1.8, the version you'd download, on my M2 Max: about 310 MB of memory at rest with 3,000 conversations, and about 460 MB with 50,000 (every process added up, as Activity Monitor counts it, with AI off). About 1 second from opening it to an inbox that takes keys, and about 10 ms from a keystroke to search results. Lists are virtualized, and nothing runs while it's idle. If it ever feels slow, tell me where and I'll treat it as a bug.
->
-> **Pricing**
->
-> The email app is free, for personal and work email, for good. Pro adds the AI: $11.99 a month or $94.99 a year (about $7.92 a month), one subscription for all your accounts, with a 14-day money-back guarantee. https://terno.app
->
-> **Trust**
->
-> - Don't take my word for any of this: the code is public on GitHub, under the Business Source License. Read what it stores and what it sends: https://github.com/luisiacc/terno
-> - Every connection the app makes, and why: https://terno.app/privacy/#connections. LuLu or Little Snitch will tell you whether that list is honest.
-> - Signed and notarized by Apple (`spctl -a -vv /Applications/Terno.app`).
-> - Your mail, the addresses you write to and the search index live on your computer. With Pro, each AI feature sends only the text it needs to Anthropic or OpenAI through Terno's relay, which keeps none of it. Spam never reaches the AI.
-> - It's the email client I use every day for my own mail, so it's not going anywhere.
->
-> **Not done yet**
->
-> - The iPhone app is coming in the next few weeks. Android isn't planned yet. Until then, your phone's mail app keeps working with the same accounts, and everything you archive or file syncs back.
-> - No calendar, and no Accept/Decline on invitations yet. **[drop the second half if invitation answers land]**
-> - Send later needs Terno open at the time it sends. If it's closed, the email goes out when you open it.
-> - Shared or delegated Microsoft mailboxes aren't supported.
->
-> Questions, bug reports and odd IMAP setups very welcome.
-
-Keep it this length or shorter. If something has to go, cut the Apple Mail and Mimestream comparisons first, then the free list down to four lines. Never cut the "(this part is AI, and it's in Pro)" label or the Apple Intelligence paragraph.
+Keep it this length or shorter. If something has to go, cut the Apple Mail and Mimestream comparisons first, then the free list down to four lines (keep the unified inbox, search, archive-similar and copy link). Never cut the "(this part is AI, and it's in Pro)" label or the Apple Intelligence paragraph.
 
 Left out on purpose: that Apple knows its model is bad or that its own staff avoid it. We can't show it, and the sub will ask for a source. Our own test numbers make the point better, and nobody can argue them away.
 
@@ -194,7 +131,7 @@ Left out on purpose: that Apple knows its model is bad or that its own staff avo
 | Google Workspace and Google for Education (mac_gregor) | Works: Gmail OAuth, app verified by Google, CASA passed. Workspace admin blocks are explained (plan 28). | Say it in the post. |
 | Android (elshan_) | None. iPhone coming in late December or early January. | Note the demand; promise nothing. |
 | Folders in the sidebar, drag an email onto any folder (Roost's first thread) | Folders with unread counts and actions (plans 105, 107), and drag onto categories. | Check that dragging a conversation onto a provider folder works for every kind of account. |
-| A calendar, and Accept/Maybe/Decline on invitations | None. An invitation is just an attachment. | **Being planned** in its own thread: invitation answers inside the email. A calendar view much later, if ever. |
+| A calendar, and Accept/Maybe/Decline on invitations | **Built** (plan 464): one line above the invitation, with when (in your time) and Accept · Maybe · Decline, on iCloud and other IMAP accounts. Nothing on Gmail and Outlook: an emailed answer doesn't update their calendars. | Answering Gmail and Outlook invitations needs calendar permissions (Google re-verification, Microsoft Calendars.ReadWrite). That's the owner's call. No calendar view. |
 | Send later with the Mac shut | Sends only while Terno is open (plan 94). | Leave it; that's the price of no server. Say it in "Not done yet". |
 | Older mail beyond the sync window | A sync window per account, in Settings. | Nothing. |
 | Dictation in a reply (Roost's voice feature) | macOS dictation works in Terno's fields. | Nothing, unless people ask. |
