@@ -1177,6 +1177,19 @@ describe("plan 308: Terno's plans, from its server", () => {
       expect(fresh.opened).toEqual([at.checkoutUrl]);
     });
 
+    it("a price shown without an interval is a monthly choice (the contract), held to that price like any other (Codex review #2)", async () => {
+      const fake = await cloud();
+      fake.noPlans = true;
+      const { client, opened } = setup({ cloud: fake });
+      expect((await errorOf(client.call("plan.checkout", { price: BUILT_MONTH })))?.message).toBe("That plan isn’t available right now. Try again later.");
+      const sells = await cloud();
+      sellPlus(sells, 3, { proMonth: 1500, noPlus: true });
+      const other = setup({ cloud: sells });
+      expect((await errorOf(other.client.call("plan.checkout", { price: BUILT_MONTH })))?.message).toBe("Pro now costs $15 a month.");
+      expect([...paths(fake), ...paths(sells)]).not.toContain("/v1/checkout");
+      expect([...opened, ...other.opened]).toEqual([]);
+    });
+
     it("in Spanish, the new price is written as the windows write prices", async () => {
       const fake = await cloud();
       sellPlus(fake, 3, { proMonth: 1550, noPlus: true });

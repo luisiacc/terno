@@ -678,7 +678,9 @@ export class ProService implements ProAccess {
    * Plan 307: monthly or yearly; a pending checkout is opened again only for the same interval. None said (Open checkout
    * again, an app from before plan 307): the pending one, whichever it sells, else monthly.
    */
-  async checkout(asked?: "month" | "year", askedTier?: string, shown?: number, price?: Price): Promise<void> {
+  async checkout(chosen?: "month" | "year", askedTier?: string, shown?: number, price?: Price): Promise<void> {
+    // plan 462 (Codex review #2): a price shown is a choice, monthly unless said (the contract), never Open checkout again
+    const asked = chosen ?? (price ? "month" : undefined);
     this.need();
     const open = this.host.opener();
     if (!open) throw new RpcError("UNAVAILABLE", L("errors.pro.needsDesktop"));
