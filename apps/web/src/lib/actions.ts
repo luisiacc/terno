@@ -275,6 +275,18 @@ function leaveFeed(action: ThreadAction, targets: readonly number[]): void {
 function stepPast(targets: readonly number[]): void {
   const { selectedId } = getApp();
   if (selectedId === null || !targets.includes(selectedId)) return;
+  // (read before the move: a new selection forgets the way it went, Codex code review)
+  const dir = travelOf(selectedId);
+  const next = successorOf(selectedId, targets);
+  setAppOpened(next?.id ?? null);
+  if (next) noteTravel(next.id, dir);
+}
+
+/**
+ * The row the cursor moves to once these leave the list: the nearest that stays the way it last travelled, else the other
+ * way. Plan 472 warms it ahead (the open one's, alone) in Split.
+ */
+export function successorOf(selectedId: number, targets: readonly number[] = [selectedId]): ThreadSummary | undefined {
   const { items, index } = useList.getState();
   // (a conversation that isn't among the loaded rows sits before the first: down finds the first that stays, Codex critique)
   const at = index.get(selectedId) ?? -1;
@@ -284,9 +296,7 @@ function stepPast(targets: readonly number[]): void {
     return undefined;
   };
   const dir = travelOf(selectedId);
-  const next = nearest(dir) ?? nearest(dir === 1 ? -1 : 1);
-  setAppOpened(next?.id ?? null);
-  if (next) noteTravel(next.id, dir);
+  return nearest(dir) ?? nearest(dir === 1 ? -1 : 1);
 }
 
 /** Rows an action outside the thread actions took out of the list, and how it puts them back. */

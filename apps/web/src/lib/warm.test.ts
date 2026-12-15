@@ -14,12 +14,12 @@ vi.mock("~/rpc/connection", () => ({
     },
   },
 }));
-const layout = vi.hoisted(() => ({ list: false, reader: true }));
-vi.mock("./page", () => ({ listLayout: () => layout.list, readerShown: () => layout.reader }));
+const layout = vi.hoisted(() => ({ list: false, reader: true, covered: false }));
+vi.mock("./page", () => ({ listLayout: () => layout.list, readerShown: () => layout.reader, listCovered: () => layout.covered }));
 
 const { setApp } = await import("~/state/app");
 const { invalidateThreadConnection, invalidateThreads, useThreads } = await import("~/state/threads");
-const { resetWarmForTests, warmNext, warmNothing, warmOnScreen } = await import("./warm");
+const { INTENT_MS, resetWarmForTests, warmAfter, warmNext, warmNothing, warmOnScreen, warmPointer } = await import("./warm");
 
 const detail = (id: number) => ({ thread: { id, starred: false, unread: false, categoryIds: [] }, messages: [] }) as unknown as ThreadDetail;
 async function answer(id: number): Promise<void> {
@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   calls.length = 0;
   pending.length = 0;
-  Object.assign(layout, { list: false, reader: true });
+  Object.assign(layout, { list: false, reader: true, covered: false });
   visibility = "visible";
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   setApp({ selectedId: null });
@@ -176,4 +176,134 @@ it("a conversation that changed while it was warming is fetched again when the s
   warmOnScreen([1]);
   await vi.advanceTimersByTimeAsync(150);
   expect(calls).toEqual([1, 1]);
+});
+
+// plan 472: the pointer's row, and Split's successor
+const listPage = () => Object.assign(layout, { list: true, reader: false, covered: false });
+
+it("a row the pointer rests on is warmed after INTENT_MS; a sweep warms none, and the same row again doesn't restart the wait", async () => {
+  warmPointer(1);
+  await vi.advanceTimersByTimeAsync(INTENT_MS / 2);
+  warmPointer(2);
+  await vi.advanceTimersByTimeAsync(INTENT_MS / 2);
+  warmPointer(null);
+  warmPointer(3);
+  await vi.advanceTimersByTimeAsync(INTENT_MS - 1);
+  expect(calls).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls).toEqual([3]);
+  warmPointer(4);
+  await vi.advanceTimersByTimeAsync(INTENT_MS - 40);
+  warmPointer(4);
+  await vi.advanceTimersByTimeAsync(40);
+  expect(calls).toEqual([3, 4]);
+});
+
+it("a press warms at once, its row's wait promoted, never twice", async () => {
+  warmPointer(5);
+  warmPointer(5, true);
+  expect(calls).toEqual([5]);
+  await vi.advanceTimersByTimeAsync(INTENT_MS * 2);
+  expect(calls).toEqual([5]);
+});
+
+it("the pointer's row goes first, then the keyboard's next, then the successor, then the screen", async () => {
+  warmOnScreen([40, 41]);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(calls).toEqual([40, 41]);
+  warmNext([10]);
+  warmAfter(30);
+  warmOnScreen([40, 41, 42, 20]);
+  await vi.advanceTimersByTimeAsync(150);
+  warmPointer(20, true);
+  await answer(40);
+  expect(calls.slice(2)).toEqual([20]);
+  await answer(41);
+  await answer(20);
+  expect(calls.slice(2)).toEqual([20, 10, 30]);
+  await answer(10);
+  expect(calls.slice(2)).toEqual([20, 10, 30, 42]);
+});
+
+it("on List's list page (R12's one exception) the pointer's row warms, the cursor's too; the screen, the successor and the keyboard's next don't, not even later", async () => {
+  listPage();
+  setApp({ selectedId: 7 });
+  warmOnScreen([6, 7, 8, 9]);
+  warmAfter(9);
+  warmNext([8]);
+  warmPointer(7, true);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(calls).toEqual([7]);
+  // the click opens it: its page is up when the read lands, and the keyboard's next from the list page weren't kept
+  // to start then (Codex critique #8, review #6)
+  Object.assign(layout, { reader: true, covered: true });
+  await answer(7);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(calls).toEqual([7]);
+});
+
+it("under a page that covers the list nothing is aimed at, not even once it's gone; a scroll or rows moving under the pointer drop the aim", async () => {
+  Object.assign(layout, { list: true, reader: true, covered: true });
+  warmPointer(1, true);
+  warmPointer(2);
+  await vi.advanceTimersByTimeAsync(INTENT_MS);
+  layout.covered = false;
+  warmNext([]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(calls).toEqual([]);
+  Object.assign(layout, { list: false, reader: true, covered: false });
+  warmOnScreen([3, 4]);
+  warmPointer(3);
+  warmOnScreen([3, 4], true);
+  await vi.advanceTimersByTimeAsync(INTENT_MS);
+  expect(calls).toEqual([]);
+  warmOnScreen([3, 4]);
+  warmPointer(4);
+  warmOnScreen([5, 6]);
+  await vi.advanceTimersByTimeAsync(INTENT_MS);
+  expect(calls).toEqual([]);
+});
+
+it("the open conversation and cached ones aren't aimed at; nothing left waiting once the list goes", async () => {
+  setApp({ selectedId: 5 });
+  warmPointer(5, true);
+  expect(calls).toEqual([]);
+  warmPointer(6, true);
+  await answer(6);
+  warmPointer(6, true);
+  expect(calls).toEqual([6]);
+  // both slots busy: the aim and the successor wait, then the list goes
+  warmNext([20, 21]);
+  warmPointer(8);
+  warmAfter(9);
+  warmNothing();
+  await answer(20);
+  await answer(21);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(calls).toEqual([6, 20, 21]);
+});
+
+it("an aim waiting while a page covers the list, both slots busy, isn't kept for when the list shows again", async () => {
+  warmNext([20, 21]);
+  warmPointer(8);
+  layout.covered = true;
+  await vi.advanceTimersByTimeAsync(INTENT_MS);
+  layout.covered = false;
+  await answer(20);
+  await answer(21);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(calls).toEqual([20, 21]);
+});
+
+it("a row that moved under the pointer (new mail above it) isn't the aim any more, though still on screen", async () => {
+  warmOnScreen([5, 6, 7, 8]);
+  warmPointer(7);
+  warmOnScreen([4, 5, 6, 7]);
+  await vi.advanceTimersByTimeAsync(INTENT_MS);
+  expect(calls).toEqual([]);
+  // the same rows again (a re-render) keep it
+  warmPointer(6);
+  warmOnScreen([4, 5, 6, 7]);
+  await vi.advanceTimersByTimeAsync(INTENT_MS);
+  expect(calls).toEqual([6]);
 });

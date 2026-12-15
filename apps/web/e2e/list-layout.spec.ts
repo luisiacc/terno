@@ -34,6 +34,18 @@ async function openRow(page: Page, row: Locator): Promise<string> {
   return id;
 }
 
+/** RPC calls the page sends, with their input (plan 472: which conversation a read was for). */
+function rpcSent(page: Page): { m: string; p: { threadId?: number } }[] {
+  const sent: { m: string; p: { threadId?: number } }[] = [];
+  page.on("websocket", (ws) => ws.on("framesent", (f) => {
+    try {
+      const msg = JSON.parse(String(f.payload)) as { m?: string; p?: { threadId?: number } };
+      if (msg.m) sent.push({ m: msg.m, p: msg.p ?? {} });
+    } catch { /* not a call */ }
+  }));
+  return sent;
+}
+
 /** RPC calls the page sends, by method (the backend's WebSocket). */
 function rpcLog(page: Page): string[] {
   const calls: string[] = [];
@@ -504,6 +516,8 @@ test.describe("the List layout: what stays put", () => {
     });
     await scenario("on the list, j and k move the cursor without opening or fetching a conversation (R12)", async () => {
       await fresh();
+      // (plan 472: a pointer resting on a row is aim; this one is off the list)
+      await page.mouse.move(0, 0);
       const calls = rpcLog(page);
       await page.reload();
       await page.locator("[data-ready]").waitFor();
@@ -520,6 +534,31 @@ test.describe("the List layout: what stays put", () => {
       await page.keyboard.press("Enter");
       await expect(listPage(page)).toBeVisible();
       await expect.poll(() => calls.filter((c) => c === "threads.get").length).toBeGreaterThan(before);
+    });
+    await scenario("plan 472: a row the pointer rests on is read ahead, that one only, and its click opens it with no read", async () => {
+      await fresh();
+      await page.mouse.move(0, 0);
+      const sent = rpcSent(page);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await rows(page).nth(3).waitFor();
+      await page.waitForTimeout(400);
+      const gets = () => sent.filter((c) => c.m === "threads.get").map((c) => c.p.threadId);
+      expect(gets()).toEqual([]);
+      const row = rows(page).nth(3);
+      const id = Number(await row.getAttribute("data-thread-id"));
+      const b = (await row.boundingBox())!;
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 });
+      await expect.poll(gets).toEqual([id]);
+      // a read of this Mac's store only: nothing changed, downloaded or asked of AI
+      expect(sent.filter((c) => /^(reader\.hydrate|threads\.act|threads\.markRead|ai\.)/.test(c.m))).toEqual([]);
+      const subject = (await server.backend.store.threads.get(id))!.thread.subject;
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(listPage(page)).toHaveAttribute("data-page", "thread");
+      await expect(page.getByTestId("reader-subject")).toHaveText(subject);
+      await page.waitForTimeout(300);
+      expect(gets()).toEqual([id]);
     });
     await scenario("a drag released over the rows doesn't open a row (R8)", async () => {
       await fresh();

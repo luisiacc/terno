@@ -1,11 +1,14 @@
 import { getApp } from "~/state/app";
 import { loadThread, threadCached } from "~/state/threads";
-import { listLayout, readerShown } from "./page";
+import { listCovered, listLayout, readerShown } from "./page";
 
 /**
  * Plan 221: conversations warmed ahead of a click, so one opens from the cache. Callers say what is likely next (the rows
  * on screen, the keyboard's next ones); this decides whether, when and how much. A read of this Mac's store only: no
  * network, no read state, and a mail's remote pictures still load only once it's opened (the owner's choice).
+ *
+ * Plan 472: the row the pointer rests on (or presses, in List) is the likeliest next of all: it goes first, and it is
+ * R12's one exception, on List's list page too (the user is aiming at that row; nothing passive warms there).
  */
 
 /** a fling or a held scroll warms nothing until the list rests this long */
@@ -15,6 +18,8 @@ const SCREEN_MAX = 48;
 /** the keyboard looks two ahead */
 const NEXT_MAX = 2;
 const IN_FLIGHT_MAX = 2;
+/** a row the pointer rests on this long is aimed at; a sweep across rows warms none */
+export const INTENT_MS = 100;
 
 const work = {
   /** the rows on screen, in the order they're warmed; empty until the list rests */
@@ -25,6 +30,16 @@ const work = {
   scrolling: false,
   /** the keyboard's next conversations: first, and without waiting */
   next: [] as number[],
+  /** plan 472: the pointer's row once aimed at (one), and the one its timer waits on */
+  pointer: null as number | null,
+  aimed: null as number | null,
+  /** where the aimed row stood on screen: a row moving under a still pointer isn't aim any more */
+  aimAt: -1,
+  /** the rows on screen as last reported, unfiltered */
+  shown: [] as readonly number[],
+  aimTimer: null as ReturnType<typeof setTimeout> | null,
+  /** plan 472: in Split, the conversation an action on the open one would open (one) */
+  after: [] as number[],
   timer: null as ReturnType<typeof setTimeout> | null,
   running: 0,
   /** a hidden window waits for this listener (only while something waits) */
@@ -42,6 +57,10 @@ export function warmOnScreen(ids: readonly number[], scrolling = false): void {
   const at = ids.indexOf(open ?? -1);
   const near = at < 0 ? ids : ids.map((id, i) => ({ id, far: Math.abs(i - at) })).sort((a, b) => a.far - b.far).map((r) => r.id);
   work.reported = near.filter((id) => id !== 0 && id !== open).slice(0, SCREEN_MAX);
+  // plan 472: a scroll, or rows moving under a still pointer (gone, or shifted by new mail), aren't aim (Codex critique #7, review #4)
+  const aim = work.pointer ?? work.aimed;
+  if (aim !== null && (scrolling || ids.indexOf(aim) !== work.aimAt)) dropPointer();
+  work.shown = ids;
   work.screen = [];
   work.scrolling = scrolling;
   if (work.timer) clearTimeout(work.timer);
@@ -51,8 +70,41 @@ export function warmOnScreen(ids: readonly number[], scrolling = false): void {
 
 /** The keyboard's next conversations, nearest first: warmed now, ahead of what's on screen. Replaces the last ones. */
 export function warmNext(ids: readonly number[]): void {
-  work.next = ids.filter((id) => id !== 0).slice(0, NEXT_MAX);
+  // (R12: on List's list page the keyboard's next aren't kept for later either: a pointer's read mustn't release them, Codex critique #8)
+  work.next = readerShown() ? ids.filter((id) => id !== 0).slice(0, NEXT_MAX) : [];
   if (work.next.length) pump();
+  else quiet();
+}
+
+/**
+ * Plan 472: the row the pointer is on (null: off the rows), warmed once it rests there INTENT_MS; `now` for a press. One at
+ * a time, ahead of everything else; the same row again changes nothing.
+ */
+export function warmPointer(id: number | null, now = false): void {
+  if (id === 0) id = null;
+  if (id !== null && !now && (work.aimed === id || work.pointer === id)) return;
+  dropPointer();
+  if (id === null) return quiet();
+  work.aimAt = work.shown.indexOf(id);
+  if (now) {
+    work.pointer = id;
+    return pump();
+  }
+  work.aimed = id;
+  work.aimTimer = setTimeout(() => {
+    work.aimTimer = null;
+    work.aimed = null;
+    // (a page came over the list meanwhile: nothing is kept for when it goes, Codex review #2)
+    if (listCovered()) return quiet();
+    work.pointer = id;
+    pump();
+  }, INTENT_MS);
+}
+
+/** Plan 472: in Split, what an action on the open conversation would open next (its successor), even past the screen. */
+export function warmAfter(id: number | null): void {
+  work.after = id !== null && id !== 0 ? [id] : [];
+  if (work.after.length) pump();
   else quiet();
 }
 
@@ -60,6 +112,16 @@ export function warmNext(ids: readonly number[]): void {
 export function warmNothing(): void {
   warmOnScreen([]);
   warmNext([]);
+  warmPointer(null);
+  warmAfter(null);
+}
+
+function dropPointer(): void {
+  if (work.aimTimer) clearTimeout(work.aimTimer);
+  work.aimTimer = null;
+  work.aimed = null;
+  work.aimAt = -1;
+  work.pointer = null;
 }
 
 function settle(): void {
@@ -70,17 +132,24 @@ function settle(): void {
 
 /** with nothing left to warm, a hidden window has nothing to wake for */
 function quiet(): void {
-  if (work.next.length || work.screen.length || work.reported.length || !work.waking) return;
+  if (work.next.length || work.screen.length || work.reported.length || work.after.length || work.pointer !== null || !work.waking) return;
   document.removeEventListener("visibilitychange", wake);
   work.waking = false;
 }
 
 function take(): number | undefined {
-  const open = getApp().selectedId;
-  // R12 (plan 24): no conversation work while List's list page is up; there, the rows on screen never warm either, as
-  // opening one covers them
+  // (on List's list page the cursor is only a place, not an open conversation: its row can be aimed at, Codex critique #1)
+  const open = readerShown() ? getApp().selectedId : null;
+  // plan 472: the pointer's row first; never under a page that covers the list (List's), nor while it scrolls
+  if (work.pointer !== null && !work.scrolling) {
+    const id = work.pointer;
+    work.pointer = null;
+    if (!listCovered() && id !== open && !threadCached(id)) return id;
+  }
+  // R12 (plan 24): no other conversation work while List's list page is up; there, the rows on screen never warm either,
+  // as opening one covers them
   if (!readerShown()) return undefined;
-  for (const queue of listLayout() || work.scrolling ? [work.next] : [work.next, work.screen]) {
+  for (const queue of listLayout() || work.scrolling ? [work.next] : [work.next, work.after, work.screen]) {
     while (queue.length) {
       const id = queue.shift()!;
       if (id !== open && !threadCached(id)) return id;
@@ -91,7 +160,7 @@ function take(): number | undefined {
 
 function pump(): void {
   if (document.visibilityState !== "visible") {
-    if ((work.next.length || work.screen.length || work.reported.length) && !work.waking) {
+    if ((work.next.length || work.screen.length || work.reported.length || work.after.length || work.pointer !== null) && !work.waking) {
       work.waking = true;
       document.addEventListener("visibilitychange", wake);
     }
@@ -118,6 +187,7 @@ function wake(): void {
 /** Tests only: nothing waits, nothing is listened for. */
 export function resetWarmForTests(): void {
   if (work.timer) clearTimeout(work.timer);
+  if (work.aimTimer) clearTimeout(work.aimTimer);
   if (work.waking) document.removeEventListener("visibilitychange", wake);
-  Object.assign(work, { screen: [], reported: [], scrolling: false, next: [], timer: null, running: 0, waking: false });
+  Object.assign(work, { screen: [], reported: [], scrolling: false, next: [], pointer: null, aimed: null, aimAt: -1, shown: [], aimTimer: null, after: [], timer: null, running: 0, waking: false });
 }

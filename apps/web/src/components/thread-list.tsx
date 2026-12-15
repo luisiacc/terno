@@ -14,7 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group"
 import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { openCompose } from "~/lib/actions";
+import { openCompose, successorOf } from "~/lib/actions";
 import { installScrollHairline } from "~/lib/scroll-hairline";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -65,7 +65,7 @@ import { SelectionBar } from "./selection-bar";
 import ActionPreviewHeader from "./action-preview-header";
 import { renderProbe } from "~/lib/render-probe";
 import { LIST_TITLE } from "~/lib/list-title";
-import { listCovered, usePage } from "~/lib/page";
+import { listCovered, listLayout, usePage } from "~/lib/page";
 import { focusFeed } from "~/lib/feed-focus";
 
 /**
@@ -100,7 +100,7 @@ function TopHeading({ kind, top, name, hint, count }: { kind: TopSectionKind; to
 export const searchInputRef: { current: HTMLInputElement | null } = { current: null };
 export { listScroller } from "~/lib/list-scroller";
 import { listScroller } from "~/lib/list-scroller";
-import { warmNext, warmNothing, warmOnScreen } from "~/lib/warm";
+import { warmAfter, warmNext, warmNothing, warmOnScreen, warmPointer } from "~/lib/warm";
 
 /** A virtualized-out option cannot be the listbox's active descendant. */
 function pointListCursor(el: HTMLElement | null, id: number | null) {
@@ -1104,6 +1104,20 @@ function ListSkeleton({ lead }: { lead: number }) {
   );
 }
 
+/** plan 472: what inside a row isn't aiming at it */
+const NOT_AIM = "[data-row-control], [data-testid=row-include-avatar], button, a, input";
+
+/**
+ * Plan 472: in Split, what an action on the open conversation would open (`stepPast`'s successor), warmed even past the
+ * screen's edge. Its travel is noted after the move, so it's read once the move is done; What matters has its own way on.
+ */
+function warmSuccessor(): void {
+  queueMicrotask(() => {
+    const { selectedId, today } = getApp();
+    warmAfter(!listLayout() && !today && selectedId !== null && selectedId !== 0 ? (successorOf(selectedId)?.id ?? null) : null);
+  });
+}
+
 export function ThreadList() {
   renderProbe("ThreadList");
   const items = useList((s) => s.items);
@@ -1391,6 +1405,7 @@ export function ThreadList() {
     if (!several) delete sectionRef.current?.dataset.keyed;
     if (s.selectedId === prev.selectedId) return;
     pointListCursor(parentRef.current, s.selectedId);
+    warmSuccessor();
     if (several && !pressing.current && sectionRef.current) sectionRef.current.dataset.keyed = "";
   }), []);
 
@@ -1417,7 +1432,50 @@ export function ThreadList() {
   }, [items, screenFrom, screenTo, scrolling, list]);
   // another list: the keyboard's next were the last one's (Codex review)
   useEffect(() => warmNext([]), [itemsKey]);
+  useEffect(warmSuccessor, [items, list]);
+  // plan 472: a page over the list ends any aim at its rows, queued or waiting (Codex review #2)
+  useEffect(() => {
+    if (page !== "list") warmPointer(null);
+  }, [page]);
   useEffect(() => warmNothing, []);
+  // plan 472: the row the mouse rests on, or presses in List (where the click opens), is warmed ahead of the click
+  useEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+    const rowOf = (e: PointerEvent): number | null => {
+      const target = e.target instanceof Element ? e.target : null;
+      // a row's own controls (its check, a code's copy) open nothing
+      if (!target || target.closest(NOT_AIM)) return null;
+      const id = Number(target.closest<HTMLElement>("[data-thread-id]")?.dataset.threadId);
+      return Number.isSafeInteger(id) && id > 0 ? id : null;
+    };
+    // a mouse or a pen (touch has no hover; a made-up event has no type). Nothing else in this document dispatches
+    // pointer events: mail renders in its own sandboxed frames
+    const aiming = (e: PointerEvent) => e.pointerType === "mouse" || e.pointerType === "pen";
+    const onMove = (e: PointerEvent) => {
+      // a held button is a press or a drag on its way; a row moving under a still pointer isn't aim
+      if (!aiming(e) || e.buttons !== 0 || (e.movementX === 0 && e.movementY === 0)) return;
+      warmPointer(rowOf(e));
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!aiming(e)) return;
+      // List's plain press: the click that ends it opens. Any other press (a range, a toggle, a menu, Split's own) ends the aim
+      const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && listLayout();
+      warmPointer(plain ? rowOf(e) : null, true);
+    };
+    const off = () => warmPointer(null);
+    el.addEventListener("pointermove", onMove, { passive: true });
+    el.addEventListener("pointerdown", onDown, { passive: true });
+    el.addEventListener("pointerleave", off, { passive: true });
+    window.addEventListener("blur", off);
+    return () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerleave", off);
+      window.removeEventListener("blur", off);
+      off();
+    };
+  }, []);
   // plan 188: how many rows the list has, on each mounted option (-1: more pages to come): written, not rendered, so a page
   // that arrives re-renders no row for it (a row's own position is its prop: it changes with its offset anyway)
   const setSize = useList((s) => (s.nextCursor !== null ? -1 : s.items.length));

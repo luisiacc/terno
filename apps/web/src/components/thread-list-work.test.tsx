@@ -30,11 +30,13 @@ vi.mock("@tanstack/react-virtual", async (original) => {
 });
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn().mockResolvedValue({ items: [], nextCursor: null }) } }));
 // plan 221: what the list reports for warming, recorded (nothing is fetched here)
-const warm = vi.hoisted(() => ({ onScreen: [] as { ids: number[]; scrolling: boolean }[], next: [] as number[][], nothing: 0 }));
+const warm = vi.hoisted(() => ({ onScreen: [] as { ids: number[]; scrolling: boolean }[], next: [] as number[][], nothing: 0, pointer: [] as [number | null, boolean][], after: [] as (number | null)[] }));
 vi.mock("~/lib/warm", () => ({
   warmOnScreen: (ids: readonly number[], scrolling = false) => { warm.onScreen.push({ ids: [...ids], scrolling }); },
   warmNext: (ids: readonly number[]) => { warm.next.push([...ids]); },
   warmNothing: () => { warm.nothing++; },
+  warmPointer: (id: number | null, now = false) => { warm.pointer.push([id, now]); },
+  warmAfter: (id: number | null) => { warm.after.push(id); },
 }));
 vi.mock("~/lib/drag-install", () => ({ installDragController: () => () => {} }));
 vi.mock("~/lib/scroll-hairline", () => ({ installScrollHairline: () => () => {} }));
@@ -46,7 +48,7 @@ vi.mock("./diag/report-row", () => ({ ReportRow: () => null }));
 // plan 320: Devices' notices ask the backend on mount; this list's mocked client answers every call as a page of rows
 vi.mock("./devices-notices", () => ({ MainDevicesNotices: () => null }));
 vi.mock("~/lib/web-parts", () => ({ DesktopBanner: null }));
-vi.mock("./thread-row", () => ({ ThreadRow: ({ thread, top, height }: { thread: ThreadSummary; top: number; height: number }) => <div id={`thread-${thread.id}`} data-testid="thread-row" data-thread-id={thread.id} style={{ transform: `translateY(${top}px)`, height }} /> }));
+vi.mock("./thread-row", () => ({ ThreadRow: ({ thread, top, height }: { thread: ThreadSummary; top: number; height: number }) => <div id={`thread-${thread.id}`} data-testid="thread-row" data-thread-id={thread.id} style={{ transform: `translateY(${top}px)`, height }}><span data-testid="row-subject">Synthetic</span><span data-row-control data-testid="row-pick" /></div> }));
 
 it("scrolling a 50k loaded list reuses measurements; replacements and density still remeasure", async () => {
   const app = useApp.getState(), list = useList.getState(), appearance = useAppearance.getState();
@@ -197,6 +199,88 @@ it("plan 221: the rows on screen are reported for warming, not the overscan, wit
     expect(warm.nothing).toBe(0);
     await act(async () => root.unmount());
     expect(warm.nothing).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+    useApp.setState(app, true); useList.setState(list, true); useAppearance.setState(appearance, true); host.remove();
+  }
+});
+
+it("plan 472: a mouse moving over a row aims at it (not its controls, a held button, touch, or a row moving under a still pointer); List's plain press warms at once; leaving or blurring ends it", async () => {
+  const app = useApp.getState(), list = useList.getState(), appearance = useAppearance.getState();
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const items = Array.from({ length: 50 }, (_, i) => row(i + 1));
+  // jsdom has no PointerEvent: a MouseEvent carrying its fields
+  const pointer = (type: string, init: { pointerType?: string; buttons?: number; button?: number; movementX?: number; shiftKey?: boolean }) => {
+    const e = new MouseEvent(type, { bubbles: true, button: init.button ?? 0, buttons: init.buttons ?? 0, shiftKey: init.shiftKey ?? false });
+    Object.defineProperties(e, { pointerType: { value: init.pointerType ?? "mouse" }, movementX: { value: init.movementX ?? 0 }, movementY: { value: 0 } });
+    return e;
+  };
+  try {
+    useApp.setState({ selectedId: null });
+    const key = listKey();
+    useList.setState({ key, itemsKey: key, items, index: new Map(items.map((t, i) => [t.id, i])), loading: false, loadingMore: false, nextCursor: null });
+    await act(async () => root.render(<ThreadList />));
+    warm.pointer.length = 0;
+    const subject = (id: number) => host.querySelector(`[data-thread-id="${id}"] [data-testid=row-subject]`)!;
+    subject(3).dispatchEvent(pointer("pointermove", { movementX: 2 }));
+    // the row's own check, a still pointer, a held button, a finger: none is aim
+    host.querySelector('[data-thread-id="4"] [data-testid=row-pick]')!.dispatchEvent(pointer("pointermove", { movementX: 2 }));
+    subject(5).dispatchEvent(pointer("pointermove", {}));
+    subject(6).dispatchEvent(pointer("pointermove", { movementX: 2, buttons: 1 }));
+    subject(7).dispatchEvent(pointer("pointermove", { movementX: 2, pointerType: "touch" }));
+    subject(7).dispatchEvent(pointer("pointermove", { movementX: 2, pointerType: "" }));
+    expect(warm.pointer).toEqual([[3, false], [null, false]]);
+    // a press: only in List, only plain and primary
+    warm.pointer.length = 0;
+    // Split's press opens by itself; in List a range, a menu or a row's control ends the aim (Codex review #3)
+    subject(8).dispatchEvent(pointer("pointerdown", {}));
+    await act(async () => useAppearance.setState({ layout: "list" }));
+    subject(8).dispatchEvent(pointer("pointerdown", { shiftKey: true }));
+    subject(8).dispatchEvent(pointer("pointerdown", { button: 2 }));
+    host.querySelector('[data-thread-id="8"] [data-testid=row-pick]')!.dispatchEvent(pointer("pointerdown", {}));
+    subject(8).dispatchEvent(pointer("pointerdown", {}));
+    expect(warm.pointer).toEqual([[null, true], [null, true], [null, true], [null, true], [8, true]]);
+    warm.pointer.length = 0;
+    host.querySelector("[role=listbox]")!.dispatchEvent(pointer("pointerleave", {}));
+    window.dispatchEvent(new Event("blur"));
+    expect(warm.pointer).toEqual([[null, false], [null, false]]);
+  } finally {
+    await act(async () => root.unmount());
+    useApp.setState(app, true); useList.setState(list, true); useAppearance.setState(appearance, true); host.remove();
+  }
+});
+
+it("plan 472: in Split the open conversation's successor is reported (the way it travelled, past the screen too); none in List or What matters", async () => {
+  const app = useApp.getState(), list = useList.getState(), appearance = useAppearance.getState();
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const items = Array.from({ length: 100 }, (_, i) => row(i + 1));
+  const settled = () => act(async () => { await Promise.resolve(); });
+  try {
+    useAppearance.setState({ layout: "split" });
+    useApp.setState({ selectedId: null, today: false });
+    const key = listKey();
+    useList.setState({ key, itemsKey: key, items, index: new Map(items.map((t, i) => [t.id, i])), loading: false, loadingMore: false, nextCursor: null });
+    await act(async () => root.render(<ThreadList />));
+    warm.after.length = 0;
+    // the last row long past the screen
+    await act(async () => useApp.setState({ selectedId: 90 }));
+    await settled();
+    expect(warm.after.at(-1)).toBe(91);
+    // travelling up: the one above
+    const { noteTravel } = await import("~/state/app");
+    await act(async () => { useApp.setState({ selectedId: 60 }); noteTravel(60, -1); });
+    await settled();
+    expect(warm.after.at(-1)).toBe(59);
+    // the last row: the one before it
+    await act(async () => useApp.setState({ selectedId: 100 }));
+    await settled();
+    expect(warm.after.at(-1)).toBe(99);
+    await act(async () => useAppearance.setState({ layout: "list" }));
+    await act(async () => useApp.setState({ selectedId: 20 }));
+    await settled();
+    expect(warm.after.at(-1)).toBe(null);
   } finally {
     await act(async () => root.unmount());
     useApp.setState(app, true); useList.setState(list, true); useAppearance.setState(appearance, true); host.remove();
