@@ -2,7 +2,7 @@
  * Plan 301: the admin's actions. Each is named, needs a reason, and runs as one batch with its log row; a conditional
  * change logs only when it happened (`changes()` of the statement before, inside the same transaction).
  */
-import { APPLE_PRO_PRODUCT, codeRequest } from "@terno/cloud-protocol";
+import { appleIntervalOf, codeRequest } from "@terno/cloud-protocol";
 import { appleExtraOf, appleUntil, sandboxTaken } from "../apple/state";
 import { BILLING_SQL, claimPayment, FINAL, fetchSubscription, writeSubscription, type ClaimRow, type SubscriptionRow } from "../billing";
 import { redeemStatements } from "../claims";
@@ -252,7 +252,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       // review #4: refused before an account is made for the address
       const email = emailOf(input);
       // plan 372: bought through Apple, on its row as Apple's last verified word left it (nothing to ask Creem)
-      if (claim.product === APPLE_PRO_PRODUCT) {
+      if (appleIntervalOf(claim.product) !== null) {
         const row = await db.prepare("SELECT * FROM subscriptions WHERE id = ?").bind(claim.subscription_id).first<SubscriptionRow>();
         const elig = row && eligibility(factsOf(row));
         if (!row || !elig || elig.until <= c.now) throw new AdminError(`The purchase can't be given: its App Store subscription is ${row?.status ?? "unknown"} and gives no Pro now.`);
@@ -417,7 +417,7 @@ export async function runAction(c: Ctx, name: string, input: Input): Promise<Act
       const claim = await db.prepare("SELECT * FROM claims WHERE id = ?").bind(input.get("claim")).first<ClaimRow>();
       if (!claim) throw new AdminError("There's no such purchase.");
       // plan 372: Apple's word comes by its notifications and the phone; there's nothing to ask
-      if (claim.product === APPLE_PRO_PRODUCT) throw new AdminError("Nothing to check: a purchase through Apple is kept by Apple's notifications and the phone, never asked about.");
+      if (appleIntervalOf(claim.product) !== null) throw new AdminError("Nothing to check: a purchase through Apple is kept by Apple's notifications and the phone, never asked about.");
       let statements: D1PreparedStatement[];
       try {
         if (claim.status === "pending" && !claim.checkout_id) throw new AdminError("Nothing to check: this purchase never reached Creem.");

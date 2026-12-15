@@ -18,8 +18,8 @@ afterAll(() => h.dispose());
 let seq = 1000;
 const otxNew = () => String(2_000_000_000 + ++seq);
 
-const claim = async (ins: Install) => {
-  const res = await h.post("/v1/apple/claim", {}, ins.auth);
+const claim = async (ins: Install, interval?: "month" | "year") => {
+  const res = await h.post("/v1/apple/claim", interval ? { interval } : {}, ins.auth);
   expect(res.status).toBe(200);
   return appleClaimResponse.parse(await res.json());
 };
@@ -125,7 +125,7 @@ describe("plan 372: a purchase", () => {
     const otx = otxNew();
     const bad = [
       await store.sign(transaction({ otx, token: c.appAccountToken, bundle: "com.example.other" })),
-      await store.sign(transaction({ otx, token: c.appAccountToken, product: "app.terno.pro.yearly" })),
+      await store.sign(transaction({ otx, token: c.appAccountToken, product: "app.terno.pro.lifetime" })),
       await store.sign(transaction({ otx, token: c.appAccountToken, env: "Production" })),
       await store.sign(transaction({ otx, token: c.appAccountToken }), { tamper: true }),
       await (await appleStore()).sign(transaction({ otx, token: c.appAccountToken })),
@@ -133,6 +133,57 @@ describe("plan 372: a purchase", () => {
     for (const jws of bad) expect(await submit(ins, jws)).toEqual({ status: 400, body: { error: "bad_request" } });
     expect(await row(otx)).toBeNull();
     expect(await status(ins, c)).toBe("pending");
+  });
+});
+
+describe("plan 461: Pro yearly through Apple", () => {
+  const YEARLY = "app.terno.pro.yearly";
+
+  it("a yearly claim sells the yearly product; a pending monthly one is never offered for it, nor it for monthly", async () => {
+    const ins = await install(h);
+    const monthly = await claim(ins);
+    const yearly = await claim(ins, "year");
+    expect(yearly.productId).toBe(YEARLY);
+    expect(yearly.claimId).not.toBe(monthly.claimId);
+    expect(await claimRow(yearly.claimId)).toMatchObject({ status: "pending", interval: "year", product: YEARLY });
+    expect((await claim(ins, "year")).claimId).toBe(yearly.claimId);
+    expect((await claim(ins, "month")).claimId).toBe(monthly.claimId);
+  });
+
+  it("a yearly purchase is a yearly row: its token says yearly, the admin says so", async () => {
+    const ins = await install(h);
+    const c = await claim(ins, "year");
+    const otx = otxNew();
+    const answer = await submit(ins, await store.sign(transaction({ otx, token: c.appAccountToken, product: YEARLY, expires: Date.now() + 365 * DAY })));
+    expect(answer).toMatchObject({ status: 200, body: { state: "active", claim: { claimId: c.claimId } } });
+    const { token, accountId } = await start(ins, answer.body.claim as { claimId: string; claimSecret: string });
+    expect(await row(otx)).toMatchObject({ source: "apple", interval: "year" });
+    expect(await payloadOf(token)).toMatchObject({ store: "apple", interval: "year" });
+    const expiry = Date.now() + 60_000;
+    const cookie = (await h.fetch(`/admin/login?code=${encodeURIComponent(`${expiry}.${createHmac("sha256", ADMIN).update(`admin-login:${expiry}`).digest("hex")}`)}`, { redirect: "manual" })).headers.get("set-cookie")!.split(";")[0]!;
+    expect(await (await h.fetch(`/admin/account?id=${accountId}`, { headers: { cookie } })).text()).toContain("App Store · yearly · Sandbox");
+  });
+
+  it("a crossgrade at renewal moves the row to yearly; the old monthly transaction sent late doesn't move it back", async () => {
+    const { ins, otx, jws, session } = await bought();
+    const end = (await row(otx))!.period_end as number;
+    const year = transaction({ otx, tx: `${otx}-2`, purchase: end, expires: end + 365 * DAY, product: YEARLY, signed: Date.now() + 1000 });
+    expect((await notify(await notification(store, { type: "DID_RENEW", tx: year, renewal: renewal({ otx }), signed: Date.now() + 1000 }))).status).toBe(200);
+    expect(await row(otx)).toMatchObject({ interval: "year", period_end: end + 365 * DAY });
+    expect(await submit(ins, await store.sign({ ...JSON.parse(Buffer.from(jws.split(".")[1]!, "base64url").toString()), signedDate: Date.now() + 2000 }), session)).toMatchObject({ status: 200 });
+    expect(await row(otx)).toMatchObject({ interval: "year", period_end: end + 365 * DAY });
+    expect(await payloadOf(await entitlement(session))).toMatchObject({ interval: "year" });
+  });
+
+  it("Codex critique #6: a tokenless yearly restore pays this install's yearly claim over a newer monthly one, and the claim says yearly", async () => {
+    const ins = await install(h);
+    const y = await claim(ins, "year");
+    const m = await claim(ins, "month");
+    const otx = otxNew();
+    const answer = await submit(ins, await store.sign(transaction({ otx, product: YEARLY, expires: Date.now() + 365 * DAY })));
+    expect(answer).toMatchObject({ status: 200, body: { state: "active", claim: { claimId: y.claimId } } });
+    expect(await claimRow(y.claimId)).toMatchObject({ status: "paid", interval: "year", product: YEARLY });
+    expect(await claimRow(m.claimId)).toMatchObject({ status: "pending" });
   });
 });
 

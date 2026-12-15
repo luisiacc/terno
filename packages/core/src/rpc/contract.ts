@@ -1019,7 +1019,7 @@ export const contract = {
    * Plan 372: Get Pro on the iPhone, before StoreKit's sheet: a purchase made on Terno's server and kept here, its token
    * for StoreKit's appAccountToken; refused unless the offer applies, never in a demo
    */
-  "plan.applePrepare": m<ApplePurchase>()(empty, { timeoutMs: 30_000 }),
+  "plan.applePrepare": m<ApplePurchase>()(z.object({ /** plan 461: monthly unless said, each its own App Store product */ interval: z.enum(["month", "year"]).optional() }).strict(), { timeoutMs: 30_000 }),
   /** plan 372: an App Store transaction (StoreKit's signed JWS) sent to Terno's server; StoreKit finishes it on a final answer */
   "plan.appleSubmit": m<AppleSubmitResult>()(z.object({ jws: z.string().max(32_768).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/), /** Restore Purchases */ restore: z.boolean().optional() }).strict(), { timeoutMs: 60_000 }),
   /** plan 308: Terno's plans, read from its server when a Pro screen opens (at most hourly); the windows hear a change */

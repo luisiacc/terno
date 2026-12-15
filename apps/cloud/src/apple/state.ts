@@ -1,4 +1,4 @@
-import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCT } from "@terno/cloud-protocol";
+import { APPLE_BUNDLE_ID, appleIntervalOf, type ProInterval } from "@terno/cloud-protocol";
 import { z } from "zod";
 import { GRACE_MS } from "../eligibility";
 
@@ -78,8 +78,8 @@ export function storeEnvOf(env: { ENVIRONMENT?: string; APPLE_ALLOW_SANDBOX?: st
  */
 export const sandboxTaken = (env: { ENVIRONMENT?: string; APPLE_ALLOW_SANDBOX?: string }): boolean => storeEnvOf(env, "Sandbox") !== null;
 
-/** Terno Pro, for this app: the bundle and the product, as the server sells them */
-export const ours = (tx: Pick<AppleTransaction, "bundleId" | "productId">): boolean => tx.bundleId === APPLE_BUNDLE_ID && tx.productId === APPLE_PRO_PRODUCT;
+/** Terno Pro, for this app: the bundle and one of its products (plan 461: monthly or yearly), as the server sells them */
+export const ours = (tx: Pick<AppleTransaction, "bundleId" | "productId">): boolean => tx.bundleId === APPLE_BUNDLE_ID && appleIntervalOf(tx.productId) !== null;
 
 /** Astra's review, 8: the latest refund decision about a transaction (a refund, a revoke, or Apple taking one back) */
 export interface RefundDecision {
@@ -93,6 +93,11 @@ export interface AppleFacts {
   status: "active" | "scheduled_cancel" | "past_due" | "expired";
   periodStart: number;
   periodEnd: number;
+  /**
+   * Plan 461: how the period held is billed, the product of the transaction that set it (a crossgrade takes effect at
+   * a renewal: until then the period, and so this, stays the one paid for)
+   */
+  interval: ProInterval;
   /** a refund ('refund') or Family Sharing's revoke ('revoke') took it back */
   revoked: string | null;
   /** …and which transaction: replaying it never brings Pro back, a newer one (a resubscription) does */
@@ -194,6 +199,8 @@ export function noticeEnv(env: { ENVIRONMENT?: string; APPLE_ALLOW_SANDBOX?: str
 export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): AppleFacts {
   const { tx } = w;
   const phone = w.type === undefined;
+  // plan 461: the interval its product sells (a product `ours` took is one of them)
+  const own = appleIntervalOf(tx.productId) ?? row?.interval ?? "month";
   // each source's clock moves with its own words only (7)
   const signedAt = phone ? (row?.signedAt ?? 0) : Math.max(row?.signedAt ?? 0, w.signedAt);
   const txAt = phone ? Math.max(row?.txAt ?? 0, w.signedAt) : (row?.txAt ?? 0);
@@ -210,6 +217,7 @@ export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): Ap
       status: row?.status ?? "expired",
       periodStart,
       periodEnd,
+      interval: !row || tx.expiresDate >= row.periodEnd ? own : row.interval,
       revoked: w.type === "REVOKE" ? "revoke" : "refund",
       revokedTx: tx.transactionId,
       signedAt,
@@ -233,9 +241,13 @@ export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): Ap
   if (row && !row.revoked && w.signedAt < (phone ? row.txAt : row.signedAt)) return refund === row.refund ? row : { ...row, refund };
   // a notification about an older period than the row's (the phone already sent the renewal): its status is stale (7)
   if (row && !phone && !row.revoked && tx.expiresDate < row.periodEnd) return { ...row, signedAt, refund };
-  const renewed = !row || tx.expiresDate > row.periodEnd;
+  // plan 461 (Codex critique #4): a newer purchase after a refund is the period paid for now, whole, even one that ends
+  // sooner (a monthly after a refunded yearly never keeps the rest of the year)
+  const resubscribed = !!row?.revoked && !reversed;
+  const renewed = !row || resubscribed || tx.expiresDate > row.periodEnd;
   const periodStart = renewed ? tx.purchaseDate : row.periodStart;
   const periodEnd = renewed ? tx.expiresDate : row.periodEnd;
+  const interval = renewed ? own : row.interval;
   let status: AppleFacts["status"];
   // a renewal ends the grace; otherwise Apple's last word on it stands, or the one this carries
   let grace = renewed ? null : (row?.grace ?? null);
@@ -267,7 +279,7 @@ export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): Ap
   // a period already over by its own date (a late word) is no longer active, whatever was said
   if ((status === "active" || status === "scheduled_cancel") && untilOf(status, periodEnd, grace) <= now) status = "expired";
   if (status === "expired") grace = null;
-  return { status, periodStart, periodEnd, revoked: null, revokedTx: null, signedAt, txAt, grace, refund, until: untilOf(status, periodEnd, grace) };
+  return { status, periodStart, periodEnd, interval, revoked: null, revokedTx: null, signedAt, txAt, grace, refund, until: untilOf(status, periodEnd, grace) };
 }
 
 /** Pro from this row now (an admin's suspension aside) */

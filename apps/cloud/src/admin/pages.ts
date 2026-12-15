@@ -1,7 +1,7 @@
 /**
  * Plan 301: the admin's pages, in English (the owner's tool, not the product: revision 11 and the plan's Copy).
  */
-import { APPLE_PRO_PRODUCT } from "@terno/cloud-protocol";
+import { appleIntervalOf } from "@terno/cloud-protocol";
 import type { SubscriptionRow } from "../billing";
 import type { Eligibility } from "../eligibility";
 import type { ActionName } from "./actions";
@@ -151,13 +151,13 @@ function subscriptionState(s: AccountView["subscriptions"][number], now: number)
   return html`<span class="muted">Not Pro</span>`;
 }
 
-/** where it came from, and for Creem's how it's billed (plan 307; a row from before plan 307 doesn't say) */
+/** where it came from, and how it's billed (plan 307; a Creem row from before plan 307 doesn't say; plan 461: Apple's too) */
 const sourceLabel = (s: SubscriptionRow) =>
   (s.source === "grant"
     ? "Given here"
     : // plan 372: bought through Apple, and a TestFlight or App Review purchase says so ($1 of AI)
       s.source === "apple"
-      ? `App Store · monthly${s.store_env === "sandbox" ? " · Sandbox" : ""}`
+      ? `App Store · ${s.interval === "year" ? "yearly" : "monthly"}${s.store_env === "sandbox" ? " · Sandbox" : ""}`
       : s.interval === "year"
         ? "Creem · yearly"
         : s.interval === "month"
@@ -323,7 +323,7 @@ export function claimPage(v: ClaimView, now: number, n: Notice): PageContent {
       </tbody></table>
       <h2>Actions</h2>
       <div class="actions">
-        ${(c.checkout_id || c.subscription_id) && c.product !== APPLE_PRO_PRODUCT
+        ${(c.checkout_id || c.subscription_id) && appleIntervalOf(c.product) === null
           ? actionForm({ action: "check_claim", title: "Check with Creem", hint: c.status === "pending" ? "Asks Creem whether its checkout was paid, for a payment the app never confirmed." : "Reads its subscription from Creem again now.", back, target: { claim: c.id }, button: "Check" })
           : ""}
         ${c.status === "paid"

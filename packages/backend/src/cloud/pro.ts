@@ -1,4 +1,4 @@
-import { aiCredentialResponse, APPLE_PRO_PRODUCT, appleClaimResponse, appleTransactionResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type TrustedKey } from "@terno/cloud-protocol";
+import { aiCredentialResponse, APPLE_PRO_PRODUCTS, appleClaimResponse, appleIntervalOf, fromBase64Url, appleTransactionResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type ProInterval, type TrustedKey } from "@terno/cloud-protocol";
 import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type ApplePurchase, type AppleSubmitResult, type AppleSubmitState, type OfferTier, type Plan, type PlanState, type PlanStore, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L } from "@terno/i18n";
@@ -58,6 +58,20 @@ const randomB64 = (n: number) => toBase64Url(crypto.getRandomValues(new Uint8Arr
 /** plan 372: a purchase asked about on a wake-up: a paid one, or a checkout (an App Store one made ready waits for its transaction) */
 const asked = (c: Claim): boolean => c.state === "paid" || !!c.checkoutUrl;
 /** plan 372 revision 8: where the entitlement's subscription was bought; a token from before says only how it's billed */
+/**
+ * Plan 461: the product a StoreKit transaction names, read from its payload unverified: only to choose which purchase
+ * Restore makes for it (the server verifies the transaction, and pays the claim with what it bought)
+ */
+function jwsProduct(jws: string): string | null {
+  try {
+    const bytes = fromBase64Url(jws.split(".")[1] ?? "");
+    const payload: unknown = bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+    return payload && typeof payload === "object" && typeof (payload as { productId?: unknown }).productId === "string" ? (payload as { productId: string }).productId : null;
+  } catch {
+    return null;
+  }
+}
+
 const storeOf = (p: EntitlementPayload): PlanStore => (p.store === "apple" ? "apple" : p.store === "web" || p.interval ? "web" : null);
 /**
  * Plan 320, the one-code design (A): a device's code join, asked with a code, can be used this long after the code went
@@ -696,13 +710,14 @@ export class ProService implements ProAccess {
   /**
    * Get Pro on the iPhone (the handler checked the offer applies): a purchase made on Terno's server and kept here, as a
    * checkout's is, before StoreKit's sheet opens. Its token goes with the purchase (StoreKit's appAccountToken), so the
-   * transaction finds it; a pending one is made ready again by the server (the same token, a new proof).
+   * transaction finds it; a pending one is made ready again by the server (the same token, a new proof). Plan 461: for
+   * the length chosen (monthly unless said), each its own App Store product.
    */
-  async applePrepare(): Promise<ApplePurchase> {
+  async applePrepare(interval: ProInterval = "month"): Promise<ApplePurchase> {
     this.need();
     return this.serial(async () => {
       try {
-        return (await this.appleClaim(await this.load())).made;
+        return (await this.appleClaim(await this.load(), interval)).made;
       } catch (error) {
         throw cloudRpcError(error);
       }
@@ -710,14 +725,14 @@ export class ProService implements ProAccess {
   }
 
   /** `/v1/apple/claim`, its proof kept, in the record's turn */
-  private async appleClaim(from: CloudRecord): Promise<{ made: ApplePurchase; record: CloudRecord }> {
+  private async appleClaim(from: CloudRecord, interval: ProInterval): Promise<{ made: ApplePurchase; record: CloudRecord }> {
     const { record, auth } = await this.install(from);
     // an account that already pays for Pro is refused here (`already_subscribed`), never billed twice
-    const made = await this.need().post("/v1/apple/claim", await this.heldSession(record), appleClaimResponse, auth);
+    const made = await this.need().post("/v1/apple/claim", { ...(await this.heldSession(record)), interval }, appleClaimResponse, auth);
     // a server that sells another product isn't bought from: StoreKit would sell what the window didn't show
-    if (made.productId !== APPLE_PRO_PRODUCT) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
+    if (made.productId !== APPLE_PRO_PRODUCTS[interval]) throw new RpcError("UNAVAILABLE", L("errors.pro.planUnavailable"));
     await this.host.secrets.put(this.claimName(made.claimId), made.claimSecret, "other");
-    const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, createdAt: this.host.now(), interval: "month" as const, tier: PRO_TIER_ID }];
+    const claims = [...record.claims.filter((c) => c.id !== made.claimId), { id: made.claimId, state: "pending" as const, createdAt: this.host.now(), interval, tier: PRO_TIER_ID }];
     await this.keepClaims(record, claims, made.claimId);
     return { made: { appAccountToken: made.appAccountToken, productId: made.productId }, record: await this.load() };
   }
@@ -726,7 +741,7 @@ export class ProService implements ProAccess {
    * An App Store transaction (StoreKit's signed JWS: a purchase, a renewal, one approved later, Restore's) sent to Terno's
    * server, which verifies it. Revision 10: the answer says whether StoreKit may finish it: a final one (taken, Pro or
    * not; another account's; refused for good) does, anything else (unreachable, a 5xx, no purchase for it yet) keeps it for
-   * the next start. Restore makes this install's purchase ready first, so one the server never heard of has a home. It
+   * the next start. Restore makes a purchase for one the server never heard of (plan 461: after it says so), so it has a home. It
    * goes with the session held here (Astra's review, 4), never one signed out of. Pro then follows as a checkout's does:
    * a paid purchase starts, the account's entitlement is read again.
    *
@@ -738,10 +753,19 @@ export class ProService implements ProAccess {
     this.need();
     const state = await this.serial(async (): Promise<AppleSubmitState> => {
       try {
-        let record = await this.load();
-        if (restore && !record.claims.some((c) => c.state === "pending" && !c.checkoutUrl)) record = (await this.appleClaim(record)).record;
-        const installed = await this.install(record);
-        const answer = await this.need().post("/v1/apple/transactions", { jws, ...(await this.heldSession(installed.record)) }, appleTransactionResponse, installed.auth);
+        const submit = async (from: CloudRecord) => {
+          const installed = await this.install(from);
+          return this.need().post("/v1/apple/transactions", { jws, ...(await this.heldSession(installed.record)) }, appleTransactionResponse, installed.auth);
+        };
+        let answer;
+        try {
+          answer = await submit(await this.load());
+        } catch (error) {
+          // plan 461 (Codex critique #5): Restore makes a purchase only for one the server has no home for (`not_found`),
+          // never first: an account that already pays (the subscription being restored) is refused a new one
+          if (!restore || !(error instanceof CloudRequestError && error.code === "not_found")) throw error;
+          answer = await submit((await this.appleClaim(await this.load(), appleIntervalOf(jwsProduct(jws)) ?? "month")).record);
+        }
         await this.keepAppleAnswer(answer.claim);
         return answer.state;
       } catch (error) {

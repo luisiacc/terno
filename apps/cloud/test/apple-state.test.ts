@@ -215,3 +215,45 @@ describe("plan 372, Astra's review 9: Sandbox, read under the environment's poli
     expect(noticeEnv({ ENVIRONMENT: "staging" }, "Production", "EXPIRED")).toBeNull();
   });
 });
+
+describe("plan 461: monthly and yearly, one subscription group", () => {
+  const YEARLY = "app.terno.pro.yearly";
+  const signed = (n: number) => NOW + n * 1000;
+  const yearly = (purchase = NOW - DAY) => nextApple(null, word({ otx: "1", purchase, expires: purchase + 365 * DAY, product: YEARLY }), NOW);
+
+  it("the row is billed as its product: monthly or yearly", () => {
+    expect(first().interval).toBe("month");
+    expect(yearly()).toMatchObject({ interval: "year", periodEnd: NOW + 364 * DAY, status: "active" });
+  });
+
+  it("a crossgrade to yearly takes effect at the renewal: the preference alone changes nothing, a late word about the monthly period doesn't move it back", () => {
+    const row = first();
+    // DID_CHANGE_RENEWAL_PREF carries the current (monthly) transaction: the period paid for stays monthly
+    const pref = nextApple(row, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd }, { type: "DID_CHANGE_RENEWAL_PREF", subtype: "UPGRADE", signedAt: signed(1), renewal: renewal({ otx: "1" }) as never }), NOW);
+    expect(pref).toMatchObject({ interval: "month", periodEnd: row.periodEnd, until: row.until });
+    // the renewal is the yearly product
+    const renewed = nextApple(pref, word({ otx: "1", tx: "2", purchase: row.periodEnd, expires: row.periodEnd + 365 * DAY, product: YEARLY }, { type: "DID_RENEW", signedAt: signed(2) }), NOW);
+    expect(renewed).toMatchObject({ interval: "year", periodStart: row.periodEnd, periodEnd: row.periodEnd + 365 * DAY });
+    // the phone sends the old monthly transaction late, and a late notification about it arrives: still yearly
+    const stalePhone = nextApple(renewed, { ...word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd }), signedAt: signed(3) }, NOW);
+    expect(stalePhone).toMatchObject({ interval: "year", periodEnd: row.periodEnd + 365 * DAY });
+    const staleNotice = nextApple(renewed, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd }, { type: "DID_RENEW", signedAt: signed(4) }), NOW);
+    expect(staleNotice).toMatchObject({ interval: "year", periodEnd: row.periodEnd + 365 * DAY });
+  });
+
+  it("back to monthly: the year runs out first, then the monthly renewal is monthly", () => {
+    const row = yearly();
+    const pref = nextApple(row, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd, product: YEARLY }, { type: "DID_CHANGE_RENEWAL_PREF", subtype: "DOWNGRADE", signedAt: signed(1) }), NOW);
+    expect(pref).toMatchObject({ interval: "year", periodEnd: row.periodEnd });
+    const renewed = nextApple(pref, word({ otx: "1", tx: "2", purchase: row.periodEnd, expires: row.periodEnd + 30 * DAY }, { type: "DID_RENEW", signedAt: signed(2) }), NOW);
+    expect(renewed).toMatchObject({ interval: "month", periodEnd: row.periodEnd + 30 * DAY });
+  });
+
+  it("Codex critique #4: a monthly purchase after a refunded yearly is the period paid for, never the rest of the year", () => {
+    const row = yearly(NOW - 10 * DAY);
+    const refunded = nextApple(row, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd, product: YEARLY }, { type: "REFUND", signedAt: signed(1) }), NOW);
+    expect(refunded).toMatchObject({ revoked: "refund", until: 0, interval: "year" });
+    const back = nextApple(refunded, word({ otx: "1", tx: "2", purchase: NOW - DAY, expires: NOW + 29 * DAY }, { type: "SUBSCRIBED", subtype: "RESUBSCRIBE", signedAt: signed(2) }), NOW);
+    expect(back).toMatchObject({ revoked: null, status: "active", interval: "month", periodStart: NOW - DAY, periodEnd: NOW + 29 * DAY, until: NOW + 29 * DAY + GRACE_MS });
+  });
+});

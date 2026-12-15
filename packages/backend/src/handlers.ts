@@ -623,12 +623,12 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true as const };
     },
     // plan 372: Get Pro on the iPhone, as plan.checkout's offer applies, never in a demo (a dev run's stand-in sells no App Store)
-    "plan.applePrepare": async () => {
+    "plan.applePrepare": async ({ interval }) => {
       const settings = await readSettings(store);
       const state = await planState(b);
       const eligible = proOfferEligible({ state, simulated: Boolean(b.options.devAi && settings.devAi), demo: b.demo });
       if (!eligible || b.demo || state.offer.standIn) throw new RpcError("BAD_REQUEST", L("errors.pro.unavailable"));
-      return b.pro.applePrepare();
+      return b.pro.applePrepare(interval);
     },
     // plan 372: StoreKit's transactions (a purchase, a renewal, Restore's): Terno's server says what each is
     "plan.appleSubmit": ({ jws, restore }) => b.pro.appleSubmit(jws, restore),

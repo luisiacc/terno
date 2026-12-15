@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCT, RELAY_ENDPOINTS, RELAY_PATHS, newSigningKey, signEntitlement, type CloudError, type PlansResponse, type RelayUpstream, type TrustedKey } from "@terno/cloud-protocol";
+import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCTS, appleIntervalOf, RELAY_ENDPOINTS, RELAY_PATHS, newSigningKey, signEntitlement, type CloudError, type PlansResponse, type RelayUpstream, type TrustedKey } from "@terno/cloud-protocol";
 import { PRO_MONTHLY, PRO_YEARLY, type DevAiKeys } from "@terno/core";
 
 /**
@@ -72,9 +72,11 @@ export interface StandInAppleTx {
   appAccountToken?: string;
   expiresDate: number;
   bundleId?: string;
+  /** plan 461: the product bought (none: monthly) */
+  productId?: string;
 }
 /** a JWS-shaped transaction the stand-in reads (its signature is no one's) */
-export const appleJws = (tx: StandInAppleTx): string => `eyJhbGciOiJFUzI1NiJ9.${Buffer.from(JSON.stringify({ bundleId: APPLE_BUNDLE_ID, productId: APPLE_PRO_PRODUCT, ...tx })).toString("base64url")}.c2ln`;
+export const appleJws = (tx: StandInAppleTx): string => `eyJhbGciOiJFUzI1NiJ9.${Buffer.from(JSON.stringify({ bundleId: APPLE_BUNDLE_ID, productId: APPLE_PRO_PRODUCTS.month, ...tx })).toString("base64url")}.c2ln`;
 
 /** Terno's relay's upstreams, fixed (as the Worker's, relay/index.ts): nothing the client sends chooses where a request goes */
 const UPSTREAM: Readonly<Record<RelayUpstream, string>> = {
@@ -100,6 +102,9 @@ export interface StandInOptions {
 const id = () => randomBytes(12).toString("base64url");
 const secret = () => randomBytes(32).toString("base64url");
 const DAY = 24 * 60 * 60_000;
+type StandInClaim = { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year"; apple?: string };
+/** a paid claim's subscription: a period of its length (plan 461), Apple's store for one bought there */
+const subOf = (claim: StandInClaim, at: number) => ({ status: "active" as const, periodEnd: at + (claim.interval === "year" ? 365 : 30) * DAY, tier: claim.tier, interval: claim.interval, ...(claim.apple ? { store: "apple" as const } : {}) });
 
 export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
   const record = o.record ?? true;
@@ -109,7 +114,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
   const installs = new Map<string, string>();
   /** plan 320: provider sign-in nonces, by install */
   const nonces = new Map<string, string>();
-  const claims = new Map<string, { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year"; apple?: string }>();
+  const claims = new Map<string, StandInClaim>();
   const codes = new Map<string, string>();
   const sessions = new Map<string, { account: string; email: string }>();
   const accounts = new Map<string, string>();
@@ -223,7 +228,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         if (claim.state === "redeemed" && claim.account !== signedIn.account) return fail(409, "claim_used");
         claim.state = "redeemed";
         claim.account = signedIn.account;
-        if (!subs.has(signedIn.account)) subs.set(signedIn.account, { status: "active", periodEnd: now() + 30 * DAY, tier: claim.tier, interval: claim.interval });
+        if (!subs.has(signedIn.account)) subs.set(signedIn.account, subOf(claim, now()));
         // as the real Worker answers: the account's entitlement, so Pro can start without another call
         return [200, { token: await mint(signedIn.account) }];
       }
@@ -243,7 +248,7 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
           started.set(claimId, account);
           claim.state = "redeemed";
           claim.account = account;
-          if (!subs.has(account)) subs.set(account, { status: "active", periodEnd: now() + 30 * DAY, tier: claim.tier, interval: claim.interval, ...(claim.apple ? { store: "apple" as const } : {}) });
+          if (!subs.has(account)) subs.set(account, subOf(claim, now()));
         }
         const token = secret();
         sessions.set(token, { account: claim.account!, email });
@@ -329,16 +334,19 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
       case "/v1/apple/claim": {
         if (!installId) return fail(401, "unauthorized");
         if (held && subs.get(held.account)?.interval) return fail(409, "already_subscribed");
-        const reused = [...claims].find(([, c]) => c.install === installId && c.state === "pending" && c.apple);
+        // plan 461: for the length asked (none: monthly), a pending one offered again only for the same
+        const interval = body.interval === "year" ? "year" : "month";
+        const productId = APPLE_PRO_PRODUCTS[interval];
+        const reused = [...claims].find(([, c]) => c.install === installId && c.state === "pending" && c.apple && c.interval === interval);
         const claimSecret = secret();
         if (reused) {
           reused[1].secret = claimSecret;
-          return [200, { claimId: reused[0], claimSecret, appAccountToken: reused[1].apple, productId: APPLE_PRO_PRODUCT }];
+          return [200, { claimId: reused[0], claimSecret, appAccountToken: reused[1].apple, productId }];
         }
         const claimId = id(), appAccountToken = crypto.randomUUID();
-        claims.set(claimId, { secret: claimSecret, install: installId, state: "pending", account: null, tier: "pro", interval: "month", apple: appAccountToken });
+        claims.set(claimId, { secret: claimSecret, install: installId, state: "pending", account: null, tier: "pro", interval, apple: appAccountToken });
         lastClaim = claimId;
-        return [200, { claimId, claimSecret, appAccountToken, productId: APPLE_PRO_PRODUCT }];
+        return [200, { claimId, claimSecret, appAccountToken, productId }];
       }
       case "/v1/apple/transactions": {
         if (!installId) return fail(401, "unauthorized");
@@ -348,17 +356,36 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         } catch {
           return fail(400, "bad_request");
         }
-        if (tx.bundleId !== APPLE_BUNDLE_ID || tx.productId !== APPLE_PRO_PRODUCT) return fail(400, "bad_request");
+        const bought = appleIntervalOf(tx.productId);
+        if (tx.bundleId !== APPLE_BUNDLE_ID || !bought) return fail(400, "bad_request");
         const state = tx.expiresDate > now() ? "active" : "ended";
         const kept = fake.appleTransactions.get(tx.originalTransactionId);
-        if (kept?.account && kept.account !== held?.account) return fail(409, "already_linked");
-        const byToken = [...claims].find(([, c]) => c.apple === tx.appAccountToken);
-        const claim = kept?.claim ?? byToken?.[0] ?? null;
-        const k = claim ? claims.get(claim) : undefined;
-        if (!k) return fail(404, "not_found");
-        if (k.install !== installId) return fail(409, "already_linked");
+        // on an account (its purchase started there): only that account's session has it, as the Worker's
+        const owner = kept?.account ?? (kept?.claim ? claims.get(kept.claim)?.account : null) ?? null;
+        if (owner) return owner === held?.account ? [200, { state }] : fail(409, "already_linked");
+        const byToken = tx.appAccountToken ? [...claims].find(([, c]) => c.apple === tx.appAccountToken) : undefined;
+        let claim = kept?.claim ?? byToken?.[0] ?? null;
+        let k = claim ? claims.get(claim) : undefined;
+        if (k && k.install !== installId) return fail(409, "already_linked");
+        if (!k) {
+          // none of its own: this install's pending purchase (the same product's first, then the newest), else the account
+          // of the session it holds, else none (plan 461, as the Worker's)
+          const mine = [...claims].reverse().filter(([, c]) => c.install === installId && c.state === "pending" && c.apple);
+          const pick = mine.find(([, c]) => c.interval === bought) ?? mine[0];
+          if (pick) [claim, k] = pick;
+          else if (held) {
+            fake.appleTransactions.set(tx.originalTransactionId, { account: held.account, claim: null });
+            if (state === "active" && !subs.has(held.account)) subs.set(held.account, { status: "active", periodEnd: tx.expiresDate, tier: "pro", interval: bought, store: "apple" });
+            return [200, { state }];
+          } else return fail(404, "not_found");
+        }
+        if (!k || !claim) return fail(404, "not_found");
         fake.appleTransactions.set(tx.originalTransactionId, { account: k.account, claim });
-        if (k.state === "pending" && state === "active") k.state = "paid";
+        if (k.state === "pending" && state === "active") {
+          k.state = "paid";
+          // as the Worker's: the claim says what was bought
+          k.interval = bought;
+        }
         // Astra's review, 11: the buying install's paid purchase, its proof given again
         if (k.state !== "paid" || state !== "active") return [200, { state }];
         k.secret = secret();

@@ -135,16 +135,21 @@ export const aiCredentialResponse = z.object({ token: z.string().min(32).max(256
 export type AiCredential = z.infer<typeof aiCredentialResponse>;
 
 /**
- * Plan 372: Pro bought through Apple's in-app purchase on the phone. One auto-renewable subscription, sold under the
- * phone's bundle; the server verifies the App Store's signed transactions offline (Apple Root CA G3, pinned).
+ * Plan 372: Pro bought through Apple's in-app purchase on the phone, sold under the phone's bundle; the server verifies
+ * the App Store's signed transactions offline (Apple Root CA G3, pinned). Plan 461: two auto-renewable subscriptions in
+ * one group, at one level, monthly and yearly (a change between them is Apple's crossgrade).
  */
-export const APPLE_PRO_PRODUCT = "app.terno.pro.monthly";
+export const APPLE_PRO_PRODUCTS: Record<ProInterval, string> = { month: "app.terno.pro.monthly", year: "app.terno.pro.yearly" };
 export const APPLE_BUNDLE_ID = "dev.terno.mobile";
+/** plan 461: how an App Store product of Terno Pro is billed (null: not one of ours) */
+export const appleIntervalOf = (productId: string | null | undefined): ProInterval | null =>
+  productId === APPLE_PRO_PRODUCTS.month ? "month" : productId === APPLE_PRO_PRODUCTS.year ? "year" : null;
 /**
  * `POST /v1/apple/claim` (install): a purchase made through Apple, bound to this install as a checkout's is (revision 2).
  * `appAccountToken` goes to StoreKit with the purchase, so Apple's signed transaction names the claim it pays.
  */
-export const appleClaimRequest = z.object({ session: heldSession.optional() });
+/** plan 461: the interval chosen (none: monthly, as a phone from before plan 461 buys) */
+export const appleClaimRequest = z.object({ session: heldSession.optional(), interval: z.enum(PRO_INTERVALS).optional() });
 export const appleClaimResponse = z.object({ claimId: id, claimSecret: z.string().min(32).max(128), appAccountToken: z.string().uuid(), productId: z.string().min(1).max(128) });
 export type AppleClaimResponse = z.infer<typeof appleClaimResponse>;
 /** an App Store signed payload (three base64url parts) */
