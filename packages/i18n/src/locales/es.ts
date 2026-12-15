@@ -795,7 +795,7 @@ const es = {
   // plan 465: la tarjeta de diciembre de la barra lateral, y el aviso tras probarla
   "christmas.offer.title": "Ponle Navidad",
   "christmas.offer.body": "{name} viste Terno de verde abeto y rojo para estas fiestas.",
-  "christmas.offer.try": "Probar {name}",
+  "christmas.offer.try": "Probar tema de Navidad",
   "christmas.offer.dismiss": "Ocultar",
   "christmas.on": "{name} está puesta",
   "christmas.undo": "Deshacer {name}",

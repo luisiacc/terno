@@ -27,7 +27,7 @@ test.describe("the Christmas card", () => {
       await expect(card).toBeVisible();
       await expect(card).toContainText("Make it Christmas");
       await expect(card).toContainText("First Snow dresses Terno in evergreen and red for the season.");
-      await expect(page.getByTestId("christmas-offer-try")).toHaveText("Try First Snow");
+      await expect(page.getByTestId("christmas-offer-try")).toHaveText("Try Christmas theme");
       // the picture is First Snow's whatever the window wears
       await expect(page.getByTestId("christmas-offer-picture")).toHaveAttribute("data-theme", "first-snow-light");
       const [cardBottom, footerTop] = await Promise.all([card.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("open-settings").boundingBox().then((b) => b!.y)]);
@@ -127,13 +127,15 @@ test.describe("the Christmas card", () => {
   test.describe("beside Pro's offer", () => {
     test.use({ backendOptions: { pro: true, ownerClaims: true } });
 
-    test("the Pro box waits while the card shows, and comes back once it's hidden", async ({ app: page }) => {
+    // the owner (2026-12-15): "this christmass box should not be related to the pro box offerings, this is just a nicety"
+    test("the Pro box stays where it is while the card shows, the card above it", async ({ app: page }) => {
       await expect(page.getByTestId("pro-offer")).toBeVisible();
       await at(page, DECEMBER);
-      await expect(page.getByTestId("christmas-offer")).toBeVisible();
-      await expect(page.getByTestId("pro-offer")).toHaveCount(0);
-      await page.getByTestId("christmas-offer-dismiss").click();
+      const card = page.getByTestId("christmas-offer");
+      await expect(card).toBeVisible();
       await expect(page.getByTestId("pro-offer")).toBeVisible();
+      const [cardBottom, proTop] = await Promise.all([card.boundingBox().then((b) => b!.y + b!.height), page.getByTestId("pro-offer").boundingBox().then((b) => b!.y)]);
+      expect(proTop).toBeGreaterThanOrEqual(cardBottom);
     });
   });
 

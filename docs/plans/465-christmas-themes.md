@@ -298,3 +298,12 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 - **Dark mode:** the card is offered in dark windows too. The palettes are light ones, so Try brings the light with it (`theme: "light"`), and Undo puts the mode back as it was set, whether dark or the system's. A mode changed in the meantime drops the Undo offer, like a palette or a style does.
 - **The demo:** it gets the card in December like everywhere else. The Pro box's recorded-sidebar rule (plan 347) no longer applies to it.
 - **Dev Stuff → Show Christmas Offer:** it now overrides only the month and the year.
+
+## The owner, 2026-12-15: the card's words, and apart from Pro
+
+> instead of 'try first now' say 'try chirstmas theme'
+
+> yeah this christmass box should not be related to the pro box offerings, this is just a nicety
+
+- **Try's label:** it is now **Try Christmas theme** / *Probar tema de Navidad*.
+- **The Pro box:** it no longer waits while the card shows. Both may show, with the card above it.

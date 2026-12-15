@@ -8,8 +8,8 @@ import { CHRISTMAS_OFFER_THEME, closeChristmasOffer, tryChristmasTheme, useChris
 import { focusFooter } from "~/lib/sidebar-footer";
 
 /**
- * Plan 465: in December, the sidebar's card for the Christmas palette, in the Pro box's place in the stack and shape
- * (the box waits while this shows). Try plays the First snowfall into First Snow; the × hides it until next December.
+ * Plan 465: in December, the sidebar's card for the Christmas palette, in the Pro box's shape, above it in the stack: a
+ * nicety apart from Pro's (both may show). Try plays the First snowfall into First Snow; the × hides it until next December.
  */
 export function ChristmasOfferCard() {
   if (!useChristmasOfferShown()) return null;
@@ -32,9 +32,9 @@ function ChristmasOfferBox() {
         {/* only the title shares its line with the × */}
         <p className="pr-6 font-medium text-balance text-sidebar-foreground">{t("christmas.offer.title")}</p>
         <p className="mt-0.5 text-balance text-sidebar-muted">{t("christmas.offer.body", { name })}</p>
-        {/* it wraps: "Probar Primera nevada" is wider than the column at the sidebar's narrowest (Codex's code review) */}
+        {/* it wraps: "Probar tema de Navidad" is wider than the column at the sidebar's narrowest (Codex's code review) */}
         <Button variant="link" surface="sidebar" size="sm" className="mt-1.5 h-auto min-h-7 self-start text-left text-xs whitespace-normal" data-testid="christmas-offer-try" onClick={(e) => void tryChristmasTheme(e.currentTarget)}>
-          {t("christmas.offer.try", { name })}
+          {t("christmas.offer.try")}
         </Button>
       </div>
       <Tooltip>

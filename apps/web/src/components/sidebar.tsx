@@ -1882,7 +1882,7 @@ export function Sidebar() {
         <FirstSyncPill />
         <UpdatePill />
         {/* plan 297: last, so it sits right above the footer; plan 308: a subscriber's upgrade prompt in its place (one or the other);
-            plan 465: in December, the Christmas card takes the Pro box's turn (one card at a time) */}
+            plan 465: in December, the Christmas card above them, a nicety apart from Pro's (the owner: both may show) */}
         <ChristmasOfferCard />
         <ProOfferCard />
         <ProUpgradePrompt />

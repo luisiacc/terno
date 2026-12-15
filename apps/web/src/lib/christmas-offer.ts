@@ -82,7 +82,7 @@ export function christmasOfferShownToday(f: Omit<ChristmasOfferFacts, "now">): b
   return christmasOfferShown({ ...f, now: Date.now() });
 }
 
-/** whether the card shows now (the Pro box waits while it does) */
+/** whether the card shows now (apart from the Pro box: both may show) */
 export function useChristmasOfferShown(): boolean {
   const year = useChristmasOffer((s) => s.year);
   // (read so a return to the window renders again, and with it reads the date)
