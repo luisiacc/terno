@@ -75,15 +75,41 @@ Step 2 (own count during the first sync; with Pro, What matters opens on "Only N
 Codex read the plan against the code (12 points). What changed:
 
 1. **The end holds.** The runner gained an `ended` callback and an `over` state: once the reel ends, a layout change (Maya's card growing when an answer is tried) no longer restarts it. Leaving the page and coming back still plays it again. Tests: ended once, a stale run's end ignored, layout after the end, leave and return.
-2. **Small phones** (`rows = 2`) still show two of the three in the picture while the words say "Only 3". Left as is for now: the third is one scroll away on the page and the caption names the three kinds. Revisit with the device check on an SE.
+2. **Small phones** (`rows = 2`) still draw two of the three while the words say "Only 3" (the third is not on the page; the line under it names the three: a bill and two people). Screen readers hear all three (see the code review, 4). Open: what an SE should draw.
 3. **The unlit rows dim with the stream**, so the lit three stand out as they light, not after.
 4. **The draft holds its layout from the first word**: the words still to come are written in clear ink, so nothing under the card moves while it writes (a 45 ms tick per word, stopped when done; all at once under Reduce Motion or VoiceOver).
 5. **The card is live only after the end** (no taps or focus on pills that are still arriving), and the reel's overlay takes no touches and is hidden from VoiceOver.
 6. **One spoken label for the picture**: the sample line, the count, the bill, "Only 3" and the three rows, read once, instead of 43 strip rows.
-7. **VoiceOver follows the answer**: focus moves to the draft's title and the draft is announced. Focus back on the pills after Change answer is not done yet.
+7. **VoiceOver follows the answer**: focus moves to the draft's title, and back to the answer after Change answer (see the code review, 5 and 6).
 8. **The words slots are measured** to their tallest beat, so a long Spanish line never pushes the page.
 9. **Sample from the first frame**: "Sample mail" shows under the picture from the start, and the Pro line names summaries and replies too (honest about paid AI).
 10. **Chip size** (the answers are 32 pt high, under the 44 pt target) is the shared `ReaderAnswers` component's, unchanged here.
 11. **Tests** follow the data: the lit order by slot, the beats inside the clock, the end before 6.5 s. The pill → draft → Change answer flow is checked on the device (the reel is Reanimated; `onboarding.test.tsx` renders by hand and stands it in), not in a unit test.
 
 The old page words (title, lede, `mobile.onboarding.matters.pro`) are gone from `onboarding.tsx`; the reel draws its own words on its clock.
+
+## What the Codex code review changed
+
+Codex reviewed `a1530e6da` (8 findings, all fixed):
+
+1. **Leaving the page puts the answers back** under Reduce Motion and VoiceOver too, where no run starts again to do it; the draft's word timer goes with it.
+2. **A screen reader found off resets the scene**: `useScreenReader` assumes one until asked, so the clock sat at the end and page 2 slid in on the finished scene, then snapped back. Now the clock goes to 0 and the end is cleared before the runner starts.
+3. **The answers aren't pressable until the end** by keyboard either: `ReaderAnswers` takes `disabled` (Pressable disabled, not focusable), and `tryAnswer` checks `ended`. Test: `ui/reader-answers.test.tsx`.
+4. **Screen readers hear all three** on a small phone (the spoken label reads `sample.feed`, not the rows drawn).
+5. **One label for the draft**, focused on both platforms: "Sample draft to Maya. Nothing is sent." (the iOS-only announcement, which the focus cut off, is gone).
+6. **Change answer returns focus** to the answer it took back (`ReaderAnswers`' `focus`). Test: `ui/reader-answers.test.tsx`.
+7. **The sample line holds its height**: its three wordings are stacked and measured, so the words under it don't move when it changes.
+8. **The draft's footer wraps** at large text sizes, so Change answer stays on screen.
+
+1, 2, 4, 5, 7 and 8 live in the Reanimated component, which the unit tests render by hand only around; they were checked on the simulator.
+
+## What the simulator showed
+
+Release build on an iPhone 17 Pro simulator, light and dark, recorded from page 1 through the reel to a tried answer and Change answer.
+
+- **A crash at launch**: the words' `span` worklet was defined above the curves it calls. A worklet takes what it calls when it's defined, and in a release bundle a curve defined later is still `undefined` then. `span` now sits below them (the unit tests run the source, not the worklet build, so only a release build shows this).
+- **The captions crossed**: the old line fading out and the new one fading in overlapped halfway ("Which ones need you?" over "Three emails, one bill."). Now the old one goes in the first half of the beat and the new one comes in the second.
+- The Pro line left "Pro." alone on its last line: it breaks with `push-out` now, as the other lines do.
+- The spoken label read "one bill.." twice over: each part loses its own end mark before they're joined.
+
+Open: on the draft, the words under the card rise a few points (the draft is a little shorter than the summary and its answers). What an SE draws (two of the three) is also still open.
