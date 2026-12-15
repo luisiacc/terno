@@ -26,6 +26,8 @@ const capsule =
   "group flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring";
 const quiet = "border border-sidebar-border text-sidebar-foreground hover:bg-sidebar-accent";
 const accent = "bg-sidebar-primary text-sidebar-primary-foreground shadow-xs hover:bg-sidebar-primary/90";
+/** plan 465 (Codex's code review): the error's ink hovers on the sidebar's hover, the fill it's checked on (contrast.ts) */
+export const ERROR = "text-sidebar-destructive-ink hover:bg-sidebar-hover";
 
 /** A 14 px ring: the download's progress (the track always shows, so 0 % still reads as a ring). */
 export function ProgressRing({ percent, spinning }: { percent: number; spinning?: boolean }) {
@@ -73,7 +75,7 @@ function DesktopPill({ pill }: { pill: Exclude<PillModel, { kind: "hidden" } | {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <button type="button" data-testid="update-pill" data-state={pill.kind} className={cn(capsule, loud ? accent : quiet, pill.kind === "error" && "text-sidebar-destructive-ink")} />
+          <button type="button" data-testid="update-pill" data-state={pill.kind} className={cn(capsule, loud ? accent : quiet, pill.kind === "error" && ERROR)} />
         }
       >
         {pill.kind === "available" && <ArrowDown className="size-3.5 shrink-0 text-sidebar-primary" aria-hidden />}

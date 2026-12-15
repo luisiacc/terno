@@ -74,7 +74,7 @@ function Sidebar({ design, sample }: { design: DesignDefinition; sample: SampleM
     </div>
   );
   return (
-    <aside className="flex h-full min-h-0 flex-col text-sidebar-foreground">
+    <aside className="sidebar-ground flex h-full min-h-0 flex-col text-sidebar-foreground">
       <div className="h-(--pane-bar) shrink-0" />
       {variant(design.variants.compose, {
         "list-header": null,

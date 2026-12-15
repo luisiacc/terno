@@ -202,7 +202,7 @@ export function SettingsDialog() {
         <DialogTitle className="sr-only">{t("common.settings")}</DialogTitle>
         <Tabs value={tab} onValueChange={(v) => setApp({ settingsTab: v as SettingsTab })} orientation="vertical" className="flex h-full min-w-0 flex-row gap-0">
           {/* macOS System Settings: a sidebar of sections with accent glyphs */}
-          <nav data-dialog-handle className="hairline-r hairline-strong flex w-[180px] shrink-0 flex-col bg-sidebar px-2 pt-5 pb-3">
+          <nav data-dialog-handle className="sidebar-ground hairline-r hairline-strong flex w-[180px] shrink-0 flex-col bg-sidebar px-2 pt-5 pb-3">
             <h2 className="mb-3 px-2 text-md font-semibold tracking-tight text-sidebar-accent-foreground">{t("common.settings")}</h2>
             <SettingsSearch />
             {/* a 1 px gap: a hovered row's fill never runs into the selected one's */}

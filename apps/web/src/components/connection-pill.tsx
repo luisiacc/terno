@@ -74,6 +74,7 @@ function Pill({ accounts }: { accounts: Account[] }) {
             render={
               <Button
                 variant="ghost"
+                surface="sidebar"
                 size="icon-sm"
                 className={cn("shrink-0", reconnecting ? "text-sidebar-muted" : "text-sidebar-foreground")}
                 aria-label={t("connection.retryNow")}

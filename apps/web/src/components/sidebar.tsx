@@ -1827,7 +1827,7 @@ export function Sidebar() {
             autoFocus
             data-testid="new-category-input"
             placeholder={t("sidebar.categoryName")}
-            className="mt-0.5 h-7 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:border-sidebar-ring focus:ring-2 focus:ring-sidebar-ring"
+            className="mt-0.5 h-7 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none placeholder:text-placeholder focus:border-sidebar-ring focus:ring-2 focus:ring-sidebar-ring"
             onBlur={(e) => void createCategory(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") void createCategory(e.currentTarget.value);
@@ -1860,7 +1860,7 @@ export function Sidebar() {
   return (
     // chrome, as Mail's: nothing here is text to select, and Chromium keeps a selection through clicks on buttons and
     // unselectable panes (nearly every press in the app), so one started here would stay until a click in mail text
-    <aside id="app-sidebar" data-testid="sidebar" className="flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none">
+    <aside id="app-sidebar" data-testid="sidebar" className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none">
       {/* plan 326: the spaces as squares, on the title bar's line beside the window's controls (room kept for them) */}
       <div className="drag-region flex h-(--pane-bar) shrink-0 items-center justify-end pr-(--sidebar-pad) pl-21">
         <SpaceSquares />

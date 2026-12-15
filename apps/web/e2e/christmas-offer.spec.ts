@@ -85,6 +85,36 @@ test.describe("the Christmas card", () => {
     });
   });
 
+  // Codex's code review: on First Snow's deep green the page's ring is lost (1.48:1); a row the keyboard reaches is ringed in
+  // the sidebar's own (globals.css sidebar-ground)
+  test("First Snow: a sidebar row reached with Tab is ringed in the sidebar's ring", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { theme: "light", lightTheme: "first-snow-light" }, ctx);
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    // the Inbox row, come back to with the keyboard (Tab away, Shift+Tab back): its ring shows
+    const inbox = page.getByTestId("nav-inbox");
+    await inbox.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(inbox).toBeFocused();
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const probe = document.createElement("i");
+      probe.style.color = "var(--sidebar-ring)";
+      document.documentElement.append(probe);
+      const want = getComputedStyle(probe).color;
+      const page = getComputedStyle(document.documentElement).getPropertyValue("--ring").trim();
+      probe.style.color = "var(--ring)";
+      const pageRing = getComputedStyle(probe).color;
+      probe.remove();
+      const cs = getComputedStyle(el);
+      return { inSidebar: !!el.closest("[data-testid=sidebar]"), outline: cs.outlineStyle !== "none" ? cs.outlineColor : null, shadow: cs.boxShadow, want, pageRing, page };
+    });
+    expect(ring.inSidebar).toBe(true);
+    expect(ring.want).not.toBe(ring.pageRing);
+    expect(ring.outline ?? ring.shadow).toContain(ring.want);
+  });
+
   test.describe("beside Pro's offer", () => {
     test.use({ backendOptions: { pro: true, ownerClaims: true } });
 

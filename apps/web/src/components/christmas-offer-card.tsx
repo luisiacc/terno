@@ -32,7 +32,8 @@ function ChristmasOfferBox() {
         {/* only the title shares its line with the × */}
         <p className="pr-6 font-medium text-balance text-sidebar-foreground">{t("christmas.offer.title")}</p>
         <p className="mt-0.5 text-balance text-sidebar-muted">{t("christmas.offer.body", { name })}</p>
-        <Button variant="link" surface="sidebar" size="sm" className="mt-1.5 self-start text-xs" data-testid="christmas-offer-try" onClick={(e) => void tryChristmasTheme(e.currentTarget)}>
+        {/* it wraps: "Probar Primera nevada" is wider than the column at the sidebar's narrowest (Codex's code review) */}
+        <Button variant="link" surface="sidebar" size="sm" className="mt-1.5 h-auto min-h-7 self-start text-left text-xs whitespace-normal" data-testid="christmas-offer-try" onClick={(e) => void tryChristmasTheme(e.currentTarget)}>
           {t("christmas.offer.try", { name })}
         </Button>
       </div>

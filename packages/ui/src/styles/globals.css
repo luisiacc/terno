@@ -661,6 +661,15 @@
     transform: translateX(250%);
   }
 }
+/*
+ * Plan 465 (Codex's code review): the sidebar's ground, where every focus ring is the sidebar's own. The global outline,
+ * `ring-ring` and a row's menu outline all read --ring; on a sidebar another lightness than its page (First Snow's deep
+ * green) the page's ring is lost (1.48:1), so under this it's the sidebar ring (the same colour in every other palette).
+ */
+@utility sidebar-ground {
+  --ring: var(--sidebar-ring);
+}
+
 @utility sync-sheen {
   background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-background) 70%, transparent), transparent);
   /* longhands: a pause (animation-play-state) beside it isn't reset by a shorthand */
