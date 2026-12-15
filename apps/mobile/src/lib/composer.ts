@@ -171,7 +171,7 @@ export const composer = {
     // closing before it's gone: nothing hears a composer gone with nothing storing (Codex's round 2, 5)
     const storing = settle(
       (async () => {
-        await null;
+        await Promise.resolve();
         const closed = await open.session.close();
         bump();
         if (closed !== "unsaved") {
@@ -197,7 +197,7 @@ export const composer = {
     let kept = false;
     const storing = settle(
       (async () => {
-        await null;
+        await Promise.resolve();
         const closed = await open.session.close();
         bump();
         if (closed !== "unsaved") {
@@ -217,7 +217,7 @@ export const composer = {
     if (current?.session !== open.session || held(open)) return Promise.resolve();
     const storing = settle(
       (async () => {
-        await null;
+        await Promise.resolve();
         const ok = await open.session.discard();
         bump();
         if (ok) {
