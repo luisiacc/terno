@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deploySteps, priceProblem, runSteps } from "../src/deploy-steps.mjs";
+import { deploySteps, pricesAt, runSteps } from "../src/deploy-steps.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(site, "..", "..");
@@ -41,13 +41,9 @@ const result = await runSteps(deploySteps({ preview }), {
   },
   checkPrices: async (url) => {
     console.log(`\n› the price checkout charges (${url})`);
-    // whatever comes back (null, not JSON, an error) ends in the step's own message
-    const read = await fetch(url, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15_000) })
-      .then(async (res) => (res.status === 200 ? { plans: await res.json() } : { error: `it answered ${res.status}` }))
-      .catch((error) => ({ error: error?.message ?? String(error) }));
-    const problem = "error" in read ? `couldn't read it: ${read.error}` : priceProblem(read.plans);
-    if (problem) console.error(`! ${problem}`);
-    return !problem;
+    const prices = await pricesAt(url);
+    if (prices.problem) console.error(`! ${prices.problem}`);
+    return prices;
   },
 });
 if (!result.ok) {

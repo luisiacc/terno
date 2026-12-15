@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { deploySteps, PLANS_URL, priceProblem, runSteps } from "../deploy-steps.mjs";
+import { deploySteps, PLANS_URL, priceProblem, pricesAt, runSteps } from "../deploy-steps.mjs";
 import { downloadsQuery, formatReport, githubCounts, sinceDay } from "../downloads-report.mjs";
 import { csvCell, rowsFromWrangler, toCsv, waitlistQuery } from "../waitlist-csv.mjs";
 import { countable, countDownload, fromOf, isBot, osOf, talliesOf } from "./download-counts";
@@ -596,7 +596,7 @@ describe("deploy", () => {
       for (const s of steps.filter((s) => s.args?.includes("wrangler") && !s.args.includes("whoami"))) expect(s.args).toEqual(expect.arrayContaining(["--env", preview ? "preview" : ""]));
       expect(steps.find((s) => s.name === "database")!.ensureDatabase).toBe(preview ? "terno-site-waitlist-preview" : "terno-site-waitlist");
       const ran: string[] = [];
-      const result = await runSteps(steps, { exec: async (s: { name: string }) => (ran.push(s.name), { ok: s.name !== "migrations", stdout: "" }), ensureDatabase: async () => (ran.push("database"), true), checkPrices: async () => (ran.push("prices"), true) });
+      const result = await runSteps(steps, { exec: async (s: { name: string }) => (ran.push(s.name), { ok: s.name !== "migrations", stdout: "" }), ensureDatabase: async () => (ran.push("database"), true), checkPrices: async () => (ran.push("prices"), { ok: true }) });
       expect(result).toMatchObject({ ok: false, failed: "migrations" });
       expect(ran).not.toContain("deploy");
     });
@@ -608,17 +608,44 @@ describe("deploy", () => {
     expect(names.slice(-2)).toEqual(["prices again", "deploy"]);
     expect(deploySteps({ preview: false }).find((s) => s.name === "prices")!.checkPrices).toBe(PLANS_URL);
     expect(PLANS_URL).toBe("https://cloud.terno.app/v1/plans?lang=en");
-    expect(deploySteps({ preview: true }).map((s) => s.name)).not.toContain("prices");
+    // a preview asks neither time (Codex review: every step, not only the first)
+    const previewAsked: string[] = [];
+    const preview = await runSteps(deploySteps({ preview: true }), { exec: async () => ({ ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async (url: string) => (previewAsked.push(url), { ok: false }) });
+    expect([preview.ok, previewAsked]).toEqual([true, []]);
     const ran: string[] = [];
-    const result = await runSteps(deploySteps({ preview: false }), { exec: async (s: { name: string }) => (ran.push(s.name), { ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async (url: string) => (ran.push(url), false) });
-    expect(result).toMatchObject({ ok: false, failed: "prices" });
+    const result = await runSteps(deploySteps({ preview: false }), { exec: async (s: { name: string }) => (ran.push(s.name), { ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async (url: string) => (ran.push(url), { ok: false }) });
+    expect(result).toMatchObject({ ok: false, failed: "prices", hint: expect.stringContaining("isn't what production sells") });
     expect(ran).toEqual(["signed in", PLANS_URL]);
     // a price changed during the build: nothing goes live
     const late: string[] = [];
     let asked = 0;
-    const changed = await runSteps(deploySteps({ preview: false }), { exec: async (s: { name: string }) => (late.push(s.name), { ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async () => ++asked === 1 });
-    expect(changed).toMatchObject({ ok: false, failed: "prices again" });
+    const changed = await runSteps(deploySteps({ preview: false }), { exec: async (s: { name: string }) => (late.push(s.name), { ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async () => ({ ok: ++asked === 1 }) });
+    expect(changed).toMatchObject({ ok: false, failed: "prices again", hint: expect.stringContaining("changed during the deploy") });
     expect(late).not.toContain("deploy");
+    // an outage says it's one, never that the price is wrong (Codex review)
+    for (const fails of [1, 2]) {
+      let n = 0;
+      const out = await runSteps(deploySteps({ preview: false }), { exec: async () => ({ ok: true, stdout: "" }), ensureDatabase: async () => true, checkPrices: async () => (++n === fails ? { ok: false, unread: true } : { ok: true }) });
+      expect(out.hint, `check ${fails}`).toMatch(/^production's catalog couldn't be read, so the price isn't confirmed/);
+      expect(out.hint, `check ${fails}`).not.toMatch(/admin|changed/);
+    }
+  });
+
+  it("plan 462: the catalog is read once, uncached and unredirected, and any answer but the site's price stops it (Codex review: the real reader)", async () => {
+    const asked: [string, RequestInit | undefined][] = [];
+    const answer = (res: () => Response) => (async (url: string, init?: RequestInit) => (asked.push([url, init]), res())) as unknown as typeof fetch;
+    const sells = (month: number, year: number) => () => Response.json({ revision: 3, tiers: [{ id: "pro", month: { cents: month, currency: "USD" }, year: { cents: year, currency: "USD" } }], known: [] });
+    expect(await pricesAt(PLANS_URL, answer(sells(1199, 9499)))).toEqual({ ok: true });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]![0]).toBe(PLANS_URL);
+    expect(asked[0]![1]).toMatchObject({ redirect: "manual", cache: "no-store" });
+    expect(asked[0]![1]!.signal).toBeInstanceOf(AbortSignal);
+    expect(await pricesAt(PLANS_URL, answer(sells(1500, 14_400)))).toEqual({ ok: false, problem: "production's catalog sells monthly Pro at 1500 cents USD; the site says 1199 cents USD" });
+    expect(await pricesAt(PLANS_URL, answer(() => new Response("down", { status: 503 })))).toEqual({ ok: false, unread: true, problem: "couldn't read it: it answered 503" });
+    expect(await pricesAt(PLANS_URL, answer(() => new Response(null, { status: 302, headers: { location: "https://example.com/" } })))).toMatchObject({ ok: false, unread: true });
+    expect(await pricesAt(PLANS_URL, answer(() => new Response("<html>", { status: 200 })))).toMatchObject({ ok: false, unread: true, problem: expect.stringMatching(/^couldn't read it: /) });
+    const offline = (async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
+    expect(await pricesAt(PLANS_URL, offline)).toEqual({ ok: false, unread: true, problem: "couldn't read it: fetch failed" });
   });
 
   it("plan 462: the site's price agrees with the catalog only when Pro is sold monthly and yearly at it, in US dollars", () => {
