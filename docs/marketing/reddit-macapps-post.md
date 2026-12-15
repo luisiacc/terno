@@ -39,7 +39,7 @@ Done:
 
 Waiting:
 
-- [ ] **Pro's new price on the site, in the app and on the server** ($11.99 a month, $94.99 a year). Until it lands, the site and blog say $15 and $144, and the post must match whatever terno.app says on the day. The Creem products need the owner.
+- [ ] **terno.app showing $11.99 / $94.99.** The price change is on main (plan 459): new Creem products in test and live, staging and production catalogs answer 1199 and 9499, and the App Store is at US$11.99. The live site still says $15 until it's deployed. Deploy it before posting, since the post must match terno.app on the day.
 - [ ] **The video** is rendered: `~/projects/terno-launch-films/renders/1080p/Terno - L What matters - 1080p.mp4` (18 s, 1080p, 4.9 MB) with a poster PNG beside it; the source is `film-l-matters/`. It says "22 unread. Only 4 need you." and labels What matters as AI and Pro twice. Before using it: watch it with sound, and decide on two things in the What matters shot: rows dated "since Oct 13" and "since Oct 19" look two months stale in a December post, and a "0 archived" row looks like a bug. Re-capture with fresher demo dates if either bothers you.
 - [ ] **Copy link to this email** landed on main (plan 458, `fd1ad8525`) and ships in the next release. Before posting, paste one link into Apple Notes and one into a to-do app, and check that a click opens the email. Then reply "already done" if someone asks.
 - [ ] **Invitation answers** (its own thread). If they land, drop that line from "Not done yet".
