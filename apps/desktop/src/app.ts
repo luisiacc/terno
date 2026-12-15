@@ -52,6 +52,7 @@ import { DB_FILE } from "./legacy-profile";
 import { registerPrint } from "./print";
 import { registerMboxExport } from "./mbox-export";
 import { registerAttachmentOpen } from "./attachment-open";
+import { registerClipboardFiles, type ClipboardFilesHost } from "./clipboard-files";
 import { quarantineDownloads } from "./download-quarantine";
 import { quarantine } from "./quarantine";
 import { isTrustedSender, testImapInsecure, testPdfDir, testSmtpPort } from "./print-policy";
@@ -881,6 +882,8 @@ function createWindow(focus = false) {
   // plan 170: a smoke run sends mail behind the person at the machine: its send sound stays silent too
   if (background) win.webContents.setAudioMuted(true);
   bindReloadKeys(win.webContents, win.webContents);
+  // plan 468: a paste the user makes there can be the files a Finder copy holds
+  clipboardFiles?.watch(win.webContents);
   win.webContents.on("devtools-opened", () => { const tools = win.webContents.devToolsWebContents; if (tools) bindReloadKeys(tools, win.webContents); });
   win.webContents.on("devtools-reload-page", () => {
     // Electron starts this navigation before emitting the noncancelable event.
@@ -1002,7 +1005,9 @@ function buildMenu() {
     // plan 332: a window comes back for it when none is open, and gets it once its page listens
     sendFeedback: () => openInWindow({ kind: "feedback" }),
   });
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  const menu = Menu.buildFromTemplate(template);
+  clipboardFiles?.watchMenu(menu);
+  Menu.setApplicationMenu(menu);
   enableReload(quitState === "running");
 }
 
@@ -1195,6 +1200,9 @@ ipcMain.handle("terno:agent-apps", async (e, action: unknown, id: unknown, seen:
   return result;
 });
 
+/** plan 468: pasted Finder copies (set once the app is ready, before any window or menu) */
+let clipboardFiles: ClipboardFilesHost | null = null;
+
 /** Only the app's own page, in one of Terno's windows, top frame (printing and diagnostics alike). */
 function trusted(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
   const win = BrowserWindow.fromWebContents(event.sender);
@@ -1242,6 +1250,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     registerMboxExport({ trusted, testDir: testPdfDir(process.env, app.isPackaged, demo) });
     registerAttachmentOpen({ trusted, testDir: testPdfDir(process.env, app.isPackaged, demo) });
+    clipboardFiles = registerClipboardFiles({ trusted });
     // plan 366: a saved attachment's dialog says its name, not a blob: address (Windows shows the title; macOS doesn't)
     if (process.platform === "win32") titleSaveDialogs(session.defaultSession);
     // plan 392: Electron marks no download: a saved attachment gets the internet's mark here, as an opened one does

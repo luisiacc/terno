@@ -81,6 +81,11 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
   showSaved: (exportId: string) => ipcRenderer.invoke("terno:show-saved", String(exportId)),
   // plan 212: an attachment opened by the OS from a private copy; main checks the name, size and type again
   openAttachment: (name: string, bytes: ArrayBuffer) => ipcRenderer.invoke("terno:open-attachment", String(name), bytes),
+  // plan 468: the files of a Finder copy the user pasted (names and types under a snapshot; main keeps the paths)
+  clipboardFiles: {
+    list: () => ipcRenderer.sendSync("terno:clipboard-files") as unknown,
+    read: (snapshot: number, index: number) => ipcRenderer.invoke("terno:clipboard-file-read", Number(snapshot), Number(index)),
+  },
   // plan 107: a folder's .mbox: main shows the save panel, appends each piece to a temp file, renames it into place
   mboxExport: {
     begin: (name: string) => ipcRenderer.invoke("terno:export-begin", String(name)),
