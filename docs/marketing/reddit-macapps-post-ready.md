@@ -1,6 +1,6 @@
 # r/macapps post: ready to paste
 
-Final text, 2026-12-14. The reasoning, the checklist and the prepared replies are in [reddit-macapps-post.md](reddit-macapps-post.md). Go through its section 2 ("Before posting") first. Two items there change this text: the release that carries copy link and invitation answers, and the iPhone line.
+Final text, 2026-12-14. The reasoning, the checklist and the prepared replies are in [reddit-macapps-post.md](reddit-macapps-post.md). It is written for the release that carries copy link and invitation answers (1.1.9). Before posting, glance at section 2 there: if the iPhone app is in the App Store by then, swap "coming in the next few weeks" for its link.
 
 **Post type:** a video post with the clip and this body as its text. If the sub's rules want a text post, post this body and put the clip's link on the first line.
 

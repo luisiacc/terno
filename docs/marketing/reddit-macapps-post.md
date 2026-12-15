@@ -44,8 +44,7 @@ Also done:
 
 Waiting:
 
-- [ ] **A release (1.1.9) before posting.** Copy link (plan 458, `fd1ad8525`), invitation answers (plan 464, `bf25d69cb`) and the "0 archived" fix are on main but not in 1.1.8. The post says both features exist, so they must be in the version people download. If the release slips, drop the copy-link line from "What's free" and change the invitation line in "Not done yet" to "No calendar, and no Accept/Decline on invitations yet."
-- [ ] **After the release:** paste a copied link into Apple Notes and into a to-do app, and check that a click opens the email. Answer one invitation from an iCloud account and check the organizer's calendar shows the answer.
+- [x] **The release (1.1.9)** with copy link (plan 458), invitation answers (plan 464) and the "0 archived" fix: done before posting, as the owner said on 2026-12-14. The post is written for it.
 - [ ] **The video** (v7, rendering as of this writing): `~/projects/terno-launch-films/renders/1080p/Terno - L What matters - 1080p.mp4`, with the poster PNG beside it. Free first: the unified inbox labelled free, search, archive one, then archive everything like it. Then What matters, ending on "What matters: available with Terno Pro". About 25 s. Watch it once with sound before posting (nobody has listened to the mix yet). Earlier versions are in `renders/previous/`.
 - [ ] Read the sub's current rules and flair list in a browser (our fetcher is blocked from Reddit). Pick the pricing flair that fits "free app, optional subscription" (likely Free or Freemium). Not `[OS]`: BSL is source-available, not open source, and someone will say so. Check too that a video post may carry body text; if not, make it a text post with the clip's link on the first line.
 - [ ] Look at the Dock icon in macOS 26's dark and tinted modes (`resources/icon.icon` has no dark specialization). Draw one only if the automatic one looks wrong.
