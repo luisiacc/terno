@@ -40,7 +40,7 @@ Waiting:
 
 - [ ] **Pro's new price on the site, in the app and on the server** ($11.99 a month, $94.99 a year). Until it lands, the site and blog say $15 and $144, and the post must match whatever terno.app says on the day. The Creem products need the owner.
 - [ ] **The numbers for the Electron paragraph** (memory at rest across every process, cold launch to a usable inbox, keystroke to search results), measured on the shipping build with a real-sized mailbox.
-- [ ] **The video**: 15–20 s of "What matters", plus a beat of search.
+- [ ] **The video** is rendered: `~/projects/terno-launch-films/renders/1080p/Terno - L What matters - 1080p.mp4` (18 s, 1080p, 4.9 MB) with a poster PNG beside it; the source is `film-l-matters/`. It says "22 unread. Only 4 need you." and labels What matters as AI and Pro twice. Before using it: watch it with sound, and decide on two things in the What matters shot: rows dated "since Oct 13" and "since Oct 19" look two months stale in a December post, and a "0 archived" row looks like a bug. Re-capture with fresher demo dates if either bothers you.
 - [ ] **Copy link to this email** landed on main (plan 458, `fd1ad8525`) and ships in the next release. Before posting, paste one link into Apple Notes and one into a to-do app, and check that a click opens the email. Then reply "already done" if someone asks.
 - [ ] **Invitation answers** (its own thread). If they land, drop that line from "Not done yet".
 - [ ] Read the sub's current rules and flair list in a browser (our fetcher is blocked from Reddit). Pick the pricing flair that fits "free app, optional subscription" (likely Free or Freemium). Not `[OS]`: BSL is source-available, not open source, and someone will say so.
