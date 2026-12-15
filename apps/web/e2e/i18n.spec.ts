@@ -157,6 +157,15 @@ test.describe("languages", () => {
       const field = page.getByTestId("remind-time");
       await typeTime(field, 14, 30);
       expect(await timeText(field)).toBe("14:30");
+      // plan 469: "En 1 día", its words agreeing with the count
+      await expect(page.getByTestId("remind-in")).toHaveAccessibleName("Desde hoy");
+      await expect(page.getByTestId("remind-in-unit")).toHaveText("día");
+      await page.getByTestId("remind-in-count").click();
+      await page.getByRole("option", { name: "2", exact: true }).click();
+      await expect(page.getByTestId("remind-in-unit")).toHaveText("días");
+      await page.getByTestId("remind-in-unit").click();
+      await expect(page.getByRole("option", { name: "meses", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
     });
     await scenario("no English anywhere in Spanish: every settings tab and the main surfaces", async () => {
       await fresh(page);

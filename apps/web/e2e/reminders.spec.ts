@@ -71,27 +71,91 @@ test.describe("remind me", () => {
       expect(await custom()).toBe(true);
       // the calendar (tomorrow chosen) offers no day before today
       await expect(popover.getByTestId("remind-date")).toHaveText("Fri, Oct 23");
+      // plan 469: "In 1 day" says the same day; the count and unit move the date (the time stays)
+      const count = popover.getByTestId("remind-in-count");
+      const unit = popover.getByTestId("remind-in-unit");
+      await expect(popover.getByTestId("remind-in")).toHaveAccessibleName("From today");
+      await expect(count).toHaveText("1");
+      await expect(unit).toHaveText("day");
+      const choose = async (trigger: typeof count, name: string) => {
+        await trigger.click();
+        await page.getByRole("option", { name, exact: true }).click();
+      };
+      // Escape closes the list alone, back on its trigger; the picker stays
+      await count.click();
+      await expect(page.locator("[data-slot=select-content]")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-slot=select-content]")).toBeHidden();
+      await expect(popover).toBeVisible();
+      await expect(count).toBeFocused();
+      // digits typed on the count pick that count (3 then 2 is 2, not 20; 2 then 0 is 20), and letters typed on the unit
+      // choose it, never the conversation's keys (e is Archive): Codex review
+      const subject = await page.getByTestId("reader-subject").textContent();
+      await page.keyboard.press("3");
+      await expect(count).toHaveText("3");
+      await page.keyboard.press("2");
+      await expect(count).toHaveText("2");
+      await page.keyboard.press("0");
+      await expect(count).toHaveText("20");
+      await expect(popover.getByTestId("remind-date")).toHaveText("Wed, Nov 11");
+      await page.keyboard.press("1");
+      await expect(count).toHaveText("1");
+      // what was typed is forgotten when focus leaves: back on the count, 2 is 2, not 12 (Codex review)
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("2");
+      await expect(count).toHaveText("2");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("1");
+      await expect(count).toHaveText("1");
+      await unit.focus();
+      await page.keyboard.type("we");
+      await expect(unit).toHaveText("week");
+      await expect(popover).toBeVisible();
+      await expect(page.getByTestId("reader-subject")).toHaveText(subject!);
+      // the unit shown, chosen again, moves nothing
+      await choose(unit, "week");
+      await expect(popover.getByTestId("remind-date")).toHaveText("Thu, Oct 29");
+      await choose(count, "3");
+      await expect(unit).toHaveText("weeks");
+      await expect(popover.getByTestId("remind-date")).toHaveText("Thu, Nov 12");
+      // the count carried to months: the same day of the month
+      await choose(unit, "months");
+      // in another year, the year in place of the weekday, whole in the field
+      await expect(popover.getByTestId("remind-date")).toHaveText("Jan 22, 2027");
+      expect(await popover.getByTestId("remind-date").locator("span").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await choose(unit, "days");
+      await expect(popover.getByTestId("remind-date")).toHaveText("Sun, Oct 25");
       await popover.getByTestId("remind-date").click();
       const calendar = page.getByTestId("remind-calendar");
       await expect(calendar.locator('button[data-day="2026-10-21"]')).toBeDisabled();
-      // today at a time already gone: refused, said why
+      // today at a time already gone: refused, said why; today has no count
       await calendar.locator('button[data-day="2026-10-22"]').click();
       await expect(calendar).toBeHidden();
       await expect(popover.getByTestId("remind-past")).toHaveText("Pick a time in the future.");
       await expect(popover.getByTestId("remind-set")).toBeDisabled();
+      await expect(count).toHaveText("–");
       await popover.getByTestId("remind-date").click();
       await calendar.locator('button[data-day="2026-10-30"]').click();
+      // the calendar's day rewrites the row
+      await expect(count).toHaveText("8");
+      await expect(unit).toHaveText("days");
       await typeTime(popover.getByTestId("remind-time"), 2, 0, "PM");
+      expect(await timeText(popover.getByTestId("remind-time"))).toBe("2:00 PM");
+      // a day from the row is what's set, at the time typed
+      await choose(count, "9");
+      await expect(popover.getByTestId("remind-date")).toHaveText("Sat, Oct 31");
       expect(await timeText(popover.getByTestId("remind-time"))).toBe("2:00 PM");
       await popover.getByTestId("remind-set").click();
       await expect(popover).toBeHidden();
-      await expect(snackWith(page, "I'll remind you on Oct 30 at 2:00 PM if they don't answer")).toBeVisible();
+      await expect(snackWith(page, "I'll remind you on Oct 31 at 2:00 PM if they don't answer")).toBeVisible();
       await expect(page.getByTestId("action-remind")).toHaveAttribute("data-set", "true");
-      await expect(page.getByTestId("action-remind")).toHaveAccessibleName("Reminder: Oct 30 2:00 PM");
+      await expect(page.getByTestId("action-remind")).toHaveAccessibleName("Reminder: Oct 31 2:00 PM");
       // h opens it again, now with the reminder there is and Clear
       await focusList(page);
       await page.keyboard.press("h");
-      await expect(popover.getByTestId("remind-current")).toHaveText("Reminds you on Oct 30 at 2:00 PM if they don't answer");
+      await expect(popover.getByTestId("remind-current")).toHaveText("Reminds you on Oct 31 at 2:00 PM if they don't answer");
       await popover.getByTestId("remind-clear").click();
       await expect(snackWith(page, "Reminder cleared")).toBeVisible();
       await expect(page.getByTestId("action-remind")).not.toHaveAttribute("data-set");
@@ -166,6 +230,12 @@ test.describe("remind me", () => {
       const dialog = page.getByTestId("remind-dialog");
       await expect(dialog.getByTestId("remind-kind-noReply")).toHaveAttribute("aria-pressed", "true");
       await expect(dialog.getByTestId("remind-custom")).toBeVisible();
+      // plan 469: in a dialog too, Escape in the row's list closes the list alone
+      await dialog.getByTestId("remind-in-unit").click();
+      await expect(page.locator("[data-slot=select-content]")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-slot=select-content]")).toBeHidden();
+      await expect(dialog).toBeVisible();
       await dialog.getByTestId("remind-set").click();
       await expect(snackWith(page, "if they don't answer")).toBeVisible();
     });
