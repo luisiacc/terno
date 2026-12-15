@@ -548,6 +548,16 @@ describe("plan 210: the history below the open part and the automated section, a
     leaveOut(["b@brew.example"]);
     expect(digestRows()).toBe(0);
     expect(feed()).toEqual([["waiting:1", 1, "today"]]);
+    // an answer asked before the last sender was left out, published after: still no row; let back in, the next brings it
+    useToday.setState({ notNewsletters: new Set(["a@brew.example"]) });
+    const asked = todayAnswer({ now: 0, counts: NO_COUNTS, digest, sections: [] }, []);
+    leaveOut(["b@brew.example"]);
+    asked.publish();
+    expect(digestRows()).toBe(0);
+    const { letBackIn } = await import("./today");
+    letBackIn(["a@brew.example", "b@brew.example"]);
+    todayAnswer({ now: 0, counts: NO_COUNTS, digest, sections: [] }, []).publish();
+    expect(digestRows()).toBe(1);
     useToday.setState({ notNewsletters: new Set() });
   });
 
