@@ -9,7 +9,7 @@ The owner, 2026-12-14:
 
 > open another thread for accepting invitations when possible.
 
-Why: another Mac mail app's r/macapps post led with "Invitations get Accept, Maybe and Decline inside the email". Our notes (`docs/marketing/reddit-macapps-post.md` §5): "Worth a plan: invitation answers inside the email first, a calendar view much later if ever. The answer card is the part people feel." This plan is answering an invitation, not a calendar.
+Why: Mac users expect Accept, Maybe and Decline inside the email. Invitation answers come first; a calendar view much later, if ever. This plan is answering an invitation, not a calendar.
 
 ## What exists
 

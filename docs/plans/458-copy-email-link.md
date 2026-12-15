@@ -4,7 +4,7 @@
 
 > lets spawn a thread to add the 'copy a link to an email'
 
-Why: on r/macapps, under another Mac mail app's post, a user asked "can I backlink attach an email from [the app] to another app?" (MulayamChaddi, with replies backing it): copy a link to an email, paste it into Apple Notes, a CRM (Contacts Journal CRM), a to-do app or anywhere else, and have a click open that email in the mail app. `docs/marketing/reddit-macapps-post.md` §5 marks it "Do this".
+Why: Mac users asked for it: copy a link to an email, paste it into Apple Notes, a CRM, a to-do app or anywhere else, and have a click open that email in the mail app.
 
 ## What exists
 
