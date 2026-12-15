@@ -2,7 +2,7 @@ import type { OnboardingSample, ReelRow } from "@terno/client/onboarding-sample"
 import type { ReplyAnswerOffer } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, useColorScheme, View, type HostInstance, type LayoutChangeEvent } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, useColorScheme, View, type HostInstance, type LayoutChangeEvent } from "react-native";
 import Animated, { cancelAnimation, Easing, interpolate, ReduceMotion, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { scheduleOnRN } from "react-native-worklets";
@@ -62,6 +62,8 @@ export function MattersReel({ sample, rows, playing, armed }: { sample: Onboardi
   // plan 463: the run has ended (the answers work); the answer tried, if one was
   const [ended, setEnded] = useState(still);
   const [answer, setAnswer] = useState<SampleAnswer | null>(null);
+  // the answer last taken back (Change answer): a screen reader goes back to it
+  const [back, setBack] = useState<SampleAnswer | undefined>(undefined);
 
   const clock = useSharedValue<number>(still ? REEL.end : 0);
   const run = useSharedValue(0);
@@ -94,6 +96,18 @@ export function MattersReel({ sample, rows, playing, armed }: { sample: Onboardi
   );
   useEffect(() => () => runner.release(), [runner]);
   const active = playing && !still && ready && armed;
+  // the page left: back to the answers, under Reduce Motion too, where no run starts again (Codex's review of plan 463, 1)
+  useEffect(() => {
+    if (!playing) setAnswer(null);
+  }, [playing]);
+  // a screen reader found off (it's assumed on until asked): the scene goes back to its start, so the page never slides
+  // in on the end and snaps back (Codex's review of plan 463, 2). Before the runner hears of it, which starts a run.
+  useEffect(() => {
+    if (still) return;
+    cancelAnimation(clock);
+    clock.value = 0;
+    setEnded(false);
+  }, [still, clock]);
   useEffect(() => runner.set({ active, still, layout }), [runner, active, still, layout]);
   // how late a cue arrives on this thread is measured here, after the hop, not on the UI thread before it
   const fire = (r: number, i: number, sent: number) => runner.cue(r, i, Date.now() - sent);
@@ -125,17 +139,16 @@ export function MattersReel({ sample, rows, playing, armed }: { sample: Onboardi
   };
 
   const counts = { unread: sample.reel.length, count: sample.feed.length };
-  // the rows as one element, in full (Codex's critique of plan 463, 7)
+  // the rows as one element, in full (Codex's critique of plan 463, 7), all three though a small phone draws two (its review, 4)
   const spoken = useMemo(
-    () => [t("mobile.onboarding.matters.sample"), t("mobile.onboarding.matters.unread", { count: counts.unread }), t("mobile.onboarding.matters.bill"), t("mobile.onboarding.matters.only", { count: counts.count }), ...kept.map((r) => feedRowText(r, sample.now)).flatMap((r) => (r?.kind === "open" ? [r.label] : []))].join(". "),
-    [kept, sample.now, counts.unread, counts.count],
+    () => [t("mobile.onboarding.matters.sample"), t("mobile.onboarding.matters.unread", { count: counts.unread }), t("mobile.onboarding.matters.bill"), t("mobile.onboarding.matters.only", { count: counts.count }), ...sample.feed.map((r) => feedRowText(r, sample.now)).flatMap((r) => (r?.kind === "open" ? [r.label] : []))].map((said) => said.replace(/[.?!]$/, "")).join(". "),
+    [sample.feed, sample.now, counts.unread, counts.count],
   );
   const maya = sample.card.reply.to[0]?.name?.split(" ")[0] ?? "";
   const tryAnswer = (a: ReplyAnswerOffer | null) => {
-    if (!a) return;
+    if (!a || !ended) return;
     haptic.selection();
     setAnswer(a.kind === "no" ? "no" : "yes");
-    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(t("mobile.onboarding.draft.said", { name: maya }));
   };
   const sampleLine = answer ? "mobile.onboarding.matters.tried" : ended ? "mobile.onboarding.matters.try" : "mobile.onboarding.matters.sample";
 
@@ -151,24 +164,51 @@ export function MattersReel({ sample, rows, playing, armed }: { sample: Onboardi
         </View>
         <EndCard clock={clock} onLayout={onCard} live={ended}>
           {answer ? (
-            <SampleDraft name={maya} text={t(answer === "no" ? "mobile.onboarding.draft.no" : "mobile.onboarding.draft.yes")} still={still} onChange={() => setAnswer(null)} />
+            <SampleDraft name={maya} text={t(answer === "no" ? "mobile.onboarding.draft.no" : "mobile.onboarding.draft.yes")} still={still} onChange={() => (setBack(answer), setAnswer(null))} />
           ) : (
             <>
               <AiCardView still summary={{ kind: "ready", summary: sample.card.summary }} onRetry={none} />
-              <ReaderAnswers reply={{ phase: "ready", row: sample.card.reply }} onAnswer={tryAnswer} />
+              <ReaderAnswers reply={{ phase: "ready", row: sample.card.reply }} onAnswer={tryAnswer} disabled={!ended} focus={back} />
             </>
           )}
         </EndCard>
         {ready && !still && armed ? <Overlay p={p} clock={clock} reel={sample.reel} lit={plan.lit} rows={rows} measured={measured} /> : null}
       </View>
       {/* sample mail, said from the first frame (Codex's critique of plan 463, 11) */}
-      <Text style={[type.footnote, styles.center, styles.sampleLine, { color: p.ink2 }]}>{t(sampleLine)}</Text>
+      <SampleLine shown={sampleLine} />
       <ReelWords clock={clock} counts={counts} />
     </>
   );
 }
 
 type SampleAnswer = "yes" | "no";
+type SampleLineKey = "mobile.onboarding.matters.sample" | "mobile.onboarding.matters.try" | "mobile.onboarding.matters.tried";
+const SAMPLE_LINES: SampleLineKey[] = ["mobile.onboarding.matters.sample", "mobile.onboarding.matters.try", "mobile.onboarding.matters.tried"];
+
+/** the sample line, as tall as its tallest wording, so nothing under it moves as it changes (Codex's review of plan 463, 7) */
+function SampleLine({ shown }: { shown: SampleLineKey }) {
+  const p = usePalette();
+  const [heights, setHeights] = useState<Partial<Record<SampleLineKey, number>>>({});
+  const tallest = Math.max(0, ...Object.values(heights));
+  return (
+    <View style={[styles.sampleLine, tallest ? { height: tallest } : null]}>
+      {SAMPLE_LINES.map((key) => (
+        <Text
+          key={key}
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height;
+            setHeights((m) => (m[key] === h ? m : { ...m, [key]: h }));
+          }}
+          accessibilityElementsHidden={key !== shown}
+          importantForAccessibility={key === shown ? "auto" : "no-hide-descendants"}
+          style={[type.footnote, styles.center, styles.beat, { color: p.ink2, opacity: key === shown ? 1 : 0 }]}
+        >
+          {t(key)}
+        </Text>
+      ))}
+    </View>
+  );
+}
 
 // ── the words, on the reel's clock (plan 463) ───────────────────────────────────────────────────────────────────────
 
@@ -199,7 +239,7 @@ function ReelWords({ clock, counts }: { clock: SharedValue<number>; counts: { un
           { key: "lede", enter: REEL.say.named, last: true, node: <Text lineBreakStrategyIOS="push-out" style={line}>{t("mobile.onboarding.matters.lede", counts)}</Text> },
         ]}
       </Slot>
-      <Text style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.proAll")}</Text>
+      <Text lineBreakStrategyIOS="push-out" style={[type.footnote, styles.center, { color: p.ink2 }]}>{t("mobile.onboarding.matters.proAll")}</Text>
     </View>
   );
 }
@@ -235,8 +275,9 @@ function BeatView({ clock, beat, onHeight }: { clock: SharedValue<number>; beat:
   const { enter, leave, rollIn = 0, rollOut = 0 } = beat;
   const style = useAnimatedStyle(() => {
     const c = clock.value;
-    const i = enter ? span(c, enter[0], enter[1]) : 1;
-    const o = leave ? span(c, leave[0], leave[1]) : 0;
+    // one after the other: the old words go in the first half of the beat, the new come in the second, never both half there
+    const i = enter ? span(c, (enter[0] + enter[1]) / 2, enter[1]) : 1;
+    const o = leave ? span(c, leave[0], (leave[0] + leave[1]) / 2) : 0;
     return { opacity: i * (1 - o), transform: [{ translateY: rollIn * (1 - i) - rollOut * o }] };
   });
   return (
@@ -249,12 +290,6 @@ function BeatView({ clock, beat, onHeight }: { clock: SharedValue<number>; beat:
       {beat.node}
     </Animated.View>
   );
-}
-
-/** u from 0 to 1 as the clock goes from `a` to `b`, eased */
-function span(clock: number, a: number, b: number): number {
-  "worklet";
-  return outCubic(clamp01((clock - a) / (b - a)));
 }
 
 // ── the answer, tried on the sample (plan 463) ──────────────────────────────────────────────────────────────────────
@@ -276,7 +311,8 @@ function SampleDraft({ name, text, still, onChange }: { name: string; text: stri
   return (
     <View style={styles.draftWrap}>
       <AiCard>
-        <View ref={head} accessible accessibilityRole="header" accessibilityLabel={t("mobile.onboarding.draft.title", { name })}>
+        {/* one label, focused on both platforms: the sample and that nothing is sent (Codex's review of plan 463, 5) */}
+        <View ref={head} accessible accessibilityRole="header" accessibilityLabel={t("mobile.onboarding.draft.said", { name })}>
           <Text style={[type.footnote, styles.draftTitle, { color: p.ink2 }]}>{t("mobile.onboarding.draft.title", { name })}</Text>
         </View>
         <Text accessibilityLabel={text} style={[styles.draftText, { color: p.ink }]}>
@@ -505,6 +541,14 @@ function inQuad(u: number): number {
   "worklet";
   return u * u;
 }
+/**
+ * u from 0 to 1 as the clock goes from `a` to `b`, eased. Below the curves it calls: a worklet takes what it calls when
+ * it's defined, and in a release bundle a curve defined later is still undefined then.
+ */
+function span(clock: number, a: number, b: number): number {
+  "worklet";
+  return outCubic(clamp01((clock - a) / (b - a)));
+}
 /** the strip's offset at `t`: from the pile's top to where it settles */
 function stripY(t: number, from: number, to: number): number {
   "worklet";
@@ -515,7 +559,7 @@ const styles = StyleSheet.create({
   card: { paddingHorizontal: metrics.gutter, paddingTop: 12 },
   // plan 463: the page's words (onboarding.tsx's page layout: centered, flexing under the picture)
   center: { textAlign: "center" },
-  sampleLine: { paddingHorizontal: metrics.gutter, paddingTop: 4 },
+  sampleLine: { marginHorizontal: metrics.gutter, marginTop: 4 },
   pageWords: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: metrics.gutter + 12, paddingTop: 20 },
   slot: { alignSelf: "stretch" },
   beat: { position: "absolute", top: 0, left: 0, right: 0 },
@@ -523,7 +567,8 @@ const styles = StyleSheet.create({
   draftTitle: { fontWeight: "600", marginBottom: 4 },
   draftText: { fontSize: 15.5, lineHeight: 21.5, letterSpacing: -0.28 },
   unwritten: { color: "transparent" },
-  draftFoot: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 8 },
+  // wraps at large text sizes, so Change answer never runs off the screen (Codex's review of plan 463, 8)
+  draftFoot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 4, marginTop: 8 },
   change: { fontWeight: "600" },
   pressed: { opacity: 0.6 },
   clip: { overflow: "hidden" },
