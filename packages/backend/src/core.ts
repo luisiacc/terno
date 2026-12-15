@@ -539,7 +539,7 @@ export class BackendCore {
   private readonly mailCheckedAt = new Map<number, number>();
   /** plan 116: forwards of new mail: one timer for the next one, sent through compose's own durable path */
   readonly forwards: Forwarding;
-  /** plan 463: invitations in a conversation, and answering them by email */
+  /** plan 464: invitations in a conversation, and answering them by email */
   readonly invitations: Invitations;
   /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
   readonly forwardHomes: ForwardHomes;

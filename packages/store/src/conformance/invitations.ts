@@ -10,9 +10,9 @@ const ICS = "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n";
 const answer = (a: Partial<InvitationAnswerWrite> = {}): InvitationAnswerWrite => ({ uid: "ev1", recurrenceId: "", sequence: 0, stamp: "20261214T100000Z", answer: "accepted", replyStamp: "20261214T120000Z", expectReplyStamp: null, ...a });
 const send = (accountId: number, a: InvitationAnswerWrite, now = NOW): SendCommand => ({ accountId, to: [ana], cc: [], bcc: [], subject: "Accepted: Planning", bodyText: "Sam accepted this invitation.", recordReply: false, invitation: { ics: ICS, answer: a }, now });
 
-/** Plan 463: `invitation_events`: revisions seen, and an answer written with its send, the same in both stores. */
+/** Plan 464: `invitation_events`: revisions seen, and an answer written with its send, the same in both stores. */
 export function defineInvitationsConformance(fresh: () => Promise<MailStore>, reopen: (store: MailStore) => Promise<MailStore>): void {
-  describe("invitations (plan 463)", () => {
+  describe("invitations (plan 464)", () => {
     it("keeps the newest revision seen, a cancellation at or after it, and never goes back", async () => {
       const s = await fresh();
       const [a] = await withAccounts(s, 1);

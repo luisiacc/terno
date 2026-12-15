@@ -5,7 +5,7 @@ import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 
 /**
- * Plan 463: the invitation cards of the conversations open in this window. Read whenever a message with a calendar part
+ * Plan 464: the invitation cards of the conversations open in this window. Read whenever a message with a calendar part
  * shows (one `invitations.read` a conversation, however many of its messages carry one), so a conversation opened again
  * shows what's kept at once and then what's true now (a cancellation read elsewhere since, a send that settled); again
  * when a message's parts or place change (a part arriving, a move to or from Trash), when a send a card waits on moves on

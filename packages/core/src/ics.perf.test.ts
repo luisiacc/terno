@@ -6,7 +6,7 @@ import { invitationView } from "./invitations";
 declare const console: { log(...args: unknown[]): void };
 
 /**
- * Plan 463: a calendar part is parsed on the backend's loop when its conversation opens, at most 20 per read. The worst
+ * Plan 464: a calendar part is parsed on the backend's loop when its conversation opens, at most 20 per read. The worst
  * part the caps let through (just under ICS_MAX_BYTES in just under ICS_MAX_LINES, a VTIMEZONE to resolve, attendees to
  * search) parses within a slice of the slicer's budget (15 ms), so even a long conversation's read stays well inside it.
  */

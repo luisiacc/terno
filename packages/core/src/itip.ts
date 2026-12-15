@@ -1,4 +1,4 @@
-// Plan 463: an attendee's iTIP REPLY (RFC 5546 §3.2.3) to one invitation, kept to MS-OXCICAL's stricter reading: exactly
+// Plan 464: an attendee's iTIP REPLY (RFC 5546 §3.2.3) to one invitation, kept to MS-OXCICAL's stricter reading: exactly
 // one VEVENT and exactly one ATTENDEE. Every property is written again from its parsed parts, so no value can carry a line
 // break into another property.
 

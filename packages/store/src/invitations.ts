@@ -1,4 +1,4 @@
-// Plan 463: what Terno knows of the invitations an account has read (`invitation_events`): each event's newest revision
+// Plan 464: what Terno knows of the invitations an account has read (`invitation_events`): each event's newest revision
 // seen, whether that was a cancellation, and the answer Terno sent. Both stores keep the same rows through these
 // functions (the conformance suite holds them to the same answers).
 

@@ -1,4 +1,4 @@
-// Plan 463: `invitation_events` on IndexedDB, like SQL's (packages/db/src/invitations.ts; the rules are the store's).
+// Plan 464: `invitation_events` on IndexedDB, like SQL's (packages/db/src/invitations.ts; the rules are the store's).
 import type { InvitationRecord } from "@terno/core";
 import { toInvitationRecord, type InvitationRow, type InvitationRows } from "@terno/store";
 import { T, type Ctx } from "./mail";

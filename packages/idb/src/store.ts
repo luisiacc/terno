@@ -1893,7 +1893,7 @@ export class IdbMailStore implements MailStore {
         assertScheduledShare(this.c, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.c, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
-        // plan 463: an answer overtaken, or sent already, goes no further
+        // plan 464: an answer overtaken, or sent already, goes no further
         if (p.invitation) checkAnswer(idbInvitationRows(this.c), p.accountId, p.invitation.answer);
         const account = getAccount(this.c, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
@@ -3114,7 +3114,7 @@ export class IdbMailStore implements MailStore {
     newest: (threadIds) => this.read(() => newestLinked(this.c, threadIds)),
   };
 
-  // plan 463
+  // plan 464
   readonly invitations: MailStore["invitations"] = {
     get: (accountId, keys) => this.read(() => invitationRecords(this.c, accountId, keys)),
     noteSeen: (accountId, revisions) => this.command(() => noteSeenRows(idbInvitationRows(this.c), accountId, revisions)),

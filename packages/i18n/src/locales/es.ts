@@ -2106,7 +2106,7 @@ const es = {
   "threadText.copyFailed": "No se pudo copiar la conversación. Inténtalo de nuevo.",
   // plan 96
   "threadMenu.unsubscribe": "Cancelar suscripción",
-  // plan 463: responder a una invitación de calendario dentro del correo
+  // plan 464: responder a una invitación de calendario dentro del correo
   "invitation.label": "Invitación",
   "invitation.untitled": "Evento sin título",
   "invitation.answer": "Tu respuesta",

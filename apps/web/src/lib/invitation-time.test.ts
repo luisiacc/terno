@@ -1,5 +1,5 @@
 /**
- * Plan 463: the card's when, in the reader's zone, with the event's own clock only when that keeps another time.
+ * Plan 464: the card's when, in the reader's zone, with the event's own clock only when that keeps another time.
  */
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";

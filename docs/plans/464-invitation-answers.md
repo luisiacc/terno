@@ -1,4 +1,4 @@
-# Plan 463: answer calendar invitations inside the email
+# Plan 464: answer calendar invitations inside the email
 
 - **Status:** built (2026-12-14). Where this plan and "Revisions after the Codex review", "What was built" or "What Codex's code review changed" differ, the later section holds.
 - **Builds on:** plan 96 (unsubscribe by mailto: a send the backend makes for one explicit click), plan 116 (forwarding: a send without a draft), plan 259 (Outlook over Graph), plan 272 (Show original), plan 97 (privacy), plan 15 (designs), plan 158 (the UI rating).
@@ -241,7 +241,7 @@ The rated screens (`docs/ui-rating.md`) are checked when building: if none shows
 
 ## What was built
 
-Nine commits on `t3/invitation-answers`: the plan; core (the parser, the REPLY, the card's view, zone arithmetic shared with plan 210); mail (the REPLY as the last alternative in both builders); the store (`invitation_events` in SQLite v101 and IndexedDB v50, the answer written in the send's transaction, conformance); the backend (`invitations.read` / `invitations.answer`, renderer only); the reader's card; and three commits of fixes from Codex's two code review rounds. The plan was numbered 458, 459 and 460 in turn while other work took those numbers on main; it landed as 463.
+Twelve commits on `t3/invitation-answers`: the plan; core (the parser, the REPLY, the card's view, zone arithmetic shared with plan 210); mail (the REPLY as the last alternative in both builders); the store (`invitation_events` in SQLite v101 and IndexedDB v50, the answer written in the send's transaction, conformance); the backend (`invitations.read` / `invitations.answer`, renderer only); the reader's card; three commits of fixes from Codex's two code review rounds; this write-up; the phone's worker bundles regenerated; and the renumbering. The plan was numbered 458, 459, 460 and 463 in turn while other work took those numbers on main; it landed as 464.
 
 Where it differs from the design above:
 
@@ -290,7 +290,7 @@ Review rounds stop here: what's left is rare.
 
 ## Checks
 
-- Unit: core (ics, itip, invitations), mail (compose-portable, compose-wire), backend (invitations, forwarding, architecture), web (invitations, invitation-time), ai (dated: the shared zone arithmetic), db (migrations, migrations-shipped), idb (the upgrade tests), ui (source-scan); the store conformance for plan 463 on SQLite and IndexedDB.
+- Unit: core (ics, itip, invitations), mail (compose-portable, compose-wire), backend (invitations, forwarding, architecture), web (invitations, invitation-time), ai (dated: the shared zone arithmetic), db (migrations, migrations-shipped), idb (the upgrade tests), ui (source-scan); the store conformance for plan 464 on SQLite and IndexedDB.
 - e2e `invitations.spec.ts` (macOS): the iCloud card's details, Accept, the REPLY read off the captured SMTP message, a reload keeping it, Decline, the same answer again sending nothing, the full view answered by the keyboard, Gmail's details-only card; axe in light and dark.
 - Perf: `ics.perf.test.ts`, the largest part the caps allow at p50 3.5 ms and 334 moved instances at 1.3 ms (≤ 5 ms each); `migrations.perf.test.ts`, v101 within its second.
 - Screenshots in light and dark, macOS and Atelier, looked at.

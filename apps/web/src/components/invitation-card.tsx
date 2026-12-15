@@ -12,7 +12,7 @@ const ANSWER_LABEL = { accepted: "invitation.accept", tentative: "invitation.may
 const URL = /\bhttps?:\/\/[^\s<>"]+/i;
 
 /**
- * Plan 463: above a message's body, what it invites you to (what, when, where, who) and, where an email answer is the
+ * Plan 464: above a message's body, what it invites you to (what, when, where, who) and, where an email answer is the
  * one that counts, Accept, Maybe and Decline. An answer can't be taken back, only changed (as Mail and Calendar): a
  * pick sends at once, and picking another later sends that. Nothing here until the message has a calendar part.
  */

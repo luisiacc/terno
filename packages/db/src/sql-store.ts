@@ -1207,7 +1207,7 @@ export class SqlMailStore implements MailStore {
         assertScheduledShare(this.db, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.db, p.shared);
         if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
-        // plan 463: an answer overtaken, or sent already, goes no further
+        // plan 464: an answer overtaken, or sent already, goes no further
         if (p.invitation) checkAnswer(sqlInvitationRows(this.db), p.accountId, p.invitation.answer);
         const account = getAccount(this.db, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
@@ -2068,7 +2068,7 @@ export class SqlMailStore implements MailStore {
     newest: async (threadIds) => newestLinked(this.db, threadIds),
   };
 
-  // plan 463
+  // plan 464
   readonly invitations: MailStore["invitations"] = {
     get: async (accountId, keys) => invitationRecords(this.db, accountId, keys),
     noteSeen: async (accountId, revisions) => this.db.tx(() => noteSeenRows(sqlInvitationRows(this.db), accountId, revisions)),
