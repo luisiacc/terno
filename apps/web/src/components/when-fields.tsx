@@ -135,11 +135,12 @@ function InRow({ when, testPrefix }: { when: ReturnType<typeof useWhen>; testPre
   };
   // the unit's words agree with the count; with none (today), the plural ("In – days")
   const units = DAY_UNITS.map((u) => ({ value: u, label: t(`when.unit.${u}`, { count: shown?.count ?? 0 }) }));
-  const trigger = "font-normal";
+  // words in the sentence, not fields: the date and time below are the fields (owner: four boxes read as a form)
+  const word = "gap-1 pr-1.5 [&_svg]:size-3.5";
   const parts = rich<"when.in", ReactNode>("when.in", {
     count: () => (
       <Select<number> key="count" items={counts} value={shown?.count ?? null} onValueChange={(n) => n !== null && go(n, unit)}>
-        <SelectTrigger data-testid={`${testPrefix}-in-count`} aria-label={t("when.in.count")} className={cn(trigger, "min-w-15")} onKeyDownCapture={onCountKey} onBlur={() => (typed.current = { text: "", at: 0 })}>
+        <SelectTrigger look="inline" size="sm" data-testid={`${testPrefix}-in-count`} aria-label={t("when.in.count")} className={word} onKeyDownCapture={onCountKey} onBlur={() => (typed.current = { text: "", at: 0 })}>
           <SelectValue placeholder={t("when.in.none")} className="tabular" />
         </SelectTrigger>
         <SelectContent align="start">
@@ -157,7 +158,7 @@ function InRow({ when, testPrefix }: { when: ReturnType<typeof useWhen>; testPre
           if (next) go(next.count, next.unit);
           else if (u) setUnit(u);
         }}>
-        <SelectTrigger data-testid={`${testPrefix}-in-unit`} aria-label={t("when.in.unit")} className={cn(trigger, "min-w-26 flex-1")}>
+        <SelectTrigger look="inline" size="sm" data-testid={`${testPrefix}-in-unit`} aria-label={t("when.in.unit")} className={word}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent align="start">
@@ -171,7 +172,7 @@ function InRow({ when, testPrefix }: { when: ReturnType<typeof useWhen>; testPre
     ),
   });
   return (
-    <div role="group" aria-label={t("when.in.label")} className="flex items-center gap-1.5 text-sm" data-testid={`${testPrefix}-in`}>
+    <div role="group" aria-label={t("when.in.label")} className="flex h-8 items-center gap-1 text-sm" data-testid={`${testPrefix}-in`}>
       {parts.map((p, i) =>
         typeof p !== "string" ? p : p.trim() === "" ? null : (
           // the words line up with the rows' text above (their 8 px inset) when they lead

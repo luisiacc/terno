@@ -44,22 +44,35 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
   )
 }
 
+/** The select (plan 118): drawn as the secondary button, its value in medium weight; unavailable, the field wash under its
+ * border with muted text (plan 125, no opacity) */
+const TRIGGER_FIELD =
+  "rounded-lg border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) py-2 pr-2 pl-2.5 shadow-(--depth-raised) [text-shadow:var(--emboss)] hover:border-(--depth-edge-firm) hover:bg-muted disabled:bg-field disabled:bg-none disabled:shadow-none aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-[size=sm]:rounded-[min(var(--radius-md),10px)]"
+
+/**
+ * Plan 469: a word inside a sentence ("In 2 weeks"): no border or shadow, a flat muted fill (the foreground on muted, a
+ * checked pair; Codex review), so the words read as one line and only the field beside them is a field
+ */
+const TRIGGER_INLINE =
+  "rounded-md bg-muted px-2 text-foreground hover:bg-[color-mix(in_oklab,var(--muted),var(--foreground)_6%)] data-popup-open:bg-[color-mix(in_oklab,var(--muted),var(--foreground)_6%)] disabled:bg-field"
+
 function SelectTrigger({
   className,
   size = "default",
+  look = "field",
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & {
   size?: "sm" | "default"
+  look?: "field" | "inline"
 }) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
-      // The select (plan 118): drawn as the secondary button, its value in medium weight; unavailable, the field wash
-      // under its border with muted text (plan 125, no opacity)
       className={cn(
-        "group/select-trigger flex w-fit items-center justify-between gap-1.5 rounded-lg border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) py-2 pr-2 pl-2.5 text-sm font-medium whitespace-nowrap shadow-(--depth-raised) [text-shadow:var(--emboss)] transition-colors hover:border-(--depth-edge-firm) hover:bg-muted outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-field disabled:bg-none disabled:text-muted-foreground disabled:shadow-none aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-placeholder data-[size=default]:h-8 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
+        "group/select-trigger flex w-fit items-center justify-between gap-1.5 text-sm font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground data-placeholder:text-placeholder data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
+        look === "inline" ? TRIGGER_INLINE : TRIGGER_FIELD,
         className
       )}
       {...props}

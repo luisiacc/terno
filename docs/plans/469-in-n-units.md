@@ -86,3 +86,7 @@ Second round (on the fixes):
 6. **Digits survived leaving the count:** 1, Tab away and back, then 2 gave 12. What was typed is forgotten on blur, and the bell scenario covers it.
 
 Not changed: `inbox-scan.spec.ts`'s Review test is flaky at its later search-help step ("element is not stable") in Lumen and Relief on a loaded machine, unchanged main included (1 of 4 runs).
+
+## Owner: “it looks weird” (2026-12-15)
+
+The first build drew the count and unit as two field selects, with the unit stretched to the edge. Above the date and time, that made four boxes in two rows that split at different points, with “In” floating in the gutter, so it read as a form. The row is now a sentence: “In” and the two choices as words in it (`SelectTrigger look="inline"`: a flat muted fill, the foreground on muted, a checked contrast pair (Codex review), no border or shadow, a 14 px chevron, at the row's 32 px line). Only the date and time are fields. It's noted as a deviation in `packages/ui/BOARDUI.md`.
