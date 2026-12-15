@@ -4962,6 +4962,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.pro.offer.ask": "It’s in there somewhere.",
   "mobile.pro.offer.ask.fix": "Ask your mail. The answer shows the emails it came from.",
   "mobile.pro.offer.terms": "Terno Pro, {price} a month, renews automatically. Cancel anytime in your Apple Account’s subscriptions.",
+  "mobile.pro.offer.termsYearly": "Terno Pro, {price} billed yearly ({month} a month), renews automatically. Cancel anytime in your Apple Account’s subscriptions.",
+  "mobile.pro.offer.termsYearlyPlain": "Terno Pro, {price} billed yearly, renews automatically. Cancel anytime in your Apple Account’s subscriptions.",
   "mobile.pro.signOut.body": "This iPhone stops using Pro until you sign in again. Your mail stays here.",
   "mobile.pro.signOutFailed": "Couldn’t sign out: {error}",
   "mobile.pro.dataLocal": "Everything else stays on this iPhone: your mailbox, search and settings.",

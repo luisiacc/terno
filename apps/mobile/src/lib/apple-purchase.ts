@@ -1,4 +1,4 @@
-import type { AppleOutcome, ApplePurchaseFlow } from "@terno/client/apple-purchase";
+import type { AppleInterval, AppleOutcome, ApplePurchaseFlow } from "@terno/client/apple-purchase";
 import type { Key } from "@terno/i18n";
 
 /**
@@ -15,13 +15,14 @@ export interface AppleResult {
 
 /**
  * Runs Get Pro or Restore Purchases and gives back what it came to, once, from the flow's own state: a flow disposed while
- * it ran (the screen's offer gone as the plan changed, plan 386 Astra's review 3) still answers. Null when nothing ran
+ * it ran (the screen's offer gone as the plan changed, plan 386 Astra's review 3) still answers. Get Pro buys the length
+ * chosen (plan 461). Null when nothing ran
  * (one is already running, or the flow is disposed).
  */
-export async function appleAct(flow: ApplePurchaseFlow, action: "buy" | "restore"): Promise<AppleResult | null> {
+export async function appleAct(flow: ApplePurchaseFlow, action: "buy" | "restore", interval: AppleInterval = "month"): Promise<AppleResult | null> {
   const before = flow.state();
   if (before.busy) return null;
-  const running = action === "buy" ? flow.buy() : flow.restore();
+  const running = action === "buy" ? flow.buy(interval) : flow.restore();
   // a flow that started publishes a new state at once (busy); one that didn't leaves it as it was
   if (flow.state() === before) return null;
   await running;

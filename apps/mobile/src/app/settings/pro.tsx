@@ -1,4 +1,4 @@
-import { appleOfferView } from "@terno/client/apple-purchase";
+import { appleOfferView, type AppleInterval } from "@terno/client/apple-purchase";
 import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
 import { Stack, usePreventRemove, useRouter } from "expo-router";
@@ -14,7 +14,7 @@ import { offerButtons } from "../../lib/pro-offer";
 import { useApplePurchase } from "../../lib/use-apple-purchase";
 import { palettes } from "../../theme";
 import { PrimaryButton } from "../../ui/primary-button";
-import { OfferLine, OfferLinks, OfferTerms, OfferTextButton, ProOfferPage } from "../../ui/pro-offer";
+import { OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "../../ui/pro-offer";
 import { snack } from "../../ui/snack-store";
 
 /**
@@ -57,14 +57,14 @@ export default function ProOffer() {
   });
 
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
-  const price = state?.product?.displayPrice ?? null;
+  const price = state?.products.month?.displayPrice ?? null;
   const { getPro, waiting, why } = offerButtons(view, price, busy, "settings");
   const said = state?.outcome && state.outcome !== "pro" ? t(APPLE_OUTCOME_LINE[state.outcome]) : null;
   const alarm = state?.outcome === "linked" || state?.outcome === "refused";
 
-  const act = async (action: "buy" | "restore") => {
+  const act = async (action: "buy" | "restore", interval: AppleInterval = "month") => {
     if (!flow) return;
-    const result = await appleAct(flow, action);
+    const result = await appleAct(flow, action, interval);
     // only Pro confirmed is felt (plan 400, Astra's review 23); pending, later and a closed sheet are silent
     if (result?.outcome === "pro") {
       haptic.success();
@@ -96,9 +96,8 @@ export default function ProOffer() {
             </>
           ) : (
             <>
-              {getPro && price ? <PrimaryButton label={busy === "buy" ? t("mobile.pro.apple.buying") : t("pro.get", { price })} busy={busy === "buy"} onPress={() => void act("buy")} /> : null}
+              {getPro && state ? <OfferBuy products={state.products} busy={busy} onBuy={(interval) => void act("buy", interval)} /> : null}
               {waiting ? <ActivityIndicator accessibilityLabel={t("mobile.loading")} style={styles.waiting} /> : null}
-              {getPro && price ? <OfferTerms price={price} /> : null}
               {why ? <OfferLine text={t(why)} /> : null}
               {said ? <OfferLine text={said} alarm={alarm} alert /> : null}
               <OfferLinks>

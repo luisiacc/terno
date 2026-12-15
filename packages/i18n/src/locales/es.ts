@@ -4893,6 +4893,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.pro.offer.ask": "Está ahí, en algún sitio.",
   "mobile.pro.offer.ask.fix": "Pregúntale a tu correo. La respuesta muestra los correos de donde sale.",
   "mobile.pro.offer.terms": "Terno Pro, {price} al mes, se renueva automáticamente. Cancela cuando quieras en las suscripciones de tu cuenta de Apple.",
+  "mobile.pro.offer.termsYearly": "Terno Pro, {price} facturado una vez al año ({month} al mes), se renueva automáticamente. Cancela cuando quieras en las suscripciones de tu cuenta de Apple.",
+  "mobile.pro.offer.termsYearlyPlain": "Terno Pro, {price} facturado una vez al año, se renueva automáticamente. Cancela cuando quieras en las suscripciones de tu cuenta de Apple.",
   "mobile.pro.signOut.body": "Este iPhone deja de usar Pro hasta que vuelvas a iniciar sesión. Tu correo se queda aquí.",
   "mobile.pro.signOutFailed": "No se pudo cerrar la sesión: {error}",
   "mobile.pro.dataLocal": "Todo lo demás se queda en este iPhone: tu buzón, la búsqueda y los ajustes.",

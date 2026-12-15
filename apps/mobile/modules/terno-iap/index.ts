@@ -6,7 +6,7 @@ import { NativeModule, requireOptionalNativeModule } from "expo";
  * native side isn't there (Android, a build from before it): nothing is sold, and nothing waits for StoreKit.
  */
 declare class TernoIapModule extends NativeModule<{ onTransaction: (transaction: StoreTransaction) => void }> {
-  product(id: string): Promise<StoreProduct | null>;
+  products(ids: string[]): Promise<StoreProduct[]>;
   purchase(id: string, token: string): Promise<StorePurchase>;
   unfinished(): Promise<StoreTransaction[]>;
   current(): Promise<StoreTransaction[]>;
@@ -18,7 +18,7 @@ declare class TernoIapModule extends NativeModule<{ onTransaction: (transaction:
 const native = requireOptionalNativeModule<TernoIapModule>("TernoIap");
 
 export const appStore: (AppleStore & { showManageSubscriptions(): Promise<void> }) | null = native && {
-  product: (id) => native.product(id),
+  products: (ids) => native.products(ids),
   purchase: (id, token) => native.purchase(id, token),
   unfinished: () => native.unfinished(),
   current: () => native.current(),

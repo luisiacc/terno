@@ -13,6 +13,9 @@ type Answer = { finish: boolean; state: "active" | "later" | "linked" | "ended" 
 const h = vi.hoisted(() => ({
   boot: null as unknown,
   product: null as null | (() => Promise<{ id: string; displayPrice: string } | null>),
+  /** plan 461: StoreKit's yearly product too (none: monthly alone) */
+  yearly: null as null | { id: string; displayPrice: string; price?: string; currency?: string; locale?: string; periodUnit?: string },
+  prepared: [] as unknown[],
   purchase: null as null | (() => Promise<unknown>),
   submit: null as null | (() => Promise<Answer>),
   prepare: null as null | (() => Promise<unknown>),
@@ -35,14 +38,21 @@ const h = vi.hoisted(() => ({
 }));
 h.pro = { readPlans: h.readPlans };
 h.client = {
-  call: (method: string) => {
-    if (method === "plan.applePrepare") return h.prepare ? h.prepare() : Promise.resolve({ appAccountToken: "6f1c1f4e-4a3e-4c55-9a40-6b1f0e0c9a11", productId: "app.terno.pro.monthly" });
+  call: (method: string, args?: { interval?: string }) => {
+    if (method === "plan.applePrepare") {
+      h.prepared.push(args);
+      return h.prepare ? h.prepare() : Promise.resolve({ appAccountToken: "6f1c1f4e-4a3e-4c55-9a40-6b1f0e0c9a11", productId: args?.interval === "year" ? "app.terno.pro.yearly" : "app.terno.pro.monthly" });
+    }
     if (method === "plan.appleSubmit") return h.submit!();
     return new Promise(() => {});
   },
 };
 h.store = {
-  product: (id: string) => (h.asked++, h.product ? h.product() : Promise.resolve({ id, displayPrice: "$11.99" })),
+  products: async (ids: string[]) => {
+    h.asked++;
+    const month = await (h.product ? h.product() : Promise.resolve({ id: ids[0]!, displayPrice: "$11.99", price: "11.99", currency: "USD", locale: "en-US", periodUnit: "month" }));
+    return [...(month ? [month] : []), ...(h.yearly ? [h.yearly] : [])];
+  },
   purchase: () => h.purchase!(),
   unfinished: async () => [],
   current: async () => h.current,
@@ -52,8 +62,15 @@ h.store = {
 };
 
 vi.mock("react-native", () => {
-  type P = { ref?: Ref<unknown>; children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string };
-  const aria = (p: P) => ({ ref: p.ref as Ref<HTMLElement>, "aria-label": p.accessibilityLabel, role: p.accessibilityRole === "header" ? "heading" : p.accessibilityRole === "alert" ? "alert" : undefined });
+  type P = { ref?: Ref<unknown>; children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; accessibilityState?: { checked?: boolean }; accessibilityElementsHidden?: boolean };
+  const roles: Record<string, string> = { header: "heading", alert: "alert", radio: "radio", radiogroup: "radiogroup" };
+  const aria = (p: P) => ({
+    ref: p.ref as Ref<HTMLElement>,
+    "aria-label": p.accessibilityLabel,
+    role: p.accessibilityRole ? roles[p.accessibilityRole] : undefined,
+    ...(p.accessibilityRole === "radio" ? { "aria-checked": String(!!p.accessibilityState?.checked) } : {}),
+    ...(p.accessibilityElementsHidden ? { "aria-hidden": "true" } : {}),
+  });
   return {
     Platform: {
       get OS() {
@@ -116,6 +133,8 @@ const press = (name: string) => act(async () => button(name)!.click());
 const text = () => {
   const visible = host.cloneNode(true) as HTMLElement;
   visible.querySelector("[data-testid=pro-offer-measure]")?.remove();
+  // plan 461: the other length's terms, there for their height only
+  for (const hidden of visible.querySelectorAll("[aria-hidden=true]")) hidden.remove();
   return visible.textContent ?? "";
 };
 const alert = () => host.querySelector("[role=alert]")?.textContent ?? null;
@@ -131,6 +150,8 @@ beforeEach(() => {
   root = createRoot(host);
   h.boot = { plan: free, counts: { inboxUnread: 0 } };
   h.product = null;
+  h.yearly = null;
+  h.prepared.length = 0;
   h.prepare = null;
   h.purchase = async () => ({ kind: "purchased", transaction: { id: "1", jws: "h.1.s" } });
   h.submit = async () => ({ finish: true, state: "active" });
@@ -169,6 +190,28 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     expect(text()).toContain(t("mobile.pro.apple.missing"));
     expect(button(t("mobile.pro.apple.restore"))).toBeDefined();
     expect(button(t("mobile.onboarding.pro.skip"))).toBeDefined();
+  });
+
+  it("plan 461: with StoreKit's yearly product, Monthly or Yearly above Get Pro (monthly chosen); Yearly buys yearly, its terms say so", async () => {
+    // without it: no choice, monthly as before
+    await render();
+    expect(host.querySelector("[role=radiogroup]")).toBeNull();
+    await act(() => root.unmount());
+    root = createRoot(host);
+    h.yearly = { id: "app.terno.pro.yearly", displayPrice: "$94.99", price: "94.99", currency: "USD", locale: "en-US", periodUnit: "year" };
+    await render();
+    const radios = [...host.querySelectorAll("[role=radio]")];
+    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual([t("pro.interval.month"), `${t("pro.interval.year")}, ${t("pro.interval.save", { amount: "$48.89" })}`]);
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    expect(button(GET)).toBeDefined();
+    await act(async () => (radios[1] as HTMLElement).click());
+    const yearly = t("pro.getYearly", { price: "$94.99" });
+    expect(button(yearly)).toBeDefined();
+    expect(text()).toContain(t("mobile.pro.offer.termsYearly", { price: "$94.99", month: "$7.92" }));
+    expect(text()).not.toContain(t("mobile.pro.offer.terms", { price: "$11.99" }));
+    await press(yearly);
+    expect(h.prepared).toEqual([{ interval: "year" }]);
+    expect(h.replaced).toEqual([ADD_MAIL]);
   });
 
   it("Already have Pro? and Continue without Pro open Add your mail, Back still to this step", async () => {

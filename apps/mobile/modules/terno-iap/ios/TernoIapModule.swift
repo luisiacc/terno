@@ -32,15 +32,24 @@ public final class TernoIapModule: Module {
       self.updates?.cancel()
     }
 
-    /// the product as the App Store sells it here: its localized price and period; null when StoreKit has none
-    AsyncFunction("product") { (id: String) async throws -> [String: Any]? in
-      guard let product = try await Product.products(for: [id]).first else { return nil }
-      var out: [String: Any] = ["id": product.id, "displayName": product.displayName, "displayPrice": product.displayPrice]
-      if let period = product.subscription?.subscriptionPeriod {
-        out["periodValue"] = period.value
-        out["periodUnit"] = Self.unit(period.unit)
+    /// the products as the App Store sells them here, those it has of the ids asked for, in one request (plan 461): each
+    /// one's localized price and period, and its price as a plain decimal with its currency and the storefront's locale,
+    /// so JavaScript can work out a month of the yearly price in the same money
+    AsyncFunction("products") { (ids: [String]) async throws -> [[String: Any]] in
+      try await Product.products(for: ids).map { product in
+        var out: [String: Any] = [
+          "id": product.id, "displayName": product.displayName, "displayPrice": product.displayPrice,
+          // never .formatted(): a comma-decimal locale would give JavaScript a number it can't read
+          "price": NSDecimalNumber(decimal: product.price).stringValue,
+          "currency": product.priceFormatStyle.currencyCode,
+          "locale": product.priceFormatStyle.locale.identifier(.bcp47),
+        ]
+        if let period = product.subscription?.subscriptionPeriod {
+          out["periodValue"] = period.value
+          out["periodUnit"] = Self.unit(period.unit)
+        }
+        return out
       }
-      return out
     }
 
     /// StoreKit's purchase sheet, the transaction bound to Terno's purchase by its token

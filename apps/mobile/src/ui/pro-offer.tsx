@@ -1,3 +1,4 @@
+import { appleYearlySums, type AppleInterval, type StoreProduct } from "@terno/client/apple-purchase";
 import { proSampleCast } from "@terno/client/first-run-pro-sample";
 import type { FeedRow } from "@terno/client/feed";
 import { t } from "@terno/i18n";
@@ -10,6 +11,7 @@ import { OFFER_PAINS, offerTitle, painsThatFit } from "../lib/pro-offer";
 import { metrics, SchemeLock, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ripple, showsPressed } from "./kit";
+import { PrimaryButton } from "./primary-button";
 import { feedRowText, type FeedOpenText } from "./row-text";
 import { type } from "./type";
 
@@ -151,14 +153,89 @@ function Matters() {
 }
 
 /**
- * Get Pro's terms under it (App Store 3.1.2: the subscription's name, price and length, that it renews, how it ends), and
- * what Terno AI sends: buying Pro turns it on (plan 344), so this is where the person learns it (Codex's critique, 3)
+ * Plan 461: what the offer sells, setup's and Settings' alike: Monthly or Yearly (only when StoreKit has both; monthly
+ * first, and chosen until the person picks), Get Pro for the one chosen, and its terms. Its height never changes with the
+ * choice (the taller terms hold the room), so the pains above never give way or come back as it's switched. Kept while
+ * Restore runs, only not pressable.
  */
-export function OfferTerms({ price }: { price: string }) {
+export function OfferBuy({ products, busy, onBuy }: { products: Record<AppleInterval, StoreProduct | null>; busy: "buy" | "restore" | null; onBuy: (interval: AppleInterval) => void }) {
+  const [chosen, setChosen] = useState<AppleInterval>("month");
+  const month = products.month;
+  if (!month) return null;
+  // no yearly product here (StoreKit hasn't it, or it's set up wrong): monthly alone, as before plan 461
+  const interval = products.year ? chosen : "month";
+  const sums = appleYearlySums(products);
+  const price = interval === "year" && products.year ? products.year.displayPrice : month.displayPrice;
+  return (
+    <>
+      {products.year ? <IntervalChoice value={interval} onChange={setChosen} save={sums?.save ?? null} disabled={busy !== null} /> : null}
+      <PrimaryButton label={busy === "buy" ? t("mobile.pro.apple.buying") : interval === "year" ? t("pro.getYearly", { price }) : t("pro.get", { price })} busy={busy === "buy"} disabled={busy === "restore"} onPress={() => onBuy(interval)} />
+      <View style={styles.terms}>
+        {/* both lengths' terms in one row, the one not chosen unseen: the row is as tall as the taller */}
+        <OfferTerms text={termsOf("month", products, sums)} shown={interval === "month"} first />
+        {products.year ? <OfferTerms text={termsOf("year", products, sums)} shown={interval === "year"} /> : null}
+      </View>
+    </>
+  );
+}
+
+/** a length's terms (App Store 3.1.2): the yearly price leads, a month of it after, where it can be worked out */
+function termsOf(interval: AppleInterval, products: Record<AppleInterval, StoreProduct | null>, sums: { perMonth: string } | null): string {
+  if (interval === "month" || !products.year) return t("mobile.pro.offer.terms", { price: products.month?.displayPrice ?? "" });
+  const price = products.year.displayPrice;
+  return sums ? t("mobile.pro.offer.termsYearly", { price, month: sums.perMonth }) : t("mobile.pro.offer.termsYearlyPlain", { price });
+}
+
+/**
+ * Monthly or Yearly, one capsule in halves (a radio group to VoiceOver): what a year saves under Yearly, in quiet words
+ * (the desktop's choice, pro-plan-choice.tsx)
+ */
+function IntervalChoice({ value, onChange, save, disabled }: { value: AppleInterval; onChange: (interval: AppleInterval) => void; save: string | null; disabled: boolean }) {
   const p = usePalette();
   return (
-    <Text style={[type.caption, styles.center, { color: p.ink2 }]}>
-      {t("mobile.pro.offer.terms", { price })} {t("pro.buy.ai")}
+    <View accessibilityRole="radiogroup" accessibilityLabel={t("pro.interval.label")} style={[styles.choice, { backgroundColor: p.fill }]}>
+      {(["month", "year"] as const).map((each) => {
+        const on = value === each;
+        const label = t(each === "year" ? "pro.interval.year" : "pro.interval.month");
+        const note = each === "year" && save ? t("pro.interval.save", { amount: save }) : null;
+        return (
+          <Pressable
+            {...ripple(p)}
+            key={each}
+            testID={`pro-interval-${each}`}
+            accessibilityRole="radio"
+            accessibilityLabel={note ? `${label}, ${note}` : label}
+            accessibilityState={{ checked: on, selected: on, disabled }}
+            disabled={disabled}
+            onPress={() => onChange(each)}
+            style={({ pressed }) => [styles.half, { backgroundColor: on ? `${p.accent}${CHOSEN}` : showsPressed(pressed) ? p.hair : "transparent" }, disabled && styles.dim]}
+          >
+            <Text style={[type.subhead, styles.center, { color: on ? p.accent : p.inkRead }, on && styles.strong]}>{label}</Text>
+            {note ? <Text style={[type.caption, styles.center, { color: on ? p.accent : p.ink2 }]}>{note}</Text> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** the chosen half: the accent at about 13 %, as the phone's chosen tones (write-sheet.tsx) */
+const CHOSEN = "21";
+
+/**
+ * Get Pro's terms under it (App Store 3.1.2: the subscription's name, price and length, that it renews, how it ends), and
+ * what Terno AI sends: buying Pro turns it on (plan 344), so this is where the person learns it (Codex's critique, 3).
+ * `shown` false: there for its height only (plan 461, the other length's), unseen and unheard.
+ */
+function OfferTerms({ text, shown, first = false }: { text: string; shown: boolean; first?: boolean }) {
+  const p = usePalette();
+  return (
+    <Text
+      accessibilityElementsHidden={!shown}
+      importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
+      style={[type.caption, styles.center, styles.termsText, first && styles.termsFirst, { color: p.ink2 }, !shown && styles.unseen]}
+    >
+      {text} {t("pro.buy.ai")}
     </Text>
   );
 }
@@ -225,6 +302,13 @@ const styles = StyleSheet.create({
   painsShown: { paddingTop: PAINS_TOP },
   measure: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0, gap: PAIN_GAP },
   dock: { gap: 6, paddingTop: 8 },
+  choice: { flexDirection: "row", borderRadius: 22, padding: 3, gap: 3 },
+  half: { flex: 1, minHeight: 44, borderRadius: 19, paddingVertical: 6, paddingHorizontal: 8, alignItems: "center", justifyContent: "center" },
+  // the two terms side by side, the first giving its width back: one row as tall as the taller (plan 461)
+  terms: { flexDirection: "row" },
+  termsText: { width: "100%" },
+  termsFirst: { marginRight: "-100%" },
+  unseen: { opacity: 0 },
   center: { textAlign: "center" },
   text: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 12 },
   strong: { fontWeight: "600" },

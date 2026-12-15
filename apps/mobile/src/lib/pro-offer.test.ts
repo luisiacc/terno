@@ -35,6 +35,8 @@ describe("plan 421: what the offer's buttons can do", () => {
     expect(offerButtons({ kind: "sell", missing: true }, null, null, "setup")).toEqual({ getPro: false, waiting: false, why: "mobile.pro.apple.missing" });
     expect(offerButtons({ kind: "none" }, "$11.99", "buy", "setup")).toEqual({ getPro: true, waiting: false, why: null });
     expect(offerButtons({ kind: "none" }, "$11.99", null, "setup")).toEqual({ getPro: false, waiting: false, why: null });
+    // plan 461 (Neon's review, 7): Get Pro stays (not pressable) while Restore runs, so the page doesn't change under it
+    expect(offerButtons({ kind: "sell" }, "$11.99", "restore", "setup")).toEqual({ getPro: true, waiting: false, why: null });
   });
   it("says why there's nothing to buy: a closed catalog, a purchase being confirmed, the sample mail", () => {
     expect(offerButtons({ kind: "closed" }, null, null, "setup").why).toBe("mobile.pro.closed");

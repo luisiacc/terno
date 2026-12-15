@@ -1,4 +1,5 @@
 import { proOfferEligible, type ApplePurchase, type AppleSubmitResult, type AppleSubmitState, type PlanState } from "@terno/core";
+import { t } from "@terno/i18n";
 import type { RpcLike } from "./rpc";
 
 /**
@@ -9,8 +10,17 @@ import type { RpcLike } from "./rpc";
  * left unfinished) goes the same way through `followTransactions`, at the app's root.
  */
 
-/** Terno Pro, monthly, as App Store Connect sells it (Terno's server checks the same id: cloud-protocol's APPLE_PRO_PRODUCT) */
-export const APPLE_PRO_PRODUCT_ID = "app.terno.pro.monthly";
+/** how long one App Store purchase of Pro lasts (plan 461: each its own product, in one subscription group) */
+export type AppleInterval = "month" | "year";
+
+/**
+ * Terno Pro, monthly and yearly, as App Store Connect sells them (Terno's server checks the same ids: cloud-protocol's
+ * APPLE_PRO_PRODUCTS)
+ */
+export const APPLE_PRO_PRODUCT_IDS: Readonly<Record<AppleInterval, string>> = { month: "app.terno.pro.monthly", year: "app.terno.pro.yearly" };
+
+/** the period each product must have, so a product set up wrong in App Store Connect is never sold as the other */
+const PERIOD_UNIT: Record<AppleInterval, string> = { month: "month", year: "year" };
 
 /**
  * Whether My Account offers Pro through the App Store: as the desktop offers it (`proOfferEligible`: a server, Free, no
@@ -36,8 +46,8 @@ export function appleOffered(state: PlanState | undefined, o: { demo: boolean; s
  */
 export type AppleOfferView = { kind: "sample"; price: string | null } | { kind: "sell"; price: string | null; missing: boolean } | { kind: "noStore" } | { kind: "closed" } | { kind: "confirming" } | { kind: "none" };
 
-export function appleOfferView(state: PlanState | undefined, o: { demo: boolean; storeKit: boolean }, store: Pick<ApplePurchaseState, "product" | "missing"> | null): AppleOfferView {
-  const price = o.storeKit ? (store?.product?.displayPrice ?? null) : null;
+export function appleOfferView(state: PlanState | undefined, o: { demo: boolean; storeKit: boolean }, store: Pick<ApplePurchaseState, "products" | "missing"> | null): AppleOfferView {
+  const price = o.storeKit ? (store?.products.month?.displayPrice ?? null) : null;
   if (o.demo) return { kind: "sample", price };
   if (appleOffered(state, o)) return { kind: "sell", price, missing: !price && !!store?.missing };
   if (!o.storeKit && appleOffered(state, { demo: false, storeKit: true })) return { kind: "noStore" };
@@ -60,11 +70,16 @@ export interface StoreProduct {
   displayPrice: string;
   periodValue?: number;
   periodUnit?: string;
+  /** plan 461: the price as a plain decimal ("94.99"), its ISO currency, and the storefront's locale (BCP 47) */
+  price?: string;
+  currency?: string;
+  locale?: string;
 }
 
 /** StoreKit, as the host's native module gives it */
 export interface AppleStore {
-  product(id: string): Promise<StoreProduct | null>;
+  /** the products StoreKit sells here of those asked for, in one request (plan 461) */
+  products(ids: string[]): Promise<StoreProduct[]>;
   purchase(productId: string, appAccountToken: string): Promise<StorePurchase>;
   unfinished(): Promise<StoreTransaction[]>;
   /** the subscriptions this Apple ID holds now (Restore) */
@@ -88,13 +103,13 @@ export interface RestoreMark {
 
 /** the backend's half: a purchase made ready, a transaction sent */
 export interface AppleVia {
-  prepare(): Promise<ApplePurchase>;
+  prepare(interval: AppleInterval): Promise<ApplePurchase>;
   submit(jws: string, restore?: boolean): Promise<AppleSubmitResult>;
 }
 
 export function appleVia(rpc: RpcLike): AppleVia {
   return {
-    prepare: () => rpc.call("plan.applePrepare", {}),
+    prepare: (interval) => rpc.call("plan.applePrepare", { interval }),
     submit: (jws, restore) => rpc.call("plan.appleSubmit", { jws, ...(restore ? { restore } : {}) }),
   };
 }
@@ -124,9 +139,12 @@ async function settle(store: AppleStore, via: AppleVia, transaction: StoreTransa
 export type AppleOutcome = "pro" | "pending" | "later" | "linked" | "ended" | "none" | "refused";
 
 export interface ApplePurchaseState {
-  /** the price as the App Store shows it here; null until read, or when StoreKit has no such product */
-  product: StoreProduct | null;
-  /** the product was looked for and isn't sold here (not configured, or no App Store) */
+  /**
+   * each product as the App Store shows it here; null until read, or when StoreKit has no such product (plan 461: a
+   * yearly one missing leaves monthly sold)
+   */
+  products: Record<AppleInterval, StoreProduct | null>;
+  /** the monthly product was looked for and isn't sold here (not configured, or no App Store) */
   missing: boolean;
   busy: "buy" | "restore" | null;
   outcome: AppleOutcome | null;
@@ -136,14 +154,43 @@ export interface ApplePurchaseState {
 
 export interface ApplePurchaseFlow {
   state(): ApplePurchaseState;
-  /** reads the product's price (on My Account opening) */
-  load(productId: string): Promise<void>;
-  /** Get Pro: made ready, StoreKit's sheet, sent, finished */
-  buy(): Promise<void>;
+  /** reads the products' prices (on My Account opening) */
+  load(): Promise<void>;
+  /** Get Pro for the length chosen (monthly unless said): made ready, StoreKit's sheet, sent, finished */
+  buy(interval?: AppleInterval): Promise<void>;
   /** Restore Purchases: the App Store synced, each subscription sent with Restore */
   restore(): Promise<void>;
   /** the screen went: nothing more is published */
   dispose(): void;
+}
+
+/** the product for `interval` among those StoreKit gave, only with its id and its period (one month, one year) */
+function soldAs(sold: StoreProduct[], interval: AppleInterval): StoreProduct | null {
+  const p = sold.find((s) => s.id === APPLE_PRO_PRODUCT_IDS[interval]);
+  if (!p || typeof p.displayPrice !== "string" || !p.displayPrice) return null;
+  // a host that doesn't say the period (one from before it) is taken at its id
+  if (p.periodUnit !== undefined && (p.periodUnit !== PERIOD_UNIT[interval] || (p.periodValue ?? 1) !== 1)) return null;
+  return p;
+}
+
+/**
+ * Plan 461: the yearly product's sums beside the monthly one, in the storefront's own locale and currency (as StoreKit's
+ * displayPrice is), each rounded to that currency's own minor unit: a month of the yearly price, and what a year of it
+ * saves against twelve months. Null where they can't be worked out (no yearly product, no numbers, two currencies) or
+ * where it saves nothing.
+ */
+export function appleYearlySums(products: Record<AppleInterval, StoreProduct | null>): { perMonth: string; save: string } | null {
+  const { month, year } = products;
+  const m = Number(month?.price), y = Number(year?.price);
+  if (!month || !year || !year.currency || month.currency !== year.currency || !Number.isFinite(m) || !Number.isFinite(y) || m <= 0 || y <= 0) return null;
+  let money: Intl.NumberFormat;
+  try {
+    money = new Intl.NumberFormat(year.locale || undefined, { style: "currency", currency: year.currency });
+  } catch {
+    return null;
+  }
+  const save = m * 12 - y;
+  return save > 0 ? { perMonth: money.format(y / 12), save: money.format(save) } : null;
 }
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -178,7 +225,7 @@ async function restoreHeld(store: AppleStore, via: AppleVia, mark: RestoreMark |
 }
 
 export function createApplePurchase(store: AppleStore, via: AppleVia, publish: (state: ApplePurchaseState) => void, o: { mark?: RestoreMark } = {}): ApplePurchaseFlow {
-  let state: ApplePurchaseState = { product: null, missing: false, busy: null, outcome: null, error: null };
+  let state: ApplePurchaseState = { products: { month: null, year: null }, missing: false, busy: null, outcome: null, error: null };
   let live = true;
   /** one gate for Get Pro and Restore (two taps never make two purchases) */
   let working = false;
@@ -202,17 +249,20 @@ export function createApplePurchase(store: AppleStore, via: AppleVia, publish: (
 
   return {
     state: () => state,
-    async load(productId) {
+    async load() {
       try {
-        const product = await store.product(productId);
-        set({ product, missing: !product });
+        const sold = await store.products([APPLE_PRO_PRODUCT_IDS.month, APPLE_PRO_PRODUCT_IDS.year]);
+        const products = { month: soldAs(sold, "month"), year: soldAs(sold, "year") };
+        set({ products, missing: !products.month });
       } catch {
-        set({ product: null, missing: true });
+        set({ products: { month: null, year: null }, missing: true });
       }
     },
-    buy: () =>
+    buy: (interval = "month") =>
       run("buy", async () => {
-        const ready = await via.prepare();
+        // plan 461: never a yearly purchase StoreKit didn't show a price for
+        if (interval === "year" && !state.products.year) throw new Error(t("errors.pro.yearlyUnavailable"));
+        const ready = await via.prepare(interval);
         const bought = await store.purchase(ready.productId, ready.appAccountToken);
         if (bought.kind === "cancelled") return null;
         if (bought.kind === "pending") return "pending";

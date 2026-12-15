@@ -54,6 +54,39 @@
           "winbackOffers" : [
 
           ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "94.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6740000002",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Terno AI in your email",
+              "displayName" : "Terno Pro",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "Terno AI en tu correo",
+              "displayName" : "Terno Pro",
+              "locale" : "es_ES"
+            }
+          ],
+          "productID" : "app.terno.pro.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Terno Pro Yearly",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
         }
       ]
     }

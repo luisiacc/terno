@@ -43,7 +43,10 @@ type OfferWhy = "mobile.pro.closed" | "mobile.pro.apple.missing" | "mobile.onboa
 
 /** what the offer's buttons can do, from `appleOfferView` and StoreKit's state (setup and Settings alike) */
 export interface OfferButtons {
-  /** Get Pro shows: StoreKit gave a price, and Pro is sold here (or a purchase runs, whatever the plan says meanwhile) */
+  /**
+   * Get Pro shows: StoreKit gave a price, and Pro is sold here (or a purchase runs, whatever the plan says meanwhile);
+   * plan 461: kept, not pressable, while Restore runs, so the page doesn't change under it
+   */
   getPro: boolean;
   /** StoreKit's price is still being read */
   waiting: boolean;
@@ -56,7 +59,7 @@ export interface OfferButtons {
  * Settings has (Astra's code review, 6)
  */
 export function offerButtons(view: { kind: string; missing?: boolean }, price: string | null, busy: "buy" | "restore" | null, place: "setup" | "settings"): OfferButtons {
-  const getPro = price !== null && (busy === "buy" || (busy === null && view.kind === "sell"));
+  const getPro = price !== null && (busy === "buy" || view.kind === "sell");
   const waiting = view.kind === "sell" && !price && !view.missing;
   const why: OfferWhy | null =
     getPro || busy ? null : view.kind === "closed" ? "mobile.pro.closed" : view.kind === "sell" && view.missing ? "mobile.pro.apple.missing" : view.kind === "confirming" ? (place === "setup" ? "mobile.onboarding.pro.received" : "mobile.pro.apple.later") : view.kind === "sample" ? "mobile.pro.sample.note" : null;

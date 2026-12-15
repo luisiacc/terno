@@ -1,4 +1,4 @@
-import { appleOfferView } from "@terno/client/apple-purchase";
+import { appleOfferView, type AppleInterval } from "@terno/client/apple-purchase";
 import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
 import { Stack, usePreventRemove, useRouter, type Href } from "expo-router";
@@ -16,8 +16,7 @@ import { useApplePurchase } from "../lib/use-apple-purchase";
 import { palettes, SchemeLock } from "../theme";
 import { CloseButton } from "./onboarding-stack";
 import { useOnboardingFlow } from "./onboarding-flow";
-import { PrimaryButton } from "./primary-button";
-import { OfferLine, OfferLinks, OfferTerms, OfferTextButton, ProOfferPage } from "./pro-offer";
+import { OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "./pro-offer";
 import { snack } from "./snack-store";
 
 /**
@@ -52,10 +51,10 @@ export function ProStep() {
   // what runs can't be left: the purchase's answer has a screen to come back to
   usePreventRemove(busy !== null, () => {});
 
-  const act = async (action: "buy" | "restore") => {
+  const act = async (action: "buy" | "restore", interval: AppleInterval = "month") => {
     if (!flow) return;
     setSaid(null);
-    const result = await appleAct(flow, action);
+    const result = await appleAct(flow, action, interval);
     if (!result) return;
     const next = proStepNext(result, action);
     if (next.kind === "stay") {
@@ -75,7 +74,7 @@ export function ProStep() {
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
 
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
-  const price = state?.product?.displayPrice ?? null;
+  const price = state?.products.month?.displayPrice ?? null;
   // Get Pro only with StoreKit's price, while it's sold; one running keeps its button whatever the plan says meanwhile
   const { getPro, waiting, why } = offerButtons(view, price, busy, "setup");
   const line = said ? lineText(said) : null;
@@ -93,9 +92,8 @@ export function ProStep() {
         sample={sample}
         dock={
           <>
-            {getPro && price ? <PrimaryButton label={busy === "buy" ? t("mobile.pro.apple.buying") : t("pro.get", { price })} busy={busy === "buy"} onPress={() => void act("buy")} /> : null}
+            {getPro && state ? <OfferBuy products={state.products} busy={busy} onBuy={(interval) => void act("buy", interval)} /> : null}
             {waiting ? <ActivityIndicator accessibilityLabel={t("mobile.loading")} style={styles.waiting} /> : null}
-            {getPro && price ? <OfferTerms price={price} /> : null}
             {why ? <OfferLine text={t(why)} /> : null}
             <OfferTextButton label={t("mobile.onboarding.pro.skip")} onPress={addMail} disabled={busy !== null} strong />
             {line ? <OfferLine text={line} alarm={alarm} alert /> : null}

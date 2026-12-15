@@ -1,18 +1,21 @@
 /** Plan 372: Terno Pro through StoreKit 2, framework-free (the phone's My Account and its root's transaction listener). */
 import type { AppleSubmitResult } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { APPLE_PRO_PRODUCT_ID, appleOffered, appleOfferView, appleVia, createApplePurchase, followTransactions, type AppleStore, type ApplePurchaseState, type StorePurchase, type StoreTransaction } from "./apple-purchase";
+import { APPLE_PRO_PRODUCT_IDS, appleOffered, appleOfferView, appleVia, appleYearlySums, createApplePurchase, followTransactions, type AppleStore, type ApplePurchaseState, type StoreProduct, type StorePurchase, type StoreTransaction } from "./apple-purchase";
 
-const PRODUCT = APPLE_PRO_PRODUCT_ID;
+const PRODUCT = APPLE_PRO_PRODUCT_IDS.month;
+const YEARLY = APPLE_PRO_PRODUCT_IDS.year;
+const MONTHLY_SOLD: StoreProduct = { id: PRODUCT, displayPrice: "$11.99", periodValue: 1, periodUnit: "month", price: "11.99", currency: "USD", locale: "en-US" };
+const YEARLY_SOLD: StoreProduct = { id: YEARLY, displayPrice: "$94.99", periodValue: 1, periodUnit: "year", price: "94.99", currency: "USD", locale: "en-US" };
 const TOKEN = "6f1c1f4e-4a3e-4c55-9a40-6b1f0e0c9a11";
 const tx = (id: string): StoreTransaction => ({ id, jws: `h.${id}.s` });
 
-function fakeStore(o: { purchase?: StorePurchase; current?: StoreTransaction[]; unfinished?: StoreTransaction[]; product?: boolean } = {}) {
+function fakeStore(o: { purchase?: StorePurchase; current?: StoreTransaction[]; unfinished?: StoreTransaction[]; product?: boolean; sold?: StoreProduct[] } = {}) {
   let listener: ((t: StoreTransaction) => void) | null = null;
   // as StoreKit: a finished transaction is no longer unfinished
   let waiting = [...(o.unfinished ?? [])];
   const store = {
-    product: vi.fn(async (id: string) => (o.product === false ? null : { id, displayPrice: "$11.99", periodValue: 1, periodUnit: "month" })),
+    products: vi.fn(async (ids: string[]) => (o.product === false ? [] : (o.sold ?? [MONTHLY_SOLD, YEARLY_SOLD]).filter((p) => ids.includes(p.id)))),
     purchase: vi.fn(async () => o.purchase ?? { kind: "purchased" as const, transaction: tx("1") }),
     unfinished: vi.fn(async () => waiting),
     current: vi.fn(async () => o.current ?? []),
@@ -30,7 +33,7 @@ function fakeStore(o: { purchase?: StorePurchase; current?: StoreTransaction[]; 
 
 function fakeVia(answer: (jws: string, restore?: boolean) => AppleSubmitResult | Promise<AppleSubmitResult> = () => ({ finish: true, state: "active" })) {
   return {
-    prepare: vi.fn(async () => ({ appAccountToken: TOKEN, productId: PRODUCT })),
+    prepare: vi.fn(async (interval: "month" | "year") => ({ appAccountToken: TOKEN, productId: APPLE_PRO_PRODUCT_IDS[interval] })),
     submit: vi.fn(async (jws: string, restore?: boolean) => answer(jws, restore)),
   };
 }
@@ -46,9 +49,11 @@ describe("plan 372: Get Pro through the App Store", () => {
     const { store } = fakeStore();
     const via = fakeVia();
     const { f, last } = flow(store, via);
-    await f.load(PRODUCT);
-    expect(last().product?.displayPrice).toBe("$11.99");
+    await f.load();
+    expect(store.products).toHaveBeenCalledWith([PRODUCT, YEARLY]);
+    expect(last().products.month?.displayPrice).toBe("$11.99");
     await f.buy();
+    expect(via.prepare).toHaveBeenCalledWith("month");
     expect(store.purchase).toHaveBeenCalledWith(PRODUCT, TOKEN);
     expect(via.submit).toHaveBeenCalledWith("h.1.s", false);
     expect(store.finish).toHaveBeenCalledWith("1");
@@ -102,8 +107,50 @@ describe("plan 372: Get Pro through the App Store", () => {
   it("a product the App Store doesn't sell here is missing (no price is ever made up)", async () => {
     const { store } = fakeStore({ product: false });
     const { f, last } = flow(store, fakeVia());
-    await f.load(PRODUCT);
-    expect(last()).toMatchObject({ product: null, missing: true });
+    await f.load();
+    expect(last()).toMatchObject({ products: { month: null, year: null }, missing: true });
+  });
+
+  it("plan 461: Yearly buys the yearly product; without it (not set up, or set up as another length) monthly alone is sold", async () => {
+    const { store } = fakeStore();
+    const via = fakeVia();
+    const { f, last } = flow(store, via);
+    await f.load();
+    expect(last().products.year?.displayPrice).toBe("$94.99");
+    await f.buy("year");
+    expect(via.prepare).toHaveBeenCalledWith("year");
+    expect(store.purchase).toHaveBeenCalledWith(YEARLY, TOKEN);
+    expect(last().outcome).toBe("pro");
+
+    for (const sold of [[MONTHLY_SOLD], [MONTHLY_SOLD, { ...YEARLY_SOLD, periodUnit: "month" }], [MONTHLY_SOLD, { ...YEARLY_SOLD, periodValue: 6 }]]) {
+      const only = fakeStore({ sold });
+      const v = fakeVia();
+      const one = flow(only.store, v);
+      await one.f.load();
+      expect(one.last()).toMatchObject({ products: { month: { id: PRODUCT }, year: null }, missing: false });
+      // never a yearly purchase StoreKit didn't price
+      await one.f.buy("year");
+      expect(v.prepare).not.toHaveBeenCalled();
+      expect(one.last().error).toBe("Yearly isn’t available yet. Choose monthly, or try again later.");
+    }
+    // a monthly product set up as a year isn't sold as monthly
+    const wrong = fakeStore({ sold: [{ ...MONTHLY_SOLD, periodUnit: "year" }, YEARLY_SOLD] });
+    const w = flow(wrong.store, fakeVia());
+    await w.f.load();
+    expect(w.last()).toMatchObject({ products: { month: null }, missing: true });
+  });
+
+  it("plan 461: a year's sums in the storefront's own money, to its own minor unit; none where they can't be worked out", () => {
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: YEARLY_SOLD })).toEqual({ perMonth: "$7.92", save: "$48.89" });
+    // the storefront's locale, not the app's
+    expect(appleYearlySums({ month: { ...MONTHLY_SOLD, price: "12.99", currency: "EUR", locale: "es-ES" }, year: { ...YEARLY_SOLD, price: "99.99", currency: "EUR", locale: "es-ES" } })).toEqual({ perMonth: "8,33\u00a0€", save: "55,89\u00a0€" });
+    // a currency with no minor unit
+    expect(appleYearlySums({ month: { ...MONTHLY_SOLD, price: "1800", currency: "JPY", locale: "ja-JP" }, year: { ...YEARLY_SOLD, price: "14800", currency: "JPY", locale: "ja-JP" } })).toEqual({ perMonth: "￥1,233", save: "￥6,800" });
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: null })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: undefined } })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, currency: "EUR" } })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: "200" } })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, currency: "nope" } })).toBeNull();
   });
 
   it("Restore syncs the App Store, sends each subscription as a restore, and says the best news; nothing held is none", async () => {
@@ -133,7 +180,7 @@ describe("plan 372: Get Pro through the App Store", () => {
     const { f, seen } = flow(store, fakeVia());
     f.dispose();
     await f.buy();
-    await f.load(PRODUCT);
+    await f.load();
     expect(seen).toEqual([]);
   });
 });
@@ -237,11 +284,11 @@ describe("plan 372: the backend's half", () => {
   it("calls plan.applePrepare and plan.appleSubmit (restore only when asked)", async () => {
     const call = vi.fn(async () => ({}));
     const via = appleVia({ call, on: () => () => {} } as never);
-    await via.prepare();
+    await via.prepare("year");
     await via.submit("a.b.c");
     await via.submit("a.b.c", true);
     expect(call.mock.calls).toEqual([
-      ["plan.applePrepare", {}],
+      ["plan.applePrepare", { interval: "year" }],
       ["plan.appleSubmit", { jws: "a.b.c" }],
       ["plan.appleSubmit", { jws: "a.b.c", restore: true }],
     ]);
@@ -263,8 +310,8 @@ describe("plan 372: where the App Store offer shows", () => {
 
   describe("plan 385 §4: what My Account shows of it", () => {
     const ios = { demo: false, storeKit: true };
-    const priced = { product: { id: PRODUCT, displayPrice: "$11.99" }, missing: false };
-    const missing = { product: null, missing: true };
+    const priced = { products: { month: { id: PRODUCT, displayPrice: "$11.99" }, year: null }, missing: false };
+    const missing = { products: { month: null, year: null }, missing: true };
 
     it("the sample mail: shown with StoreKit's price, never sold (plan 347 holds), even with a catalog that sells", () => {
       expect(appleOfferView(free, { demo: true, storeKit: true }, priced)).toEqual({ kind: "sample", price: "$11.99" });

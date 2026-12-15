@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
   pushed: [] as unknown[],
   readPlans: vi.fn(),
   readDevices: vi.fn(async () => {}),
-  product: vi.fn(async () => ({ id: "app.terno.pro.monthly", displayPrice: "$14.99" })),
+  products: vi.fn(async () => [{ id: "app.terno.pro.monthly", displayPrice: "$14.99" }]),
   scrollTo: vi.fn(),
   focus: vi.fn(),
   // the providers' values stay the same object from render to render, as theirs do
@@ -71,7 +71,7 @@ vi.mock("../ui/sender-icon", () => ({ SenderIcon: () => null }));
 vi.mock("../../modules/terno-iap", () => ({
   get appStore() {
     const none = async () => [];
-    h.store ??= { product: h.product, purchase: vi.fn(), unfinished: none, current: none, sync: async () => {}, finish: async () => {}, onTransaction: () => () => {}, showManageSubscriptions: async () => {} };
+    h.store ??= { products: h.products, purchase: vi.fn(), unfinished: none, current: none, sync: async () => {}, finish: async () => {}, onTransaction: () => () => {}, showManageSubscriptions: async () => {} };
     return h.storeKit ? h.store : null;
   },
 }));
@@ -139,7 +139,7 @@ describe("Pro's offer from the sample mail (plan 385 §4, plan 421; a demo never
     // nothing read from Terno's server or StoreKit for the sample mail
     expect(h.readPlans).not.toHaveBeenCalled();
     expect(h.readDevices).not.toHaveBeenCalled();
-    expect(h.product).not.toHaveBeenCalled();
+    expect(h.products).not.toHaveBeenCalled();
   });
 
   it("without StoreKit too: the page opens, with nothing to buy and no price", async () => {
