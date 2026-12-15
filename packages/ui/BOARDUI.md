@@ -91,6 +91,7 @@ Each item says what differs from BoardUI and why.
 - **Segmented control in dark (plan 160):** the chosen thumb is the field's wash, not `muted`, which sat at 1.2:1 on the track, under the tint floor.
 - **Filled fields (plans 118, 160):** the wash is the `field` token, the ink at 7 % in every palette. Plan 160 once deepened it until the field stood 1.35:1 off the list; the owner found that too dark and chose the lighter fill back (2026-11-08).
 - **Kbd:** it sits on the field wash, not on `border`. Muted text on `border` fails AA in GitHub Light and Dark.
+- **On the sidebar (plan 465):** `Button` (`surface="sidebar"`: its ghost and link), `CloseButton` (`surface`), `Kbd` and `Shortcut` (`tone`), `Input` and the combobox's field (`surface`) and `Progress` (`surface`) draw in the sidebar's own inks and fills (`sidebar-muted`, `-field`, `-ghost`, `-ring`, `-primary-ink`) rather than the page's. Each is the page's own in every palette before plan 465, so nothing moved; a palette whose sidebar isn't the page's lightness (First Snow's deep green) sets them. BoardUI has one surface.
 - **Links on the tint and in drafts:** these use `link-secondary` (ink), because the accent fails AA there.
 - **Calendar:**
   - Other months' days stay visible, muted, because a date chosen next week can fall in the next month.

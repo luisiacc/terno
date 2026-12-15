@@ -63,16 +63,16 @@ function ProOfferBox() {
           >
             {/* only the title shares its line with the × */}
             <p className="pr-6 font-medium text-balance text-sidebar-foreground">{id === "unread" ? t("pro.box.unread.title", { count: unread }) : t(`pro.box.${id}.title`)}</p>
-            <p className="mt-0.5 text-balance text-muted-foreground">{t(`pro.box.${id}.body`)}</p>
+            <p className="mt-0.5 text-balance text-sidebar-muted">{t(`pro.box.${id}.body`)}</p>
           </div>
         ))}
       </div>
-      <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={(e) => (underway ? openSettings("account") : openProOffer(e.currentTarget))}>
+      <Button variant="link" surface="sidebar" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-offer-get" onClick={(e) => (underway ? openSettings("account") : openProOffer(e.currentTarget))}>
         {t("pro.box.get")}
         <ArrowRight data-icon="inline-end" aria-hidden />
       </Button>
       <Tooltip>
-        <TooltipTrigger render={<CloseButton label={t("pro.box.dismiss")} data-testid="pro-offer-dismiss" onClick={dismiss} className="absolute top-2 right-2 focus-visible:ring-sidebar-ring" />} />
+        <TooltipTrigger render={<CloseButton label={t("pro.box.dismiss")} data-testid="pro-offer-dismiss" onClick={dismiss} className="absolute top-2 right-2" surface="sidebar" />} />
         <TooltipContent>{t("pro.box.dismiss")}</TooltipContent>
       </Tooltip>
     </div>
@@ -133,15 +133,15 @@ export function ProUpgradePrompt() {
   return (
     <div ref={card} data-testid="pro-upgrade-prompt" data-state={paused ? "paused" : "nudge"} className="relative flex shrink-0 flex-col rounded-2xl border border-sidebar-border px-3 py-2.5 text-xs">
       <p className="pr-6 font-medium text-balance text-sidebar-foreground">{title}</p>
-      <p className="mt-0.5 text-balance text-muted-foreground">{body}</p>
+      <p className="mt-0.5 text-balance text-sidebar-muted">{body}</p>
       {name && (
-        <Button variant="link" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-upgrade-prompt-see" onClick={() => openSettings("account")}>
+        <Button variant="link" surface="sidebar" size="sm" className="mt-1.5 self-start text-xs" data-testid="pro-upgrade-prompt-see" onClick={() => openSettings("account")}>
           {t("pro.prompt.see", { name })}
           <ArrowRight data-icon="inline-end" aria-hidden />
         </Button>
       )}
       <Tooltip>
-        <TooltipTrigger render={<CloseButton label={hide} data-testid="pro-upgrade-prompt-dismiss" onClick={dismiss} className="absolute top-2 right-2 focus-visible:ring-sidebar-ring" />} />
+        <TooltipTrigger render={<CloseButton label={hide} data-testid="pro-upgrade-prompt-dismiss" onClick={dismiss} className="absolute top-2 right-2" surface="sidebar" />} />
         <TooltipContent>{hide}</TooltipContent>
       </Tooltip>
     </div>

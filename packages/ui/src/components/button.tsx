@@ -35,6 +35,11 @@ const buttonVariants = cva(
         // BoardUI's secondary link, in the ink: for surfaces the accent isn't checked on (the tint, a draft)
         "link-secondary": "text-foreground underline-offset-3 hover:underline press:text-muted-foreground unavailable:opacity-50",
       },
+      // plan 465: what the button sits on (only `ghost` and `link` are drawn on the sidebar)
+      surface: {
+        page: "",
+        sidebar: "focus-visible:ring-sidebar-ring",
+      },
       size: {
         default:
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
@@ -51,6 +56,10 @@ const buttonVariants = cva(
     },
     // BoardUI's link button: text, no box
     compoundVariants: [
+      // plan 465: on the sidebar, a quiet button and a link in the sidebar's own inks and fills (the page's own in every
+      // palette before plan 465): First Snow's deep green sidebar beside a white page can't use the page's
+      { variant: "ghost", surface: "sidebar", class: "hover:bg-sidebar-ghost hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-ghost aria-expanded:text-sidebar-accent-foreground dark:hover:bg-sidebar-ghost/50 press:bg-[color-mix(in_oklab,var(--sidebar-ghost),var(--sidebar-accent-foreground)_6%)] dark:press:bg-sidebar-ghost" },
+      { variant: "link", surface: "sidebar", class: "text-sidebar-primary-ink press:text-[color-mix(in_oklab,var(--sidebar-primary-ink)_80%,var(--sidebar-accent-foreground))]" },
       { variant: ["link", "link-secondary"], class: "h-auto rounded-sm border-0 p-0 has-data-[icon=inline-end]:pr-0 has-data-[icon=inline-start]:pl-0" },
       // Plan 137: a button with words on it is a pill where the design says so (the floor is 0 elsewhere). Outline too: it
       // sits beside the primary in every dialog footer. Icon-only and quiet buttons keep the ladder
@@ -60,6 +69,7 @@ const buttonVariants = cva(
     ],
     defaultVariants: {
       variant: "default",
+      surface: "page",
       size: "default",
     },
   }
@@ -76,6 +86,7 @@ const isIcon = (node: React.ReactNode) =>
 function Button({
   className,
   variant = "default",
+  surface = "page",
   size = "default",
   loading = false,
   disabled,
@@ -106,7 +117,7 @@ function Button({
       data-slot="button"
       // plan 444: a button's tap with interface sounds on (ahead of the props: a trigger rendering a Button keeps it)
       data-ui-sound="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, surface, size, className }))}
       disabled={disabled || loading}
       focusableWhenDisabled={focusableWhenDisabled || loading}
       aria-busy={loading || undefined}

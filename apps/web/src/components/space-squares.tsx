@@ -25,7 +25,7 @@ const PITCH = 26;
 
 const SQUARE = cn(
   "flex size-5.5 shrink-0 items-center justify-center rounded-md border text-2xs font-semibold outline-none transition-[background-color,color,border-color,scale] duration-fast",
-  "border-border text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+  "border-sidebar-border text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
   "aria-pressed:border-transparent aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground aria-pressed:shadow-(--depth-nav)",
   "data-lifted:z-10 data-lifted:transition-none",
 );
@@ -35,10 +35,10 @@ const SQUARE = cn(
  * it is outlined, and the one under the pointer is the drop target (one that already has it says so, muted).
  */
 const DROP = cn(
-  "in-data-dragging-out:not-aria-pressed:border-dashed in-data-dragging-out:not-aria-pressed:border-primary/60",
-  "data-[drop-state=over]:scale-110 data-[drop-state=over]:border-solid data-[drop-state=over]:border-primary data-[drop-state=over]:bg-drop-target data-[drop-state=over]:text-sidebar-accent-foreground",
+  "in-data-dragging-out:not-aria-pressed:border-dashed in-data-dragging-out:not-aria-pressed:border-sidebar-primary/60",
+  "data-[drop-state=over]:scale-110 data-[drop-state=over]:border-solid data-[drop-state=over]:border-sidebar-primary data-[drop-state=over]:bg-drop-target data-[drop-state=over]:text-sidebar-accent-foreground",
   // (where it already is: no ring, its label at full strength)
-  "data-[drop-state=already]:border-dashed data-[drop-state=already]:border-border",
+  "data-[drop-state=already]:border-dashed data-[drop-state=already]:border-sidebar-border",
 );
 
 type Drag = { id: string; from: number; x: number; to: number; moving: boolean; el: HTMLElement; pointer: number };

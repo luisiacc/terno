@@ -133,6 +133,7 @@ export function SettingsSearch() {
         placeholder={t("settings.find.placeholder")}
         clearLabel={t("settings.find.clear")}
         data-testid="settings-find"
+        surface="sidebar"
         className="mb-3"
         fieldClassName="h-7"
       />

@@ -290,9 +290,9 @@ function NavItem({
         // plan 194 (the owner): the row a right-click menu is for, outlined while it's open, as the list outlines its row
         // (its trigger wraps the row alone; ROW_OUTLINE written out for the class scanner)
         MENU_FOR,
-        "data-[drop-state=over]:bg-drop-target data-[drop-state=over]:text-sidebar-accent-foreground data-[drop-state=over]:ring-1 data-[drop-state=over]:ring-primary data-[drop-state=over]:ring-inset",
-        "data-[drop-state=already]:bg-sidebar-accent data-[drop-state=already]:text-muted-foreground",
-        "data-[drop-state=refused]:bg-transparent data-[drop-state=refused]:text-muted-foreground",
+        "data-[drop-state=over]:bg-drop-target data-[drop-state=over]:text-sidebar-accent-foreground data-[drop-state=over]:ring-1 data-[drop-state=over]:ring-sidebar-primary data-[drop-state=over]:ring-inset",
+        "data-[drop-state=already]:bg-sidebar-accent data-[drop-state=already]:text-sidebar-muted",
+        "data-[drop-state=refused]:bg-transparent data-[drop-state=refused]:text-sidebar-muted",
       )}
     >
       <span data-slot="nav-icon" className="flex size-(--icon-nav) items-center justify-center text-sidebar-glyph transition-transform group-data-[drop-state=over]:scale-125">{icon}</span>
@@ -316,15 +316,15 @@ function NavItem({
             aria-hidden
             data-slot="nav-disclosure"
             className={cn(
-              "size-3 shrink-0 text-muted-foreground transition-[rotate,opacity] duration-fast ease-motion",
+              "size-3 shrink-0 text-sidebar-muted transition-[rotate,opacity] duration-fast ease-motion",
               expanded ? "rotate-90" : "opacity-0 group-hover:opacity-100 group-focus-reveal:opacity-100",
             )}
           />
         </span>
       )}
-      {drop === "already" && <Check aria-label={t("sidebar.alreadyHere")} className="size-3.5 text-muted-foreground" />}
+      {drop === "already" && <Check aria-label={t("sidebar.alreadyHere")} className="size-3.5 text-sidebar-muted" />}
       {count && countTone !== "hidden" ? (
-        <span data-slot="nav-count" className={cn("inline-block text-xs tabular", countTone === "unread" ? "font-semibold text-unread-ink" : "text-muted-foreground", hoverAction && "group-hover/row:invisible")}>
+        <span data-slot="nav-count" className={cn("inline-block text-xs tabular", countTone === "unread" ? "font-semibold text-sidebar-count" : "text-sidebar-muted", hoverAction && "group-hover/row:invisible")}>
           {formatNumber(count)}
         </span>
       ) : null}
@@ -351,7 +351,7 @@ function SectionTitle({ children, action }: { children: React.ReactNode; action?
   return (
     <div className="group/section mt-(--nav-section-gap) mb-0.5 flex min-h-(--nav-section-h) items-center justify-between px-2">
       {/* plan 188: a heading, so a screen reader can jump from section to section (the look is the label's) */}
-      <h2 className="type-section-label text-muted-foreground">{children}</h2>
+      <h2 className="type-section-label text-sidebar-muted">{children}</h2>
       {action}
     </div>
   );
@@ -433,12 +433,13 @@ function AskRow() {
         data-waiting={waiting !== null || undefined}
         aria-expanded={offer || undefined}
         variant="ghost"
+        surface="sidebar"
         size="sm"
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
         // the words shown lead the name, as voice control reads them, and Ask stays in it (Codex review)
         aria-label={said ? t("sidebar.askSaid", { said }) : undefined}
         aria-description={state}
-        className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-muted/50"
+        className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-sidebar-ghost/50"
         onClick={(e) => toggleAsk(e.currentTarget)}
       >
         <AiMark className="text-sidebar-glyph" />
@@ -450,7 +451,7 @@ function AskRow() {
         {/* the key is said by aria-keyshortcuts, not read into the name */}
         {keys && !flagged && !working && (
           <span aria-hidden className="shrink-0">
-            <Shortcut keys={keys} />
+            <Shortcut keys={keys} tone="sidebar" />
           </span>
         )}
       </Button>
@@ -625,7 +626,7 @@ function FavoriteRows() {
                 count={count || undefined}
                 countTone={f.view === "inbox" && inboxHidden ? "hidden" : undefined}
                 // with several accounts, whose it is, quietly (plan 23's label)
-                note={accounts.length > 1 ? <span className="min-w-0 truncate text-2xs text-muted-foreground" title={account.email}>{labels.get(account.id)?.text}</span> : undefined}
+                note={accounts.length > 1 ? <span className="min-w-0 truncate text-2xs text-sidebar-muted" title={account.email}>{labels.get(account.id)?.text}</span> : undefined}
               />
             </div>
           </FolderMenu>
@@ -682,7 +683,7 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
           releaseHeld();
           toggleMore();
         }}
-        className={cn("group/more type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-muted-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM)}
+        className={cn("group/more type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM)}
       >
         <span className="flex size-(--icon-nav) items-center justify-center">
           <ChevronDown className={cn("size-3.5 transition-transform duration-base ease-motion", !open && "-rotate-90")} />
@@ -1065,7 +1066,7 @@ function AccountFolders({
         {mounted && solo && (
           <SectionTitle
             action={
-              <button type="button" data-testid="solo-add-folder" aria-label={t("folder.add.inAccount", { account: account.displayName })} onClick={() => startCreate(account.id, null)} className="rounded p-0.5 text-muted-foreground opacity-0 group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-reveal:opacity-100">
+              <button type="button" data-testid="solo-add-folder" aria-label={t("folder.add.inAccount", { account: account.displayName })} onClick={() => startCreate(account.id, null)} className="rounded p-0.5 text-sidebar-muted opacity-0 group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-reveal:opacity-100">
                 <Plus className="size-3.5" />
               </button>
             }
@@ -1087,7 +1088,7 @@ function AccountFolders({
             ) : (
               // a parent that only groups what's under it: not a place to go
               // keyed by its full path (Codex R6: "A/X/Y" and "B/X/Z" both draw an "X")
-              <div key={r.id} data-testid="nav-own-group" className={cn("type-nav flex h-(--nav-h) items-center gap-2.5 px-2 text-muted-foreground", insetOf(r.depth, solo))}>
+              <div key={r.id} data-testid="nav-own-group" className={cn("type-nav flex h-(--nav-h) items-center gap-2.5 px-2 text-sidebar-muted", insetOf(r.depth, solo))}>
                 <span className="flex size-(--icon-nav) items-center justify-center text-sidebar-glyph">
                   <FolderIcon className="size-(--icon-nav)" />
                 </span>
@@ -1104,7 +1105,7 @@ function AccountFolders({
               revealFrom.current = cap;
               setBatches((b) => b + 1);
             }}
-            className={cn("type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-muted-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM, insetOf(0, solo))}
+            className={cn("type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM, insetOf(0, solo))}
           >
             <span className="flex size-(--icon-nav) items-center justify-center">
               <ChevronDown className="size-3.5" />
@@ -1220,9 +1221,9 @@ function RenameRow({ account, active, count, reserveEnd, onDone, home }: { accou
         onBlur={(e) => finish(e.currentTarget.value, false)}
         // the field's own menu (cut, copy, paste), not the account's
         onContextMenu={(e) => e.stopPropagation()}
-        className="-mx-1 h-[calc(var(--nav-h)-6px)] min-w-0 flex-1 rounded-sm bg-background px-1 text-foreground ring-2 ring-ring outline-none"
+        className="-mx-1 h-[calc(var(--nav-h)-6px)] min-w-0 flex-1 rounded-sm bg-background px-1 text-foreground ring-2 ring-sidebar-ring outline-none"
       />
-      {count ? <span className="inline-block text-xs text-muted-foreground tabular">{formatNumber(count)}</span> : null}
+      {count ? <span className="inline-block text-xs text-sidebar-muted tabular">{formatNumber(count)}</span> : null}
     </div>
   );
 }
@@ -1321,7 +1322,7 @@ const AccountEntry = memo(function AccountEntry({
                     role="img"
                     aria-label={t("account.allInbox.badge")}
                     data-testid={`nav-account-hidden-${a.id}`}
-                    className="size-3 shrink-0 text-muted-foreground"
+                    className="size-3 shrink-0 text-sidebar-muted"
                   />
                 )
               }
@@ -1491,7 +1492,7 @@ function AccountsSection({
               type="button"
               data-testid="sidebar-add-account"
               onClick={() => setApp({ dialog: "addAccount" })}
-              className="mt-0.5 flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-sidebar-hover hover:text-sidebar-foreground"
+              className="mt-0.5 flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground"
             >
               <Plus className="size-(--icon-nav)" /> {t("sidebar.addAccount")}
             </button>
@@ -1543,7 +1544,7 @@ function SoloSidebar({ account: a, countTone }: { account: Account; countTone: C
                   data-testid="solo-back"
                   aria-label={space ? t("space.back", { name: space.name }) : t("sidebar.solo.back")}
                   onClick={() => leaveSoloKeepingFocus(a.id)}
-                  className={cn("group type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-muted-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM)}
+                  className={cn("group type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM)}
                 >
                   <span className="flex size-(--icon-nav) items-center justify-center">
                     <ArrowLeft className="size-(--icon-nav)" />
@@ -1565,7 +1566,7 @@ function SoloSidebar({ account: a, countTone }: { account: Account; countTone: C
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="type-nav-strong block truncate text-sidebar-foreground">{a.displayName}</span>
-                  {a.email !== a.displayName && <span className="block truncate text-xs text-muted-foreground">{a.email}</span>}
+                  {a.email !== a.displayName && <span className="block truncate text-xs text-sidebar-muted">{a.email}</span>}
                 </span>
               </div>
             )}
@@ -1760,7 +1761,7 @@ export function Sidebar() {
       <div data-more-below className="will-change-transform">
         <SectionTitle
           action={
-            <button type="button" data-testid="new-category" aria-label={t("sidebar.newCategory")} onClick={() => setCreating(true)} className="-my-0.5 -mr-1 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-reveal:opacity-100">
+            <button type="button" data-testid="new-category" aria-label={t("sidebar.newCategory")} onClick={() => setCreating(true)} className="-my-0.5 -mr-1 flex size-6 items-center justify-center rounded text-sidebar-muted opacity-0 group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-reveal:opacity-100">
               <Plus className="size-3.5" />
             </button>
           }
@@ -1796,7 +1797,7 @@ export function Sidebar() {
                           role="img"
                           aria-label={t("category.hiddenFromInboxBadge")}
                           data-testid={`nav-category-hidden-${c.id}`}
-                          className="size-3 shrink-0 text-muted-foreground"
+                          className="size-3 shrink-0 text-sidebar-muted"
                         />
                       )}
                       {/* plan 116: its new mail is forwarded */}
@@ -1805,7 +1806,7 @@ export function Sidebar() {
                           role="img"
                           aria-label={t("category.forward.on", { to: c.forward.addresses.map((a) => a.name || a.email).join(", ") })}
                           data-testid={`nav-category-forward-${c.id}`}
-                          className="size-3 shrink-0 text-muted-foreground"
+                          className="size-3 shrink-0 text-sidebar-muted"
                         />
                       )}
                     </>
@@ -1822,7 +1823,7 @@ export function Sidebar() {
             autoFocus
             data-testid="new-category-input"
             placeholder={t("sidebar.categoryName")}
-            className="mt-0.5 h-7 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring"
+            className="mt-0.5 h-7 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus:border-sidebar-ring focus:ring-2 focus:ring-sidebar-ring"
             onBlur={(e) => void createCategory(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") void createCategory(e.currentTarget.value);
@@ -1830,7 +1831,7 @@ export function Sidebar() {
             }}
           />
         )}
-        {categories.length === 0 && !creating && <p className="px-2 py-1 text-xs text-muted-foreground">{t("sidebar.categoriesEmpty")}</p>}
+        {categories.length === 0 && !creating && <p className="px-2 py-1 text-xs text-sidebar-muted">{t("sidebar.categoriesEmpty")}</p>}
       <CategoryTip />
       <CategoryMomentTips />
 
@@ -1885,7 +1886,7 @@ export function Sidebar() {
         <Tooltip>
           <TooltipTrigger
             render={
-              <Button data-testid="open-settings" variant="ghost" size="icon-sm" aria-label={t("common.settings")} onClick={() => openSettings()}>
+              <Button data-testid="open-settings" variant="ghost" surface="sidebar" size="icon-sm" aria-label={t("common.settings")} onClick={() => openSettings()}>
                 <Settings2 />
               </Button>
             }

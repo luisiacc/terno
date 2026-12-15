@@ -51,13 +51,13 @@ function shortcutText(keys: string, mac = IS_MAC): string {
  * The app's one way to draw a shortcut (plan 158): a binding like "mod+shift+u" or "g i" as one keycap per press
  * ("then" between two presses), in menus, the palette, tooltips, buttons and the shortcuts sheet alike.
  */
-function Shortcut({ keys, className }: { keys: string; className?: string }) {
+function Shortcut({ keys, className, tone = "page" }: { keys: string; className?: string; tone?: "page" | "sidebar" }) {
   return (
     <span data-slot="shortcut" className={cn("inline-flex items-center gap-1", className)}>
       {keys.split(" ").map((chord, i) => (
         <span key={i} className="contents">
-          {i > 0 && <span className="text-xs font-normal text-muted-foreground">{t("ui.shortcut.then")}</span>}
-          <Kbd>{chordLabel(chord)}</Kbd>
+          {i > 0 && <span className={cn("text-xs font-normal", tone === "sidebar" ? "text-sidebar-muted" : "text-muted-foreground")}>{t("ui.shortcut.then")}</span>}
+          <Kbd tone={tone}>{chordLabel(chord)}</Kbd>
         </span>
       ))}
     </span>

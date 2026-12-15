@@ -11,6 +11,11 @@ const closeButtonVariants = cva(
   "inline-flex shrink-0 items-center justify-center rounded-full bg-field text-muted-foreground transition-[background-color,color,scale,opacity] outline-none select-none hover:bg-foreground/12 hover:text-foreground press:scale-[0.96] press:bg-foreground/16 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:[--icon-line:1.5px]",
   {
     variants: {
+      // plan 465: on the sidebar, the sidebar's field and inks (the page's own in every palette before plan 465)
+      surface: {
+        page: "",
+        sidebar: "bg-sidebar-field text-sidebar-muted hover:bg-sidebar-accent-foreground/12 hover:text-sidebar-accent-foreground press:bg-sidebar-accent-foreground/16 focus-visible:ring-sidebar-ring",
+      },
       size: {
         "2xs": "size-4 [&_svg]:size-2.5",
         xs: "size-5 [&_svg]:size-3",
@@ -18,7 +23,7 @@ const closeButtonVariants = cva(
         md: "size-8 [&_svg]:size-5",
       },
     },
-    defaultVariants: { size: "xs" },
+    defaultVariants: { size: "xs", surface: "page" },
   }
 )
 
@@ -26,6 +31,7 @@ const closeButtonVariants = cva(
 function CloseButton({
   className,
   size = "xs",
+  surface = "page",
   label,
   ...props
 }: Omit<ButtonPrimitive.Props, "children"> & VariantProps<typeof closeButtonVariants> & { label?: string }) {
@@ -34,7 +40,7 @@ function CloseButton({
       data-slot="close-button"
       data-ui-sound="button"
       aria-label={label ?? t("common.close")}
-      className={cn(closeButtonVariants({ size }), className)}
+      className={cn(closeButtonVariants({ size, surface }), className)}
       {...props}
     >
       <X />

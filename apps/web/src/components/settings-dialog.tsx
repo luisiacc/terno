@@ -203,7 +203,7 @@ export function SettingsDialog() {
         <Tabs value={tab} onValueChange={(v) => setApp({ settingsTab: v as SettingsTab })} orientation="vertical" className="flex h-full min-w-0 flex-row gap-0">
           {/* macOS System Settings: a sidebar of sections with accent glyphs */}
           <nav data-dialog-handle className="hairline-r hairline-strong flex w-[180px] shrink-0 flex-col bg-sidebar px-2 pt-5 pb-3">
-            <h2 className="mb-3 px-2 text-md font-semibold tracking-tight">{t("common.settings")}</h2>
+            <h2 className="mb-3 px-2 text-md font-semibold tracking-tight text-sidebar-accent-foreground">{t("common.settings")}</h2>
             <SettingsSearch />
             {/* a 1 px gap: a hovered row's fill never runs into the selected one's */}
             <TabsList activateOnFocus className="h-auto w-full items-stretch gap-px rounded-none bg-transparent p-0 dark:bg-transparent">
@@ -218,7 +218,7 @@ export function SettingsDialog() {
                 >
                   <Icon className="size-4 text-sidebar-glyph" />
                   {label}
-                  {value === "accounts" && signIns > 0 && <KeyRound aria-hidden className="ms-auto size-[1.15em] text-muted-foreground" data-testid="tab-accounts-sign-in" />}
+                  {value === "accounts" && signIns > 0 && <KeyRound aria-hidden className="ms-auto size-[1.15em] text-sidebar-muted" data-testid="tab-accounts-sign-in" />}
                 </TabsTrigger>
               ))}
             </TabsList>

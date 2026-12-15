@@ -88,12 +88,12 @@ function Notice({ accounts }: { accounts: Account[] }) {
               />
             }
           >
-            <KeyRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <KeyRound className="size-3.5 shrink-0 text-sidebar-muted" aria-hidden />
             <span className="min-w-0 flex-1 leading-snug">
               <span className="block font-medium text-balance break-words text-sidebar-foreground" data-testid="sign-in-title">
                 {title}
               </span>
-              <span className="block text-balance break-words text-muted-foreground">{waits}</span>
+              <span className="block text-balance break-words text-sidebar-muted">{waits}</span>
             </span>
           </PopoverTrigger>
           {/* off the card, not the line inside it: its edge on the card's, the popover's 8 px clear of its hairline. On the
@@ -103,7 +103,7 @@ function Notice({ accounts }: { accounts: Account[] }) {
           </PopoverContent>
         </Popover>
         <Tooltip>
-          <TooltipTrigger render={<CloseButton label={t("signIn.later")} data-testid="sign-in-dismiss" onClick={later} className="mx-0.5 focus-visible:ring-sidebar-ring" />} />
+          <TooltipTrigger render={<CloseButton surface="sidebar" label={t("signIn.later")} data-testid="sign-in-dismiss" onClick={later} className="mx-0.5" />} />
           <TooltipContent>{t("signIn.later")}</TooltipContent>
         </Tooltip>
       </div>
@@ -158,7 +158,7 @@ export function SignInMarker({ account }: { account: Account }) {
                   aria-label={label}
                   data-testid={`sign-in-marker-${account.id}`}
                   data-sign-in-ui
-                  className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-foreground"
+                  className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-sidebar-muted outline-none hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-foreground"
                 />
               }
             />

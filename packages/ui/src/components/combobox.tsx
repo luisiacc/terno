@@ -56,19 +56,22 @@ function ComboboxInput({
   clearLabel,
   onKeyDown,
   ref,
+  surface = "page",
   ...props
 }: Omit<Autocomplete.Input.Props, "className"> & {
   className?: string
   fieldClassName?: string
   clearLabel?: string
+  /** plan 465: a search field on the sidebar (Settings'), in the sidebar's field and inks */
+  surface?: "page" | "sidebar"
   ref?: React.Ref<HTMLInputElement>
 }) {
   return (
     <div data-slot="combobox-field" className={cn("relative", className)}>
-      <Search aria-hidden className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Search aria-hidden className={cn("pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2", surface === "sidebar" ? "text-sidebar-muted" : "text-muted-foreground")} />
       <Autocomplete.Input
         ref={ref}
-        render={<Input type="text" className={cn("ps-8 pe-8", fieldClassName)} />}
+        render={<Input type="text" surface={surface} className={cn("ps-8 pe-8", fieldClassName)} />}
         onKeyDown={(e) => {
           onKeyDown?.(e)
           const input = e.currentTarget
@@ -79,7 +82,7 @@ function ComboboxInput({
         {...props}
       />
       <Autocomplete.Clear
-        render={<CloseButton size="2xs" label={clearLabel ?? t("ui.search.clear")} />}
+        render={<CloseButton size="2xs" surface={surface} label={clearLabel ?? t("ui.search.clear")} />}
         tabIndex={-1}
         // focus stays in the field while the pointer clears it
         onMouseDown={(e) => e.preventDefault()}

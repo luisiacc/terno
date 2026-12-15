@@ -73,7 +73,7 @@ function DesktopPill({ pill }: { pill: Exclude<PillModel, { kind: "hidden" } | {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <button type="button" data-testid="update-pill" data-state={pill.kind} className={cn(capsule, loud ? accent : quiet, pill.kind === "error" && "text-destructive-ink")} />
+          <button type="button" data-testid="update-pill" data-state={pill.kind} className={cn(capsule, loud ? accent : quiet, pill.kind === "error" && "text-sidebar-destructive-ink")} />
         }
       >
         {pill.kind === "available" && <ArrowDown className="size-3.5 shrink-0 text-sidebar-primary" aria-hidden />}

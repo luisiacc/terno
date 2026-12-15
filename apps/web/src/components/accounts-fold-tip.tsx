@@ -20,7 +20,7 @@ export default function AccountsFoldTip({ example, ended }: { example: Account; 
       picture={
         <TipPicture className="h-[132px]">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex h-7 w-36 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground">
+            <div className="flex h-7 w-36 items-center gap-1.5 rounded-md px-2 text-xs text-sidebar-muted">
               <span className="min-w-0 flex-1 truncate">{t("sidebar.accounts")}</span>
               <ChevronDown className="size-3 -rotate-90" />
             </div>
@@ -28,7 +28,7 @@ export default function AccountsFoldTip({ example, ended }: { example: Account; 
           </div>
           <TipMenu className="absolute top-[36px] left-10">
             <TipMenuItem icon={<Plus />} label={t("sidebar.accounts.add")} />
-            <div className="flex h-6 items-center px-2 text-xs text-muted-foreground">{t("sidebar.accounts.showWhenCollapsed")}</div>
+            <div className="flex h-6 items-center px-2 text-xs text-sidebar-muted">{t("sidebar.accounts.showWhenCollapsed")}</div>
             <TipMenuItem pointer icon={<Check />} label={example.displayName} />
           </TipMenu>
         </TipPicture>

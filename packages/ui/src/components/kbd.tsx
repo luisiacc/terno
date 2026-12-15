@@ -1,6 +1,7 @@
 import { cn } from "cn"
 
-function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
+/** `tone="sidebar"` (plan 465): a key drawn on the sidebar, on the sidebar's field in its quiet ink */
+function Kbd({ className, tone = "page", ...props }: React.ComponentProps<"kbd"> & { tone?: "page" | "sidebar" }) {
   return (
     <kbd
       data-slot="kbd"
@@ -8,6 +9,7 @@ function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
       // wash rather than BoardUI's grey: muted text on the border's fill fails AA in five palettes (contrast.ts)
       className={cn(
         "pointer-events-none inline-flex h-4.5 w-fit min-w-4.5 items-center justify-center gap-1 rounded-full bg-field px-1 font-sans text-xs font-semibold tracking-normal whitespace-nowrap text-muted-foreground tabular select-none [&_svg:not([class*='size-'])]:size-3",
+        tone === "sidebar" && "bg-sidebar-field text-sidebar-muted",
         className
       )}
       {...props}

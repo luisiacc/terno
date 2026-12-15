@@ -79,15 +79,15 @@ export function FirstSyncPill() {
           aria-expanded={open}
           aria-controls={panel}
           onClick={() => setOpen((o) => !o)}
-          className="flex w-full items-center gap-2 rounded-2xl py-1.5 pr-2 pl-2.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="flex w-full items-center gap-2 rounded-2xl py-1.5 pr-2 pl-2.5 text-left focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
           data-testid="first-sync-toggle"
         >
-          <Spinner className="size-3.5 text-muted-foreground" aria-hidden />
+          <Spinner className="size-3.5 text-sidebar-muted" aria-hidden />
           <div className="min-w-0 flex-1 leading-tight">
             <p role="status" className="truncate font-medium text-sidebar-foreground">
               {first.length ? t("firstSync.title") : t("firstSync.older")}
             </p>
-            <p className="truncate text-muted-foreground" data-testid="first-sync-detail">
+            <p className="truncate text-sidebar-muted" data-testid="first-sync-detail">
               {detail}
             </p>
           </div>
@@ -95,7 +95,7 @@ export function FirstSyncPill() {
           <ChevronDown
             aria-hidden
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,rotate] duration-fast ease-motion group-hover:opacity-100 group-has-[:focus-visible]:opacity-100",
+              "size-3.5 shrink-0 text-sidebar-muted opacity-0 transition-[opacity,rotate] duration-fast ease-motion group-hover:opacity-100 group-has-[:focus-visible]:opacity-100",
               open && "rotate-180 opacity-100",
             )}
           />
@@ -114,7 +114,7 @@ export function FirstSyncPill() {
                 return (
                   <li key={a.id} data-testid={`first-sync-account-${a.id}`}>
                     {/* the row says it short; the bar's value says it whole */}
-                    <Progress value={fraction === null ? null : fraction * 100} label={<span className="text-sidebar-foreground">{a.displayName}</span>} valueLabel={short} aria-valuetext={label}>
+                    <Progress surface="sidebar" value={fraction === null ? null : fraction * 100} label={<span className="text-sidebar-foreground">{a.displayName}</span>} valueLabel={short} aria-valuetext={label}>
                       {/* paused while the card is closed: nothing animates out of sight (idle means idle) */}
                       <div aria-hidden className={cn("sync-sheen absolute inset-y-0 left-0 w-2/5", !open && "[animation-play-state:paused]")} />
                     </Progress>

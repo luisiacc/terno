@@ -15,8 +15,11 @@ function Progress({
   children,
   "aria-label": ariaLabel,
   "aria-valuetext": valueText,
+  surface = "page",
   ...props
 }: Omit<React.ComponentProps<"div">, "role"> & {
+  /** plan 465: on the sidebar, its track and value in the sidebar's field and quiet ink */
+  surface?: "page" | "sidebar"
   value: number | null
   /** names the bar, shown above it */
   label?: React.ReactNode
@@ -33,7 +36,7 @@ function Progress({
           <span id={labelId} className="min-w-0 truncate">
             {label}
           </span>
-          <span aria-hidden className="shrink-0 text-muted-foreground tabular-nums">
+          <span aria-hidden className={cn("shrink-0 tabular-nums", surface === "sidebar" ? "text-sidebar-muted" : "text-muted-foreground")}>
             {valueLabel}
           </span>
         </div>
@@ -47,9 +50,9 @@ function Progress({
         aria-valuenow={value === null ? undefined : Math.round(value)}
         aria-valuetext={valueText}
         data-slot="progress-track"
-        className="relative h-1 w-full overflow-hidden rounded-full bg-field shadow-(--depth-well)"
+        className={cn("relative h-1 w-full overflow-hidden rounded-full shadow-(--depth-well)", surface === "sidebar" ? "bg-sidebar-field" : "bg-field")}
       >
-        <span data-slot="progress-fill" className="absolute inset-0 rounded-full bg-primary transition-transform duration-base ease-motion" style={{ transform: `translateX(${drawn - 100}%)` }} />
+        <span data-slot="progress-fill" className={cn("absolute inset-0 rounded-full transition-transform duration-base ease-motion", surface === "sidebar" ? "bg-sidebar-primary" : "bg-primary")} style={{ transform: `translateX(${drawn - 100}%)` }} />
         {children}
       </div>
     </div>

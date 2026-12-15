@@ -164,6 +164,8 @@
   --color-field: var(--field);
   /* a field's placeholder, a step lighter than secondary text so a hint never reads as typed (contrast.ts PLACEHOLDER) */
   --color-placeholder: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+  /* plan 465: the same on the sidebar (Settings' search field), from the sidebar's quiet ink */
+  --color-sidebar-placeholder: color-mix(in oklab, var(--sidebar-muted) 60%, transparent);
 
   /* shadows take the theme's shadow color (deeper in dark themes) */
   --shadow-2xs: 0 1px color-mix(in oklab, var(--shadow-color) 50%, transparent);

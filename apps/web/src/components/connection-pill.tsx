@@ -57,14 +57,14 @@ function Pill({ accounts }: { accounts: Account[] }) {
   return (
     <div className="flex shrink-0" data-testid="connection-pill" data-state={reconnecting ? "reconnecting" : "offline"}>
       <div className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-sidebar-border py-1 pr-1 pl-2.5 text-xs">
-        {reconnecting ? <Spinner className="size-3.5 text-muted-foreground" aria-hidden /> : <WifiOff className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+        {reconnecting ? <Spinner className="size-3.5 text-sidebar-muted" aria-hidden /> : <WifiOff className="size-3.5 shrink-0 text-sidebar-muted" aria-hidden />}
         <div className="min-w-0 flex-1 leading-tight">
           {/* a screen reader hears the state when it changes, never the countdown */}
           <p role="status" className="truncate font-medium text-sidebar-foreground" data-testid="connection-label">
             {title}
           </p>
           {when && (
-            <p aria-hidden className="truncate text-muted-foreground" data-testid="connection-when">
+            <p aria-hidden className="truncate text-sidebar-muted" data-testid="connection-when">
               {when}
             </p>
           )}
@@ -75,7 +75,7 @@ function Pill({ accounts }: { accounts: Account[] }) {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className={cn("shrink-0", reconnecting ? "text-muted-foreground" : "text-sidebar-foreground")}
+                className={cn("shrink-0", reconnecting ? "text-sidebar-muted" : "text-sidebar-foreground")}
                 aria-label={t("connection.retryNow")}
                 aria-disabled={reconnecting}
                 data-testid="connection-retry"

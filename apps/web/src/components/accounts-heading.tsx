@@ -50,7 +50,7 @@ export function AccountsHeading({ accounts, hidden, controls }: { accounts: read
           // the label on Categories' line (px-2, as SectionTitle); on hover the rows' fill, so it reads as something to press.
           // The fill (and the Tab ring) is a layer at least 26 px tall centred on the line (the owner: Lumen's height in
           // every style), so a style's short section line keeps its spacing and the label doesn't move
-          className="group/heading type-section-label relative isolate flex min-h-(--nav-section-h) w-full items-center gap-1.5 px-2 text-left text-muted-foreground transition-colors outline-none before:absolute before:inset-x-0 before:top-1/2 before:-z-10 before:h-[max(100%,--spacing(6.5))] before:-translate-y-1/2 before:rounded-(--nav-radius) before:transition-colors hover:text-sidebar-foreground hover:before:bg-sidebar-hover focus-visible:before:ring-2 focus-visible:before:ring-sidebar-ring"
+          className="group/heading type-section-label relative isolate flex min-h-(--nav-section-h) w-full items-center gap-1.5 px-2 text-left text-sidebar-muted transition-colors outline-none before:absolute before:inset-x-0 before:top-1/2 before:-z-10 before:h-[max(100%,--spacing(6.5))] before:-translate-y-1/2 before:rounded-(--nav-radius) before:transition-colors hover:text-sidebar-foreground hover:before:bg-sidebar-hover focus-visible:before:ring-2 focus-visible:before:ring-sidebar-ring"
         >
           <span className="min-w-0 flex-1 truncate">{t("sidebar.accounts")}</span>
           {folded && hidden > 0 && (

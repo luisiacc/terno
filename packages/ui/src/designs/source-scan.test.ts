@@ -98,10 +98,10 @@ describe("focus styles (plan 54)", () => {
 });
 
 describe("placeholders", () => {
-  it("a field's placeholder takes the placeholder ink, never the secondary text's", () => {
+  it("a field's placeholder takes the placeholder ink (or plan 465's on the sidebar), never the secondary text's", () => {
     const hits = SCANNED.flatMap((dir) =>
       files(dir).flatMap((file) =>
-        readFileSync(join(ROOT, file), "utf8").split("\n").flatMap((line, i) => (/placeholder:text-(?!placeholder\b)/.test(line) ? [`${file}:${i + 1}`] : [])),
+        readFileSync(join(ROOT, file), "utf8").split("\n").flatMap((line, i) => (/placeholder:text-(?!(?:sidebar-)?placeholder\b)/.test(line) ? [`${file}:${i + 1}`] : [])),
       ),
     );
     expect(hits).toEqual([]);

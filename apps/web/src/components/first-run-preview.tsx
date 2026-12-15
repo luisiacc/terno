@@ -70,7 +70,7 @@ function Sidebar({ design, sample }: { design: DesignDefinition; sample: SampleM
     <div className={cn(NAV, active && "type-nav-strong bg-sidebar-accent text-sidebar-accent-foreground")}>
       <span className="flex size-(--icon-nav) items-center justify-center text-sidebar-glyph">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {count ? <span className={cn("inline-block text-xs tabular", design.surfaces.inboxCount === "unread" ? "font-semibold text-unread-ink" : "text-muted-foreground")}>{formatNumber(count)}</span> : null}
+      {count ? <span className={cn("inline-block text-xs tabular", design.surfaces.inboxCount === "unread" ? "font-semibold text-sidebar-count" : "text-sidebar-muted")}>{formatNumber(count)}</span> : null}
     </div>
   );
   return (
@@ -113,7 +113,7 @@ function Sidebar({ design, sample }: { design: DesignDefinition; sample: SampleM
         {item(<Star className="size-(--icon-nav)" />, viewLabel("starred"))}
         {item(<Send className="size-(--icon-nav)" />, viewLabel("sent"))}
         <div className="mt-(--nav-section-gap) mb-0.5 flex min-h-(--nav-section-h) items-center px-2">
-          <span className="type-section-label text-muted-foreground">{t("sidebar.categories")}</span>
+          <span className="type-section-label text-sidebar-muted">{t("sidebar.categories")}</span>
         </div>
         {sample.categories.map((c) => item(<CategoryDot color={c.color} />, c.name))}
       </nav>

@@ -31,7 +31,7 @@ export function AddFolderButton({ accountId, parent, label, testId }: { accountI
               // an account's + appears under the pointer as a click opens it: the double click's second click isn't a press of it
               if (e.detail < 2) startCreate(accountId, parent);
             }}
-            className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-sidebar-muted opacity-0 outline-none group-hover/row:opacity-100 hover:bg-sidebar-accent hover:text-sidebar-foreground"
           />
         }
       >
@@ -153,11 +153,11 @@ export function FolderNameRow({
           }}
           onBlur={(e) => void finish(e.currentTarget.value, true)}
           onContextMenu={(e) => e.stopPropagation()}
-          className={cn("-mx-1 h-[calc(var(--nav-h)-6px)] min-w-0 flex-1 rounded-sm bg-background px-1 text-foreground ring-2 ring-ring outline-none", busy && "text-muted-foreground", error && "ring-destructive")}
+          className={cn("-mx-1 h-[calc(var(--nav-h)-6px)] min-w-0 flex-1 rounded-sm bg-background px-1 text-foreground ring-2 ring-sidebar-ring outline-none", busy && "text-muted-foreground", error && "ring-destructive")}
         />
       </div>
       {error && (
-        <p id={errorId} role="alert" data-testid={`${testId}-error`} className={cn("px-2 pb-1 text-xs text-destructive-ink", inset)}>
+        <p id={errorId} role="alert" data-testid={`${testId}-error`} className={cn("px-2 pb-1 text-xs text-sidebar-destructive-ink", inset)}>
           {/* under the name: past the icon and its gap */}
           <span className="block pl-6.5">{error}</span>
         </p>
