@@ -11,7 +11,7 @@ const fake = vi.hoisted(() => {
   const html = {
     dataset,
     classList: { contains: () => false },
-    animate: () => ({ finish() {}, cancel() {}, finished: new Promise(() => {}) }),
+    animate: () => ({ finish() {}, cancel() {}, finished: Promise.resolve() }),
   };
   const g = globalThis as Record<string, unknown>;
   g.window = globalThis;
@@ -20,7 +20,12 @@ const fake = vi.hoisted(() => {
   g.requestAnimationFrame = () => 0;
   g.cancelAnimationFrame = () => {};
   g.getComputedStyle = () => ({ getPropertyValue: () => "" });
+  const listeners = new Map<string, Set<() => void>>();
   const doc = {
+    addEventListener: (type: string, f: () => void) => void (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(f),
+    removeEventListener: (type: string, f: () => void) => void listeners.get(type)?.delete(f),
+    press: () => [...(listeners.get("pointerdown") ?? [])].forEach((f) => f()),
+    listeners,
     documentElement: html,
     body: { append() {} },
     // a canvas without a context: the snow ends at once (its drawing isn't this test's)
@@ -43,7 +48,7 @@ const { celebrating, finishCelebration, firstSnowfall } = await import("./index"
 const { SNOWFALL, SNOWFALL_MAX_MS } = await import("./timeline");
 const { useAppearance } = await import("~/lib/appearance");
 
-function withTransitions() {
+function withTransitions(o: { ready?: () => Promise<void>; finished?: Promise<void> } = {}) {
   fake.doc.startViewTransition = (update: () => void) => {
     const t = { update, skipped: false, ran: false };
     fake.transitions.push(t);
@@ -53,7 +58,7 @@ function withTransitions() {
       t.ran = true;
       update();
     });
-    return { ready: Promise.resolve(), finished: Promise.resolve(), skipTransition: () => void (t.skipped = true) };
+    return { ready: o.ready?.() ?? Promise.resolve(), finished: o.finished ?? Promise.resolve(), skipTransition: () => void (t.skipped = true) };
   };
 }
 
@@ -97,7 +102,8 @@ describe("the First snowfall", () => {
     await vi.advanceTimersByTimeAsync(SNOWFALL.lead);
     expect(fake.transitions).toHaveLength(1);
     expect(apply).toHaveBeenCalledTimes(1);
-    finishCelebration();
+    // nobody ends it: it ends itself by its longest
+    await vi.advanceTimersByTimeAsync(SNOWFALL_MAX_MS);
     await done;
     expect(apply).toHaveBeenCalledTimes(1);
     expect(celebrating()).toBe(false);
@@ -142,5 +148,53 @@ describe("the First snowfall", () => {
     expect(second).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(SNOWFALL.lead);
     expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it("Codex's code review: a palette painted during the lead (synced from another device) drops the change", async () => {
+    withTransitions();
+    const apply = vi.fn();
+    const done = firstSnowfall(apply, null);
+    useAppearance.setState({ themeKey: "glass-bauble-light:" });
+    await done;
+    expect(apply).not.toHaveBeenCalled();
+    expect(fake.transitions).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("Codex's code review: a press anywhere lands it at once, and the listener goes with it", async () => {
+    withTransitions();
+    const apply = vi.fn(() => useAppearance.setState({ themeKey: "first-snow-light:" }));
+    const done = firstSnowfall(apply, null);
+    expect(fake.doc.listeners.get("pointerdown")?.size).toBe(1);
+    fake.doc.press();
+    await done;
+    expect(celebrating()).toBe(false);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(fake.doc.listeners.get("pointerdown")?.size).toBe(0);
+  });
+
+  it("Codex's code review: the reveal's rules hold only while it opens, and a transition with no picture ends the run", async () => {
+    let finished!: () => void;
+    withTransitions({ finished: new Promise((r) => (finished = r)) });
+    const apply = vi.fn(() => useAppearance.setState({ themeKey: "first-snow-light:" }));
+    const done = firstSnowfall(apply, null);
+    expect(fake.html.dataset.celebratingReveal).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(SNOWFALL.lead);
+    expect(fake.html.dataset.celebratingReveal).toBe("");
+    finished();
+    await vi.advanceTimersByTimeAsync(0);
+    // the snow still falls, but a layout morph now is a plain one
+    expect(celebrating()).toBe(true);
+    expect(fake.html.dataset.celebratingReveal).toBeUndefined();
+    finishCelebration();
+    await done;
+
+    withTransitions({ ready: () => Promise.reject(new Error("skipped")) });
+    const again = firstSnowfall(vi.fn(() => useAppearance.setState({ themeKey: "first-snow-light:x" })), null);
+    await vi.advanceTimersByTimeAsync(SNOWFALL.lead);
+    await again;
+    expect(celebrating()).toBe(false);
+    expect(fake.html.dataset.celebrating).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

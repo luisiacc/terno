@@ -32,6 +32,12 @@ interface Run {
   change: (() => void) | null;
 }
 
+/**
+ * The view transition's own rules (celebrate.css) hold only while the colours open out: once the reveal has landed (or
+ * was skipped, or never got its picture) the root is a plain one again, so a layout morph meanwhile crossfades as ever.
+ */
+const REVEAL = "celebratingReveal";
+
 /** the switch playing, if one is: anything that would cross it (a second click, another palette, Undo, motion off) ends it */
 let run: Run | null = null;
 
@@ -48,6 +54,7 @@ export function finishCelebration(): void {
   for (const id of r.timers) clearTimeout(id);
   r.unsubscribe();
   r.transition?.skipTransition();
+  delete document.documentElement.dataset[REVEAL];
   // what each piece animates to is how it's drawn at rest: finished, then let go, the picture is the still scene
   for (const a of r.anims) {
     try {
@@ -78,6 +85,7 @@ export function finishCelebration(): void {
 export function firstSnowfall(apply: () => void, from: HTMLElement | null, applied?: () => void): Promise<void> {
   finishCelebration();
   const html = document.documentElement;
+  const before = useAppearance.getState().themeKey;
   const doc = document as WithTransitions;
   const change = () => {
     flushSync(apply);
@@ -92,21 +100,42 @@ export function firstSnowfall(apply: () => void, from: HTMLElement | null, appli
     const r: Run = { anims: [], timers: [], transition: null, snow: null, undo: [], unsubscribe: () => {}, ended, change };
     run = r;
     html.dataset.celebrating = "";
-    // motion turned off meanwhile, or another palette painted after ours (Undo, a pick in Settings): it ends now
+    // motion turned off meanwhile, or another palette painted after ours (Undo, a pick in Settings): it ends now. One
+    // painted before ours (a pick synced from another device during the snow's lead) supersedes the change: it's dropped
     let ours: string | null = null;
-    r.unsubscribe = useAppearance.subscribe((s) => {
-      if (run !== r) return;
+    /** our own change painting (the subscription hears it before `ours` is known) */
+    let applying = false;
+    const offAppearance = useAppearance.subscribe((s) => {
+      if (run !== r || applying) return;
+      if (ours === null && r.change !== null && s.themeKey !== before) {
+        r.change = null;
+        return finishCelebration();
+      }
       if (motionMs() === 0 || (ours !== null && s.themeKey !== ours)) finishCelebration();
     });
+    // a press anywhere (a second click on Try, a row, the reader) lands everything at once and carries on to what was
+    // pressed: the listener only ends the run, it never takes the press
+    const press = () => run === r && finishCelebration();
+    document.addEventListener("pointerdown", press, true);
+    r.unsubscribe = () => {
+      offAppearance();
+      document.removeEventListener("pointerdown", press, true);
+    };
     r.snow = snowfall(sceneColors());
     r.timers.push(
       window.setTimeout(() => {
         if (run !== r) return;
+        html.dataset[REVEAL] = "";
         const transition = doc.startViewTransition!(() => {
           // (a run ended before this frame made the change already)
           if (r.change === null) return;
           r.change = null;
-          change();
+          applying = true;
+          try {
+            change();
+          } finally {
+            applying = false;
+          }
           ours = useAppearance.getState().themeKey;
           if (run === r) build(r);
         });
@@ -117,8 +146,13 @@ export function firstSnowfall(apply: () => void, from: HTMLElement | null, appli
             const shape = (radius: number) => `circle(${radius}px at ${at.x}px ${at.y}px)`;
             r.anims.push(html.animate({ clipPath: [shape(0), shape(at.reach)] }, { duration: T.reveal, easing: EASE_IN_OUT, pseudoElement: "::view-transition-new(root)" }));
           })
-          .catch(() => {});
-        void transition.finished.catch(() => {});
+          // no picture to reveal (the browser skipped the transition, another took its place): the colours are in, so
+          // the rest lands at once rather than hanging on a reveal that never comes
+          .catch(() => run === r && finishCelebration());
+        // the reveal over, its rules go (a morph after it is a plain one)
+        void transition.finished.catch(() => {}).then(() => {
+          if (run === r) delete html.dataset[REVEAL];
+        });
         r.timers.push(
           window.setTimeout(() => {
             if (run !== r) return;
