@@ -277,3 +277,13 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 10. **`sidebar-field` was derived on its own,** so a custom palette lost its own field on the sidebar. It now defaults to `field`, and the two Christmas palettes set their own value. The generated CSS is unchanged. Test: `registry.test.ts`, which checks that a custom palette's field is its sidebar's.
 11. **"Probar Primera nevada" overflowed the 200 px sidebar.** The action now wraps. Checked by screenshots in Spanish at 200 px in Graphite, Relief and Atelier.
 12. **Skipped: custom palettes built on First Snow inherit its `--scene-*` variables.** Nothing draws with them there, because the scene renders only from the resolved theme's `scene`, which a custom theme never has. The variables have no visible effect, and excluding them would need a marker for custom themes through `theme.js` and the generator.
+
+## Dev Stuff → Show Christmas Offer (the owner, 2026-12-15)
+
+> i need a button on the dev stuff menu that shows the christmas notice on the sidebar so i can test it when i want it
+
+- **The menu item:** Dev Stuff, a local build's menu only, gains **Show Christmas Offer** / *Mostrar oferta de Navidad* (`dev.showChristmasOffer`, whitelisted with the other Dev commands).
+- **What it does:** it shows the card in any month, even after it was used or hidden this year. The card stays until it is used or hidden again.
+- **When the light palette is already First Snow or Glass Bauble,** it goes back to the style's colours first, so Try has something to switch from.
+- **What still holds:** every other rule. The window must be light (in dark a snack says the card is light-only), setup must be closed, and a Try still saving is left to finish.
+- **Codex's review** made it leave an open dialog alone, since closing it could lose an edit, and stop it showing a card that Try couldn't use.
