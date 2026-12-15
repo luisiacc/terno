@@ -215,3 +215,65 @@ Codex (read-only, 2026-12-14) made 12 points against the code. Each one is taken
 - §1's refactor (the sidebar's own inks) is approved.
 - §6's motion exception is approved, for this one animation only.
 - The switch is **A · First snowfall**: B and C are not built.
+
+## What was built
+
+On `t3/christmas-themes`, from `bf25d69cb`:
+
+| Commit | What |
+| --- | --- |
+| `09c89a5cc` | this plan and the exploration kit |
+| `e166f70aa`, `f70cb5481` | §1: the sidebar's own inks, their contrast pairs, sidebar surfaces on shared controls, and the scan |
+| `9a692b029`, `198c0a0c4` | §2–§4: the two palettes, the scenes, `themeGroups` and the December heading |
+| `2efd9522f` | First Snow's selection in Send's red |
+| `0677f4dfd`, `4ad2fc222` | §5: the First snowfall and the card |
+| `8378c932c`, `2ac7c14c4`, `2909bbc82`, `0382dfe3d` | Codex's code review |
+
+Departures from the plan:
+
+- **More sidebar tokens than §1 named.** Besides `sidebar-muted`, `sidebar-count` and `sidebar-destructive-ink` there are:
+  - `sidebar-field`: a key or field on the sidebar, defaulting to `field`;
+  - `sidebar-ghost`: a quiet button's hover, defaulting to `muted`;
+  - `sidebar-unread`: the Ask row's waiting dot, defaulting to `unread`. It is gold in First Snow, where red on the green failed 3:1.
+
+  Every built-in palette renders as before, which `registry.test.ts` holds. The new pairs that some existing palettes fail are `SIDEBAR_GROUND_PAIRS`, enforced only for the palettes with a scene.
+- **The Pro box's "Get Pro" link** now uses `sidebar-primary-ink`. That is a visible change in 8 palettes, and it also fixes link contrast that was under AA (3.82–4.44:1) on four light sidebars.
+- **First Snow's selection** is `#BE1B31`, Send's red, at the owner's request (2026-12-14: "a different red shade for the selected items, its almost not visible"). The old crimson stood 1.19:1 off the green. Plan 173's soft-selection ceiling now applies only to a light sidebar; a deep sidebar in a light palette is held as in dark mode (`contrast.test.ts`).
+- **Palette values changed from Astra's round 2:**
+  - Selections were stepped to plan 173's rules. This was before the owner's red above, and Glass Bauble still follows it.
+  - The category colours were raised to hold 3:1 on both the page and the green.
+  - AI and the control edges come from `derive()`.
+  - First Snow gained overrides for `sidebar-primary-foreground`, `sidebar-destructive-ink`, `sidebar-ghost`, `sidebar-unread` and `sidebar-field`.
+- **The card's Spanish** was a native-reading open point: "Primera nevada está puesta" and "Deshacer Primera nevada".
+
+## What Codex's code review changed
+
+Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test that fails without the fix, except 12.
+
+1. **A palette chosen during the snow's lead was overwritten** (for example, synced from another device). Two guards now drop First Snow's change instead of painting over the newer choice:
+   - Try checks that the light palette and the style are what they were at the click.
+   - `firstSnowfall` drops its change when the window's palette moves before the change is made.
+
+   Tests: `christmas-offer.test.ts` and `celebrate.test.ts`, "a palette painted during the lead".
+2. **The new-category input inherited the sidebar's near-white ink on its white field.** It now sets `text-foreground` and `placeholder:text-placeholder`. The sidebar scan holds every line on its own surface (`bg-card` or `bg-background`) to set its own ink, so this can't recur. Test: `sidebar-inks.test.ts`.
+3. **A delayed save could take z's Undo from a newer action.** Try remembers z's undo at the click. If another action registered one since (an archive during the snow), Try offers no Undo of its own and z stays with that action. Test: `christmas-offer.test.ts`.
+4. **A second press replayed Try, and a click elsewhere left the switch running.**
+   - Try is guarded while one is on its way or playing.
+   - The switch listens for a press anywhere, in the capture phase, for the run alone. A press lands everything at once without taking the press, and the listener goes on every exit.
+
+   Tests: `christmas-offer.test.ts` and `celebrate.test.ts`.
+5. **Focus rings on the sidebar were the page's** (1.48:1 on First Snow's green). A `sidebar-ground` utility in `globals.css` scopes `--ring` to `sidebar-ring` on:
+   - the app's sidebar;
+   - Settings' own sidebar;
+   - the setup preview's sidebar.
+
+   That covers rows, the menu outline (`MENU_FOR`), Settings' tabs, `ring-ring` controls and the global outline. The connection pill's retry button also got the sidebar surface. Tests:
+   - `sidebar-inks.test.ts`, which checks that each sidebar ground carries the utility;
+   - the e2e "a sidebar row reached with Tab is ringed in the sidebar's ring", which fails without the utility.
+6. **A failed Undo was used up.** Undo now throws when its save fails ("the palette wasn't saved", en and es). The shared token goes back to ready, so the same Undo is offered again with Retry. Test: `christmas-offer.test.ts`.
+7. **The view transition's rules outlived the reveal.** They now hang on `data-celebrating-reveal`, which goes when the transition finishes, so a layout morph during the remaining snow is a plain one. A `ready` that rejects (no picture to reveal) ends the run at once. The deadline test now lets the run end on its own instead of ending it itself. Test: `celebrate.test.ts`.
+8. **Eligibility kept a moment.** The date is now read each time eligibility is (`christmasOfferShownToday`). A return to the window only asks for that read again. Test: `christmas-offer.test.ts`, Dec 31 23:59 shown and Jan 1 00:01 not, with no reload.
+9. **The update pill's error hovered on the selection,** where its ink isn't checked (3.64:1 in First Snow). The error state now hovers on `sidebar-hover`, which carries the checked pair. This is a small visible change for that state in every palette. Test: `sidebar-inks.test.ts`.
+10. **`sidebar-field` was derived on its own,** so a custom palette lost its own field on the sidebar. It now defaults to `field`, and the two Christmas palettes set their own value. The generated CSS is unchanged. Test: `registry.test.ts`, which checks that a custom palette's field is its sidebar's.
+11. **"Probar Primera nevada" overflowed the 200 px sidebar.** The action now wraps. Checked by screenshots in Spanish at 200 px in Graphite, Relief and Atelier.
+12. **Skipped: custom palettes built on First Snow inherit its `--scene-*` variables.** Nothing draws with them there, because the scene renders only from the resolved theme's `scene`, which a custom theme never has. The variables have no visible effect, and excluding them would need a marker for custom themes through `theme.js` and the generator.
