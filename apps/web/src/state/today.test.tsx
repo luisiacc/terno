@@ -10,6 +10,8 @@ installToday();
 const { getApp, setApp } = await import("./app");
 const { laterWindow } = await import("~/lib/dated");
 
+// a digest lists what it counts: one with nothing listed draws no row
+const ISSUE = { threadId: 1, messageId: 1, lastDate: 0, messageCount: 1, from: "Brew", subject: "Today", line: null };
 const ai = { provider: "ollama", model: "m", local: true, needsKey: false, keys: {} };
 
 describe("the digest page's pick (plan 161)", () => {
@@ -131,7 +133,7 @@ describe("plan 210 (iteration 2): a row per item", () => {
 
 describe("plan 161, pass 2: the digest's way in", () => {
   const thread = (id: number) => ({ id, snippet: "s", fromName: "Ana" }) as never;
-  const digest = { day: "2026-10-22", state: "ready" as const, automated: false, items: [], liveIds: [1, 2], readIds: [] };
+  const digest = { day: "2026-10-22", state: "ready" as const, automated: false, items: [ISSUE], liveIds: [1, 2], readIds: [] };
   it("plan 204 (after the panel, revision 10): the open part's last row again, under no heading, no task; none without a digest", () => {
     const list: TodayList = { now: 0, counts: NO_COUNTS, digest, sections: [{ kind: "today", items: [{ id: "waiting:1", thread: thread(1), why: { kind: "waiting", wrote: true } }] }] };
     const rows = flattenToday(list, []);
@@ -304,7 +306,7 @@ describe("plan 204: Missed, Today, a day ahead and Coming up (plan 210: by day, 
     flattenToday(full(), []);
     expect(useToday.getState().rows.at(-1)).toMatchObject({ id: "dated:100", group: "coming:2026-11-20", ahead: true });
     const parcel = dated(11, "delivery", "Your parcel arrives", 13, { timed: true, h: 8 });
-    const digest = { day: day(12), state: "ready" as const, items: [], automated: true, liveIds: [] };
+    const digest = { day: day(12), state: "ready" as const, items: [ISSUE], automated: true, liveIds: [] };
     const sections: TodayList = {
       now,
       counts: NO_COUNTS,
@@ -417,7 +419,7 @@ describe("plan 204: Missed, Today, a day ahead and Coming up (plan 210: by day, 
     useToday.setState({ comingUpOpen: true });
     const visa = dated(21, "renew", "Renew the visa", 30);
     const passport = dated(22, "renew", "Renew the passport", 24);
-    const digest = { day: day(12), state: "ready" as const, items: [], automated: true, liveIds: [] };
+    const digest = { day: day(12), state: "ready" as const, items: [ISSUE], automated: true, liveIds: [] };
     const sections: TodayList = {
       now,
       counts: NO_COUNTS,
@@ -477,7 +479,7 @@ describe("plan 210: the history below the open part and the automated section, a
     const list: TodayList = {
       now: 0,
       counts: NO_COUNTS,
-      digest: { day: "2026-11-13", state: "ready", items: [], automated: true, liveIds: [], errorKind: null },
+      digest: { day: "2026-11-13", state: "ready", items: [ISSUE], automated: true, liveIds: [], errorKind: null },
       sections: [{ kind: "today", items: [{ id: "waiting:1", thread: thread(1), why: { kind: "waiting", wrote: true } }] }],
       history: { items: [line(2, 900), line(3, 800), line(4, 700, 1)], next: { at: 700, src: 0, id: 40 } },
     };
@@ -521,6 +523,19 @@ describe("plan 210: the history below the open part and the automated section, a
     expect(feed()).toEqual([["waiting:1", 1, "today"]]);
     answer.publish();
     expect(feed()).toEqual([["dated:10", 1, "history"]]);
+  });
+
+  it("a digest whose every sender was left out here draws no row (it said \"0 archived\"); one with a sender left does", () => {
+    const issue = (threadId: number, fromEmail: string) => ({ threadId, messageId: threadId, lastDate: 0, messageCount: 1, from: "Brew", fromEmail, subject: "Today", line: null });
+    const digest = { day: "2026-12-14", state: "ready" as const, items: [issue(40, "a@brew.example"), issue(41, "b@brew.example")], automated: false, liveIds: [40, 41] };
+    const digestRows = () => useToday.getState().rows.filter((r) => r.id === DIGEST_FEED_ROW).length;
+    useToday.setState({ notNewsletters: new Set(["a@brew.example"]) });
+    todayAnswer({ now: 0, counts: NO_COUNTS, digest, sections: [] }, []).publish();
+    expect(digestRows()).toBe(1);
+    useToday.setState({ notNewsletters: new Set(["a@brew.example", "b@brew.example"]) });
+    todayAnswer({ now: 0, counts: NO_COUNTS, digest, sections: [] }, []).publish();
+    expect(digestRows()).toBe(0);
+    useToday.setState({ notNewsletters: new Set() });
   });
 
   it("without a history, nothing to page", () => {

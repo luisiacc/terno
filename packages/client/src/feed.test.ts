@@ -1,13 +1,14 @@
 import { DIGEST_FEED_ROW, type DigestRow, type TodayHistoryItem, type TodayItem, type TodayList, type TodaySection } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { comingUpCount, drawn, feedRows } from "./feed";
+import { comingUpCount, digestLabel, drawn, feedRows } from "./feed";
 
 const NOW = new Date(2026, 11, 10, 9, 0).getTime();
 
 const item = (id: string, threadId: number): TodayItem => ({ id, thread: { id: threadId, fromName: "Ana", fromEmail: "ana@x.example" }, why: { kind: "reminder", dueAt: NOW } }) as unknown as TodayItem;
 const section = (kind: TodaySection["kind"], items: TodayItem[], o: Partial<TodaySection> = {}): TodaySection => ({ kind, items, ...o });
 const line = (id: string, threadId: number): TodayHistoryItem => ({ id, thread: { id: threadId }, outcome: "done", kind: "pay", text: "Pay", key: { at: NOW - 1, src: 0, id: 1 } }) as unknown as TodayHistoryItem;
-const digest = { day: "2026-12-10", state: "ready", items: [], automated: false, liveIds: [] } as unknown as DigestRow;
+const issue = (threadId: number) => ({ threadId, messageId: threadId, lastDate: NOW, messageCount: 1, from: "Morning Brew", subject: "Today", line: null });
+const digest = { day: "2026-12-10", state: "ready", items: [issue(90)], automated: false, liveIds: [90] } as unknown as DigestRow;
 
 // the backend's sections in an order the feed doesn't keep: the feed puts them in its own
 const list: TodayList = {
@@ -46,5 +47,21 @@ describe("feedRows (plan 375: the desktop's and the phone's What matters)", () =
   it("draws the pills after the open part and the digest, before what they open", () => {
     const keys = drawn(feedRows(list, { comingUpOpen: true, now: NOW }), false).map((d) => d.type);
     expect(keys).toEqual(["item", "item", "item", "item", "item", "digest", "pills", "item", "item"]);
+  });
+
+  it("draws no digest row when a ready digest lists nothing (it said \"0 archived\" and opened an empty page)", () => {
+    const empty = { ...digest, items: [], liveIds: [], readIds: [] } as DigestRow;
+    expect(feedRows({ ...list, digest: empty }, { comingUpOpen: false, now: NOW }).map((r) => r.id)).toEqual(["m", "t", "w", "d", "h", "x"]);
+    // still drawn while it's being made or has failed, each saying so
+    for (const state of ["pending", "failed"] as const) expect(feedRows({ ...list, digest: { ...empty, state } }, { comingUpOpen: false, now: NOW }).some((r) => r.id === DIGEST_FEED_ROW)).toBe(true);
+  });
+});
+
+describe("digestLabel", () => {
+  it("counts what's in the Inbox, read or not, and else every item listed as archived", () => {
+    expect(digestLabel({ ...digest, items: [issue(1), issue(2), issue(3)], liveIds: [1], readIds: [2] })).toBe("2 newsletters · today's digest");
+    // read, not archived: still in the Inbox, so counted there, never as archived
+    expect(digestLabel({ ...digest, items: [issue(1), issue(2)], liveIds: [], readIds: [1, 2] })).toBe("2 newsletters · today's digest");
+    expect(digestLabel({ ...digest, items: [issue(1), issue(2)], liveIds: [], readIds: [] })).toBe("2 archived");
   });
 });

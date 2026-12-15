@@ -145,7 +145,7 @@ export function feedRows(list: TodayList, o: FeedRowsOptions): FeedRow[] {
   rows.sort((a, b) => (comingBucket(a.group) !== null ? 1 : 0) - (comingBucket(b.group) !== null ? 1 : 0));
   // plan 204 (after the panel, revision 10): the digest is the open part's last row, under no heading of its own; plan 210
   // (iteration 4): Coming up's buckets come after it, the feed's last part before the history
-  if (list.digest) {
+  if (list.digest && digestHasRow(list.digest)) {
     const coming = rows.findIndex((r) => comingBucket(r.group) !== null);
     rows.splice(coming < 0 ? rows.length : coming, 0, { id: DIGEST_FEED_ROW, threadId: DIGEST_ROW_ID });
   }
@@ -205,9 +205,19 @@ export function drawn(rows: readonly FeedRow[], clear: boolean): Drawn[] {
 /** Plan 162 (after ai162-r02): what's still in the Inbox, read or not: the page lists them all (the row counted the unread, "1" beside 4) */
 const inInbox = (digest: DigestRow): number => digest.liveIds.length + (digest.readIds?.length ?? 0);
 
-/** What the digest's row says, and the header's way to it (plan 161). */
+/**
+ * Whether the digest has a row in the feed: while it's being made or has failed (each says so), else while it lists
+ * something. A ready digest that lists nothing (the model filed every issue under "other", every sender was left out, a
+ * space holds none of them) said "0 archived" and opened an empty page.
+ */
+export const digestHasRow = (digest: DigestRow): boolean => digest.state !== "ready" || digest.items.length > 0;
+
+/**
+ * What the digest's row says, and the header's way to it (plan 161). With nothing left in the Inbox (read ones are still
+ * there, counted), every item it lists has left it: "N archived", as the page marks them.
+ */
 export const digestLabel = (digest: DigestRow): string =>
-  digest.state === "pending" ? t("today.digest.preparing") : digest.state === "failed" ? t("today.digest.failedShort") : digest.automated ? t("today.digest.automatedRow", { count: inInbox(digest) }) : inInbox(digest) ? t("today.digest.row", { count: inInbox(digest) }) : t("today.digest.archivedRow", { count: Math.max(0, digest.items.length - (digest.readIds?.length ?? 0)) });
+  digest.state === "pending" ? t("today.digest.preparing") : digest.state === "failed" ? t("today.digest.failedShort") : digest.automated ? t("today.digest.automatedRow", { count: inInbox(digest) }) : inInbox(digest) ? t("today.digest.row", { count: inInbox(digest) }) : t("today.digest.archivedRow", { count: digest.items.length });
 
 /**
  * Plan 324: What matters' numbers said as its lead, two sentences at most, run on as one line (the owner: "lets make it one
