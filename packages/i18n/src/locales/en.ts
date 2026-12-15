@@ -810,6 +810,7 @@ const en = {
   "christmas.offer.dismiss": "Hide this",
   "christmas.on": "{name} is on",
   "christmas.undo": "Undo {name}",
+  "christmas.undoNotSaved": "the palette wasn’t saved",
   "pro.box.dismiss": "Hide this",
   "pro.get": "Get Pro · {price} a month",
   "pro.interval.label": "Billing",

@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { builtinTheme, CHRISTMAS_THEMES, themeName } from "@terno/ui/themes/registry";
 import { create } from "zustand";
 import { updateAppearance, useAppearance } from "~/lib/appearance";
-import { finishCelebration, firstSnowfall } from "~/lib/celebrate";
+import { celebrating, finishCelebration, firstSnowfall } from "~/lib/celebrate";
 import { useSetup } from "~/lib/first-run";
 import { focusFooter } from "~/lib/sidebar-footer";
 import { registerUndo, snack, useSnack, withdrawSnack } from "~/lib/snack";
@@ -26,11 +26,12 @@ function readYear(): number | null {
 }
 
 /**
- * The year it was used or hidden, and the moment eligibility was last read: reactive like the Pro box's dismissal
- * (another window hears the storage event), and `now` read again when the window comes back to view (no timer: a
- * window left open from November shows the card when it's next looked at in December).
+ * The year it was used or hidden, reactive like the Pro box's dismissal (another window hears the storage event), and a
+ * count of the window coming back to view: the date itself is read each time eligibility is (Codex's code review: a
+ * moment kept here held a December card into January), the count only asks for that read when nothing else would (no
+ * timer: a window left open from November shows the card when it's next looked at in December).
  */
-export const useChristmasOffer = create<{ year: number | null; now: number }>(() => ({ year: readYear(), now: Date.now() }));
+export const useChristmasOffer = create<{ year: number | null; seen: number }>(() => ({ year: readYear(), seen: 0 }));
 
 /** used (Try) or hidden (×): not again this year */
 export function closeChristmasOffer(now: number = Date.now()): void {
@@ -48,7 +49,7 @@ if (typeof window !== "undefined") {
     if (e.key === CHRISTMAS_OFFER_KEY || e.key === null) useChristmasOffer.setState({ year: readYear() });
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") useChristmasOffer.setState({ now: Date.now() });
+    if (document.visibilityState === "visible") useChristmasOffer.setState((s) => ({ seen: s.seen + 1 }));
   });
 }
 
@@ -73,15 +74,25 @@ export function christmasOfferShown(f: ChristmasOfferFacts): boolean {
   return !CHRISTMAS_THEMES.includes(f.lightTheme);
 }
 
+/** the rule on today's date, read now (every render asks again: never a date kept from an earlier one) */
+export function christmasOfferShownToday(f: Omit<ChristmasOfferFacts, "now">): boolean {
+  return christmasOfferShown({ ...f, now: Date.now() });
+}
+
 /** whether the card shows now (the Pro box waits while it does) */
 export function useChristmasOfferShown(): boolean {
-  const { year, now } = useChristmasOffer();
+  const year = useChristmasOffer((s) => s.year);
+  // (read so a return to the window renders again, and with it reads the date)
+  useChristmasOffer((s) => s.seen);
   const mode = useAppearance((s) => s.mode);
   const lightTheme = useApp((s) => s.settings?.lightTheme);
   const demo = useApp((s) => s.demo);
   const setup = useSetup((s) => s.open);
-  return christmasOfferShown({ now, mode, lightTheme, closedYear: year, setup, demo });
+  return christmasOfferShownToday({ mode, lightTheme, closedYear: year, setup, demo });
 }
+
+/** a Try on its way, from the click until its Undo is offered (or not): a second press is the same Try */
+let trying = false;
 
 /**
  * Try: the card goes for the year, First Snow comes in with the First snowfall (lib/celebrate), and once it's saved a
@@ -90,16 +101,33 @@ export function useChristmasOfferShown(): boolean {
  * A save that fails says so (updateAppearance's snack) and offers no Undo.
  */
 export async function tryChristmasTheme(button: HTMLElement | null): Promise<void> {
+  // pressed again while the first plays (lib/celebrate lands it on the press), or already in First Snow: nothing more
+  if (trying || celebrating()) return;
   const before = getApp().settings;
-  if (!before) return;
+  if (!before || before.lightTheme === CHRISTMAS_OFFER_THEME) return;
+  trying = true;
+  try {
+    await tryFrom(before, button);
+  } finally {
+    trying = false;
+  }
+}
+
+async function tryFrom(before: AppSettings, button: HTMLElement | null): Promise<void> {
   const previous = before.lightTheme;
   const design = before.design;
   const card = button?.closest("[data-testid=christmas-offer]") ?? null;
+  // z's undo when Try was pressed: one registered after it (an archive during the snow) is newer than ours, and keeps z
+  const zBefore = useSnack.getState().undo;
   let saved: Promise<AppSettings | null> = Promise.resolve(null);
-  let made!: () => void;
-  const changed = new Promise<void>((resolve) => (made = resolve));
-  void firstSnowfall(
+  let made!: (yes: boolean) => void;
+  const changed = new Promise<boolean>((resolve) => (made = resolve));
+  const ended = firstSnowfall(
     () => {
+      // a palette or style chosen since the click (here, or synced from another device during the snow's lead) is newer:
+      // the switch drops its own change rather than paint over it
+      const now = getApp().settings;
+      if (now?.lightTheme !== previous || now.design !== design) return;
       closeChristmasOffer();
       saved = updateAppearance({ lightTheme: CHRISTMAS_OFFER_THEME });
     },
@@ -107,22 +135,26 @@ export async function tryChristmasTheme(button: HTMLElement | null): Promise<voi
     () => {
       // the card went with the change: keys that were in it go to the footer, the next thing down
       if (card && !card.isConnected && (document.activeElement === document.body || document.activeElement === null)) focusFooter();
-      made();
+      made(true);
     },
   );
-  await changed;
+  // a run that ends without making the change (superseded) never calls `applied`
+  void ended.then(() => made(false));
+  if (!(await changed)) return;
   if (!(await saved)) return;
+  if (useSnack.getState().undo !== zBefore) return;
   const still = () => {
     const s = getApp().settings;
     return s?.lightTheme === CHRISTMAS_OFFER_THEME && s.design === design;
   };
   if (!still()) return;
   let stop = () => {};
-  const undo = registerUndo(() => {
-    stop();
-    if (!still()) return;
+  const undo = registerUndo(async () => {
+    if (!still()) return stop();
     finishCelebration();
-    return updateAppearance({ lightTheme: previous });
+    // a save that fails leaves the token ready (the shared undo), so the snack offers the same Undo again
+    if (!(await updateAppearance({ lightTheme: previous }))) throw new Error(t("christmas.undoNotSaved"));
+    stop();
   });
   const name = themeName(builtinTheme(CHRISTMAS_OFFER_THEME)!);
   const id = snack(t("christmas.on", { name }), { action: { label: t("common.undo"), name: t("christmas.undo", { name }), undo } });

@@ -799,6 +799,7 @@ const es = {
   "christmas.offer.dismiss": "Ocultar",
   "christmas.on": "{name} está puesta",
   "christmas.undo": "Deshacer {name}",
+  "christmas.undoNotSaved": "no se guardó la paleta",
   "pro.box.dismiss": "Ocultar",
   "pro.get": "Obtener Pro · {price} al mes",
   "pro.interval.label": "Facturación",

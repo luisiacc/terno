@@ -12,7 +12,7 @@ const fake = vi.hoisted(() => {
   g.addEventListener = () => {};
   g.document = { addEventListener() {}, visibilityState: "visible", activeElement: null, body: {} };
   g.localStorage = { setItem: (k: string, v: string) => void stored.set(k, v), getItem: (k: string) => stored.get(k) ?? null };
-  return { stored, saves: [] as { patch: Record<string, unknown>; resolve(v: AppSettings | null): void }[], snacks: [] as { message: string; undo: { run: () => unknown } }[], withdrawn: [] as string[] };
+  return { deferred: null as null | { apply: () => void; applied?: () => void; end: () => void }, stored, saves: [] as { patch: Record<string, unknown>; resolve(v: AppSettings | null): void }[], snacks: [] as { message: string; undo: { run: () => unknown } }[], withdrawn: [] as string[] };
 });
 
 vi.mock("~/lib/appearance", async () => {
@@ -28,13 +28,15 @@ vi.mock("~/lib/appearance", async () => {
   };
 });
 vi.mock("~/lib/celebrate", () => ({
-  // motion off: the change at once
+  // motion off: the change at once; or, with `fake.deferred` set, held until the test plays it (the snow's lead)
   firstSnowfall: (apply: () => void, _from: unknown, applied?: () => void) => {
+    if (fake.deferred) return new Promise<void>((end) => (fake.deferred = { apply, applied, end }));
     apply();
     applied?.();
     return Promise.resolve();
   },
   finishCelebration: () => {},
+  celebrating: () => false,
 }));
 vi.mock("~/lib/first-run", async () => ({ useSetup: (await import("zustand")).create(() => ({ open: false })) }));
 vi.mock("~/lib/sidebar-footer", () => ({ focusFooter: () => {} }));
@@ -59,7 +61,8 @@ vi.mock("~/lib/snack", async () => {
   };
 });
 
-const { christmasOfferShown, closeChristmasOffer, tryChristmasTheme, useChristmasOffer, CHRISTMAS_OFFER_KEY } = await import("./christmas-offer");
+const { christmasOfferShown, christmasOfferShownToday, closeChristmasOffer, tryChristmasTheme, useChristmasOffer, CHRISTMAS_OFFER_KEY } = await import("./christmas-offer");
+const { useSnack, registerUndo } = await import("~/lib/snack");
 const { getApp, setApp } = await import("~/state/app");
 
 const DEC = new Date(2026, 11, 14, 12).getTime();
@@ -152,5 +155,84 @@ describe("Try, and its Undo", () => {
       expect(fake.saves).toHaveLength(1);
       expect(getApp().settings).toEqual(later);
     }
+  });
+});
+
+/** holds the switch until the test plays it; `held()` is what it holds */
+function hold(): void {
+  fake.deferred = {} as NonNullable<typeof fake.deferred>;
+}
+const held = (): NonNullable<typeof fake.deferred> => fake.deferred!;
+
+describe("Codex's code review", () => {
+  beforeEach(() => {
+    fake.saves.length = 0;
+    fake.snacks.length = 0;
+    fake.withdrawn.length = 0;
+    fake.deferred = null;
+    useSnack.setState({ current: null, undo: null });
+    useChristmasOffer.setState({ year: null });
+  });
+
+  it("reads the date each time it's asked: a December card is gone on New Year's Day without a reload", () => {
+    const facts = { mode: "light" as const, lightTheme: "design", closedYear: null, setup: false, demo: false };
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 59));
+      expect(christmasOfferShownToday(facts)).toBe(true);
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 1));
+      expect(christmasOfferShownToday(facts)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a palette chosen during the snow's lead (here or synced) is newer: the switch drops its own change", async () => {
+    setApp({ settings: settings("design") });
+    hold();
+    const tried = tryChristmasTheme(null);
+    // another device picks Glass Bauble while the snow falls over the old colours
+    setApp({ settings: settings("glass-bauble-light") });
+    held().apply();
+    held().end();
+    await tried;
+    expect(fake.saves).toEqual([]);
+    expect(getApp().settings?.lightTheme).toBe("glass-bauble-light");
+    expect(useChristmasOffer.getState().year).toBeNull();
+  });
+
+  it("a second press while the first plays is the same Try (one save, one snack)", async () => {
+    setApp({ settings: settings("design") });
+    hold();
+    const one = tryChristmasTheme(null);
+    const two = tryChristmasTheme(null);
+    const { apply, applied, end } = held();
+    apply();
+    applied?.();
+    end();
+    fake.saves[0]!.resolve(getApp().settings);
+    await Promise.all([one, two]);
+    expect(fake.saves).toHaveLength(1);
+    expect(fake.snacks).toHaveLength(1);
+  });
+
+  it("never takes z from an action made after Try was pressed (an archive during the snow)", async () => {
+    setApp({ settings: settings("design") });
+    const tried = tryChristmasTheme(null);
+    const archive = registerUndo(() => {});
+    fake.saves[0]!.resolve(getApp().settings);
+    await tried;
+    expect(useSnack.getState().undo).toBe(archive);
+    expect(fake.snacks).toEqual([]);
+  });
+
+  it("an Undo whose save fails fails (the shared token stays ready, so Undo is offered again)", async () => {
+    setApp({ settings: settings("apple-light") });
+    const tried = tryChristmasTheme(null);
+    fake.saves[0]!.resolve(getApp().settings);
+    await tried;
+    const run = fake.snacks[0]!.undo.run() as Promise<unknown>;
+    fake.saves[1]!.resolve(null);
+    await expect(run).rejects.toThrow();
   });
 });
