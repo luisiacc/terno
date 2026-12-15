@@ -200,6 +200,21 @@ test.describe("first-run setup", () => {
     await expect(step(page)).toHaveCount(0);
   });
 
+  // plan 465, the owner: "do not show the christmass themes on that onboarding screen at all, so they get the animation"
+  test("in December, setup offers no Christmas palette; once it's done, the sidebar's card does", async ({ app: page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 14, 12));
+    await open(page);
+    await page.getByTestId("first-run-continue").click();
+    await expect(step(page)).toHaveAttribute("data-step", "look");
+    await expect(page.getByTestId("first-run-palettes-light").locator("[data-testid^=theme-card-]").first()).toBeVisible();
+    for (const id of ["first-snow-light", "glass-bauble-light"]) await expect(page.getByTestId(`theme-card-${id}`)).toHaveCount(0);
+    await expect(page.getByTestId("theme-group-christmas")).toHaveCount(0);
+    await expect(page.getByTestId("christmas-offer")).toHaveCount(0);
+    await page.getByTestId("first-run-skip").click();
+    await expect(step(page)).toHaveCount(0);
+    await expect(page.getByTestId("christmas-offer")).toBeVisible();
+  });
+
   test("the preview is a picture: nothing in it is focusable, announced or fetched", async ({ app: page }) => {
     await open(page);
     const frame = page.locator("[inert]").filter({ has: preview(page) });

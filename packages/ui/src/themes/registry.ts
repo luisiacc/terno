@@ -1343,8 +1343,16 @@ export function themeGroups(mode: ThemeMode, now: number = Date.now()): ThemeGro
   if (mode !== "light" || new Date(now).getMonth() !== 11) return [{ id: "all", themes: all }];
   return [
     { id: "christmas", themes: all.filter((t) => CHRISTMAS_THEMES.includes(t.id)) },
-    { id: "all", themes: all.filter((t) => !CHRISTMAS_THEMES.includes(t.id)) },
+    { id: "all", themes: everydayThemes(mode) },
   ];
+}
+
+/**
+ * The palettes for `mode` but the seasonal ones, in any month: setup's list (the owner, 2026-12-15: a new user meets
+ * the Christmas palettes through the sidebar's card and its First snowfall, never as a pick in setup)
+ */
+export function everydayThemes(mode: ThemeMode): Theme[] {
+  return themesFor(mode).filter((t) => !CHRISTMAS_THEMES.includes(t.id));
 }
 
 /** A custom theme over its built-in base: its tokens, then everything derived from them that it didn't set. */

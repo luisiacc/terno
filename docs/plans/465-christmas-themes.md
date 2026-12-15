@@ -388,3 +388,12 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 6. **Each hover seen to start:** the gate checks the moon's tilt, the tree's 13 baubles and the globe's 15 flakes are moving.
 7. **Separate gates:** the moon and the tree each have their own.
 
+## The owner, 2026-12-15: none in setup
+
+> when people sign up for the app for the first time, do not show the christmass themes on that onboarding screen at all, so they get the animation
+
+- **Setup's list:** the look step's palettes leave the Christmas ones out, in any month. There's no heading or group, and the palettes aren't at the end of the list either. The list is `everydayThemes(mode)` in the registry. Settings still groups them at the top in December and lists them the rest of the year.
+- **Why any month (my call):** the palettes are a December offer. A new user meets them through the sidebar's card and its First snowfall, which shows once setup is done.
+- **Tests:**
+  - Unit (registry): setup's list has neither palette and keeps every other.
+  - e2e (`first-run.spec`), in December: no Christmas card or heading in setup's palettes, and no card during setup. Once setup is done, the card shows.

@@ -1,7 +1,7 @@
 import { BUILTIN_THEMES, CATEGORY_COLORS, customThemeSchema, DEFAULT_THEME, THEME_TOKENS } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { composite, contrast, oklchToRgb, parseColor } from "./color";
-import { builtinTheme, CHRISTMAS_THEMES, glassAlpha, resolveCustomTheme, SCENES, themeGroups, THEMES, themesFor } from "./registry";
+import { builtinTheme, CHRISTMAS_THEMES, everydayThemes, glassAlpha, resolveCustomTheme, SCENES, themeGroups, THEMES, themesFor } from "./registry";
 
 describe("theme registry", () => {
   it("matches core's built-in list, in order, with unique ids", () => {
@@ -285,6 +285,12 @@ describe("plan 465: the Christmas palettes", () => {
     const dark = themeGroups("dark", at(2026, 11, 24));
     expect(dark).toHaveLength(1);
     expect(ids(dark[0]!.themes)).toEqual(ids(themesFor("dark")));
+  });
+
+  it("are never in setup's list, in any month (the owner: a new user meets them through the card and its snowfall)", () => {
+    expect(ids(everydayThemes("light"))).toEqual(ids(themesFor("light")).filter((id) => !CHRISTMAS_THEMES.includes(id)));
+    expect(ids(everydayThemes("light"))).toHaveLength(themesFor("light").length - CHRISTMAS_THEMES.length);
+    expect(ids(everydayThemes("dark"))).toEqual(ids(themesFor("dark")));
   });
 
   it("a custom palette over one draws no scene", () => {
