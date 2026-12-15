@@ -66,8 +66,8 @@ const { useSnack, registerUndo } = await import("~/lib/snack");
 const { getApp, setApp } = await import("~/state/app");
 
 const DEC = new Date(2026, 11, 14, 12).getTime();
-const base = { now: DEC, mode: "light" as const, lightTheme: "design", closedYear: null, setup: false, demo: false };
-const settings = (lightTheme: string, design = "atelier") => ({ lightTheme, design }) as unknown as AppSettings;
+const base = { now: DEC, lightTheme: "design", closedYear: null, setup: false };
+const settings = (lightTheme: string, design = "atelier", theme = "system") => ({ lightTheme, design, theme }) as unknown as AppSettings;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("christmasOfferShown", () => {
@@ -82,8 +82,7 @@ describe("christmasOfferShown", () => {
     expect(christmasOfferShown({ ...base, now: new Date(2027, 0, 1, 0, 1).getTime() })).toBe(false);
     expect(christmasOfferShown({ ...base, now: new Date(2026, 11, 1, 0, 1).getTime() })).toBe(true);
   });
-  it("not in a dark window, nor when a Christmas palette is already the light one", () => {
-    expect(christmasOfferShown({ ...base, mode: "dark" })).toBe(false);
+  it("not when a Christmas palette is already the light one (a dark window is offered it too: Try brings the light)", () => {
     expect(christmasOfferShown({ ...base, lightTheme: "first-snow-light" })).toBe(false);
     expect(christmasOfferShown({ ...base, lightTheme: "glass-bauble-light" })).toBe(false);
   });
@@ -92,9 +91,8 @@ describe("christmasOfferShown", () => {
     expect(christmasOfferShown({ ...base, closedYear: 2025 })).toBe(true);
     expect(christmasOfferShown({ ...base, closedYear: 2026, now: new Date(2027, 11, 3).getTime() })).toBe(true);
   });
-  it("not during setup, in the demo, or before the settings are read", () => {
+  it("not during setup, or before the settings are read (the demo is offered it, as anywhere)", () => {
     expect(christmasOfferShown({ ...base, setup: true })).toBe(false);
-    expect(christmasOfferShown({ ...base, demo: true })).toBe(false);
     expect(christmasOfferShown({ ...base, lightTheme: undefined })).toBe(false);
   });
 });
@@ -129,6 +127,34 @@ describe("Try, and its Undo", () => {
       expect(getApp().settings?.lightTheme).toBe(previous);
     });
   }
+
+  for (const mode of ["dark", "system"]) {
+    it(`in a dark window (set ${mode}) brings the light with it, and Undo puts the mode back as it was set`, async () => {
+      const { useAppearance } = await import("~/lib/appearance");
+      useAppearance.setState({ mode: "dark" });
+      setApp({ settings: settings("apple-light", "atelier", mode) });
+      const tried = tryChristmasTheme(null);
+      expect(fake.saves.map((s) => s.patch)).toEqual([{ lightTheme: "first-snow-light", theme: "light" }]);
+      fake.saves[0]!.resolve(getApp().settings);
+      await tried;
+      useAppearance.setState({ mode: "light" });
+      void fake.snacks[0]!.undo.run();
+      expect(fake.saves[1]!.patch).toEqual({ lightTheme: "apple-light", theme: mode });
+      expect(getApp().settings?.theme).toBe(mode);
+    });
+  }
+
+  it("in a dark window, the mode changed meanwhile drops the offer (Undo never paints over it)", async () => {
+    const { useAppearance } = await import("~/lib/appearance");
+    useAppearance.setState({ mode: "dark" });
+    setApp({ settings: settings("design", "atelier", "dark") });
+    const tried = tryChristmasTheme(null);
+    fake.saves[0]!.resolve(getApp().settings);
+    await tried;
+    useAppearance.setState({ mode: "light" });
+    setApp({ settings: settings("first-snow-light", "atelier", "dark") });
+    expect(fake.withdrawn).toEqual(["christmas"]);
+  });
 
   it("a failed save offers no Undo (updateAppearance said why)", async () => {
     setApp({ settings: settings("design") });
@@ -175,7 +201,7 @@ describe("Codex's code review", () => {
   });
 
   it("reads the date each time it's asked: a December card is gone on New Year's Day without a reload", () => {
-    const facts = { mode: "light" as const, lightTheme: "design", closedYear: null, setup: false, demo: false };
+    const facts = { lightTheme: "design", closedYear: null, setup: false };
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date(2026, 11, 31, 23, 59));
@@ -247,11 +273,7 @@ describe("Dev Stuff → Show Christmas Offer (a local build's menu)", () => {
   it("shows the card in any month and after it was used or hidden; every other rule holds (light, not already Christmas, not over setup)", () => {
     const forced = { ...base, forced: true, now: new Date(2026, 6, 4).getTime(), closedYear: 2026 };
     expect(christmasOfferShown(forced)).toBe(true);
-    // in the demo too (its own December card stays off, so a recording's sidebar is as recorded)
-    expect(christmasOfferShown({ ...forced, demo: true })).toBe(true);
-    expect(christmasOfferShown({ ...base, demo: true })).toBe(false);
     expect(christmasOfferShown({ ...forced, setup: true })).toBe(false);
-    expect(christmasOfferShown({ ...forced, mode: "dark" })).toBe(false);
     expect(christmasOfferShown({ ...forced, lightTheme: "first-snow-light" })).toBe(false);
   });
 
@@ -273,13 +295,13 @@ describe("Dev Stuff → Show Christmas Offer (a local build's menu)", () => {
     expect(fake.saves).toEqual([]);
   });
 
-  it("in a dark window says the card is light-only, and shows nothing", async () => {
+  it("shows the card in a dark window too", async () => {
     const { useAppearance } = await import("~/lib/appearance");
     useAppearance.setState({ mode: "dark" });
-    setApp({ settings: settings("apple-light") });
+    setApp({ settings: settings("apple-light", "atelier", "dark") });
     showChristmasOfferForDev();
-    expect(useChristmasOffer.getState().forced).toBe(false);
-    expect(fake.snacks.map((s) => s.message)).toEqual(["The Christmas card shows in light mode only."]);
+    expect(useChristmasOffer.getState().forced).toBe(true);
+    expect(fake.snacks).toEqual([]);
     useAppearance.setState({ mode: "light" });
   });
 });

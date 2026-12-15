@@ -13,8 +13,6 @@ async function at(page: Page, day: Date): Promise<void> {
 }
 
 test.describe("the Christmas card", () => {
-  // a demo (the seeded mailbox without owner claims) keeps its sidebar as recorded: no card there, like the Pro box
-  test.use({ backendOptions: { ownerClaims: true } });
 
   test("Try: First Snow comes in, Undo puts the palette back, and the card is gone for the year", async ({ app: page }) => {
     const card = page.getByTestId("christmas-offer");
@@ -58,19 +56,13 @@ test.describe("the Christmas card", () => {
     });
   });
 
-  test("× hides it for the year; never in a dark window or outside December", async ({ app: page, server }) => {
+  test("× hides it for the year; never outside December", async ({ app: page }) => {
     const card = page.getByTestId("christmas-offer");
-    await scenario("not in November, nor in a dark window in December", async () => {
+    await scenario("not in November; in December", async () => {
       await at(page, new Date(2026, 10, 30, 12));
       await expect(page.getByTestId("sidebar")).toBeVisible();
       await expect(card).toHaveCount(0);
-      await server.backend.server.invoke("settings.update", { theme: "dark" }, ctx);
       await at(page, DECEMBER);
-      await expect(page.getByTestId("sidebar")).toBeVisible();
-      await expect(card).toHaveCount(0);
-      await server.backend.server.invoke("settings.update", { theme: "light" }, ctx);
-      await page.reload();
-      await page.locator("[data-ready]").waitFor();
       await expect(card).toBeVisible();
     });
     await scenario("× hides it, focus to the footer, and it stays hidden after a reload", async () => {
@@ -83,6 +75,23 @@ test.describe("the Christmas card", () => {
       await expect(page.getByTestId("sidebar")).toBeVisible();
       await expect(card).toHaveCount(0);
     });
+  });
+
+  // the owner (2026-12-15): "make it seeable even on dark mode": the palettes are light ones, so Try brings the light with it
+  test("in a dark window: offered too; Try brings the light with First Snow, Undo puts the dark back", async ({ app: page, server }) => {
+    const card = page.getByTestId("christmas-offer");
+    const html = page.locator("html");
+    await server.backend.server.invoke("settings.update", { theme: "dark" }, ctx);
+    await at(page, DECEMBER);
+    await expect(html).toHaveClass(/\bdark\b/);
+    await expect(card).toBeVisible();
+    await page.getByTestId("christmas-offer-try").click();
+    await expect(html).toHaveAttribute("data-theme", "first-snow-light");
+    await expect(html).not.toHaveClass(/\bdark\b/);
+    await expect(page.getByTestId("sidebar-scene")).toHaveAttribute("data-sidebar-scene", "first-snow");
+    await page.getByTestId("snack").getByRole("button", { name: "Undo First Snow" }).click();
+    await expect(html).toHaveClass(/\bdark\b/);
+    await expect(page.getByTestId("sidebar-scene")).toHaveCount(0);
   });
 
   // Codex's code review: on First Snow's deep green the page's ring is lost (1.48:1); a row the keyboard reaches is ringed in

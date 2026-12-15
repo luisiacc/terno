@@ -57,24 +57,23 @@ if (typeof window !== "undefined") {
 export interface ChristmasOfferFacts {
   /** when it's read (the local month and year) */
   now: number;
-  /** the window's resolved mode: the palettes are light ones */
-  mode: "light" | "dark";
   /** the light palette as set ("design", a built-in id or `custom:…`) */
   lightTheme: string | undefined;
   /** the year it was used or hidden */
   closedYear: number | null;
   setup: boolean;
-  demo: boolean;
-  /** Dev Stuff → Show Christmas Offer: shown whatever the month, after it was used or hidden, and in the demo (the other rules hold) */
+  /** Dev Stuff → Show Christmas Offer: shown whatever the month and after it was used or hidden (the other rules hold) */
   forced?: boolean;
 }
 
-/** The one rule: December, a light window not already in a Christmas palette, not used or hidden this year, outside setup and the demo. */
+/**
+ * The one rule: December, not already in a Christmas palette, not used or hidden this year, outside setup. In any mode (Try
+ * brings the light with it) and in the demo too (the owner, 2026-12-15: it shows right away in December, there as anywhere).
+ */
 export function christmasOfferShown(f: ChristmasOfferFacts): boolean {
   const at = new Date(f.now);
   if (!f.forced && (at.getMonth() !== 11 || f.closedYear === at.getFullYear())) return false;
-  // the demo's sidebar stays as recorded (as the Pro box's, plan 347), unless Dev Stuff asks for the card (the owner, 2026-12-15)
-  if (f.mode !== "light" || f.setup || (f.demo && !f.forced) || f.lightTheme === undefined) return false;
+  if (f.setup || f.lightTheme === undefined) return false;
   return !CHRISTMAS_THEMES.includes(f.lightTheme);
 }
 
@@ -88,24 +87,21 @@ export function useChristmasOfferShown(): boolean {
   const year = useChristmasOffer((s) => s.year);
   // (read so a return to the window renders again, and with it reads the date)
   useChristmasOffer((s) => s.seen);
-  const mode = useAppearance((s) => s.mode);
   const lightTheme = useApp((s) => s.settings?.lightTheme);
-  const demo = useApp((s) => s.demo);
   const setup = useSetup((s) => s.open);
   const forced = useChristmasOffer((s) => s.forced);
-  return christmasOfferShownToday({ mode, lightTheme, closedYear: year, setup, demo, forced });
+  return christmasOfferShownToday({ lightTheme, closedYear: year, setup, forced });
 }
 
 /**
  * Dev Stuff → Show Christmas Offer (a local build's menu only): the card in any month and after it was used or hidden,
- * until it's used or hidden again; every other rule holds (Codex's review: a light window, setup closed, not over a Try
+ * until it's used or hidden again; every other rule holds (Codex's review: setup closed, not over a Try
  * still saving). Already in a Christmas palette, the light palette goes back to the style's colours first, so Try has
- * somewhere to switch from. In a dark window it says why nothing shows.
+ * somewhere to switch from.
  */
 export function showChristmasOfferForDev(): void {
   if (trying) return;
   finishCelebration();
-  if (useAppearance.getState().mode !== "light") return void snack(t("dev.christmas.lightOnly"));
   const light = getApp().settings?.lightTheme;
   if (light && CHRISTMAS_THEMES.includes(light)) void updateAppearance({ lightTheme: DESIGN_PALETTE });
   useChristmasOffer.setState({ forced: true });
@@ -136,6 +132,10 @@ export async function tryChristmasTheme(button: HTMLElement | null): Promise<voi
 async function tryFrom(before: AppSettings, button: HTMLElement | null): Promise<void> {
   const previous = before.lightTheme;
   const design = before.design;
+  // the palettes are light ones: in a dark window Try brings the light with it (the owner, 2026-12-15: "make it seeable
+  // even on dark mode"), and Undo puts the mode back as it was set (dark, or the system's)
+  const previousMode = before.theme;
+  const toLight = useAppearance.getState().mode === "dark";
   const card = button?.closest("[data-testid=christmas-offer]") ?? null;
   // z's undo when Try was pressed: one registered after it (an archive during the snow) is newer than ours, and keeps z
   const zBefore = useSnack.getState().undo;
@@ -147,9 +147,9 @@ async function tryFrom(before: AppSettings, button: HTMLElement | null): Promise
       // a palette or style chosen since the click (here, or synced from another device during the snow's lead) is newer:
       // the switch drops its own change rather than paint over it
       const now = getApp().settings;
-      if (now?.lightTheme !== previous || now.design !== design) return;
+      if (now?.lightTheme !== previous || now.design !== design || now.theme !== previousMode) return;
       closeChristmasOffer();
-      saved = updateAppearance({ lightTheme: CHRISTMAS_OFFER_THEME });
+      saved = updateAppearance(toLight ? { lightTheme: CHRISTMAS_OFFER_THEME, theme: "light" } : { lightTheme: CHRISTMAS_OFFER_THEME });
     },
     button,
     () => {
@@ -165,7 +165,7 @@ async function tryFrom(before: AppSettings, button: HTMLElement | null): Promise
   if (useSnack.getState().undo !== zBefore) return;
   const still = () => {
     const s = getApp().settings;
-    return s?.lightTheme === CHRISTMAS_OFFER_THEME && s.design === design;
+    return s?.lightTheme === CHRISTMAS_OFFER_THEME && s.design === design && (!toLight || s.theme === "light");
   };
   if (!still()) return;
   let stop = () => {};
@@ -173,7 +173,7 @@ async function tryFrom(before: AppSettings, button: HTMLElement | null): Promise
     if (!still()) return stop();
     finishCelebration();
     // a save that fails leaves the token ready (the shared undo), so the snack offers the same Undo again
-    if (!(await updateAppearance({ lightTheme: previous }))) throw new Error(t("christmas.undoNotSaved"));
+    if (!(await updateAppearance(toLight ? { lightTheme: previous, theme: previousMode } : { lightTheme: previous }))) throw new Error(t("christmas.undoNotSaved"));
     stop();
   });
   const name = themeName(builtinTheme(CHRISTMAS_OFFER_THEME)!);

@@ -288,3 +288,13 @@ Codex read `bf25d69cb..4ad2fc222` and made 12 points. Each was fixed with a test
 - **The demo:** its own December card stays off, so a recording's sidebar is as recorded, like the Pro box (plan 347). Show Christmas Offer brings it up there too (the owner, 2026-12-15: "why can't i see it on the demo?").
 - **What still holds:** every other rule. The window must be light (in dark a snack says the card is light-only), setup must be closed, and a Try still saving is left to finish.
 - **Codex's review** made it leave an open dialog alone, since closing it could lose an edit, and stop it showing a card that Try couldn't use.
+
+## The owner, 2026-12-15: in dark mode and in the demo too
+
+> make it seeable even on dark mode
+
+> also on demo i had the light mode, but i don't see it, it should show right away, as it should show right away on new updates becaue we are in december
+
+- **Dark mode:** the card is offered in dark windows too. The palettes are light ones, so Try brings the light with it (`theme: "light"`), and Undo puts the mode back as it was set, whether dark or the system's. A mode changed in the meantime drops the Undo offer, like a palette or a style does.
+- **The demo:** it gets the card in December like everywhere else. The Pro box's recorded-sidebar rule (plan 347) no longer applies to it.
+- **Dev Stuff → Show Christmas Offer:** it now overrides only the month and the year.
