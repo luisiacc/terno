@@ -175,6 +175,23 @@ describe("plan 461: Pro yearly through Apple", () => {
     expect(await payloadOf(await entitlement(session))).toMatchObject({ interval: "year" });
   });
 
+  it("Codex review #4: a late monthly word about a row already yearly pays this install's yearly claim, not its monthly one", async () => {
+    const ins = await install(h);
+    const y = await claim(ins, "year");
+    const m = await claim(ins, "month");
+    const otx = otxNew();
+    const start = Date.now() - 40 * DAY;
+    // the yearly renewal reaches the server first, by Apple (a notification never links a claim without its token)
+    const year = transaction({ otx, tx: `${otx}-2`, purchase: start + 30 * DAY, expires: start + 395 * DAY, product: YEARLY });
+    expect((await notify(await notification(store, { type: "DID_RENEW", tx: year, renewal: renewal({ otx, product: YEARLY }) }))).status).toBe(200);
+    expect(await row(otx)).toMatchObject({ interval: "year", claim_id: null });
+    // then the phone sends the first, monthly, transaction, with no token
+    const answer = await submit(ins, await store.sign(transaction({ otx, purchase: start, expires: start + 30 * DAY })));
+    expect(answer).toMatchObject({ status: 200, body: { state: "active", claim: { claimId: y.claimId } } });
+    expect(await claimRow(y.claimId)).toMatchObject({ status: "paid", interval: "year", product: YEARLY });
+    expect(await claimRow(m.claimId)).toMatchObject({ status: "pending" });
+  });
+
   it("Codex critique #6: a tokenless yearly restore pays this install's yearly claim over a newer monthly one, and the claim says yearly", async () => {
     const ins = await install(h);
     const y = await claim(ins, "year");

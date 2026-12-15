@@ -229,7 +229,7 @@ describe("plan 461: monthly and yearly, one subscription group", () => {
   it("a crossgrade to yearly takes effect at the renewal: the preference alone changes nothing, a late word about the monthly period doesn't move it back", () => {
     const row = first();
     // DID_CHANGE_RENEWAL_PREF carries the current (monthly) transaction: the period paid for stays monthly
-    const pref = nextApple(row, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd }, { type: "DID_CHANGE_RENEWAL_PREF", subtype: "UPGRADE", signedAt: signed(1), renewal: renewal({ otx: "1" }) as never }), NOW);
+    const pref = nextApple(row, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd }, { type: "DID_CHANGE_RENEWAL_PREF", subtype: "UPGRADE", signedAt: signed(1), renewal: renewal({ otx: "1", next: YEARLY }) as never }), NOW);
     expect(pref).toMatchObject({ interval: "month", periodEnd: row.periodEnd, until: row.until });
     // the renewal is the yearly product
     const renewed = nextApple(pref, word({ otx: "1", tx: "2", purchase: row.periodEnd, expires: row.periodEnd + 365 * DAY, product: YEARLY }, { type: "DID_RENEW", signedAt: signed(2) }), NOW);
@@ -243,8 +243,8 @@ describe("plan 461: monthly and yearly, one subscription group", () => {
 
   it("back to monthly: the year runs out first, then the monthly renewal is monthly", () => {
     const row = yearly();
-    const pref = nextApple(row, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd, product: YEARLY }, { type: "DID_CHANGE_RENEWAL_PREF", subtype: "DOWNGRADE", signedAt: signed(1) }), NOW);
-    expect(pref).toMatchObject({ interval: "year", periodEnd: row.periodEnd });
+    const pref = nextApple(row, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd, product: YEARLY }, { type: "DID_CHANGE_RENEWAL_PREF", subtype: "DOWNGRADE", signedAt: signed(1), renewal: renewal({ otx: "1", product: YEARLY, next: "app.terno.pro.monthly" }) as never }), NOW);
+    expect(pref).toMatchObject({ interval: "year", periodEnd: row.periodEnd, until: row.until });
     const renewed = nextApple(pref, word({ otx: "1", tx: "2", purchase: row.periodEnd, expires: row.periodEnd + 30 * DAY }, { type: "DID_RENEW", signedAt: signed(2) }), NOW);
     expect(renewed).toMatchObject({ interval: "month", periodEnd: row.periodEnd + 30 * DAY });
   });
@@ -255,5 +255,20 @@ describe("plan 461: monthly and yearly, one subscription group", () => {
     expect(refunded).toMatchObject({ revoked: "refund", until: 0, interval: "year" });
     const back = nextApple(refunded, word({ otx: "1", tx: "2", purchase: NOW - DAY, expires: NOW + 29 * DAY }, { type: "SUBSCRIBED", subtype: "RESUBSCRIBE", signedAt: signed(2) }), NOW);
     expect(back).toMatchObject({ revoked: null, status: "active", interval: "month", periodStart: NOW - DAY, periodEnd: NOW + 29 * DAY, until: NOW + 29 * DAY + GRACE_MS });
+    // Codex review #2: the refunded year sent again by the phone (its clock is its own) never comes back over the month
+    const replay = nextApple(back, { ...word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd, product: YEARLY }), signedAt: signed(9) }, NOW);
+    expect(replay).toMatchObject({ interval: "month", periodEnd: NOW + 29 * DAY, until: NOW + 29 * DAY + GRACE_MS });
+  });
+
+  it("Codex review #1: the monthly purchase arriving before the yearly refund is kept, and the late refund leaves it paid", () => {
+    const row = yearly(NOW - 10 * DAY);
+    const month = nextApple(row, { ...word({ otx: "1", tx: "2", purchase: NOW - DAY, expires: NOW + 29 * DAY }), signedAt: signed(1) }, NOW);
+    expect(month).toMatchObject({ interval: "month", periodStart: NOW - DAY, periodEnd: NOW + 29 * DAY });
+    const refunded = nextApple(month, word({ otx: "1", purchase: row.periodStart, expires: row.periodEnd, product: YEARLY }, { type: "REFUND", signedAt: signed(2) }), NOW);
+    expect(refunded).toMatchObject({ revoked: null, interval: "month", periodEnd: NOW + 29 * DAY });
+    expect(appleGivesPro(refunded, NOW)).toBe(true);
+    // the same purchase ending later (Apple extending it) still moves the period
+    const extended = nextApple(month, { ...word({ otx: "1", tx: "2", purchase: NOW - DAY, expires: NOW + 40 * DAY }), signedAt: signed(3) }, NOW);
+    expect(extended.periodEnd).toBe(NOW + 40 * DAY);
   });
 });

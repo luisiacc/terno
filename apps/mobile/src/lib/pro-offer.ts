@@ -45,7 +45,8 @@ type OfferWhy = "mobile.pro.closed" | "mobile.pro.apple.missing" | "mobile.onboa
 export interface OfferButtons {
   /**
    * Get Pro shows: StoreKit gave a price, and Pro is sold here (or a purchase runs, whatever the plan says meanwhile);
-   * plan 461: kept, not pressable, while Restore runs, so the page doesn't change under it
+   * plan 461: kept, not pressable, while a Restore runs that started with it showing (`shownAtRestore`), whatever the
+   * plan says meanwhile, so the page doesn't change under it
    */
   getPro: boolean;
   /** StoreKit's price is still being read */
@@ -58,8 +59,8 @@ export interface OfferButtons {
  * `place`: a purchase being confirmed says so in each place's words: setup has no mail yet ("Add your mail to start Pro"),
  * Settings has (Astra's code review, 6)
  */
-export function offerButtons(view: { kind: string; missing?: boolean }, price: string | null, busy: "buy" | "restore" | null, place: "setup" | "settings"): OfferButtons {
-  const getPro = price !== null && (busy === "buy" || view.kind === "sell");
+export function offerButtons(view: { kind: string; missing?: boolean }, price: string | null, busy: "buy" | "restore" | null, place: "setup" | "settings", shownAtRestore = false): OfferButtons {
+  const getPro = price !== null && (busy === "buy" || (busy === "restore" && shownAtRestore) || (busy === null && view.kind === "sell"));
   const waiting = view.kind === "sell" && !price && !view.missing;
   const why: OfferWhy | null =
     getPro || busy ? null : view.kind === "closed" ? "mobile.pro.closed" : view.kind === "sell" && view.missing ? "mobile.pro.apple.missing" : view.kind === "confirming" ? (place === "setup" ? "mobile.onboarding.pro.received" : "mobile.pro.apple.later") : view.kind === "sample" ? "mobile.pro.sample.note" : null;

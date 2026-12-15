@@ -784,6 +784,13 @@ export class ProService implements ProAccess {
     if (state === "active" || state === "ended") {
       // the purchase it paid starts Pro here; a renewal or a refund reaches the account's entitlement now
       await this.refresh().catch((error: unknown) => this.host.log("warn", "Pro wasn't read after an App Store transaction", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
+      // plan 344, as a code's restore: Pro that arrives here has Terno AI on with it, unless the user turned it off (plan
+      // 461, Codex review #3: a restore the server links to the held account straight away starts no claim, which would)
+      if (state === "active")
+        await this.serial(async () => {
+          const after = await this.load();
+          if (after.entitlement && !after.aiConsent && !after.aiOff) await this.save({ ...after, aiConsent: true });
+        });
     }
     return { finish: state !== "later", state };
   }

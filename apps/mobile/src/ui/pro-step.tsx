@@ -53,6 +53,7 @@ export function ProStep() {
 
   const act = async (action: "buy" | "restore", interval: AppleInterval = "month") => {
     if (!flow) return;
+    if (action === "restore") setShownAtRestore(getPro);
     setSaid(null);
     const result = await appleAct(flow, action, interval);
     if (!result) return;
@@ -76,7 +77,9 @@ export function ProStep() {
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
   const price = state?.products.month?.displayPrice ?? null;
   // Get Pro only with StoreKit's price, while it's sold; one running keeps its button whatever the plan says meanwhile
-  const { getPro, waiting, why } = offerButtons(view, price, busy, "setup");
+  // plan 461 (Codex review #9): whether Get Pro showed as Restore started, so it stays while Restore runs
+  const [shownAtRestore, setShownAtRestore] = useState(false);
+  const { getPro, waiting, why } = offerButtons(view, price, busy, "setup", shownAtRestore);
   const line = said ? lineText(said) : null;
   // a failure, or a subscription that can't be taken here, reads as an error (as My Account says them)
   const alarm = !!said && ("said" in said || said.key === "mobile.pro.apple.linked" || said.key === "mobile.pro.apple.refused");

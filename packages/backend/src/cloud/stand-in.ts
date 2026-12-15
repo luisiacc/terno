@@ -102,9 +102,12 @@ export interface StandInOptions {
 const id = () => randomBytes(12).toString("base64url");
 const secret = () => randomBytes(32).toString("base64url");
 const DAY = 24 * 60 * 60_000;
-type StandInClaim = { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year"; apple?: string };
-/** a paid claim's subscription: a period of its length (plan 461), Apple's store for one bought there */
-const subOf = (claim: StandInClaim, at: number) => ({ status: "active" as const, periodEnd: at + (claim.interval === "year" ? 365 : 30) * DAY, tier: claim.tier, interval: claim.interval, ...(claim.apple ? { store: "apple" as const } : {}) });
+type StandInClaim = { secret: string; install: string; state: "pending" | "paid" | "redeemed"; account: string | null; tier: string; interval: "month" | "year"; apple?: string; periodEnd?: number };
+/**
+ * a paid claim's subscription: the period its App Store transaction ends (plan 461), else one of its length from now;
+ * Apple's store for one bought there
+ */
+const subOf = (claim: StandInClaim, at: number) => ({ status: "active" as const, periodEnd: claim.periodEnd ?? at + (claim.interval === "year" ? 365 : 30) * DAY, tier: claim.tier, interval: claim.interval, ...(claim.apple ? { store: "apple" as const } : {}) });
 
 export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
   const record = o.record ?? true;
@@ -362,7 +365,13 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         const kept = fake.appleTransactions.get(tx.originalTransactionId);
         // on an account (its purchase started there): only that account's session has it, as the Worker's
         const owner = kept?.account ?? (kept?.claim ? claims.get(kept.claim)?.account : null) ?? null;
-        if (owner) return owner === held?.account ? [200, { state }] : fail(409, "already_linked");
+        if (owner) {
+          if (owner !== held?.account) return fail(409, "already_linked");
+          // a renewal (a crossgrade's too) moves the owner's subscription, as the Worker's row
+          const sub = subs.get(owner);
+          if (sub?.store === "apple" && tx.expiresDate > sub.periodEnd) subs.set(owner, { ...sub, periodEnd: tx.expiresDate, interval: bought });
+          return [200, { state }];
+        }
         const byToken = tx.appAccountToken ? [...claims].find(([, c]) => c.apple === tx.appAccountToken) : undefined;
         let claim = kept?.claim ?? byToken?.[0] ?? null;
         let k = claim ? claims.get(claim) : undefined;
@@ -383,8 +392,9 @@ export async function startStandIn(o: StandInOptions = {}): Promise<StandIn> {
         fake.appleTransactions.set(tx.originalTransactionId, { account: k.account, claim });
         if (k.state === "pending" && state === "active") {
           k.state = "paid";
-          // as the Worker's: the claim says what was bought
+          // as the Worker's: the claim says what was bought, and until when
           k.interval = bought;
+          k.periodEnd = tx.expiresDate;
         }
         // Astra's review, 11: the buying install's paid purchase, its proof given again
         if (k.state !== "paid" || state !== "active") return [200, { state }];

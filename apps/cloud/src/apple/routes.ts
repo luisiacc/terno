@@ -1,4 +1,4 @@
-import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCTS, appleClaimRequest, appleIntervalOf, appleNotificationRequest, appleTransactionRequest, CLAIM_REDEEM_MS, CLAIM_REUSE_MS, type AppleClaimResponse, type AppleTransactionResponse } from "@terno/cloud-protocol";
+import { APPLE_BUNDLE_ID, APPLE_PRO_PRODUCTS, appleClaimRequest, appleNotificationRequest, appleTransactionRequest, CLAIM_REDEEM_MS, CLAIM_REUSE_MS, type AppleClaimResponse, type AppleTransactionResponse, type ProInterval } from "@terno/cloud-protocol";
 import { heldSession, requireInstall } from "../auth";
 import type { ClaimRow, SubscriptionRow } from "../billing";
 import type { Ctx } from "../context";
@@ -167,8 +167,11 @@ async function commit(c: Ctx, otx: string, env: StoreEnv, from: SubscriptionRow 
   const after = [...extra, ...(claim ? [claim] : [])];
   // (a row from before `apple_facts` holds NULL there: written once, so the guard below finds what it compares)
   if (before && same(before, to) && from!.apple_facts === appleExtraText(f) && (f.until === from!.eligible_until || from!.suspended_at !== null)) {
-    const results = after.length ? await db.batch(after) : [];
-    return { held: true, results: results.slice(0, extra.length) };
+    if (!after.length) return { held: true, results: [] };
+    // plan 461 (Codex review #5): the row still as read, in the same batch: one that changed meanwhile held nothing, and
+    // the caller reads it again (a proof given again over a row that moved never answers as given)
+    const [probe, ...results] = await db.batch([db.prepare(`SELECT 1 AS held WHERE ${guard.sql}`).bind(...guard.args), ...after]);
+    return { held: (probe?.results.length ?? 0) === 1, results: results.slice(0, extra.length) };
   }
   const extraText = appleExtraText(f);
   const write = !from
@@ -190,10 +193,9 @@ async function commit(c: Ctx, otx: string, env: StoreEnv, from: SubscriptionRow 
 }
 
 /** a pending claim marked paid by this row (void with a refund already applied), over the guard */
-function paidStatement(c: Ctx, claimId: string, otx: string, revoked: boolean, guard: Guard, tx: AppleTransaction): D1PreparedStatement {
-  // plan 461: the claim says what was bought, whichever product it was made for
-  const interval = appleIntervalOf(tx.productId) ?? "month";
-  return c.env.DB.prepare(`UPDATE claims SET status = ?, subscription_id = ?, paid_at = ?, expires_at = ?, interval = ?, product = ? WHERE id = ? AND status = 'pending' AND ${guard.sql}`).bind(revoked ? "void" : "paid", subId(otx), c.now, c.now + CLAIM_REDEEM_MS, interval, tx.productId, claimId, ...guard.args);
+function paidStatement(c: Ctx, claimId: string, otx: string, revoked: boolean, guard: Guard, interval: ProInterval): D1PreparedStatement {
+  // plan 461: the claim says what the row holds (the period accepted), whichever product it was made for
+  return c.env.DB.prepare(`UPDATE claims SET status = ?, subscription_id = ?, paid_at = ?, expires_at = ?, interval = ?, product = ? WHERE id = ? AND status = 'pending' AND ${guard.sql}`).bind(revoked ? "void" : "paid", subId(otx), c.now, c.now + CLAIM_REDEEM_MS, interval, APPLE_PRO_PRODUCTS[interval], claimId, ...guard.args);
 }
 
 const readRow = (c: Ctx, otx: string) => c.env.DB.prepare("SELECT * FROM subscriptions WHERE apple_original_tx = ?").bind(otx).first<SubscriptionRow>();
@@ -253,9 +255,10 @@ export async function appleTransactions(c: Ctx): Promise<Response> {
         outcome = "linked";
       } else {
         const mine = await db
-          // plan 461 (Codex critique #6): the one for this product first (a yearly restore pays a yearly claim)
+          // plan 461 (Codex critique #6, review #4): the one for the product of the period held first (a yearly restore
+          // pays a yearly claim; a late monthly word about a row already yearly doesn't pay a monthly one)
           .prepare("SELECT k.* FROM claims k JOIN apple_claims a ON a.claim_id = k.id WHERE k.install_id = ? AND k.status = 'pending' ORDER BY a.product_id IS ? DESC, k.created_at DESC LIMIT 1")
-          .bind(installId, tx.productId)
+          .bind(installId, APPLE_PRO_PRODUCTS[next.interval])
           .first<ClaimRow>();
         if (mine) own = mine;
         else if (caller) accountId = caller;
@@ -266,7 +269,7 @@ export async function appleTransactions(c: Ctx): Promise<Response> {
     const pays = own ?? other;
     const to: Write = { next, accountId, claimId };
     const { held, results } = await commit(c, otx, env, row, to, (guard) => [
-      ...(pays?.status === "pending" && pro ? [paidStatement(c, pays.id, otx, false, guard, tx)] : []),
+      ...(pays?.status === "pending" && pro ? [paidStatement(c, pays.id, otx, false, guard, next.interval)] : []),
       // the buyer's own install, the purchase on no account yet: its proof and 30 days again (Astra's review, 11)
       ...(own && pro ? [db.prepare(`UPDATE claims SET secret_hash = ?, expires_at = ? WHERE id = ? AND install_id = ? AND status = 'paid' AND ${guard.sql}`).bind(proofHash, c.now + CLAIM_REDEEM_MS, own.id, installId, ...guard.args)] : []),
     ]);
@@ -344,7 +347,7 @@ export async function appleNotifications(c: Ctx): Promise<Response> {
         if (appleGivesPro(next, c.now)) link = t.id;
       }
     }
-    const { held } = await commit(c, otx, env, row, { next, accountId: row?.account_id ?? null, claimId }, (guard) => [...(link ? [paidStatement(c, link, otx, false, guard, tx)] : []), mark(guard)]);
+    const { held } = await commit(c, otx, env, row, { next, accountId: row?.account_id ?? null, claimId }, (guard) => [...(link ? [paidStatement(c, link, otx, false, guard, next.interval)] : []), mark(guard)]);
     if (held) return json({ ok: true });
   }
   throw new Refusal("unavailable", 503);

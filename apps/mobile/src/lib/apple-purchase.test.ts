@@ -13,7 +13,7 @@ const held = () => {
 
 function setup(o: { purchase?: StorePurchase; submit?: () => Promise<AppleSubmitResult>; prepare?: () => Promise<{ appAccountToken: string; productId: string }> } = {}) {
   const store: AppleStore = {
-    products: async (ids) => ids.filter((id) => id === "app.terno.pro.monthly").map((id) => ({ id, displayPrice: "$11.99" })),
+    products: async (ids) => ids.filter((id) => id === "app.terno.pro.monthly").map((id) => ({ id, displayPrice: "$11.99", periodUnit: "month", periodValue: 1 })),
     purchase: async () => o.purchase ?? { kind: "purchased", transaction: { id: "1", jws: "h.1.s" } },
     unfinished: async () => [],
     current: async () => [],

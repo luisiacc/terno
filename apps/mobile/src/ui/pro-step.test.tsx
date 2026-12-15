@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   boot: null as unknown,
   product: null as null | (() => Promise<{ id: string; displayPrice: string } | null>),
   /** plan 461: StoreKit's yearly product too (none: monthly alone) */
-  yearly: null as null | { id: string; displayPrice: string; price?: string; currency?: string; locale?: string; periodUnit?: string },
+  yearly: null as null | { id: string; displayPrice: string; price?: string; currency?: string; locale?: string; periodUnit?: string; periodValue?: number },
   prepared: [] as unknown[],
   purchase: null as null | (() => Promise<unknown>),
   submit: null as null | (() => Promise<Answer>),
@@ -50,7 +50,7 @@ h.client = {
 h.store = {
   products: async (ids: string[]) => {
     h.asked++;
-    const month = await (h.product ? h.product() : Promise.resolve({ id: ids[0]!, displayPrice: "$11.99", price: "11.99", currency: "USD", locale: "en-US", periodUnit: "month" }));
+    const month = await (h.product ? h.product() : Promise.resolve({ id: ids[0]!, displayPrice: "$11.99", price: "11.99", currency: "USD", locale: "en-US", periodUnit: "month", periodValue: 1 }));
     return [...(month ? [month] : []), ...(h.yearly ? [h.yearly] : [])];
   },
   purchase: () => h.purchase!(),
@@ -198,7 +198,7 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     expect(host.querySelector("[role=radiogroup]")).toBeNull();
     await act(() => root.unmount());
     root = createRoot(host);
-    h.yearly = { id: "app.terno.pro.yearly", displayPrice: "$94.99", price: "94.99", currency: "USD", locale: "en-US", periodUnit: "year" };
+    h.yearly = { id: "app.terno.pro.yearly", displayPrice: "$94.99", price: "94.99", currency: "USD", locale: "en-US", periodUnit: "year", periodValue: 1 };
     await render();
     const radios = [...host.querySelectorAll("[role=radio]")];
     expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual([t("pro.interval.month"), `${t("pro.interval.year")}, ${t("pro.interval.save", { amount: "$48.89" })}`]);

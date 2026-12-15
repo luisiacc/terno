@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
   pushed: [] as unknown[],
   readPlans: vi.fn(),
   readDevices: vi.fn(async () => {}),
-  products: vi.fn(async () => [{ id: "app.terno.pro.monthly", displayPrice: "$14.99" }]),
+  products: vi.fn(async () => [{ id: "app.terno.pro.monthly", displayPrice: "$14.99", periodUnit: "month", periodValue: 1 }]),
   scrollTo: vi.fn(),
   focus: vi.fn(),
   // the providers' values stay the same object from render to render, as theirs do

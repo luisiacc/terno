@@ -1566,8 +1566,31 @@ describe("plan 372: Pro through Apple", () => {
     await again.client.call("plan.sendCode", {});
     await again.client.call("plan.verifyCode", { code: fake.lastCode("ana@example.com")! });
     const before = paths(fake).filter((p) => p === "/v1/apple/claim").length;
-    expect(await again.client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000030" }), restore: true })).toMatchObject({ finish: true });
+    expect(await again.client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000030" }), restore: true })).toEqual({ finish: true, state: "active" });
+    expect(fake.calls.filter((c) => c.path === "/v1/apple/transactions").at(-1)?.body.session).toEqual(expect.any(String));
     expect(paths(fake).filter((p) => p === "/v1/apple/claim")).toHaveLength(before);
+    await expect.poll(() => again.backend.pro.isPro()).toBe(true);
+    // a yearly renewal (a crossgrade) reaches the account's plan
+    await again.client.call("plan.appleSubmit", { jws: tx(undefined, { otx: "2000000030", productId: "app.terno.pro.yearly", expires: NOW + 395 * DAY }) });
+    await expect.poll(async () => (await again.client.call("app.bootstrap", {})).plan?.plan).toMatchObject({ interval: "year", periodEnd: NOW + 395 * DAY });
+  });
+
+  it("plan 461 (Codex review #3): a Restore the server links to the account held here turns Terno AI on with Pro, unless it was turned off", async () => {
+    for (const off of [false, true]) {
+      const fake = await cloud();
+      const { client, backend } = setup({ cloud: fake });
+      await client.call("accounts.addImap", imap("ana@example.com"));
+      const ready = await client.call("plan.applePrepare", {});
+      await client.call("plan.appleSubmit", { jws: tx(ready.appAccountToken, { otx: "2000000040" }) });
+      await expect.poll(() => backend.pro.isPro()).toBe(true);
+      // Terno AI never decided here (or turned off), the session still held
+      const record = await backend.store.settings.get<Record<string, unknown>>(RECORD_KEY, {});
+      await backend.store.settings.set(RECORD_KEY, { ...record, aiConsent: false, aiOff: off });
+      // another subscription of the same Apple ID, no token, no purchase of this install's: linked to the held account
+      expect(await client.call("plan.appleSubmit", { jws: tx(undefined, { otx: "2000000041" }), restore: true })).toEqual({ finish: true, state: "active" });
+      expect(paths(fake)).not.toContain("/v1/claims/redeem");
+      expect((await client.call("app.bootstrap", {})).plan?.purchase?.aiConsent).toBe(!off);
+    }
   });
 
   it("plan 461: Get Pro yearly makes a yearly purchase ready; bought, the plan is yearly through Apple", async () => {

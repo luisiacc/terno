@@ -191,11 +191,12 @@ export function transaction(o: { otx: string; tx?: string; token?: string; purch
   };
 }
 
-export function renewal(o: { otx: string; autoRenew?: boolean; grace?: number; signed?: number; env?: "Sandbox" | "Production" }): Record<string, unknown> {
+export function renewal(o: { otx: string; autoRenew?: boolean; grace?: number; signed?: number; env?: "Sandbox" | "Production"; product?: string; next?: string }): Record<string, unknown> {
   return {
     originalTransactionId: o.otx,
-    autoRenewProductId: PRODUCT,
-    productId: PRODUCT,
+    // plan 461: what renews next (a crossgrade changes it before the renewal) and what's held now
+    autoRenewProductId: o.next ?? o.product ?? PRODUCT,
+    productId: o.product ?? PRODUCT,
     autoRenewStatus: o.autoRenew === false ? 0 : 1,
     ...(o.grace ? { gracePeriodExpiresDate: o.grace } : {}),
     signedDate: o.signed ?? Date.now(),

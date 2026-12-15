@@ -2,7 +2,7 @@ import { appleOfferView, type AppleInterval } from "@terno/client/apple-purchase
 import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
 import { Stack, usePreventRemove, useRouter } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
 import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
@@ -58,12 +58,15 @@ export default function ProOffer() {
 
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
   const price = state?.products.month?.displayPrice ?? null;
-  const { getPro, waiting, why } = offerButtons(view, price, busy, "settings");
+  // plan 461 (Codex review #9): whether Get Pro showed as Restore started, so it stays while Restore runs
+  const [shownAtRestore, setShownAtRestore] = useState(false);
+  const { getPro, waiting, why } = offerButtons(view, price, busy, "settings", shownAtRestore);
   const said = state?.outcome && state.outcome !== "pro" ? t(APPLE_OUTCOME_LINE[state.outcome]) : null;
   const alarm = state?.outcome === "linked" || state?.outcome === "refused";
 
   const act = async (action: "buy" | "restore", interval: AppleInterval = "month") => {
     if (!flow) return;
+    if (action === "restore") setShownAtRestore(getPro);
     const result = await appleAct(flow, action, interval);
     // only Pro confirmed is felt (plan 400, Astra's review 23); pending, later and a closed sheet are silent
     if (result?.outcome === "pro") {

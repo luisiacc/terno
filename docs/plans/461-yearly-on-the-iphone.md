@@ -127,3 +127,19 @@ Codex (GPT, read-only, against the code at `86e0b1b50`) gave twelve points and N
 ## Live
 
 - App Store Connect, 2026-12-14: `app.terno.pro.yearly` (6847378041), "Terno Pro Yearly", group 22691912, level 1, `ONE_YEAR`, Family Sharing off, App Store only, multi-seat off (the API made it on, with Business and School markets, so it was patched to match monthly). en-US, es-ES and es-MX as monthly's. Monthly's 175 territories plus new ones. US $94.99 (proceeds $80.74) and Apple's equalized point in all 175 (CAN 129.99, GBR/DEU/ESP 99.99, MEX 1999, JPN 15000). "Missing Metadata" until the review screenshot.
+
+## Codex code review
+
+Codex reviewed the two commits (48799cd4d, e8f4e279a) and gave eleven findings. Each fix below has a regression test that fails without it, unless the entry says otherwise.
+
+1. **A refund arriving after the monthly resubscription revoked the paid month** (high). A monthly purchase that ends before the refunded year was ignored, so the late REFUND then revoked the whole row. Apple's periods are now ordered by purchase date, then by end: a later purchase is the period held even when it ends sooner. An earlier purchase never comes back over it. The same purchase ending later is an extension.
+2. **The refunded year sent again by the phone came back over the month** (high): fixed by the same ordering. The phone's own clock no longer lets an older purchase through on its longer end.
+3. **A Restore the server links straight to the held account left Terno AI off**: no claim started, so plan 344's consent never applied. After any App Store transaction that makes Pro active, Terno AI is now on, unless the user turned it off. This is the same rule as a restore by code.
+4. **A late monthly word about a row already yearly paid the monthly claim**: the fallback claim and the claim's recorded product now follow the period the row accepted (`next.interval`), not the incoming transaction's product.
+5. **The unchanged-row path said it held when the row had moved**: a guarded proof reissue could miss, and `active` came back without the proof. The batch now begins with a `SELECT` over the same guard, and a miss is retried. *No regression test:* it needs a write between the read and the batch, and the Worker harness can't interleave one.
+6. **A product without a subscription period was sold as one**: `soldAs` now requires exactly one month or one year. `buy("year")` also needs monthly sold, as the offer does.
+7. **The SE (375 × 667)**: checked on the simulator (below).
+8. **The stand-in's periods**: an owner's renewal (a crossgrade's too) moves its subscription. A start uses the transaction's own end, not a fresh 365 days.
+9. **The dock still collapsed when Pro or a paid purchase arrived during Restore**: the screens remember whether Get Pro showed as Restore started, and keep it until Restore ends. One that wasn't showing doesn't appear.
+10. **The same-account Restore test accepted any final answer**: it now asserts `active`, that the session went with the request, and that a yearly renewal then reaches the plan.
+11. **The preference tests carried no other product**: the renewal fixture takes `product` and `next` (`autoRenewProductId`), and each direction names the other product.

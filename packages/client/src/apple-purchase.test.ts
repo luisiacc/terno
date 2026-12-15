@@ -122,7 +122,9 @@ describe("plan 372: Get Pro through the App Store", () => {
     expect(store.purchase).toHaveBeenCalledWith(YEARLY, TOKEN);
     expect(last().outcome).toBe("pro");
 
-    for (const sold of [[MONTHLY_SOLD], [MONTHLY_SOLD, { ...YEARLY_SOLD, periodUnit: "month" }], [MONTHLY_SOLD, { ...YEARLY_SOLD, periodValue: 6 }]]) {
+    // Codex review #6: a product StoreKit gives with no period (not a subscription) isn't one
+    const { periodUnit: _u, periodValue: _v, ...noPeriod } = YEARLY_SOLD;
+    for (const sold of [[MONTHLY_SOLD], [MONTHLY_SOLD, { ...YEARLY_SOLD, periodUnit: "month" }], [MONTHLY_SOLD, { ...YEARLY_SOLD, periodValue: 6 }], [MONTHLY_SOLD, noPeriod]]) {
       const only = fakeStore({ sold });
       const v = fakeVia();
       const one = flow(only.store, v);
@@ -133,11 +135,14 @@ describe("plan 372: Get Pro through the App Store", () => {
       expect(v.prepare).not.toHaveBeenCalled();
       expect(one.last().error).toBe("Yearly isn’t available yet. Choose monthly, or try again later.");
     }
-    // a monthly product set up as a year isn't sold as monthly
+    // a monthly product set up as a year isn't sold as monthly, and yearly alone isn't sold either (as the offer)
     const wrong = fakeStore({ sold: [{ ...MONTHLY_SOLD, periodUnit: "year" }, YEARLY_SOLD] });
-    const w = flow(wrong.store, fakeVia());
+    const wv = fakeVia();
+    const w = flow(wrong.store, wv);
     await w.f.load();
     expect(w.last()).toMatchObject({ products: { month: null }, missing: true });
+    await w.f.buy("year");
+    expect(wv.prepare).not.toHaveBeenCalled();
   });
 
   it("plan 461: a year's sums in the storefront's own money, to its own minor unit; none where they can't be worked out", () => {

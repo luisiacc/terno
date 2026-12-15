@@ -239,12 +239,16 @@ export function nextApple(row: AppleFacts | null, w: AppleWord, now: number): Ap
   // older than what its own source said last (out of order): nothing but the decision it carries.
   // A revoked row a newer transaction clears goes on whatever its date
   if (row && !row.revoked && w.signedAt < (phone ? row.txAt : row.signedAt)) return refund === row.refund ? row : { ...row, refund };
+  // plan 461 (Codex review #1, #2): periods are ordered by when they were bought, then by when they end: a later purchase
+  // is the period paid for now even when it ends sooner (a monthly after a refunded yearly, whichever word comes first),
+  // and an earlier one never comes back over it, however long it ran (the refunded year sent again); the same purchase
+  // ending later is an extension
+  const older = !!row && (tx.purchaseDate < row.periodStart || (tx.purchaseDate === row.periodStart && tx.expiresDate < row.periodEnd));
   // a notification about an older period than the row's (the phone already sent the renewal): its status is stale (7)
-  if (row && !phone && !row.revoked && tx.expiresDate < row.periodEnd) return { ...row, signedAt, refund };
-  // plan 461 (Codex critique #4): a newer purchase after a refund is the period paid for now, whole, even one that ends
-  // sooner (a monthly after a refunded yearly never keeps the rest of the year)
+  if (row && !phone && !row.revoked && older) return { ...row, signedAt, refund };
+  // plan 461 (Codex critique #4): a newer purchase after a refund is the period paid for now, whole
   const resubscribed = !!row?.revoked && !reversed;
-  const renewed = !row || resubscribed || tx.expiresDate > row.periodEnd;
+  const renewed = !row || resubscribed || tx.purchaseDate > row.periodStart || (tx.purchaseDate === row.periodStart && tx.expiresDate > row.periodEnd);
   const periodStart = renewed ? tx.purchaseDate : row.periodStart;
   const periodEnd = renewed ? tx.expiresDate : row.periodEnd;
   const interval = renewed ? own : row.interval;

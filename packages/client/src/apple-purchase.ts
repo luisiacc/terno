@@ -168,9 +168,8 @@ export interface ApplePurchaseFlow {
 function soldAs(sold: StoreProduct[], interval: AppleInterval): StoreProduct | null {
   const p = sold.find((s) => s.id === APPLE_PRO_PRODUCT_IDS[interval]);
   if (!p || typeof p.displayPrice !== "string" || !p.displayPrice) return null;
-  // a host that doesn't say the period (one from before it) is taken at its id
-  if (p.periodUnit !== undefined && (p.periodUnit !== PERIOD_UNIT[interval] || (p.periodValue ?? 1) !== 1)) return null;
-  return p;
+  // a subscription of exactly one month or one year (Codex review #6: none said is no subscription, never sold as one)
+  return p.periodUnit === PERIOD_UNIT[interval] && p.periodValue === 1 ? p : null;
 }
 
 /**
@@ -260,8 +259,8 @@ export function createApplePurchase(store: AppleStore, via: AppleVia, publish: (
     },
     buy: (interval = "month") =>
       run("buy", async () => {
-        // plan 461: never a yearly purchase StoreKit didn't show a price for
-        if (interval === "year" && !state.products.year) throw new Error(t("errors.pro.yearlyUnavailable"));
+        // plan 461: never a yearly purchase StoreKit didn't show a price for, nor one where monthly isn't sold (as the offer)
+        if (interval === "year" && (!state.products.year || !state.products.month)) throw new Error(t("errors.pro.yearlyUnavailable"));
         const ready = await via.prepare(interval);
         const bought = await store.purchase(ready.productId, ready.appAccountToken);
         if (bought.kind === "cancelled") return null;
