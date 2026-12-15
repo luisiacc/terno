@@ -2230,6 +2230,10 @@ CREATE TABLE invitation_events (
   reply_stamp TEXT,
   answered_at INTEGER,
   op_id TEXT,
+  prev_answer TEXT,
+  prev_answer_sequence INTEGER,
+  prev_answer_stamp TEXT,
+  prev_op_id TEXT,
   PRIMARY KEY (account_id, uid, recurrence_id)
 ) WITHOUT ROWID;
 ` },

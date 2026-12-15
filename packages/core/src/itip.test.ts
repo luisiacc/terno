@@ -54,6 +54,14 @@ describe("the REPLY", () => {
     expect(l).toContain("SEQUENCE:3");
   });
 
+  it("leaves out a time naming a zone the request didn't define: a REPLY defines every zone it names (Codex code review #12)", () => {
+    const l = lines(reply(parseInvitation(invite({ start: ";TZID=Europe/Madrid:20270301T160000", end: ";TZID=Europe/Madrid:20270301T170000" }))!));
+    expect(l.some((x) => x.startsWith("DTSTART") || x.startsWith("DTEND") || x.includes("TZID"))).toBe(false);
+    expect(l.filter((x) => x.startsWith("DTSTAMP"))).toHaveLength(1);
+    // with the zone defined (Google's fixture), the times stay with it
+    expect(lines(reply(parseInvitation(GOOGLE_INVITE)!))).toContain("DTEND;TZID=Europe/London:20270115T170000");
+  });
+
   it("writes a DTSTAMP even without a DTSTART (a reply to an instance named alone)", () => {
     const l = lines(reply(parseInvitation(invite({ start: "", end: null }))!));
     expect(l.filter((x) => x.startsWith("DTSTAMP"))).toHaveLength(1);

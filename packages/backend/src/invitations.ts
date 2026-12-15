@@ -66,6 +66,9 @@ function base64Bytes(b64: string): Uint8Array {
   return out;
 }
 
+/** What makes two calendar parts the same scheduling message: method, event and each component's instance and revision. */
+const schedulingKey = (inv: IcsInvitation) => [inv.method, inv.uid, ...inv.events.map((e) => `${e.recurrenceId ?? ""}\n${e.sequence}\n${e.stamp}`)].join("\n\n");
+
 export class Invitations {
   constructor(private readonly host: InvitationsHost) {}
 
@@ -141,6 +144,8 @@ export class Invitations {
       .filter((m) => !m.isSpam && m.attachments.some(isCalendarPart))
       .sort((a, b) => b.date - a.date || b.id - a.id);
     const parsed: { message: MessageDetail; part: AttachmentInfo; invitation: IcsInvitation }[] = [];
+    // every request and cancellation read, a card's or not: what Terno has seen of each event
+    const seen: { accountId: number; invitation: IcsInvitation }[] = [];
     let tried = 0;
     for (const message of candidates) {
       if (tried >= INVITATION_PARTS_MAX) break;
@@ -148,15 +153,18 @@ export class Invitations {
       for (const part of message.attachments.filter(isCalendarPart)) {
         if (tried++ >= INVITATION_PARTS_MAX) break;
         const invitation = await this.readPart(message.accountId, part);
-        if (invitation) found.push({ part, invitation });
+        // (a REPLY, yours in Sent or a guest's, is no revision of the event: it never makes the invitation look updated)
+        if (invitation && (invitation.method === "REQUEST" || invitation.method === "CANCEL")) found.push({ part, invitation });
       }
-      // Google sends the invitation twice (the inline part and invite.ics): one event is one card; two events none
-      if (found.length && found.every((f) => f.invitation.uid === found[0]!.invitation.uid)) parsed.push({ message, ...found[0]! });
+      for (const f of found) seen.push({ accountId: message.accountId, invitation: f.invitation });
+      // Google sends the invitation twice (the inline part and invite.ics): the same scheduling message is one card;
+      // parts that differ (two events, two instances, two revisions) leave which one an answer means unclear: none
+      if (found.length && found.every((f) => schedulingKey(f.invitation) === schedulingKey(found[0]!.invitation))) parsed.push({ message, ...found[0]! });
     }
-    if (!parsed.length) return [];
+    if (!seen.length) return [];
 
-    const byAccount = new Map<number, typeof parsed>();
-    for (const p of parsed) byAccount.set(p.message.accountId, [...(byAccount.get(p.message.accountId) ?? []), p]);
+    const byAccount = new Map<number, typeof parsed>(seen.map((x) => [x.accountId, []]));
+    for (const p of parsed) byAccount.get(p.message.accountId)!.push(p);
     const records = new Map<string, InvitationRecord>();
     const routes = new Map<number, { email: string; route: ReturnType<typeof answerRoute> }>();
     for (const [accountId, items] of byAccount) {
@@ -165,7 +173,7 @@ export class Invitations {
       const imapHost = account.kind === "imap" ? ((await store.accounts.config<ImapAccountConfig>(accountId))?.config.imap?.host ?? null) : null;
       routes.set(accountId, { email: account.email, route: answerRoute(account.kind, imapHost) });
       // what this read shows is seen: an older invitation opened after it knows it's older
-      await store.invitations.noteSeen(accountId, items.flatMap((p) => invitationRevisions(p.invitation)));
+      await store.invitations.noteSeen(accountId, seen.filter((x) => x.accountId === accountId).flatMap((x) => invitationRevisions(x.invitation)));
       const keys = items.flatMap((p) => {
         const e = shownEvent(p.invitation) ?? p.invitation.events[0]!;
         return [{ uid: p.invitation.uid, recurrenceId: e.recurrenceId ?? "" }, { uid: p.invitation.uid, recurrenceId: "" }];
@@ -181,8 +189,12 @@ export class Invitations {
       const e = shownEvent(p.invitation) ?? p.invitation.events[0]!;
       const record = records.get(`${p.message.accountId}\n${p.invitation.uid}\n${e.recurrenceId ?? ""}`) ?? null;
       const seriesRecord = e.recurrenceId === null ? null : (records.get(`${p.message.accountId}\n${p.invitation.uid}\n`) ?? null);
-      const op = record?.opId ? await store.ops.get(record.opId) : null;
-      const answerOp = op ? (op.state as "queued" | "running" | "succeeded" | "failed" | "unknown") : null;
+      const opState = async (id: string | null | undefined) => {
+        const op = id ? await store.ops.get(id) : null;
+        return op ? (op.state as "queued" | "running" | "succeeded" | "failed" | "unknown") : null;
+      };
+      const answerOp = await opState(record?.opId);
+      const prevAnswerOp = await opState(record?.prevOpId);
       const view = invitationView({
         messageId: p.message.id,
         attachmentId: p.part.id,
@@ -194,6 +206,7 @@ export class Invitations {
         record,
         seriesRecord,
         answerOp,
+        prevAnswerOp,
         now,
       });
       if (view) out.push({ view, message: p.message, invitation: p.invitation });

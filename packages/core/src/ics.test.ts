@@ -85,6 +85,30 @@ describe("an invitation", () => {
     expect(durationMs("PT")).toBeNull();
   });
 
+  it("adds a DURATION's days on the event's calendar and its hours as elapsed time, across DST (Codex code review #13)", () => {
+    // New York springs forward on March 14, 2027: noon plus a day is noon EDT (16:00Z), 23 hours later
+    const day = parseInvitation(invite({ start: ";TZID=America/New_York:20270313T120000", end: null, extra: ["DURATION:P1D"] }))!.events[0]!;
+    expect(day.end).toMatchObject({ kind: "instant", ms: Date.UTC(2027, 2, 14, 16), wall: Date.UTC(2027, 2, 14, 12) });
+    // 1:00 EST plus two hours is 4:00 EDT on the clock
+    const hours = parseInvitation(invite({ start: ";TZID=America/New_York:20270314T010000", end: null, extra: ["DURATION:PT2H"] }))!.events[0]!;
+    expect(hours.end).toMatchObject({ kind: "instant", ms: Date.UTC(2027, 2, 14, 8), wall: Date.UTC(2027, 2, 14, 4) });
+    // the same in a VTIMEZONE (Exchange's Eastern Standard Time)
+    const outlook = parseInvitation(OUTLOOK_INVITE.replace(/DTSTART;TZID="?Eastern Standard Time"?:\d{8}T\d{6}/, 'DTSTART;TZID="Eastern Standard Time":20270313T120000').replace(/DTEND[^\r]*\r\n/, "DURATION:P1D\r\n"))!.events[0]!;
+    expect(outlook.end).toMatchObject({ kind: "instant", ms: Date.UTC(2027, 2, 14, 16), wall: Date.UTC(2027, 2, 14, 12) });
+  });
+
+  it("reads a date no calendar has as no time, and a percent-encoded mailto as its address (Codex code review #3, #11)", () => {
+    expect(parseInvitation(invite({ start: ":20270230T100000Z" }))!.events[0]!.start).toBeNull();
+    expect(parseInvitation(invite({ start: ";VALUE=DATE:20270230", end: null }))!.events[0]!.start).toBeNull();
+    const inv = parseInvitation(invite({ organizer: "mailto:team%2Bplanning@example.org", attendees: ["ATTENDEE;PARTSTAT=NEEDS-ACTION:MAILTO:Sam%40example.com"] }))!;
+    expect(inv.events[0]!.organizer?.email).toBe("team+planning@example.org");
+    expect(inv.events[0]!.attendees[0]!.email).toBe("sam@example.com");
+    // nothing that could be read as more than one address
+    expect(parseInvitation(invite({ organizer: "mailto:a@example.org%2C%20b@example.org" }))!.events[0]!.organizer?.email).toBeNull();
+    expect(parseInvitation(invite({ organizer: "mailto:a@example.org%0D%0ABcc:b@example.org" }))!.events[0]!.organizer?.email).toBeNull();
+    expect(parseInvitation(invite({ organizer: "mailto:%E0%A4%A" }))!.events[0]!.organizer?.email).toBeNull();
+  });
+
   it("keeps the series first wherever it is, and each instance's RECURRENCE-ID", () => {
     const two = invite({ uid: "s1" }).replace(
       "BEGIN:VEVENT",

@@ -74,7 +74,13 @@ const COPIED = ["UID", "RECURRENCE-ID", "DTSTART", "DTEND", "DURATION", "SUMMARY
  */
 export function buildReply(invitation: IcsInvitation, event: IcsEvent, attendee: IcsAttendee, partstat: ReplyPartstat, now: number): string {
   const lines = ["BEGIN:VCALENDAR", "PRODID:-//Terno//Terno//EN", "VERSION:2.0", "METHOD:REPLY"];
-  const copied = COPIED.flatMap((name) => event.component.props.filter((p) => p.name === name).slice(0, 1));
+  // a time (optional in a REPLY) naming a zone the request didn't define is left out: a REPLY defines every zone it
+  // names (RFC 5546 §3.2.3), and Terno has no VTIMEZONE of its own to send; DTEND and DURATION go with their DTSTART. The
+  // RECURRENCE-ID, which says which instance, stays as the organizer wrote it.
+  const undefinedZone = (p: IcsProp) => (p.name === "DTSTART" || p.name === "DTEND") && (p.params.TZID ?? []).some((id) => !invitation.zones.has(id));
+  const picked = COPIED.flatMap((name) => event.component.props.filter((p) => p.name === name).slice(0, 1));
+  const dropStart = picked.some((p) => p.name === "DTSTART" && undefinedZone(p));
+  const copied = picked.filter((p) => !undefinedZone(p) && !(dropStart && (p.name === "DURATION" || p.name === "DTEND")));
   const zoneIds = new Set(copied.flatMap((p) => p.params.TZID ?? []));
   for (const id of zoneIds) {
     const z = invitation.zones.get(id);

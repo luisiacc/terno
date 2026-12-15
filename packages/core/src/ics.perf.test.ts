@@ -26,11 +26,35 @@ describe("parsing an invitation", () => {
     for (let r = 0; r < 15; r++) {
       const start = performance.now();
       const inv = parseInvitation(worst)!;
-      invitationView({ messageId: 1, attachmentId: 1, invitation: inv, accountEmail: "sam@example.com", route: "email", inTrash: false, ownCopy: false, record: null, seriesRecord: null, answerOp: null, now: Date.now() });
+      invitationView({ messageId: 1, attachmentId: 1, invitation: inv, accountEmail: "sam@example.com", route: "email", inTrash: false, ownCopy: false, record: null, seriesRecord: null, answerOp: null, prevAnswerOp: null, now: Date.now() });
       runs.push(performance.now() - start);
     }
     const p50 = runs.sort((a, b) => a - b)[7]!;
     console.log(`[ics] worst part (${(worst.length / 1024).toFixed(0)} KB, ${attendees.length} attendees): p50 ${p50.toFixed(2)} ms`);
+    expect(p50).toBeLessThan(5);
+  });
+
+  it("a series with hundreds of moved instances, each in a zone ≤ 5 ms (Codex code review #6)", () => {
+    const overrides: string[] = [];
+    let size = OUTLOOK_INVITE.length;
+    for (let i = 0; size < ICS_MAX_BYTES - 2000 && overrides.length < ICS_MAX_LINES / 12; i++) {
+      const day = String((i % 28) + 1).padStart(2, "0"), month = String((Math.floor(i / 28) % 12) + 1).padStart(2, "0");
+      const zone = i % 2 ? "America/New_York" : '"Eastern Standard Time"';
+      const o = ["BEGIN:VEVENT", "UID:040000008200E00074C5B7101A82E00800000000ABCDEF0123456789", `RECURRENCE-ID;TZID=${zone}:2027${month}${day}T100000`, `DTSTART;TZID=${zone}:2027${month}${day}T110000`, `DTEND;TZID=${zone}:2027${month}${day}T120000`, "SEQUENCE:2", "DTSTAMP:20261214T100000Z", "SUMMARY:Moved", "ORGANIZER:mailto:ana.ruiz@example.org", "ATTENDEE:mailto:sam@example.com", "END:VEVENT"].join("\r\n");
+      overrides.push(o);
+      size += o.length + 2;
+    }
+    const worst = OUTLOOK_INVITE.replace("END:VCALENDAR", `${overrides.join("\r\n")}\r\nEND:VCALENDAR`);
+    expect(parseInvitation(worst)?.events.length).toBe(overrides.length + 1);
+    const runs: number[] = [];
+    for (let r = 0; r < 15; r++) {
+      const start = performance.now();
+      const inv = parseInvitation(worst)!;
+      invitationView({ messageId: 1, attachmentId: 1, invitation: inv, accountEmail: "sam@example.com", route: "email", inTrash: false, ownCopy: false, record: null, seriesRecord: null, answerOp: null, prevAnswerOp: null, now: Date.now() });
+      runs.push(performance.now() - start);
+    }
+    const p50 = runs.sort((a, b) => a - b)[7]!;
+    console.log(`[ics] ${overrides.length} moved instances (${(worst.length / 1024).toFixed(0)} KB): p50 ${p50.toFixed(2)} ms`);
     expect(p50).toBeLessThan(5);
   });
 });

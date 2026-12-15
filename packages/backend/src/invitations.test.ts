@@ -161,6 +161,43 @@ describe("answering", () => {
     expect(await t.sends()).toHaveLength(2);
   });
 
+  it("your REPLY coming back in Sent changes nothing: the invitation stays open to change (Codex code review #1)", async () => {
+    const t = await setup();
+    const { threadId } = await t.deliver("g", [part(ICLOUD_INVITE)]);
+    const [v] = await t.read(threadId);
+    await t.answer(v!, threadId, "accepted");
+    const [s] = await t.sends();
+    await t.backend.store.ops.claimReady(NOW, 10);
+    await t.backend.store.ops.complete(s!.id, undefined, NOW);
+    // the server's copy of the answer, synced into the conversation (its DTSTAMP is later than the request's)
+    await t.deliver("sent-reply", [part(s!.payload.calendar!.ics, "invite.ics")], { from: { name: "Sam", email: "sam@example.com" }, to: [{ name: "Ana Ruiz", email: "ana.ruiz@example.org" }], isSent: true, inReplyTo: "g@x", references: ["g@x"], date: NOW - 1000 });
+    const views = await t.read(threadId);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({ status: "open", canAnswer: true, answer: "accepted" });
+    expect(await t.answer(views[0]!, threadId, "declined")).toMatchObject({ answer: "declined", delivery: "sending" });
+  });
+
+  it("a changed answer whose send fails leaves the one before standing (Codex code review #4)", async () => {
+    const t = await setup();
+    const { threadId } = await t.deliver("g", [part(ICLOUD_INVITE)]);
+    const [v] = await t.read(threadId);
+    await t.answer(v!, threadId, "accepted");
+    await t.answer(v!, threadId, "declined");
+    const [a, b] = await t.sends();
+    await t.backend.store.ops.claimReady(NOW, 10);
+    await t.backend.store.ops.complete(a!.id, undefined, NOW);
+    await t.backend.store.ops.fail(b!.id, "refused", false, NOW);
+    expect((await t.read(threadId))[0]).toMatchObject({ answer: "accepted", delivery: "failed" });
+  });
+
+  it("parts that differ (two revisions of one event) make no card, but what they say is seen (Codex code review #10)", async () => {
+    const t = await setup();
+    const both = await t.deliver("two", [part(invite({ uid: "ev", sequence: 0 })), part(invite({ uid: "ev", sequence: 1 }), "update.ics")]);
+    expect(await t.read(both.threadId)).toEqual([]);
+    const lone = await t.deliver("lone", [part(invite({ uid: "ev", sequence: 0 }))], { subject: "Elsewhere" });
+    expect((await t.read(lone.threadId))[0]!.status).toBe("updated");
+  });
+
   it("refuses what the user didn't see: another revision, another part", async () => {
     const t = await setup();
     const { threadId } = await t.deliver("g", [part(ICLOUD_INVITE)]);

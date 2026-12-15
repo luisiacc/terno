@@ -19,6 +19,11 @@ export interface InvitationRow {
   reply_stamp: string | null;
   answered_at: number | null;
   op_id: string | null;
+  /** the answer before the latest one whose send hadn't failed: what stands when the latest one's send fails */
+  prev_answer: string | null;
+  prev_answer_sequence: number | null;
+  prev_answer_stamp: string | null;
+  prev_op_id: string | null;
 }
 
 /** One event's revision as an invitation tells it (`invitationRevisions`). */
@@ -79,6 +84,10 @@ export function toInvitationRecord(r: InvitationRow): InvitationRecord {
     replyStamp: r.reply_stamp,
     answeredAt: r.answered_at,
     opId: r.op_id,
+    prevAnswer: invitationAnswerOf(r.prev_answer),
+    prevAnswerSequence: r.prev_answer_sequence,
+    prevAnswerStamp: r.prev_answer_stamp,
+    prevOpId: r.prev_op_id,
   };
 }
 
@@ -95,6 +104,10 @@ const blank = (accountId: number, uid: string, recurrenceId: string, sequence: n
   reply_stamp: null,
   answered_at: null,
   op_id: null,
+  prev_answer: null,
+  prev_answer_sequence: null,
+  prev_answer_stamp: null,
+  prev_op_id: null,
 });
 
 export function noteSeenRows(rows: InvitationRows, accountId: number, revisions: readonly InvitationRevision[]): void {
@@ -113,12 +126,19 @@ export function noteSeenRows(rows: InvitationRows, accountId: number, revisions:
 }
 
 /**
- * Before a send that carries an answer is queued: refuses one another answer overtook since it was built (its DTSTAMP
- * would not be the latest), and the same answer to the same revision while its send hasn't failed (a second click).
+ * Before a send that carries an answer is queued: refuses an answer to a revision that a newer one or a cancellation
+ * (of the event, or of the whole series for an instance) has overtaken since the card was read (another window may have
+ * read it in between), one another answer overtook since it was built (its DTSTAMP would not be the latest), and the
+ * same answer to the same revision while its send hasn't failed (a second click).
  */
 export function checkAnswer(rows: InvitationRows, accountId: number, a: InvitationAnswerWrite): void {
   if (!validKey(a.uid, a.recurrenceId)) throw new RpcError("BAD_REQUEST", L("invitation.refused.unreadable"));
   const row = rows.get(accountId, a.uid, a.recurrenceId);
+  const series = a.recurrenceId ? rows.get(accountId, a.uid, "") : undefined;
+  const seen = (r: InvitationRow) => compareRevision({ sequence: r.seen_sequence, stamp: r.seen_stamp }, a);
+  if ((row && (seen(row) > 0 || (row.cancelled === 1 && seen(row) >= 0))) || (series?.cancelled === 1 && seen(series) >= 0)) {
+    throw new RpcError("STALE", L("invitation.refused.changed"), { reason: "changed" });
+  }
   if ((row?.reply_stamp ?? null) !== a.expectReplyStamp) throw new RpcError("STALE", L("invitation.refused.changed"), { reason: "answerRaced" });
   if (row && row.answer === a.answer && row.answer_sequence === a.sequence && row.answer_stamp === a.stamp && row.op_id && rows.opState(row.op_id) !== "failed") {
     throw new RpcError("STALE", L("invitation.refused.changed"), { reason: "answerSent", opId: row.op_id });
@@ -129,5 +149,8 @@ export function writeAnswer(rows: InvitationRows, accountId: number, a: Invitati
   const row = rows.get(accountId, a.uid, a.recurrenceId) ?? blank(accountId, a.uid, a.recurrenceId, a.sequence, a.stamp);
   // the revision answered was seen, whatever was noted before
   const seen = compareRevision(a, { sequence: row.seen_sequence, stamp: row.seen_stamp }) > 0 ? { seen_sequence: a.sequence, seen_stamp: a.stamp, cancelled: 0 } : {};
-  rows.put({ ...row, ...seen, answer: a.answer, answer_sequence: a.sequence, answer_stamp: a.stamp, reply_stamp: a.replyStamp, answered_at: now, op_id: opId });
+  // the answer this one replaces stands behind it, unless its own send failed (then the one before it still does)
+  const stood = row.answer && row.op_id && rows.opState(row.op_id) !== "failed";
+  const prev = stood ? { prev_answer: row.answer, prev_answer_sequence: row.answer_sequence, prev_answer_stamp: row.answer_stamp, prev_op_id: row.op_id } : {};
+  rows.put({ ...row, ...seen, ...prev, answer: a.answer, answer_sequence: a.sequence, answer_stamp: a.stamp, reply_stamp: a.replyStamp, answered_at: now, op_id: opId });
 }

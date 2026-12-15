@@ -3,9 +3,28 @@
 /** A region's name, never an abbreviation: the runtime takes "IST" and "CST" as one place each. */
 export const IANA_NAME = /^(?:[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+|UTC)$/;
 
+/** Formatters made, by zone: making one is the costly part (a recurring invitation asks for the same zone hundreds of times). */
+const FORMATS = new Map<string, Intl.DateTimeFormat | null>();
+const FORMATS_MAX = 64;
+
+function formatFor(zone: string): Intl.DateTimeFormat | null {
+  const known = FORMATS.get(zone);
+  if (known !== undefined) return known;
+  let f: Intl.DateTimeFormat | null;
+  try {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  } catch {
+    f = null;
+  }
+  if (FORMATS.size >= FORMATS_MAX) FORMATS.delete(FORMATS.keys().next().value!);
+  FORMATS.set(zone, f);
+  return f;
+}
+
 /** An instant's wall clock in `zone`, read as if it were UTC: `Date.UTC` of what a clock there shows (to the second). Throws for a zone the runtime doesn't know. */
 export function zoneClock(zone: string): (ms: number) => number {
-  const f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const f = formatFor(zone);
+  if (!f) throw new RangeError(`Invalid time zone: ${zone}`);
   return (ms) => {
     const p = Object.fromEntries(f.formatToParts(ms).map((x) => [x.type, x.value]));
     return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
@@ -14,12 +33,8 @@ export function zoneClock(zone: string): (ms: number) => number {
 
 /** `zone`'s clock when it's a region the runtime knows, else null ("Europe/Barcelona" looks like one). */
 export function regionClock(zone: string): ((ms: number) => number) | null {
-  if (!IANA_NAME.test(zone)) return null;
-  try {
-    return zoneClock(zone);
-  } catch {
-    return null;
-  }
+  if (!IANA_NAME.test(zone) || !formatFor(zone)) return null;
+  return zoneClock(zone);
 }
 
 /**

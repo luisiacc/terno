@@ -68,6 +68,37 @@ export function defineInvitationsConformance(fresh: () => Promise<MailStore>, re
       expect(again.opId).not.toBe(changed.opId);
     });
 
+    it("refuses an answer a newer revision or a cancellation overtook since the card was read (Codex code review #2)", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      // another window read a newer request in between
+      await s.invitations.noteSeen(a!, [{ uid: "ev1", recurrenceId: "", sequence: 1, stamp: "20261214T100000Z", cancelled: false }]);
+      await expect(s.compose.queueSend(send(a!, answer()))).rejects.toMatchObject({ code: "STALE", details: { reason: "changed" } });
+      // its cancellation
+      await s.invitations.noteSeen(a!, [{ uid: "ev1", recurrenceId: "", sequence: 1, stamp: "20261214T100000Z", cancelled: true }]);
+      await expect(s.compose.queueSend(send(a!, answer({ sequence: 1 })))).rejects.toMatchObject({ code: "STALE", details: { reason: "changed" } });
+      // the series' cancellation, for an instance
+      await expect(s.compose.queueSend(send(a!, answer({ sequence: 1, recurrenceId: "20270301T100000Z" })))).rejects.toMatchObject({ code: "STALE", details: { reason: "changed" } });
+      expect((await s.debug.snapshot()).ops.filter((o) => o.kind === "send")).toEqual([]);
+      // re-invited: a newer request can be answered
+      await s.invitations.noteSeen(a!, [{ uid: "ev1", recurrenceId: "", sequence: 2, stamp: "20261214T100000Z", cancelled: false }]);
+      await expect(s.compose.queueSend(send(a!, answer({ sequence: 2 })))).resolves.toMatchObject({ opId: expect.any(String) });
+    });
+
+    it("keeps the answer that stands behind the latest, for when the latest one's send fails (Codex code review #4)", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      const accept = await s.compose.queueSend(send(a!, answer()));
+      const decline = await s.compose.queueSend(send(a!, answer({ answer: "declined", expectReplyStamp: "20261214T120000Z", replyStamp: "20261214T120001Z" }), NOW + 1));
+      expect(await s.invitations.get(a!, [{ uid: "ev1", recurrenceId: "" }])).toMatchObject([{ answer: "declined", opId: decline.opId, prevAnswer: "accepted", prevOpId: accept.opId, prevAnswerSequence: 0, prevAnswerStamp: "20261214T100000Z" }]);
+      // Decline's send failed: a retry (Maybe) keeps Accept behind it, not the failed Decline
+      await s.ops.claimReady(NOW + 2, 10);
+      expect(await s.ops.fail(decline.opId, "boom", false, NOW + 2)).toBe("failed");
+      await s.compose.queueSend(send(a!, answer({ answer: "tentative", expectReplyStamp: "20261214T120001Z", replyStamp: "20261214T120002Z" }), NOW + 3));
+      const store = await reopen(s);
+      expect(await store.invitations.get(a!, [{ uid: "ev1", recurrenceId: "" }])).toMatchObject([{ answer: "tentative", prevAnswer: "accepted", prevOpId: accept.opId }]);
+    });
+
     it("an answer to a newer revision than seen records it seen; the account's rows go with it", async () => {
       const s = await fresh();
       const [a, b] = await withAccounts(s, 2);

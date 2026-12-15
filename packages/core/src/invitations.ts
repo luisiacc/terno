@@ -106,6 +106,11 @@ export interface InvitationRecord {
   replyStamp: string | null;
   answeredAt: number | null;
   opId: string | null;
+  /** the answer that stands behind the latest one (whose send hadn't failed when the latest was sent) */
+  prevAnswer: InvitationAnswer | null;
+  prevAnswerSequence: number | null;
+  prevAnswerStamp: string | null;
+  prevOpId: string | null;
 }
 
 /** The event (component) a card is about: the series when there is one, else its one instance; null when it's several instances and no series. */
@@ -159,9 +164,16 @@ export interface ViewInput {
   record: InvitationRecord | null;
   seriesRecord: InvitationRecord | null;
   /** the state of the op that sent `record.answer`, null when there is none or it's gone */
-  answerOp: "queued" | "running" | "succeeded" | "failed" | "unknown" | null;
+  answerOp: OpStateLike;
+  /** and of the one that sent `record.prevAnswer` */
+  prevAnswerOp: OpStateLike;
   now: number;
 }
+
+type OpStateLike = "queued" | "running" | "succeeded" | "failed" | "unknown" | null;
+
+/** A DTSTAMP as RFC 5546 requires it on a request: a UTC date-time. */
+const UTC_STAMP = /^\d{8}T\d{6}Z$/;
 
 const ANSWER_OF: Readonly<Record<string, InvitationAnswer>> = { ACCEPTED: "accepted", TENTATIVE: "tentative", DECLINED: "declined" };
 
@@ -188,24 +200,27 @@ export function invitationView(i: ViewInput): InvitationView | null {
   else if (cancelledSince(rec) || (event.recurrenceId !== null && cancelledSince(series))) status = "wasCancelled";
   else if (newer(rec)) status = "updated";
   else if (!attendee) status = "notInvited";
-  else if (!shownEvent(inv) || event.organizers !== 1 || !organizerEmail || !isValidEmail(organizerEmail)) status = "unanswerable";
+  // (RFC 5546 §3.2.2: a request has a DTSTART and a UTC DTSTAMP; without them its revision and its REPLY are guesses)
+  else if (!shownEvent(inv) || event.organizers !== 1 || !organizerEmail || !isValidEmail(organizerEmail) || !event.start || !UTC_STAMP.test(event.stamp)) status = "unanswerable";
   else if (over !== null && over <= i.now) status = "ended";
   else status = "open";
 
-  // the answer: Terno's to this revision (not one whose send failed), else the invitation's own word for you
+  // the answer: Terno's to this revision (the latest one whose send didn't fail), else the invitation's own word for you,
+  // unless you answered an earlier revision from Terno (a reschedule repeats your old PARTSTAT: you're asked again)
   let answer: InvitationAnswer | null = null;
   let earlierAnswer: InvitationAnswer | null = null;
   let delivery: InvitationDelivery | null = null;
   let opId: string | null = null;
-  if (rec?.answer && rec.answerSequence !== null && rec.answerStamp !== null) {
-    const answered = compareRevision({ sequence: rec.answerSequence, stamp: rec.answerStamp }, revision);
-    if (answered === 0) {
-      delivery = i.answerOp === "queued" || i.answerOp === "running" ? "sending" : i.answerOp === "failed" ? "failed" : i.answerOp === "unknown" ? "uncertain" : "sent";
-      opId = rec.opId;
-      if (delivery !== "failed") answer = rec.answer;
-    } else if (answered < 0) earlierAnswer = rec.answer;
+  const stands = (a: InvitationAnswer | null, sequence: number | null, stamp: string | null, op: OpStateLike) =>
+    a && sequence !== null && stamp !== null && op !== "failed" ? { answer: a, order: compareRevision({ sequence, stamp }, revision) } : null;
+  if (rec?.answer && rec.answerSequence !== null && rec.answerStamp !== null && compareRevision({ sequence: rec.answerSequence, stamp: rec.answerStamp }, revision) === 0) {
+    delivery = i.answerOp === "queued" || i.answerOp === "running" ? "sending" : i.answerOp === "failed" ? "failed" : i.answerOp === "unknown" ? "uncertain" : "sent";
+    opId = rec.opId;
   }
-  if (!answer && delivery !== "failed" && attendee) answer = ANSWER_OF[attendee.partstat] ?? null;
+  const standing = rec ? (stands(rec.answer, rec.answerSequence, rec.answerStamp, i.answerOp) ?? stands(rec.prevAnswer, rec.prevAnswerSequence, rec.prevAnswerStamp, i.prevAnswerOp)) : null;
+  if (standing?.order === 0) answer = standing.answer;
+  else if (standing && standing.order < 0) earlierAnswer = standing.answer;
+  if (!answer && !earlierAnswer && attendee) answer = ANSWER_OF[attendee.partstat] ?? null;
 
   return {
     messageId: i.messageId,

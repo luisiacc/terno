@@ -17,6 +17,7 @@ function view(ics: string, o: Partial<ViewInput> = {}) {
     record: null,
     seriesRecord: null,
     answerOp: null,
+    prevAnswerOp: null,
     now: NOW,
     ...o,
   })!;
@@ -35,6 +36,10 @@ const rec = (r: Partial<InvitationRecord>): InvitationRecord => ({
   replyStamp: null,
   answeredAt: null,
   opId: null,
+  prevAnswer: null,
+  prevAnswerSequence: null,
+  prevAnswerStamp: null,
+  prevOpId: null,
   ...r,
 });
 
@@ -98,13 +103,33 @@ describe("the card", () => {
     // an op that's gone (pruned) went
     expect(view(invite(), { record: answered, answerOp: null })).toMatchObject({ answer: "accepted", delivery: "sent" });
     expect(view(invite(), { record: answered, answerOp: "unknown" })).toMatchObject({ answer: "accepted", delivery: "uncertain" });
-    // a failed send isn't an answer: and the invitation's own word doesn't stand in for it
-    expect(view(invite({ attendees: ["ATTENDEE;PARTSTAT=DECLINED:mailto:sam@example.com"] }), { record: answered, answerOp: "failed" })).toMatchObject({ answer: null, delivery: "failed" });
+    // a failed send isn't an answer: what stood before it does (here the invitation's own word)
+    expect(view(invite({ attendees: ["ATTENDEE;PARTSTAT=DECLINED:mailto:sam@example.com"] }), { record: answered, answerOp: "failed" })).toMatchObject({ answer: "declined", delivery: "failed" });
+  });
+
+  it("a changed answer whose send failed leaves the answer before it standing (Codex code review #4)", () => {
+    const changed = rec({ answer: "declined", answerSequence: 0, answerStamp: "20261214T100000Z", opId: "op2", prevAnswer: "accepted", prevAnswerSequence: 0, prevAnswerStamp: "20261214T100000Z", prevOpId: "op1" });
+    expect(view(invite(), { record: changed, answerOp: "failed", prevAnswerOp: "succeeded" })).toMatchObject({ answer: "accepted", delivery: "failed", opId: "op2" });
+    expect(view(invite(), { record: changed, answerOp: "succeeded", prevAnswerOp: "succeeded" })).toMatchObject({ answer: "declined", delivery: "sent" });
+    // both failed: nothing of Terno's stands
+    expect(view(invite(), { record: changed, answerOp: "failed", prevAnswerOp: "failed" })).toMatchObject({ answer: null, delivery: "failed" });
+    // on a newer revision, the one that stands is the earlier answer, not the failed attempt
+    expect(view(invite({ sequence: 1 }), { record: { ...changed, seenSequence: 1 }, answerOp: "failed", prevAnswerOp: "succeeded" })).toMatchObject({ answer: null, earlierAnswer: "accepted", delivery: null });
+  });
+
+  it("a request without DTSTART, or without a UTC DTSTAMP, has no buttons (Codex code review #11)", () => {
+    expect(view(invite({ start: "", end: null })).status).toBe("unanswerable");
+    expect(view(invite({ stamp: "20261214T100000" })).status).toBe("unanswerable");
+    // February 30 isn't a date: no start
+    expect(view(invite({ start: ":20270230T100000Z" })).start).toBeNull();
   });
 
   it("an answer to an earlier revision asks again", () => {
     const answered = rec({ answer: "declined", answerSequence: 0, answerStamp: "20261214T100000Z", seenSequence: 1 });
     expect(view(invite({ sequence: 1 }), { record: answered })).toMatchObject({ status: "open", answer: null, earlierAnswer: "declined", delivery: null });
+    // a reschedule that repeats your old PARTSTAT still asks again (Codex code review #5)
+    const accepted = rec({ answer: "accepted", answerSequence: 0, answerStamp: "20261214T100000Z", seenSequence: 1, opId: "op1" });
+    expect(view(invite({ sequence: 1, attendees: ["ATTENDEE;PARTSTAT=ACCEPTED:mailto:sam@example.com"] }), { record: accepted, answerOp: "succeeded" })).toMatchObject({ canAnswer: true, answer: null, earlierAnswer: "accepted" });
   });
 
   it("takes the invitation's own word for you when Terno sent nothing", () => {

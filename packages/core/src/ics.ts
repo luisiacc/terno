@@ -71,7 +71,8 @@ export interface IcsEvent {
 export interface IcsInvitation {
   method: string;
   uid: string;
-  /** the master (no RECURRENCE-ID) first when there is one, then each instance in file order */
+  /** the master (no RECURRENCE-ID) first when there is one, then each instance in file order; only the first one's
+   *  `start` and `end` are read (the rest are null: no card shows them, and resolving hundreds of zoned times is slow) */
   events: IcsEvent[];
   /** the VTIMEZONEs by TZID, for the REPLY */
   zones: ReadonlyMap<string, IcsComponent>;
@@ -163,25 +164,44 @@ export function unescapeText(value: string): string {
 const prop = (c: IcsComponent, name: string) => c.props.find((p) => p.name === name) ?? null;
 const param = (p: IcsProp, name: string) => p.params[name]?.[0] ?? null;
 
+/** A `mailto:` URI's one address, decoded (RFC 6068 §5: `team%2Bplanning@…` is `team+planning@…`); null when it isn't one. */
+function mailtoAddress(v: string): string | null {
+  if (!/^mailto:/i.test(v)) return null;
+  const raw = v.slice(7).split("?")[0]!.trim();
+  let email: string;
+  try {
+    email = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  // one address, nothing a header could take as more
+  email = email.trim().toLowerCase();
+  // oxlint-disable-next-line no-control-regex -- control characters are exactly what must go
+  return email && !/[\s,;<>"\u0000-\u001f]/.test(email) ? email : null;
+}
+
 function person(p: IcsProp): IcsPerson {
-  const v = p.value.trim();
-  const email = /^mailto:/i.test(v) ? v.slice(7).trim().toLowerCase() || null : null;
   const cn = param(p, "CN")?.trim();
-  return { email, name: cn ? cn : null };
+  return { email: mailtoAddress(p.value.trim()), name: cn ? cn : null };
 }
 
 const DATE = /^(\d{4})(\d{2})(\d{2})$/;
 const DATE_TIME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/;
 
+/** The wall time as Date.UTC reads it; NaN for one no calendar has (February 30, 25:00), which Date.UTC would roll over. */
 function wallOf(m: RegExpExecArray): number {
-  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+  const [y, mo, d, h = 0, mi = 0, se = 0] = [1, 2, 3, 4, 5, 6].map((i) => Number(m[i] ?? 0)) as [number, number, number, number?, number?, number?];
+  const ms = Date.UTC(y, mo - 1, d, h, mi, se);
+  const t = new Date(ms);
+  // (60 seconds is a leap second's, which Date can't hold: refused with the rest)
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d && t.getUTCHours() === h && t.getUTCMinutes() === mi && t.getUTCSeconds() === se ? ms : Number.NaN;
 }
 
 /** A DATE or DATE-TIME property's time; null when it isn't one. */
 export function timeOf(p: IcsProp, zones: ReadonlyMap<string, IcsComponent>): IcsTime | null {
   const v = p.value.trim();
   const d = DATE.exec(v);
-  if (d && (param(p, "VALUE") ?? "DATE").toUpperCase() === "DATE") return { kind: "date", date: `${d[1]}-${d[2]}-${d[3]}` };
+  if (d && (param(p, "VALUE") ?? "DATE").toUpperCase() === "DATE") return Number.isNaN(wallOf(d)) ? null : { kind: "date", date: `${d[1]}-${d[2]}-${d[3]}` };
   const t = DATE_TIME.exec(v);
   if (!t) return null;
   const wall = wallOf(t);
@@ -279,26 +299,63 @@ export function vtimezoneOffset(vtz: IcsComponent, wall: number): number | null 
   return (best ?? earliest)?.offset ?? null;
 }
 
-/** An RFC 5545 DURATION in ms (`P1D`, `PT1H30M`, `P2W`, signed); null when it isn't one. */
-export function durationMs(v: string): number | null {
+const DAY_MS = 86_400_000;
+
+/**
+ * An RFC 5545 DURATION (`P1D`, `PT1H30M`, `P2W`, signed) as its two parts: whole days (weeks and days, which are
+ * calendar days, §3.3.6: a day across a DST change is 23 or 25 hours) and elapsed time in ms. Null when it isn't one.
+ */
+export function durationParts(v: string): { days: number; ms: number } | null {
   const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(v.trim());
   if (!m || v.trim() === "P" || v.trim().endsWith("T")) return null;
-  const ms = ((((Number(m[2] ?? 0) * 7 + Number(m[3] ?? 0)) * 24 + Number(m[4] ?? 0)) * 60 + Number(m[5] ?? 0)) * 60 + Number(m[6] ?? 0)) * 1000;
-  return m[1] === "-" ? -ms : ms;
+  const sign = m[1] === "-" ? -1 : 1;
+  return { days: sign * (Number(m[2] ?? 0) * 7 + Number(m[3] ?? 0)), ms: sign * ((Number(m[4] ?? 0) * 60 + Number(m[5] ?? 0)) * 60 + Number(m[6] ?? 0)) * 1000 };
 }
 
-function addMs(t: IcsTime, ms: number): IcsTime {
+/** A DURATION in ms as elapsed time (a day as 24 hours); null when it isn't one. */
+export function durationMs(v: string): number | null {
+  const d = durationParts(v);
+  return d && d.days * DAY_MS + d.ms;
+}
+
+/** A time's instant for a wall time in its zone (as `timeOf` resolves one); null when the zone can't say. */
+function instantOf(t: Extract<IcsTime, { kind: "instant" }>, wall: number, zones: ReadonlyMap<string, IcsComponent>): number | null {
+  if (t.zone === "UTC") return wall;
+  const clock = t.zone ? regionClock(t.zone) : null;
+  if (clock) return instantsAt(wall, clock)[0] ?? wall - (clock(wall - DAY_MS) - (wall - DAY_MS));
+  const vtz = t.label ? zones.get(t.label) : undefined;
+  const offset = vtz ? vtimezoneOffset(vtz, wall) : null;
+  return offset === null ? null : wall - offset;
+}
+
+/** The wall clock at an instant in a time's zone. */
+function wallAt(t: Extract<IcsTime, { kind: "instant" }>, ms: number, zones: ReadonlyMap<string, IcsComponent>): number {
+  if (t.zone === "UTC") return ms;
+  const clock = t.zone ? regionClock(t.zone) : null;
+  if (clock) return clock(ms);
+  const vtz = t.label ? zones.get(t.label) : undefined;
+  // the offset at the wall time the same offset as before gives, then once more from there
+  const guess = ms + (t.wall - t.ms);
+  const offset = vtz ? vtimezoneOffset(vtz, guess) : null;
+  return offset === null ? guess : ms + offset;
+}
+
+/** A time plus a DURATION: its days on the event's calendar (the wall clock), then its hours as elapsed time. */
+function addDuration(t: IcsTime, d: { days: number; ms: number }, zones: ReadonlyMap<string, IcsComponent>): IcsTime {
   switch (t.kind) {
     case "date": {
-      const d = new Date(`${t.date}T00:00:00Z`).getTime() + ms;
-      return { kind: "date", date: new Date(d).toISOString().slice(0, 10) };
+      const at = new Date(`${t.date}T00:00:00Z`).getTime() + d.days * DAY_MS + d.ms;
+      return { kind: "date", date: new Date(at).toISOString().slice(0, 10) };
     }
-    case "instant":
-      return { ...t, ms: t.ms + ms, wall: t.wall + ms };
+    case "instant": {
+      const dayWall = t.wall + d.days * DAY_MS;
+      const ms = (instantOf(t, dayWall, zones) ?? t.ms + d.days * DAY_MS) + d.ms;
+      return { ...t, ms, wall: wallAt(t, ms, zones) };
+    }
     case "floating":
-      return { kind: "floating", wall: t.wall + ms };
+      return { kind: "floating", wall: t.wall + d.days * DAY_MS + d.ms };
     case "unresolved":
-      return { ...t, wall: t.wall + ms };
+      return { ...t, wall: t.wall + d.days * DAY_MS + d.ms };
   }
 }
 
@@ -311,23 +368,24 @@ export function recurrenceKey(p: IcsProp | null): string | null {
   return `${tzid ? `${tzid}:` : ""}${p.value.trim()}`;
 }
 
-function eventOf(c: IcsComponent, zones: ReadonlyMap<string, IcsComponent>): IcsEvent {
+/** One VEVENT; its times only when `timed` (the event a card shows: resolving a zone is the costly part of a parse). */
+function eventOf(c: IcsComponent, zones: ReadonlyMap<string, IcsComponent>, timed: boolean): IcsEvent {
   const text = (name: string) => {
     const p = prop(c, name);
     const v = p ? unescapeText(p.value).trim() : "";
     return v || null;
   };
-  const start = prop(c, "DTSTART");
+  const start = timed ? prop(c, "DTSTART") : null;
   const startTime = start ? timeOf(start, zones) : null;
-  const endProp = prop(c, "DTEND");
+  const endProp = timed ? prop(c, "DTEND") : null;
   const duration = prop(c, "DURATION");
   let end = endProp ? timeOf(endProp, zones) : null;
   if (!end && startTime && duration) {
-    const ms = durationMs(duration.value);
-    if (ms !== null) end = addMs(startTime, ms);
+    const d = durationParts(duration.value);
+    if (d) end = addDuration(startTime, d, zones);
   }
   // RFC 5545 §3.6.1: a date alone lasts the day; a time alone has no length
-  if (!end && startTime?.kind === "date") end = addMs(startTime, 86_400_000);
+  if (!end && startTime?.kind === "date") end = addDuration(startTime, { days: 1, ms: 0 }, zones);
   const rrule = prop(c, "RRULE");
   const rule = rrule ? ruleParts(rrule.value) : null;
   const interval = Number(rule?.INTERVAL ?? 1);
@@ -375,8 +433,9 @@ export function parseInvitation(input: string | Uint8Array): IcsInvitation | nul
   const uids = new Set(comps.map((c) => prop(c, "UID")?.value.trim() ?? ""));
   const uid = [...uids][0]!;
   if (uids.size !== 1 || !uid) return null;
-  const events = comps.map((c) => eventOf(c, zones));
-  const masters = events.filter((e) => e.recurrenceId === null);
+  const masters = comps.filter((c) => !prop(c, "RECURRENCE-ID"));
   if (masters.length > 1) return null;
-  return { method, uid, events: [...masters, ...events.filter((e) => e.recurrenceId !== null)], zones };
+  // the series first (the event a card shows, else the first instance): only its times are resolved
+  const ordered = [...masters, ...comps.filter((c) => prop(c, "RECURRENCE-ID"))];
+  return { method, uid, events: ordered.map((c, i) => eventOf(c, zones, i === 0)), zones };
 }
