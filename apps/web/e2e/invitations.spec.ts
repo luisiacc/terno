@@ -1,8 +1,8 @@
 /**
  * Plan 464: an invitation answered inside the email. Where email is the answer that counts (an iCloud or other IMAP
  * mailbox), one line above the body says when (the reader's time) and its Accept sends an iTIP REPLY to the organizer at
- * once; a change of mind sends another. In Gmail there is no line: Google Calendar already has the invitation, and the
- * body says the rest (the owner's review).
+ * once; a change of mind sends another. Which states and accounts get no line (Gmail and Outlook among them) is
+ * `invitation-card.test.tsx`'s: an absence here could pass before the read lands.
  */
 import { invite } from "@terno/core/ics-fixtures";
 import { parseRaw } from "@terno/mail";
@@ -19,16 +19,15 @@ async function captured(server: { smtp: CapturedMail[] }, n: number): Promise<Ca
   return server.smtp[n - 1]!;
 }
 
-test("an invitation's line: answered by email where that counts, nothing in Gmail", async ({ app: page, server }) => {
+test("an invitation's line: answered by email where that counts", async ({ app: page, server }) => {
   const store = server.backend.store, accounts = await store.accounts.list();
-  const icloud = accounts.find((a) => a.email.endsWith("@icloud.com"))!, gmail = accounts.find((a) => a.kind === "gmail")!;
+  const icloud = accounts.find((a) => a.email.endsWith("@icloud.com"))!;
   const deliver = async (accountId: number, email: string, id: string, subject: string, bodyHtml: string | null = null, uid = id, sequence = 0) => {
     const ics = invite({ uid: `${uid}@example.org`, sequence, summary: subject, start: ";TZID=Europe/Madrid:20270301T160000", end: ";TZID=Europe/Madrid:20270301T170000", attendees: [`ATTENDEE;CN=Luis;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${email}`], extra: ["LOCATION:https://meet.example.org/abc"] });
     const { touched } = await store.sync.ingest([msg({ accountId, providerMsgId: id, rfcMessageId: `<${id}@example.org>`, subject: `Invitation: ${subject}`, from: { name: "Ana Ruiz", email: "ana.ruiz@example.org" }, to: [{ name: "Luis", email }], bodyText: "You're invited.", bodyHtml, hasAttachments: true, attachments: [part(ics)] })], { applyFilters: false, now: Date.now(), classifier: null });
     return touched[0]!;
   };
   const iThread = await deliver(icloud.id, icloud.email, "inv-icloud", "Roadmap review");
-  const gThread = await deliver(gmail.id, gmail.email, "inv-gmail", "Budget sync");
   // a long designed invitation, read in the full view
   const tall = `<div>${Array.from({ length: 1400 }, (_, i) => `<p style="margin:0;height:20px">Agenda item ${i}</p>`).join("")}</div>`;
   const tThread = await deliver(icloud.id, icloud.email, "inv-tall", "Offsite agenda", tall);
@@ -88,21 +87,17 @@ test("an invitation's line: answered by email where that counts, nothing in Gmai
   });
 
   await scenario("an invitation updated since says so in place of the answers", async () => {
-    // Terno learns of a revision when its conversation is read (parse on open)
     const newer = await deliver(icloud.id, icloud.email, "inv-tall-2", "Offsite agenda", null, "inv-tall", 1);
+    await page.reload();
+    // Terno learns of a revision when its conversation is read (parse on open): the newer one answers
     await selectThread(page, newer, 'subject:"Offsite agenda"');
-    await expect(card.getByRole("group", { name: "Your answer" })).toHaveCount(1);
+    await expect(card.filter({ has: page.getByRole("group", { name: "Your answer" }) })).toHaveCount(1);
     await selectThread(page, tThread, 'subject:"Offsite agenda"');
-    // answered, the invitation folds under the answer
-    await page.getByTestId("message-toggle").first().click();
-    await expect(card.getByTestId("invitation-note")).toHaveText("This invitation was updated. Answer the newest one.");
-    await expect(card.getByRole("group", { name: "Your answer" })).toHaveCount(0);
-  });
-
-  await scenario("Gmail: no line (Google Calendar has it, the body says the rest), and the file is still there to open", async () => {
-    await selectThread(page, gThread, 'subject:"Budget sync"');
-    await expect(page.getByTestId("message")).toHaveCount(1);
-    await expect(card).toHaveCount(0);
-    await expect(page.getByTestId("attachment")).toHaveCount(1);
+    // answered, it folds under the answer
+    await expect(page.getByTestId("message")).toHaveCount(2);
+    await page.getByRole("button", { name: "Expand all", exact: true }).click();
+    const old = card.filter({ hasText: "This invitation was updated. Answer the newest one." });
+    await expect(old).toHaveCount(1);
+    await expect(old.getByRole("group", { name: "Your answer" })).toHaveCount(0);
   });
 });

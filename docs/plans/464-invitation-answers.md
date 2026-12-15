@@ -306,3 +306,13 @@ The owner, on the screenshots: "i'm concerned about google calendar invitations 
 - **No row at all:** in Gmail and Outlook (their calendars already hold the invitation, and Google's body links answer in Google Calendar). Also none for the cancellation itself, an ended event, your own event, one you aren't invited to, one Terno can't answer, and in Trash. Each of these emails says what it is itself.
 - **The `.ics` tile stays:** opening it is how a plain IMAP user puts the event in Calendar.app (Terno doesn't sync calendars). So the tile is kept, not hidden as the question first proposed.
 - **Copy:** `invitation.yourTime` "your time" / "tu hora". The keys only the old card used are removed from both locales.
+
+### What Codex's review of the one line changed
+
+Five findings, all fixed. Each has a test in `apps/web/src/components/invitation-card.test.tsx`, and the three new behaviours' tests fail without their fix:
+
+1. **A failed or uncertain answer** disappeared once the event ended or went to Trash. Such an answer now keeps the line, whatever the state.
+2. **The organizer was hidden.** The answer goes to the organizer, who isn't always the sender (an assistant, a shared calendar). When they differ, the line says "Your answer goes to {who}." before anything is picked.
+3. **"Pick it again to retry"** showed with no answers left to pick. With none, it says "Your answer wasn't sent." or "Terno isn't sure your answer was sent. Check Sent."
+4. **"Answer the newest one"** showed to someone who isn't a guest (a forwarded invitation). The line now needs you on the guest list.
+5. **The e2e check that Gmail shows no line** could pass before the read landed. The component test sets the views by hand, so an absent line there is a decision, not a wait. The e2e spec dropped the Gmail check and gained the updated-since scenario.
