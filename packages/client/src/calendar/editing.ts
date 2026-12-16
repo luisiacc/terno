@@ -15,7 +15,7 @@ import { dayStart, snapped, wallOf, zonedAt } from "./view";
  * Whether an event is one of a series here, so a change asks "this one or all": a series, or an occurrence of one. An
  * occurrence whose series isn't here (Outlook's, plan 475 stage 3) is changed on its own, without asking.
  */
-export const inSeries = (event: Pick<CalendarEventView, "rrule" | "seriesId">) => event.rrule !== null || event.seriesId !== null;
+export const inSeries = (event: Pick<CalendarEventView, "rrule" | "seriesId">) => (event.rrule ?? null) !== null || (event.seriesId ?? null) !== null;
 
 export interface Editing {
   /** the saved event (null: a new one, not saved until it has a title or is kept) */
