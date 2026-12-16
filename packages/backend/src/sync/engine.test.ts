@@ -688,6 +688,74 @@ describe("plan 320's substrate review: the records engine", () => {
   });
 });
 
+describe("plan 475 stage 5: a kind that holds what the server won't take", () => {
+  const holding = () => {
+    const k = memoryKind("calEvent", null);
+    return { ...k, adapter: { ...k.adapter, holdRefused: true as const } };
+  };
+
+  it("a record too large to seal is held, never dropped: kept queued and said, the others go, and a change tries it again", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const held: string[][] = [];
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [holding().adapter, memoryKind("set", null).adapter], onHeld: (r) => void held.push(r.map((x) => `${x.key}:${x.reason}`)) });
+    await A.engine.load();
+    await A.engine.writeLocal("calEvent", "big", { value: "x".repeat(200 * 1024) });
+    await A.engine.writeLocal("calEvent", "small", { value: "y" });
+    await A.engine.push();
+    expect(share.ofKind("calEvent")).toHaveLength(1);
+    expect(held.at(-1)).toEqual(["big:too_large"]);
+    // still queued; another kind's record that can't go is dropped as before
+    expect((await A.store.syncRecords.outbox.next(ACCOUNT, 10)).map((e) => e.key)).toEqual(["big"]);
+    // a later change releases it: tried again (and held again, still too large), never acknowledged
+    A.engine.changed();
+    expect(held.at(-1)).toEqual([]);
+    await A.engine.push();
+    expect(held.at(-1)).toEqual(["big:too_large"]);
+    expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(1);
+  });
+
+  it("a record the server refuses alone (halved down to it) is held with the server's code, and the rest go", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const held: string[][] = [];
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [holding().adapter], onHeld: (r) => void held.push(r.map((x) => `${x.key}:${x.reason}`)) });
+    await A.engine.load();
+    for (const key of ["a", "b", "c"]) await A.engine.writeLocal("calEvent", key, { value: key });
+    const poison = toBase64Url((await import("@terno/sync")).recordId(keys.kIndex, "calEvent", "b"));
+    share.before = (route, body) => (route === "records/push" && (body as { records?: { id: string }[] }).records?.some((r) => r.id === poison) ? Response.json({ error: "too_large" }, { status: 413 }) : undefined);
+    await A.engine.push();
+    expect(share.ofKind("calEvent")).toHaveLength(2);
+    expect(held.at(-1)).toEqual(["b:too_large"]);
+    expect((await A.store.syncRecords.outbox.next(ACCOUNT, 10)).map((e) => e.key)).toEqual(["b"]);
+  });
+
+  it("the calendar's room full: the whole push is held (none dropped), and it goes once there's room and a change asks again", async () => {
+    const share = new FakeShare();
+    share.calendarBytes = 300;
+    const keys = await shareKeys();
+    const held: string[][] = [];
+    const k = holding();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [k.adapter], onHeld: (r) => void held.push(r.map((x) => `${x.key}:${x.reason}`).sort()) });
+    await A.engine.load();
+    for (const key of ["a", "b", "c", "d"]) await A.engine.writeLocal("calEvent", key, { value: "v".repeat(100) });
+    await A.engine.push();
+    expect(share.ofKind("calEvent")).toHaveLength(0);
+    // one refused push holds them all (never halved record by record: the room, not a record, is the trouble)
+    expect(pushes(share)).toBe(1);
+    expect(held.at(-1)).toEqual(["a:calendar_full", "b:calendar_full", "c:calendar_full", "d:calendar_full"]);
+    expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(4);
+    // nothing is retried by a timer of its own (idle means idle)
+    const before = share.calls.length;
+    await new Promise((r) => setTimeout(r, 400));
+    expect(share.calls.length).toBe(before);
+    share.calendarBytes = 64 * 1024;
+    A.engine.changed();
+    await vi.waitFor(() => expect(share.ofKind("calEvent")).toHaveLength(4));
+    expect(await A.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+  });
+});
+
 describe("plan 321's final review: the records engine's forward homes", () => {
   it("G1: a pull begun before a homes/set answer never takes that home back to what the pull read (nothing, here)", async () => {
     const share = new FakeShare();
