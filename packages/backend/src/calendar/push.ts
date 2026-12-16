@@ -58,8 +58,15 @@ export interface PushDriver<E> {
   remove(cal: CalendarRecord, d: RemoteDelete, still: () => Promise<boolean>): Promise<boolean>;
   /** the provider's own name for a new event made here (what a retry of it, or a look for it, goes by) */
   madeKey(row: EventRecord): string;
-  /** a new event made here found by that name (looked for around the times it was sent at); null when it isn't there */
-  findMade(cal: CalendarRecord, key: string, spans: readonly [number, number][]): Promise<E | null>;
+  /**
+   * A new event made here found by that name (looked for around the times it was sent at). `complete`: the look was
+   * whole, so not found means it isn't there (a look cut short says nothing either way: Astra's verification #9).
+   */
+  findMade(cal: CalendarRecord, key: string, spans: readonly [number, number][]): Promise<{ found: E | null; complete: boolean }>;
+  /** someone else is in the provider's copy (guests, another organizer) or it's an online meeting: never deleted from here */
+  shared(cal: CalendarRecord, e: E): boolean;
+  /** the calendar read whole next time (a row taken away here that an incremental read wouldn't bring back) */
+  reread(cal: CalendarRecord): Promise<void>;
   /** the provider's answer written over what's stored of it; inside `host.write` */
   adopt(cal: CalendarRecord, e: E, uid: string): Promise<void>;
   /** the account's calendar list read again: one gone there is dropped here (its unsent changes kept, `dropMirrors`) */
@@ -74,6 +81,8 @@ export interface PushDriver<E> {
   classify(error: unknown): "conflict" | "gone" | "kept" | null;
 }
 
+/** where a new event's lost create is looked for: the first time it was sent, and the newest few since */
+const SPANS_MAX = 4;
 const without = (list: number[], id: number) => list.filter((x) => x !== id);
 const same = (a: Pick<RemoteDelete, "calendarId" | "remoteId">, b: Pick<RemoteDelete, "calendarId" | "remoteId">) => a.calendarId === b.calendarId && a.remoteId === b.remoteId;
 const spanOf = (e: EventRecord): [number, number] | null => {
@@ -87,7 +96,10 @@ const settled = (x: OutboxState, id: number): OutboxState => ({ ...x, saves: wit
 export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, outbox: CalendarOutbox, driver: PushDriver<E>): Promise<boolean> {
   const store = host.store.calendar;
   let all = new Map((await store.calendars()).map((c) => [c.id, c]));
-  const mine = (calendarId: number): CalendarRecord | null | undefined => {
+  const mine = async (calendarId: number): Promise<CalendarRecord | null | undefined> => {
+    // one this push hasn't seen (another account's sync found it meanwhile): the list read again before it's taken as
+    // gone (Astra's verification #4)
+    if (!all.has(calendarId)) all = new Map((await store.calendars()).map((c) => [c.id, c]));
     const c = all.get(calendarId);
     // gone, or a Terno calendar now: nothing to send (null); another account's or provider's: not this push's
     // (undefined: Astra's Outlook review #1)
@@ -123,6 +135,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
   const unmadeYet = async (ids: readonly number[]) => {
     for (const id of ids) {
       const row = await store.event(id);
+      if (row && !all.has(row.calendarId)) all = new Map((await store.calendars()).map((c) => [c.id, c]));
       const c = row ? all.get(row.calendarId) : undefined;
       if (row && c && c.source !== "local" && !row.remoteId) return true;
     }
@@ -135,7 +148,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
   for (const id of o.theirs) {
     if (!host.live()) return changed;
     const row = await store.event(id);
-    const cal = row ? mine(row.calendarId) : null;
+    const cal = row ? await mine(row.calendarId) : null;
     if (cal === undefined) continue;
     const there = row && cal && row.remoteId ? await driver.read(cal, row.remoteId) : null;
     await host.write(async () => {
@@ -170,7 +183,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     const x = await outbox.read();
     if (!x.saves.includes(id)) continue;
     const row = await store.event(id);
-    const cal = row ? mine(row.calendarId) : null;
+    const cal = row ? await mine(row.calendarId) : null;
     if (cal === undefined) continue;
     if (!row || !cal) {
       await host.write(async () => {
@@ -193,8 +206,11 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
         again = before !== undefined;
         retried = !!before && before.prints.every((p) => p === print);
         spans = before?.spans ?? [];
-        const prints = [...new Set([...(before?.prints ?? []), print])];
+        // bounded (Astra's verification #12): two prints say whether it changed since the first went (a third adds
+        // nothing), and the first span with the newest few say where to look
+        const prints = before?.prints.includes(print) ? before.prints : [...(before?.prints ?? []), print].slice(0, 2);
         const known = span ? [...spans.filter(([a, b]) => a !== span[0] || b !== span[1]), span] : spans;
+        if (known.length > SPANS_MAX) known.splice(1, known.length - SPANS_MAX);
         await outbox.update((y) => ({ ...y, tried: [...y.tried.filter((t) => t.id !== id), { id, prints, key, spans: known }] }));
       }
       try {
@@ -245,6 +261,8 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
               const family = await familyOf(now);
               await asideAll(family);
               await store.writeEvents([], family.map((e) => e.id));
+              // the provider's copy, unchanged there, comes back with the next read (Astra's verification #8)
+              if (family.some((e) => e.remoteId)) await driver.reread(cal);
             }
             await outbox.update((y) => settled(y, id));
           });
@@ -263,14 +281,23 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
       if (!now) {
         // deleted here while it went: deleted there too, under the version it has now (a delete queued under the one it
         // had is replaced, never tried first: Astra's Outlook review #5)
+        // (what it waited on, a move's new copy, it still waits on: Astra's verification #3)
         const gone = made.remoteId ? { calendarId: cal.id, remoteId: made.remoteId, etag: made.etag } : null;
-        await outbox.update((y) => ({ ...settled(y, id), deletes: gone ? [...y.deletes.filter((z) => !same(z, gone)), gone] : y.deletes }));
+        await outbox.update((y) => {
+          if (!gone) return settled(y, id);
+          const after = [...new Set(y.deletes.filter((z) => same(z, gone)).flatMap((z) => z.after ?? []))];
+          return { ...settled(y, id), deletes: [...y.deletes.filter((z) => !same(z, gone)), { ...gone, ...(after.length && { after }) }] };
+        });
         return;
       }
       // an event made here is named as the provider named it (its UID), the whole family with it
       let uid = now.uid;
       if (now.recurrenceId === "" && made.uid && made.uid !== now.uid) {
         uid = made.uid;
+        // the provider's copy read in meanwhile as an event of its own (a read that ran before this went, an Undo's
+        // row made again mid-push): it's this one, and goes as this takes its name
+        const copies = (await store.eventsByUid(cal.id, uid)).map((r) => r.id);
+        if (copies.length) await store.writeEvents([], copies);
         for (const r of await store.eventsByUid(cal.id, now.uid)) await store.saveEvent({ ...inputOf(r, host.now()), uid }, "keep", r.expandedTo);
       }
       if (rowPrint(now) === print) {
@@ -289,7 +316,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
 
   // a delete goes only as it was queued (the outbox read now: one replaced or undone since goes as it is now)
   for (const d of (await outbox.read()).deletes) {
-    const cal = mine(d.calendarId);
+    const cal = await mine(d.calendarId);
     if (cal === undefined) continue;
     if (!host.live()) return changed;
     if (!(await waiting(d))) continue;
@@ -301,15 +328,30 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     await outbox.update((y) => ({ ...y, deletes: y.deletes.filter((z) => !(same(z, d) && z.etag === d.etag)) }));
   }
 
-  // new events deleted here while what was sent of them may have been made there: looked for and deleted (review #6)
+  // new events deleted here while what was sent of them may have been made there: looked for and deleted (review #6),
+  // unless someone else is in it there now (deleting it would cancel their meeting: Astra's verification #1)
   for (const u of (await outbox.read()).unmade) {
-    const cal = mine(u.calendarId);
+    const cal = await mine(u.calendarId);
     if (cal === undefined) continue;
     if (!host.live()) return changed;
-    const there = cal ? await driver.findMade(cal, u.key, u.spans) : null;
-    const id = there && !driver.cancelled(there) ? driver.identity(there) : null;
-    if (cal && id?.remoteId) {
-      await driver.remove(cal, { calendarId: cal.id, remoteId: id.remoteId, etag: id.etag }, async () => (await outbox.read()).unmade.some((z) => z.calendarId === u.calendarId && z.key === u.key));
+    const live = async () => (await outbox.read()).unmade.some((z) => z.calendarId === u.calendarId && z.key === u.key);
+    if (!(await live())) continue;
+    // a move's new copy first (verification #3)
+    if (cal && u.after?.length && (await unmadeYet(u.after))) continue;
+    let look: { found: E | null; complete: boolean } = { found: null, complete: true };
+    if (cal) {
+      try {
+        look = await driver.findMade(cal, u.key, u.spans);
+      } catch (error) {
+        // its calendar gone there: nothing to delete (verification #7)
+        if (driver.classify(error) !== "gone" || (await stillThere(cal))) throw error;
+      }
+    }
+    // a look cut short: again next time
+    if (!look.complete) continue;
+    const there = look.found && !driver.cancelled(look.found) && !driver.shared(cal!, look.found) ? driver.identity(look.found) : null;
+    if (cal && there?.remoteId) {
+      await driver.remove(cal, { calendarId: cal.id, remoteId: there.remoteId, etag: there.etag }, live);
       changed = true;
     }
     await outbox.update((y) => ({ ...y, unmade: y.unmade.filter((z) => !(z.calendarId === u.calendarId && z.key === u.key)) }));

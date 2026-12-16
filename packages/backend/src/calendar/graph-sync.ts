@@ -180,11 +180,14 @@ export async function adoptGraphEvent(host: CalendarSyncHost, cal: CalendarRecor
   if (!input || instantOf(input.start) === null) return;
   if (e.recurrenceId) await writeSeries(host.store.calendar, null, [input], stored, host.now());
   else await writeSeries(host.store.calendar, input, [], stored.filter((s) => s.recurrenceId === ""), host.now());
-  if (g.type === "seriesMaster") {
-    const fresh = await store.calendar(cal.id);
-    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, deltaLink: null, readAt: null }, now: host.now() });
-    resumesOf(host.store).delete(cal.id);
-  }
+  if (g.type === "seriesMaster") await rereadGraph(host, cal);
+}
+
+/** The calendar read whole next time (its delta link and read time let go, a read cut off started again). */
+export async function rereadGraph(host: CalendarSyncHost, cal: CalendarRecord): Promise<void> {
+  const fresh = await host.store.calendar.calendar(cal.id);
+  if (fresh) await host.store.calendar.updateCalendar(cal.id, { sync: { ...fresh.sync, deltaLink: null, readAt: null }, now: host.now() });
+  resumesOf(host.store).delete(cal.id);
 }
 
 export interface GraphEventsSync {
@@ -329,20 +332,38 @@ const GRAPH_SERIES_KEY = "calendar.graphInvitationSeries";
 /** the newest invitations answered whose series is remembered (one entry each; older ones read their own mail again) */
 const GRAPH_SERIES_MAX = 500;
 
-/** An invitation's series as Outlook names it (its master's id), by the account and the invitation's UID. */
-export async function rememberGraphSeries(store: CalendarSyncHost["store"], accountId: number, uid: string, series: string): Promise<void> {
-  const all = (await store.settings.get<Record<string, string>>(GRAPH_SERIES_KEY, {})) ?? {};
+/** An invitation answered from here, in Outlook: its series' id, and the series' own answer (when it was the whole one). */
+export interface GraphSeriesAnswer {
+  series: string;
+  answer?: "accepted" | "tentative" | "declined";
+}
+const ANSWERS = new Set(["accepted", "tentative", "declined"]);
+const seriesAnswerOf = (v: unknown): GraphSeriesAnswer | null => {
+  // (one kept before the series' answer was: its id alone)
+  if (typeof v === "string") return { series: v };
+  if (typeof v !== "object" || v === null || typeof (v as { series?: unknown }).series !== "string") return null;
+  const { series, answer } = v as { series: string; answer?: unknown };
+  return { series, ...(typeof answer === "string" && ANSWERS.has(answer) && { answer: answer as GraphSeriesAnswer["answer"] }) };
+};
+
+/**
+ * An invitation's series as Outlook names it (its master's id), by the account and the invitation's UID, with the
+ * series' answer when the whole series was answered (one occurrence's answer is its own: Astra's verification #11).
+ */
+export async function rememberGraphSeries(store: CalendarSyncHost["store"], accountId: number, uid: string, series: string, answer: GraphSeriesAnswer["answer"] | null): Promise<void> {
+  const all = (await store.settings.get<Record<string, unknown>>(GRAPH_SERIES_KEY, {})) ?? {};
   const key = `${accountId}\n${uid}`;
-  const next = Object.entries(all).filter(([k, v]) => k !== key && typeof v === "string");
-  next.push([key, series]);
+  const was = seriesAnswerOf(all[key]);
+  const next = Object.entries(all).filter(([k, v]) => k !== key && seriesAnswerOf(v));
+  const own = answer ?? (was?.series === series ? was.answer : undefined);
+  next.push([key, { series, ...(own && { answer: own }) }]);
   await store.settings.set(GRAPH_SERIES_KEY, Object.fromEntries(next.slice(-GRAPH_SERIES_MAX)));
 }
 
 /** The Outlook series an invitation was answered in, if it was answered from here. */
-export async function graphSeriesOf(store: Pick<CalendarSyncHost["store"], "settings">, accountId: number, uid: string): Promise<string | null> {
-  const all = (await store.settings.get<Record<string, string>>(GRAPH_SERIES_KEY, {})) ?? {};
-  const v = all[`${accountId}\n${uid}`];
-  return typeof v === "string" ? v : null;
+export async function graphSeriesOf(store: Pick<CalendarSyncHost["store"], "settings">, accountId: number, uid: string): Promise<GraphSeriesAnswer | null> {
+  const all = (await store.settings.get<Record<string, unknown>>(GRAPH_SERIES_KEY, {})) ?? {};
+  return seriesAnswerOf(all[`${accountId}\n${uid}`]);
 }
 
 /** Outlook's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
@@ -389,7 +410,7 @@ export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): Rem
         if (!host.live()) return;
         // the invitation's series as Outlook names it: its card finds the answer among the occurrences (Astra's Outlook
         // review #11)
-        if (series) await rememberGraphSeries(host.store, accountId, a.uid, series);
+        if (series) await rememberGraphSeries(host.store, accountId, a.uid, series, a.occurrenceMs === null ? a.answer : null);
         if (!g) return;
         const cals = (await host.store.calendar.calendars()).filter((c) => c.source === "graph" && c.accountId === accountId && c.visible);
         for (const cal of cals) if (typeof g.id === "string" && (await host.store.calendar.eventByRemote(cal.id, g.id))) await adoptGraphEvent(host, cal, g);

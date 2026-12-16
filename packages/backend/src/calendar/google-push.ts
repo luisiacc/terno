@@ -79,11 +79,16 @@ export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleC
     madeKey: (row) => insertIdOf(row),
     findMade: async (cal, key) => {
       try {
-        return await api.event(cal.remoteId!, key, signal);
+        return { found: await api.event(cal.remoteId!, key, signal), complete: true };
       } catch (error) {
-        if (["notFound", "gone"].includes(failure(error) ?? "")) return null;
+        if (["notFound", "gone"].includes(failure(error) ?? "")) return { found: null, complete: true };
         throw error;
       }
+    },
+    shared: (cal, g) => shared(g, cal),
+    reread: async (cal) => {
+      const fresh = await host.store.calendar.calendar(cal.id);
+      if (fresh) await host.store.calendar.updateCalendar(cal.id, { sync: { ...fresh.sync, syncToken: null }, now: host.now() });
     },
     adopt: (cal, g, uid) => adoptGoogleEvent(host, cal, g, uid),
     relist: async () => {

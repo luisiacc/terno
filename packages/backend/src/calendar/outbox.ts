@@ -38,6 +38,10 @@ export interface Unmade {
   calendarId: number;
   key: string;
   spans: [number, number][];
+  /** the row's own sync id: the row made again (an Undo) ends this, never deleting what it's linked to again */
+  syncId: string;
+  /** as a delete's: a move's new copy made first */
+  after?: number[];
 }
 
 export interface OutboxState {
@@ -93,7 +97,7 @@ export class CalendarOutbox {
       const prints = Array.isArray(t.prints) ? t.prints.filter((p): p is string => typeof p === "string") : typeof t.print === "string" ? [t.print] : [];
       return Number.isSafeInteger(t.id) && prints.length ? [{ id: t.id as number, prints, key: typeof t.key === "string" ? t.key : "", spans: spansOf(t.spans) }] : [];
     });
-    const unmade = (Array.isArray(raw.unmade) ? raw.unmade : []).filter(isRecord).flatMap((u): Unmade[] => (Number.isSafeInteger(u.calendarId) && typeof u.key === "string" && u.key ? [{ calendarId: u.calendarId as number, key: u.key, spans: spansOf(u.spans) }] : []));
+    const unmade = (Array.isArray(raw.unmade) ? raw.unmade : []).filter(isRecord).flatMap((u): Unmade[] => (Number.isSafeInteger(u.calendarId) && typeof u.key === "string" && u.key ? [{ calendarId: u.calendarId as number, key: u.key, spans: spansOf(u.spans), syncId: typeof u.syncId === "string" ? u.syncId : "", ...(ids(u.after).length && { after: ids(u.after) }) }] : []));
     this.cached = { saves: ids(raw.saves), deletes, conflicts: ids(raw.conflicts), forced: ids(raw.forced), theirs: ids(raw.theirs), tried, unmade };
     return this.cached;
   }
@@ -125,12 +129,22 @@ export class CalendarOutbox {
       const kept = new Set(after.filter((e) => e.remoteId).map((e) => `${e.calendarId}\n${e.remoteId}`));
       // rows this change made at a provider (a move's new copy): its deletes wait for them (Astra's Outlook review #2)
       const made = send.filter((id) => !was.has(id));
+      // what waited on a row moved on again waits on where it went (Astra's verification #3)
+      const waitOn = (after: number[] | undefined): { after?: number[] } => {
+        const next = after ? [...new Set(after.flatMap((id) => (goneIds.has(id) ? made : [id])))] : [];
+        return next.length ? { after: next } : {};
+      };
       const deletes = [
-        ...o.deletes.filter((d) => !kept.has(`${d.calendarId}\n${d.remoteId}`)),
+        ...o.deletes.filter((d) => !kept.has(`${d.calendarId}\n${d.remoteId}`)).map(({ after: a, ...d }) => ({ ...d, ...waitOn(a) })),
         ...gone.filter((e) => e.remoteId && e.etag !== null && !kept.has(`${e.calendarId}\n${e.remoteId}`)).map((e) => ({ calendarId: e.calendarId, remoteId: e.remoteId!, etag: e.etag, ...(made.length && { after: made }) })),
       ];
-      // a new event deleted while what was sent of it may be there: looked for there and deleted (review #6)
-      const unmade = [...o.unmade, ...o.tried.filter((t) => goneIds.has(t.id) && t.key).map((t) => ({ calendarId: was.get(t.id)!.calendarId, key: t.key, spans: t.spans }))];
+      // a new event deleted while what was sent of it may be there: looked for there and deleted (review #6); one made
+      // again here (an Undo) is that event again, and nothing of it is deleted (verification #2)
+      const back = new Set(after.map((e) => e.syncId));
+      const unmade = [
+        ...o.unmade.filter((u) => !back.has(u.syncId)).map(({ after: a, ...u }) => ({ ...u, ...waitOn(a) })),
+        ...o.tried.filter((t) => goneIds.has(t.id) && t.key).map((t) => ({ calendarId: was.get(t.id)!.calendarId, key: t.key, spans: t.spans, syncId: was.get(t.id)!.syncId, ...(made.length && { after: made }) })),
+      ];
       return {
         saves: [...new Set([...o.saves.filter((id) => !goneIds.has(id)), ...send])],
         deletes,
