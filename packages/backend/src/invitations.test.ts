@@ -242,3 +242,61 @@ describe("answering", () => {
     expect((await t.sends())[0]!.payload).toMatchObject({ subject: "Aceptado: Design review", text: "Sam Lee aceptó esta invitación." });
   });
 });
+
+describe("plan 475: a plain IMAP account's Terno calendar follows its invitations", () => {
+  const MARCH = Date.UTC(2027, 2, 1);
+  const events = async (t: Awaited<ReturnType<typeof setup>>) => (await t.client.call("calendar.range", { fromMs: MARCH - 86_400_000, toMs: MARCH + 30 * 86_400_000 })).map((i) => ({ title: i.title, startMs: i.startMs, myAnswer: i.myAnswer }));
+
+  it("accepted: the event is there (once, however often it's read); a revision moves it and asks again; a cancellation takes it away", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true });
+    const { threadId } = await t.deliver("v0", [part(invite({ uid: "ev", sequence: 0, summary: "Planning" }))]);
+    const [v] = await t.read(threadId);
+    // unanswered: nothing made
+    expect(await events(t)).toEqual([]);
+    await t.answer(v!, threadId, "accepted");
+    expect(await events(t)).toEqual([{ title: "Planning", startMs: Date.UTC(2027, 2, 1, 10), myAnswer: "accepted" }]);
+    await t.read(threadId);
+    expect(await events(t)).toHaveLength(1);
+    // the organizer moves it: the calendar follows, and the answer is asked again
+    await t.deliver("v1", [part(invite({ uid: "ev", sequence: 1, summary: "Planning", start: ":20270302T150000Z", end: ":20270302T160000Z", stamp: "20261214T110000Z" }))], { inReplyTo: "v0@x", references: ["v0@x"], date: NOW - 60_000 });
+    await t.read(threadId);
+    expect(await events(t)).toEqual([{ title: "Planning", startMs: Date.UTC(2027, 2, 2, 15), myAnswer: "needsAction" }]);
+    await t.deliver("cx", [part(invite({ uid: "ev", sequence: 2, method: "CANCEL", status: "CANCELLED", stamp: "20261214T120000Z" }))], { inReplyTo: "v1@x", references: ["v0@x", "v1@x"], date: NOW - 1000 });
+    await t.read(threadId);
+    expect(await events(t)).toEqual([]);
+  });
+
+  it("declined or unanswered makes nothing, a failed send leaves it unanswered; an answer from before Calendar was on counts; a cancellation of what isn't there makes nothing", async () => {
+    const t = await setup();
+    const { threadId } = await t.deliver("g", [part(invite({ uid: "off" }))]);
+    const [v] = await t.read(threadId);
+    await t.answer(v!, threadId, "accepted");
+    await t.client.call("settings.update", { calendarEnabled: true });
+    const cal = (await t.client.call("calendar.state", {})).calendars[0]!;
+    expect(cal.accountId).toBe(t.account);
+    // on now: the next read puts the accepted one in (an answer given before Calendar was on counts)
+    await t.read(threadId);
+    expect(await events(t)).toHaveLength(1);
+    const d = await t.deliver("d", [part(invite({ uid: "declined" }))], { subject: "Other" });
+    await t.answer((await t.read(d.threadId))[0]!, d.threadId, "declined");
+    const f = await t.deliver("f", [part(invite({ uid: "failed", summary: "Failed" }))], { subject: "Third" });
+    await t.answer((await t.read(f.threadId))[0]!, f.threadId, "tentative");
+    const failed = (await t.sends()).at(-1)!;
+    await t.backend.store.ops.claimReady(NOW, 10);
+    await t.backend.store.ops.fail(failed.id, "refused", false, NOW);
+    await t.read(f.threadId);
+    const c = await t.deliver("c", [part(invite({ uid: "never", method: "CANCEL", status: "CANCELLED" }))], { subject: "Fourth" });
+    await t.read(c.threadId);
+    // (the one whose answer failed: there, unanswered, as the organizer has it)
+    expect((await events(t)).map((e) => [e.title, e.myAnswer])).toEqual([["Planning", "accepted"], ["Failed", "needsAction"]]);
+  });
+
+  it("an account whose answers go to its provider's calendar (Gmail over IMAP) writes nothing to Terno's", async () => {
+    const t = await setup({ host: "imap.gmail.com" });
+    await t.client.call("settings.update", { calendarEnabled: true });
+    const { threadId } = await t.deliver("g", [part(invite({ uid: "gm", attendees: ["ATTENDEE;CN=Sam Lee;PARTSTAT=ACCEPTED:mailto:sam@example.com"] }))]);
+    expect((await t.read(threadId))[0]).toMatchObject({ route: "google-calendar", answer: "accepted" });
+    expect(await events(t)).toEqual([]);
+  });
+});

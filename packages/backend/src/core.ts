@@ -968,6 +968,9 @@ export class BackendCore {
         this.notifyChanged([threadId]);
         this.kickWorker();
       },
+      // plan 475: a plain IMAP account's Terno calendar follows its invitations (the service does nothing while Calendar is off)
+      calendar: (p) => this.calendar.fromInvitation(p),
+      log: (level, message, detail) => this.log(level, message, detail),
     });
     this.calendar = new CalendarService({
       store: this.store,

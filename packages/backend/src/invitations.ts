@@ -38,6 +38,9 @@ export interface InvitationsHost {
   language(): Promise<string>;
   /** after a send is queued: what any send does next (filing, the windows told, the worker woken) */
   queued(deltas: ModelDelta[], threadId: number): void;
+  /** plan 475: a plain IMAP account's invitation, for its Terno calendar to follow (nothing while Calendar is off) */
+  calendar?(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; messageId: number }): Promise<void>;
+  log?(level: "warn", message: string, detail?: unknown): void;
 }
 
 export interface InvitationAnswerParams {
@@ -144,6 +147,7 @@ export class Invitations {
       .filter((m) => !m.isSpam && m.attachments.some(isCalendarPart))
       .sort((a, b) => b.date - a.date || b.id - a.id);
     const parsed: { message: MessageDetail; part: AttachmentInfo; invitation: IcsInvitation }[] = [];
+    const texts = new Map<IcsInvitation, string>();
     // every request and cancellation read, a card's or not: what Terno has seen of each event
     const seen: { accountId: number; invitation: IcsInvitation }[] = [];
     let tried = 0;
@@ -155,7 +159,9 @@ export class Invitations {
       const whole = tried + parts.length <= INVITATION_PARTS_MAX;
       for (const part of parts) {
         if (tried++ >= INVITATION_PARTS_MAX) break;
-        const invitation = await this.readPart(message.accountId, part);
+        const read = await this.readPart(message.accountId, part);
+        const invitation = read?.invitation ?? null;
+        if (read) texts.set(read.invitation, read.text);
         // (a REPLY, yours in Sent or a guest's, is no revision of the event: it never makes the invitation look updated)
         if (invitation && (invitation.method === "REQUEST" || invitation.method === "CANCEL")) found.push({ part, invitation });
       }
@@ -215,15 +221,41 @@ export class Invitations {
       if (view) out.push({ view, message: p.message, invitation: p.invitation });
     }
     // the conversation's order: oldest first
-    return out.sort((a, b) => a.message.date - b.message.date || a.message.id - b.message.id);
+    out.sort((a, b) => a.message.date - b.message.date || a.message.id - b.message.id);
+    await this.followInCalendar(out, texts);
+    return out;
   }
 
-  /** A stored calendar part's invitation; null when it isn't stored yet, is over the cap, or doesn't parse. */
-  private async readPart(accountId: number, part: AttachmentInfo): Promise<IcsInvitation | null> {
+  /**
+   * Plan 475 stage 1: on a plain IMAP account (where the answer is an email), its Terno calendar follows each invitation
+   * read, oldest first: accepted or maybe, the event is there; a revision updates it; a cancellation cancels it. Mail in
+   * Trash or your own copies say nothing; an answer whose send failed leaves the event unanswered (the organizer never
+   * heard it), never makes one. Every read does it (answering reads
+   * again), so a crash between the answer and the calendar is put right by the next read. A failure here never fails the
+   * reader's cards.
+   */
+  private async followInCalendar(out: readonly Loaded[], texts: ReadonlyMap<IcsInvitation, string>): Promise<void> {
+    const calendar = this.host.calendar?.bind(this.host);
+    if (!calendar) return;
+    for (const l of out) {
+      const ics = texts.get(l.invitation);
+      if (!ics || l.view.route !== "email" || l.message.isTrash === true || l.message.isSent || l.message.isDraft === true) continue;
+      try {
+        await calendar({ accountId: l.message.accountId, ics, method: l.view.method, answer: l.view.delivery === "failed" ? "needsAction" : l.view.answer, messageId: l.message.id });
+      } catch (error) {
+        this.host.log?.("warn", "an invitation couldn't reach the calendar", error instanceof Error ? error.message : error);
+      }
+    }
+  }
+
+  /** A stored calendar part's invitation and its text; null when it isn't stored yet, is over the cap, or doesn't parse. */
+  private async readPart(accountId: number, part: AttachmentInfo): Promise<{ invitation: IcsInvitation; text: string } | null> {
     if (!part.assetId || part.size > ICS_MAX_BYTES) return null;
     try {
       const b64 = await attachmentData(this.host.store, accountId, { assetId: part.assetId, filename: part.filename, mime: part.mime, size: part.size, contentId: part.contentId ?? null }, () => this.host.yieldTo());
-      return parseInvitation(decoder.decode(base64Bytes(b64)));
+      const text = decoder.decode(base64Bytes(b64));
+      const invitation = parseInvitation(text);
+      return invitation ? { invitation, text } : null;
     } catch {
       return null;
     }
