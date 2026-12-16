@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { canonicalMessageId, isMailLinkId, isMailtoDraft, isMailtoUrl, mailLink, MAILTO_BODY_MAX, MAILTO_URI_MAX, MESSAGE_ID_MAX, parseMailLink } from "./mail-link";
+import { EVENT_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD } from "./attention";
+import { canonicalMessageId, isMailLinkId, isMailtoDraft, isMailtoUrl, mailLink, MAILTO_BODY_MAX, MAILTO_URI_MAX, MESSAGE_ID_MAX, noticeThreadId, parseMailLink } from "./mail-link";
+import { BRIEF_NOTICE_THREAD } from "./today";
 
 describe("the canonical Message-ID (plan 201)", () => {
   it("is the header without spaces and brackets, in lower case", () => {
@@ -75,5 +77,12 @@ describe("mailto from another app (plan 313)", () => {
     const ok = { to: "a@x.example", cc: "", bcc: "", subject: "Hi", body: "" };
     expect(isMailtoDraft(ok)).toBe(true);
     for (const bad of [null, "x", { ...ok, cc: 1 }, { to: "a" }, { ...ok, subject: "s".repeat(999) }, { ...ok, body: "b".repeat(MAILTO_BODY_MAX + 1) }]) expect(isMailtoDraft(bad), JSON.stringify(bad).slice(0, 40)).toBe(false);
+  });
+});
+
+describe("a notification click's conversation (the preload's check)", () => {
+  it("passes a real conversation and the notices that open a place (the brief, Follow-ups, an event: Astra round 2 #8), nothing else", () => {
+    expect([12, BRIEF_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD, EVENT_NOTICE_THREAD].map(noticeThreadId)).toEqual([12, -1, -2, -3]);
+    expect([0, -4, 1.5, "3", null, undefined, Number.MAX_SAFE_INTEGER + 1].map(noticeThreadId)).toEqual([null, null, null, null, null, null, null]);
   });
 });

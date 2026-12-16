@@ -415,6 +415,10 @@ describe("surfaces (plan 475)", () => {
     expect(commandOn("thread.print", "mail")).toBe(true);
     expect(commandOn("nav.back", "calendar")).toBe(true);
     expect(commandOn("palette.open", "calendar")).toBe(true);
+    // a menu's command with no key at all is Mail's: Filter Unread works in Mail, Calendar or not (Astra round 2 #1)
+    expect(DEFAULT_BINDINGS.some((b) => b.command === "list.toggleUnread")).toBe(false);
+    expect(commandOn("list.toggleUnread", "mail")).toBe(true);
+    expect(commandOn("list.toggleUnread", "calendar")).toBe(false);
   });
 
   it("⌘1 and ⌘2 are the Mac's alone: off it, Ctrl+1 stays a space's", () => {
