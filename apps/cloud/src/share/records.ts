@@ -2,7 +2,7 @@
  * Plan 320 §5: the records layer as the object keeps it. One value per record, newest clock wins per id; a pull reads
  * one index range per `holds` cursor (records_holds_seq, never `holds IN (…)`, which sorts in a temporary B-tree).
  */
-import { compareHlc, hlcTooFar, liveRecord, PULL_PAGE_BYTES, PULL_PAGE_RECORDS, RECORD_MAX_BYTES, SHARE_BOUNDS, type PullCursor, type WireRecord } from "@terno/cloud-protocol";
+import { compareHlc, hlcTooFar, liveRecord, isCalendarKind, PULL_PAGE_BYTES, PULL_PAGE_RECORDS, RECORD_MAX_BYTES, SHARE_BOUNDS, type PullCursor, type WireRecord } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { homeViews } from "./homes";
 import { pullQuery } from "./queries";
@@ -89,6 +89,10 @@ export function pull(core: Core, call: ShareCall): ShareReply {
  * records go to make room: machine decisions first, then the person's oldest; a write is never refused for them.
  * Answers with how many records were `written` (each moved `seq` on), so a device knows its push didn't account for
  * every new `seq`: a dropped record's winner is one to pull.
+ *
+ * Plan 475 stage 5: the Terno calendar's records are counted apart (`cal_records`, `cal_bytes`) and never in the totals
+ * above, so they never make room by evicting thread records: past their own bound the whole push is refused (`413
+ * calendar_full`), before any eviction, with nothing written.
  */
 export function push(core: Core, call: ShareCall): ShareReply {
   const body = call.body as { epoch: number; records: WireRecord[]; seedFamily?: string };
@@ -101,12 +105,13 @@ export function push(core: Core, call: ShareCall): ShareReply {
   let notify = false;
   core.storage.transactionSync(() => {
     if (body.seedFamily !== undefined && core.meta.get(`seeded:${body.seedFamily}`) !== null) throw new Refusal("already_seeded", 409);
-    let count = core.meta.num("records");
-    let bytes = core.meta.num("record_bytes");
+    const main = { count: core.meta.num("records"), bytes: core.meta.num("record_bytes") };
+    const calWas = { count: core.meta.num("cal_records"), bytes: core.meta.num("cal_bytes") };
+    const cal = { ...calWas };
     let seq = core.meta.num("seq");
     for (const r of body.records) {
       const id = blob(r.id);
-      const old = core.sql.exec<{ hlc: string; n: number }>("SELECT hlc, length(ct) AS n FROM records WHERE id = ?", id).toArray()[0];
+      const old = core.sql.exec<{ hlc: string; n: number; kind: string }>("SELECT hlc, length(ct) AS n, kind FROM records WHERE id = ?", id).toArray()[0];
       if (old && compareHlc(old.hlc, r.hlc) >= 0) continue;
       const ct = blob(r.ct);
       // the schema bounds the text; this, the bytes exactly
@@ -117,17 +122,25 @@ export function push(core: Core, call: ShareCall): ShareReply {
       const values = [r.kind, blob(r.holds), r.hlc, seq, r.expires ?? null, r.thread ?? 0, ct] as const;
       if (old) {
         core.sql.exec("UPDATE records SET kind = ?, holds = ?, hlc = ?, seq = ?, expires = ?, thread = ?, ct = ? WHERE id = ?", ...values, id);
-        bytes += ct.byteLength - old.n;
-      } else {
-        core.sql.exec("INSERT INTO records (kind, holds, hlc, seq, expires, thread, ct, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ...values, id);
-        bytes += ct.byteLength;
-        count++;
-      }
+        const was = isCalendarKind(old.kind) ? cal : main;
+        was.count--;
+        was.bytes -= old.n;
+      } else core.sql.exec("INSERT INTO records (kind, holds, hlc, seq, expires, thread, ct, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ...values, id);
+      const is = isCalendarKind(r.kind) ? cal : main;
+      is.count++;
+      is.bytes += ct.byteLength;
       if (r.expires !== undefined) expiring = true;
     }
-    [count, bytes] = evictThreads(core, count, bytes);
+    // the calendar's own bound, before anything is evicted for the totals (a refusal rolls the whole push back)
+    if (cal.count > SHARE_BOUNDS.calendarRecords || cal.bytes > SHARE_BOUNDS.calendarBytes) throw new Refusal("calendar_full", 413);
+    const [count, bytes] = evictThreads(core, main.count, main.bytes);
     core.meta.set("records", count);
     core.meta.set("record_bytes", bytes);
+    // written only when the calendar's records moved (each meta row written is billed)
+    if (cal.count !== calWas.count || cal.bytes !== calWas.bytes) {
+      core.meta.set("cal_records", cal.count);
+      core.meta.set("cal_bytes", cal.bytes);
+    }
     core.meta.set("seq", seq);
     if (body.seedFamily !== undefined) core.meta.set(`seeded:${body.seedFamily}`, now);
   });

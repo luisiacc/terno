@@ -113,7 +113,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
     core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, ?)", installId, e.epoch, now, now);
     rekeyHomes(core, e.homes ?? []);
     endAllJoins(core);
-    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1], ["lock_until", now + RECOVERY_LOCK_MS], ["lock_by_member", lockByMember ? 1 : 0], ["prev_members", JSON.stringify(previous)], ["prev_epoch", JSON.stringify(epochs)]] as const) core.meta.set(k, v);
+    for (const [k, v] of [["records", 0], ["record_bytes", 0], ["cal_records", 0], ["cal_bytes", 0], ["answer_bytes", 0], ["epoch", e.epoch], ["verify_key", e.verifyKey], ["initialized", 1], ["lock_until", now + RECOVERY_LOCK_MS], ["lock_by_member", lockByMember ? 1 : 0], ["prev_members", JSON.stringify(previous)], ["prev_epoch", JSON.stringify(epochs)]] as const) core.meta.set(k, v);
     // the starter holds the new root: its own event (its baseline when it next lists)
     noteAdded(core, installId, now);
   });

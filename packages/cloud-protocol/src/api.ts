@@ -206,6 +206,8 @@ export const CLOUD_ERRORS = [
   "stale",
   /** plan 320 §5.2: a record's clock is more than 5 minutes past the server's `time`: restamp at it and push again */
   "clock",
+  /** plan 475 stage 5: the Terno calendar's records are at their own bound: nothing of the push was written */
+  "calendar_full",
   /** plan 320 §5.4: the family was already seeded by another device: nothing was written; pull and merge */
   "already_seeded",
   /** plan 320 §4.3: the account was set up with another key: pair with a device that has it */

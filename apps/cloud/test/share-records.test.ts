@@ -144,6 +144,52 @@ describe("plan 320: records", () => {
     expect((await O.share("records/pull", pullAll)).body.seq).toBe(seq);
   });
 
+  it("plan 475 stage 5: the calendar's records have their own bound, refused before any thread record is evicted, and counted apart", async () => {
+    const { O, N, keys } = await shared(h, "calbound");
+    const meta = async (k: string) => (await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = ?", k))[0]?.v;
+    const machine = record({ kind: "thread", thread: 1 });
+    const event = record({ kind: "calEvent", ct: rand(100) });
+    await O.share("records/push", { epoch: 1, records: [machine, record(), event, record({ kind: "calAck", ct: rand(40) })] }, { keys });
+    // the calendar's own count and bytes; the totals hold the others alone
+    expect([await meta("records"), await meta("cal_records")]).toEqual(["2", "2"]);
+    const calBytes = Number(await meta("cal_bytes"));
+    expect(calBytes).toBeGreaterThan(0);
+    // a revision replaced by a smaller one (a compaction's tombstone) moves the calendar's bytes, never the totals
+    const totals = await meta("record_bytes");
+    await O.share("records/push", { epoch: 1, records: [record({ id: event.id, kind: "calEvent", wall: Date.now() + 1000, ct: rand(20) })] }, { keys });
+    expect([await meta("record_bytes"), await meta("cal_records")]).toEqual([totals, "2"]);
+    expect(Number(await meta("cal_bytes"))).toBeLessThan(calBytes);
+    // the totals full as well: a calendar push past the calendar's bound is refused whole, and nothing is evicted for it
+    await objectSql(h, O.accountId, "UPDATE meta SET v = ? WHERE k = 'records'", String(SHARE_BOUNDS.records));
+    await objectSql(h, O.accountId, "UPDATE meta SET v = ? WHERE k = 'cal_records'", String(SHARE_BOUNDS.calendarRecords));
+    const seq = (await O.share("records/pull", pullAll)).body.seq;
+    const refused = await N.share("records/push", { epoch: 1, records: [record(), record({ kind: "calEvent" })] }, { keys, installId: N.id });
+    expect(refused).toMatchObject({ status: 413, body: { error: "calendar_full" } });
+    const kinds = { kinds: ["thread", "setting", "calEvent"], cursors: [{ holds: "", after: 0 }] };
+    const page = await O.share("records/pull", kinds);
+    expect(page.body.seq).toBe(seq);
+    expect(page.body.records.map((r: { id: string }) => r.id)).toContain(machine.id);
+    // a push of mail's records alone still makes its room by evicting thread records, as before
+    expect((await O.share("records/push", { epoch: 1, records: [record()] }, { keys })).status).toBe(200);
+    expect((await O.share("records/pull", kinds)).body.records.map((r: { id: string }) => r.id)).not.toContain(machine.id);
+    expect(await meta("cal_records")).toBe(String(SHARE_BOUNDS.calendarRecords));
+    // by bytes too
+    await objectSql(h, O.accountId, "UPDATE meta SET v = ? WHERE k = 'cal_records'", "2");
+    await objectSql(h, O.accountId, "UPDATE meta SET v = ? WHERE k = 'cal_bytes'", String(SHARE_BOUNDS.calendarBytes - 10));
+    expect(await O.share("records/push", { epoch: 1, records: [record({ kind: "cal", ct: rand(64) })] }, { keys })).toMatchObject({ status: 413, body: { error: "calendar_full" } });
+  });
+
+  it("plan 475 stage 5: an expiring calendar record swept leaves the calendar's count, not the totals", async () => {
+    const { O, keys } = await shared(h, "calsweep");
+    const meta = async (k: string) => (await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = ?", k))[0]?.v;
+    const now = (await O.share("records/pull", pullAll)).body.time as number;
+    await O.share("records/push", { epoch: 1, records: [record(), record({ kind: "calEvent", expires: now + DAY, wall: now }), record({ kind: "calEvent" })] }, { keys });
+    expect([await meta("records"), await meta("cal_records")]).toEqual(["1", "2"]);
+    await advance(h, O.accountId, 2 * DAY);
+    await (await h.shareObject(O.accountId)).debug({ alarm: true });
+    expect([await meta("records"), await meta("cal_records")]).toEqual(["1", "1"]);
+  });
+
   it("the one alarm: none for lasting records, armed by an expiring one, which it sweeps, then disarmed", async () => {
     const { O, keys } = await shared(h, "alarm");
     // the bootstrap's pairing armed it; once that's swept, nothing can expire

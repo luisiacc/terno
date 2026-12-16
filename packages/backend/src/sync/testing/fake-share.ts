@@ -5,6 +5,7 @@ import {
   fromBase64Url,
   toBase64Url,
   hlcTooFar,
+  isCalendarKind,
   PAIR_STEP_SENDER,
   PAIR_STEPS,
   PAIR_TTL_MS,
@@ -18,6 +19,7 @@ import {
   recordsPullRequest,
   recordsPushRequest,
   SEND_CLAIM_LAPSE_MS,
+  SHARE_BOUNDS,
   SENDS_KEEP_MS,
   sendsClaimRequest,
   sendsReportRequest,
@@ -76,6 +78,8 @@ export class FakeShare {
   readonly sessions = new Map<string, FakeSession>();
   /** every request: its path and install */
   readonly calls: { route: string; installId: string }[] = [];
+  /** plan 475 stage 5: the calendar's records' own bound, in bytes of ciphertext (a test lowers it to fill it) */
+  calendarBytes: number = SHARE_BOUNDS.calendarBytes;
   /** a test's hook before a route answers (a delay, a refusal) */
   before: ((route: string, body: unknown, installId: string) => Promise<Response | void> | Response | void) | null = null;
   /** a test's hook once a route has done its work: another answer in its place (a lost response) */
@@ -192,6 +196,14 @@ export class FakeShare {
         if (p.epoch !== this.epoch) return this.notMember();
         if (p.records.some((r) => hlcTooFar(r.hlc, this.now()))) return this.err(409, "clock", { time: this.now() });
         if (p.seedFamily && this.seeded.has(p.seedFamily)) return this.err(409, "already_seeded");
+        // plan 475 stage 5: the calendar's own bound, the whole push refused past it
+        const calBytes = (rows: Iterable<{ kind: string; ct: string }>) => [...rows].reduce((n, r) => n + (isCalendarKind(r.kind) ? (fromBase64Url(r.ct)?.length ?? 0) : 0), 0);
+        const after = new Map(this.records);
+        for (const r of p.records) {
+          const had = after.get(r.id);
+          if (!had || compareHlc(had.hlc, r.hlc) < 0) after.set(r.id, { ...r, seq: 0 });
+        }
+        if (calBytes(after.values()) > this.calendarBytes) return this.err(413, "calendar_full");
         let written = 0;
         for (const r of p.records) {
           const had = this.records.get(r.id);
