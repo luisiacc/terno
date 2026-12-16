@@ -26,12 +26,25 @@ export interface OutboxState {
   forced: number[];
   /** rows whose conflict the user settled with the provider's copy: read back from it, one by one (Astra's stage 2 review #9) */
   theirs: number[];
+  /**
+   * new events as last sent (a print of the row), so a retry of one whose answer was lost knows whether the row changed
+   * since: unchanged, the provider's copy is taken as it is now, never written over (Astra's verification #3)
+   */
+  tried: { id: number; print: string }[];
 }
 
-const EMPTY: OutboxState = { saves: [], deletes: [], conflicts: [], forced: [], theirs: [] };
+const EMPTY: OutboxState = { saves: [], deletes: [], conflicts: [], forced: [], theirs: [], tried: [] };
 
 /** What makes two versions of a row different to the provider (not how far it's expanded, nor when it was written). */
 export const rowPrint = (e: EventRecord): string => JSON.stringify({ ...e, expandedTo: null, updatedAt: 0, createdAt: 0 });
+
+/** A row's print, short (FNV-1a, 52 bits): kept for each new event sent, so it's compared, never read back. */
+export function rowHash(e: EventRecord): string {
+  const text = rowPrint(e);
+  let h = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i++) h = ((h ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n) & 0xfffffffffffffn;
+  return h.toString(36);
+}
 
 const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isSafeInteger(n)) : []);
 
@@ -48,7 +61,8 @@ export class CalendarOutbox {
     const deletes = Array.isArray(raw.deletes)
       ? (raw.deletes as Partial<RemoteDelete>[]).filter((d): d is RemoteDelete => !!d && Number.isSafeInteger(d.calendarId) && typeof d.remoteId === "string" && !!d.remoteId).map((d) => ({ calendarId: d.calendarId, remoteId: d.remoteId, etag: typeof d.etag === "string" ? d.etag : null }))
       : [];
-    this.cached = { saves: ids(raw.saves), deletes, conflicts: ids(raw.conflicts), forced: ids(raw.forced), theirs: ids(raw.theirs) };
+    const tried = Array.isArray(raw.tried) ? (raw.tried as { id?: unknown; print?: unknown }[]).filter((t): t is { id: number; print: string } => !!t && Number.isSafeInteger(t.id) && typeof t.print === "string").map((t) => ({ id: t.id, print: t.print })) : [];
+    this.cached = { saves: ids(raw.saves), deletes, conflicts: ids(raw.conflicts), forced: ids(raw.forced), theirs: ids(raw.theirs), tried };
     return this.cached;
   }
 
@@ -89,6 +103,7 @@ export class CalendarOutbox {
         forced: o.forced.filter((id) => !goneIds.has(id)),
         // edited again after choosing the provider's copy: the edit is what's sent now
         theirs: o.theirs.filter((id) => !goneIds.has(id) && !send.includes(id)),
+        tried: o.tried.filter((t) => !goneIds.has(t.id)),
       };
     });
     return true;

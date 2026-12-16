@@ -1,15 +1,16 @@
 // Plan 475 stages 2–3: the changes made here to a provider's events, sent before the account's calendars are read
 // (remote.ts runs both, one account at a time). What's the same for every provider lives here: the outbox's order (rows
 // settled with the provider's copy read back, then each change, then each delete, so a move's new copy is made before
-// its old one goes), a conflict kept for the user's choice, an event that gained guests there taken as the provider's,
-// and every acknowledgement made in turn with the calendar's own writes against the row as it is then, so an edit made
-// while one went is never lost (Astra's stage 2 review #1). Each provider says how it sends, reads and deletes
-// (google-push.ts, graph-push.ts).
+// its old one goes), a conflict kept for the user's choice, and every acknowledgement made in turn with the calendar's
+// own writes against the row as it is then, so an edit made while one went is never lost (Astra's stage 2 review #1).
+// A change the provider can no longer take (the event deleted or shared there since, its calendar gone) is kept as an
+// event of a Terno calendar, never dropped (Astra's verification #1, #2, #7, #8). Each provider says how it sends, reads
+// and deletes (google-push.ts, graph-push.ts).
 
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import { inputOf } from "./family";
 import type { GoogleSyncHost } from "./google-sync";
-import { rowPrint, type CalendarOutbox, type RemoteDelete } from "./outbox";
+import { rowHash, rowPrint, type CalendarOutbox, type OutboxState, type RemoteDelete } from "./outbox";
 
 /** Not sent yet: its series isn't at the provider yet (it goes first, and this on the next pass). */
 export class Waiting extends Error {}
@@ -28,14 +29,21 @@ export interface Identity {
   uid: string | null;
 }
 
+export interface SendContext {
+  /** the user kept their version over the provider's: it goes under the provider's version as it is now */
+  forced: boolean;
+  /** a new event sent before exactly as it is now, its answer lost: if it's there, the provider's copy is the answer */
+  retried: boolean;
+}
+
 export interface PushDriver<E> {
   /** the calendars it sends to */
   readonly source: CalendarRecord["source"];
   /**
-   * One row sent: made there, or changed under the version last read (`forced`: under the provider's version now). Throws
-   * `Waiting`, `NowShared`, or a failure `classify` reads as a conflict (changed there since) or gone (deleted there).
+   * One row sent: made there, or changed under the version last read. Throws `Waiting`, `NowShared`, or a failure
+   * `classify` reads as a conflict (changed there since) or gone (deleted there).
    */
-  send(cal: CalendarRecord, row: EventRecord, forced: boolean): Promise<E>;
+  send(cal: CalendarRecord, row: EventRecord, c: SendContext): Promise<E>;
   /** the provider's copy now; null when it's gone */
   read(cal: CalendarRecord, remoteId: string): Promise<E | null>;
   /**
@@ -45,22 +53,52 @@ export interface PushDriver<E> {
   remove(cal: CalendarRecord, d: RemoteDelete): Promise<boolean>;
   /** the provider's answer written over what's stored of it; inside `host.write` */
   adopt(cal: CalendarRecord, e: E, uid: string): Promise<void>;
+  /** the account's calendar list read again: one gone there is dropped here (its unsent changes kept, `dropMirrors`) */
+  relist(): Promise<void>;
   identity(e: E): Identity;
   cancelled(e: E): boolean;
+  /** what a row keeps of the provider's version as read (the baselines a later change is compared with) */
+  baseline(cal: CalendarRecord, e: E): Record<string, unknown>;
   /** a row's detail for making it there again under a new identity (its old one deleted there since it was read) */
   again(detail: Record<string, unknown>): Record<string, unknown>;
   classify(error: unknown): "conflict" | "gone" | null;
 }
 
+const without = (list: number[], id: number) => list.filter((x) => x !== id);
+/** a row's change done with: nothing of it waits any more */
+const settled = (x: OutboxState, id: number): OutboxState => ({ ...x, saves: without(x.saves, id), forced: without(x.forced, id), tried: x.tried.filter((t) => t.id !== id) });
+
 /** What waits for this account is sent. True when anything here changed. A failure that isn't the event's own stops it. */
 export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, outbox: CalendarOutbox, driver: PushDriver<E>): Promise<boolean> {
   const store = host.store.calendar;
-  const all = new Map((await store.calendars()).map((c) => [c.id, c]));
+  let all = new Map((await store.calendars()).map((c) => [c.id, c]));
   const mine = (calendarId: number): CalendarRecord | null | undefined => {
     const c = all.get(calendarId);
     // gone, or no longer this provider's: nothing to send (null); another account's: not this push's (undefined)
     if (!c || c.source !== driver.source || !c.remoteId) return null;
     return c.accountId === accountId ? c : undefined;
+  };
+  let relisted = false;
+  /** a row's calendar still there once the list is read again (once a push): false when it went, its changes kept */
+  const stillThere = async (cal: CalendarRecord): Promise<boolean> => {
+    if (!relisted) {
+      relisted = true;
+      await driver.relist();
+      all = new Map((await store.calendars()).map((c) => [c.id, c]));
+    }
+    return all.has(cal.id);
+  };
+  /** the row's family as the user has it (a series with its occurrences), or the occurrence alone */
+  const familyOf = async (row: EventRecord) => (row.recurrenceId === "" ? store.eventsByUid(row.calendarId, row.uid) : [row]);
+  const keepAside = async (rows: readonly EventRecord[]) => {
+    if (rows.length) await host.keepAside?.(rows, accountId);
+  };
+  /** a family kept aside whole: none of its rows' changes waits any more (each would be kept again on its own) */
+  const asideAll = async (family: readonly EventRecord[]) => {
+    await keepAside(family);
+    const ids = new Set(family.map((e) => e.id));
+    const out = (list: number[]) => list.filter((s) => !ids.has(s));
+    await outbox.update((y) => ({ ...y, saves: out(y.saves), conflicts: out(y.conflicts), forced: out(y.forced), tried: y.tried.filter((t) => !ids.has(t.id)) }));
   };
   let changed = false;
   const o = await outbox.read();
@@ -73,14 +111,24 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     if (cal === undefined) continue;
     const there = row && cal && row.remoteId ? await driver.read(cal, row.remoteId) : null;
     await host.write(async () => {
+      const x = await outbox.read();
       // edited again since: that edit is what goes now
-      if (!(await outbox.read()).theirs.includes(id)) return;
+      if (!x.theirs.includes(id)) return;
       const now = await store.event(id);
       if (now && cal) {
         if (there && !driver.cancelled(there)) await driver.adopt(cal, there, now.uid);
-        else await store.writeEvents([], now.recurrenceId === "" ? (await store.eventsByUid(cal.id, now.uid)).map((e) => e.id) : [now.id]);
+        else if (now.recurrenceId !== "") await store.writeEvents([], [now.id]);
+        else {
+          // the series deleted there: its occurrences changed here and not sent yet are kept (Astra's verification #1)
+          const family = await store.eventsByUid(cal.id, now.uid);
+          const ids = new Set(family.map((e) => e.id));
+          const waiting = new Set([...x.saves, ...x.conflicts]);
+          for (const r of family) if (r.id !== id && waiting.has(r.id)) await keepAside([r]);
+          await store.writeEvents([], [...ids]);
+          await outbox.update((y) => ({ ...y, saves: y.saves.filter((s) => !ids.has(s)), conflicts: y.conflicts.filter((s) => !ids.has(s)), forced: y.forced.filter((s) => !ids.has(s)) }));
+        }
       }
-      await outbox.update((x) => ({ ...x, theirs: x.theirs.filter((t) => t !== id) }));
+      await outbox.update((y) => ({ ...y, theirs: without(y.theirs, id) }));
     });
     changed = true;
   }
@@ -88,42 +136,57 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
   const rows = await Promise.all(o.saves.filter((id) => !o.conflicts.includes(id)).map((id) => store.event(id).then((e) => ({ id, e }))));
   // a series before its occurrences: theirs are found among its instances there
   rows.sort((a, b) => Number((a.e?.recurrenceId ?? "") !== "") - Number((b.e?.recurrenceId ?? "") !== ""));
-  for (const { id, e: row } of rows) {
+  for (const { id } of rows) {
     if (!host.live()) return changed;
+    // settled meanwhile (kept aside with its family, now a conflict, its calendar dropped): nothing to send
+    const x = await outbox.read();
+    if (!x.saves.includes(id)) continue;
+    const row = await store.event(id);
     const cal = row ? mine(row.calendarId) : null;
     if (cal === undefined) continue;
     if (!row || !cal) {
       await host.write(async () => {
-        if (!(await store.event(id)) || !cal) await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id) }));
+        if (!(await store.event(id)) || !cal) await outbox.update((y) => settled(y, id));
       });
       continue;
     }
     let sending: EventRecord = row;
     let sent: E | null = null;
     for (let attempt = 0; attempt < 2 && !sent; attempt++) {
+      let retried = false;
+      if (sending.etag === null && !sending.remoteId && sending.recurrenceId === "") {
+        // what's sent is noted first: a retry of it then knows whether the row changed since (Astra's verification #3)
+        const print = rowHash(sending);
+        retried = (await outbox.read()).tried.some((t) => t.id === id && t.print === print);
+        if (!retried) await outbox.update((y) => ({ ...y, tried: [...y.tried.filter((t) => t.id !== id), { id, print }] }));
+      }
       try {
-        sent = await driver.send(cal, sending, o.forced.includes(id));
+        sent = await driver.send(cal, sending, { forced: x.forced.includes(id), retried });
       } catch (error) {
         if (error instanceof Waiting) break;
         if (error instanceof NowShared) {
-          // guests added there meanwhile: the provider's copy is kept, and the event is the provider's to change (review #3)
+          // guests added there meanwhile: the provider's copy is kept, and the event is the provider's to change; the
+          // user's version is kept beside it as a Terno event (review #3, Astra's verification #2)
           const there = error.there as E;
           await host.write(async () => {
             const now = await store.event(id);
-            if (now) await driver.adopt(cal, there, now.uid);
-            await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id) }));
+            if (now) {
+              await asideAll(await familyOf(now));
+              await driver.adopt(cal, there, now.uid);
+            }
+            await outbox.update((y) => settled(y, id));
           });
           changed = true;
           break;
         }
         const f = driver.classify(error);
         if (f === "conflict") {
-          await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id), conflicts: [...new Set([...x.conflicts, id])] }));
+          await outbox.update((y) => ({ ...settled(y, id), conflicts: [...new Set([...y.conflicts, id])] }));
           changed = true;
           break;
         }
-        if (attempt === 0 && f === "gone" && sending.etag !== null && sending.recurrenceId === "") {
-          // deleted there since it was read (an Undo of a delete that went): made again under a new identity
+        if (f === "gone" && attempt === 0 && sending.etag !== null && sending.recurrenceId === "") {
+          // deleted there since it was read (an Undo of a delete that went, Keep mine over a delete): made again under a new identity
           const again = await host.write(async () => {
             const now = await store.event(id);
             if (!now) return null;
@@ -133,6 +196,22 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
           if (!again) break;
           sending = again;
           continue;
+        }
+        if (f === "gone") {
+          // not there to change (an occurrence deleted there, the calendar gone). The calendar gone: its changes were kept
+          // as it went. Else this one is kept as a Terno event, and the provider's copy read again (verification #7, #8)
+          if (!(await stillThere(cal))) break;
+          await host.write(async () => {
+            const now = await store.event(id);
+            if (now) {
+              const family = await familyOf(now);
+              await asideAll(family);
+              await store.writeEvents([], family.map((e) => e.id));
+            }
+            await outbox.update((y) => settled(y, id));
+          });
+          changed = true;
+          break;
         }
         throw error;
       }
@@ -145,7 +224,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
       const now = await store.event(id);
       if (!now) {
         // deleted here while it went: deleted there too
-        await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id), deletes: made.remoteId ? [...x.deletes, { calendarId: cal.id, remoteId: made.remoteId, etag: made.etag }] : x.deletes }));
+        await outbox.update((y) => ({ ...settled(y, id), deletes: made.remoteId ? [...y.deletes, { calendarId: cal.id, remoteId: made.remoteId, etag: made.etag }] : y.deletes }));
         return;
       }
       // an event made here is named as the provider named it (its UID), the whole family with it
@@ -156,13 +235,14 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
       }
       if (rowPrint(now) === print) {
         await driver.adopt(cal, answer, uid);
-        await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id) }));
+        await outbox.update((y) => settled(y, id));
         return;
       }
-      // changed again meanwhile: linked to the provider's copy (under its version now), and sent again as it is
+      // changed again meanwhile: linked to the provider's copy (its version, and what it holds now), and sent again as
+      // it is (Astra's verification #6: a reminder set back to what it was still goes)
       const fresh = (await store.event(id))!;
-      await store.saveEvent({ ...inputOf(fresh, host.now()), remoteId: made.remoteId ?? fresh.remoteId, etag: made.etag ?? fresh.etag }, "keep", fresh.expandedTo);
-      await outbox.update((x) => ({ ...x, forced: x.forced.filter((s) => s !== id) }));
+      await store.saveEvent({ ...inputOf(fresh, host.now()), remoteId: made.remoteId ?? fresh.remoteId, etag: made.etag ?? fresh.etag, detail: { ...fresh.detail, ...driver.baseline(cal, answer) } }, "keep", fresh.expandedTo);
+      await outbox.update((y) => ({ ...y, forced: without(y.forced, id), tried: y.tried.filter((t) => t.id !== id) }));
     });
     changed = true;
   }
@@ -171,8 +251,11 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     const cal = mine(d.calendarId);
     if (cal === undefined) continue;
     if (!host.live()) return changed;
+    const same = (y: RemoteDelete) => y.calendarId === d.calendarId && y.remoteId === d.remoteId;
+    // undone meanwhile (its row back): it stays there (Astra's verification #5)
+    if (!(await outbox.read()).deletes.some(same)) continue;
     if (cal && (await driver.remove(cal, d))) changed = true;
-    await outbox.update((x) => ({ ...x, deletes: x.deletes.filter((y) => !(y.calendarId === d.calendarId && y.remoteId === d.remoteId)) }));
+    await outbox.update((y) => ({ ...y, deletes: y.deletes.filter((z) => !same(z)) }));
   }
   return changed;
 }

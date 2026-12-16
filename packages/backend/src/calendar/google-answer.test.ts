@@ -93,8 +93,23 @@ async function fakeGoogle() {
 
 async function setup() {
   const google = await fakeGoogle();
+  /** a token asked for after `after` more are given waits for `release` (one being fetched while the user disconnects) */
+  let tokenHold: { after: number; waiting: boolean; open: Promise<void> } | null = null;
+  const token = async () => {
+    if (tokenHold && tokenHold.after-- === 0) {
+      tokenHold.waiting = true;
+      await tokenHold.open;
+    }
+    return "lent";
+  };
+  const holdToken = (after: number) => {
+    let release!: () => void;
+    const hold = { after, waiting: false, open: new Promise<void>((r) => (release = r)) };
+    tokenHold = hold;
+    return { release, waiting: () => hold.waiting };
+  };
   const providers: ProviderRegistry = {
-    create: () => ({ async verify() {}, async sync() {}, async execute() {}, async close() {}, authorization: { token: async () => "lent", invalidate() {} } }),
+    create: () => ({ async verify() {}, async sync() {}, async execute() {}, async close() {}, authorization: { token, invalidate() {} } }),
     async verifyImap() {},
     connectGmail: async () => identity as GmailConnectResult,
   };
@@ -120,7 +135,7 @@ async function setup() {
   const answer = (v: InvitationView, threadId: number, a: "accepted" | "tentative" | "declined") =>
     client.call("invitations.answer", { threadId, messageId: v.messageId, attachmentId: v.attachmentId, uid: v.uid, recurrenceId: v.recurrenceId, sequence: v.sequence, stamp: v.stamp, answer: a });
   const sends = async () => (await backend.store.debug.snapshot()).ops.filter((x) => x.kind === "send");
-  return { backend, client, google, account, connect, deliver, read, answer, sends };
+  return { backend, client, google, account, connect, deliver, read, answer, sends, holdToken };
 }
 
 const until = async (check: () => Promise<boolean>) => {
@@ -204,6 +219,31 @@ describe("answering a Gmail invitation in its connected Google calendar (plan 47
     await expect(answering).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(t.google.patches()).toEqual([]);
     expect((await t.client.call("calendar.state", {})).connections[0]).toMatchObject({ grant: "none" });
+  });
+
+  it("disconnected while the answer's token is fetched: nothing is sent (Astra's verification #9)", async () => {
+    const t = await setup();
+    t.google.add({ id: "g1", iCalUID: "plan-1@example.org" });
+    await t.connect();
+    const threadId = await t.deliver("m1", invite({ uid: "plan-1@example.org", attendees: ATTENDEE }));
+    const v = await t.read(threadId);
+    // the lookup's token is given; the answer's waits
+    const hold = t.holdToken(1);
+    const answering = t.answer(v, threadId, "accepted");
+    await until(async () => hold.waiting());
+    await t.client.call("calendar.disconnect", { accountId: t.account.id });
+    hold.release();
+    await expect(answering).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(t.google.patches()).toEqual([]);
+  });
+
+  it("an event the user organizes isn't answered as a guest, whoever else is in it (Astra's verification #7)", async () => {
+    const t = await setup();
+    t.google.add({ id: "g1", iCalUID: "plan-1@example.org", organizer: { email: ME, self: true } });
+    await t.connect();
+    const threadId = await t.deliver("m1", invite({ uid: "plan-1@example.org", attendees: ATTENDEE }));
+    await expect(t.answer(await t.read(threadId), threadId, "accepted")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(t.google.patches()).toEqual([]);
   });
 
   it("an event changed in Google between the read and the answer is read again and answered once more", async () => {

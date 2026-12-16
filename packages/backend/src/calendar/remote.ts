@@ -9,7 +9,7 @@
 // - and nothing at all while Calendar is off or no account is connected.
 
 import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
-import type { CalendarRecord } from "@terno/store";
+import type { CalendarRecord, EventRecord } from "@terno/store";
 import type { GoogleTokens } from "./google-api";
 import type { GoogleAnswer } from "./google-push";
 import type { GoogleSyncHost } from "./google-sync";
@@ -41,9 +41,11 @@ export interface RemoteAdapter {
   failure(error: unknown): RemoteFailure;
 }
 
-export interface RemoteHost extends Omit<GoogleSyncHost, "live" | "held" | "dropMirrors"> {
+export interface RemoteHost extends Omit<GoogleSyncHost, "live" | "held" | "dropMirrors" | "keepAside"> {
   /** calendars gone at the provider removed here, what hadn't reached it kept (inside `write`) */
   dropMirrors(going: readonly CalendarRecord[], accountId: number): Promise<number>;
+  /** a change the provider can't take kept as a Terno event (inside `write`) */
+  keepAside(rows: readonly EventRecord[], accountId: number): Promise<void>;
   /** the changes made here waiting to reach the providers */
   readonly outbox: CalendarOutbox;
   /** Settings → Calendar's switch */
@@ -95,6 +97,8 @@ export class RemoteCalendars {
   /** bumped when Calendar goes off or the backend stops: a sync reading then writes nothing more */
   private generation = 0;
   private abort = new AbortController();
+  /** each account's reads and writes in flight: a disconnect stops them, a token being fetched included (verification #9) */
+  private readonly inFlight = new Map<number, Set<AbortController>>();
 
   constructor(private readonly host: RemoteHost, private readonly adapters: readonly RemoteAdapter[]) {}
 
@@ -133,6 +137,7 @@ export class RemoteCalendars {
     if (state !== "granted") {
       this.trouble.delete(accountId);
       this.coolUntil.delete(accountId);
+      for (const c of this.inFlight.get(accountId) ?? []) c.abort();
     }
     await this.host.store.settings.set(GRANTS_KEY, Object.fromEntries([...grants].map(([id, g]) => [String(id), g])));
   }
@@ -178,8 +183,16 @@ export class RemoteCalendars {
    * there is the calendar's grant, never mail's status; every failure is thrown as a `RemoteAnswerError`.
    */
   async answer(accountId: number, a: GoogleAnswer): Promise<void> {
+    const { signal, done } = this.signalFor(accountId);
+    try {
+      await this.answerWith(accountId, a, signal);
+    } finally {
+      done();
+    }
+  }
+
+  private async answerWith(accountId: number, a: GoogleAnswer, signal: AbortSignal): Promise<void> {
     const generation = this.generation;
-    const signal = this.abort.signal;
     const live = () => generation === this.generation && !signal.aborted && this.grantOf(accountId) === "granted";
     const account = (await this.host.accounts()).find((x) => x.id === accountId);
     const adapter = account && this.adapterFor(account);
@@ -189,19 +202,35 @@ export class RemoteCalendars {
     try {
       await adapter.answer(this.hostFor(live), accountId, tokens, a, signal);
     } catch (error) {
+      // disconnected (or Calendar turned off) while it went: stopped, as refused
+      if (!live()) throw new RemoteAnswerError("refused");
       const f = adapter.failure(error);
       this.host.log("warn", "calendar answer failed", { provider: adapter.provider, kind: f.kind });
-      // disconnected meanwhile: its grant stays as the disconnect left it (Astra's stage 2 review #7)
-      if (f.kind === "refused" && live()) await this.refused(accountId);
+      if (f.kind === "refused") await this.refused(accountId);
       throw new RemoteAnswerError(f.kind);
     }
     await this.host.changed();
     void this.sync(accountId, true);
   }
 
+  /** A signal for one account's work: aborted when Calendar goes off, or the account's grant goes. */
+  private signalFor(accountId: number): { signal: AbortSignal; done: () => void } {
+    const own = new AbortController();
+    let set = this.inFlight.get(accountId);
+    if (!set) this.inFlight.set(accountId, (set = new Set()));
+    set.add(own);
+    return {
+      signal: AbortSignal.any([this.abort.signal, own.signal]),
+      done: () => {
+        set.delete(own);
+        if (!set.size) this.inFlight.delete(accountId);
+      },
+    };
+  }
+
   private hostFor(live: () => boolean): GoogleSyncHost {
     const outbox = this.host.outbox;
-    return { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live, held: (rows, calendarId, remoteId) => outbox.holds(rows, calendarId, remoteId), dropMirrors: (going, accountId) => this.host.dropMirrors(going, accountId) };
+    return { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live, held: (rows, calendarId, remoteId) => outbox.holds(rows, calendarId, remoteId), dropMirrors: (going, accountId) => this.host.dropMirrors(going, accountId), keepAside: (rows, accountId) => this.host.keepAside(rows, accountId) };
   }
 
   /** Each Google and Outlook account's connection, for Settings and the Calendar surface. */
@@ -295,8 +324,16 @@ export class RemoteCalendars {
   }
 
   private async syncNow(accountId: number): Promise<void> {
+    const { signal, done } = this.signalFor(accountId);
+    try {
+      await this.syncWith(accountId, signal);
+    } finally {
+      done();
+    }
+  }
+
+  private async syncWith(accountId: number, signal: AbortSignal): Promise<void> {
     const generation = this.generation;
-    const signal = this.abort.signal;
     // disconnected or refused meanwhile: nothing more is written for it
     const live = () => generation === this.generation && !signal.aborted && this.grantOf(accountId) === "granted";
     if (!(await this.host.enabled()) || (await this.load()).get(accountId)?.state !== "granted") return;

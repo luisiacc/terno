@@ -155,6 +155,10 @@ export class CalendarService {
       tokens: (accountId) => host.remote?.tokens(accountId) ?? Promise.resolve(null),
       changed: () => this.changed(),
       dropMirrors: (going, accountId) => this.dropMirrors(going, accountId),
+      keepAside: async (rows, accountId) => {
+        await this.keepCopies([rows], accountId);
+        host.log("info", "calendar change kept as a Terno event", { accountId, rows: rows.length });
+      },
       background: (accountId) => this.wantsBackground(accountId),
       log: (level, message, extra) => host.log(level, message, extra),
     }, host.remote?.adapters ?? []);
@@ -422,7 +426,7 @@ export class CalendarService {
 
   /**
    * Whether an account's calendars are read while Calendar isn't showing (plan 475 §3: every ~15 minutes for calendars
-   * with alerts): a change of its waits to be sent, or an event in its shown calendars has an alert in the next day.
+   * with alerts): a change of its waits to be sent, or an alert in its shown calendars is due in the next day.
    */
   private async wantsBackground(accountId: number): Promise<boolean> {
     const store = this.host.store.calendar;
@@ -430,15 +434,20 @@ export class CalendarService {
     const ids = new Set(calendars.map((c) => c.id));
     const o = await this.outbox.read();
     if (o.deletes.some((d) => ids.has(d.calendarId))) return true;
-    for (const id of [...o.saves, ...o.conflicts, ...o.theirs]) if (ids.has((await store.event(id))?.calendarId ?? -1)) return true;
+    // a conflict waits for the user, not for a read (verification #10)
+    for (const id of [...o.saves, ...o.theirs]) if (ids.has((await store.event(id))?.calendarId ?? -1)) return true;
     const shown = calendars.filter((c) => c.visible).map((c) => c.id);
     if (!shown.length) return false;
+    // an alert due in the next day, worked out as the alerts are (an event days away with a long lead counts; Astra's
+    // verification #10)
     const now = this.host.now();
-    const seen = new Set<number>();
-    for (const h of await store.range(now, now + DAY_MS, shown)) {
-      if (seen.has(h.eventId) || h.status === "cancelled") continue;
-      seen.add(h.eventId);
-      if (alertsOf((await store.event(h.eventId))?.detail.alerts).length) return true;
+    const until = now + DAY_MS;
+    const leads = new Map<number, number[]>();
+    for (const h of await store.range(now, until + ALERT_LEAD_MAX_MS, shown)) {
+      if (h.status === "cancelled" || h.myAnswer === "declined") continue;
+      if (!leads.has(h.eventId)) leads.set(h.eventId, alertsOf((await store.event(h.eventId))?.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS));
+      const start = h.allDay ? localDay(h.startMs) : h.startMs;
+      if (leads.get(h.eventId)!.some((m) => start - m * 60_000 > now && start - m * 60_000 <= until)) return true;
     }
     return false;
   }
@@ -481,7 +490,6 @@ export class CalendarService {
   async dropMirrors(going: readonly CalendarRecord[], accountId: number | null): Promise<number> {
     if (!going.length) return 0;
     const store = this.host.store.calendar;
-    const now = this.host.now();
     const ids = new Set(going.map((c) => c.id));
     const o = await this.outbox.read();
     const families = new Map<string, EventRecord[]>();
@@ -490,34 +498,42 @@ export class CalendarService {
       if (!row || !ids.has(row.calendarId) || families.has(`${row.calendarId}\n${row.uid}`)) continue;
       families.set(`${row.calendarId}\n${row.uid}`, await store.eventsByUid(row.calendarId, row.uid));
     }
-    let kept = 0;
-    if (families.size) {
-      const target = await this.keepingCalendar(accountId);
-      const saves: EventSave[] = [];
-      for (const family of families.values()) {
-        const uid = `${this.host.uuid()}@terno`;
-        const clean = (e: EventRecord, own = uid): EventInput => {
-          const input = inputOf(e, now);
-          delete input.id;
-          return { ...input, calendarId: target.id, syncId: this.host.uuid(), uid: own, remoteId: null, etag: null, detail: { ...input.detail, google: undefined, googleInsertId: undefined, googleAlerts: undefined, attendees: undefined } };
-        };
-        const master = family.find((e) => e.recurrenceId === "");
-        if (master) {
-          const moves = family.filter((e) => e.recurrenceId !== "").map((e) => clean(e));
-          saves.push(withInstances(clean(master), moves.map((m, i) => asRecord(m, -1 - i)), now), ...moves.map((m) => withInstances(m, [], now, true)));
-        } else {
-          // occurrences without their series here: each an event of its own
-          for (const e of family) saves.push(withInstances({ ...clean(e, `${this.host.uuid()}@terno`), recurrenceId: undefined }, [], now));
-        }
-        kept++;
-      }
-      await store.writeEvents(saves);
-    }
+    const kept = await this.keepCopies([...families.values()], accountId);
     const rows = new Set((await Promise.all(going.map((c) => store.eventKeys(c.id)))).flat().map((k) => k.id));
     const left = (list: number[]) => list.filter((id) => !rows.has(id));
-    await this.outbox.update((x) => ({ saves: left(x.saves), conflicts: left(x.conflicts), forced: left(x.forced), theirs: left(x.theirs), deletes: x.deletes.filter((d) => !ids.has(d.calendarId)) }));
+    await this.outbox.update((x) => ({ saves: left(x.saves), conflicts: left(x.conflicts), forced: left(x.forced), theirs: left(x.theirs), tried: x.tried.filter((t) => !rows.has(t.id)), deletes: x.deletes.filter((d) => !ids.has(d.calendarId)) }));
     for (const c of going) await store.removeCalendar(c.id);
     return kept;
+  }
+
+  /**
+   * Families of a provider's events kept as events of a Terno calendar (the account's own, else the first): a series with
+   * its occurrences as a series, occurrences without their series each an event of its own. Their guests and the
+   * provider's own fields stay behind. Runs in turn (inside `serial`). How many families were kept.
+   */
+  async keepCopies(families: readonly (readonly EventRecord[])[], accountId: number | null): Promise<number> {
+    if (!families.length) return 0;
+    const now = this.host.now();
+    const target = await this.keepingCalendar(accountId);
+    const saves: EventSave[] = [];
+    for (const family of families) {
+      const uid = `${this.host.uuid()}@terno`;
+      const clean = (e: EventRecord, own = uid): EventInput => {
+        const input = inputOf(e, now);
+        delete input.id;
+        return { ...input, calendarId: target.id, syncId: this.host.uuid(), uid: own, remoteId: null, etag: null, detail: { ...input.detail, google: undefined, googleInsertId: undefined, googleAlerts: undefined, graph: undefined, graphNotes: undefined, graphAlerts: undefined, graphTransaction: undefined, attendees: undefined } };
+      };
+      const master = family.find((e) => e.recurrenceId === "");
+      if (master) {
+        const moves = family.filter((e) => e.recurrenceId !== "").map((e) => clean(e));
+        saves.push(withInstances(clean(master), moves.map((m, i) => asRecord(m, -1 - i)), now), ...moves.map((m) => withInstances(m, [], now, true)));
+      } else {
+        // occurrences without their series here: each an event of its own
+        for (const e of family) saves.push(withInstances({ ...clean(e, `${this.host.uuid()}@terno`), recurrenceId: undefined }, [], now));
+      }
+    }
+    await this.host.store.calendar.writeEvents(saves);
+    return families.length;
   }
 
   /** The Terno calendar changes kept from a provider's go to: the account's, else the default one, else one made now. */
