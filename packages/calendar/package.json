@@ -10,7 +10,8 @@
     "./zone-time": "./src/zone-time.ts",
     "./zones": "./src/zones.ts",
     "./recurrence": "./src/recurrence.ts",
-    "./ical-read": "./src/ical-read.ts"
+    "./ical-read": "./src/ical-read.ts",
+    "./ical-write": "./src/ical-write.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
