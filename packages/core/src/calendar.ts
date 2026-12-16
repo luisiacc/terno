@@ -139,9 +139,26 @@ export interface CalendarEventDraft {
 /** Which occurrences a change to a repeating event reaches. */
 export type CalendarScope = "this" | "all";
 
+/** Plan 475 stages 2–3: the providers whose calendars an account can show (an IMAP account has the Terno calendar). */
+export type CalendarProviderKind = "google" | "outlook";
+
+/** A Google or Outlook account's calendar connection on this device. */
+export interface CalendarConnection {
+  accountId: number;
+  provider: CalendarProviderKind;
+  /** none: never connected (or disconnected); refused: the permission wasn't given, or was withdrawn (mail is unaffected) */
+  grant: "none" | "granted" | "refused";
+  /** the last check's trouble: quota (the provider asked to wait), failed (anything else); null: none */
+  trouble: "quota" | "failed" | null;
+  /** when its calendars were last brought up to date; null: not yet */
+  checkedAt: number | null;
+}
+
 export interface CalendarState {
   enabled: boolean;
   calendars: CalendarInfo[];
+  /** each Google and Outlook account's connection (empty while Calendar is off) */
+  connections: CalendarConnection[];
   /** bumps on every change: a view reads its range again */
   revision: number;
 }

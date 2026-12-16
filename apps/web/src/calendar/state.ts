@@ -35,9 +35,13 @@ export function useCalendarRunning(): void {
   useEffect(() => {
     const stop = calendar.start();
     const off = useApp.subscribe((s, prev) => (s.spaceId !== prev.spaceId ? void calendar.refresh() : undefined));
+    // plan 475: connected calendars are read now, and kept up to date while this window shows Calendar
+    const showing = (on: boolean) => void client.call("calendar.showing", { showing: on }).catch(() => {});
+    showing(true);
     return () => {
       off();
       stop();
+      showing(false);
     };
   }, []);
 }

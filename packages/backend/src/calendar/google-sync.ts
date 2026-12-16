@@ -5,10 +5,11 @@
 // sync token the last page gave. A 410 spends the token: everything is read again, and what Google no longer has goes.
 // Google is the truth for its events: what it says is written over the mirror. Nothing here writes to Google.
 
-import { eventFromGoogle, calendarFromGoogle, selfAnswer, type GoogleEvent } from "@terno/calendar/google";
+import { eventFromGoogle, calendarFromGoogle, selfAnswer, type GoogleCalendarEntry, type GoogleEvent } from "@terno/calendar/google";
 import type { CalendarEvent } from "@terno/calendar/model";
 import type { CalendarRecord, EventInput, EventRecord, MailStore } from "@terno/store";
-import { GoogleCalendarError, type GoogleCalendarApi } from "./google-api";
+import { GoogleCalendarError, googleCalendarApi, type GoogleCalendarApi } from "./google-api";
+import type { RemoteAdapter } from "./remote";
 import { writeSeries } from "./family";
 import { importInput } from "./transfer";
 import { instantOf } from "./times";
@@ -20,6 +21,11 @@ export interface GoogleSyncHost {
   yieldTurn(): Promise<void>;
   /** false once Calendar went off or the backend stopped: nothing more is written */
   live(): boolean;
+  /**
+   * Runs a read-then-write of the store in turn with the calendar's own changes (CalendarService's chain), so a family
+   * Google rewrites is never extended or edited halfway. Network reads never run inside it.
+   */
+  write<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 /** Calendar list pages read at most (250 each): far beyond anyone's list, and never a loop. */
@@ -44,7 +50,7 @@ const ANSWER: Readonly<Record<string, EventInput["myAnswer"]>> = { accepted: "ac
  * once it's here. True when anything changed.
  */
 export async function syncCalendarList(host: GoogleSyncHost, accountId: number, api: GoogleCalendarApi, signal?: AbortSignal): Promise<boolean> {
-  const entries = [];
+  const entries: GoogleCalendarEntry[] = [];
   let pageToken: string | null = null;
   for (let page = 0; page < LIST_PAGES_MAX; page++) {
     const r = await api.calendarList(pageToken, signal);
@@ -54,6 +60,11 @@ export async function syncCalendarList(host: GoogleSyncHost, accountId: number, 
   }
   // a list cut short (more pages than read) never drops a calendar it didn't reach
   const whole = pageToken === null;
+  if (!host.live()) return false;
+  return host.write(() => applyList(host, accountId, entries, whole));
+}
+
+async function applyList(host: GoogleSyncHost, accountId: number, entries: readonly GoogleCalendarEntry[], whole: boolean): Promise<boolean> {
   if (!host.live()) return false;
   const store = host.store.calendar;
   const mine = (await store.calendars()).filter((c) => c.source === "google" && c.accountId === accountId);
@@ -157,25 +168,30 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
       exceptions.delete(g.id);
       if (g.status === "cancelled") {
         // a deletion: only its id is sure to be there
-        const row = await store.eventByRemote(cal.id, g.id);
-        if (row) {
+        const id = g.id;
+        changed += await host.write(async () => {
+          const row = await store.eventByRemote(cal.id, id);
+          if (!row) return 0;
           const family = await store.eventsByUid(cal.id, row.uid);
           await store.writeEvents([], family.map((e) => e.id));
-          changed += family.length;
-        }
+          return family.length;
+        });
         continue;
       }
       const e = eventFromGoogle(g, { calendarId: String(cal.id), calendarZone: zone, defaultReminders: defaults });
       if (!e) continue;
-      changed += await writeFamily(e, g, own);
+      changed += await host.write(() => writeFamily(e, g, own));
       await host.yieldTurn();
     }
     // occurrences of a series already here (an incremental sync), or kept until theirs comes
     for (const [masterId, own] of exceptions) {
       if (!host.live()) return;
-      const master = await store.eventByRemote(cal.id, masterId);
-      if (!master || master.recurrenceId !== "") waiting.set(masterId, [...(waiting.get(masterId) ?? []), ...own]);
-      else changed += await writeOccurrences(master.uid, own);
+      const wrote = await host.write(async () => {
+        const master = await store.eventByRemote(cal.id, masterId);
+        return !master || master.recurrenceId !== "" ? null : writeOccurrences(master.uid, own);
+      });
+      if (wrote === null) waiting.set(masterId, [...(waiting.get(masterId) ?? []), ...own]);
+      else changed += wrote;
       await host.yieldTurn();
     }
   };
@@ -245,24 +261,59 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
       if (o.status === "cancelled") continue;
       const e = eventFromGoogle(o, { calendarId: String(cal.id), calendarZone: zone, defaultReminders: defaults });
       if (!e) continue;
-      const stored = await store.eventsByUid(cal.id, e.uid);
-      const input = inputOf(e, o, cal, zone, stored, host);
-      if (!input) continue;
-      seen?.add(o.id!);
-      await writeSeries(host.store, null, [input], stored, host.now());
-      changed++;
+      changed += await host.write(async () => {
+        const stored = await store.eventsByUid(cal.id, e.uid);
+        const input = inputOf(e, o, cal, zone, stored, host);
+        if (!input) return 0;
+        seen?.add(o.id!);
+        await writeSeries(host.store, null, [input], stored, host.now());
+        return 1;
+      });
     }
   }
   // read whole: what Google no longer has goes (a row Terno made that Google hasn't had yet has no Google id, and stays)
-  if (full && seen) {
-    const gone = (await store.eventKeys(cal.id)).filter((k) => k.remoteId !== null && !seen.has(k.remoteId)).map((k) => k.id);
-    if (gone.length) {
-      await store.writeEvents([], gone);
-      changed += gone.length;
+  const swept = seen;
+  changed += await host.write(async () => {
+    let gone: number[] = [];
+    if (full && swept) {
+      gone = (await store.eventKeys(cal.id)).filter((k) => k.remoteId !== null && !swept.has(k.remoteId)).map((k) => k.id);
+      if (gone.length) await store.writeEvents([], gone);
     }
-  }
-  const now = host.now();
-  const fresh = await store.calendar(cal.id);
-  if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, syncToken: nextSyncToken, defaultReminders: defaults }, ...(zone !== cal.zone && { zone }), now });
+    const fresh = await store.calendar(cal.id);
+    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, syncToken: nextSyncToken, defaultReminders: defaults }, ...(zone !== cal.zone && { zone }), now: host.now() });
+    return gone.length;
+  });
   return { changed, full, more: false };
+}
+
+/** Google's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
+export function googleAdapter(fetch: typeof globalThis.fetch, root?: string): RemoteAdapter {
+  return {
+    provider: "google",
+    accountKind: "gmail",
+    // Google's refresh grants every scope the account consented to: nothing to name
+    refreshScopes: [],
+    async sync(host, accountId, tokens, signal) {
+      const api = googleCalendarApi({ fetch, tokens, root, now: () => host.now() });
+      let changed = await syncCalendarList(host, accountId, api, signal);
+      let more = false;
+      const shown = (await host.store.calendar.calendars()).filter((c) => c.source === "google" && c.accountId === accountId && c.visible);
+      for (const cal of shown) {
+        if (!host.live()) break;
+        const r = await syncEvents(host, cal, api, signal);
+        changed ||= r.changed > 0;
+        more ||= r.more;
+      }
+      return { changed, more };
+    },
+    failure(error) {
+      if (!(error instanceof GoogleCalendarError)) return { kind: "other" };
+      switch (error.failure) {
+      case "refused": return { kind: "refused" };
+      case "auth": return { kind: "auth" };
+      case "quota": return { kind: "quota", retryAfterMs: error.retryAfterMs };
+      default: return { kind: "other" };
+      }
+    },
+  };
 }

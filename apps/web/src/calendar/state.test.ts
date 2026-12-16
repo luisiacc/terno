@@ -23,7 +23,7 @@ vi.mock("~/rpc/connection", () => ({
 
 const { deleteEditing, leaveEditing, newEvent, saveEditing, sendInvites, useCalendar, useEditing, watchInvites } = await import("./state");
 
-const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
+const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
 const view = (id: number, title: string): CalendarEventView =>
   ({ id, calendarId: 1, title, location: null, notes: null, start: { kind: "zoned", local: "2027-03-01T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-03-01T10:00", zone: "UTC" }, allDay: false, rrule: null, repeat: null, recurrenceId: "", alerts: [], busy: true }) as unknown as CalendarEventView;
 const typed = (title: string) => useEditing.setState((s) => ({ editing: { ...s.editing!, draft: { ...s.editing!.draft, title } } }));

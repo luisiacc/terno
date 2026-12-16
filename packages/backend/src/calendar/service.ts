@@ -14,6 +14,8 @@ import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, inputOf, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
+import { RemoteCalendars, type RemoteAdapter } from "./remote";
+import type { GoogleTokens } from "./google-api";
 
 export interface CalendarHost {
   readonly store: MailStore;
@@ -31,6 +33,8 @@ export interface CalendarHost {
   notify(notice: MailNotice): void;
   /** stage 6: a message queued (an invitation, update or cancellation): its conversation shows, and the worker sends it */
   queued(deltas: ModelDelta[], threadId: number): void;
+  /** stages 2–3: the providers' calendars (absent: none, as in tests of the Terno calendar alone) */
+  remote?: { adapters: readonly RemoteAdapter[]; tokens(accountId: number): Promise<GoogleTokens | null> };
 }
 
 /** Alerts read this far ahead (one bounded range read): the next one's timer, or a look again before this runs out. */
@@ -127,7 +131,24 @@ export class CalendarService {
   /** writes run one at a time: a series is never expanded twice at once */
   private chain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly host: CalendarHost) {}
+  /** stages 2–3: Google's and Outlook's calendars, connected per account */
+  readonly remote: RemoteCalendars;
+
+  constructor(private readonly host: CalendarHost) {
+    this.remote = new RemoteCalendars({
+      store: host.store,
+      now: () => host.now(),
+      uuid: () => host.uuid(),
+      yieldTurn: () => host.yieldTurn(),
+      // in turn with the calendar's own changes (an extension, an edit, an Undo)
+      write: (fn) => this.serial(fn),
+      enabled: () => host.enabled(),
+      accounts: () => host.store.accounts.list(),
+      tokens: (accountId) => host.remote?.tokens(accountId) ?? Promise.resolve(null),
+      changed: () => this.changed(),
+      log: (level, message, extra) => host.log(level, message, extra),
+    }, host.remote?.adapters ?? []);
+  }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.chain.then(fn, fn);
@@ -142,9 +163,9 @@ export class CalendarService {
   // ───────────────────────────── state ─────────────────────────────
 
   async state(): Promise<CalendarState> {
-    if (!(await this.host.enabled())) return { enabled: false, calendars: [], revision: this.revision };
-    const calendars = await this.host.store.calendar.calendars();
-    return { enabled: true, calendars: calendars.map((c) => this.info(c)), revision: this.revision };
+    if (!(await this.host.enabled())) return { enabled: false, calendars: [], connections: [], revision: this.revision };
+    const [calendars, connections] = await Promise.all([this.host.store.calendar.calendars(), this.remote.connections()]);
+    return { enabled: true, calendars: calendars.map((c) => this.info(c)), connections, revision: this.revision };
   }
 
   private info(c: CalendarRecord): CalendarInfo {
@@ -235,19 +256,27 @@ export class CalendarService {
   stop(): void {
     this.stopped = true;
     this.generation++;
+    this.remote.off();
     if (this.alertTimer) clearTimeout(this.alertTimer);
     this.alertTimer = null;
   }
 
   /** Calendar turned on or off on this device (or the backend started with it on): the Terno calendars, then the windows. */
   async settingsChanged(): Promise<void> {
-    if (await this.host.enabled()) await this.serial(() => this.ensureTernoCalendars());
-    else this.generation++;
+    if (await this.host.enabled()) {
+      await this.serial(() => this.ensureTernoCalendars());
+      // the connected accounts' calendars, brought up to date (they waited while Calendar was off)
+      this.remote.refresh(true);
+    } else {
+      this.generation++;
+      this.remote.off();
+    }
     await this.changed();
   }
 
   /** Accounts came or went: an IMAP account added while Calendar is on gets its Terno calendar. */
   async accountsChanged(): Promise<void> {
+    await this.remote.accountsChanged();
     if (!(await this.host.enabled())) return;
     if (await this.serial(() => this.ensureTernoCalendars())) await this.changed();
   }
@@ -275,10 +304,42 @@ export class CalendarService {
     return made;
   }
 
+  // ───────────────────────────── providers ─────────────────────────────
+
+  /** Connecting this account's calendar may start: Calendar is on, and it's a Google or Outlook account. */
+  async canConnect(accountId: number): Promise<void> {
+    await this.on();
+    const account = await this.host.store.accounts.get(accountId);
+    if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
+    if (!(await this.remote.connections()).some((c) => c.accountId === accountId)) throw new RpcError("BAD_REQUEST", L("calendar.connect.unsupported"));
+  }
+
+  /** A sign-in's grant for the account (connecting it, or a reconnect that kept it): connected and read now, or refused. */
+  async connected(accountId: number, granted: boolean): Promise<void> {
+    await this.remote.setGrant(accountId, granted ? "granted" : "refused");
+    await this.changed();
+    if (granted) void this.remote.sync(accountId, true);
+  }
+
+  /**
+   * The account's calendars no longer shown here: its grant forgotten, its calendars and their events removed from this
+   * device (Google and Microsoft keep them; the permission stays with the account's sign-in until it's removed).
+   */
+  async disconnect(accountId: number): Promise<void> {
+    await this.on();
+    await this.remote.setGrant(accountId, null);
+    await this.serial(async () => {
+      for (const c of await this.host.store.calendar.calendars()) if (c.accountId === accountId && c.source !== "local") await this.host.store.calendar.removeCalendar(c.id);
+    });
+    await this.changed();
+  }
+
   async updateCalendar(id: number, patch: { name?: string; color?: string | null; visible?: boolean }): Promise<CalendarInfo> {
     await this.on();
     const c = await this.host.store.calendar.updateCalendar(id, { ...patch, now: this.host.now() });
     await this.changed();
+    // a provider's calendar shown again is read now (hidden ones aren't kept up to date)
+    if (patch.visible && c.source !== "local" && c.accountId !== null) void this.remote.sync(c.accountId, true);
     return this.info(c);
   }
 

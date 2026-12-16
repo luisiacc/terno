@@ -1,0 +1,273 @@
+// Plan 475 stages 2–3: the calendars Google and Outlook keep, connected per account and brought up to date when they're
+// needed. The grant is the calendar's own record (this device's, by account), never mail's status: a calendar refused or
+// withdrawn leaves mail exactly as it was, and only mail's own session says an account needs signing in again.
+//
+// When a sync runs (plan 475 §3, the owner's answer 6), never on a timer of its own:
+// - Calendar opened, a window's focus or a wake while it shows, and the backend's 40 s mail tick while it shows;
+// - a conversation with a calendar part read for a connected account (an invitation, update or cancellation);
+// - in the background, every ~15 minutes on the same tick, so an alert set elsewhere still fires;
+// - and nothing at all while Calendar is off or no account is connected.
+
+import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
+import type { GoogleTokens } from "./google-api";
+import type { GoogleSyncHost } from "./google-sync";
+
+/** What a provider's sync says went wrong, read the same way for every provider. */
+export interface RemoteFailure {
+  /** refused: the calendar permission is missing; auth: the token was refused (mail's session says so); quota: wait */
+  kind: "refused" | "auth" | "quota" | "other";
+  retryAfterMs?: number | null;
+}
+
+/** One provider's calendars: its list, then each shown calendar's events. */
+export interface RemoteAdapter {
+  readonly provider: CalendarProviderKind;
+  /** the account kind it serves */
+  readonly accountKind: Account["kind"];
+  /** the scopes a refresh asks beyond mail's once the calendar is granted (Microsoft names them; Google grants all) */
+  readonly refreshScopes: readonly string[];
+  /** brings the account's calendars up to date; `more`: pages left for another pass */
+  sync(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, signal: AbortSignal): Promise<{ changed: boolean; more: boolean }>;
+  failure(error: unknown): RemoteFailure;
+}
+
+export interface RemoteHost extends Omit<GoogleSyncHost, "live"> {
+  /** Settings → Calendar's switch */
+  enabled(): Promise<boolean>;
+  accounts(): Promise<Account[]>;
+  /** the account's tokens, lent by its mail provider; null: it has none now (removed, signed out, the demo) */
+  tokens(accountId: number): Promise<GoogleTokens | null>;
+  /** the calendars changed: the windows hear it */
+  changed(): Promise<void>;
+  log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
+}
+
+const GRANTS_KEY = "calendar.grants";
+interface GrantRecord {
+  state: "granted" | "refused";
+  at: number;
+}
+
+/** A sync not asked for by the user waits this long after the last (the tick while Calendar shows comes every 40 s). */
+const QUIET_MS = 30_000;
+/** Background checks: every this many of the mail tick's 40 s (about 15 minutes). */
+const BACKGROUND_TICKS = 22;
+/** Passes one sync runs at most when a calendar has more pages than one pass reads. */
+const PASSES_MAX = 5;
+/** A quota refusal with no Retry-After waits this long. */
+const QUOTA_WAIT_MS = 5 * 60_000;
+
+export class RemoteCalendars {
+  private grants: Map<number, GrantRecord> | null = null;
+  private loading: Promise<Map<number, GrantRecord>> | null = null;
+  private readonly running = new Map<number, Promise<void>>();
+  /** asked again while one ran: once more when it ends */
+  private readonly again = new Set<number>();
+  private readonly checked = new Map<number, number>();
+  private readonly trouble = new Map<number, "quota" | "failed">();
+  private readonly coolUntil = new Map<number, number>();
+  /** the windows showing Calendar now (their client ids) */
+  private readonly showing = new Set<string>();
+  private ticks = 0;
+  /** bumped when Calendar goes off or the backend stops: a sync reading then writes nothing more */
+  private generation = 0;
+  private abort = new AbortController();
+
+  constructor(private readonly host: RemoteHost, private readonly adapters: readonly RemoteAdapter[]) {}
+
+  private adapterFor(account: Pick<Account, "kind">): RemoteAdapter | undefined {
+    return this.adapters.find((a) => a.accountKind === account.kind);
+  }
+
+  // ───────────────────────────── grants ─────────────────────────────
+
+  /** The grants, read once (they're few: one per connected account). */
+  async load(): Promise<Map<number, GrantRecord>> {
+    if (this.grants) return this.grants;
+    this.loading ??= (async () => {
+      const raw = (await this.host.store.settings.get<Record<string, unknown>>(GRANTS_KEY, {})) ?? {};
+      const grants = new Map<number, GrantRecord>();
+      for (const [id, v] of Object.entries(raw)) {
+        const g = v as Partial<GrantRecord> | null;
+        // a value this build doesn't know reads as no grant (plan 267): connecting again writes a known one
+        if (g && (g.state === "granted" || g.state === "refused") && typeof g.at === "number" && /^\d+$/.test(id)) grants.set(Number(id), { state: g.state, at: g.at });
+      }
+      this.grants = grants;
+      return grants;
+    })();
+    return this.loading;
+  }
+
+  /** What the account's calendar grant is now (read synchronously by a refresh: null before the grants are loaded). */
+  grantOf(accountId: number): "granted" | "refused" | null {
+    return this.grants?.get(accountId)?.state ?? null;
+  }
+
+  async setGrant(accountId: number, state: "granted" | "refused" | null): Promise<void> {
+    const grants = await this.load();
+    if (state === null) grants.delete(accountId);
+    else grants.set(accountId, { state, at: this.host.now() });
+    if (state !== "granted") {
+      this.trouble.delete(accountId);
+      this.coolUntil.delete(accountId);
+    }
+    await this.host.store.settings.set(GRANTS_KEY, Object.fromEntries([...grants].map(([id, g]) => [String(id), g])));
+  }
+
+  /** The scopes a refresh of this account's session asks beyond mail's (Microsoft's: the calendar once it's granted). */
+  refreshScopes(account: Pick<Account, "id" | "kind">): readonly string[] {
+    return this.grantOf(account.id) === "granted" ? (this.adapterFor(account)?.refreshScopes ?? []) : [];
+  }
+
+  /**
+   * A refresh's grant, as the token endpoint named it (Microsoft's): a calendar granted here that the grant no longer
+   * holds is refused now, so it isn't asked for again at every refresh. Mail is untouched either way.
+   */
+  observeGranted(account: Pick<Account, "id" | "kind">, scopes: readonly string[]): void {
+    const wanted = this.adapterFor(account)?.refreshScopes ?? [];
+    if (!wanted.length || this.grantOf(account.id) !== "granted") return;
+    const have = new Set(scopes.map((s) => s.toLowerCase().replace(/^https:\/\/graph\.microsoft\.com\//, "")));
+    if (wanted.every((s) => have.has(s.toLowerCase()))) return;
+    void this.refused(account.id).catch(() => {});
+  }
+
+  private async refused(accountId: number): Promise<void> {
+    await this.setGrant(accountId, "refused");
+    await this.host.changed();
+  }
+
+  /** Each Google and Outlook account's connection, for Settings and the Calendar surface. */
+  async connections(): Promise<CalendarConnection[]> {
+    const grants = await this.load();
+    return (await this.host.accounts()).flatMap((a): CalendarConnection[] => {
+      const adapter = this.adapterFor(a);
+      if (!adapter) return [];
+      return [{ accountId: a.id, provider: adapter.provider, grant: grants.get(a.id)?.state ?? "none", trouble: this.trouble.get(a.id) ?? null, checkedAt: this.checked.get(a.id) ?? null }];
+    });
+  }
+
+  /** Accounts came or went: a removed account's grant goes with it (its calendars went with the account). */
+  async accountsChanged(): Promise<void> {
+    const grants = await this.load();
+    const ids = new Set((await this.host.accounts()).map((a) => a.id));
+    const gone = [...grants.keys()].filter((id) => !ids.has(id));
+    for (const id of gone) await this.setGrant(id, null);
+  }
+
+  // ───────────────────────────── when ─────────────────────────────
+
+  /** A window shows Calendar (or stopped showing it): it's brought up to date now, and on each tick while it shows. */
+  show(clientId: string, showing: boolean): void {
+    if (!showing) return void this.showing.delete(clientId);
+    const first = !this.showing.has(clientId);
+    this.showing.add(clientId);
+    if (first) this.refresh(false);
+  }
+
+  /** A window went away: it shows nothing any more. */
+  forget(clientId: string): void {
+    this.showing.delete(clientId);
+  }
+
+  /** A window came to the front, or the Mac woke: brought up to date if Calendar shows. */
+  front(): void {
+    if (this.showing.size) this.refresh(false);
+  }
+
+  /** The backend's 40 s tick: while Calendar shows, every time; otherwise about every 15 minutes. */
+  tick(): void {
+    this.ticks++;
+    if (this.showing.size) this.refresh(false);
+    else if (this.ticks % BACKGROUND_TICKS === 0) this.refresh(false);
+  }
+
+  /** A conversation with a calendar part was read for this account: its calendars now (an invitation changed them). */
+  kick(accountId: number): void {
+    if (this.grantOf(accountId) === "granted") this.sync(accountId, true);
+  }
+
+  /** Every connected account (`force`: the user asked, so the quiet wait doesn't apply). */
+  refresh(force: boolean): void {
+    void (async () => {
+      if (!(await this.host.enabled())) return;
+      const grants = await this.load();
+      for (const [id, g] of grants) if (g.state === "granted") this.sync(id, force);
+    })().catch((error: unknown) => this.host.log("warn", "calendar refresh failed", error instanceof Error ? error.message : error));
+  }
+
+  /** Calendar went off, or the backend stops: whatever is reading stops, and writes nothing more. */
+  off(): void {
+    this.generation++;
+    this.abort.abort();
+    this.abort = new AbortController();
+    this.again.clear();
+  }
+
+  // ───────────────────────────── sync ─────────────────────────────
+
+  /** One account's calendars, one sync at a time (asked again while one runs: once more after it). */
+  sync(accountId: number, force: boolean): Promise<void> {
+    const now = this.host.now();
+    const running = this.running.get(accountId);
+    if (running) {
+      if (force) this.again.add(accountId);
+      return running;
+    }
+    if ((this.coolUntil.get(accountId) ?? 0) > now) return Promise.resolve();
+    if (!force && now - (this.checked.get(accountId) ?? -Infinity) < QUIET_MS) return Promise.resolve();
+    const run = this.syncNow(accountId).finally(() => {
+      this.running.delete(accountId);
+      if (this.again.delete(accountId)) void this.sync(accountId, true);
+    });
+    this.running.set(accountId, run);
+    return run;
+  }
+
+  private async syncNow(accountId: number): Promise<void> {
+    const generation = this.generation;
+    const signal = this.abort.signal;
+    // disconnected or refused meanwhile: nothing more is written for it
+    const live = () => generation === this.generation && !signal.aborted && this.grantOf(accountId) === "granted";
+    if (!(await this.host.enabled()) || (await this.load()).get(accountId)?.state !== "granted") return;
+    const account = (await this.host.accounts()).find((a) => a.id === accountId);
+    const adapter = account && this.adapterFor(account);
+    if (!adapter) return;
+    const tokens = await this.host.tokens(accountId);
+    if (!tokens || !live()) return;
+    const host: GoogleSyncHost = { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live };
+    let changed = false;
+    try {
+      for (let pass = 0; pass < PASSES_MAX && live(); pass++) {
+        const r = await adapter.sync(host, accountId, tokens, signal);
+        changed ||= r.changed;
+        if (!r.more) break;
+        await this.host.yieldTurn();
+      }
+      if (!live()) return;
+      this.checked.set(accountId, this.host.now());
+      // trouble cleared is a change the windows show
+      if (this.trouble.delete(accountId)) changed = true;
+    } catch (error) {
+      if (!live()) return;
+      const f = adapter.failure(error);
+      // only the kind and status are said: an error's text may carry a calendar's or event's name
+      this.host.log("warn", "calendar sync failed", { provider: adapter.provider, kind: f.kind });
+      switch (f.kind) {
+      case "refused":
+        await this.refused(accountId);
+        return;
+      case "quota":
+        this.coolUntil.set(accountId, this.host.now() + (f.retryAfterMs ?? QUOTA_WAIT_MS));
+        this.trouble.set(accountId, "quota");
+        break;
+      case "auth":
+        // mail's own session has said the account needs signing in again: nothing more here
+        break;
+      default:
+        this.trouble.set(accountId, "failed");
+      }
+      changed = true;
+    }
+    if (changed && live()) await this.host.changed();
+  }
+}
