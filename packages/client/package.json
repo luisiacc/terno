@@ -80,6 +80,9 @@
     "./when": "./src/when.ts",
     "./calendar/view": "./src/calendar/view.ts",
     "./calendar/engine": "./src/calendar/engine.ts",
+    "./calendar/editing": "./src/calendar/editing.ts",
+    "./calendar/draft": "./src/calendar/draft.ts",
+    "./calendar/format": "./src/calendar/format.ts",
     "./calendar/availability": "./src/calendar/availability.ts"
   },
   "scripts": {

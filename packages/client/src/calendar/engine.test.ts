@@ -2,7 +2,7 @@ import type { CalendarInstance, CalendarState } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { calendarEngine, NO_CALENDAR, type CalendarShown } from "./engine";
 
-const STATE: CalendarState = { enabled: true, calendars: [], revision: 1 };
+const STATE: CalendarState = { enabled: true, calendars: [], connections: [], revision: 1 };
 const inst = (eventId: number, startMs: number): CalendarInstance => ({ eventId, occurrenceKey: String(startMs), calendarId: 1, startMs, endMs: startMs + 3_600_000, allDay: false, title: `e${eventId}`, location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false });
 
 function setup(scope?: () => readonly number[] | undefined) {

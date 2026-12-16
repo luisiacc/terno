@@ -28,7 +28,7 @@ const hm = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: MADRID, 
 
 describe("availability while replying (plan 475 §6.3)", () => {
   it("the free stretches of the shown calendars, in the user's days and hours, from the next half hour, over seven days", async () => {
-    const state: CalendarState = { enabled: true, calendars: [cal(1, 7), cal(2, 7, false), cal(3, 9), cal(4, null)], revision: 1 };
+    const state: CalendarState = { enabled: true, calendars: [cal(1, 7), cal(2, 7, false), cal(3, 9), cal(4, null)], connections: [], revision: 1 };
     const day = (d: number) => Date.UTC(2027, 2, d);
     const r = rpc(state, [
       inst(at(2, 10), at(2, 11)), // Tuesday 10–11 busy
@@ -46,8 +46,8 @@ describe("availability while replying (plan 475 §6.3)", () => {
   });
 
   it("says why there's nothing: Calendar off, or no calendar shown", async () => {
-    expect(await freeTimes(rpc({ enabled: false, calendars: [], revision: 0 }, []).rpc, { now: at(1, 9), zone: MADRID })).toEqual({ kind: "off" });
-    const hidden = rpc({ enabled: true, calendars: [cal(1, 7, false)], revision: 1 }, []);
+    expect(await freeTimes(rpc({ enabled: false, calendars: [], connections: [], revision: 0 }, []).rpc, { now: at(1, 9), zone: MADRID })).toEqual({ kind: "off" });
+    const hidden = rpc({ enabled: true, calendars: [cal(1, 7, false)], connections: [], revision: 1 }, []);
     expect(await freeTimes(hidden.rpc, { now: at(1, 9), zone: MADRID })).toEqual({ kind: "noCalendars" });
     expect(hidden.asked).toHaveLength(1);
   });

@@ -9,7 +9,7 @@ import { categoryEdge, categorySoft } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { calendarColor, dayNumber, hourText, instanceLabel, timeText, weekdayShort } from "./format";
+import { calendarColor, dayNumber, hourText, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { newEvent, openInstance, retime, useCalendar } from "./state";
 
 /** px an hour is tall */

@@ -1,8 +1,8 @@
-// Plan 475: the Calendar surface's words for times and days, in the app's language (12-hour in English, 24 in Spanish,
+// Plan 475: the Calendar's words for times and days, on both clients, in the app's language (12-hour in English, 24 in Spanish,
 // as the rest of the app). Formatters are made once per language.
 
 import { categoryColor, type CalendarInfo, type CalendarInstance, type CategoryColor, type Account } from "@terno/core";
-import type { CalendarView } from "@terno/client/calendar/view";
+import type { CalendarView } from "./view";
 import { getLocale, t } from "@terno/i18n";
 
 const tag = () => (getLocale() === "en" ? "en-US" : getLocale());

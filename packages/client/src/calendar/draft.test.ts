@@ -1,0 +1,59 @@
+import type { CalendarEventDraft } from "@terno/core";
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
+import { describe, expect, it } from "vitest";
+import { alertChoices, alertsOfChoice, allDayToggled, endAfterDay, endBeforeStart, lastDayOf, movedStart, otherZone, repeatChoiceOf, repeatChoices, repeatOfChoice } from "./draft";
+
+setLocale("en", en);
+
+const zoned = (local: string, zone = "Europe/Madrid") => ({ kind: "zoned" as const, local, zone });
+const date = (d: string) => ({ kind: "date" as const, date: d });
+
+describe("an event's fields as the editors change them (plan 475)", () => {
+  it("a start moved keeps the length, on the event's own clock and zone", () => {
+    expect(movedStart({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-01T10:30") }, zoned("2027-03-02T14:00"))).toEqual({ start: zoned("2027-03-02T14:00"), end: zoned("2027-03-02T15:30") });
+  });
+
+  it("an end before the start is refused; an all-day end must be after its start", () => {
+    expect(endBeforeStart({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-01T08:59"), allDay: false })).toBe(true);
+    expect(endBeforeStart({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-01T09:00"), allDay: false })).toBe(false);
+    expect(endBeforeStart({ start: date("2027-03-01"), end: date("2027-03-01"), allDay: true })).toBe(true);
+    expect(endBeforeStart({ start: date("2027-03-01"), end: date("2027-03-02"), allDay: true })).toBe(false);
+  });
+
+  it("All day on covers the days it was on (a midnight end belongs to the day before); off is nine to ten on this device's clock", () => {
+    expect(allDayToggled({ start: zoned("2027-03-01T22:00"), end: zoned("2027-03-02T00:00") }, true, "UTC")).toEqual({ allDay: true, start: date("2027-03-01"), end: date("2027-03-02") });
+    expect(allDayToggled({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-03T10:00") }, true, "UTC")).toEqual({ allDay: true, start: date("2027-03-01"), end: date("2027-03-04") });
+    expect(allDayToggled({ start: date("2027-03-01"), end: date("2027-03-02") }, false, "America/Lima")).toEqual({ allDay: false, start: zoned("2027-03-01T09:00", "America/Lima"), end: zoned("2027-03-01T10:00", "America/Lima") });
+  });
+
+  it("an all-day end shows as the last day it covers, and is stored as the day after", () => {
+    expect(lastDayOf(date("2027-03-01"))).toEqual(date("2027-02-28"));
+    expect(endAfterDay(date("2027-02-28"))).toEqual(date("2027-03-01"));
+    expect(lastDayOf(zoned("2027-03-01T10:00"))).toEqual(zoned("2027-03-01T10:00"));
+  });
+
+  it("names the zone only when it isn't this device's", () => {
+    expect(otherZone({ start: zoned("2027-03-01T09:00") }, "Europe/Madrid")).toBeNull();
+    expect(otherZone({ start: zoned("2027-03-01T09:00") }, "America/Lima")).toBe("Europe/Madrid");
+    expect(otherZone({ start: date("2027-03-01") }, "America/Lima")).toBeNull();
+  });
+
+  it("Repeat: a rule it can't show is Custom and kept as it is; Never clears it", () => {
+    const d = (repeat: CalendarEventDraft["repeat"]) => ({ repeat });
+    expect(repeatChoiceOf(d(undefined), "FREQ=WEEKLY;BYDAY=MO,WE")).toBe("custom");
+    expect(repeatChoiceOf(d(null), null)).toBe("never");
+    expect(repeatChoiceOf(d({ freq: "monthly", interval: 1 }), null)).toBe("monthly");
+    expect(repeatOfChoice("custom")).toBeUndefined();
+    expect(repeatOfChoice("never")).toBeNull();
+    expect(repeatOfChoice("weekly")).toEqual({ freq: "weekly", interval: 1 });
+    expect(repeatChoices(false).map((c) => c.value)).toEqual(["never", "daily", "weekly", "monthly", "yearly"]);
+    expect(repeatChoices(true).at(-1)).toEqual({ value: "custom", label: "Custom" });
+  });
+
+  it("Alert: none is no alert; the rest in minutes before, said in words", () => {
+    expect(alertsOfChoice(-1)).toEqual([]);
+    expect(alertsOfChoice(0)).toEqual([0]);
+    expect(alertChoices().map((c) => c.label)).toEqual(["None", "At the time", "5 minutes before", "10 minutes before", "15 minutes before", "30 minutes before", "1 hour before", "1 day before"]);
+  });
+});

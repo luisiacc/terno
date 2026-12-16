@@ -8,7 +8,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef } from "react";
-import { calendarColor, dayLong, instanceLabel, spanText } from "./format";
+import { calendarColor, dayLong, instanceLabel, spanText } from "@terno/client/calendar/format";
 import { openInstance, useCalendar } from "./state";
 
 type Row = { kind: "day"; day: number } | { kind: "event"; day: number; instance: CalendarInstance };

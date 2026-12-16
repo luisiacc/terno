@@ -1,0 +1,107 @@
+// Plan 475: an event's fields as both editors change them (the desktop's inspector, the phone's event sheet): its times as
+// a day and minutes, a start moved keeping the length, All day turned on or off, and the choices Repeat and Alert offer.
+// Times are edited as written: on the event's own zone's clock.
+
+import type { CalendarEventDraft, CalendarRepeat, CalendarTime } from "@terno/core";
+import { t } from "@terno/i18n";
+import { addDays, dayDate } from "./view";
+
+/** A time's day (`YYYY-MM-DD`) and minutes into it (null for a date). */
+export function partsOf(time: CalendarTime): { date: string; minutes: number | null } {
+  if (time.kind === "date") return { date: time.date, minutes: null };
+  const [date, clock] = time.local.split("T") as [string, string];
+  const [h, m] = clock.split(":").map(Number) as [number, number];
+  return { date, minutes: h * 60 + m };
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** A time with another day and minutes, of the same kind (a date stays a date). */
+export const withParts = (time: CalendarTime, date: string, minutes: number | null): CalendarTime => {
+  if (time.kind === "date" || minutes === null) return { kind: "date", date };
+  const local = `${date}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+  return time.kind === "zoned" ? { kind: "zoned", local, zone: time.zone } : { kind: "floating", local };
+};
+
+/** A wall time as a number to compare and shift (its zone's clock read as local; only differences are used). */
+export const wallMs = (time: CalendarTime): number => {
+  const { date, minutes } = partsOf(time);
+  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
+  return new Date(y, mo - 1, d, 0, minutes ?? 0).getTime();
+};
+
+/** A wall time like `like` (its kind and zone) at a `wallMs` number. */
+export const timeAtWall = (like: CalendarTime, ms: number): CalendarTime => {
+  const d = new Date(ms);
+  return withParts(like, dayDate(ms), like.kind === "date" ? null : d.getHours() * 60 + d.getMinutes());
+};
+
+/** A `YYYY-MM-DD` as the local day it names. */
+export const dayOf = (date: string): Date => {
+  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
+  return new Date(y, mo - 1, d);
+};
+
+/** A start moved keeps the event's length. */
+export const movedStart = (draft: Pick<CalendarEventDraft, "start" | "end">, next: CalendarTime): Pick<CalendarEventDraft, "start" | "end"> => ({
+  start: next,
+  end: timeAtWall(draft.end, wallMs(draft.end) + (wallMs(next) - wallMs(draft.start))),
+});
+
+/** The end is before the start (an all-day event's end date, exclusive, must be after it): it isn't saved, and says so. */
+export const endBeforeStart = (draft: Pick<CalendarEventDraft, "start" | "end" | "allDay">): boolean =>
+  wallMs(draft.end) < wallMs(draft.start) || (draft.allDay && wallMs(draft.end) <= wallMs(draft.start));
+
+/** The last day an all-day event covers (its stored end date is the day after). */
+export const lastDayOf = (end: CalendarTime): CalendarTime => (end.kind === "date" ? { kind: "date", date: dayDate(addDays(dayOf(end.date).getTime(), -1)) } : end);
+
+/** An all-day end as stored, from the last day it covers. */
+export const endAfterDay = (last: CalendarTime): CalendarTime => (last.kind === "date" ? { kind: "date", date: dayDate(addDays(dayOf(last.date).getTime(), 1)) } : last);
+
+/**
+ * All day turned on (the days the event covered, its end exclusive) or off (nine to ten on its first day, on this
+ * device's clock).
+ */
+export function allDayToggled(draft: Pick<CalendarEventDraft, "start" | "end">, on: boolean, zone: string): Pick<CalendarEventDraft, "allDay" | "start" | "end"> {
+  const start = partsOf(draft.start), end = partsOf(draft.end);
+  if (on) {
+    const last = end.minutes === 0 && end.date > start.date ? dayDate(addDays(dayOf(end.date).getTime(), -1)) : end.date;
+    return { allDay: true, start: { kind: "date", date: start.date }, end: { kind: "date", date: dayDate(addDays(dayOf(last < start.date ? start.date : last).getTime(), 1)) } };
+  }
+  return { allDay: false, start: { kind: "zoned", local: `${start.date}T09:00`, zone }, end: { kind: "zoned", local: `${start.date}T10:00`, zone } };
+}
+
+/** The zone an event's times are written in, when it isn't this device's (named under them). */
+export const otherZone = (draft: Pick<CalendarEventDraft, "start">, deviceZone: string): string | null => (draft.start.kind === "zoned" && draft.start.zone !== deviceZone ? draft.start.zone : null);
+
+export type RepeatChoice = "never" | CalendarRepeat["freq"] | "custom";
+
+/** What Repeat shows: never, a plain frequency, or Custom (a rule the editor can't show, kept as it is). */
+export const repeatChoiceOf = (draft: Pick<CalendarEventDraft, "repeat">, rrule: string | null): RepeatChoice =>
+  draft.repeat ? draft.repeat.freq : rrule && draft.repeat === undefined ? "custom" : "never";
+
+/** The draft's repeat for a choice (Custom keeps the rule as it is). */
+export const repeatOfChoice = (choice: RepeatChoice): CalendarRepeat | null | undefined =>
+  choice === "never" ? null : choice === "custom" ? undefined : { freq: choice, interval: 1 };
+
+export function repeatChoices(custom: boolean): { value: RepeatChoice; label: string }[] {
+  const list: { value: RepeatChoice; label: string }[] = [
+    { value: "never", label: t("calendar.repeat.never") },
+    { value: "daily", label: t("calendar.repeat.daily") },
+    { value: "weekly", label: t("calendar.repeat.weekly") },
+    { value: "monthly", label: t("calendar.repeat.monthly") },
+    { value: "yearly", label: t("calendar.repeat.yearly") },
+  ];
+  return custom ? [...list, { value: "custom", label: t("calendar.repeat.custom") }] : list;
+}
+
+/** Alert's choices, in minutes before the start (-1: none). */
+export const ALERTS = [-1, 0, 5, 10, 15, 30, 60, 1440] as const;
+
+export const alertLabel = (m: number): string =>
+  m < 0 ? t("calendar.alert.none") : m === 0 ? t("calendar.alert.atTime") : m < 60 ? t("calendar.alert.minutes", { count: m }) : m < 1440 ? t("calendar.alert.hours", { count: m / 60 }) : t("calendar.alert.days", { count: m / 1440 });
+
+export const alertChoices = (): { value: number; label: string }[] => ALERTS.map((m) => ({ value: m, label: alertLabel(m) }));
+
+/** The draft's alerts for a choice. */
+export const alertsOfChoice = (m: number): number[] => (m < 0 ? [] : [m]);

@@ -9,7 +9,7 @@ import { useDrafts } from "~/lib/drafts";
 import { windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import { getApp, useApp } from "~/state/app";
-import { freeTimeText } from "./format";
+import { freeTimeText } from "@terno/client/calendar/format";
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 

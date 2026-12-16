@@ -7,7 +7,7 @@ import { t } from "@terno/i18n";
 import { CategoryDot, categoryEdge, categorySoft } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { useMemo } from "react";
-import { calendarColor, dayNumber, instanceLabel, timeText, weekdayShort } from "./format";
+import { calendarColor, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { calendar, newEvent, openInstance, useCalendar } from "./state";
 
 /** events a cell shows before "N more" */
