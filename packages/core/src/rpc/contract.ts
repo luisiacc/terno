@@ -1311,7 +1311,7 @@ export const contract = {
    * plan 475 stage 6: tells an event's guests: its invitations or an update (a CANCEL to anyone taken off), or with
    * `cancel` its cancellation, and then deletes it. How many messages were queued.
    */
-  "calendar.tellGuests": m<{ sent: number }>()(z.object({ id, cancel: z.boolean().optional() })),
+  "calendar.tellGuests": m<{ sent: number }>()(z.object({ id, cancel: z.boolean().optional(), revision: z.string().max(64).optional() })),
   /** plan 475: a save or delete taken back exactly (the event and its occurrences as they were); false: too old to take back */
   "calendar.undo": m<boolean>()(z.object({ token: z.string().min(1).max(64) })),
   /** plan 475: a calendar's name, color or whether it shows */

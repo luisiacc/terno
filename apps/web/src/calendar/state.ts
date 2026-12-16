@@ -228,6 +228,16 @@ export function saveEditing(scope?: CalendarScope): Promise<boolean> {
 }
 
 const sameDraft = (a: CalendarEventDraft, b: CalendarEventDraft) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Stage 6: the guests go with a save only when the user changed them here, so a stale editor never puts back a list
+ * another window or an agent changed since (Astra's stage 6 review #3).
+ */
+function guestsIfChanged(d: CalendarEventDraft, e: CalendarEventView | null): CalendarEventDraft {
+  if (!e || JSON.stringify(d.guests ?? null) !== JSON.stringify(draftOf(e).guests ?? null)) return d;
+  const { guests: _kept, ...rest } = d;
+  return rest;
+}
 const trimmed = (d: CalendarEventDraft): CalendarEventDraft => ({ ...d, title: d.title.trim() });
 
 /** What the inspector holds that isn't saved yet (a new event: only once it has a title). */
@@ -249,7 +259,7 @@ async function saveNow(asked: Editing, scope?: CalendarScope): Promise<boolean> 
   }
   try {
     const before = editing.event;
-    const { event: saved, undo: token, occurrenceKey } = await client.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
+    const { event: saved, undo: token, occurrenceKey } = await client.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft: guestsIfChanged(draft, before) });
     // the same opening: what was saved is the event now (its id, its occurrence in its new times); what was typed meanwhile stays
     const after = { event: saved, occurrenceKey: saved.recurrenceId !== "" ? null : occurrenceKey, recurring: saved.rrule !== null || saved.recurrenceId !== "" };
     savedIn.set(editing.session, after);
@@ -343,20 +353,46 @@ export function answerTell(tell: boolean): Promise<void> {
  * The inspector reads the event again, its state now as sent.
  */
 export async function sendInvites(): Promise<void> {
-  if (!(await saveEditing())) return;
+  const asked = useEditing.getState().editing;
+  if (!asked || !(await saveEditing())) return;
   const editing = useEditing.getState().editing;
-  const event = editing?.event;
-  if (!editing || !event?.invites) return;
+  // the opening Send was pressed in, as its save left it: another opened meanwhile is never the one sent (Astra's #2)
+  if (!editing || editing.session !== asked.session) return;
+  const event = editing.event;
+  if (!event?.invites) return;
   try {
     const update = event.invites.state === "changed";
-    await client.call("calendar.tellGuests", { id: event.id });
-    snack(t(update ? "calendar.invites.updateSent" : "calendar.invites.sentSnack", { count: event.attendees.length }));
-    const fresh = await client.call("calendar.event", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
-    useEditing.setState((s) => (fresh && s.editing?.session === editing.session ? { editing: { ...s.editing, event: fresh, draft: s.editing.draft === editing.draft ? draftOf(fresh) : s.editing.draft } } : {}));
-    await calendar.refresh();
+    // the revision shown: one changed elsewhere since is refused, and shown again here to look over (Astra's #3)
+    const { sent } = await client.call("calendar.tellGuests", { id: event.id, revision: event.invites.revision });
+    snack(sent ? t(update ? "calendar.invites.updateSent" : "calendar.invites.sentSnack", { count: event.attendees.length }) : t("calendar.invites.nothing"));
   } catch (e) {
     snack.error(e instanceof Error ? e.message : String(e));
   }
+  await rereadOpen(editing);
+  await calendar.refresh();
+}
+
+/** Stage 6: the open event read again when a message of its last send leaves the outbox, or fails there. */
+export function watchInvites(ops: readonly string[]): () => void {
+  if (!ops.length) return () => {};
+  const ids = new Set(ops);
+  const reread = () => {
+    const editing = useEditing.getState().editing;
+    if (editing) void rereadOpen(editing);
+  };
+  const off = client.on("op", (op) => {
+    if (ids.has(op.id) && op.state !== "queued" && op.state !== "running") reread();
+  });
+  // (one that left before this listened is read now)
+  if (useEditing.getState().editing?.event?.invites?.state === "sending") reread();
+  return off;
+}
+
+/** The open event read again into the same opening (what was typed meanwhile stays). */
+async function rereadOpen(editing: Editing): Promise<void> {
+  if (!editing.event) return;
+  const fresh = await client.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
+  useEditing.setState((s) => (fresh && s.editing?.session === editing.session ? { editing: { ...s.editing, event: fresh, draft: s.editing.draft === editing.draft ? draftOf(fresh) : s.editing.draft } } : {}));
 }
 
 /** Not now: the question goes, and the fields show the event as saved. */

@@ -66,12 +66,20 @@ export interface CalendarGuest {
  * Plan 475 stage 6: an event the user organizes, as its guests stand: never told (`unsent`), told but changed since
  * (`changed`: an update to send), or told as it is (`sent`).
  */
-export type CalendarInviteState = "unsent" | "changed" | "sent";
+/**
+ * Plan 475 stage 6: an organizer's guests, told or not. `sending`: the last send is still in the outbox; `failed`: it
+ * didn't go (Send again); `uncertain`: Terno can't tell whether it went (the user checks Sent first).
+ */
+export type CalendarInviteState = "unsent" | "changed" | "sent" | "sending" | "failed" | "uncertain";
 
 export interface CalendarInvites {
   state: CalendarInviteState;
   /** the address invitations go from (the calendar's account); null: no account sends them (nothing can be sent) */
   from: string | null;
+  /** what the editor shows of the event and its guests: a send names it, and is refused when it changed since */
+  revision: string;
+  /** the last send's messages in the outbox: the editor reads the event again when one leaves it */
+  ops: string[];
 }
 
 export interface CalendarEventView {

@@ -398,6 +398,8 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         const repeating = e.rrule !== null || e.recurrenceId !== "";
         // one occurrence stays in its series and its calendar (Astra's stage 4 review #8)
         if (repeating && a.scope === "this" && (a.calendarId !== undefined || a.repeat !== undefined)) throw new AgentMistake("One occurrence can't move to another calendar or repeat on its own: use scope 'all' for the whole series.");
+        // a series' guests are the whole series' (Astra's stage 6 review #5)
+        if (repeating && a.scope === "this" && a.guests !== undefined) throw new AgentMistake("A repeating event's guests are the whole series': use scope 'all' to change them.");
         // all of a series from a changed occurrence: the series' own fields, never that occurrence's (Astra's stage 4 review #5)
         const all = repeating && a.scope === "all";
         const series = all && e.seriesId !== null ? await app.call("calendar.event", { id: e.seriesId }) : e;
@@ -447,7 +449,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
     {
       title: "Send an event's invitations",
       description:
-        "Tells an event's guests, from the account of its calendar (an IMAP account's Terno calendar): the invitation, or after a change they'd see an update, and a cancellation to anyone taken off the list. With cancel, sends its cancellation to everyone it went to and deletes the event (no undo). Each is an email from the user. get_event says whether they're told (invitations: unsent, changed or sent)." +
+        "Tells an event's guests, from the account of its calendar (an IMAP account's Terno calendar): the invitation, or after a change they'd see an update, and a cancellation to anyone taken off the list; after a send that failed, the same again. With cancel, sends its cancellation to everyone it went to and deletes the event (no undo). Each is an email from the user. get_event says whether they're told (invitations: unsent, changed, sending, sent, failed or uncertain: for uncertain, ask the user to check Sent first)." +
         needs("send"),
       inputSchema: { eventId: z.number().int().positive(), cancel: z.boolean().optional().describe("Cancel the event: tell its guests and delete it") },
       annotations: { destructiveHint: true, openWorldHint: true },

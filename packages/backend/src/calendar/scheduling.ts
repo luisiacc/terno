@@ -51,14 +51,17 @@ const answerOf = (row: EventRecord | undefined): Answer | null => (row?.myAnswer
  */
 export function keepPersonal(input: EventInput, row: EventRecord | undefined): EventInput {
   if (!row) return input;
-  const { notes, alerts, invitation, ownAnswer } = row.detail;
+  const { notes, alerts, invitation, ownAnswer, guests, sent } = row.detail;
+  // plan 475 stage 6: an event the user organizes keeps its guests, what was sent and its organizer (Astra's #6)
+  const organized = guests !== undefined || sent !== undefined;
   return {
     ...input,
     id: row.id,
     syncId: row.syncId,
+    ...(organized && { organizer: row.organizer }),
     myAnswer: input.myAnswer ?? answerOf(row),
     // (an occurrence answered on its own stays its own through a newer revision: Astra round 5 #5)
-    detail: { ...input.detail, ...(notes !== undefined && { notes }), ...(alerts !== undefined && { alerts }), ...(invitation !== undefined && input.detail?.invitation === undefined && { invitation }), ...(ownAnswer === true && { ownAnswer }) },
+    detail: { ...input.detail, ...(notes !== undefined && { notes }), ...(alerts !== undefined && { alerts }), ...(invitation !== undefined && input.detail?.invitation === undefined && { invitation }), ...(ownAnswer === true && { ownAnswer }), ...(guests !== undefined && { guests }), ...(sent !== undefined && { sent }) },
   };
 }
 
