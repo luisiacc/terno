@@ -3015,7 +3015,7 @@ export class IdbMailStore implements MailStore {
       }),
     update: (id, patch, sync) => this.command(() => withSync(this.c, updateAccount(this.c, id, patch), (a) => a !== null, sync)),
     reorder: (ids) => this.command(() => reorderAccounts(this.c, ids)),
-    remove: async (id) => {
+    remove: (id) => this.bodyCommand(async () => {
       // its Terno calendar stays, unbound (the key's SET NULL): the calendar's rows must be in memory for it
       await this.calendarLoaded();
       for (const row of await this.early(() => idbRecipientReceipts(this.db).all().filter((r) => r.accountId === id))) while (await this.recipientReceipts.retireSlice(row.opId, true)) await this.o.platform.yield();
@@ -3030,7 +3030,7 @@ export class IdbMailStore implements MailStore {
         for (const s of secrets.all()) if (String(s.name).startsWith(`account:${id}:`)) secrets.deleteRow(s);
         this.providerStores.delete(id);
       });
-    },
+    }),
     admitOAuth: (stamp, input) => {
       const admission = { ...input }; stamp = { ...stamp };
       return this.command(() => {
