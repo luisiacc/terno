@@ -946,6 +946,8 @@ export class BackendCore {
       language: async () => (await readPolicy(this.store)).language,
       // plan 475: an event's alert, as a reminder's notice is said
       notify: (notice) => this.attention.remind(notice),
+      // stage 5: and as it would be said, for the phone's system to show while Terno sleeps
+      shape: (notice) => this.attention.shaped(notice),
       // stage 6: an invitation queued, as an answer's is
       queued: (deltas, threadId) => {
         this.categorizer.apply(deltas);

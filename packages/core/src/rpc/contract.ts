@@ -1336,6 +1336,12 @@ export const contract = {
   "calendar.resolve": m<{ ok: true }>()(z.object({ id, keep: z.enum(["mine", "theirs"]) })),
   /** plan 475: the connected calendars read now (the user asked) */
   "calendar.refresh": m<{ ok: true }>()(z.object({})),
+  /** Plan 475 stage 5: the phone goes behind other apps: the alerts coming due, for its system to show (at most `max`), and how far they reach */
+  "calendar.handOff": m<{ alerts: { id: string; at: number; notice: MailNotice }[]; upTo: number }>()(z.object({ max: z.number().int().min(1).max(64) })),
+  /** Stage 5: the phone's system has them: those up to `upTo` aren't said by the backend until taken back */
+  "calendar.handed": m<{ ok: true }>()(z.object({ upTo: z.number().int() })),
+  /** Stage 5: the phone is back, its system's pending alerts taken away: alerts are the backend's again */
+  "calendar.takeBack": m<{ ok: true }>()(z.object({})),
 
   /** plan 464: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),

@@ -33,6 +33,8 @@ export interface CalendarHost {
   language(): Promise<string>;
   /** an event's alert came due: Mail's notices say it (their own switch, and preview's redaction, apply) */
   notify(notice: MailNotice): void;
+  /** stage 5: a notice as `notify` would say it now (preview's redaction applied); null while notifications are off */
+  shape(notice: MailNotice): MailNotice | null;
   /** stage 6: a message queued (an invitation, update or cancellation): its conversation shows, and the worker sends it */
   queued(deltas: ModelDelta[], threadId: number): void;
   /** stages 2–3: the providers' calendars (absent: none, as in tests of the Terno calendar alone) */
@@ -46,6 +48,25 @@ const ALERT_LEAD_MAX_MS = 7 * 86_400_000;
 /** An alert late by more than this (the Mac asleep through it) isn't said any more */
 const ALERT_LATE_MS = 30 * 60_000;
 const ALERTED_KEY = "calendar.alertedUpTo";
+/** Stage 5: how far the alerts handed to the phone's system reach (0: none), kept so a relaunch doesn't say them again */
+const HANDED_KEY = "calendar.handedUpTo";
+
+/** An alert's moment: when it shows, and the instance it's for. */
+interface AlertMoment {
+  at: number;
+  /** its event, occurrence and lead: one notification each */
+  key: string;
+  title: string;
+  startMs: number;
+  allDay: boolean;
+}
+
+/** Stage 5: an alert the phone's system shows at its time, as its notification says it. */
+export interface HandedAlert {
+  id: string;
+  at: number;
+  notice: MailNotice;
+}
 /** a local midnight for an all-day instance (stored at UTC midnight) */
 const localDay = (utcMidnight: number) => {
   const d = new Date(utcMidnight);
@@ -236,6 +257,8 @@ export class CalendarService {
 
   private alertTimer: ReturnType<typeof setTimeout> | null = null;
   private alertedUpTo: number | null = null;
+  /** stage 5: the last alert moment the phone handed to the system (0: none; undefined: not read yet) */
+  private handedUpTo: number | undefined;
   private stopped = false;
   /**
    * Bumped when Calendar goes off and when the backend stops: an alert look still reading then says nothing and arms
@@ -256,24 +279,18 @@ export class CalendarService {
   }
   private alertRun: Promise<void> = Promise.resolve();
 
-  private async alertsNow(): Promise<void> {
-    if (this.alertTimer) clearTimeout(this.alertTimer);
-    this.alertTimer = null;
-    const generation = this.generation;
-    const current = () => !this.stopped && generation === this.generation;
-    if (!current() || !(await this.host.enabled())) return;
+  /**
+   * Every alert moment in (from, until], read from one bounded range (series extended to cover it): when it shows, and
+   * what it's for. Cancelled and declined events have none.
+   */
+  private async alertMoments(from: number, until: number): Promise<AlertMoment[]> {
     const store = this.host.store;
-    const now = this.host.now();
-    this.alertedUpTo ??= await store.settings.get<number>(ALERTED_KEY, now);
-    const since = Math.max(this.alertedUpTo, now - ALERT_LATE_MS);
-    const until = now + ALERT_LOOK_MS;
     const hits = await this.serial(async () => {
       await this.extend(until + ALERT_LEAD_MAX_MS);
-      return store.calendar.range(since, until + ALERT_LEAD_MAX_MS);
+      return store.calendar.range(from, until + ALERT_LEAD_MAX_MS);
     });
     const leads = new Map<number, number[]>();
-    const due: { title: string; startMs: number; allDay: boolean }[] = [];
-    let next = Infinity;
+    const out: AlertMoment[] = [];
     for (const h of hits) {
       if (h.status === "cancelled" || h.myAnswer === "declined") continue;
       if (!leads.has(h.eventId)) {
@@ -283,10 +300,28 @@ export class CalendarService {
       const start = h.allDay ? localDay(h.startMs) : h.startMs;
       for (const m of leads.get(h.eventId)!) {
         const at = start - m * 60_000;
-        if (at > since && at <= now) due.push({ title: h.title, startMs: start, allDay: h.allDay });
-        else if (at > now && at < next) next = at;
+        if (at > from && at <= until) out.push({ at, key: `${h.eventId}-${h.occurrenceKey}-${m}`, title: h.title, startMs: start, allDay: h.allDay });
       }
     }
+    return out.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
+  }
+
+  private async alertsNow(): Promise<void> {
+    if (this.alertTimer) clearTimeout(this.alertTimer);
+    this.alertTimer = null;
+    const generation = this.generation;
+    const current = () => !this.stopped && generation === this.generation;
+    if (!current() || !(await this.host.enabled())) return;
+    const store = this.host.store;
+    const now = this.host.now();
+    this.alertedUpTo ??= await store.settings.get<number>(ALERTED_KEY, now);
+    this.handedUpTo ??= await store.settings.get<number>(HANDED_KEY, 0);
+    // what the system was handed (the phone asleep) it shows itself: those are never said again here
+    const since = Math.max(this.alertedUpTo, now - ALERT_LATE_MS, Math.min(now, this.handedUpTo));
+    const until = now + ALERT_LOOK_MS;
+    const moments = await this.alertMoments(since, until);
+    const due = moments.filter((m) => m.at <= now);
+    const next = moments.find((m) => m.at > now)?.at ?? Infinity;
     if (!current() || !(await this.host.enabled())) return;
     if (due.length) {
       const notice = eventNotice(due, `event-${now.toString(36)}`);
@@ -304,6 +339,72 @@ export class CalendarService {
     }, Math.min(wait, 2 ** 31 - 1));
     // never keeps a quitting process alive
     (this.alertTimer as { unref?: () => void }).unref?.();
+  }
+
+  /**
+   * Stage 5: the phone is going behind other apps, where it can't keep a timer: the alerts coming due, at most `max` (the
+   * system holds few), each as its notification would say it now (notifications off: none), for the system to show at
+   * their times, and how far they reach (`upTo`). Nothing changes here until the phone says the system has them
+   * (`handed`): a phone suspended before that says them here as ever, never loses one. Calendar off: nothing.
+   */
+  handOff(max: number): Promise<{ alerts: HandedAlert[]; upTo: number }> {
+    const run = this.alertRun.then(async () => {
+      // what came due already is said first, here
+      await this.alertsNow();
+      const now = this.host.now();
+      if (this.stopped || !(await this.host.enabled())) return { alerts: [], upTo: now };
+      const moments = await this.alertMoments(now, now + ALERT_LOOK_MS);
+      let handed = moments.slice(0, max);
+      let upTo = now + ALERT_LOOK_MS;
+      if (moments.length > max) {
+        // the system's last: those at the moment of the first left out stay here, with it
+        const first = moments[max]!.at;
+        handed = handed.filter((m) => m.at < first);
+        upTo = first - 1;
+      }
+      const alerts = handed.flatMap((m) => {
+        const notice = this.host.shape(eventNotice([m], `event-${m.key}`)!);
+        return notice ? [{ id: `calendar-${m.key}`, at: m.at, notice }] : [];
+      });
+      return { alerts, upTo: alerts.length ? upTo : now };
+    });
+    this.alertRun = run.then(() => {}, () => {});
+    return run;
+  }
+
+  /**
+   * Stage 5: the system has the alerts handed off up to `upTo`: until they're taken back, those are never said here as
+   * well (a timer that fires late on waking, a check behind other apps, a relaunch). Alerts past it are said here as ever.
+   */
+  handed(upTo: number): Promise<void> {
+    const run = this.alertRun.then(async () => {
+      if (this.stopped || !(await this.host.enabled())) return;
+      this.handedUpTo = upTo;
+      await this.host.store.settings.set(HANDED_KEY, upTo);
+    });
+    this.alertRun = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Stage 5: the phone is back (its pending notifications taken away): what the system showed meanwhile counts as said,
+   * and alerts are this backend's again, the next one's timer armed.
+   */
+  takeBack(): Promise<void> {
+    const run = this.alertRun.then(async () => {
+      const store = this.host.store;
+      this.handedUpTo ??= await store.settings.get<number>(HANDED_KEY, 0);
+      if (this.handedUpTo) {
+        const shown = Math.min(this.host.now(), this.handedUpTo);
+        this.alertedUpTo = Math.max(this.alertedUpTo ?? (await store.settings.get<number>(ALERTED_KEY, shown)), shown);
+        await store.settings.set(ALERTED_KEY, this.alertedUpTo);
+        this.handedUpTo = 0;
+        await store.settings.set(HANDED_KEY, 0);
+      }
+      await this.alertsNow();
+    });
+    this.alertRun = run.catch(() => {});
+    return run;
   }
 
   stop(): void {

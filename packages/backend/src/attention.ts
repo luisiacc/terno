@@ -519,10 +519,16 @@ export class Attention {
     }
   }
 
+  /** A notice as it would be said now: "Show sender and subject" applied; null while notifications are off. */
+  shaped(notice: MailNotice): MailNotice | null {
+    if (!this.notifications || this.stopped) return null;
+    return this.preview ? notice : redact(notice);
+  }
+
   /** Plan 87: reminders that came due, said now (no gather or gap: the user asked for this moment), if notifications are on. */
   remind(notice: MailNotice): void {
-    if (!this.notifications || this.stopped) return;
-    const out = this.preview ? notice : redact(notice);
+    const out = this.shaped(notice);
+    if (!out) return;
     if (this.o.host) return this.o.host.notify(out);
     log.info("notify.shown", { count: out.count });
     this.o.emit(out);
