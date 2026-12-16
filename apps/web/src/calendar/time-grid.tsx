@@ -3,14 +3,14 @@
 // foot dragged resizes it, all snapped to 15 minutes; a click opens it. Only the days shown are mounted.
 
 import { addDays, bandLayout, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
-import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
+import type { Account, CalendarInfo, CalendarInstance, CalendarTime } from "@terno/core";
 import { t } from "@terno/i18n";
-import { categoryEdge, categorySoft } from "@terno/ui/components/category-dot";
+import { categoryEdge, categoryInk, categorySoft } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { calendarColor, dayNumber, hourText, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { newEvent, openInstance, retime, useCalendar } from "./state";
+import { newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
 /** px an hour is tall */
 export const HOUR_PX = 48;
@@ -45,8 +45,24 @@ const minutesOf = (ms: number) => {
   return d.getHours() * 60 + d.getMinutes();
 };
 
+/** A wall time on this device's clock as a moment (null: another zone's, or a date) */
+const deviceWallMs = (time: CalendarTime): number | null =>
+  time.kind === "floating" || (time.kind === "zoned" && time.zone === Intl.DateTimeFormat().resolvedOptions().timeZone) ? new Date(time.local).getTime() : null;
+
+/** The new event being named in the inspector, as a block where it will be (it isn't kept until it has a title). */
+function useFreshBlock(): CalendarInstance | null {
+  const draft = useEditing((s) => (s.editing && !s.editing.event && !s.editing.draft.allDay ? s.editing.draft : null));
+  return useMemo(() => {
+    if (!draft) return null;
+    const startMs = deviceWallMs(draft.start), endMs = deviceWallMs(draft.end);
+    if (startMs === null || endMs === null || Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null;
+    return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, startMs, endMs, allDay: false, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: true, recurring: false };
+  }, [draft]);
+}
+
 export function TimeGrid({ days, instances, calendars, accounts }: { days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
   const now = useNow();
+  const fresh = useFreshBlock();
   const selected = useCalendar((s) => s.selected);
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
@@ -182,6 +198,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                   />
                 ))}
                 {ghostOf && dayLayout([ghostOf], d).map((item) => <Block key="ghost" item={{ ...item, column: 0, columns: 1 }} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
+                {fresh && dayLayout([fresh], d).map((item) => <Block key="fresh" item={{ ...item, column: 0, columns: 1 }} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
                 {drag?.kind === "create" && drag.day === index && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
                 )}
@@ -208,6 +225,8 @@ const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: C
 function Block({ item, color, selected, dragging, ghost, writable, onDown }: { item: HourItem; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const tall = item.height >= 40;
+  // a quarter of an hour (12 px): one line, centred in the block, so nothing of it is cut off
+  const short = item.height < 30;
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
   return (
     <button
@@ -224,8 +243,10 @@ function Block({ item, color, selected, dragging, ghost, writable, onDown }: { i
         }
       }}
       className={cn(
-        "absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 py-0.5 text-left text-xs leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn(categorySoft(color), categoryEdge(color)),
+        "absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        short ? "justify-center py-0" : "py-0.5",
+        // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
+        outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn("bg-background", categoryInk(color), categoryEdge(color)),
         selected && "border",
         i.myAnswer === "declined" && "line-through",
         dragging && "border border-dashed bg-transparent text-muted-foreground",
@@ -234,14 +255,15 @@ function Block({ item, color, selected, dragging, ghost, writable, onDown }: { i
       )}
       style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${(item.column / item.columns) * 100}% + 2px)`, width: `calc(${100 / item.columns}% - 4px)` }}
     >
+      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0", categorySoft(color))} />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      <span aria-hidden className={cn("truncate font-medium", !tall && "leading-3.5")}>
+      <span aria-hidden className={cn("relative truncate font-medium", !tall && "leading-3.5")}>
         {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px]" />}
         {i.title || t("calendar.untitled")}
         {!tall && <span className="ml-1 font-normal">{timeText(i.startMs)}</span>}
       </span>
-      {tall && <span aria-hidden className="truncate font-normal">{timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
+      {tall && <span aria-hidden className="relative truncate font-normal">{timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" onPointerDown={(e) => onDown(e, i, true)} />
