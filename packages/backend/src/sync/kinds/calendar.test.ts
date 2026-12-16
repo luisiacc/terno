@@ -352,3 +352,29 @@ describe("plan 475 stage 5: the Terno calendar between a SQLite device and an In
     expect(await B.titles()).toEqual(["Held"]);
   });
 });
+
+describe("plan 475 stage 5, Astra's review of the device sync", () => {
+  it("9: renaming a calendar waits its turn with another device's change being applied", async () => {
+    const { A } = await two();
+    const id = await A.calendarId();
+    let release!: () => void;
+    const busy = A.backend.calendar.serial(() => new Promise<void>((r) => (release = r)));
+    const renaming = A.client.call("calendar.updateCalendar", { id, name: "Later" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await A.store.calendar.calendar(id))!.name).toBe(ANA);
+    release();
+    await busy;
+    await renaming;
+    expect((await A.store.calendar.calendar(id))!.name).toBe("Later");
+  });
+
+
+  it("10: the calendar made to keep a provider's events, with no Terno calendar here, is the calendar of no account every device shares", async () => {
+    const { A } = await two();
+    await A.store.calendar.removeCalendar(await A.calendarId());
+    const google = await A.store.calendar.createCalendar({ syncId: "g-1", accountId: null, source: "google", remoteId: ANA, name: "Google", now: Date.now() });
+    const kept = await A.store.calendar.saveEvent({ syncId: "ge-1", calendarId: google.id, uid: "g-uid", start: { kind: "date", date: day }, end: { kind: "date", date: day }, allDay: true, firstMs: Date.parse(day), title: "Provider's", now: Date.now() }, [], null);
+    await A.backend.calendar.serial(() => A.backend.calendar.keepCopies([[kept]], null));
+    expect((await A.store.calendar.calendars()).filter((c) => c.source === "local").map((c) => c.syncId)).toEqual(["terno:"]);
+  });
+});
