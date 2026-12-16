@@ -172,3 +172,59 @@ async function send(api: GoogleCalendarApi, cal: CalendarRecord, row: EventRecor
   if (!inst?.id) throw new GoogleCalendarError("conflict", 412, "occurrence");
   return api.patch(calendarId, inst.id, body, inst.etag ?? null, "none", signal);
 }
+
+/** An invitation's answer, as the guest's own response in Google's copy of the event (plan 475 §6.1). */
+export interface GoogleAnswer {
+  /** the invitation's UID (Google keeps it as the event's iCalUID) */
+  uid: string;
+  /** the occurrence answered, as an instant (null: the series, or a single event) */
+  occurrenceMs: number | null;
+  /** the account's attendee address, as the invitation names it */
+  you: string;
+  answer: "accepted" | "tentative" | "declined";
+}
+
+const RESPONSE = { accepted: "accepted", tentative: "tentative", declined: "declined" } as const;
+
+/**
+ * Answers an invitation in the account's Google calendar: only the user's own response is sent (`attendeesOmitted`, the
+ * documented way for a guest to answer), under the event's etag, and the organizer told as Google tells them. The event
+ * is found by its UID, one occurrence by its original start; anything but exactly one match refuses (`notFound`), never
+ * a guess. Google's answer is written to the mirror (the caller runs that inside `host.write`).
+ */
+export async function answerOnGoogle(host: GoogleSyncHost, cal: CalendarRecord, api: GoogleCalendarApi, a: GoogleAnswer, signal?: AbortSignal): Promise<GoogleEvent> {
+  const calendarId = cal.remoteId!;
+  const find = async (): Promise<GoogleEvent> => {
+    const found = (await api.byICalUID(calendarId, a.uid, signal)).filter((g) => g.status !== "cancelled");
+    if (a.occurrenceMs === null) {
+      const singles = found.filter((g) => !g.recurringEventId);
+      if (singles.length !== 1) throw new GoogleCalendarError("notFound", 404, "invitation");
+      return singles[0]!;
+    }
+    const at = a.occurrenceMs;
+    const original = (g: GoogleEvent) => {
+      const t = timeFromGoogle(g.originalStartTime, cal.zone);
+      return t !== null && instantOf(t) === at;
+    };
+    const changed = found.filter((g) => g.recurringEventId && original(g));
+    if (changed.length === 1) return changed[0]!;
+    const series = found.filter((g) => !g.recurringEventId && Array.isArray(g.recurrence));
+    if (changed.length || series.length !== 1 || !series[0]!.id) throw new GoogleCalendarError("notFound", 404, "invitation");
+    const instances = (await api.instances(calendarId, series[0]!.id, { fromMs: at - DAY_MS, toMs: at + 2 * DAY_MS, signal })).filter(original);
+    if (instances.length !== 1) throw new GoogleCalendarError("notFound", 404, "invitation");
+    return instances[0]!;
+  };
+  const body: GoogleEvent = { attendeesOmitted: true, attendees: [{ email: a.you, responseStatus: RESPONSE[a.answer] }] };
+  for (let attempt = 0; ; attempt++) {
+    const event = await find();
+    if (!event.id) throw new GoogleCalendarError("notFound", 404, "invitation");
+    try {
+      // the organizer hears of it, as answering in Google Calendar tells them
+      return await api.patch(calendarId, event.id, body, event.etag ?? null, "all", signal);
+    } catch (error) {
+      // changed in Google between the read and the answer: read again, once
+      if (failure(error) === "conflict" && attempt === 0) continue;
+      throw error;
+    }
+  }
+}

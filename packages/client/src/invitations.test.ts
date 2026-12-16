@@ -279,6 +279,9 @@ describe("invitationLine: what a line says, on every host (plan 464, the owner's
     expect(line(at())).toMatchObject({ canAnswer: true, answer: null, overtaken: null, notes: [] });
     expect(line(at({ route: "google-calendar", canAnswer: false }))).toBeNull();
     expect(line(at({ route: "outlook-calendar", canAnswer: false }))).toBeNull();
+    // a connected calendar answers it (plan 475 §6.1): a line only while it's answerable, never an overtaken one
+    expect(line(at({ route: "google-calendar", canAnswer: true, answer: "accepted" }))).toMatchObject({ canAnswer: true, answer: "accepted" });
+    expect(line(at({ route: "google-calendar", canAnswer: false, status: "updated" }))).toBeNull();
     for (const status of ["cancelled", "ended", "organizer", "notInvited", "unanswerable", "trash"] as const) expect(line(at({ status, canAnswer: false }))).toBeNull();
   });
 

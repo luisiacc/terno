@@ -972,7 +972,7 @@ export class BackendCore {
         this.kickWorker();
       },
       // plan 475: a plain IMAP account's Terno calendar follows its invitations (the service does nothing while Calendar is off)
-      calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p), reply: (p) => this.calendar.fromReply(p), kick: (accountId) => this.calendar.remote.kick(accountId) },
+      calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p), reply: (p) => this.calendar.fromReply(p), kick: (accountId) => this.calendar.remote.kick(accountId), answering: (accountId) => this.calendar.answersInvitations(accountId), answerOf: (accountId, uid, at) => this.calendar.invitationAnswer(accountId, uid, at), answer: (accountId, a) => this.calendar.answerInvitation(accountId, a) },
       log: (level, message, detail) => this.log(level, message, detail),
     });
     this.calendar = new CalendarService({

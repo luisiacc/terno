@@ -14,7 +14,8 @@ import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, inputOf, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
-import { RemoteCalendars, type RemoteAdapter } from "./remote";
+import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter } from "./remote";
+import type { GoogleAnswer } from "./google-push";
 import { CalendarOutbox } from "./outbox";
 import type { GoogleTokens } from "./google-api";
 
@@ -366,6 +367,45 @@ export class CalendarService {
     });
     if (accountId !== null && accountId !== undefined) this.toSend.add(accountId);
     await this.changed();
+  }
+
+  // ───────────────────────────── invitations (§6.1) ─────────────────────────────
+
+  /** An invitation to this account is answered in its calendar: Calendar is on, and the account's is connected there. */
+  async answersInvitations(accountId: number): Promise<boolean> {
+    return (await this.host.enabled()) && (await this.remote.canAnswer(accountId));
+  }
+
+  /**
+   * What the account answered an invitation, as its calendar's copy says: the occurrence's own row (matched by its
+   * original start), else the series'; null when the calendar has no copy yet, or no answer in it.
+   */
+  async invitationAnswer(accountId: number, uid: string, occurrenceMs: number | null): Promise<InvitationAnswer | null> {
+    const store = this.host.store.calendar;
+    for (const cal of await store.calendars()) {
+      if (cal.accountId !== accountId || cal.source === "local") continue;
+      const rows = await store.eventsByUid(cal.id, uid);
+      const master = rows.find((r) => r.recurrenceId === "");
+      const own = occurrenceMs !== null && master ? rows.find((r) => r.recurrenceId !== "" && this.occurrenceStart(master, r.recurrenceId) === occurrenceMs) : undefined;
+      const row = own ?? master;
+      if (!row) continue;
+      const a = row.myAnswer;
+      return a === "accepted" || a === "tentative" || a === "declined" ? a : null;
+    }
+    return null;
+  }
+
+  /** Answers an invitation in the account's calendar, which tells the organizer; what went wrong said in plain words. */
+  async answerInvitation(accountId: number, a: GoogleAnswer): Promise<void> {
+    await this.on();
+    try {
+      await this.remote.answer(accountId, a);
+    } catch (error) {
+      if (!(error instanceof RemoteAnswerError)) throw error;
+      if (error.kind === "missing") throw new RpcError("NOT_FOUND", L("invitation.refused.notInCalendar"));
+      if (error.kind === "refused") throw new RpcError("FORBIDDEN", L("invitation.refused.calendarRefused"));
+      throw new RpcError("UNAVAILABLE", L("invitation.refused.calendarFailed"));
+    }
   }
 
   /** Connecting this account's calendar may start: Calendar is on, and it's a Google or Outlook account. */

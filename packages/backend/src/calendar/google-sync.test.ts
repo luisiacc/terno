@@ -37,6 +37,7 @@ function google(o: { list?: GoogleCalendarEntry[][]; pages?: (Partial<EventsPage
     patch: async () => ({}),
     remove: async () => {},
     instances: async () => [],
+    byICalUID: async () => [],
   };
   return { api, asked, more: (...p: (Partial<EventsPage> | GoogleCalendarError)[]) => pages.push(...p), lists: (...l: GoogleCalendarEntry[][]) => lists.push(...l) };
 }

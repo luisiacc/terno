@@ -10,13 +10,17 @@
 
 import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
 import type { GoogleTokens } from "./google-api";
+import type { GoogleAnswer } from "./google-push";
 import type { GoogleSyncHost } from "./google-sync";
 import type { CalendarOutbox } from "./outbox";
 
 /** What a provider's sync says went wrong, read the same way for every provider. */
 export interface RemoteFailure {
-  /** refused: the calendar permission is missing; auth: the token was refused (mail's session says so); quota: wait */
-  kind: "refused" | "auth" | "quota" | "other";
+  /**
+   * refused: the calendar permission is missing; auth: the token was refused (mail's session says so); quota: wait;
+   * missing: what was asked about isn't in the calendar
+   */
+  kind: "refused" | "auth" | "quota" | "missing" | "other";
   retryAfterMs?: number | null;
 }
 
@@ -31,6 +35,8 @@ export interface RemoteAdapter {
   sync(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, signal: AbortSignal): Promise<{ changed: boolean; more: boolean }>;
   /** sends the changes made here that wait for this account (before its calendars are read); absent: read-only */
   push?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, outbox: CalendarOutbox, signal: AbortSignal): Promise<boolean>;
+  /** answers an invitation in the account's own calendar (plan 475 §6.1); absent: its invitations aren't answered here */
+  answer?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, a: GoogleAnswer, signal: AbortSignal): Promise<void>;
   failure(error: unknown): RemoteFailure;
 }
 
@@ -45,6 +51,13 @@ export interface RemoteHost extends Omit<GoogleSyncHost, "live" | "held"> {
   /** the calendars changed: the windows hear it */
   changed(): Promise<void>;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
+}
+
+/** An invitation's answer that didn't reach the account's calendar, by what went wrong. */
+export class RemoteAnswerError extends Error {
+  constructor(readonly kind: RemoteFailure["kind"]) {
+    super(`calendar answer: ${kind}`);
+  }
 }
 
 const GRANTS_KEY = "calendar.grants";
@@ -148,6 +161,43 @@ export class RemoteCalendars {
     return this.adapters.some((a) => a.provider === provider && a.push !== undefined);
   }
 
+  /** An invitation to this account is answered in its calendar from here: it's connected, and its provider takes answers. */
+  async canAnswer(accountId: number): Promise<boolean> {
+    if ((await this.load()).get(accountId)?.state !== "granted") return false;
+    const account = (await this.host.accounts()).find((a) => a.id === accountId);
+    return !!account && this.adapterFor(account)?.answer !== undefined;
+  }
+
+  /**
+   * Answers an invitation in the account's calendar (its copy here takes the answer), then reads the account. A refusal
+   * there is the calendar's grant, never mail's status; every failure is thrown as a `RemoteAnswerError`.
+   */
+  async answer(accountId: number, a: GoogleAnswer): Promise<void> {
+    const generation = this.generation;
+    const signal = this.abort.signal;
+    const live = () => generation === this.generation && !signal.aborted && this.grantOf(accountId) === "granted";
+    const account = (await this.host.accounts()).find((x) => x.id === accountId);
+    const adapter = account && this.adapterFor(account);
+    if (!(await this.host.enabled()) || !adapter?.answer || !(await this.canAnswer(accountId))) throw new RemoteAnswerError("refused");
+    const tokens = await this.host.tokens(accountId);
+    if (!tokens) throw new RemoteAnswerError("auth");
+    try {
+      await adapter.answer(this.hostFor(live), accountId, tokens, a, signal);
+    } catch (error) {
+      const f = adapter.failure(error);
+      this.host.log("warn", "calendar answer failed", { provider: adapter.provider, kind: f.kind });
+      if (f.kind === "refused") await this.refused(accountId);
+      throw new RemoteAnswerError(f.kind);
+    }
+    await this.host.changed();
+    void this.sync(accountId, true);
+  }
+
+  private hostFor(live: () => boolean): GoogleSyncHost {
+    const outbox = this.host.outbox;
+    return { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live, held: (rows, calendarId, remoteId) => outbox.holds(rows, calendarId, remoteId) };
+  }
+
   /** Each Google and Outlook account's connection, for Settings and the Calendar surface. */
   async connections(): Promise<CalendarConnection[]> {
     const grants = await this.load();
@@ -247,7 +297,7 @@ export class RemoteCalendars {
     const tokens = await this.host.tokens(accountId);
     if (!tokens || !live()) return;
     const outbox = this.host.outbox;
-    const host: GoogleSyncHost = { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live, held: (rows, calendarId, remoteId) => outbox.holds(rows, calendarId, remoteId) };
+    const host = this.hostFor(live);
     let changed = false;
     try {
       // what was changed here goes first: the read that follows then brings Google's answer, never an older copy

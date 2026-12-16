@@ -15,8 +15,9 @@ export function invitationAnswerOf(v: unknown): InvitationAnswer | null {
 }
 
 /**
- * Where an account's answer goes. Only "email" can answer from Terno: Gmail and Microsoft mailboxes keep the invitation on
- * their own calendar, which an emailed REPLY doesn't update (plan 464, "What answering means").
+ * Where an account's answer goes. "email" answers by iTIP mail; Gmail and Microsoft mailboxes keep the invitation on
+ * their own calendar, which an emailed REPLY doesn't update (plan 464, "What answering means"), so they answer only
+ * there: from Terno once that calendar is connected (plan 475 §6.1, Google's so far).
  */
 export type InvitationRoute = "email" | "google-calendar" | "outlook-calendar";
 
@@ -174,6 +175,11 @@ export interface ViewInput {
   /** the store's rows for this invitation's event: its key's, and the series' (for a cancellation of all of it) */
   record: InvitationRecord | null;
   seriesRecord: InvitationRecord | null;
+  /**
+   * plan 475 §6.1: the account's Google calendar is connected, so an answer is made there (the route's own place), and
+   * its copy's answer is the one shown (null: it has none yet). Absent: not connected.
+   */
+  calendar?: { answer: InvitationAnswer | null } | null;
   /** the state of the op that sent `record.answer`, null when there is none or it's gone */
   answerOp: OpStateLike;
   /** and of the one that sent `record.prevAnswer` */
@@ -232,6 +238,14 @@ export function invitationView(i: ViewInput): InvitationView | null {
   if (standing?.order === 0) answer = standing.answer;
   else if (standing && standing.order < 0) earlierAnswer = standing.answer;
   if (!answer && !earlierAnswer && attendee) answer = ANSWER_OF[attendee.partstat] ?? null;
+  // answered in the connected calendar: its copy says what you answered (an email's PARTSTAT is the organizer's word)
+  const viaCalendar = i.route === "google-calendar" && !!i.calendar;
+  if (viaCalendar) {
+    answer = i.calendar!.answer ?? (attendee ? (ANSWER_OF[attendee.partstat] ?? null) : null);
+    earlierAnswer = null;
+    delivery = null;
+    opId = null;
+  }
 
   return {
     messageId: i.messageId,
@@ -250,7 +264,7 @@ export function invitationView(i: ViewInput): InvitationView | null {
     you: attendee?.email ?? null,
     status,
     route: i.route,
-    canAnswer: status === "open" && i.route === "email",
+    canAnswer: status === "open" && (i.route === "email" || viaCalendar),
     answer,
     earlierAnswer: answer ? null : earlierAnswer,
     delivery,

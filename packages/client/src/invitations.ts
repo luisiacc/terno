@@ -48,8 +48,8 @@ export interface InvitationLine {
 const OVERTAKEN = { updated: "invitation.status.updated", wasCancelled: "invitation.status.wasCancelled" } as const;
 
 /**
- * Whether a view shows a line, and what it says (the owner's review of plan 464): to a guest where email is the answer,
- * when it's answerable, overtaken since this email (which the body can't know), or with an answer that didn't surely go
+ * Whether a view shows a line, and what it says (the owner's review of plan 464): to a guest where email is the answer
+ * (or a connected calendar, plan 475 §6.1, which only ever shows an answerable one), when it's answerable, overtaken since this email (which the body can't know), or with an answer that didn't surely go
  * (never lost to a later state). Every other state its email says itself, and Gmail and Outlook hold the invitation in
  * their calendars. `sender`: the message's From address; `picked`: an answer on its way from this screen.
  */
@@ -59,7 +59,9 @@ export function invitationLine(v: InvitationView, message: Shown, picked: Invita
   if (!message.attachments.some((a) => a.id === v.attachmentId && isCalendarPart(a))) return null;
   const overtaken = !message.isTrash && (v.status === "updated" || v.status === "wasCancelled");
   const unsure = v.delivery === "failed" || v.delivery === "uncertain";
-  if (message.isSpam || v.route !== "email" || v.you === null) return null;
+  if (message.isSpam || v.you === null) return null;
+  // Gmail and Outlook hold the invitation in their calendars: a line only where Terno answers there (plan 475 §6.1)
+  if (v.route !== "email" && !(v.canAnswer && v.status === "open")) return null;
   const canAnswer = v.canAnswer && !message.isTrash;
   if (!((canAnswer && v.status === "open") || overtaken || unsure)) return null;
   const sender = message.from.email;
