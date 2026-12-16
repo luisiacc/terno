@@ -685,3 +685,71 @@ The phone runs the backend engine itself, so `CalendarService` and the `calendar
   - "Open the email" for an event made from mail isn't on the phone; the reader isn't in the Calendar's stack.
   - Settings' own menu sheets may meet the same one-modal limit under the settings page sheet; worth checking separately.
   - No Codex review or UI rating yet for this stage.
+
+
+## Stage 5 as built: Terno-calendar device sync (2026-12-16)
+
+The Terno calendar (`source === "local"`) and its events follow the user between their devices, on the plan 320 share, under Pro like every other kind. Provider mirrors (Google, Outlook), their tokens and the outbox never become records: each device reads those from the provider.
+
+**A lane of its own.** The calendar's records run on a second `RecordsEngine` beside the mail engine (`sync/devices.ts`):
+
+- It has its own scope, `${acct}~cal`, with its own cursor, queue, mirror and state, so it resumes on its own and never moves mail's cursor. Its own small state (seeded, dirty marks, conflicts, compaction candidates, the epoch it last ran in) lives under `${acct}~calm`.
+- It starts only while the mail engine runs and Calendar is on here (`calendarEnabled`, already in `DEVICE_ONLY`). Turning Calendar off stops it without clearing anything, so upload, download and seeding wait and are not dropped. Turning it on starts it from where it was.
+- It pulls when the mail engine's `seq` moves past the seq the lane has accounted for (one small extra request), on wake and on focus. It never polls.
+- A new epoch makes it rejoin (cursors reset, everything reconciled). A sign-out clears all three scopes.
+- The required test (Codex revision 6) is in `devices.test.ts`: Calendar off → an edit on another device → on, with mail syncing throughout, and the edit arrives. A second test turns it off again, checks the cursor and queue are kept, and checks a sign-out clears them.
+
+**Records are revisions** (`sync/kinds/calendar.ts`, `CalendarSync`):
+
+- Every change to a calendar or an event is an immutable record naming the revisions it was made from:
+  - `cal` records are keyed `calendar|rev`, with value `{p, by, c: {name, color, zone}}`;
+  - `calEvent` records are keyed `calendar|uid|rev`, with value `{p, by, rows}` (the series and its overrides, whole);
+  - a deletion is a revision too: `{p, by, d: true}`.
+- Tips are revisions no other revision names, and tips with the same content count as one.
+- One tip is applied to the store. Two different tips of an event are both kept, and its inspector asks **Keep mine** or **Use the other device's**. Deleted there, or deleted here and changed there, is said as such. The answer is a new revision naming both tips, and the edit that lost is never dropped silently.
+- A calendar's own name, colour and zone settle on the newest tip without asking. This is deliberate: the plan's guarantee was for events.
+- Changes made here are tracked where the calendar is written: the service's store is wrapped by `track`, which covers create, update, save, remove and bulk writes on local calendars. Each changed family is marked dirty first and recorded at once, or at the next start if the lane isn't running. A page from another device that names a dirty family records this device's change before applying the page, so nothing made apart is lost.
+- The first start seeds every family as a revision.
+
+**Stable ids.** A Terno calendar's id is `terno:<normalized address>` (or `terno:` for the calendar of no account), so devices share it. One made by another device for an address this device hasn't added yet stays unbound, and is bound when the account is added. To support that, `CalendarPatch` gained `accountId`; SQLite's `putCalendar` now writes `account_id`, and a conformance case runs in both stores. An event imported twice under the same UID stays two events.
+
+**Compaction.**
+
+- A superseded revision is noted with the seq it was superseded at.
+- Each device posts an ack record (`calAck`, its seq) when a pull brought revisions.
+- Once every other member has acknowledged past that seq, the revision is rewritten as `{gone: true, p}` with a 30-day expiry, at most 200 per pass. A gone revision still counts as named, so it never comes back as a tip.
+
+**Bound and refusals.**
+
+- On the server (`apps/cloud`), calendar records are counted apart (`cal_records`, `cal_bytes`, at most 50,000 records and 16 MiB) and never in the mail totals.
+- A push past the calendar bound is refused whole (`413 calendar_full`) before any thread record is evicted. The expiry sweep and a new epoch keep the counts right, and the fake share enforces the same bound.
+- On the client, the engine's new `holdRefused` keeps a record the server won't take (too large to seal, refused alone, or the calendar's room full) queued. It is never acknowledged and dropped.
+- Settings → Calendar says how many changes are held and why, with **Try again**. Otherwise the record is tried again at the engine's next start or change.
+
+**Tests.**
+
+- `sync/kinds/calendar.test.ts`: a SQLite device and an IndexedDB device, each a real backend on a manual engine. It covers:
+  - follow: make, edit, delete, rename;
+  - changed apart → both kept → resolve;
+  - deletion against change, both ways;
+  - identical changes give no conflict;
+  - seeding before sync;
+  - an unbound calendar bound later;
+  - a duplicate UID kept twice;
+  - provider calendars never become records;
+  - compaction held by an unacked member, then gone;
+  - room full → held, said, Try again.
+- `devices.test.ts`: the lane, as above.
+- `apps/cloud/test/share-records.test.ts`: the sub-quota.
+- The store conformance case.
+- `e2e/calendar.spec.ts`: the inspector's conflict banner and the Settings held row.
+- Each behaviour was mutation-checked. Screenshots of the banner and the held row were looked at in light and dark, and axe is clean in both.
+
+**Open.**
+
+1. **A device that never comes back blocks compaction**, as does one on a build without stage 5. Old revisions then stay until the epoch changes; they are bounded by the calendar's room. Dropping a member that has been silent for a long time from the ack set is a follow-up.
+2. **A calendar's name or colour changed apart settles on the newest**, without asking.
+3. **A Terno calendar removed by deleting its account comes back** if another device edits it. `removeCalendar` isn't recorded as a deletion, because removing an account here shouldn't delete the calendar everywhere.
+4. **A conflict can be answered only while syncing runs.** While Calendar sync is off, the banner says so.
+5. **An invitation sent from a Terno event shows its delivery state only on the sending device.** The outbox op ids in `detail.sent` are local.
+6. **Not done yet:** the UI rating (plan 158) for the banner and the held row, and the Codex review of stage 5.
