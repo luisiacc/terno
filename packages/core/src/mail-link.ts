@@ -100,3 +100,12 @@ export type OpenTarget =
   | { kind: "feedback" }
   /** plan 343: the page after paying for Pro: My Account, where the purchase is confirmed */
   | { kind: "pro" };
+
+/**
+ * A notification click's conversation as the preload passes it on: a real one, or one of the notices that open a place
+ * instead (-1 the brief, plan 145; -2 Follow-ups, plan 350; -3 an event, plan 475, opening Calendar). Anything else: null.
+ * (The values are attention's and today's NOTICE_THREADs, kept literal here: the preload loads nothing heavier.)
+ */
+export function noticeThreadId(id: unknown): number | null {
+  return Number.isSafeInteger(id) && ((id as number) > 0 || id === -1 || id === -2 || id === -3) ? (id as number) : null;
+}

@@ -376,7 +376,10 @@ export function resolveKey(
 
 /** Plan 475: a command belongs to this surface (or both): a menu's command for the other one does nothing there. */
 export function commandOn(command: Command, surface: Surface, bindings: readonly Binding[] = DEFAULT_BINDINGS): boolean {
-  return bindings.some((b) => b.command === command && (b.surface === "both" || (b.surface ?? "mail") === surface));
+  const own = bindings.filter((b) => b.command === command);
+  // a command no key reaches (the menu's alone: View → Filter Unread) is Mail's, as every command was (Astra round 2 #1)
+  if (!own.length) return surface === "mail";
+  return own.some((b) => b.surface === "both" || (b.surface ?? "mail") === surface);
 }
 
 export function shortcutFor(command: Command, bindings: readonly Binding[] = DEFAULT_BINDINGS): string | null {
