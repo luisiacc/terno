@@ -28,6 +28,9 @@ import type { ImapAccountConfig } from "@terno/mail";
 import { attachmentData, type MailStore, type ModelDelta } from "@terno/store";
 import { mailLocale } from "./mail-locale";
 
+/** Reads whose calendar work may wait at once (plan 475): past it a read adds none, the next one does it. */
+const FOLLOW_PENDING_MAX = 8;
+
 /** Calendar parts read per conversation at most, whatever they hold (the newest messages first). */
 export const INVITATION_PARTS_MAX = 20;
 
@@ -39,7 +42,7 @@ export interface InvitationsHost {
   /** after a send is queued: what any send does next (filing, the windows told, the worker woken) */
   queued(deltas: ModelDelta[], threadId: number): void;
   /** plan 475: a plain IMAP account's invitation, for its Terno calendar to follow (nothing while Calendar is off) */
-  calendar?(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; messageId: number }): Promise<void>;
+  calendar?(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<void>;
   log?(level: "warn", message: string, detail?: unknown): void;
 }
 
@@ -222,30 +225,48 @@ export class Invitations {
     }
     // the conversation's order: oldest first
     out.sort((a, b) => a.message.date - b.message.date || a.message.id - b.message.id);
-    await this.followInCalendar(out, texts);
+    this.followInCalendar(out, texts);
     return out;
   }
 
+  /** the calendar's work for the reads so far, in order (`followed` waits for it: tests, shutdown) */
+  private following: Promise<void> = Promise.resolve();
+  private pending = 0;
+
   /**
    * Plan 475 stage 1: on a plain IMAP account (where the answer is an email), its Terno calendar follows each invitation
-   * read, oldest first: accepted or maybe, the event is there; a revision updates it; a cancellation cancels it. Mail in
-   * Trash or your own copies say nothing; an answer whose send failed leaves the event unanswered (the organizer never
-   * heard it), never makes one. Every read does it (answering reads
-   * again), so a crash between the answer and the calendar is put right by the next read. A failure here never fails the
-   * reader's cards.
+   * read, oldest first, in the background: the cards never wait for the calendar (Astra round 3 #6). Only a card that is
+   * this event's newest known word and is to you counts (open, or the cancellation itself: never an older revision, one
+   * you aren't invited to, your own copy, Trash or Spam); an answer whose send failed counts as the answer standing
+   * before it, else none. Every read queues it again (answering reads again), so what a crash or a full queue skipped
+   * is put right by the next read: past `FOLLOW_PENDING_MAX` reads waiting, a read adds nothing.
    */
-  private async followInCalendar(out: readonly Loaded[], texts: ReadonlyMap<IcsInvitation, string>): Promise<void> {
+  private followInCalendar(out: readonly Loaded[], texts: ReadonlyMap<IcsInvitation, string>): void {
     const calendar = this.host.calendar?.bind(this.host);
     if (!calendar) return;
-    for (const l of out) {
+    const work = out.flatMap((l) => {
       const ics = texts.get(l.invitation);
-      if (!ics || l.view.route !== "email" || l.message.isTrash === true || l.message.isSent || l.message.isDraft === true) continue;
-      try {
-        await calendar({ accountId: l.message.accountId, ics, method: l.view.method, answer: l.view.delivery === "failed" ? "needsAction" : l.view.answer, messageId: l.message.id });
-      } catch (error) {
-        this.host.log?.("warn", "an invitation couldn't reach the calendar", error instanceof Error ? error.message : error);
+      const v = l.view;
+      if (!ics || v.route !== "email" || (v.status !== "open" && v.status !== "cancelled") || l.message.isTrash === true || l.message.isSent || l.message.isDraft === true) return [];
+      const answer = v.answer ?? (v.delivery === "failed" ? ("needsAction" as const) : null);
+      return [{ accountId: l.message.accountId, ics, method: v.method, answer, answeredInstance: v.recurrenceId !== null, organizer: v.organizer?.email ?? null, messageId: l.message.id }];
+    });
+    if (!work.length || this.pending >= FOLLOW_PENDING_MAX) return;
+    this.pending++;
+    this.following = this.following.then(async () => {
+      for (const w of work) {
+        try {
+          await calendar(w);
+        } catch (error) {
+          this.host.log?.("warn", "an invitation couldn't reach the calendar", error instanceof Error ? error.message : error);
+        }
       }
-    }
+    }).finally(() => void this.pending--);
+  }
+
+  /** The calendar's work for the invitations read so far, done. */
+  followed(): Promise<void> {
+    return this.following;
   }
 
   /** A stored calendar part's invitation and its text; null when it isn't stored yet, is over the cap, or doesn't parse. */
