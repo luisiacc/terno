@@ -103,6 +103,7 @@ export function Inspector() {
     >
       <div className="flex h-(--pane-bar) shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
         <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2>
+        {!event && draft.title.trim() && <span id={`${headingId}-save`} className="ml-auto text-xs text-muted-foreground">{t("calendar.inspector.enter")}</span>}
         <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
@@ -156,6 +157,7 @@ export function Inspector() {
         <Input
           ref={titleRef}
           aria-label={t("calendar.field.title")}
+          aria-describedby={!event && draft.title.trim() ? `${headingId}-save` : undefined}
           placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
           data-testid="calendar-title"
           readOnly={!writable}

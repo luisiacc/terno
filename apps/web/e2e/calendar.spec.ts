@@ -86,7 +86,10 @@ test.describe("calendar", () => {
       const title = page.getByTestId("calendar-title");
       await expect(title).toBeFocused();
       await title.fill("Design review");
+      await expect(title).toHaveAccessibleDescription("Enter to save");
+      await shot(page, "new-event");
       await title.press("Enter");
+      await expect(title).toHaveAccessibleDescription("");
       await expect(surface.getByTestId("snack-message")).toHaveText("Added “Design review”");
       await expect(surface.getByTestId("snack-action")).toBeVisible();
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
@@ -118,6 +121,20 @@ test.describe("calendar", () => {
         // Day lists the day's events beside its hours
         if (key === "d") await expect(page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Design review" })).toHaveCount(1);
         if (key !== "d") await shot(page, key === "m" ? "month" : "list");
+        if (key === "m") {
+          const review = events.filter({ hasText: "Design review" });
+          await review.click();
+          await expect(page.getByTestId("calendar-inspector")).toBeVisible();
+          await page.setViewportSize({ width: 1100, height: 800 });
+          await expect.poll(() => review.evaluate((el) => {
+            const title = el.querySelector("span[aria-hidden=true].truncate")!;
+            const time = el.lastElementChild!;
+            return title.scrollWidth <= title.clientWidth && time.getBoundingClientRect().top >= title.getBoundingClientRect().bottom;
+          })).toBe(true);
+          await shot(page, "month-compact");
+          await page.keyboard.press("Escape");
+          await page.setViewportSize({ width: 1440, height: 900 });
+        }
       }
       await page.keyboard.press("w");
       await shot(page, "week");
