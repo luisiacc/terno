@@ -71,7 +71,7 @@ function Item({ item, from, source, reply }: { item: AiSummaryItem; from: Messag
   // plan 476: whose message it was, now that no label names the asker (Codex's critique 12: its words may truncate, its
   // name never does)
   const go = source !== null && (
-    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className={cn("max-w-full px-2 text-muted-foreground hover:text-foreground", !reply && "-ms-2")} onClick={() => revealSummaryMessage(item.messageId)}>
+    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className="-ms-2 max-w-full px-2 text-muted-foreground hover:text-foreground" onClick={() => revealSummaryMessage(item.messageId)}>
       <span className="truncate">{source}</span>
       <ArrowRight aria-hidden />
     </Button>
@@ -92,7 +92,7 @@ function Item({ item, from, source, reply }: { item: AiSummaryItem; from: Messag
           {due && <span className="text-muted-foreground" data-testid="summary-item-due">{` · ${due}`}</span>}
         </p>
         {(reply || go) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-1" data-testid="summary-item-controls">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" data-testid="summary-item-controls">
             {reply && <SummaryReply testId="summary-item-reply" />}
             {go && from ? (
               <Tooltip>

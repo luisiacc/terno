@@ -162,9 +162,9 @@ export function repeatsItem(summaryText: string, itemTexts: readonly string[]): 
  * the line as drawn (`shown`, with its day in the line's own words: "Due Thursday · …", "Thursday 3:00 PM · Invited: …"),
  * so a row is checked against the day the reader sees, whatever the line's rules for which day that is.
  */
-export type SaidLine = { text: string; shown: string; /** the item's own day (`YYYY-MM-DD`): a weekday in `shown` may be last week's (code review 1) */ day: string };
+export type SaidLine = { text: string; shown: string; /** the item's own day (`YYYY-MM-DD`; a dated item's its own, a trip's in its place's clock: re-check 5): a weekday in `shown` may be last week's (code review 1) */ day: string };
 
-export const saidLine = (item: ReaderItem, now = Date.now()): SaidLine => ({ text: readerText(item), shown: readerLine(item, now), day: dayKeyOf(item.dueAt) });
+export const saidLine = (item: ReaderItem, now = Date.now()): SaidLine => ({ text: readerText(item), shown: readerLine(item, now), day: item.source === "dated" ? item.row.dueDay : dayKeyOf(item.dueAt) });
 
 /**
  * Plan 476 (Codex's critique 1–2): the meaning words two texts share: not a name in both (a person's "Tristin" on two

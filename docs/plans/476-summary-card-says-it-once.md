@@ -95,3 +95,11 @@ The prompt and its words (stage 2), the phone card (stage 2's prerequisite), the
 10. **Focus on a row that's hidden** fell to the page. Focus recovery covers any control in the card's panel: when the rows or the Reply's place change and focus fell to the page, it goes to the Reply, else the card's title.
 11. **A wrapped source link** started 9 px right of the words: it hangs its padding (`-ms-2`) when it leads its controls, as Reply does.
 12. **Tests that couldn't fail:** the e2e asserts the computed `list-style-type: disc`, every row's words on the paragraph's edge, and Reply's glyph (its svg) on that edge.
+
+## Revisions after the Codex re-check (8 findings, all fixed)
+
+- **Figures, not digits** (1–4, 6–7): `figuresOf` reads times with their half of the day ("9 PM" isn't "9:00 AM"; "at 9" matches either; "3:00pm" is "3 PM"; a range by its start), amounts whole ("$100" isn't "$100.50"), a room or count as a plain number (never an hour), ordinals ("17th December"), and any other day the row names ("Dec 17–18", "Dec 17 and Dec 18"): a row with a figure the line doesn't give stays.
+- **A trip's day** (5): `SaidLine.day` is a dated item's own `dueDay` (its place's wall clock), a promise's from its `dueAt`.
+- **A source link wrapped under Reply** (8): every control hangs its padding (`-ms-2`), with the gap between them widened to match, so whichever starts a line sits on the words' edge.
+
+Review rounds stop here (two rounds, plan critique aside).

@@ -6,7 +6,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, remo
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {}, connectionVersion: 1 } }));
 vi.mock("~/lib/open-dwell", () => ({ onExplicitOpen: () => {}, noteExplicitOpen: () => {}, dwellOn: { shown: () => true } }));
 
-const { readerItems, readerLine, repeatsItem } = await import("./reader-items");
+const { readerItems, readerLine, repeatsItem, saidLine } = await import("./reader-items");
 const { setLocale } = await import("@terno/i18n");
 const en = (await import("@terno/i18n/locales/en")).default;
 
@@ -183,5 +183,18 @@ describe("plan 216: the open row a person waiting on you", () => {
     expect(waitingLine("Lucas Fajardo", "since Oct 21")).toBe("Lucas Fajardo is waiting on your reply\u00a0·\u00a0since Oct 21");
     setLocale("es", (await import("@terno/i18n/locales/es")).default as never);
     expect(waitingLine("Lucas Fajardo", "desde 21 oct")).toBe("Lucas Fajardo espera tu respuesta\u00a0·\u00a0desde 21 oct");
+  });
+});
+
+describe("plan 476: a shown line, for the summary's rows", () => {
+  it("its task's words, the line as drawn, and the item's own day: a trip's in its place's clock (re-check 5)", () => {
+    const line = saidLine(read().others.find((i) => i.key === "dated:2") ?? read().top!, NOW);
+    expect(line.text).toBe("Board meeting");
+    expect(line.shown).toBe(readerLine(read().others.find((i) => i.key === "dated:2") ?? read().top!, NOW));
+    expect(line.day).toBe("2026-10-24");
+    // the pickup's wall clock is the 25th where it happens, the 24th here: the day is the item's own
+    const trip = dated({ id: 3, kind: "event", text: "Airport pickup", dueDay: "2026-10-25", dueAt: at(24, 23), timed: true });
+    const item = read({ dated: [trip] }).top!;
+    expect(saidLine(item, NOW).day).toBe("2026-10-25");
   });
 });
