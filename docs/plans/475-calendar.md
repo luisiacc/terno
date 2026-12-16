@@ -338,3 +338,18 @@ The MCP tools of §6.7, in `packages/mcp/src/tools/calendar.ts`. Calendar's own 
 - **Not in agents' reach:** importing files, the calendars' own settings (name, color, shown), and linking an event to an email. Answering invitations from an agent (Send) waits for the provider stages, where answers stop being only emails.
 - Settings → Agents' level hints say what each level does with the calendar (en, es).
 
+
+### Revisions after the Astra review of stage 4 (2026-12-16)
+
+10 findings, all fixed. Each has a test that fails without its fix; the zone cases are checked in a fixed zone, and the suite passes in Chicago, Los Angeles, New York, Madrid and Kolkata.
+
+1. **Moving an event onto another calendar's copy of it (same UID) replaced that copy, past Undo's reach.** The service refuses it: "That calendar already has this event, so it stays where it is." This was the editor's path too, not only agents'.
+2. **Two changes at once wrote over each other.** A session's calendar changes and their undos run one at a time, each reading the event as the last one left it.
+3. **Changing only a series' length moved it into the device's zone** (and brought back deleted occurrences, whose keys moved). Without a new start, the stored start is kept exactly; the end goes in the start's zone.
+4. **All-day events were listed and blocked by UTC days.** They're read with a day each side and counted by the user's own days, and an all-day busy event blocks that whole local day.
+5. **Changing all of a series from a changed occurrence copied its exceptions to the series.** The draft is the series' own (the view now names its series, `seriesId`), and only what's given changes.
+6. **A stale occurrence key could bring back a deleted occurrence.** The occurrence must still be one of the series' instances, or the change is refused.
+7. **All-day ends meant different things in different tools.** Every tool reads and gives the last day, inclusive.
+8. **One occurrence moved to another calendar, or given its own repeat, was ignored silently.** It's refused, with the way to do it (scope all).
+9. **Email links were bare Message-IDs, and a changed occurrence lost its email.** `get_event` gives the terno:// link, and a changed occurrence keeps its series' email (in the editor too).
+10. **A time with an offset in the hour the clocks go back saved the other instant.** A time whose wall clock comes twice is stored in UTC, so the instant given is the one kept.
