@@ -8,7 +8,7 @@ import { CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_
 import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal } from "@terno/calendar/wall";
 import { busyStretches, freeSlots, paddedRange, within } from "@terno/calendar/free";
 import { zoneTimeline } from "@terno/calendar/zone-time";
-import { zonedAt } from "@terno/calendar/zoned";
+import { instantOfTime, zonedAt } from "@terno/calendar/zoned";
 import { z } from "zod";
 import { AgentMistake, answer, failure, localTime, timeZone, type Session } from "../session";
 import { needs } from "./organize";
@@ -53,12 +53,8 @@ const minuteLocal = (wall: number) => formatLocal(wall).slice(0, 16);
 const dayOfWall = (wall: number) => Math.floor(wall / DAY_MS);
 const timeline = (zone: string) => zoneTimeline(zone) ?? zoneTimeline("UTC")!;
 
-/** A stored time as an instant (a date: its midnight in the user's zone; a floating time: in the user's zone). */
-export function instantOfTime(t: CalendarTime, zone: string): number {
-  if (t.kind === "date") return timeline(zone).instantOf(parseDate(t.date)! * DAY_MS);
-  const wall = parseLocal(t.local.length === 16 ? `${t.local}:00` : t.local)!;
-  return timeline(t.kind === "zoned" ? t.zone : zone).instantOf(wall);
-}
+/** A stored time as an instant (shared with the editor: `@terno/calendar/zoned`). */
+export { instantOfTime };
 
 
 /** An instant as the same kind of time as `like`, in its zone (an end beside its start). */

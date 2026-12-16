@@ -264,7 +264,7 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
     expect(t.google.events.get("e1")!.reminders).toEqual({ useDefault: true });
 
     const s1 = hits.find((h) => h.title === "Weekly")!.eventId;
-    await t.client.call("calendar.save", { id: s1, draft: t.draft({ title: "Weekly", start: { kind: "zoned", local: "2027-02-02T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-02T09:15", zone: "UTC" }, repeat: null }) });
+    await t.client.call("calendar.save", { id: s1, scope: "all", draft: t.draft({ title: "Weekly", start: { kind: "zoned", local: "2027-02-02T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-02T09:15", zone: "UTC" }, repeat: null }) });
     await until(async () => t.google.writes().filter((c) => c.method === "PATCH").length === 2);
     expect(t.google.writes().filter((c) => c.method === "PATCH")[1]!.body).toMatchObject({ recurrence: [] });
   });

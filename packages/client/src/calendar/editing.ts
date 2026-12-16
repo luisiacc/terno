@@ -4,6 +4,7 @@
 // a delete of an event whose guests were told asks whether to tell them. The host gives the cells and the words.
 
 import type { CalendarEventDraft, CalendarEventView, CalendarInstance, CalendarScope } from "@terno/core";
+import { instantOfTime } from "@terno/calendar/zoned";
 import { t } from "@terno/i18n";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
@@ -110,14 +111,23 @@ function withoutGuests(d: CalendarEventDraft): CalendarEventDraft {
   return rest;
 }
 const trimmed = (d: CalendarEventDraft): CalendarEventDraft => ({ ...d, title: d.title.trim() });
+/**
+ * The event as a save would compare it: its title as a save writes it (one stored with a space at its end, from a provider
+ * or a file, isn't a change: Astra's review of stage 5's phone tab, #6).
+ */
+const savedDraftOf = (e: CalendarEventView): CalendarEventDraft => trimmed(draftOf(e));
 
-/** What an opening holds that isn't saved yet (a new event: only once it has a title). */
-export const unsavedIn = (e: Editing): boolean => (e.event ? !sameDraft(trimmed(e.draft), draftOf(e.event)) : e.draft.title.trim() !== "");
+/**
+ * What an opening holds that isn't saved yet (a new event: only once it has a title). An event Terno can't change holds
+ * nothing to save: it closes as it is, never trying a save it would refuse.
+ */
+export const unsavedIn = (e: Editing): boolean => (e.event ? e.event.writable && !sameDraft(trimmed(e.draft), savedDraftOf(e.event)) : e.draft.title.trim() !== "");
 
 /** Stage 6: whether its guests were sent anything (a delete of the whole then asks whether to tell them). */
 const invited = (e: CalendarEventView) => e.invites !== null && e.invites.state !== "unsent";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const DAY_MS = 86_400_000;
 
 /** An instant as a wall time on a zone's clock (`YYYY-MM-DDTHH:mm`). */
 export function wallOfZone(ms: number, zone: string): string {
@@ -156,12 +166,16 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
   };
 
-  /** An Undo that takes a change back as the backend kept it (the event and its occurrences exactly as they were). */
-  const undoOf = (token: string | null) =>
+  /**
+   * An Undo that takes a change back as the backend kept it (the event and its occurrences exactly as they were). The opening
+   * it was made in goes (its fields are what was undone); another opened since stays, whatever Undo answers (Astra's review
+   * of stage 5's phone tab, #5: an Undo that found nothing to take back had closed it, what was typed there lost).
+   */
+  const undoOf = (token: string | null, session: number) =>
     token
       ? async () => {
           if (!(await host.rpc.call("calendar.undo", { token }))) host.error(t("calendar.undoGone"));
-          closeEditing();
+          if (get().editing?.session === session) closeEditing();
           await host.engine.refresh();
         }
       : null;
@@ -203,8 +217,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     const editing: Editing = { ...asked, ...(here ? { event: live.event, occurrenceKey: live.occurrenceKey, recurring: live.recurring } : savedIn.get(asked.session)), draft: asked.draft };
     const draft = guestsEdited ? trimmed(editing.draft) : withoutGuests(trimmed(editing.draft));
     if (!editing.event && !draft.title) return false;
-    // nothing changed (a blur, Enter again): nothing to save, nothing to ask
-    if (editing.event && sameDraft(draft, guestsEdited ? draftOf(editing.event) : withoutGuests(draftOf(editing.event)))) return true;
+    // nothing changed (a blur, Enter again), or nothing Terno can change: nothing to save, nothing to ask
+    if (editing.event && (!editing.event.writable || sameDraft(draft, guestsEdited ? savedDraftOf(editing.event) : withoutGuests(savedDraftOf(editing.event))))) return true;
     if (editing.recurring && editing.event && !scope) {
       // which occurrences can only be asked of the opening that shows
       if (here) set({ scopeAsk: { action: "save" } });
@@ -222,11 +236,13 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         const typed = s.editing.draft !== editing.draft;
         return { scopeAsk: null, editing: { ...s.editing, ...after, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
       });
-      host.said(t(before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token));
+      host.said(t(before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session));
       await host.engine.refresh();
       return true;
     } catch (e) {
       host.error(messageOf(e));
+      // (refused because the event changed meanwhile, made repeating elsewhere: the opening learns it, and asks next time)
+      if (here) void rereadOpen(editing);
       return false;
     }
   };
@@ -265,6 +281,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     const editing = get().editing;
     if (!editing?.event || editing.session !== session) return;
     const fresh = await host.rpc.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
+    const place = fresh && (await placeOf(editing, fresh));
     set((s) => {
       if (!fresh || s.editing?.session !== session || s.editing.event !== editing.event) return {};
       const base = draftOf(editing.event!) as unknown as Record<string, unknown>;
@@ -272,8 +289,29 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const now = s.editing.draft as unknown as Record<string, unknown>;
       const keys = new Set([...Object.keys(base), ...Object.keys(next), ...Object.keys(now)]);
       const merged = Object.fromEntries([...keys].map((k) => [k, JSON.stringify(now[k] ?? null) === JSON.stringify(base[k] ?? null) ? next[k] : now[k]]).filter(([, v]) => v !== undefined));
-      return { editing: { ...s.editing, event: fresh, draft: merged as unknown as CalendarEventDraft } };
+      return { editing: { ...s.editing, ...place, event: fresh, draft: merged as unknown as CalendarEventDraft } };
     });
+  };
+
+  /**
+   * The open event's place in a series, as it is now (Astra's review of stage 5's phone tab, #1): one made repeating
+   * elsewhere since it was opened asks which occurrences a change reaches (on the occurrence that was open, found by its
+   * time), and one that stopped repeating no longer asks. A whole series is never changed or deleted unasked.
+   */
+  const placeOf = async (was: Editing, fresh: CalendarEventView): Promise<Pick<Editing, "recurring" | "occurrenceKey">> => {
+    const recurring = inSeries(fresh);
+    if (recurring === was.recurring) return { recurring, occurrenceKey: was.occurrenceKey };
+    if (!recurring) return { recurring, occurrenceKey: fresh.recurrenceId === "" ? null : was.occurrenceKey };
+    if (was.occurrenceKey !== null || !fresh.rrule || !was.event) return { recurring, occurrenceKey: was.occurrenceKey };
+    const at = instantOfTime(was.event.start, host.zone());
+    try {
+      const near = await host.rpc.call("calendar.range", { fromMs: at - DAY_MS, toMs: at + DAY_MS, calendarIds: [fresh.calendarId] });
+      const nearest = near.filter((i) => i.eventId === fresh.id).sort((a, b) => Math.abs(a.startMs - at) - Math.abs(b.startMs - at))[0];
+      return { recurring, occurrenceKey: nearest?.occurrenceKey ?? null };
+    } catch {
+      // (not found: the question still comes, and "this one" is refused by the backend rather than reach them all)
+      return { recurring, occurrenceKey: null };
+    }
   };
 
   const deleteEditing = async (scope?: CalendarScope, tell?: boolean): Promise<void> => {
@@ -300,10 +338,12 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     try {
       const { undo: token } = await host.rpc.call("calendar.delete", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined });
       closeEditing();
-      host.said(t("calendar.deleted", { title: event.title || t("calendar.untitled") }), undoOf(token));
+      host.said(t("calendar.deleted", { title: event.title || t("calendar.untitled") }), undoOf(token, editing.session));
       await host.engine.refresh();
     } catch (e) {
       host.error(messageOf(e));
+      // (refused because it was made repeating elsewhere: the opening learns it, and asks which ones next time)
+      void rereadOpen(editing);
     }
   };
 

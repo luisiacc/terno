@@ -94,6 +94,7 @@ const EXTEND_AHEAD_MS = 180 * 86_400_000;
 
 const invalid = () => new RpcError("BAD_REQUEST", L("calendar.refused.invalid"));
 const gone = () => new RpcError("NOT_FOUND", L("calendar.refused.gone"));
+const whichOccurrences = () => new RpcError("STALE", L("calendar.refused.whichOccurrences"));
 
 const writable = (c: CalendarRecord) => c.source === "local" && (c.access === "owner" || c.access === "writer");
 
@@ -1058,6 +1059,9 @@ export class CalendarService {
       return (await store.writeEvents([withInstances(alone, [], now)], [target.id]))[0]!;
     }
 
+    // a series changed with no word of which occurrences: the editor took it for one event (made repeating elsewhere since
+    // it opened), and a whole series is never rewritten unasked (Astra's review of stage 5's phone tab, #1)
+    if (series && !p.scope) throw whichOccurrences();
     // "this" with no occurrence to name would reach them all (Astra review #6)
     if (series && p.scope === "this" && target.recurrenceId === "" && !p.occurrenceKey) throw invalid();
     // one occurrence of a series: its override, written with the master's instances (without its slot) at once
@@ -1136,6 +1140,8 @@ export class CalendarService {
         // the whole family is what it was before (its siblings unchanged, so nothing of theirs is sent)
         return this.remember(family, []);
       }
+      // a series deleted with no word of which occurrences: never all of them unasked (Astra's review of stage 5's phone tab, #1)
+      if (master && !p.scope) throw whichOccurrences();
       // "this" with no occurrence to name would delete them all (Astra review #6)
       if (master && p.scope === "this" && target.recurrenceId === "" && !p.occurrenceKey) throw invalid();
       if (master && p.scope === "this" && (target.recurrenceId !== "" || p.occurrenceKey)) {
