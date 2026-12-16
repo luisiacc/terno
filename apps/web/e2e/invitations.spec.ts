@@ -9,7 +9,7 @@ import { parseRaw } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
 import { axeBothModes, expect, scenario, selectThread, test, type CapturedMail } from "./fixtures";
 
-test.use({ backendOptions: { smtpCapture: true } });
+test.use({ tips: true, backendOptions: { smtpCapture: true } });
 
 const bytes = (ics: string) => new TextEncoder().encode(ics);
 const part = (ics: string) => ({ filename: "invite.ics", mime: "text/calendar", size: bytes(ics).length, bytes: bytes(ics) });
@@ -31,12 +31,29 @@ test("an invitation's line: answered by email where that counts", async ({ app: 
   // a long designed invitation, read in the full view
   const tall = `<div>${Array.from({ length: 1400 }, (_, i) => `<p style="margin:0;height:20px">Agenda item ${i}</p>`).join("")}</div>`;
   const tThread = await deliver(icloud.id, icloud.email, "inv-tall", "Offsite agenda", tall);
+  const { touched: [note] } = await store.sync.ingest([
+    msg({ accountId: icloud.id, subject: "Invitation notes", from: { name: "Ana Ruiz", email: "ana.ruiz@example.org" } }),
+  ], { applyFilters: false, now: Date.now(), classifier: null });
   await page.reload();
   const card = page.getByTestId("invitation-card");
 
   await scenario("iCloud: when, then Accept sends a REPLY to the organizer and the line keeps the answer", async () => {
-    await selectThread(page, iThread, 'subject:"Roadmap review"');
+    // A tip never opens over the search field. Pick the invitation from the focused list.
+    await selectThread(page, note!, 'from:ana.ruiz@example.org subject:Invitation');
+    await page.locator(`[data-testid=thread-row][data-thread-id="${iThread}"]`).click();
     await expect(card).toHaveCount(1);
+    const tip = page.getByTestId("tip-calendar-invitation");
+    await expect(tip).toContainText("Keep invitations in Calendar");
+    if (process.env.CALENDAR_SHOTS) {
+      await page.screenshot({ path: `${process.env.CALENDAR_SHOTS}/tip-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await page.screenshot({ path: `${process.env.CALENDAR_SHOTS}/tip-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await axeBothModes(page, "[data-testid=tip-calendar-invitation]");
+    await tip.getByTestId("tip-done").click();
+    await expect(tip).toHaveCount(0);
     // 16:00 in Madrid is 9:00 in Mexico City (the page's zone): the reader's time, said to be theirs (the body may say 16:00)
     await expect(card.getByTestId("invitation-when")).toHaveText(/^Mon, Mar 1, 2027, 9:00\s–\s10:00\sAM · your time$/);
     // what, where and who are the body's to say
@@ -62,6 +79,7 @@ test("an invitation's line: answered by email where that counts", async ({ app: 
     await page.getByTestId("message-toggle").first().click();
     await expect(card.getByTestId("invitation-accepted")).toHaveAttribute("aria-pressed", "true");
     await expect(card.getByTestId("invitation-note")).toHaveCount(0);
+    await expect(tip).toHaveCount(0);
   });
 
   await scenario("a change of mind sends another answer; the same one again sends nothing", async () => {
@@ -93,9 +111,9 @@ test("an invitation's line: answered by email where that counts", async ({ app: 
     await selectThread(page, newer, 'subject:"Offsite agenda"');
     await expect(card.filter({ has: page.getByRole("group", { name: "Your answer" }) })).toHaveCount(1);
     await selectThread(page, tThread, 'subject:"Offsite agenda"');
-    // answered, it folds under the answer
     await expect(page.getByTestId("message")).toHaveCount(2);
-    await page.getByRole("button", { name: "Expand all", exact: true }).click();
+    const original = page.getByTestId("message-toggle").first();
+    if (await original.getAttribute("aria-expanded") === "false") await original.click();
     const old = card.filter({ hasText: "This invitation was updated. Answer the newest one." });
     await expect(old).toHaveCount(1);
     await expect(old.getByRole("group", { name: "Your answer" })).toHaveCount(0);
