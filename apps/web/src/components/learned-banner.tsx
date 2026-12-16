@@ -17,7 +17,8 @@ export { LEARNED_H };
  * conversation archived moves no count), and after a reconnect; renders nothing (its own renders stay its own).
  */
 export function LearnedSource() {
-  const view = useApp((s) => s.view);
+  // (plan 483: a category's list is an Inbox too, but the offers are the Inbox's own)
+  const view = useApp((s) => (s.categoryId === null ? s.view : null));
   const query = useApp((s) => s.query);
   const counts = useApp((s) => s.counts);
   const hushed = useOffer((s) => s.hushed);
@@ -45,7 +46,7 @@ export function LearnedSource() {
 
 /** The offer to show, and the room it takes above the rows: none in a search or another mailbox. */
 export function useLearnedProposal() {
-  const here = useApp((s) => s.view === "inbox" && !s.query);
+  const here = useApp((s) => s.view === "inbox" && s.categoryId === null && !s.query);
   const proposal = useOffer(offerOf);
   const height = useOffer((s) => s.height);
   return { proposal: here ? proposal : null, height };

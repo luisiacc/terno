@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { activeFilter, isUnreadOnly, LEGACY_FILTERS, offeredFilters, offersFilter, LEGACY_KEY, loadListFilters, mailboxKey, MAX_KEYS, parseLegacy, parseStored, saveListFilters, STORAGE_KEY, supportedFilters, withFilter } from "./unread-filter";
+import { LIST_FILTERS } from "@terno/core";
+import { activeFilter, filterHome, inCategoryArchive, isUnreadOnly, LEGACY_FILTERS, offeredFilters, offersFilter, LEGACY_KEY, loadListFilters, mailboxKey, MAX_KEYS, parseLegacy, parseStored, saveListFilters, STORAGE_KEY, supportedFilters, withFilter } from "./unread-filter";
 
 const inbox = { view: "inbox" as const, accountId: null, categoryId: null, reviewCategoryId: null };
 
@@ -37,7 +38,7 @@ describe("the quick filter's state (plan 12's unread filter, generalized in plan
     expect(parseStored(null)).toEqual(new Map());
     expect(parseStored("{")).toEqual(new Map());
     expect(parseStored('{"inbox||":"unread"}')).toEqual(new Map());
-    expect(parseStored(JSON.stringify([["inbox||", "unread"], ["x", "friends"], ["", "unread"], ["y".repeat(1101), "unread"], ["all||7", "starred"], "z"]))).toEqual(new Map([["inbox||", "unread"], ["all||7", "starred"]]));
+    expect(parseStored(JSON.stringify([["inbox||", "unread"], ["x", "friends"], ["", "unread"], ["y".repeat(1101), "unread"], ["all||7", "starred"], "z"]))).toEqual(new Map([["inbox||", "unread"], ["inbox||7", "starred"]]));
     expect(loadListFilters({ getItem: () => { throw new Error("SecurityError"); } })).toEqual(new Map());
     expect(() => saveListFilters(new Map([["a", "unread"]]), { setItem: () => { throw new Error("QuotaExceededError"); } })).not.toThrow();
   });
@@ -52,13 +53,13 @@ describe("the quick filter's state (plan 12's unread filter, generalized in plan
   });
 
   it("carries plan 12's unread filters over the first time, then reads its own", () => {
-    expect(parseLegacy(JSON.stringify(["inbox||", 3, "all||7"]))).toEqual(new Map([["inbox||", "unread"], ["all||7", "unread"]]));
+    expect(parseLegacy(JSON.stringify(["inbox||", 3, "all||7"]))).toEqual(new Map([["inbox||", "unread"], ["inbox||7", "unread"]]));
     const store = new Map<string, string>([[LEGACY_KEY, '["inbox||"]']]);
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     expect(loadListFilters(storage)).toEqual(new Map([["inbox||", "unread"]]));
     saveListFilters(new Map([["inbox||", "attachments"], ["all||7", "starred"]]), storage);
     expect(store.get(STORAGE_KEY)).toBe('[["inbox||","attachments"],["all||7","starred"]]');
-    expect(loadListFilters(storage)).toEqual(new Map([["inbox||", "attachments"], ["all||7", "starred"]]));
+    expect(loadListFilters(storage)).toEqual(new Map([["inbox||", "attachments"], ["inbox||7", "starred"]]));
   });
 
   it("offers what the backend knows: an older one (no list) knows plan 15's three, and a remembered People reads as none there (Codex R12)", () => {
@@ -87,5 +88,28 @@ describe("the quick filter's state (plan 12's unread filter, generalized in plan
   it("plan 395 (Codex code review round 2): a search from Sent never brings back the Unread remembered there", () => {
     const remembered = new Map([["sent||", "unread" as const]]);
     expect(activeFilter({ ...inbox, view: "sent", query: "invoice", listFilters: remembered } as Parameters<typeof activeFilter>[0])).toBeUndefined();
+  });
+});
+
+describe("plan 483: a category's Inbox and its Archived", () => {
+  const category = { ...inbox, categoryId: 7 };
+  const archived = { ...category, view: "archive" as const };
+
+  it("Archived is a choice of its own: nothing filters it, and its controls offer the Inbox's filters", () => {
+    expect(inCategoryArchive(archived)).toBe(true);
+    expect(inCategoryArchive(category)).toBe(false);
+    // the plain Archive and a category's Review are no category's Archived
+    expect(inCategoryArchive({ ...inbox, view: "archive" })).toBe(false);
+    expect(inCategoryArchive({ ...archived, reviewCategoryId: 7 })).toBe(false);
+    expect(offersFilter(archived, "unread")).toBe(false);
+    expect(activeFilter({ ...archived, listFilters: new Map([["archive||7", "starred" as const]]) })).toBeUndefined();
+    expect(offeredFilters(archived, LIST_FILTERS)).toEqual(offeredFilters(category, LIST_FILTERS));
+    expect(filterHome(archived).view).toBe("inbox");
+    expect(filterHome({ ...inbox, view: "archive" }).view).toBe("archive");
+  });
+
+  it("a category's remembered filter follows it from All Mail to its Inbox; All Mail's and a folder's stay", () => {
+    const stored = JSON.stringify([["all||7", "unread"], ["all|2|9", "starred"], ["all||", "attachments"], ["all|2||Work", "unread"], ["inbox||", "people"]]);
+    expect([...parseStored(stored)]).toEqual([["inbox||7", "unread"], ["inbox|2|9", "starred"], ["all||", "attachments"], ["all|2||Work", "unread"], ["inbox||", "people"]]);
   });
 });

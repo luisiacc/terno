@@ -81,8 +81,8 @@ export async function addToCategory(categoryId: number, threadIds: readonly numb
   // into a category hidden from the Inbox on screen: the rows leave once it's done (a refusal keeps your place, Codex review)
   const leaves = leavesInbox(categoryId);
   patch(fresh, categoryId, true);
-  // the sidebar count moves in the same frame; the backend's counts event confirms it
-  const unread = fresh.filter((id) => rowOf(id)?.unread).length;
+  // the sidebar count moves in the same frame; the backend's counts event confirms it (plan 483: it counts the Inbox's)
+  const unread = fresh.filter((id) => counted(rowOf(id))).length;
   const bumped = unread ? bumpUnread({ [categoryId]: unread }) : null;
   try {
     const res = await client.call("categories.addThreads", { categoryId, threadIds: ids, source: options.source ?? "picker" });
@@ -119,7 +119,7 @@ export async function moveToCategory(categoryId: number, threadIds: readonly num
   for (const id of ids) for (const c of listRow(id)?.categoryIds ?? []) if (c !== categoryId) left.add(c);
   for (const id of ids) {
     const t = listRow(id);
-    if (!t?.unread) continue;
+    if (!counted(t)) continue;
     for (const c of t.categoryIds) if (c !== categoryId) delta[c] = (delta[c] ?? 0) - 1;
     if (!t.categoryIds.includes(categoryId)) delta[categoryId] = (delta[categoryId] ?? 0) + 1;
   }
@@ -172,6 +172,9 @@ export async function addScopeToCategory(categoryId: number, sel: ScopeSelection
 
 /** The optimistic change of categories' unread counts (by category id). */
 type Bump = Record<number, number>;
+
+/** Plan 483: a thread a category's unread count counts: unread, in the Inbox (its list; absent: an older backend's, counted) */
+const counted = (t: { unread: boolean; inInbox?: boolean } | null | undefined): t is { unread: boolean; inInbox?: boolean } => !!t?.unread && t.inInbox !== false;
 
 function bumpUnread(delta: Bump): Bump {
   const counts = getApp().counts;

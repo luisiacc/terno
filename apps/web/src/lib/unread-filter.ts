@@ -48,15 +48,32 @@ export function supportedFilters(said: readonly unknown[] | undefined): readonly
  * nor Starred in Starred. A search from there follows the same rule: it inherits the mailbox's filter (plan 12), and a
  * hidden one coming back in a search would filter what nothing on screen says is filtered.
  */
-export function offersFilter(m: Pick<Mailbox, "view" | "folder">, filter: ListFilter): boolean {
+export function offersFilter(m: Pick<Mailbox, "view" | "folder"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>, filter: ListFilter): boolean {
+  // plan 483: a category's Archived is a choice beside its filters, not filtered (choosing one goes back to its Inbox)
+  if (inCategoryArchive(m)) return false;
   const view = m.folder ? null : m.view;
   return !(filter === "unread" && view === "sent") && !(filter === "starred" && view === "starred");
 }
 
-/** The filters this mailbox offers, of those the backend knows, in their order (the header's, the palette's). */
-export function offeredFilters(m: Pick<Mailbox, "view" | "folder">, supported: readonly ListFilter[]): ListFilter[] {
-  return supported.filter((f) => offersFilter(m, f));
+/**
+ * The filters this mailbox's controls offer, of those the backend knows, in their order (the header's, the palette's):
+ * from a category's Archived, its Inbox's (plan 483: choosing one goes there).
+ */
+export function offeredFilters(m: Pick<Mailbox, "view" | "folder"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>, supported: readonly ListFilter[]): ListFilter[] {
+  const home = filterHome(m);
+  return supported.filter((f) => offersFilter(home, f));
 }
+
+/** Where a filter chosen here applies: the mailbox, or (plan 483) a category's Inbox from its Archived. */
+export function filterHome<M extends Pick<Mailbox, "view"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>>(m: M): M {
+  return inCategoryArchive(m) ? { ...m, view: "inbox" } : m;
+}
+
+/** Plan 483: a category's list is its Inbox; can it show its Archived instead (a category, not its Review)? */
+export const archivable = (m: Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>): boolean => m.categoryId != null && m.reviewCategoryId == null;
+
+/** Plan 483: the list is a category's Archived. */
+export const inCategoryArchive = (m: Pick<Mailbox, "view"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>): boolean => archivable(m) && m.view === "archive";
 
 /**
  * The current list's filter, if any. "Revisar" (a category's suggestions) and
@@ -84,18 +101,21 @@ export function parseStored(raw: string | null): Map<string, ListFilter> {
     const v: unknown = raw === null ? [] : JSON.parse(raw);
     if (!Array.isArray(v)) return new Map();
     const pairs = v.filter((p): p is [string, ListFilter] => Array.isArray(p) && p.length === 2 && goodKey(p[0]) && isListFilter(p[1]));
-    return new Map(pairs.slice(-MAX_KEYS));
+    return new Map(pairs.slice(-MAX_KEYS).map(([k, f]) => [categoryInboxKey(k), f]));
   } catch {
     return new Map();
   }
 }
+
+/** Plan 483: a category's list was its All Mail ("all|account|category"), and is its Inbox: its filter goes with it. */
+const categoryInboxKey = (k: string): string => (/^all\|\d*\|\d+$/.test(k) ? `inbox${k.slice(3)}` : k);
 
 /** plan 12's list of keys whose unread filter was on */
 export function parseLegacy(raw: string | null): Map<string, ListFilter> {
   try {
     const v: unknown = raw === null ? [] : JSON.parse(raw);
     if (!Array.isArray(v)) return new Map();
-    return new Map(v.filter(goodKey).slice(-MAX_KEYS).map((k) => [k, "unread" as const]));
+    return new Map(v.filter(goodKey).slice(-MAX_KEYS).map((k) => [categoryInboxKey(k), "unread" as const]));
   } catch {
     return new Map();
   }

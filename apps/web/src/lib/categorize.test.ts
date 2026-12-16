@@ -58,6 +58,14 @@ describe("addToCategory: unread counts", () => {
     expect(getApp().counts.categoryUnread[CAT]).toBe(6);
   });
 
+  it("plan 483: an archived unread conversation isn't counted (the category's count is its Inbox's)", async () => {
+    const items = [row(1, true), { ...row(2, true), inInbox: false }, row(3, false)];
+    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])) });
+    fake.handlers["categories.addThreads"] = async () => ({ added: 3, addedIds: [1, 2, 3], batchId: 1 });
+    await addToCategory(CAT, [1, 2, 3]);
+    expect(getApp().counts.categoryUnread[CAT]).toBe(5);
+  });
+
   it("a rejected add takes the bump back and re-reads the real counts", async () => {
     let release!: () => void;
     const countsAsked = new Promise<void>((r) => (release = r));

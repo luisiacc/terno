@@ -29,7 +29,9 @@ export function parsePlace(v: unknown): Place | null {
   if (![p.accountId, p.categoryId, p.reviewCategoryId, p.soloAccountId].every(id)) return null;
   if (!(p.folder === null || typeof p.folder === "string") || !(p.gmailTab === null || typeof p.gmailTab === "string") || !(p.spaceId === null || typeof p.spaceId === "string")) return null;
   if (![p.reminders, p.followups, p.putAway, p.today, p.people].every((b) => typeof b === "boolean")) return null;
-  return placeOf(p as unknown as Place);
+  // plan 483: a category is its Inbox or its Archived (an entry from before was its All Mail: its Inbox now)
+  const place = placeOf(p as unknown as Place);
+  return place.categoryId !== null && place.view !== "archive" ? { ...place, view: "inbox" } : place;
 }
 
 type Validity = Pick<AppState, "accounts" | "categories" | "folders" | "spaces" | "settings" | "devAi">;

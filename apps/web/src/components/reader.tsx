@@ -58,7 +58,7 @@ import { formatNumber, t } from "@terno/i18n";
 import { fullDate, listDate, messageDate, messageTime } from "~/lib/format";
 import { SenderAvatar } from "./sender-avatar";
 import { iconsAllowedForThread } from "~/lib/sender-icons";
-import { chooseOpenThread, inSeparateTab, setApp, useApp } from "~/state/app";
+import { chooseOpenThread, inSeparateTab, ownList, setApp, useApp } from "~/state/app";
 import { hydrateSelectedThread, isRapidSelection, registerRapidHydrationFlush, useThread, useThreadGone } from "~/state/threads";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { copyThreadText } from "~/lib/copy-thread";
@@ -1490,6 +1490,8 @@ function ReaderContent() {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const open = selectedId !== null;
   const searching = useApp((s) => s.query.trim() !== "" && s.reviewCategoryId === null);
+  // plan 483: an Archive list (a category's Archived too), where Archive would do nothing and Move to Inbox is the way back
+  const archiveList = useApp((s) => s.view === "archive" && s.query.trim() === "" && s.reviewCategoryId === null && !ownList(s));
   const previewing = useApp((s) => s.actionPreview !== null);
   const bodyMarks = useBodyMatch();
   const finding = useFinding();
@@ -1560,7 +1562,7 @@ function ReaderContent() {
         )}
         {page && <ToolbarDivider />}
         <div className="flex items-center gap-0.5" role="group" aria-label={t("reader.group.organize")}>
-        {thread?.inTrash || thread?.inSpam ? (
+        {thread?.inTrash || thread?.inSpam || (archiveList && thread && !thread.inInbox) ? (
           <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => (placedHere && !thread.inSpam ? keepFocusThrough(() => backToInbox([{ threadId: thread.id, at: placedHere.at }])) : act(thread.inSpam ? "notSpam" : "moveToInbox"))} data-testid="action-inbox">
             <Inbox />
           </IconButton>

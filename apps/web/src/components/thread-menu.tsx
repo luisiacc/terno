@@ -746,6 +746,9 @@ function MenuItems() {
   const searchPlaces = searching && !scope ? placeActions(rows, tabbedTest()) : null;
   // plan 86: Gmail's tabs. Out of one into the Inbox; into one, for rows of accounts that keep them apart
   const gmailTab = useApp((s) => s.gmailTab);
+  // plan 483: a category's list is its Inbox, but the Inbox's tab moves are the plain Inbox's (and a Gmail tab's) alone
+  // alone (a search in a category goes by its rows' places, as before)
+  const inCategory = useApp((s) => s.categoryId !== null && s.query.trim() === "");
   const accounts = useApp((s) => s.accounts);
   const tabbed = scope ? [] : rows.filter((r) => inSeparateTab(r, accounts)).map((r) => r.id);
   const tabbable = !scope && rows.length > 0 && rows.every((r) => { const a = accounts.find((x) => x.id === r.accountId); return !!a && separatesTabs(a) && r.inInbox !== false && !r.inTrash && !r.inSpam; });
@@ -782,7 +785,7 @@ function MenuItems() {
   const overrideTo = !overrideAccount || !hasTab(overrideAccount.kind, "other") || !separatesTabs(overrideAccount) || searching
     ? null
     : gmailTab === "other" || rows.every((r) => r.tab === TAB_CODE.other) ? ("focused" as const)
-    : view === "inbox" && gmailTab === null && rows.every((r) => (r.tab ?? 0) === 0 && r.inInbox !== false && !r.onlyYours) ? ("other" as const) : null;
+    : view === "inbox" && gmailTab === null && !inCategory && rows.every((r) => (r.tab ?? 0) === 0 && r.inInbox !== false && !r.onlyYours) ? ("other" as const) : null;
   const filedIn = sender ? categories.filter((c) => rows.some((r) => r.categoryIds.includes(c.id))) : [];
   const reply = (mode: "reply" | "replyAll" | "forward") => {
     if (!single) return;
@@ -829,7 +832,7 @@ function MenuItems() {
   const archivable = triage.some((it) => it.testId === "menu-archive");
   const moves = [
     ...(archivable ? wayBack : []),
-    ...(!searchPlaces && view === "inbox" && (gmailTab !== null || tabbed.length > 0) ? [{ icon: <Inbox />, label: t("actions.moveToInbox"), testId: "menu-inbox", onClick: () => run("moveToInbox") }] : []),
+    ...(!searchPlaces && view === "inbox" && !inCategory && (gmailTab !== null || tabbed.length > 0) ? [{ icon: <Inbox />, label: t("actions.moveToInbox"), testId: "menu-inbox", onClick: () => run("moveToInbox") }] : []),
     ...(intoTab("promotions") ? [{ icon: <Tag />, label: t("actions.toPromotions"), testId: "menu-to-promotions", onClick: () => runTab("toPromotions") }] : []),
     ...(intoTab("social") ? [{ icon: <Users />, label: t("actions.toSocial"), testId: "menu-to-social", onClick: () => runTab("toSocial") }] : []),
     ...(intoTab("other") ? [{ icon: <Mails />, label: t("actions.toOther"), testId: "menu-to-other", onClick: () => runTab("toOther") }] : []),

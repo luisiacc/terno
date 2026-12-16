@@ -15,7 +15,8 @@ import { ListLead } from "./learned-banner";
  * as seen. Renders nothing.
  */
 export function PutAwaySource() {
-  const inbox = useApp((s) => s.view === "inbox" && !s.query && !s.putAway);
+  // (plan 483: a category's Inbox shows no line: it isn't asked for there)
+  const inbox = useApp((s) => s.view === "inbox" && s.categoryId === null && !s.query && !s.putAway);
   const putAway = useApp((s) => s.putAway);
   useEffect(() => {
     if (inbox) void refreshNotice();

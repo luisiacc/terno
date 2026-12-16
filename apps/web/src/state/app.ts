@@ -437,7 +437,8 @@ export function navigate(to: { view?: View; accountId?: number | null; categoryI
       putAway,
       today,
       people,
-      view: folder || own ? ("all" as const) : gmailTab ? ("inbox" as const) : (to.view ?? (to.categoryId ? ("all" as const) : s.view)),
+      // plan 483: a category is its Inbox, or its Archived when asked for (never All Mail: archiving there takes it away)
+      view: folder || own ? ("all" as const) : gmailTab ? ("inbox" as const) : to.categoryId ? (to.view === "archive" ? ("archive" as const) : ("inbox" as const)) : (to.view ?? s.view),
       // (plan 287: People in a focused account is that account's; the other lists are every account's, leaving the focus)
       accountId: people ? s.soloAccountId : own ? null : to.accountId === undefined ? s.accountId : to.accountId,
       categoryId: folder || own || gmailTab || to.categoryId === undefined ? null : to.categoryId,
