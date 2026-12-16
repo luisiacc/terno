@@ -30,7 +30,7 @@ import { saveFinished, WhatMattersOptions } from "./options";
 import { DoneButton, LaterButton } from "./task-menus";
 import { SenderAvatar } from "../sender-avatar";
 import { TodayLine } from "./today-line";
-import { ClearSky } from "./clear-sky";
+import { ClearSky, riseSun } from "./clear-sky";
 
 /** The feed's rows, what Coming up's disclosure shows more of (its rows join the feed there: no panel of its own) */
 export const FEED_ROWS_ID = "wm-feed-rows";
@@ -82,6 +82,14 @@ export const LEFT_EDGE = "pl-8";
 
 /** Plan 222: nothing missed, due today or waiting on you, by an answer (never the empty state before the first one). */
 const clearOf = (s: Pick<ReturnType<typeof useToday.getState>, "answered" | "counts">): boolean => s.answered && todayBadge(s.counts) === 0;
+
+/** whether `el` shows in the scrolled pane's view, any of it (by their boxes; none laid out, as in a test: yes) */
+function inPane(el: Element, pane: HTMLElement | null): boolean {
+  if (!pane) return false;
+  const [r, v] = [el.getBoundingClientRect(), pane.getBoundingClientRect()];
+  if (v.height === 0) return true;
+  return r.bottom > v.top && r.top < v.bottom;
+}
 
 export function WhatMattersFeed() {
   const items = useList((s) => s.items);
@@ -227,13 +235,22 @@ export function WhatMattersFeed() {
 
   // plan 222 (plan 198's arrival): an answer that something needed you, then one that nothing does (the last item done) while
   // the feed is on screen: the horizon heading the rows settles in, once, before paint (never as its row is drawn again
-  // by scrolling); navigated to, or the first answer, it's simply there. The empty feed's has plan 198's own.
+  // by scrolling), and its sun rises (plan 480); navigated to, or the first answer, it's simply there. The empty feed's has plan 198's own.
   const busy = useToday((s) => s.answered && todayBadge(s.counts) > 0);
-  const wasBusy = useRef(busy);
+  // plan 480 (Codex's critique, 1): what it said, and for which list: another space's first answer (its counts and its
+  // rows land in one commit) is never a clearing of the last one's
+  const answerOf = useList((s) => s.itemsKey);
+  const was = useRef({ busy, of: answerOf });
   useLayoutEffect(() => {
-    if (clear && wasBusy.current) arrive(scrollRef.current?.querySelector("[data-index] [data-testid=wm-clear]") ?? null, { spring: true, inPlace: true });
-    wasBusy.current = busy;
-  }, [clear, busy]);
+    if (clear && was.current.busy && was.current.of === answerOf) {
+      const sky = scrollRef.current?.querySelector("[data-index] [data-testid=wm-clear]") ?? null;
+      arrive(sky, { spring: true, inPlace: true });
+      // plan 480: and the sun comes up, where it's seen (critique, 2): the window shown, the feed not under a page or the
+      // digest, the horizon in the pane's view (a virtual row can be drawn out of it). Unseen, it's simply there after
+      if (sky && document.visibilityState === "visible" && !sky.closest("[inert]") && inPane(sky, scrollRef.current)) riseSun(sky);
+    }
+    was.current = { busy, of: answerOf };
+  }, [clear, busy, answerOf]);
 
   const virtualItems = virtualizer.getVirtualItems();
   // plan 210: the history's next page as the feed nears its end, as the Inbox's (the list keeps its cursor). Iteration 4

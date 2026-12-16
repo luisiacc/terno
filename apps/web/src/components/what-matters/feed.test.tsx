@@ -9,6 +9,9 @@ vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect()
 vi.stubGlobal("IntersectionObserver", class { constructor(private cb: (e: { isIntersecting: boolean }[]) => void) {} observe() { this.cb([{ isIntersecting: true }]); } unobserve() {} disconnect() {} });
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})), on: () => () => {} } }));
+// plan 480: the sunrise as the feed asks for it (clear-sky.test plays it)
+const rose = vi.hoisted(() => ({ skies: [] as (Element | null)[] }));
+vi.mock("./clear-sky", async (actual) => ({ ...(await actual<typeof import("./clear-sky")>()), riseSun: (el: Element | null) => void rose.skies.push(el) }));
 
 const { WhatMattersFeed } = await import("./feed");
 const { drawn } = await import("@terno/client/feed");
@@ -120,6 +123,88 @@ describe("plan 222: an empty, clear What matters", () => {
       expect(localStorage.getItem("terno.whatMatters.clearDays")).toBeNull();
       act(() => root.unmount());
     }
+  });
+
+  it("plan 480: the sun rises once as the last thing that needed you goes while the feed is open, never on the first answer", async () => {
+    rose.skies = [];
+    // (the horizon's own arrival plays too: WAAPI, which jsdom hasn't)
+    Element.prototype.getAnimations = () => [];
+    Element.prototype.animate = (() => ({})) as unknown as Element["animate"];
+    useList.setState({ items: [], loading: false });
+    // mounted before any answer; the first one says nothing needs you: drawn still (Codex code review, 2)
+    useToday.setState({ rows: [], answered: false, answeredDay: null, counts: zero, comingUp: 0, moments: [] });
+    const root = await draw();
+    await act(async () => useToday.setState({ answered: true, answeredDay: dayKeyOf(Date.now()) }));
+    expect(host.querySelector("[data-testid=wm-clear]")).not.toBeNull();
+    expect(rose.skies).toEqual([]);
+    await act(async () => useToday.setState({ counts: { ...zero, today: 1 } }));
+    await act(async () => useToday.setState({ counts: zero }));
+    expect(rose.skies.length).toBe(1);
+    expect(rose.skies[0]?.getAttribute("data-testid")).toBe("wm-clear");
+    // another clear answer, fresh rows and counts: still clear, no second sunrise
+    await act(async () => useToday.setState({ rows: [{ id: "digest", threadId: 0 }] as never, counts: { ...zero }, comingUp: 1 }));
+    expect(rose.skies.length).toBe(1);
+    act(() => root.unmount());
+  });
+
+  it("plan 480 (Codex code review, 3): only in sight: the horizon inside the feed's pane rises; scrolled out of it, or the window hidden, it's simply there", async () => {
+    Element.prototype.getAnimations = () => [];
+    Element.prototype.animate = (() => ({})) as unknown as Element["animate"];
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 800, width: 800, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    let skyTop = 200;
+    const real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute("data-keep-scroll")) return rect(0, 600);
+      if (this.getAttribute("data-testid") === "wm-clear") return rect(skyTop, 210);
+      return real.call(this);
+    };
+    let hidden = false;
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
+    const clearing = async () => {
+      rose.skies = [];
+      useList.setState({ items: [], loading: false });
+      useToday.setState({ rows: [], answered: true, answeredDay: dayKeyOf(Date.now()), counts: { ...zero, today: 1 }, comingUp: 0, moments: [] });
+      const root = await draw();
+      await act(async () => useToday.setState({ counts: zero }));
+      act(() => root.unmount());
+      return rose.skies.length;
+    };
+    try {
+      expect(await clearing()).toBe(1);
+      // drawn by the virtualizer's overscan, below the pane's bottom
+      skyTop = 700;
+      expect(await clearing()).toBe(0);
+      skyTop = 200;
+      hidden = true;
+      expect(await clearing()).toBe(0);
+    } finally {
+      Element.prototype.getBoundingClientRect = real;
+      visibility.mockRestore();
+    }
+  });
+
+  it("plan 480 (Codex's critique): another space's first answer isn't a clearing, and under a page it's simply there", async () => {
+    rose.skies = [];
+    Element.prototype.getAnimations = () => [];
+    Element.prototype.animate = (() => ({})) as unknown as Element["animate"];
+    useList.setState({ items: [], loading: false, itemsKey: "today:work" });
+    useToday.setState({ rows: [], answered: true, answeredDay: dayKeyOf(Date.now()), counts: { ...zero, today: 1 }, comingUp: 0, moments: [] });
+    const root = await draw();
+    // the space switched: its list and its counts come in one commit
+    await act(async () => {
+      useList.setState({ itemsKey: "today:home" });
+      useToday.setState({ counts: zero });
+    });
+    expect(rose.skies).toEqual([]);
+    act(() => root.unmount());
+    // busy, then done while the feed is under a page (inert)
+    host.setAttribute("inert", "");
+    useToday.setState({ counts: { ...zero, today: 1 } });
+    const covered = await draw();
+    await act(async () => useToday.setState({ counts: zero }));
+    expect(rose.skies).toEqual([]);
+    host.removeAttribute("inert");
+    act(() => covered.unmount());
   });
 
   it("Codex code review: an answer for another day (yesterday's, before midnight's reload) counts nothing", async () => {

@@ -2,6 +2,7 @@ import { t } from "@terno/i18n";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { dayKeyOf } from "@terno/core";
 import { ARC, countClearDay, nextChange, nextUp, sunPlace, type Moment } from "~/lib/clear";
+import { motionNow, motionToken } from "~/lib/flash";
 import { freeUntil } from "~/lib/when";
 import { useToday } from "~/state/today";
 
@@ -71,12 +72,42 @@ function useClearMoment(ref: RefObject<HTMLElement | null>, moments: readonly Mo
   return moment;
 }
 
+/** the sun's radius */
+const DISC = 8.5;
+
+/**
+ * Plan 480: how long the sun takes to rise. The owner's exception to the 100 ms cap (as new mail's slide, plan 352): a
+ * sunrise can't be seen in 100 ms. It follows the setting (300 / 450 / 600 ms at 50 / 75 / 100, the phone's 600 at full),
+ * none when motion is off.
+ */
+export const SUNRISE_MAX = 600;
+export const sunriseMs = (ms = motionNow()): number => (ms === 0 ? 0 : Math.min(SUNRISE_MAX, Math.round(ms * 6)));
+/** (one id for the rise's animations: a second clearing cancels the first's) */
+const SUNRISE = "sunrise";
+
+/**
+ * Plan 480 (the phone's plan 477 §2): What matters went clear while you watched, and the sun comes up. By day it rises
+ * from under the horizon to its place, its glow coming up with it; at night (resting at the track's foot) it only fades
+ * in, at half the time: a sun climbing at night reads wrong. Nothing when motion is off. `el`: the clear sky drawn.
+ */
+export function riseSun(el: Element | null): void {
+  const ms = sunriseMs();
+  const sun = el?.querySelector<SVGGElement>("[data-part=sun]");
+  if (!el || !sun || ms === 0) return;
+  for (const a of el.getAnimations({ subtree: true })) if (a.id === SUNRISE) a.cancel();
+  const easing = motionToken("--motion-ease") || "ease-out";
+  if (el.querySelector("[data-sun=up]")) {
+    sun.animate([{ transform: `translateY(${sun.dataset.drop}px)` }, { transform: "translateY(0)" }], { id: SUNRISE, duration: ms, easing });
+    sun.querySelector("[data-part=glow]")?.animate([{ opacity: 0 }, { opacity: 1 }], { id: SUNRISE, duration: ms, easing });
+  } else sun.animate([{ opacity: 0 }, { opacity: 1 }], { id: SUNRISE, duration: Math.round(ms / 2), easing });
+}
+
 /**
  * The horizon: a hairline, the sun's dotted track over it, and the sun on it in the palette's warm `star` with a soft glow.
  * Before 6:00 and after 18:00 it rests half-hidden at the track's feet. Decorative:
  * the words beside it say everything.
  */
-function Horizon({ hour }: { hour: number }) {
+export function Horizon({ hour }: { hour: number }) {
   const id = useId();
   const sun = sunPlace(hour);
   const line = ARC.from[1];
@@ -94,8 +125,11 @@ function Horizon({ hour }: { hour: number }) {
           </clipPath>
         </defs>
         <g clipPath={`url(#${id}sky)`}>
-          <circle cx={sun.x} cy={sun.y} r="40" fill={`url(#${id}glow)`} />
-          <circle cx={sun.x} cy={sun.y} r="8.5" fill="currentColor" />
+          {/* plan 480: how far under the line it rises from (one disc radius under it), for `riseSun` */}
+          <g data-part="sun" data-drop={line - sun.y + DISC}>
+            <circle data-part="glow" cx={sun.x} cy={sun.y} r="40" fill={`url(#${id}glow)`} />
+            <circle cx={sun.x} cy={sun.y} r={DISC} fill="currentColor" />
+          </g>
         </g>
       </g>
       <path d={`M0 ${line}H440`} stroke="currentColor" strokeOpacity={0.18} />
