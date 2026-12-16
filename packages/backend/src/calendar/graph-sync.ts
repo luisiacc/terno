@@ -178,8 +178,8 @@ export async function adoptGraphEvent(host: CalendarSyncHost, cal: CalendarRecor
   const stored = await store.eventsByUid(cal.id, e.uid);
   const input = inputOf(e, g, cal, stored, host);
   if (!input || instantOf(input.start) === null) return;
-  if (e.recurrenceId) await writeSeries(host.store, null, [input], stored, host.now());
-  else await writeSeries(host.store, input, [], stored.filter((s) => s.recurrenceId === ""), host.now());
+  if (e.recurrenceId) await writeSeries(host.store.calendar, null, [input], stored, host.now());
+  else await writeSeries(host.store.calendar, input, [], stored.filter((s) => s.recurrenceId === ""), host.now());
   if (g.type === "seriesMaster") {
     const fresh = await store.calendar(cal.id);
     if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, deltaLink: null, readAt: null }, now: host.now() });
@@ -249,8 +249,8 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
       if (!input || instantOf(input.start) === null) return 0;
       // the same Graph event stored under another key before (never expected with immutable ids): that row goes
       const dropped = before && !stored.some((s) => s.id === before.id) ? [before.id] : [];
-      if (e.recurrenceId) await writeSeries(host.store, null, [input], stored, host.now(), dropped);
-      else await writeSeries(host.store, input, [], stored.filter((s) => s.recurrenceId === ""), host.now(), dropped);
+      if (e.recurrenceId) await writeSeries(host.store.calendar, null, [input], stored, host.now(), dropped);
+      else await writeSeries(host.store.calendar, input, [], stored.filter((s) => s.recurrenceId === ""), host.now(), dropped);
       return 1 + dropped.length;
     });
 

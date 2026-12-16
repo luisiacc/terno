@@ -2,16 +2,16 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
-import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
+import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
-import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
+import type { CalendarRecord, CalendarStore, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
 import type { Account } from "@terno/core";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand } from "./expand";
 import { mailLocale } from "../mail-locale";
 import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Gone, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
-import { asRecord, inputOf, withInstances, writeSeries } from "./family";
+import { asRecord, inputOf, ternoCalendarId, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
@@ -39,6 +39,19 @@ export interface CalendarHost {
   queued(deltas: ModelDelta[], threadId: number): void;
   /** stages 2–3: the providers' calendars (absent: none, as in tests of the Terno calendar alone) */
   remote?: { adapters: readonly RemoteAdapter[]; tokens(accountId: number): Promise<GoogleTokens | null> };
+  /** stage 5: the Terno calendar between devices (absent: not synced, as in tests of this device alone) */
+  sync?: CalendarDeviceSync;
+}
+
+/** Stage 5: what the calendar asks of its sync between devices (`sync/kinds/calendar.ts`). */
+export interface CalendarDeviceSync {
+  /** the store with the Terno calendars' changes tracked (every write here goes through it) */
+  track(store: () => CalendarStore): CalendarStore;
+  conflictOf(calendar: CalendarRecord, uid: string): Promise<CalendarDeviceConflict | null>;
+  /** in turn with the calendar's writes (the caller's) */
+  resolve(calendar: CalendarRecord, uid: string, keep: "mine" | "theirs"): Promise<void>;
+  info(): CalendarSyncInfo | null;
+  retry(): void;
 }
 
 /** Alerts read this far ahead (one bounded range read): the next one's timer, or a look again before this runs out. */
@@ -173,7 +186,15 @@ export class CalendarService {
   /** accounts with changes just recorded: their sync (which sends them first) runs once the change is told */
   private readonly toSend = new Set<number>();
 
+  /** stage 5: the calendar's store with its Terno calendars' changes tracked for the other devices */
+  private readonly tracked: CalendarStore | null;
+  /** the calendar's store (made on demand by the store: read at each use) */
+  private get cal(): CalendarStore {
+    return this.tracked ?? this.host.store.calendar;
+  }
+
   constructor(private readonly host: CalendarHost) {
+    this.tracked = host.sync ? host.sync.track(() => host.store.calendar) : null;
     this.outbox = new CalendarOutbox(host.store);
     this.remote = new RemoteCalendars({
       outbox: this.outbox,
@@ -197,7 +218,8 @@ export class CalendarService {
     }, host.remote?.adapters ?? []);
   }
 
-  private serial<T>(fn: () => Promise<T>): Promise<T> {
+  /** stage 5: another device's change is applied in turn with the calendar's own */
+  serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.chain.then(fn, fn);
     this.chain = run.catch(() => {});
     return run;
@@ -211,8 +233,9 @@ export class CalendarService {
 
   async state(): Promise<CalendarState> {
     if (!(await this.host.enabled())) return { enabled: false, calendars: [], connections: [], revision: this.revision };
-    const [calendars, connections] = await Promise.all([this.host.store.calendar.calendars(), this.remote.connections()]);
-    return { enabled: true, calendars: calendars.map((c) => this.info(c)), connections, revision: this.revision };
+    const [calendars, connections] = await Promise.all([this.cal.calendars(), this.remote.connections()]);
+    const sync = this.host.sync?.info() ?? null;
+    return { enabled: true, calendars: calendars.map((c) => this.info(c)), connections, revision: this.revision, ...(sync && { sync }) };
   }
 
   private info(c: CalendarRecord): CalendarInfo {
@@ -241,6 +264,11 @@ export class CalendarService {
     const me = cal.accountId !== null ? (await this.host.store.accounts.get(cal.accountId))?.email.toLowerCase() : undefined;
     const mine = (email: string) => email.toLowerCase() === me || email.toLowerCase() === cal.remoteId?.toLowerCase();
     return family.every((e) => (e.organizer === null || mine(e.organizer)) && (Array.isArray(e.detail.attendees) ? e.detail.attendees : []).every((a) => typeof a === "object" && a !== null && typeof (a as { email?: unknown }).email === "string" && mine((a as { email: string }).email)));
+  }
+
+  /** stage 5: another device's change was applied, or what syncing holds or tells apart changed */
+  syncChanged(): Promise<void> {
+    return this.changed();
   }
 
   private async changed(): Promise<void> {
@@ -435,7 +463,7 @@ export class CalendarService {
     // calendar's sake), what hadn't reached the provider kept (Astra's stage 2 review #11)
     const dropped = await this.serial(async () => {
       const accounts = new Set((await this.host.store.accounts.list()).map((a) => a.id));
-      const orphans = (await this.host.store.calendar.calendars()).filter((c) => c.source !== "local" && (c.accountId === null || !accounts.has(c.accountId)));
+      const orphans = (await this.cal.calendars()).filter((c) => c.source !== "local" && (c.accountId === null || !accounts.has(c.accountId)));
       await this.dropMirrors(orphans, null);
       return orphans.length > 0;
     });
@@ -445,22 +473,27 @@ export class CalendarService {
 
   /**
    * One Terno calendar per IMAP account, named for it; with no IMAP account and no Terno calendar at all, one of its
-   * own ("Calendar") so events always have somewhere to go. Never removes one: its events are the user's alone.
+   * own ("Calendar") so events always have somewhere to go. Never removes one: its events are the user's alone. Stage 5:
+   * their ids are the same on every device (the account's address), so another device's is this one's: one made there
+   * for an address this device has an account of, and not bound to it, is bound here instead of made twice.
    */
   private async ensureTernoCalendars(): Promise<boolean> {
     const store = this.host.store;
-    const [accounts, calendars] = await Promise.all([store.accounts.list(), store.calendar.calendars()]);
+    const [accounts, calendars] = await Promise.all([store.accounts.list(), this.cal.calendars()]);
     const local = calendars.filter((c) => c.source === "local");
     const now = this.host.now();
     let made = false;
     for (const a of accounts) {
       if (a.kind !== "imap" || local.some((c) => c.accountId === a.id)) continue;
-      await store.calendar.createCalendar({ syncId: this.host.uuid(), accountId: a.id, source: "local", name: a.email, primary: true, zone: deviceZone(), position: local.length, now });
+      const syncId = ternoCalendarId(a.email);
+      const unbound = local.find((c) => c.accountId === null && c.syncId === syncId);
+      if (unbound) await this.cal.updateCalendar(unbound.id, { accountId: a.id, now });
+      else await this.cal.createCalendar({ syncId, accountId: a.id, source: "local", name: a.email, primary: true, zone: deviceZone(), position: local.length, now });
       made = true;
     }
     if (!made && local.length === 0) {
       const { locale, catalog } = await mailLocale(this.host);
-      await store.calendar.createCalendar({ syncId: this.host.uuid(), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now });
+      await this.cal.createCalendar({ syncId: ternoCalendarId(null), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now });
       made = true;
     }
     return made;
@@ -476,7 +509,15 @@ export class CalendarService {
   async resolve(id: number, keep: "mine" | "theirs"): Promise<void> {
     await this.on();
     const accountId = await this.serial(async () => {
-      const store = this.host.store.calendar;
+      const store = this.cal;
+      // stage 5: a Terno event's two versions, from this device and another
+      const event = await store.event(id);
+      const home = event && (await store.calendar(event.calendarId));
+      if (event && home?.source === "local") {
+        if (!this.host.sync) return null;
+        await this.host.sync.resolve(home, event.uid, keep);
+        return null;
+      }
       const whole = await this.familyOf(id);
       const row = whole.find((e) => e.id === id);
       // a series with its occurrences is settled together; an occurrence without its series here, alone (review #7)
@@ -503,6 +544,12 @@ export class CalendarService {
     await this.changed();
   }
 
+  /** stage 5: Settings → Calendar's Try again: the changes the server didn't take go again */
+  async retrySync(): Promise<void> {
+    await this.on();
+    this.host.sync?.retry();
+  }
+
   // ───────────────────────────── invitations (§6.1) ─────────────────────────────
 
   /** An invitation to this account is answered in its calendar: Calendar is on, and the account's is connected there. */
@@ -515,7 +562,7 @@ export class CalendarService {
    * original start), else the series'; null when the calendar has no copy yet, or no answer in it.
    */
   async invitationAnswer(accountId: number, uid: string, occurrenceMs: number | null): Promise<InvitationAnswer | null> {
-    const store = this.host.store.calendar;
+    const store = this.cal;
     // Outlook names a series' occurrences by the series, never the invitation's UID: the series it was answered in
     const series = await graphSeriesOf(this.host.store, accountId, uid);
     for (const cal of await store.calendars()) {
@@ -556,7 +603,7 @@ export class CalendarService {
    * with alerts): a change of its waits to be sent, or an alert in its shown calendars is due in the next day.
    */
   private async wantsBackground(accountId: number): Promise<boolean> {
-    const store = this.host.store.calendar;
+    const store = this.cal;
     const calendars = (await store.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
     const ids = new Set(calendars.map((c) => c.id));
     const o = await this.outbox.read();
@@ -602,7 +649,7 @@ export class CalendarService {
     await this.on();
     await this.remote.setGrant(accountId, null);
     const kept = await this.serial(async () => {
-      const going = (await this.host.store.calendar.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
+      const going = (await this.cal.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
       return this.dropMirrors(going, accountId);
     });
     await this.changed();
@@ -616,7 +663,7 @@ export class CalendarService {
    */
   async dropMirrors(going: readonly CalendarRecord[], accountId: number | null): Promise<number> {
     if (!going.length) return 0;
-    const store = this.host.store.calendar;
+    const store = this.cal;
     const ids = new Set(going.map((c) => c.id));
     const o = await this.outbox.read();
     const families = new Map<string, EventRecord[]>();
@@ -663,22 +710,22 @@ export class CalendarService {
         for (const e of family) saves.push(withInstances({ ...clean(e, `${this.host.uuid()}@terno`), recurrenceId: undefined }, [], now));
       }
     }
-    await this.host.store.calendar.writeEvents(saves);
+    await this.cal.writeEvents(saves);
     return families.length;
   }
 
   /** The Terno calendar changes kept from a provider's go to: the account's, else the default one, else one made now. */
   private async keepingCalendar(accountId: number | null): Promise<CalendarRecord> {
-    const local = (await this.host.store.calendar.calendars()).filter((c) => c.source === "local");
+    const local = (await this.cal.calendars()).filter((c) => c.source === "local");
     const found = local.find((c) => accountId !== null && c.accountId === accountId) ?? local.find((c) => c.accountId === null && c.primary) ?? local[0];
     if (found) return found;
     const { locale, catalog } = await mailLocale(this.host);
-    return this.host.store.calendar.createCalendar({ syncId: this.host.uuid(), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
+    return this.cal.createCalendar({ syncId: this.host.uuid(), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
   }
 
   async updateCalendar(id: number, patch: { name?: string; color?: string | null; visible?: boolean }): Promise<CalendarInfo> {
     await this.on();
-    const c = await this.host.store.calendar.updateCalendar(id, { ...patch, now: this.host.now() });
+    const c = await this.cal.updateCalendar(id, { ...patch, now: this.host.now() });
     await this.changed();
     // a provider's calendar shown again is read now (hidden ones aren't kept up to date)
     if (patch.visible && c.source !== "local" && c.accountId !== null) void this.remote.sync(c.accountId, true);
@@ -691,12 +738,12 @@ export class CalendarService {
   async range(fromMs: number, toMs: number, calendarIds?: readonly number[]): Promise<CalendarInstance[]> {
     await this.on();
     await this.serial(() => this.extend(toMs));
-    const hits = await this.host.store.calendar.range(fromMs, toMs, calendarIds);
+    const hits = await this.cal.range(fromMs, toMs, calendarIds);
     return hits.map((h) => ({ eventId: h.eventId, occurrenceKey: h.occurrenceKey, calendarId: h.calendarId, startMs: h.startMs, endMs: h.endMs, allDay: h.allDay, title: h.title, location: h.location, status: h.status, myAnswer: h.myAnswer, busy: h.busy, recurring: h.recurring }));
   }
 
   private async extend(toMs: number): Promise<void> {
-    const store = this.host.store.calendar;
+    const store = this.cal;
     const due = await store.seriesToExtend(toMs, EXTEND_PER_READ);
     for (const master of due) {
       const overrides = (await store.eventsByUid(master.calendarId, master.uid)).filter((e) => e.recurrenceId !== "");
@@ -768,6 +815,7 @@ export class CalendarService {
       writable: this.editable(cal) && (await this.providerEventEditable(cal, family)),
       ...(onlineMeeting(cal, family) && { meeting: true }),
       conflict: cal.source !== "local" && (await this.outbox.read()).conflicts.some((id) => conflictScope(family, e).some((r) => r.id === id)),
+      deviceConflict: cal.source === "local" ? ((await this.host.sync?.conflictOf(cal, e.uid)) ?? null) : null,
     };
   }
 
@@ -834,19 +882,19 @@ export class CalendarService {
    * changed occurrence's own row (null when none starts then).
    */
   private async occurrenceAt(series: EventRecord, d: CalendarEventDraft): Promise<{ eventId: number; key: string } | null> {
-    const cal = await this.host.store.calendar.calendar(series.calendarId);
+    const cal = await this.cal.calendar(series.calendarId);
     const at = instantOf(storedTime(d.start, cal?.zone ?? deviceZone()) ?? series.start);
     if (at === null) return null;
-    const family = new Set((await this.host.store.calendar.eventsByUid(series.calendarId, series.uid)).map((e) => e.id));
-    const near = await this.host.store.calendar.range(at - DAY_MS, at + DAY_MS, [series.calendarId]);
+    const family = new Set((await this.cal.eventsByUid(series.calendarId, series.uid)).map((e) => e.id));
+    const near = await this.cal.range(at - DAY_MS, at + DAY_MS, [series.calendarId]);
     const hit = near.find((h) => h.eventId === series.id && h.startMs === at) ?? near.find((h) => family.has(h.eventId) && h.startMs === at);
     return hit ? { eventId: hit.eventId, key: hit.occurrenceKey } : null;
   }
 
   /** The rows of an event's family (a series' master and its overrides, or the one event). */
   private async familyOf(id: number): Promise<EventRecord[]> {
-    const e = await this.host.store.calendar.event(id);
-    return e ? this.host.store.calendar.eventsByUid(e.calendarId, e.uid) : [];
+    const e = await this.cal.event(id);
+    return e ? this.cal.eventsByUid(e.calendarId, e.uid) : [];
   }
 
   /** Keeps what a change replaced, and what it left, for its Undo (the newest few: an old one is let go). */
@@ -862,7 +910,7 @@ export class CalendarService {
 
   /** A change's rows in providers' calendars, recorded to send (and their accounts' syncs asked for once it's told). */
   private async track(before: readonly EventRecord[], after: readonly EventRecord[]): Promise<void> {
-    const calendars = new Map((await this.host.store.calendar.calendars()).map((c) => [c.id, c]));
+    const calendars = new Map((await this.cal.calendars()).map((c) => [c.id, c]));
     const provider = (id: number) => (calendars.get(id)?.source ?? "local") !== "local";
     if (!(await this.outbox.track(before, after, provider))) return;
     for (const e of [...before, ...after]) {
@@ -879,7 +927,7 @@ export class CalendarService {
       const key = `${place.calendarId}\n${place.uid}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      for (const e of await this.host.store.calendar.eventsByUid(place.calendarId, place.uid)) rows.set(e.id, e);
+      for (const e of await this.cal.eventsByUid(place.calendarId, place.uid)) rows.set(e.id, e);
     }
     return rows;
   }
@@ -890,7 +938,7 @@ export class CalendarService {
     const entry = this.undos.get(token);
     if (!entry) return false;
     const done = await this.serial(async () => {
-      const store = this.host.store.calendar;
+      const store = this.cal;
       const now = this.host.now();
       const current = await this.rowsAt(entry.places);
       // changed since (another window, an import, a later edit): taking this back would undo that too (Astra review #7)
@@ -923,7 +971,7 @@ export class CalendarService {
 
   /** `local`: only a Terno calendar (files and invitations are Terno's own; a provider's events change the provider's way). */
   private async writableCalendar(id: number, local = false): Promise<CalendarRecord> {
-    const cal = await this.host.store.calendar.calendar(id);
+    const cal = await this.cal.calendar(id);
     if (!cal) throw gone();
     if (local ? !writable(cal) : !this.editable(cal)) throw new RpcError("FORBIDDEN", L("calendar.refused.readonly"));
     return cal;
@@ -936,7 +984,7 @@ export class CalendarService {
   }
 
   private async write(p: { id?: number; occurrenceKey?: string; scope?: CalendarScope; draft: CalendarEventDraft }): Promise<EventRecord> {
-    const store = this.host.store.calendar;
+    const store = this.cal;
     const now = this.host.now();
     const d = p.draft;
     const cal = await this.writableCalendar(d.calendarId);
@@ -1065,7 +1113,7 @@ export class CalendarService {
   async delete(p: { id: number; occurrenceKey?: string; scope?: CalendarScope }): Promise<{ undo: string | null }> {
     await this.on();
     const undo = await this.serial(async (): Promise<string | null> => {
-      const store = this.host.store.calendar;
+      const store = this.cal;
       const now = this.host.now();
       const target = await store.event(p.id);
       if (!target) return null;
@@ -1123,7 +1171,7 @@ export class CalendarService {
     await this.on();
     const live = this.live();
     const outcome = await this.serial(async (): Promise<{ sent: number; error: unknown }> => {
-      const store = this.host.store.calendar;
+      const store = this.cal;
       const target = await store.event(p.id);
       if (!target) throw gone();
       const cal = await this.writableCalendar(target.calendarId, true);
@@ -1224,9 +1272,9 @@ export class CalendarService {
       if (!inv || inv.method !== "REPLY") return false;
       const account = await this.host.store.accounts.get(p.accountId);
       if (!account || account.kind !== "imap") return false;
-      const cal = (await this.host.store.calendar.calendars()).find((c) => c.accountId === p.accountId && c.source === "local");
+      const cal = (await this.cal.calendars()).find((c) => c.accountId === p.accountId && c.source === "local");
       if (!cal) return false;
-      const family = await this.host.store.calendar.eventsByUid(cal.id, inv.uid);
+      const family = await this.cal.eventsByUid(cal.id, inv.uid);
       const head = headOf(family);
       if (!head || head.organizer?.toLowerCase() !== account.email.toLowerCase()) return false;
       const whole = inv.events.find((e) => e.recurrenceId === null);
@@ -1237,7 +1285,7 @@ export class CalendarService {
       if (!guests || !live()) return false;
       const now = this.host.now();
       const input = { ...inputOf(head, now), detail: { ...head.detail, guests } };
-      await this.host.store.calendar.writeEvents([withInstances(input, family.filter((o) => o.recurrenceId !== ""), now)]);
+      await this.cal.writeEvents([withInstances(input, family.filter((o) => o.recurrenceId !== ""), now)]);
       return true;
     });
     if (changed) await this.changed();
@@ -1305,7 +1353,7 @@ export class CalendarService {
         try {
           // a series already here (by UID): its rows are updated in place (the store matches calendar, UID and RECURRENCE-ID),
           // each never by an older copy of itself (Astra round 2 #6), and not at all by the same one (Astra review #9)
-          const stored = await this.host.store.calendar.eventsByUid(cal.id, inputs[0]!.uid);
+          const stored = await this.cal.eventsByUid(cal.id, inputs[0]!.uid);
           const { master, overrides, older } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored, (i) => i.detail!.invitation as Revision);
           const taken = (master ? 1 : 0) + overrides.length;
           // (what's here at that revision already is neither added nor left out)
@@ -1322,7 +1370,7 @@ export class CalendarService {
           const mine = (i: EventInput) => keepPersonal(i, byKey.get(i.recurrenceId ?? ""));
           const write = { master: master && mine(master), overrides: overrides.map(mine) };
           if (stored.length && [write.master, ...write.overrides].every((i) => !i || sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
-          await writeSeries(this.host.store, write.master, write.overrides, stored, now);
+          await writeSeries(this.cal, write.master, write.overrides, stored, now);
           added += taken;
         } catch {
           skipped += parts.length;
@@ -1351,7 +1399,7 @@ export class CalendarService {
     const live = () => !this.stopped && generation === this.generation;
     const changed = await this.serial(async () => {
       if (!live() || !(await this.host.enabled())) return 0;
-      const cal = (await this.host.store.calendar.calendars()).find((c) => c.source === "local" && c.accountId === p.accountId);
+      const cal = (await this.cal.calendars()).find((c) => c.source === "local" && c.accountId === p.accountId);
       if (!cal) return 0;
       return p.method === "CANCEL" ? this.applyCancel(cal, p.ics, p.organizer, p.messageId, live) : this.applyRequest(cal, p, live);
     });
@@ -1364,7 +1412,7 @@ export class CalendarService {
   }
 
   private async applyRequest(cal: CalendarRecord, p: { ics: string; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }, live: () => boolean): Promise<number> {
-    const store = this.host.store.calendar;
+    const store = this.cal;
     const read = readIcal(p.ics, { calendarId: String(cal.id) });
     if (read.kind === "unreadable") return 0;
     const now = this.host.now();
@@ -1398,7 +1446,7 @@ export class CalendarService {
    * optional: Astra round 3 #4). What changed (rows).
    */
   private async applyCancel(cal: CalendarRecord, ics: string, organizer: string | null, messageId: number | null, live: () => boolean): Promise<number> {
-    const store = this.host.store.calendar;
+    const store = this.cal;
     const parsed = parseInvitation(ics);
     if (!parsed) return 0;
     const stored = await store.eventsByUid(cal.id, parsed.uid);
@@ -1430,14 +1478,14 @@ export class CalendarService {
    * instances kept); then what it remembers gone. Nothing once `live` says no. Rows written.
    */
   private async applyPlan(calendarId: number, uid: string, plan: Plan, stored: readonly EventRecord[], now: number, live: () => boolean): Promise<number> {
-    const store = this.host.store.calendar;
+    const store = this.cal;
     if (!live()) return 0;
     let master = plan.master;
     if (master && plan.exclude.length) {
       const times = plan.exclude.map(timeOfKey).filter((t) => t !== null);
       master = { ...master, detail: { ...master.detail, exdates: [...(Array.isArray(master.detail?.exdates) ? (master.detail.exdates as EventTimeValue[]) : []), ...times] } };
     }
-    if (master || plan.overrides.length) await writeSeries(this.host.store, master, plan.overrides, stored.filter((e) => !plan.drop.includes(e.id)), now, plan.drop);
+    if (master || plan.overrides.length) await writeSeries(this.cal, master, plan.overrides, stored.filter((e) => !plan.drop.includes(e.id)), now, plan.drop);
     if (plan.patches.length && live()) await store.writeEvents(plan.patches.map((input) => ({ input, instances: "keep" as const, expandedTo: stored.find((e) => e.id === input.id)?.expandedTo ?? null })));
     if (plan.remember.length && live()) await this.rememberGone(plan.remember.map((r) => ({ calendarId, uid, ...r })), live);
     const n = (master ? 1 : 0) + plan.overrides.length + plan.patches.length + plan.drop.length;
@@ -1478,7 +1526,7 @@ export class CalendarService {
   /** An event (with its series and changed occurrences) as an .ics file. */
   async exportIcs(id: number): Promise<{ filename: string; ics: string }> {
     await this.on();
-    const store = this.host.store.calendar;
+    const store = this.cal;
     const e = await store.event(id);
     if (!e) throw gone();
     const family = await store.eventsByUid(e.calendarId, e.uid);

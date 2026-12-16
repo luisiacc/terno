@@ -60,6 +60,7 @@ import { ScheduledSync } from "./sync/scheduled-sync";
 import { Forwarding } from "./forwarding";
 import { Invitations } from "./invitations";
 import { CalendarService } from "./calendar/service";
+import { CalendarSync } from "./sync/kinds/calendar";
 import { googleAdapter } from "./calendar/google-sync";
 import { graphAdapter } from "./calendar/graph-sync";
 import { ForwardHomes } from "./sync/homes";
@@ -571,6 +572,8 @@ export class BackendCore {
   readonly invitations: Invitations;
   /** plan 475: the calendars and their events (nothing runs while Calendar is off) */
   readonly calendar: CalendarService;
+  /** plan 475 stage 5: the Terno calendar between devices, on a records engine of its own (Pro, Calendar on) */
+  readonly calendarSync: CalendarSync;
   /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
   readonly forwardHomes: ForwardHomes;
   /** plan 321 §5: taking a home over from a device that's away, and what the windows show of the homes */
@@ -639,8 +642,25 @@ export class BackendCore {
     if (options.watchPhone) this.mailWatches = new MailWatches({
       store: this.store, link: () => this.devices.mailAccess(true), now: () => this.now(), provider: (id) => this.provider(id),
     });
+    this.calendarSync = new CalendarSync(
+      {
+        store: this.store,
+        account: () => this.devices.account(),
+        members: () => this.devices.memberIds(),
+        // another device's change is applied in turn with the calendar's own writes
+        write: (fn) => this.calendar.serial(fn),
+        changed: () => void this.calendar.syncChanged().catch(() => {}),
+        now: () => this.now(),
+        uuid: () => globalThis.crypto.randomUUID(),
+        yieldTurn: () => this.yieldTurn(),
+        log: (level, message, extra) => this.log(level, message, extra),
+      },
+      () => readCalendarEnabled(this.store),
+    );
     this.devices = new DevicesService({
       store: this.store,
+      // plan 475 stage 5: the Terno calendar's records, on their own engine
+      calendar: this.calendarSync,
       secrets: this.secrets,
       pro: this.pro,
       registry: this.syncKinds,
@@ -980,6 +1000,7 @@ export class BackendCore {
     });
     this.calendar = new CalendarService({
       store: this.store,
+      sync: this.calendarSync,
       now: () => this.now(),
       uuid: () => globalThis.crypto.randomUUID(),
       enabled: () => readCalendarEnabled(this.store),

@@ -161,8 +161,8 @@ export interface DevicesCalendar {
   registry: KindRegistry;
   /** Settings → Calendar is on here (off: its engine doesn't run, and what it would pull or push waits) */
   on(): Promise<boolean>;
-  /** its engine started (or null: stopped) */
-  running(engine: RecordsEngine | null): void;
+  /** its engine is about to start (what it marks first is in place before its first pull), or stopped (null) */
+  running(engine: RecordsEngine | null): void | Promise<void>;
   /** the records it holds (refused by the server, or too large to send) */
   held(records: readonly HeldRecord[]): void;
   /** a pull of its engine finished */
@@ -926,8 +926,8 @@ export class DevicesService {
     if (had !== null && had !== String(epoch)) await engine.rejoin();
     if (had !== String(epoch)) await this.host.store.syncRecords.state.set(meta, [{ k: CAL_EPOCH_KEY, v: String(epoch) }]);
     this.calEngine = engine;
-    lane.running(engine);
-    await engine.start();
+    await lane.running(engine);
+    if (this.calEngine === engine) await engine.start();
   }
 
   private stopCalendar(): void {
