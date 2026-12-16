@@ -167,3 +167,12 @@ it("upgrades a completed 20-event demo once, respecting disabled Calendar and pr
   await seedDemoCalendar(b);
   expect(await month(b)).toHaveLength(103);
 });
+
+it("can show five simultaneous starts when Tuesday's next-day handoff falls in the Wednesday group", async () => {
+  const { b } = await profile();
+  vi.spyOn(b, "now").mockReturnValue(new Date(2027, 2, 9, 12).getTime());
+  await seedDemoCalendar(b);
+  const start = new Date(2027, 2, 10, 14).getTime();
+  const concurrent = await b.calendar.range(start, start + 15 * 60_000);
+  expect(concurrent.filter((e) => e.startMs === start)).toHaveLength(5);
+});

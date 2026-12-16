@@ -41,3 +41,7 @@ Upgrade a completed 20-event profile by adding only the new set. Leave Calendar 
 Use four curated weeks instead of five, with 26 new one-off events in each (104 additional and 124 total). From the preceding week through two weeks ahead, vary short and adjacent appointments, simultaneous and staggered starts, overlapping all-day spans, a weekend crossing and overnight shifts. Include multiple calendars, empty stretches and long titles. Verify distinct counts and these layouts across the full range and inspect the desktop views.
 
 Version the marker. A completed original seed upgrades on its first enabled launch, anchoring the four weeks then. An unfinished original seed keeps its saved anchor. Keep upgrade state until both imports finish, defer even mid-upgrade while disabled and skip original UIDs altogether during upgrades. Test a partial write within one calendar and a disabled retry.
+
+### Revision 2 code review and verification
+
+Review caught a fifth simultaneous Wednesday start when the seed runs on Tuesday. Documented the four-event minimum and added a Tuesday regression case for that combination. On both demo clocks, isolated Electron launches showed the four weeks in Week and rendered Day, Month and List. Verified 124 distinct UIDs in each database, 74 on Freelance and 50 on iCloud, with 15 all-day records and six series. A profile created with the original bundle went from 20 to 124 events and held at 124 after another launch.
