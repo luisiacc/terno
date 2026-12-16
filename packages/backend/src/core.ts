@@ -926,7 +926,7 @@ export class BackendCore {
         this.kickWorker();
       },
       // plan 475: a plain IMAP account's Terno calendar follows its invitations (the service does nothing while Calendar is off)
-      calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p) },
+      calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p), reply: (p) => this.calendar.fromReply(p) },
       log: (level, message, detail) => this.log(level, message, detail),
     });
     this.calendar = new CalendarService({
@@ -940,6 +940,12 @@ export class BackendCore {
       language: async () => (await readPolicy(this.store)).language,
       // plan 475: an event's alert, as a reminder's notice is said
       notify: (notice) => this.attention.remind(notice),
+      // stage 6: an invitation queued, as an answer's is
+      queued: (deltas, threadId) => {
+        this.categorizer.apply(deltas);
+        this.notifyChanged([threadId]);
+        this.kickWorker();
+      },
     });
     this.forwards = new Forwarding({
       store: this.store,

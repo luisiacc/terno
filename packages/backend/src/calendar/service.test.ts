@@ -465,3 +465,144 @@ describe("plan 475: Astra's stage 4 review, in the service", () => {
     expect(series.seriesId).toBeNull();
   });
 });
+
+describe("as organizer (plan 475 stage 6)", () => {
+  /** the queued sends: who to, the subject, and the calendar alternative's method and text */
+  const sends = async (t: Awaited<ReturnType<typeof setup>>) =>
+    Promise.all(
+      (await t.backend.store.debug.snapshot()).ops
+        .filter((x) => x.kind === "send")
+        .map(async (x) => JSON.parse((await t.backend.store.ops.get(x.id))!.payload_json) as { from: { email: string }; to: { email: string }[]; subject: string; text: string; calendar?: { method: string; ics: string } }),
+    );
+  const guests = [
+    { email: "Ana@Example.org", name: "Ana Ruiz" },
+    { email: "ben@example.org", name: "" },
+    { email: "ana@example.org", name: "twice" },
+    { email: "sam0@example.com", name: "me" },
+    { email: "not an address", name: "" },
+  ];
+  /** a guest's REPLY, as their mail program sends it */
+  const reply = (o: { uid: string; attendee: string; partstat: string; sequence?: number; organizer?: string }) =>
+    [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Guest//EN", "METHOD:REPLY", "BEGIN:VEVENT", `UID:${o.uid}`, "DTSTAMP:20270104T120000Z",
+      `SEQUENCE:${o.sequence ?? 0}`, "DTSTART:20270105T080000Z", `ORGANIZER:mailto:${o.organizer ?? "sam0@example.com"}`,
+      `ATTENDEE;PARTSTAT=${o.partstat}:mailto:${o.attendee}`, "END:VEVENT", "END:VCALENDAR", "",
+    ].join("\r\n");
+  const deliverReply = async (t: Awaited<ReturnType<typeof setup>>, id: string, ics: string, from: string) => {
+    const bytes = new TextEncoder().encode(ics);
+    await t.backend.store.sync.ingest([msg({ accountId: t.accounts[0]!, providerMsgId: id, rfcMessageId: `${id}@x`, subject: "Accepted: Design review", from: { name: "", email: from }, to: [{ name: "Sam", email: "sam0@example.com" }], date: NOW - 60_000, hasAttachments: true, attachments: [{ filename: "invite.ics", mime: "text/calendar", size: bytes.length, bytes }] })], { applyFilters: false, now: NOW, classifier: null });
+    const threadId = (await t.backend.store.debug.snapshot()).messages.find((m) => m.providerMsgId === id)!.threadId as number;
+    await t.client.call("invitations.read", { threadId });
+    await t.backend.invitations.followed();
+  };
+
+  it("saving keeps the guests (once each, never the organizer) and tells nobody; Send invitations sends one REQUEST from the account", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests, location: "Room 4" }) });
+    expect(e).toMatchObject({ organizer: "sam0@example.com", canInvite: true, invites: { state: "unsent", from: "sam0@example.com" } });
+    expect(e.attendees).toEqual([
+      { email: "ana@example.org", name: "Ana Ruiz", answer: "needsAction" },
+      { email: "ben@example.org", name: null, answer: "needsAction" },
+    ]);
+    expect(await sends(t)).toEqual([]);
+
+    expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 1 });
+    const [sent] = await sends(t);
+    expect(sent).toMatchObject({ from: { email: "sam0@example.com" }, to: [{ email: "ana@example.org" }, { email: "ben@example.org" }], subject: "Invitation: Design review", calendar: { method: "REQUEST" } });
+    expect(sent!.text).toContain("Room 4");
+    expect(sent!.calendar!.ics).toMatch(/ORGANIZER[^:]*:mailto:sam0@example.com/);
+    expect(sent!.calendar!.ics.replace(/\r\n[ \t]/g, "")).toMatch(/ATTENDEE[^:]*RSVP=TRUE[^:]*:mailto:ana@example.org/);
+    expect(sent!.calendar!.ics).toContain("SEQUENCE:0");
+    expect(sent!.calendar!.ics).not.toContain("VALARM");
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "sent" } });
+    // as sent: nothing more to send
+    expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 0 });
+    expect(await sends(t)).toHaveLength(1);
+  });
+
+  it("a change guests see is an update with the next SEQUENCE; a guest taken off gets a CANCEL; a guest added alone keeps the revision", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 2) }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    // the user's own alert isn't the guests': still as sent
+    const alerted = await t.save({ id: e.id, draft: await t.draft({ guests: guests.slice(0, 2), alerts: [10] }) });
+    expect(alerted.invites).toMatchObject({ state: "sent" });
+    const moved = await t.save({ id: e.id, draft: await t.draft({ guests: [guests[0]!, { email: "cleo@example.org", name: "Cleo" }], start: { kind: "zoned", local: "2027-01-05T11:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-05T12:00", zone: "Europe/Madrid" } }) });
+    expect(moved.invites).toMatchObject({ state: "changed" });
+    expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 2 });
+    const [, cancel, update] = await sends(t);
+    expect(cancel).toMatchObject({ to: [{ email: "ben@example.org" }], subject: "Cancelled: Design review", calendar: { method: "CANCEL" } });
+    expect(update).toMatchObject({ to: [{ email: "ana@example.org" }, { email: "cleo@example.org" }], subject: "Updated invitation: Design review", calendar: { method: "REQUEST" } });
+    expect(update!.calendar!.ics).toContain("SEQUENCE:1");
+    // a guest added alone: the same revision the others have
+    await t.save({ id: e.id, draft: await t.draft({ guests: [guests[0]!, { email: "cleo@example.org", name: "Cleo" }, { email: "dan@example.org", name: "" }], start: moved.start, end: moved.end }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    expect((await sends(t)).at(-1)!.calendar!.ics).toContain("SEQUENCE:1");
+  });
+
+  it("delete and tell guests: one CANCEL to everyone it went to, and the event gone", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 2), repeat: { freq: "weekly", interval: 1, count: 4 } }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    expect(await t.client.call("calendar.tellGuests", { id: e.id, cancel: true })).toEqual({ sent: 1 });
+    const cancel = (await sends(t)).at(-1)!;
+    expect(cancel).toMatchObject({ to: [{ email: "ana@example.org" }, { email: "ben@example.org" }], calendar: { method: "CANCEL" } });
+    expect(cancel.calendar!.ics).toContain("SEQUENCE:1");
+    expect(cancel.calendar!.ics).toContain("RRULE:");
+    expect(await t.client.call("calendar.event", { id: e.id })).toBeNull();
+  });
+
+  it("a guest's answer, read in the conversation, is kept; one from someone else, or older than what was sent, isn't", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 2) }) });
+    const uid = (await t.backend.store.calendar.event(e.id))!.uid;
+    // an answer before anything was sent is no answer
+    await deliverReply(t, "early", reply({ uid, attendee: "ana@example.org", partstat: "ACCEPTED" }), "ana@example.org");
+    expect((await t.client.call("calendar.event", { id: e.id }))!.attendees[0]!.answer).toBe("needsAction");
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    await deliverReply(t, "ana", reply({ uid, attendee: "ana@example.org", partstat: "ACCEPTED" }), "Ana@example.org");
+    // someone answering for Ben
+    await deliverReply(t, "spoof", reply({ uid, attendee: "ben@example.org", partstat: "DECLINED" }), "mallory@example.net");
+    expect((await t.client.call("calendar.event", { id: e.id }))!.attendees.map((g) => g.answer)).toEqual(["accepted", "needsAction"]);
+    // an update moves the revision on: an answer to the old one is out of date
+    await t.save({ id: e.id, draft: await t.draft({ guests: guests.slice(0, 2), title: "Design review (2)" }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    await deliverReply(t, "ben-old", reply({ uid, attendee: "ben@example.org", partstat: "DECLINED", sequence: 0 }), "ben@example.org");
+    expect((await t.client.call("calendar.event", { id: e.id }))!.attendees[1]!.answer).toBe("needsAction");
+    await deliverReply(t, "ben", reply({ uid, attendee: "ben@example.org", partstat: "TENTATIVE", sequence: 1 }), "ben@example.org");
+    expect((await t.client.call("calendar.event", { id: e.id }))!.attendees[1]!.answer).toBe("tentative");
+  });
+
+  it("a calendar of no IMAP account can't have guests; someone else's invitation keeps its own; an agent sends only at Send level", async () => {
+    const lone = await setup({ kinds: ["gmail"] });
+    await expect(lone.save({ draft: await lone.draft({ guests: guests.slice(0, 1) }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(await lone.save({ draft: await lone.draft({ guests: [] }) })).toMatchObject({ canInvite: false, invites: null });
+
+    const t = await setup();
+    const calendarId = await t.calendarId();
+    const theirs = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:theirs@x\r\nDTSTAMP:20261214T100000Z\r\nDTSTART:20270105T090000Z\r\nDTEND:20270105T100000Z\r\nSUMMARY:Their meeting\r\nORGANIZER:mailto:ana@example.org\r\nATTENDEE:mailto:sam0@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    await t.client.call("calendar.import", { calendarId, ics: theirs });
+    const hit = (await t.range(Date.UTC(2027, 0, 5), Date.UTC(2027, 0, 6))).find((h) => h.title === "Their meeting")!;
+    const view = (await t.client.call("calendar.event", { id: hit.eventId }))!;
+    expect(view).toMatchObject({ canInvite: false, invites: null });
+    await t.save({ id: view.id, draft: { calendarId, title: view.title, start: view.start, end: view.end, allDay: false, guests: guests.slice(0, 1) } });
+    expect(await t.client.call("calendar.event", { id: view.id })).toMatchObject({ organizer: "ana@example.org", attendees: [] });
+    await expect(t.client.call("calendar.tellGuests", { id: view.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 1) }) });
+    await t.client.call("settings.update", { agents: { enabled: true, access: "organize" } });
+    const agent = t.pair("mcp");
+    await expect(agent.call("calendar.tellGuests", { id: e.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await sends(t)).toEqual([]);
+    await t.client.call("settings.update", { agents: { enabled: true, access: "send" } });
+    expect(await agent.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 1 });
+  });
+
+  it("an event whose invitations went out doesn't move to another account's calendar", async () => {
+    const t = await setup({ kinds: ["imap", "imap"] });
+    const [, other] = (await t.client.call("calendar.state", {})).calendars.map((c) => c.id);
+    const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 1) }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    await expect(t.save({ id: e.id, draft: await t.draft({ calendarId: other!, guests: guests.slice(0, 1) }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});

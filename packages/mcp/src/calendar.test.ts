@@ -40,7 +40,7 @@ describe("plan 475 stage 4: the times agents give", () => {
 
 describe("plan 475 stage 4: spans (Astra's stage 4 review)", () => {
   const LA = "America/Los_Angeles";
-  const view = (v: Partial<CalendarEventView>): CalendarEventView => ({ id: 1, calendarId: 1, uid: "u", recurrenceId: "", seriesId: null, title: "t", location: null, notes: null, allDay: false, repeat: null, rrule: null, status: "confirmed", myAnswer: null, busy: true, organizer: null, attendees: [], alerts: [], sourceMessageId: null, sourceThreadId: null, writable: true, start: { kind: "date", date: "2027-01-01" }, end: { kind: "date", date: "2027-01-02" }, ...v });
+  const view = (v: Partial<CalendarEventView>): CalendarEventView => ({ id: 1, calendarId: 1, uid: "u", recurrenceId: "", seriesId: null, title: "t", location: null, notes: null, allDay: false, repeat: null, rrule: null, status: "confirmed", myAnswer: null, busy: true, organizer: null, attendees: [], invites: null, canInvite: false, alerts: [], sourceMessageId: null, sourceThreadId: null, writable: true, start: { kind: "date", date: "2027-01-01" }, end: { kind: "date", date: "2027-01-02" }, ...v });
 
   it("a change of length alone keeps the stored start and its zone (#3)", () => {
     const madrid = view({ start: { kind: "zoned", local: "2027-03-02T10:00", zone: MADRID }, end: { kind: "zoned", local: "2027-03-02T10:45", zone: MADRID } });

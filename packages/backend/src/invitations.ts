@@ -46,6 +46,8 @@ export interface InvitationsHost {
     /** Calendar is on (off, nothing is read for it) */
     enabled(): Promise<boolean>;
     follow(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<void>;
+    /** stage 6: a guest's REPLY to an event this account organizes (their answer, when it's theirs to give) */
+    reply(p: { accountId: number; ics: string; from: string }): Promise<void>;
   };
   log?(level: "warn", message: string, detail?: unknown): void;
 }
@@ -59,6 +61,14 @@ export interface InvitationAnswerParams {
   sequence: number;
   stamp: string;
   answer: InvitationAnswer;
+}
+
+/** Plan 475 stage 6: a guest's REPLY read in a conversation, for the calendar to weigh. */
+interface GuestReply {
+  accountId: number;
+  ics: string;
+  /** who sent it (lower case): the guest it may answer for */
+  from: string;
 }
 
 interface Loaded {
@@ -147,23 +157,32 @@ export class Invitations {
 
   /** A conversation's cards; a plain IMAP account's queued for its calendar to follow. */
   private async load(threadId: number): Promise<Loaded[]> {
-    const { out } = await this.readCards(threadId);
-    // (only plain IMAP accounts answer by email: no other conversation is ever queued)
-    if (out.some((l) => l.view.route === "email")) this.follow(threadId);
+    const { out, replies } = await this.readCards(threadId);
+    // (only plain IMAP accounts answer by email: no other conversation is ever queued; a guest's answer goes to the
+    // calendar, which keeps only those to its own IMAP accounts' events)
+    if (out.some((l) => l.view.route === "email") || (replies.length && (await this.repliesToImap(replies)))) this.follow(threadId);
     return out;
   }
 
+  /** Some of these answers came to a plain IMAP account (a Gmail or Outlook conversation is never queued). */
+  private async repliesToImap(replies: readonly GuestReply[]): Promise<boolean> {
+    for (const accountId of new Set(replies.map((r) => r.accountId))) if ((await this.host.store.accounts.get(accountId))?.kind === "imap") return true;
+    return false;
+  }
+
   /** A conversation's cards, and the text of each one's calendar part. */
-  private async readCards(threadId: number): Promise<{ out: Loaded[]; texts: ReadonlyMap<IcsInvitation, string> }> {
+  private async readCards(threadId: number): Promise<{ out: Loaded[]; texts: ReadonlyMap<IcsInvitation, string>; replies: GuestReply[] }> {
     const store = this.host.store;
     const thread = await store.threads.get(threadId, { bodyFormat: "parts" });
-    if (!thread) return { out: [], texts: new Map() };
+    if (!thread) return { out: [], texts: new Map(), replies: [] };
     // never Spam's (the owner's rule: nothing in Spam is offered anything); the newest first, within the cap
     const candidates = thread.messages
       .filter((m) => !m.isSpam && m.attachments.some(isCalendarPart))
       .sort((a, b) => b.date - a.date || b.id - a.id);
     const parsed: { message: MessageDetail; part: AttachmentInfo; invitation: IcsInvitation }[] = [];
     const texts = new Map<IcsInvitation, string>();
+    // plan 475 stage 6: guests' answers to the user's own events (never a copy in Sent, Trash's or Spam's)
+    const replies: GuestReply[] = [];
     // every request and cancellation read, a card's or not: what Terno has seen of each event
     const seen: { accountId: number; invitation: IcsInvitation }[] = [];
     let tried = 0;
@@ -180,13 +199,14 @@ export class Invitations {
         if (read) texts.set(read.invitation, read.text);
         // (a REPLY, yours in Sent or a guest's, is no revision of the event: it never makes the invitation look updated)
         if (invitation && (invitation.method === "REQUEST" || invitation.method === "CANCEL")) found.push({ part, invitation });
+        else if (invitation?.method === "REPLY" && read && !message.isSent && message.isDraft !== true && message.isTrash !== true && message.from?.email) replies.push({ accountId: message.accountId, ics: read.text, from: message.from.email.toLowerCase() });
       }
       for (const f of found) seen.push({ accountId: message.accountId, invitation: f.invitation });
       // Google sends the invitation twice (the inline part and invite.ics): the same scheduling message is one card;
       // parts that differ (two events, two instances, two revisions) leave which one an answer means unclear: none
       if (whole && found.length && found.every((f) => schedulingKey(f.invitation) === schedulingKey(found[0]!.invitation))) parsed.push({ message, ...found[0]! });
     }
-    if (!seen.length) return { out: [], texts: new Map() };
+    if (!seen.length) return { out: [], texts: new Map(), replies };
 
     const byAccount = new Map<number, typeof parsed>(seen.map((x) => [x.accountId, []]));
     for (const p of parsed) byAccount.get(p.message.accountId)!.push(p);
@@ -238,7 +258,7 @@ export class Invitations {
     }
     // the conversation's order: oldest first
     out.sort((a, b) => a.message.date - b.message.date || a.message.id - b.message.id);
-    return { out, texts };
+    return { out, texts, replies };
   }
 
   /**
@@ -279,7 +299,15 @@ export class Invitations {
           this.waiting.clear();
           return;
         }
-        const { out, texts } = await this.readCards(threadId);
+        const { out, texts, replies } = await this.readCards(threadId);
+        for (const r of replies) {
+          if (this.closed) return;
+          try {
+            await calendar.reply(r);
+          } catch (error) {
+            if (!this.closed) this.host.log?.("warn", "a guest's answer couldn't reach the calendar", error instanceof Error ? error.message : error);
+          }
+        }
         for (const w of calendarWork(out, texts)) {
           if (this.closed) return;
           // one that can't be written (too big for the calendar, say) leaves the others to be (Astra round 5 #2)
