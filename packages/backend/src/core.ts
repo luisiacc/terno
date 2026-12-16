@@ -59,6 +59,7 @@ import { ScheduledSends, type ComposeSendParams } from "./scheduled";
 import { ScheduledSync } from "./sync/scheduled-sync";
 import { Forwarding } from "./forwarding";
 import { Invitations } from "./invitations";
+import { CalendarService } from "./calendar/service";
 import { ForwardHomes } from "./sync/homes";
 import { ForwardTakeover } from "./sync/takeover";
 import { createHandlers } from "./handlers";
@@ -72,7 +73,7 @@ const unreadableSecret = (error: SecretUnreadableError) => new ProviderAuthError
 import { createNetworkPolicy, type LookupAll, type NetDecision, type NetworkPolicy } from "./net-policy";
 import { CARRY_SLICE, carryRenamed } from "./folders";
 import { followFolderFilters } from "./similar";
-import { aiAllowed, followFavoriteFolders, provideDevAi, provideProAccess, readAgents, readAutoCategorize, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
+import { aiAllowed, followFavoriteFolders, provideDevAi, provideProAccess, readAgents, readAutoCategorize, readCalendarEnabled, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
 import { IconService } from "./icons/service";
 import { ContactPhotos, type ContactPhotoSource } from "./icons/contact-photos";
 import type { IconTransport } from "./icons/transport";
@@ -562,6 +563,8 @@ export class BackendCore {
   readonly forwards: Forwarding;
   /** plan 464: invitations in a conversation, and answering them by email */
   readonly invitations: Invitations;
+  /** plan 475: the calendars and their events (nothing runs while Calendar is off) */
+  readonly calendar: CalendarService;
   /** plan 321 §5: each mail account's forward home (only the home sends an account's synced forwards) */
   readonly forwardHomes: ForwardHomes;
   /** plan 321 §5: taking a home over from a device that's away, and what the windows show of the homes */
@@ -965,6 +968,16 @@ export class BackendCore {
         this.notifyChanged([threadId]);
         this.kickWorker();
       },
+    });
+    this.calendar = new CalendarService({
+      store: this.store,
+      now: () => this.now(),
+      uuid: () => globalThis.crypto.randomUUID(),
+      enabled: () => readCalendarEnabled(this.store),
+      emit: (state) => this.server.emit("calendar", state, { origins: ["renderer", "dev"] }),
+      yieldTurn: () => this.yieldTurn(),
+      log: (level, message, extra) => this.log(level, message, extra),
+      language: async () => (await readPolicy(this.store)).language,
     });
     this.forwards = new Forwarding({
       store: this.store,
@@ -2780,6 +2793,8 @@ export class BackendCore {
     // without mail to sync (an empty account brings no change that would wake it). Idle, a wake is one probe.
     this.facts.wake();
     this.tabs.start();
+    // plan 475: an IMAP account added while Calendar is on gets its Terno calendar
+    void this.calendar.accountsChanged().catch((error: unknown) => captureError(error, { code: "calendar.accounts_failed" }));
   }
 
   /**

@@ -99,6 +99,20 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       expect(e).toMatchObject({ status: "tentative", myAnswer: "accepted" });
     });
 
+    it("writes a series' change in one transaction: a save that fails leaves nothing of the batch", async () => {
+      const s = await fresh();
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });
+      const master = await s.calendar.saveEvent(event(cal.id, { uid: "s", rrule: "FREQ=DAILY" }), [one(T0, T0 + H, "a"), one(T0 + DAY, T0 + DAY + H, "b")], null);
+      const override = await s.calendar.saveEvent(event(cal.id, { uid: "s", recurrenceId: "b" }), [one(T0 + DAY + 2 * H, T0 + DAY + 3 * H, "b")], null);
+      // the second save names a calendar that isn't there: the removal and the first save roll back
+      await expect(s.calendar.writeEvents([{ input: event(cal.id, { id: master.id, uid: "s", rrule: "FREQ=DAILY", title: "Changed" }), instances: [one(T0, T0 + H, "a")], expandedTo: null }, { input: event(cal.id + 99, { uid: "x" }), instances: [], expandedTo: null }], [override.id])).rejects.toBeTruthy();
+      expect((await s.calendar.range(T0, T0 + 2 * DAY)).map((h) => [h.title, h.occurrenceKey])).toEqual([["Planning", "a"], ["Planning", "b"], ["Planning", "b"]]);
+      const [saved] = await s.calendar.writeEvents([{ input: event(cal.id, { id: master.id, uid: "s", rrule: "FREQ=DAILY", title: "Changed" }), instances: [one(T0, T0 + H, "a")], expandedTo: 5 }], [override.id]);
+      expect(saved).toMatchObject({ id: master.id, title: "Changed", expandedTo: 5 });
+      expect((await s.calendar.range(T0, T0 + 2 * DAY)).map((h) => h.occurrenceKey)).toEqual(["a"]);
+      expect(await s.calendar.event(override.id)).toBeNull();
+    });
+
     it("an account removed takes its calendars and their events", async () => {
       const s = await fresh();
       const [a, b] = await withAccounts(s, 2);

@@ -1163,6 +1163,15 @@ export function createHandlers(b: Backend): Handlers {
       if (ctx.origin !== "renderer") throw new RpcError("FORBIDDEN", L("invitation.refused.cantAnswer"));
       return b.invitations.answer(p);
     },
+    // plan 475: the calendar, the user's windows' (agents reach it in stage 4, through AGENT_METHODS and its levels)
+    "calendar.state": () => b.calendar.state(),
+    "calendar.range": ({ fromMs, toMs, calendarIds }) => b.calendar.range(fromMs, toMs, calendarIds),
+    "calendar.event": ({ id, occurrenceKey }) => b.calendar.event(id, occurrenceKey),
+    "calendar.save": (p) => b.calendar.save(p),
+    "calendar.delete": (p) => b.calendar.delete(p),
+    "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
+    "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
+    "calendar.export": ({ id }) => b.calendar.exportIcs(id),
     /** Plan 96: what Unsubscribe would do here, read when the menu opens (no network). */
     "unsubscribe.find": ({ threadId }) => findUnsubscribe(store, threadId),
     "unsubscribe.run": ({ threadId, messageId, method, target }) =>

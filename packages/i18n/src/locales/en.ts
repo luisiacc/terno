@@ -5665,6 +5665,10 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.spaces.accounts": "Accounts in it",
   "calendar.refused.invalid": "Terno couldn’t save this event. Check its times and try again.",
   "calendar.refused.gone": "This calendar or event isn’t here any more.",
+  "calendar.refused.off": "Calendar is off. Turn it on in Settings → Calendar.",
+  "calendar.refused.readonly": "This calendar can’t be changed from Terno.",
+  "calendar.defaultName": "Calendar",
+  "calendar.import.unreadable": "Terno couldn’t read this file as a calendar. Check that it’s an .ics file and try again.",
 } as const;
 
 export default en;
