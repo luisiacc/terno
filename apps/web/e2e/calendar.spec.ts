@@ -1,10 +1,11 @@
 /**
  * Plan 475: Calendar. Off by default (no switch, its keys do nothing); on in Settings → Calendar, the sidebar's switch,
  * ⌘2 / ⌘1 and g c / g m go between Mail and Calendar, and Mail is where it was. An event made with c, named and saved,
- * shows in Day, Week, Month and List; Delete removes it and ⌘Z puts it back exactly.
+ * shows in Day, Week, Month and List; Delete removes it and ⌘Z puts it back exactly. In a reply, the palette's Insert free
+ * times… puts a free stretch of this week at the caret, as text.
  */
 import type { Page } from "@playwright/test";
-import { axeBothModes, expect, openRow, scenario, selectedId, test } from "./fixtures";
+import { axeBothModes, expect, focusList, openRow, scenario, selectedId, test } from "./fixtures";
 
 const SHOTS = process.env.CALENDAR_SHOTS;
 
@@ -95,6 +96,31 @@ test.describe("calendar", () => {
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(0);
       await page.keyboard.press("Meta+z");
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
+    });
+
+    await scenario("in a reply, Insert free times… puts a free stretch at the caret (plan 475 §6.3)", async () => {
+      await page.keyboard.press("Meta+1");
+      await expect(surface).toHaveCount(0);
+      await focusList(page);
+      await page.keyboard.press("r");
+      const body = page.getByTestId("compose-body");
+      await expect(body).toBeFocused();
+      await page.keyboard.type("Could we meet ");
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByTestId("palette-input").fill("free times");
+      await expect(page.getByRole("option", { selected: true })).toHaveAttribute("data-testid", "palette-draft-free-times");
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("palette-page")).toContainText("Free this week");
+      const first = page.getByTestId("palette-free-0");
+      await expect(first).toBeVisible();
+      const text = (await first.innerText()).trim();
+      await axeBothModes(page, "[role=dialog]");
+      await first.click();
+      await expect(page.getByTestId("palette-input")).toHaveCount(0);
+      await expect(body).toContainText(`Could we meet ${text}`);
+      await expect(body).toBeFocused();
+      await page.keyboard.press("Escape");
+      await openRow(page, 1);
     });
 
     await scenario("turned off: Calendar goes, Mail shows where it was", async () => {

@@ -7,8 +7,8 @@ import { boost, recentIds, type Usage } from "./palette-usage";
  * which groups show. Pure: the component builds the records and renders.
  */
 
-export type PalettePage = "root" | "move" | "addTo" | "remind" | "snippets" | "ask" | "askHistory";
-export type PaletteGroup = "draft" | "item" | "recent" | "conversation" | "start" | "goTo" | "actions" | "settings" | "move" | "addTo" | "remindAlways" | "remindNoReply" | "remindClear" | "snippets" | "snippetsManage";
+export type PalettePage = "root" | "move" | "addTo" | "remind" | "snippets" | "freeTimes" | "ask" | "askHistory";
+export type PaletteGroup = "draft" | "item" | "recent" | "conversation" | "start" | "goTo" | "actions" | "settings" | "move" | "addTo" | "remindAlways" | "remindNoReply" | "remindClear" | "snippets" | "snippetsManage" | "freeTimes";
 
 export interface PaletteCommand {
   /** stable across opens and languages: what usage counts ("thread.archive", "move:12", "remind:always:tomorrow") */
@@ -60,6 +60,8 @@ export const PAGE_GROUPS: Record<PalettePage, readonly PaletteGroup[]> = {
   remind: ["remindAlways", "remindNoReply", "remindClear"],
   // plan 93: the snippets, then New snippet…
   snippets: ["snippets", "snippetsManage"],
+  // plan 475 §6.3: the draft's free times this week
+  freeTimes: ["freeTimes"],
   // plan 141: `ask-page` draws its rows
   ask: [],
   askHistory: [],

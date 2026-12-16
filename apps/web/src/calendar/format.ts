@@ -57,3 +57,7 @@ export function instanceLabel(i: CalendarInstance): string {
   const when = i.allDay ? spanText(i) : `${dayLong(i.startMs)}, ${spanText(i)}`;
   return [i.title || t("calendar.untitled"), when, i.location].filter(Boolean).join(", ");
 }
+
+/** A free stretch as the composer inserts it: "Tue, Mar 2, 11:00 AM – 6:00 PM" / "mar, 2 mar, 11:00–18:00". */
+export const freeTimeText = (s: { startMs: number; endMs: number }): string =>
+  fmt("free", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: hour12() }).formatRange(s.startMs, Math.max(s.startMs, s.endMs));
