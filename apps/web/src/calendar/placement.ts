@@ -38,4 +38,3 @@ export function placeBlocks(items: readonly HourItem[], wide = false): Placed[] 
   if (cluster.length) flush();
   return out;
 }
-
