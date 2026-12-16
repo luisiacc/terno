@@ -290,7 +290,8 @@ describe("selection and triage bindings (plan 06)", () => {
   it("no new binding shadows an existing one", () => {
     const seen = new Map<string, string>();
     for (const b of DEFAULT_BINDINGS) {
-      const k = `${b.context ?? ""}|${b.keys}`;
+      // plan 475: a key may mean one thing in Mail and another in Calendar (never both at once)
+      const k = `${b.context ?? ""}|${b.surface ?? "mail"}|${b.keys}`;
       expect(seen.get(k), `${b.keys} is bound twice`).toBeUndefined();
       seen.set(k, b.command);
     }
@@ -335,10 +336,10 @@ describe("plan 365: Windows keys", () => {
     expect(at(key("1", { meta: true }), false)).toBeNull();
   });
 
-  it("on the Mac they stay on the Control key: Ctrl+1 is a space, Cmd+1 isn't", () => {
+  it("on the Mac they stay on the Control key: Ctrl+1 is a space, Cmd+1 isn't (plan 475: it's Mail)", () => {
     expect(at(key("1", { ctrl: true }), true)).toBe("space.1");
     expect(at(key("0", { ctrl: true }), true)).toBe("space.all");
-    expect(at(key("1", { meta: true }), true)).toBeNull();
+    expect(at(key("1", { meta: true }), true)).toBe("surface.mail");
   });
 
   it("offMacKeys names a Control-key binding as the modifier; chords with ⌘ and sequences stay as they are", () => {
@@ -373,5 +374,37 @@ describe("plan 365: Windows keys", () => {
 
   it("AltGr on a key that isn't a character (an arrow) changes nothing", () => {
     expect(chordOf(key("ArrowDown", { ctrl: true, alt: true, altGraph: true }), false)).toBe(chordOf(key("ArrowDown", { ctrl: true, alt: true }), false));
+  });
+});
+
+describe("surfaces (plan 475)", () => {
+  const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({ key: k, meta: false, ctrl: false, alt: false, shift: false, ...mods });
+  const ctx = (surface?: "mail" | "calendar"): KeyContext => ({ editable: false, composing: false, dialogOpen: false, surface });
+
+  it("mail's keys never fire in Calendar, and Calendar's never in Mail", () => {
+    expect(resolveKey(key("e"), ctx("calendar"), null).command).toBeNull();
+    expect(resolveKey(key("#"), ctx("calendar"), null).command).toBeNull();
+    expect(resolveKey(key("j"), ctx("calendar"), null).command).toBe("calendar.next");
+    expect(resolveKey(key("j"), ctx(), null).command).toBe("list.next");
+    expect(resolveKey(key("t"), ctx(), null).command).toBeNull();
+    expect(resolveKey(key("backspace"), ctx("calendar"), null).command).toBe("calendar.delete");
+    expect(resolveKey(key("backspace"), ctx("mail"), null).command).toBe("thread.trash");
+  });
+
+  it("the palette, Settings, Undo and the switch work from both", () => {
+    for (const surface of ["mail", "calendar"] as const) {
+      expect(resolveKey(key("k", { meta: true }), ctx(surface), null).command).toBe("palette.open");
+      expect(resolveKey(key("z"), ctx(surface), null).command).toBe("action.undo");
+      expect(resolveKey(key("2", { meta: true }), ctx(surface), null).command).toBe("surface.calendar");
+      expect(resolveKey(key("c"), ctx(surface), "g").command).toBe("surface.calendar");
+      expect(resolveKey(key("m"), ctx(surface), "g").command).toBe("surface.mail");
+    }
+  });
+
+  it("⌘1 and ⌘2 are the Mac's alone: off it, Ctrl+1 stays a space's", () => {
+    expect(resolveKey(key("1", { ctrl: true }), ctx(), null, undefined, false).command).toBe("space.1");
+    expect(resolveKey(key("1", { ctrl: true }), ctx("calendar"), null, undefined, false).command).toBeNull();
+    expect(shortcutsFor("surface.mail", undefined, false)).toEqual(["g m"]);
+    expect(shortcutsFor("surface.mail")).toEqual(["mod+1", "g m"]);
   });
 });
