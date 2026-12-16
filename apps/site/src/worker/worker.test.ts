@@ -680,11 +680,22 @@ describe("worker", () => {
     expect(res.headers.get("location")).toBe("https://terno.app/privacy/?ref=x");
   });
 
+  it("sends plain http to https on terno.app, never on a local or preview host", async () => {
+    for (const from of ["http://terno.app/privacy/?ref=x", "http://www.terno.app/privacy/?ref=x"]) {
+      const res = await worker.fetch(new Request(from), env(), ctx);
+      expect(res.status, from).toBe(301);
+      expect(res.headers.get("location"), from).toBe("https://terno.app/privacy/?ref=x");
+    }
+    for (const local of ["http://localhost:8787/", "http://terno-site-preview.example.workers.dev/"]) expect((await worker.fetch(new Request(local), env(), ctx)).status, local).toBe(200);
+  });
+
   it("secures every response; only terno.app is indexable", async () => {
     const prod = await worker.fetch(new Request("https://terno.app/"), env(), ctx);
     expect(prod.headers.get("content-security-policy")).toContain("default-src 'self'");
     expect(prod.headers.get("strict-transport-security")).toContain("max-age=");
     expect(prod.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(prod.headers.get("x-frame-options")).toBe("DENY");
+    expect(prod.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(prod.headers.get("permissions-policy")).toContain("camera=()");
     expect(prod.headers.get("x-robots-tag")).toBeNull();
     const preview = await worker.fetch(new Request("https://terno-site-preview.example.workers.dev/"), env(), ctx);

@@ -16,8 +16,12 @@ export interface Env extends WaitlistEnv, CountEnv {
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    if (url.hostname === `www.${PRODUCTION_HOST}`) {
+    // www and plain http go to https://terno.app; Cloudflare's Always Use HTTPS does the same at the edge, this
+    // keeps it true if that setting is ever off (local dev and previews keep their own scheme)
+    const production = url.hostname === PRODUCTION_HOST || url.hostname === `www.${PRODUCTION_HOST}`;
+    if (production && (url.hostname !== PRODUCTION_HOST || url.protocol === "http:")) {
       url.hostname = PRODUCTION_HOST;
+      url.protocol = "https:";
       return Response.redirect(url.toString(), 301);
     }
     let res: Response;

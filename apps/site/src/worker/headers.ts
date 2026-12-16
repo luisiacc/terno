@@ -29,6 +29,8 @@ export function secure(res: Response, url: URL): Response {
   h.set("Content-Security-Policy", CSP);
   h.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
   h.set("X-Content-Type-Options", "nosniff");
+  // frame-ancestors 'none' already forbids framing; this says the same to browsers that predate CSP level 2
+  h.set("X-Frame-Options", "DENY");
   h.set("Referrer-Policy", "strict-origin-when-cross-origin");
   h.set("Permissions-Policy", PERMISSIONS);
   h.set("Cross-Origin-Opener-Policy", "same-origin");
