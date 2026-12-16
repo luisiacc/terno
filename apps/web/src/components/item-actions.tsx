@@ -49,6 +49,7 @@ export function ItemActionItems({ parts, acts, now, testPrefix, hint, words }: {
   const laterId = useId();
   const handId = useId();
   const keepsId = useId();
+  const calendarId = useId();
   return (
     <>
       {acts.done && (
@@ -81,10 +82,13 @@ export function ItemActionItems({ parts, acts, now, testPrefix, hint, words }: {
       </Sub>
       <MenuNote id={laterId} testId={`${testPrefix}-later-note`} text={words?.laterNote ?? t("whatMatters.menu.laterHides")} />
       {acts.addToCalendar && (
-        <Item data-testid={`${testPrefix}-calendar`} onClick={acts.addToCalendar}>
-          <CalendarDays />
-          <span className="min-w-0 flex-1 truncate">{t("calendar.fromItem.add")}</span>
-        </Item>
+        <>
+          <Item data-testid={`${testPrefix}-calendar`} data-wide aria-describedby={calendarId} onClick={acts.addToCalendar}>
+            <CalendarDays />
+            <span className="min-w-0 flex-1 truncate">{t("calendar.fromItem.add")}</span>
+          </Item>
+          <MenuNote id={calendarId} testId={`${testPrefix}-calendar-note`} text={t("calendar.fromItem.note")} />
+        </>
       )}
       {/* plan 210 (iteration 4): Hand to…, an inline forward asking someone to take care of it; iteration 5: ⇧F and its note */}
       {acts.hand && (

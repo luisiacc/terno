@@ -5472,6 +5472,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.fromMail.new": "Nuevo evento desde este correo",
   "calendar.fromMail.gone": "Esta conversación ya no está.",
   "calendar.fromItem.add": "Añadir al calendario",
+  "calendar.fromItem.note": "Un evento nuevo en su día",
   "calendar.fromItem.gone": "Este elemento ya no está.",
 } as const;
 

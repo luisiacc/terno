@@ -114,6 +114,7 @@ test.describe("calendar", () => {
       const first = page.getByTestId("palette-free-0");
       await expect(first).toBeVisible();
       const text = (await first.innerText()).trim();
+      await shot(page, "free-times");
       await axeBothModes(page, "[role=dialog]");
       await first.click();
       await expect(page.getByTestId("palette-input")).toHaveCount(0);

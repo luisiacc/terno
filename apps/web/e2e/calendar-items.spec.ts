@@ -42,6 +42,13 @@ test("Add to calendar on a dated item: Calendar on its day, a new event with its
     await page.getByTestId("thread-dated-more").click();
     const add = page.getByTestId("thread-dated-menu-calendar");
     await expect(add).toHaveText("Add to calendar");
+    if (process.env.CALENDAR_SHOTS) {
+      for (const mode of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: mode });
+        await page.screenshot({ path: `${process.env.CALENDAR_SHOTS}/item-menu-${mode}.png` });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+    }
     await axeBothModes(page, "[data-testid=thread-dated-menu]");
     await add.click();
   });
