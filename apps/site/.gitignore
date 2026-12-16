@@ -6,3 +6,4 @@ dist/
 .wrangler/
 test-results/
 .shots-raw-film/
+.shots-raw-stage/

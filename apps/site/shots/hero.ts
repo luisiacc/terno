@@ -14,6 +14,10 @@
  *
  * Every position the picture needs (the list's edge, its rows, the three lines, the page's content) is read from the
  * app's elements at capture time. The picture is put together in a page of its own and rendered at 3×.
+ *
+ * `--stage` (`shots:stage`, plan 479): the same two captures in the film's state (the three unread, nothing open), cut
+ * into the two layers of “What matters”' stage instead: `wm-inbox`, the list pane alone with its veil, and `wm-sheet`,
+ * What matters' sheet. The page lays them over each other (parts/stage.tsx).
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -25,9 +29,13 @@ import { startDevServer } from "@terno/backend-dev/src/server";
 import { type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, pictureSettings, seedProfile, serveWeb, site } from "./lib";
 import { renderFilm } from "./inbox-film";
 import { SHOWCASE_NOW } from "./showcase";
+import { STAGE } from "../src/parts/stage-geometry";
 
 const film = process.argv.includes("--film");
-const raw = join(site, film ? ".shots-raw-film" : ".shots-raw-hero");
+const stage = process.argv.includes("--stage");
+/** the film's state: the three unread and in reading order, not Priya's conversation open (the still's) */
+const unopened = film || stage;
+const raw = join(site, film ? ".shots-raw-film" : stage ? ".shots-raw-stage" : ".shots-raw-hero");
 const SCALE = 3;
 /** The Inbox's window and What matters' (narrower, so its lines sit near the sidebar) */
 const INBOX_WINDOW = { width: 1440, height: 900 };
@@ -40,8 +48,8 @@ const THREE = [
   { subject: "Dinner Saturday?", initials: "MR", tone: "rose", line: "Answer Marta about dinner with Alex Saturday.", when: "by Sat" },
   { subject: "Homepage concepts, round two", initials: "PN", tone: "lime", line: "Answer Priya about wrapping the headline after “made”.", when: "since 9:06 AM" },
 ] as const;
-/** Leave all three unread for the film. The still highlights Priya. */
-const OPEN = film ? "Lisbon offsite: flights and the plan" : "Homepage concepts, round two";
+/** Leave all three unread for the film and the stage (the open one is veiled there). The still highlights Priya. */
+const OPEN = unopened ? "Lisbon offsite: flights and the plan" : "Homepage concepts, round two";
 /** the canvas, in CSS px (rendered at 3×) */
 const CANVAS = { width: 1600, height: 1000 };
 
@@ -51,6 +59,8 @@ interface InboxGeometry {
   listRight: number;
   /** the list pane's box */
   list: Box;
+  /** the list pane's painted card (header and rows), to the window's foot: the stage's Inbox layer */
+  pane: Box;
   /** where the veil starts: under “43 unread” */
   veilTop: number;
   /** each visible row */
@@ -117,15 +127,25 @@ async function inbox(page: Page): Promise<InboxGeometry> {
   const three: Box[] = [];
   for (const t of film ? [...THREE].reverse() : THREE) {
     const item = page.locator("[data-testid=thread-row]").filter({ has: page.getByTestId("row-subject").filter({ hasText: t.subject }) }).first();
-    if (film && (await item.getAttribute("data-unread")) !== "true") throw new Error(`Expected unread: ${t.subject}`);
+    if (unopened && (await item.getAttribute("data-unread")) !== "true") throw new Error(`Expected unread: ${t.subject}`);
     const b = await item.boundingBox();
     if (!b || b.y + b.height > INBOX_WINDOW.height) throw new Error(`“${t.subject}” isn't on the Inbox's first screen`);
     three.push(b);
   }
   const u = (await unread.boundingBox())!;
+  const card = await page.getByTestId("thread-list").evaluate((el) => {
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      if (!/^(?:transparent|rgba\(.*,\s*0\))$/.test(getComputedStyle(e).backgroundColor)) {
+        const r = e.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }
+    }
+    throw new Error("the list has no painted card under it");
+  });
   return {
     listRight: list.x + list.width,
     list,
+    pane: { ...card, height: INBOX_WINDOW.height - card.y },
     veilTop: u.y + u.height + 6,
     rows: (await Promise.all(rows)).filter((b): b is Box => b !== null),
     three,
@@ -254,6 +274,52 @@ function composition(mode: Mode, files: { inbox: string; wm: string }, g: { inbo
 </div></body></html>`;
 }
 
+/**
+ * The stage's two layers (plan 479), each a page of its own at its own size, the captures at 1:1: the Inbox's list pane
+ * with its veil (as the hero's), and What matters' sheet with the hero's room around its content. Sizes are whole CSS
+ * px, so a 3× render's sides divide by 3.
+ */
+function stageLayers(mode: Mode, files: { inbox: string; wm: string }, g: { inbox: InboxGeometry; wm: WmGeometry }): { inbox: string; sheet: string } {
+  const look = LOOK[mode];
+  const n = (v: number) => v.toFixed(2);
+  const page = (w: number, h: number, body: string) =>
+    `<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0}html,body{background:transparent}#layer{position:relative;overflow:hidden;width:${w}px;height:${h}px}</style></head><body><div id="layer">${body}</div></body></html>`;
+  const p = g.inbox.pane;
+  const [pw, ph] = [Math.round(p.width), Math.round(p.height)];
+  const keep = g.inbox.three;
+  const veils = g.inbox.rows.filter((r) => !keep.some((k) => Math.abs(k.y - r.y) < 1)).map((r) => ({ y: r.y, h: r.height }));
+  veils.push({ y: g.inbox.veilTop, h: Math.min(...g.inbox.rows.map((r) => r.y)) - g.inbox.veilTop });
+  const l = g.inbox.list;
+  const veil = veils
+    .filter((v) => v.h > 0)
+    .map((v) => `<div style="position:absolute;left:${n(l.x - p.x)}px;top:${n(v.y - p.y)}px;width:${n(l.width)}px;height:${n(v.h)}px;background:${g.inbox.listPaper};opacity:${look.veil}"></div>`)
+    .join("");
+  const inbox = page(pw, ph, `<div style="position:absolute;inset:0;background:url(&quot;${files.inbox}&quot;) ${n(-p.x)}px ${n(-p.y)}px/${INBOX_WINDOW.width}px auto no-repeat"></div>${veil}`);
+  const P = 48;
+  const c = g.wm.content;
+  const above = Math.max(0, P - (c.y - g.wm.paneTop));
+  const [x0, y0] = [c.x - P, c.y - P + above];
+  const [sw, sh] = [Math.round(c.width + 2 * P), Math.round(c.height + 2 * P)];
+  const sheet = page(sw, sh, `<div style="position:absolute;inset:0;background:${g.wm.paper}"></div><div style="position:absolute;left:0;top:${above}px;width:100%;height:${sh - above}px;background:url(&quot;${files.wm}&quot;) ${n(-x0)}px ${n(-y0)}px/${WM_WINDOW.width}px auto no-repeat"></div>`);
+  return { inbox, sheet };
+}
+
+/** a layer's or the picture's page rendered at 3× to a PNG, once every capture it draws has loaded */
+async function render(browser: Awaited<ReturnType<typeof chromium.launch>>, html: string, size: { width: number; height: number }, png: string, selector: string, captures: number): Promise<void> {
+  const page = await browser.newPage({ viewport: size, deviceScaleFactor: SCALE });
+  await page.route("**/*", (route) => (/^(file|data):/.test(route.request().url()) ? route.continue() : route.abort()));
+  await page.goto(pathToFileURL(html).href);
+  // every capture loaded, or nothing is published: a path the CSS can't read would leave a pane blank (Codex review)
+  const loaded = await page.evaluate(async (selector) => {
+    const urls = [...document.querySelectorAll<HTMLElement>(`${selector} *`)].map((e) => getComputedStyle(e).backgroundImage).filter((b) => b.startsWith('url("file'));
+    await Promise.all(urls.map((b) => Object.assign(new Image(), { src: b.slice(5, -2) }).decode()));
+    return urls.length;
+  }, selector);
+  if (loaded !== captures) throw new Error(`${html} loaded ${loaded} of its ${captures} captures`);
+  await page.locator(selector).screenshot({ path: png, omitBackground: true });
+  await page.close();
+}
+
 async function main() {
   if (film && process.argv.includes("--render-only")) {
     await renderFilm(raw);
@@ -303,20 +369,25 @@ async function main() {
           writeFileSync(join(raw, mode + ".json"), JSON.stringify({ inbox: gi, wm: gw, scale: SCALE, window: INBOX_WINDOW }));
           continue;
         }
+        const files = { inbox: pathToFileURL(inboxFile).href, wm: pathToFileURL(wmFile).href };
+        if (stage) {
+          // the three rows above the stage's foot, with room for a row's gap: the Inbox shows down to here at its scale
+          const shown = (STAGE.height - STAGE.back.top) / STAGE.back.scale - 24;
+          const low = Math.max(...gi.three.map((r) => r.y + r.height - gi.pane.y));
+          if (low > shown) throw new Error(`the Inbox's lowest of the three ends ${low.toFixed(0)} px down its pane; the stage shows ${shown.toFixed(0)}`);
+          const layers = stageLayers(mode, files, { inbox: gi, wm: gw });
+          for (const [name, html] of [["wm-inbox", layers.inbox], ["wm-sheet", layers.sheet]] as const) {
+            const file = join(raw, `${name}-${mode}.html`);
+            writeFileSync(file, html);
+            const size = name === "wm-inbox" ? gi.pane : { width: gw.content.width + 96, height: gw.content.height + 96 };
+            await render(browser, file, { width: Math.ceil(size.width), height: Math.ceil(size.height) }, join(raw, `${name}-${mode}.png`), "#layer", 1);
+          }
+          console.log(`✓ stage (${mode})`);
+          continue;
+        }
         const html = join(raw, `hero-${mode}.html`);
-        writeFileSync(html, composition(mode, { inbox: pathToFileURL(inboxFile).href, wm: pathToFileURL(wmFile).href }, { inbox: gi, wm: gw }));
-        const page = await browser.newPage({ viewport: CANVAS, deviceScaleFactor: SCALE });
-        await page.route("**/*", (route) => (/^(file|data):/.test(route.request().url()) ? route.continue() : route.abort()));
-        await page.goto(pathToFileURL(html).href);
-        // both captures loaded, or nothing is published: a path the CSS can't read would leave a pane blank (Codex review)
-        const loaded = await page.evaluate(async () => {
-          const urls = [...document.querySelectorAll<HTMLElement>("#canvas *")].map((e) => getComputedStyle(e).backgroundImage).filter((b) => b.startsWith('url("file'));
-          await Promise.all(urls.map((b) => Object.assign(new Image(), { src: b.slice(5, -2) }).decode()));
-          return urls.length;
-        });
-        if (loaded !== 2) throw new Error(`the picture's page loaded ${loaded} of its 2 captures`);
-        await page.locator("#canvas").screenshot({ path: join(raw, `hero-${mode}.png`), omitBackground: true });
-        await page.close();
+        writeFileSync(html, composition(mode, files, { inbox: gi, wm: gw }));
+        await render(browser, html, CANVAS, join(raw, `hero-${mode}.png`), "#canvas", 2);
         console.log(`✓ hero (${mode})`);
       } finally {
         await server?.close().catch((e) => console.error(e));
@@ -328,6 +399,7 @@ async function main() {
   }
   if (blocked.size) console.log(`(aborted requests to: ${[...blocked].join(", ")})`);
   if (film) await renderFilm(raw);
+  else if (stage) encode(raw, { only: ["wm-inbox", "wm-sheet"], scale: SCALE });
   else encode(raw, { only: ["hero"], scale: SCALE });
 }
 

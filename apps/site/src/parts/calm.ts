@@ -18,8 +18,11 @@ type Reason = keyof SiteCopy["calm"]["reasons"];
  */
 export const CALM_HERO = "hero" as const satisfies ShotName;
 
-/** “What matters”, answering the pain, with its picture: its list beside the conversation one of its lines opens */
-export const CALM_WM = { shot: "ai-what-matters" } as const satisfies { shot: ShotName };
+/**
+ * “What matters”, answering the pain, with its picture (plan 479): a stage with the Inbox's list behind (43 unread, every
+ * row veiled but three) and What matters' sheet in front with those three lines, both from `shots:stage`
+ */
+export const CALM_WM = { back: "wm-inbox", front: "wm-sheet" } as const satisfies { back: ShotName; front: ShotName };
 
 /** who can read your mail, right after the first AI (the twelfth round): an account with "Use AI with this account" off */
 export const CALM_TRUST = { shot: "ai-account" } as const satisfies { shot: ShotName };

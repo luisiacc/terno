@@ -10,6 +10,7 @@ import { Archive, ArrowDown, Github, Inbox, Keyboard, Mails, NotepadText, Search
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
 import { Shot, type ShotName } from "../parts/shot";
+import { ShotStage, type StageWidths } from "../parts/stage";
 import { WM_ANCHOR } from "../parts/what-matters";
 import { Window } from "../parts/window";
 import { GITHUB, LICENSE_URL, pathIn } from "../site";
@@ -36,6 +37,8 @@ function Part({ id, f, note, links, children }: { id: string; f: { title: string
     </section>
   );
 }
+
+const STAGE_WIDTHS: StageWidths = { from: [[1319, "1160px"], [901, "88vw"], [761, "720px"], [640, "calc(100vw - 40px)"]], phone: "calc(100vw - 4rem)" };
 
 /** The app's window, wide, whole at every width (the owner: no phone crops, there's no phone app). */
 function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
@@ -246,7 +249,8 @@ export const Letter: HomeDesign = ({ copy }) => {
                 {c.problem.aiLink}
               </a>
             </p>
-            <AppWindow copy={copy} name={CALM_WM.shot} />
+            {/* Horizon's measure: min(88%, 1160px), and from 900 px down min(100% - 40px, 720px) (horizon.css) */}
+            <ShotStage copy={copy} back={CALM_WM.back} front={CALM_WM.front} widths={STAGE_WIDTHS} />
           </section>
 
           {(["replies", "promises", "ask", "people"] as const).map(id => (

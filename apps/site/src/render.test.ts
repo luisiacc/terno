@@ -14,6 +14,7 @@ import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
 import { plainAnswer } from "./parts/faq";
 import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
+import { STAGE } from "./parts/stage-geometry";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
@@ -826,11 +827,11 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         }
         expect(c.pro, lang).toContain("Terno Pro");
         // “What matters”' own picture is in its section, after the free wins and before the AI's parts, and once
-        const shot = wm.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`);
+        const shot = wm.querySelectorAll(`img[src^="/shots/${CALM_WM.front}-"]`);
         expect([...shot].map((i) => i.getAttribute("data-mode")), `${lang} ${design}`).toEqual(["light", "dark"]);
         if (design === "letter") expect(after(shot[0]!, titles[0]!)).toBe(true);
         else expect([after(titles[CALM_EARLY.length - 1]!, shot[0]!), after(shot[0]!, titles[CALM_EARLY.length]!)], `${lang} ${design}`).toEqual([true, true]);
-        expect(doc.querySelectorAll(`img[src^="/shots/${CALM_WM.shot}-"]`), `${lang} ${design}`).toHaveLength(2);
+        expect(doc.querySelectorAll(`img[src^="/shots/${CALM_WM.front}-"]`), `${lang} ${design}`).toHaveLength(2);
         // the free app's break: its looks, large (two to a row on a desk), each named and started in its own mode
         const free = heading(doc, design === "letter" ? COPY[lang].horizon.personalize : c.free.title, "h2")!.closest("section")!;
         const looks = free.querySelector("[data-testid=looks]")!;
@@ -876,11 +877,64 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(note, `${lang} ${design}`).toBeTruthy();
         expect(c.problem.ai, lang).toContain("Terno Pro");
         expect(note.querySelector("a")?.getAttribute("href"), `${lang} ${design}`).toBe(`${lang === "es" ? "/es" : ""}/privacy/#ai`);
-        const picture = wm.querySelector(`img[src^="/shots/${CALM_WM.shot}-"]`)!;
+        const picture = wm.querySelector(`img[src^="/shots/${CALM_WM.back}-"]`)!;
         expect([after(wm.querySelector("h2")!, note), after(note, picture)], `${lang} ${design}`).toEqual([true, true]);
         const trust = heading(doc, design === "letter" ? COPY[lang].horizon.privacy.title : c.trust.title, "h2")!.closest("section")!;
         const ai = CALM_AI.map((r) => heading(doc, design === "letter" ? COPY[lang].horizon.headings[r.id] : c.reasons[r.id].title, "h2")!.closest("section")!);
-        for (const img of doc.querySelectorAll('main img[src^="/shots/ai-"]')) expect([wm, trust, ...ai].some((s) => s.contains(img)), `${lang} ${design} ${img.getAttribute("src")}`).toBe(true);
+        for (const img of doc.querySelectorAll('main img[src^="/shots/ai-"], main img[src^="/shots/wm-"]')) expect([wm, trust, ...ai].some((s) => s.contains(img)), `${lang} ${design} ${img.getAttribute("src")}`).toBe(true);
+      }
+  });
+
+  it("shows “What matters” as a stage: the Inbox's 43 behind, the sheet's three lines in front, both at 3× and in both modes (plan 479)", () => {
+    const m = shots as Record<string, { width: number; height: number; x3?: boolean }>;
+    for (const name of [CALM_WM.back, CALM_WM.front])
+      for (const mode of ["light", "dark"]) {
+        expect(m[`${name}-${mode}`]?.x3, `${name} ${mode}`).toBe(true);
+        // every file a srcset or Enlarge can ask for is there, its width the manifest's at that scale (a WebP's VP8X
+        // canvas: 24-bit width less one at byte 24)
+        for (const [suffix, k] of [["", 1], ["@2x", 2], ["@3x", 3]] as const) {
+          const file = readFileSync(join(import.meta.dirname, "../public/shots", `${name}-${mode}${suffix}.webp`));
+          const width = file.toString("ascii", 12, 16) === "VP8X" ? file.readUIntLE(24, 3) + 1 : file.toString("ascii", 12, 16) === "VP8 " ? file.readUInt16LE(26) & 0x3fff : (file.readUInt32LE(21) & 0x3fff) + 1;
+          expect(Math.abs(width - m[`${name}-${mode}`]!.width * k), `${name}-${mode}${suffix}`).toBeLessThanOrEqual(1);
+        }
+      }
+    // styles.css draws STAGE in cqw (px over 11.6), and the pane behind is its capture at STAGE's scale
+    const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
+    const cqw = (px: number) => `${Number(((px / STAGE.width) * 100).toFixed(2))}cqw`;
+    expect(css).toContain(`aspect-ratio: ${STAGE.width} / ${STAGE.height};`);
+    expect(css).toContain(`.shot-stage-back { left: ${cqw(STAGE.back.left)}; top: ${cqw(STAGE.back.top)}; width: ${cqw(STAGE.back.width)};`);
+    expect(css).toContain(`.shot-stage-front { right: ${cqw(STAGE.front.right)}; top: ${cqw(STAGE.front.top)}; width: ${cqw(STAGE.front.width)};`);
+    expect(STAGE.back.width).toBeCloseTo(m[`${CALM_WM.back}-light`]!.width * STAGE.back.scale, 1);
+    // the sheet in front ends above the stage's foot
+    expect(STAGE.front.top + (STAGE.front.width * m[`${CALM_WM.front}-light`]!.height) / m[`${CALM_WM.front}-light`]!.width).toBeLessThan(STAGE.height - 24);
+    for (const lang of LANGS)
+      for (const design of CALM_DESIGNS) {
+        const where = `${lang} ${design}`;
+        const doc = page(lang, design);
+        const wm = doc.getElementById("what-matters")!;
+        const stages = wm.querySelectorAll("figure[data-stage]");
+        expect(stages, where).toHaveLength(1);
+        const stage = stages[0]!;
+        // the old window is gone: the stage's two layers are the section's only pictures
+        expect(wm.querySelectorAll("[data-shot]"), where).toHaveLength(2);
+        const back = stage.querySelector(":scope > .shot-stage-back > [data-shot]")!;
+        const front = stage.querySelector(":scope > .shot-stage-front > [data-shot]")!;
+        for (const [layer, name] of [[back, CALM_WM.back], [front, CALM_WM.front]] as const) {
+          const imgs = [...layer.querySelectorAll(":scope > img")];
+          expect(imgs.map((i) => i.getAttribute("src")), `${where} ${name}`).toEqual([`/shots/${name}-light.webp`, `/shots/${name}-dark.webp`]);
+          for (const img of imgs) {
+            expect(img.getAttribute("alt"), `${where} ${name}`).toBe(COPY[lang].alt[name]);
+            expect(img.getAttribute("srcset"), `${where} ${name}`).toContain("@3x.webp");
+            // each layer asks for its own share of the stage, never the whole page's width
+            expect(img.getAttribute("sizes"), `${where} ${name}`).toMatch(/^\(min-width: \d+px\) \d+px, /);
+          }
+        }
+        // Horizon's tablet width (min(100% - 40px, 720px) from 900 px down) asks for the sheet at 70 % of 720
+        if (design === "letter") expect(front.querySelector("img")!.getAttribute("sizes"), where).toContain("(min-width: 761px) 504px, (min-width: 640px) calc((calc(100vw - 40px)) * 0.7)");
+        // the back is behind (first in the page), the front read after it; the front's alt names the three lines alone
+        expect(after(back, front), where).toBe(true);
+        expect(COPY[lang].alt[CALM_WM.front], where).toMatch(/\b3\b/);
+        expect(COPY[lang].alt[CALM_WM.back], where).toMatch(/\b43\b/);
       }
   });
 
@@ -932,7 +986,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(!!img.closest(".letter-window, .lumen-window"), where).toBe(design === "letter");
       }
     // a picture without a 3× file keeps 1× and 2× only
-    const other = page("en", "letter").querySelector(`img[src="/shots/${CALM_WM.shot}-light.webp"]`)!;
+    const other = page("en", "letter").querySelector(`img[src="/shots/ai-people-light.webp"]`)!;
     expect(other.getAttribute("srcset")).not.toContain("@3x");
   });
 

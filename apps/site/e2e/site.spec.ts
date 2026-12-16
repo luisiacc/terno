@@ -706,7 +706,8 @@ test("“What matters”, Follow-ups and People have a real light and dark pictu
     await page.emulateMedia({ colorScheme: path.includes("midnight") ? "light" : scheme });
     await page.goto(path);
     // the promise's picture is the calm page's (Letter, Lumen), not Midnight's
-    const names = ["ai-what-matters", ...(path.includes("midnight") ? [] : ["ai-promise"]), "ai-followups", "ai-people"];
+    // “What matters” is a stage in the calm designs (plan 479): its front, the sheet, carries the switch
+    const names = [path.includes("midnight") ? "ai-what-matters" : "wm-sheet", ...(path.includes("midnight") ? [] : ["ai-promise"]), "ai-followups", "ai-people"];
     for (const shot of names.map((name) => page.locator(`[data-shot]:has(img[src^='/shots/${name}-'])`))) {
       const other = scheme === "light" ? "dark" : "light";
       await shot.locator(`img[data-mode=${scheme}]`).scrollIntoViewIfNeeded();
@@ -715,6 +716,12 @@ test("“What matters”, Follow-ups and People have a real light and dark pictu
       await shot.getByRole("button", { name: other === "light" ? "Light" : "Dark" }).click();
       await expect(shot.locator(`img[data-mode=${other}]`), path).toBeVisible();
       await expect(shot.locator(`img[data-mode=${scheme}]`), path).toBeHidden();
+      // the stage's pane behind turns with it: one picture, one mode (plan 479)
+      if (await shot.locator("xpath=ancestor::*[@data-stage]").count()) {
+        const back = page.locator("[data-stage] .shot-stage-back [data-shot]");
+        await expect(back.locator(`img[data-mode=${other}]`), path).toBeVisible();
+        await expect(back.locator(`img[data-mode=${scheme}]`), path).toBeHidden();
+      }
       // two different captures, not one picture under two names, each served at 1× and 2× (the 2× is what Enlarge opens)
       const files = await Promise.all(
         ["light", "dark"].map(async (m) => {
@@ -760,6 +767,11 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const)
         // the mode shown (the page's light), loaded from its file and drawn at a real size; scrolled to by the image
         // itself (the slot adds no box: `display: contents`, Codex review)
         const img = shots.nth(i).locator("img:visible");
+        // a stage's pane behind isn't shown on a phone (plan 479): the sheet in front is the picture there
+        if (width < 640 && (await shots.nth(i).locator("xpath=ancestor::*[contains(@class,'shot-stage-back')]").count())) {
+          await expect(img, `${path} #${i}`).toHaveCount(0);
+          continue;
+        }
         await expect(img, `${path} #${i}`).toHaveCount(1);
         await img.scrollIntoViewIfNeeded();
         await expect
@@ -837,7 +849,9 @@ test("on a phone every picture shows whole, at its own aspect ratio (plan 341)",
               const style = getComputedStyle(el);
               const f = el.getBoundingClientRect();
               if (style.overflowX !== "visible" && (r.left < f.left - 1 || r.right > f.right + 1)) out.push(`${name} cut across by ${el.className}`);
-              if (style.overflowY !== "visible" && (r.top < f.top - 1 || (r.bottom > f.bottom + 1 && !el.classList.contains("site-peek")))) out.push(`${name} cut down by ${el.className}`);
+              // a stage's pane behind runs off the stage's foot by design (plan 479)
+              const foot = el.classList.contains("site-peek") || (el.classList.contains("shot-stage") && !!img.closest(".shot-stage-back"));
+              if (style.overflowY !== "visible" && (r.top < f.top - 1 || (r.bottom > f.bottom + 1 && !foot))) out.push(`${name} cut down by ${el.className}`);
             }
             return out;
           }),
@@ -845,10 +859,60 @@ test("on a phone every picture shows whole, at its own aspect ratio (plan 341)",
       expect(cuts, `${path} ${width}`).toEqual([]);
       // and no switch or enlarge button over a part's words (Codex review): a tap on the picture still opens it whole
       if (!path.includes("midnight"))
-        for (const name of ["ai-draft", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "find-detail"])
+        for (const name of ["ai-draft", "ai-promise", "ai-followups", "ai-ask", "ai-account", "archive-detail", "find-detail", ...(width < 640 ? ["wm-sheet"] : [])])
           await expect(page.locator(`main [data-shot]:has(img[src^='/shots/${name}-']) .site-shot-tools`), `${path} ${width} ${name}`).toBeHidden();
     }
   }
+});
+
+// plan 479: “What matters” on its stage, the sheet's three lines in front of the Inbox's 43
+test("“What matters” is a stage: on a desk the sheet over the Inbox at the follow-ups' width; on a phone the sheet alone, the Inbox never fetched", async ({ page, browser }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const stage = page.locator("#what-matters [data-stage]");
+  await stage.scrollIntoViewIfNeeded();
+  const [s, back, front, panel] = await Promise.all([stage, stage.locator(".shot-stage-back"), stage.locator(".shot-stage-front"), page.locator(".horizon-followups .horizon-art")].map(async (l) => (await l.boundingBox())!));
+  // the section's full measure, as the follow-ups' panel
+  expect(Math.abs(s!.width - panel!.width)).toBeLessThan(1);
+  // the sheet is the larger, lower and to the right, over the Inbox's right part; the Inbox runs off the stage's foot
+  expect(front!.width).toBeGreaterThan(back!.width * 1.8);
+  expect(front!.y).toBeGreaterThan(back!.y);
+  expect(front!.x).toBeLessThan(back!.x + back!.width);
+  expect(back!.y + back!.height).toBeGreaterThan(s!.y + s!.height);
+  expect(front!.y + front!.height).toBeLessThan(s!.y + s!.height);
+  // the sheet paints over the Inbox where they meet (the back made hit-testable for the look, Codex review: it isn't)
+  const top = await page.evaluate(([x, y]) => {
+    const back = document.querySelector<HTMLElement>("#what-matters .shot-stage-back")!;
+    back.style.pointerEvents = "auto";
+    const hit = document.elementFromPoint(x!, y!)?.closest(".shot-stage-front, .shot-stage-back")?.className ?? "";
+    back.style.pointerEvents = "";
+    return hit;
+  }, [front!.x + 4, front!.y + front!.height / 2]);
+  expect(top).toContain("shot-stage-front");
+  // a click on the Inbox behind opens nothing (the sheet is the picture to enlarge); a click on the sheet does
+  await page.mouse.click(back!.x + 40, back!.y + back!.height * 0.3);
+  await expect(page.locator("dialog[data-lightbox]")).not.toHaveAttribute("open");
+  await page.mouse.click(front!.x + front!.width / 2, front!.y + front!.height / 2);
+  await expect(page.locator("dialog[data-lightbox]")).toHaveAttribute("open", "");
+  await page.keyboard.press("Escape");
+  // a phone: a fresh page, every picture request seen from the start
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const fetched: string[] = [];
+  phone.on("request", (r) => r.url().includes("/shots/wm-") && fetched.push(new URL(r.url()).pathname));
+  await phone.emulateMedia({ colorScheme: "light" });
+  await phone.goto("/");
+  const sheet = phone.locator("#what-matters .shot-stage-front img:visible");
+  await sheet.scrollIntoViewIfNeeded();
+  await sheet.evaluate((img: HTMLImageElement) => img.decode());
+  await expect(phone.locator("#what-matters .shot-stage-back")).toBeHidden();
+  const [ps, pf] = await Promise.all([phone.locator("#what-matters [data-stage]"), sheet].map(async (l) => (await l.boundingBox())!));
+  expect(pf!.x).toBeGreaterThanOrEqual(ps!.x);
+  expect(pf!.x + pf!.width).toBeLessThanOrEqual(ps!.x + ps!.width + 0.5);
+  await phone.waitForLoadState("networkidle");
+  expect(fetched.filter((f) => f.startsWith("/shots/wm-inbox"))).toEqual([]);
+  expect(fetched.filter((f) => f.includes("-dark"))).toEqual([]);
+  expect(fetched.some((f) => f.startsWith("/shots/wm-sheet-light"))).toBe(true);
+  await phone.close();
 });
 
 test("People's picture is wide in Midnight (plan 288), and an app window in the calm designs (plan 341)", async ({ page }) => {

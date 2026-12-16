@@ -136,6 +136,15 @@ const syncShot = (shot: HTMLElement) => {
 };
 const shots = [...document.querySelectorAll<HTMLElement>("[data-shot]")];
 shots.forEach(syncShot);
+// a stage (plan 479): the front's switch turns the pane behind it too, so the picture is one mode
+for (const stage of document.querySelectorAll<HTMLElement>("[data-stage]")) {
+  const [back, front] = [".shot-stage-back", ".shot-stage-front"].map((s) => stage.querySelector<HTMLElement>(`${s} > [data-shot]`));
+  front?.addEventListener("modechange", () => {
+    if (!back) return;
+    back.dataset.show = front.dataset.show;
+    syncShot(back);
+  });
+}
 
 // a frame bigger than what shows of it (a peek's stage hides its window's bottom): the
 // tools move in to stay at the bottom right of the visible part (CSSOM, which the CSP allows)

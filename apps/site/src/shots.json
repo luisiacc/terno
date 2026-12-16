@@ -406,5 +406,25 @@
     "width": 1440,
     "height": 900,
     "x3": true
+  },
+  "wm-inbox-dark": {
+    "width": 390,
+    "height": 896,
+    "x3": true
+  },
+  "wm-inbox-light": {
+    "width": 390,
+    "height": 896,
+    "x3": true
+  },
+  "wm-sheet-dark": {
+    "width": 760,
+    "height": 420,
+    "x3": true
+  },
+  "wm-sheet-light": {
+    "width": 760,
+    "height": 420,
+    "x3": true
   }
 }

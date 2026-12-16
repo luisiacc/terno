@@ -9,6 +9,7 @@ import { ChevronRight, Github } from "../parts/icons";
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
 import { Shot, type ShotName } from "../parts/shot";
+import { ShotStage } from "../parts/stage";
 import { WM_ANCHOR } from "../parts/what-matters";
 import { Window } from "../parts/window";
 import { GITHUB, LICENSE_URL, pathIn } from "../site";
@@ -235,7 +236,8 @@ export const Lumen: HomeDesign = ({ copy }) => {
             </p>
           </div>
           <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8">
-            <AppWindow copy={copy} name={CALM_WM.shot} />
+            {/* the column inside its padding: 68rem less 4rem, 2rem on a phone */}
+            <ShotStage copy={copy} back={CALM_WM.back} front={CALM_WM.front} widths={{ from: [[1088, "1024px"], [640, "calc(100vw - 4rem)"]], phone: "calc(100vw - 3.5rem)" }} />
           </div>
         </section>
 

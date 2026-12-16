@@ -512,6 +512,8 @@ export const es: SiteCopy = {
     "ai-reply": "Una conversación abierta en Terno, con una respuesta lista bajo el último mensaje: respuestas para elegir donde solo tú puedes decidir",
     "ai-ask": "Pregunta a tu correo respondiendo a «What did Isabella say about the payment?», con enlaces numerados a los correos de donde sale",
     "ai-what-matters": "«Lo importante» solo, sin nada abierto: arriba, cuántos asuntos se te pasaron y cuántos esperan tu respuesta, y debajo una línea por asunto, una promesa tuya que vencía ayer, peticiones con fecha límite y personas que esperan tu respuesta, con el tiempo que llevan esperando, y el resumen de boletines de hoy en una fila",
+    "wm-sheet": "«Lo importante»: 3 esperan tu respuesta, una línea cada una: comentar el borrador de la hoja de ruta del cuarto trimestre para mañana, responder a Marta sobre la cena con Alex para el sábado y responder a Priya sobre cómo partir el titular, que espera desde las 9:06; luego 21 mensajes automáticos en una fila",
+    "wm-inbox": "Detrás, la bandeja de entrada con 43 conversaciones sin leer, todas atenuadas salvo las tres de Theo, Marta y Priya",
     "ai-people": "Personas: quienes tienen algo pendiente contigo, primero quien más lleva esperando, cada uno con lo pendiente y desde cuándo; al lado, la página de una persona con los dos asuntos pendientes entre vosotros y vuestras conversaciones",
     "ai-promise": "Una promesa que hiciste, bajo su conversación, «Quote: letterpress cards»: vencía ayer; dijiste que llamarías a Daniel para repasar los detalles, con botones para marcarla como hecha, posponerla o cambiar la fecha",
     "ai-followups": "Una pregunta sin respuesta, de vuelta en Seguimientos con un botón para escribir un seguimiento",

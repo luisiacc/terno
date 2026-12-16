@@ -80,6 +80,8 @@
 .horizon-wide h2 { max-width: 25ch; margin-inline: auto; }
 .horizon-wide .horizon-copy { max-width: 62ch; margin-inline: auto; }
 .horizon-wide > :is(figure, .horizon-art, ul) { max-width: 940px; margin: 36px auto 0; }
+/* a stage (plan 479) takes the section's full measure, as the follow-ups' panel does */
+.horizon-wide > .shot-stage { max-width: none; margin-top: 46px; }
 .horizon [data-testid="trust-rows"] { font-size: 16px; }
 .horizon #faq { max-width: 740px; }
 .horizon [data-downloads] { text-align: center; }
