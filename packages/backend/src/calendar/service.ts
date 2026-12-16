@@ -2,12 +2,13 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
-import { eventNotice, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
+import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
-import { attachmentData, type CalendarRecord, type EventAnswer, type EventInput, type EventRecord, type EventSave, type EventTimeValue, type MailStore } from "@terno/store";
+import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore } from "@terno/store";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand, firstHorizon } from "./expand";
 import { mailLocale } from "../mail-locale";
+import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 
@@ -116,8 +117,11 @@ function asRecord(input: EventInput, id: number): EventRecord {
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
 const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
 
-/** The largest calendar file a message's tile adds (what Settings' import takes). */
-const CALENDAR_FILE_MAX = 5 * 1024 * 1024;
+/** The largest calendar file a message's tile adds: a message's calendar file is an invitation or a few events (Astra round 3 #12). */
+const CALENDAR_FILE_MAX = 1024 * 1024;
+/** where the invitation events the user deleted are remembered (`scheduling.ts`'s DISMISSED_MAX of them) */
+const DISMISSED_KEY = "calendar.dismissedInvitations";
+const dismissKey = (calendarId: number, uid: string) => `${calendarId}\n${uid}`;
 
 /** Changes kept for Undo (each a family's rows as they were). */
 const UNDO_MAX = 50;
@@ -592,10 +596,25 @@ export class CalendarService {
         return this.remember(family, []);
       }
       await store.writeEvents([], family.map((e) => e.id));
+      await this.dismiss(family);
       return this.remember(family, []);
     });
     await this.changed();
     return { undo };
+  }
+
+  /** An invitation's event the user deleted is remembered at the revision it had, so reading its mail again doesn't bring it back (Astra round 3 #1). */
+  private async dismiss(family: readonly EventRecord[]): Promise<void> {
+    const from = family.filter((e) => e.detail.invitation !== undefined);
+    if (!from.length) return;
+    const newest = from.map(appliedRevision).reduce((a, b) => (compareRevision(a, b) >= 0 ? a : b));
+    const all = await this.dismissed();
+    const key = dismissKey(from[0]!.calendarId, from[0]!.uid);
+    delete all[key];
+    all[key] = newest;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - DISMISSED_MAX))) delete all[k];
+    await this.host.store.settings.set(DISMISSED_KEY, all);
   }
 
   // ───────────────────────────── files ─────────────────────────────
@@ -605,6 +624,11 @@ export class CalendarService {
     await this.on();
     const result = await this.serial(async () => {
       const cal = await this.writableCalendar(calendarId);
+      // a cancellation's file (METHOD:CANCEL) cancels what it names here, never adds it (Astra round 3 #9)
+      if (/^METHOD:CANCEL\s*$/im.test(ics)) {
+        const changed = await this.applyCancel(cal, ics, null, null);
+        return { added: changed, skipped: 0 };
+      }
       const read = readIcal(ics, { calendarId: String(calendarId) });
       if (read.kind === "unreadable") throw new RpcError("BAD_REQUEST", L("calendar.import.unreadable"));
       const zone = cal.zone ?? deviceZone();
@@ -625,7 +649,9 @@ export class CalendarService {
           if (!taken) continue;
           const byKey = new Map(stored.map((e) => [e.recurrenceId, e]));
           if (stored.length && [master, ...overrides].every((i) => !i || sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
-          await this.writeSeries(master, overrides, stored, now);
+          // the user's own fields on what's here stay: their answer, notes and alerts (Astra round 3 #9)
+          const mine = (i: EventInput) => keepPersonal(i, byKey.get(i.recurrenceId ?? ""));
+          await this.writeSeries(master && mine(master), overrides.map(mine), stored, now);
           added += taken;
         } catch {
           skipped += parts.length;
@@ -656,51 +682,93 @@ export class CalendarService {
   // ───────────────────────────── invitations ─────────────────────────────
 
   /**
-   * Stage 1 (§6): an invitation on a plain IMAP account, as its Terno calendar should hold it. Accepted or maybe: the
-   * event is there, with that answer; a later revision updates it (asking again, unless it's answered too); a
-   * cancellation cancels what's there; declined marks what's there. Nothing is made from a cancellation, a decline or an
-   * unanswered request, and an older revision changes nothing. Called whenever the conversation's invitations are read
-   * (answering reads them again), so it's idempotent: a crash between the answer's send and this leaves nothing behind
-   * the next read doesn't put right. Never throws to the reader; does nothing while Calendar is off.
+   * Stage 1 (§6): an invitation on a plain IMAP account, as its Terno calendar should hold it (the plans are
+   * `scheduling.ts`'s). Accepted or maybe makes the event; a newer revision updates each component it brings (the user's
+   * notes and alerts stay), asking again unless answered; the same revision read again changes only its answer; a
+   * cancellation cancels what's there, the series with its changed occurrences. A stored event from another organizer is
+   * never touched, and one the user deleted isn't made again by the revision it had. Rechecked inside the calendar's
+   * queue, so a call that waited there does nothing once Calendar is off (Astra round 3 #7).
    */
-  async fromInvitation(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; messageId: number }): Promise<void> {
-    if (!(await this.host.enabled())) return;
+  async fromInvitation(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<void> {
     const changed = await this.serial(async () => {
-      const store = this.host.store.calendar;
-      const cal = (await store.calendars()).find((c) => c.source === "local" && c.accountId === p.accountId);
-      if (!cal) return false;
-      const read = readIcal(p.ics, { calendarId: String(cal.id) });
-      if (read.kind === "unreadable") return false;
-      const now = this.host.now();
-      let changed = false;
-      for (const series of read.series) {
-        const parts = [series.master, ...series.overrides].filter((e) => e !== null);
-        const inputs = parts.map((e) => importInput(e, cal.id, cal.zone ?? deviceZone(), this.host.uuid(), now));
-        if (!inputs.length || inputs.some((i) => !i)) continue;
-        const uid = inputs[0]!.uid;
-        const stored = await store.eventsByUid(cal.id, uid);
-        if (!stored.length && (p.method === "CANCEL" || (p.answer !== "accepted" && p.answer !== "tentative"))) continue;
-        const read = series.master ? inputs[0]! : null;
-        const { master: m, overrides: o } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored);
-        const taken = [...(m ? [m] : []), ...o];
-        if (!taken.length) continue;
-        const byKey = new Map(stored.map((e) => [e.recurrenceId, e]));
-        const was = byKey.get(taken[0]!.recurrenceId ?? "") ?? null;
-        // a new revision of something already answered asks again, unless this one is answered
-        const answer: Exclude<EventAnswer, "unknown"> = p.answer ?? (was && (taken[0]!.sequence ?? 0) > was.sequence ? "needsAction" : was?.myAnswer && was.myAnswer !== "unknown" ? was.myAnswer : "needsAction");
-        const ready = taken.map((i) => {
-          const at = byKey.get(i.recurrenceId ?? "");
-          // what the user set on their copy stays: its alerts and notes, and its id (the store matches the rest)
-          return { ...i, myAnswer: answer, sourceMessageId: p.messageId, ...(p.method === "CANCEL" && { status: "cancelled" as const }), ...(at && { id: at.id, syncId: at.syncId, detail: { ...i.detail, ...at.detail } }) };
-        });
-        if (stored.length && ready.every((i) => sameEvent(i, byKey.get(i.recurrenceId ?? "")) && byKey.get(i.recurrenceId ?? "")?.myAnswer === answer)) continue;
-        await this.writeSeries(m ? ready[0]! : null, m ? ready.slice(1) : ready, stored, now);
-        changed = true;
-        await this.host.yieldTurn();
-      }
-      return changed;
+      if (!(await this.host.enabled())) return 0;
+      const cal = (await this.host.store.calendar.calendars()).find((c) => c.source === "local" && c.accountId === p.accountId);
+      if (!cal) return 0;
+      return p.method === "CANCEL" ? this.applyCancel(cal, p.ics, p.organizer, p.messageId) : this.applyRequest(cal, p);
     });
     if (changed) await this.changed();
+  }
+
+  /** A stored family another organizer's mail mustn't touch (Astra round 3 #2). */
+  private static otherOrganizer(stored: readonly EventRecord[], organizer: string | null): boolean {
+    const own = stored.find((e) => e.organizer)?.organizer?.toLowerCase() ?? null;
+    return own !== null && organizer !== null && own !== organizer.toLowerCase();
+  }
+
+  private async applyRequest(cal: CalendarRecord, p: { ics: string; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<number> {
+    const store = this.host.store.calendar;
+    const read = readIcal(p.ics, { calendarId: String(cal.id) });
+    if (read.kind === "unreadable") return 0;
+    const now = this.host.now();
+    const dismissed = await this.dismissed();
+    let changed = 0;
+    for (const series of read.series) {
+      const parts = [series.master, ...series.overrides].filter((e) => e !== null);
+      const inputs = parts.map((e) => importInput(e, cal.id, cal.zone ?? deviceZone(), this.host.uuid(), now));
+      if (!inputs.length || inputs.some((i) => !i)) continue;
+      const incoming: Incoming[] = inputs.map((input, i) => ({ input: input!, revision: { sequence: input!.sequence ?? 0, stampMs: parts[i]!.stampMs ?? -Infinity } }));
+      const uid = incoming[0]!.input.uid;
+      const stored = await store.eventsByUid(cal.id, uid);
+      if (CalendarService.otherOrganizer(stored, p.organizer)) continue;
+      // the component answered: the series (or the single event), or the one occurrence an instance's card is about
+      const overrides = incoming.filter((i) => (i.input.recurrenceId ?? "") !== "");
+      const answered = !p.answeredInstance ? "" : overrides.length === 1 ? overrides[0]!.input.recurrenceId! : null;
+      const plan = planRequest({ stored, incoming, answered, answer: p.answer, messageId: p.messageId, dismissed: dismissed[dismissKey(cal.id, uid)] ?? null, inputOf: (row) => inputOf(row, now) });
+      changed += await this.applyPlan(plan, stored, now);
+    }
+    return changed;
+  }
+
+  /**
+   * A cancellation, from the mail (checked against the organizer) or a file: a whole one by its UID alone, an occurrence
+   * by its RECURRENCE-ID (its DTSTART is optional: Astra round 3 #4). What changed (rows).
+   */
+  private async applyCancel(cal: CalendarRecord, ics: string, organizer: string | null, messageId: number | null): Promise<number> {
+    const store = this.host.store.calendar;
+    const parsed = parseInvitation(ics);
+    if (!parsed) return 0;
+    const stored = await store.eventsByUid(cal.id, parsed.uid);
+    if (!stored.length || CalendarService.otherOrganizer(stored, organizer)) return 0;
+    const now = this.host.now();
+    const whole = parsed.events.find((e) => e.recurrenceId === null);
+    let occurrences: Incoming[] = [];
+    if (!whole) {
+      const read = readIcal(withOccurrenceStarts(ics), { calendarId: String(cal.id) });
+      if (read.kind === "unreadable") return 0;
+      occurrences = read.series.flatMap((series) => series.overrides.flatMap((e) => {
+        const input = importInput(e, cal.id, cal.zone ?? deviceZone(), this.host.uuid(), now);
+        return input && input.uid === parsed.uid ? [{ input, revision: { sequence: e.sequence, stampMs: e.stampMs ?? -Infinity } }] : [];
+      }));
+    }
+    const plan = planCancel({ stored, whole: whole ? { sequence: whole.sequence, stampMs: stampMs(whole.stamp) ?? -Infinity } : null, occurrences, messageId: messageId ?? stored[0]!.sourceMessageId ?? 0, inputOf: (row) => inputOf(row, now) });
+    // (a file's cancellation names no message: the link stays as it was)
+    if (messageId === null) for (const x of [...plan.patches, ...plan.overrides]) x.sourceMessageId = stored.find((e) => e.recurrenceId === (x.recurrenceId ?? ""))?.sourceMessageId ?? null;
+    return this.applyPlan(plan, stored, now);
+  }
+
+  /** A plan written: the master and changed occurrences (expanded), then the patches (their instances kept). Rows written. */
+  private async applyPlan(plan: Plan, stored: readonly EventRecord[], now: number): Promise<number> {
+    const store = this.host.store.calendar;
+    if (plan.master || plan.overrides.length) await this.writeSeries(plan.master, plan.overrides, stored, now);
+    if (plan.patches.length) await store.writeEvents(plan.patches.map((input) => ({ input, instances: "keep" as const, expandedTo: stored.find((e) => e.id === input.id)?.expandedTo ?? null })));
+    const n = (plan.master ? 1 : 0) + plan.overrides.length + plan.patches.length;
+    if (n) await this.host.yieldTurn();
+    return n;
+  }
+
+  /** The invitation events the user deleted, by calendar and UID, with the revision they had. */
+  private async dismissed(): Promise<Record<string, Revision>> {
+    return (await this.host.store.settings.get<Record<string, Revision>>(DISMISSED_KEY, {})) ?? {};
   }
 
   /**
@@ -712,12 +780,20 @@ export class CalendarService {
     const store = this.host.store;
     const info = await store.attachments.info(accountId, assetId);
     if (info.size > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.import.unreadable"));
-    const b64 = await attachmentData(store, accountId, { assetId, filename: info.filename, mime: info.mime, size: info.size, contentId: info.contentId ?? null }, () => this.host.yieldTurn());
+    // decoded a stored chunk at a time, a turn between (a whole file at once held the loop: Astra round 3 #12)
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    let text = "";
+    for (let i = 0; i < Math.ceil(info.size / ATTACHMENT_CHUNK); i++) {
+      const chunk = await store.attachments.read(accountId, assetId, i);
+      if (chunk === null) throw new RpcError("NOT_FOUND", L("calendar.import.unreadable"));
+      text += decoder.decode(base64Bytes(chunk), { stream: true });
+      await this.host.yieldTurn();
+    }
+    text += decoder.decode();
     const calendars = (await store.calendar.calendars()).filter(writable);
     const target = calendars.find((c) => c.source === "local" && c.accountId === accountId) ?? calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0];
     if (!target) throw new RpcError("NOT_FOUND", L("calendar.noCalendar"));
-    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-    return { ...(await this.importIcs(target.id, new TextDecoder("utf-8", { fatal: false }).decode(bytes))), calendar: target.name };
+    return { ...(await this.importIcs(target.id, text)), calendar: target.name };
   }
 
   /** An event (with its series and changed occurrences) as an .ics file. */
