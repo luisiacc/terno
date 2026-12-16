@@ -7,7 +7,7 @@ import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/d
 import { Stack, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
-import { providerName, readonlyReason, type PhoneCalendar } from "../../../lib/calendar";
+import { choosableCalendars, providerName, readonlyReason, type PhoneCalendar } from "../../../lib/calendar";
 import { haptic } from "../../../lib/haptics";
 import { useCalendar, useCell } from "../../../lib/use-calendar";
 import { usePalette } from "../../../theme";
@@ -85,7 +85,7 @@ function EventForm({ calendar, state }: { calendar: PhoneCalendar; state: Editin
   const zone = otherZone(draft, deviceZone());
   const repeat = repeatChoiceOf(draft, event?.rrule ?? null);
   const alert = draft.alerts?.[0] ?? -1;
-  const writableCalendars = calendars.filter((c) => c.writable);
+  const writableCalendars = choosableCalendars(calendars, calendar.scope());
   // a custom repeat of one occurrence can't be shown, so it isn't offered to change here (the desktop's rule)
   const repeatLocked = editing.recurring && editing.occurrenceKey !== null && draft.repeat === undefined && repeat === "custom";
   // Repeat, Calendar and Alert open their choices in place, one at a time (iOS won't show the menu sheet over this one)
