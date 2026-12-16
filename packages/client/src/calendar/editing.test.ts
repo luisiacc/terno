@@ -129,13 +129,14 @@ describe("the shared editing logic (plan 475)", () => {
     expect(f.editing.get().editing).toMatchObject({ event: { id: 2 }, draft: { title: "B, typed" } });
   });
 
-  it("an Undo pressed while its own opening shows closes it, as before", async () => {
+  it("Undo refreshes its own opening and keeps notes typed since saving", async () => {
     const f = fixture({ "calendar.event": (p: { id: number }) => view(p.id), "calendar.save": (p: { draft: { title: string } }) => ({ event: view(1, { title: p.draft.title }), undo: "s", occurrenceKey: null }), "calendar.undo": () => true });
     await f.edit.openInstance({ eventId: 1, occurrenceKey: "", recurring: false });
     f.edit.edit({ title: "Renamed" });
     await f.edit.saveEditing();
+    f.edit.edit({ notes: "Keep these" });
     await f.said.at(-1)!.undo!();
-    expect(f.editing.get().editing).toBeNull();
+    expect(f.editing.get().editing?.draft).toMatchObject({ title: view(1).title, notes: "Keep these" });
   });
 
   it("an event Terno can't change, its title stored with a space at its end, isn't unsaved: it closes without trying a save (Astra's review of stage 5's phone tab, #6)", async () => {

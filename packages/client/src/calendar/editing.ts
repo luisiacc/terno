@@ -26,6 +26,7 @@ export interface Editing {
   draft: CalendarEventDraft;
   /** a new event's first field takes the caret */
   fresh: boolean;
+  keyboard?: boolean;
   /** which opening this is: a save's answer lands on the opening it was for, never on another */
   session: number;
 }
@@ -66,7 +67,7 @@ export interface EditingHost {
 export interface CalendarEditing {
   defaultCalendarId(): number | null;
   /** (`startMs`: where it was shown, so one a stale list had as no occurrence opens as the occurrence there) */
-  openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring"> & { startMs?: number }): Promise<void>;
+  openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring"> & { startMs?: number }, how?: { keyboard?: boolean }): Promise<void>;
   newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId">): Promise<boolean>;
   /** the draft changed (a field typed): nothing saved yet */
   edit(patch: Partial<CalendarEventDraft>): void;
@@ -193,16 +194,13 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
   };
 
-  /**
-   * An Undo that takes a change back as the backend kept it (the event and its occurrences exactly as they were). The opening
-   * it was made in goes (its fields are what was undone); another opened since stays, whatever Undo answers (Astra's review
-   * of stage 5's phone tab, #5: an Undo that found nothing to take back had closed it, what was typed there lost).
-   */
+  // Refresh only the opening this Undo belongs to, preserving fields typed since the save.
   const undoOf = (token: string | null, session: number) =>
     token
       ? async () => {
           if (!(await host.rpc.call("calendar.undo", { token }))) host.error(t("calendar.undoGone"));
-          if (get().editing?.session === session) closeEditing();
+          const open = get().editing;
+          if (open?.session === session && open.event) await rereadOpen(open, true);
           await host.engine.refresh();
         }
       : null;
@@ -268,6 +266,9 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       return true;
     } catch (e) {
       host.error(messageOf(e));
+      const kept = editing.event?.calendarId;
+      if (kept !== undefined && draft.calendarId !== kept)
+        set((s) => s.editing?.session === editing.session && s.editing.draft.calendarId === draft.calendarId ? { editing: { ...s.editing, draft: { ...s.editing.draft, calendarId: kept } } } : {});
       // (refused because the event changed meanwhile, made repeating elsewhere: the opening learns it, and asks next time)
       if (here) void rereadOpen(editing);
       return false;
@@ -301,15 +302,16 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
    * overtook is dropped.
    */
   let rereads: Promise<unknown> = Promise.resolve();
-  const rereadOpen = (editing: Editing): Promise<void> => {
-    const run = rereads.then(() => rereadNow(editing.session));
+  const rereadOpen = (editing: Editing, afterUndo = false): Promise<void> => {
+    const run = rereads.then(() => rereadNow(editing.session, afterUndo));
     rereads = run.catch(() => {});
     return run;
   };
-  const rereadNow = async (session: number): Promise<void> => {
+  const rereadNow = async (session: number, afterUndo: boolean): Promise<void> => {
     const editing = get().editing;
     if (!editing?.event || editing.session !== session) return;
     const read = await host.rpc.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
+    if (!read && afterUndo && get().editing === editing && !unsavedIn(editing)) return closeEditing();
     // (the occurrence that was open, by its time: the fields it brings are its own, never the series' first's)
     const place = read && (await placed(read, editing.occurrenceKey, instantOfTime(editing.event.start, host.zone())));
     set((s) => {
@@ -389,7 +391,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     leaveEditing,
     deleteEditing,
 
-    async openInstance(i) {
+    async openInstance(i, how) {
       host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
       const place = await placedInstance(i);
       if (!place) return;
@@ -397,7 +399,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const sel = host.shown.get().selected;
       if (sel?.eventId !== i.eventId || sel.occurrenceKey !== i.occurrenceKey) return;
       if (place.occurrenceKey !== null && place.occurrenceKey !== i.occurrenceKey) host.engine.select({ eventId: i.eventId, occurrenceKey: place.occurrenceKey });
-      set({ editing: { ...place, draft: draftOf(place.event), fresh: false, session: ++sessions }, scopeAsk: null });
+      set({ editing: { ...place, draft: draftOf(place.event), fresh: false, keyboard: how?.keyboard, session: ++sessions }, scopeAsk: null });
     },
 
     async newEvent(span, fields = {}) {
@@ -432,16 +434,20 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     },
 
     async retime(i, startMs, endMs) {
+      const wasOpen = !!get().editing;
+      if (wasOpen) await leaveEditing();
+      if (get().editing) return;
       const place = await placedInstance(i);
-      if (!place?.event.writable) return;
+      if (!place?.event.writable || get().editing) return;
       const { event, occurrenceKey, recurring } = place;
       const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
       const draft: CalendarEventDraft = event.allDay
         ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
         : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, zone), zone } };
       host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
-      set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session: ++sessions }, scopeAsk: null });
-      await saveEditing();
+      const session = ++sessions;
+      set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session }, scopeAsk: null });
+      if (await saveEditing() && !wasOpen && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) closeEditing();
     },
 
     answerScope(scope) {
