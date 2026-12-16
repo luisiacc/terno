@@ -969,7 +969,7 @@ export class BackendCore {
         this.kickWorker();
       },
       // plan 475: a plain IMAP account's Terno calendar follows its invitations (the service does nothing while Calendar is off)
-      calendar: (p) => this.calendar.fromInvitation(p),
+      calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p) },
       log: (level, message, detail) => this.log(level, message, detail),
     });
     this.calendar = new CalendarService({
@@ -2305,6 +2305,8 @@ export class BackendCore {
     this.front.set(false);
     this.reminders.stop();
     this.calendar.stop();
+    // plan 475: the conversation the calendar is following finishes; nothing more is read for it (awaited below)
+    const invitationsStopped = this.invitations.close();
     this.pins.stop();
     this.threadSync.stop();
     this.aiActs.stop();
@@ -2330,6 +2332,7 @@ export class BackendCore {
     await agentsClosed;
     await scheduledStopped;
     await forwardsStopped;
+    await invitationsStopped;
     await Promise.allSettled([...this.bodyJobs.values()].map((job) => job.promise));
     // let an in-flight ops batch finish writing before the database closes
     for (let i = 0; this.workerRunning && i < 200; i++) await new Promise((r) => setTimeout(r, 10));
