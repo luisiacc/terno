@@ -9,7 +9,7 @@ import type { ShareAccess } from "../../cloud/pro";
 import type { SecretCipher } from "../../core";
 import { SecretAccess } from "../../secret-access";
 import { DevicesService, type DevicesPro } from "../devices";
-import { RecordsEngine } from "../engine";
+import { RecordsEngine, type HeldRecord } from "../engine";
 import { KindRegistry, deviceAdapter, type KindAdapter, type LocalValue, type MailAccountRef, type RemoteChange } from "../kinds";
 import { ShareTransport, TimeSync } from "../transport";
 import type { FakeShare } from "./fake-share";
@@ -90,7 +90,7 @@ export function access(share: FakeShare, installId: string, o: { pro?: boolean }
 }
 
 /** A paired engine on its own store: the fake already knows the epoch's key and this install as a member. */
-export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[]; logs?: unknown[][] }) {
+export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[]; logs?: unknown[][]; acct?: string; onHeld?: (records: readonly HeldRecord[]) => void }) {
   if (!share.verifyKey) {
     share.epoch = 1;
     share.verifyKey = o.keys.verifyKey;
@@ -103,7 +103,7 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
   for (const k of o.kinds) registry.register(k);
   const stopped: string[] = [];
   const engine = new RecordsEngine({
-    acct: ACCOUNT,
+    acct: o.acct ?? ACCOUNT,
     installId: o.install,
     epoch: share.epoch,
     keys: o.keys,
@@ -116,6 +116,7 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
     now: o.now ?? Date.now,
     yieldTurn,
     log: (...args) => void o.logs?.push(args),
+    ...(o.onHeld ? { held: o.onHeld } : {}),
   });
   closers.push(() => engine.stop());
   return { engine, store, time, stopped, registry };

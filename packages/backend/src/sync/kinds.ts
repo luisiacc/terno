@@ -171,6 +171,12 @@ export interface KindAdapter {
    * rows' `sync_id`s, so putting a snapshot back would make each merged category and filter twice (the code review's G8).
    */
   readonly restore?: false;
+  /**
+   * Plan 475 stage 5: a record of this kind that the server refuses, or that's too large to seal, is held, never dropped:
+   * it stays queued and the engine says so (`EngineHost.held`), and it's tried again on the engine's next start or
+   * change. Absent: dropped and logged, as a value too large to sync is (§3.3).
+   */
+  readonly holdRefused?: true;
   /** a value that clears something (an unpinned pin, a cleared reminder): applied before additions, as deletions are */
   isClear?(value: unknown): boolean;
   /**

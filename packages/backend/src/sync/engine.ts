@@ -187,6 +187,12 @@ function readLandRun(text: string | undefined): LandRun | null {
   return { after: text, upto: null };
 }
 export type SeedResult = "seeded" | "taken" | "failed" | "tooLarge";
+/** Plan 475 stage 5: a queued record held back (`KindAdapter.holdRefused`): why, as the server's code or `too_large` */
+export interface HeldRecord {
+  kind: string;
+  key: string;
+  reason: string;
+}
 
 export interface EngineHost {
   /** the Terno account */
@@ -209,6 +215,11 @@ export interface EngineHost {
   deviceSeen?(installId: string, value: string): void;
   /** a pull and what follows it (a first join) finished: what Devices shows may have changed */
   pulled?(): void;
+  /**
+   * Plan 475 stage 5: the records held now (`holdRefused` kinds the server refused, or too large to seal), each with why
+   * (the server's code, or `too_large`); an empty list once none is
+   */
+  held?(records: readonly HeldRecord[]): void;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -273,6 +284,8 @@ export class RecordsEngine implements SendsLink {
   private readonly pastDone = new Set<string>();
   /** plan 420 (Astra's review, 5): the kinds whose waiting records this engine has swept (once a run, on its first pull) */
   private readonly landDone = new Set<string>();
+  /** plan 475 stage 5: queued records held back (`holdRefused`), by `recKey`, until the next start or change */
+  private readonly held = new Map<string, HeldRecord>();
 
   constructor(private readonly host: EngineHost) {
     this.clock = new SyncClock(host.installId, null, host.time, host.now);
@@ -293,6 +306,7 @@ export class RecordsEngine implements SendsLink {
   async start(): Promise<void> {
     await this.load();
     if (this.halted) return;
+    this.release();
     if ((await this.host.store.outbox.count(this.host.acct)) > 0) this.kick();
     void this.pull();
   }
@@ -327,6 +341,14 @@ export class RecordsEngine implements SendsLink {
 
   get stopped(): boolean {
     return this.halted;
+  }
+
+  /**
+   * The newest `seq` this engine has accounted for: every record of its kinds the server held then is here (its pulls
+   * came to an end there, or what came since was its own push). -1 before its first pull this run.
+   */
+  get seq(): number {
+    return this.pulledSeq;
   }
 
   /** the Terno account (plan 321's thread records read the mirror by it) */
@@ -561,9 +583,27 @@ export class RecordsEngine implements SendsLink {
     return false;
   }
 
-  /** A store command wrote a change's outbox row: it's pushed shortly. */
+  /** A store command wrote a change's outbox row: it's pushed shortly (what was held is tried again with it). */
   changed(): void {
+    this.release();
     this.kick();
+  }
+
+  /** plan 475 stage 5: what was held is tried again on the next push */
+  private release(): void {
+    if (!this.held.size) return;
+    this.held.clear();
+    this.host.held?.([]);
+  }
+
+  private hold(entries: readonly SyncOutboxEntry[], reason: string): void {
+    for (const e of entries) this.held.set(recKey(e.kind, e.key), { kind: e.kind, key: e.key, reason });
+    this.host.log("warn", `records sync: ${entries.length} record(s) held (${reason})`);
+    this.host.held?.([...this.held.values()]);
+  }
+
+  private holds(kind: string): boolean {
+    return this.host.registry.get(kind)?.holdRefused === true;
   }
 
   /**
@@ -1662,7 +1702,8 @@ export class RecordsEngine implements SendsLink {
     let cap = PUSH_MAX_RECORDS;
     for (;;) {
       if (this.halted) return;
-      let entries = await this.host.store.outbox.next(this.host.acct, cap);
+      // plan 475 stage 5: what's held stays queued, read past (it's tried again on the next start or change)
+      let entries = (await this.host.store.outbox.next(this.host.acct, cap + this.held.size)).filter((e) => !this.held.has(recKey(e.kind, e.key))).slice(0, cap);
       if (!entries.length) {
         this.retryMs = PUSH_RETRY_MS;
         return;
@@ -1670,11 +1711,12 @@ export class RecordsEngine implements SendsLink {
       const t = await this.host.transport();
       if (!t || this.halted) return;
       for (;;) {
-        const { wire, sent, dropped } = await this.sealEntries(entries);
+        const { wire, sent, dropped, tooLarge } = await this.sealEntries(entries);
         if (dropped.length) {
           this.host.log("warn", "records sync: records too large or unreadable to push were dropped");
           await this.host.store.outbox.ack(this.host.acct, dropped);
         }
+        if (tooLarge.length) this.hold(tooLarge, "too_large");
         if (!wire.length) break;
         const res = await t.call("records/push", { epoch: this.host.epoch, records: wire }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
         if (res.ok) {
@@ -1698,8 +1740,17 @@ export class RecordsEngine implements SendsLink {
         }
         if (isTerminal(f)) return this.halt(f);
         if (f.kind === "refused") {
+          // plan 475 stage 5: the calendar's room is full: everything this push carried is held, none of it dropped
+          if (f.code === "calendar_full" && sent.every((e) => this.holds(e.kind))) {
+            this.hold(sent, f.code);
+            break;
+          }
           if (sent.length > 1) {
             cap = Math.max(1, Math.floor(sent.length / 2));
+            break;
+          }
+          if (this.holds(sent[0]!.kind)) {
+            this.hold(sent, f.code);
             break;
           }
           // the server will never take this one as it is (malformed, too large): dropped rather than retried forever
@@ -1714,16 +1765,19 @@ export class RecordsEngine implements SendsLink {
   }
 
   /** queued rows sealed into wire records, as many as one push carries */
-  private async sealEntries(entries: SyncOutboxEntry[]): Promise<{ wire: WireRecord[]; sent: SyncOutboxEntry[]; dropped: { kind: string; key: string; version: number }[] }> {
+  private async sealEntries(entries: SyncOutboxEntry[]): Promise<{ wire: WireRecord[]; sent: SyncOutboxEntry[]; dropped: { kind: string; key: string; version: number }[]; tooLarge: SyncOutboxEntry[] }> {
     const wire: WireRecord[] = [];
     const sent: SyncOutboxEntry[] = [];
     const dropped: { kind: string; key: string; version: number }[] = [];
+    const tooLarge: SyncOutboxEntry[] = [];
     let bytes = ENVELOPE_BYTES;
     for (const e of entries) {
       const payload = parsePayload(e.payload);
       const w = payload ? await this.seal(e.kind, e.key, e.hlc, payload) : null;
       if (!w) {
-        dropped.push({ kind: e.kind, key: e.key, version: e.version });
+        // plan 475 stage 5: a kind that holds what can't go keeps it queued and says so
+        if (payload && this.holds(e.kind)) tooLarge.push(e);
+        else dropped.push({ kind: e.kind, key: e.key, version: e.version });
         continue;
       }
       const size = JSON.stringify(w).length;
@@ -1732,7 +1786,7 @@ export class RecordsEngine implements SendsLink {
       wire.push(w);
       sent.push(e);
     }
-    return { wire, sent, dropped };
+    return { wire, sent, dropped, tooLarge };
   }
 
   /** one record sealed for the wire; null when it's too large to sync (§3.3: the place it's edited says so) or names no mail account */
