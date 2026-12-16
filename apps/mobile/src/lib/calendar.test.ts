@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { agendaRows, calendarRunning, nowMinutes, phoneCalendar, readBusy, readonlyReason, swiped, swipeStep, SWIPE_DISTANCE } from "./calendar";
+import { agendaRows, calendarRunning, choosableCalendars, nowMinutes, phoneCalendar, readBusy, readonlyReason, swiped, swipeStep, SWIPE_DISTANCE } from "./calendar";
 
 setLocale("en", en);
 
@@ -96,6 +96,12 @@ describe("the phone's Calendar (plan 475 stage 5)", () => {
     c.setScope([2]);
     expect(c.shown.get().instances.map((i) => i.calendarId)).toEqual([2]);
     stop();
+  });
+
+  it("the event sheet offers the calendars Terno can change, of the space's accounts and of none (Astra's review of stage 5's phone tab, #10)", () => {
+    const calendars = [cal(1), cal(2), cal(3, { writable: false }), cal(4, { accountId: null })];
+    expect(choosableCalendars(calendars, [1]).map((c) => c.id)).toEqual([1, 4]);
+    expect(choosableCalendars(calendars, undefined).map((c) => c.id)).toEqual([1, 2, 4]);
   });
 
   it("List: each day with events under its heading, in order; days with none left out; an event over midnight on both days", () => {

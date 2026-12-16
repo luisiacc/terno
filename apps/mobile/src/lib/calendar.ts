@@ -102,6 +102,12 @@ export function providerName(calendar: Pick<CalendarInfo, "source"> | undefined)
 }
 
 /**
+ * The calendars an event can be put in from here: those Terno can change, of the space's accounts (and of no account), as
+ * the desktop's inspector offers them (Astra's review of stage 5's phone tab, #10).
+ */
+export const choosableCalendars = (calendars: readonly CalendarInfo[], scope: readonly number[] | undefined): CalendarInfo[] => calendars.filter((c) => c.writable && inScope(c, scope));
+
+/**
  * Why an event can't be changed here, in the desktop's words: a provider's event with guests (or someone else's) is
  * changed in its own calendar; anything else in a calendar Terno can't change says so. Null when it can be changed.
  */
