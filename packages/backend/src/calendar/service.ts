@@ -359,8 +359,12 @@ export class CalendarService {
     await this.host.store.settings.set(HANDED_KEY, [...alerts]);
   }
 
-  /** `now`: the moment it says what came due through (a hand-off's own, so nothing falls between it and what's handed) */
-  private async alertsNow(now = this.host.now()): Promise<void> {
+  /**
+   * `now`: the moment it says what came due through (a hand-off's own, so nothing falls between it and what's handed).
+   * `owed`: alerts the system was handed and never showed (taken back still waiting), id → moment: said when due, however
+   * far a look made while the system had them went past them.
+   */
+  private async alertsNow(now = this.host.now(), owed: ReadonlyMap<string, number> = new Map()): Promise<void> {
     if (this.alertTimer) clearTimeout(this.alertTimer);
     this.alertTimer = null;
     const generation = this.generation;
@@ -369,12 +373,15 @@ export class CalendarService {
     const store = this.host.store;
     this.alertedUpTo ??= await store.settings.get<number>(ALERTED_KEY, now);
     const handed = await this.handedNow();
-    const since = Math.max(this.alertedUpTo, now - ALERT_LATE_MS);
+    const upTo = this.alertedUpTo;
+    // (the earliest owed alert's moment is looked at again: a look while the system held it skipped it, as its, yet went
+    // past it; Astra's verification of the phone tab's fixes, #4)
+    const since = Math.max(Math.min(upTo, ...[...owed.values()].map((at) => at - 1)), now - ALERT_LATE_MS);
     const until = now + ALERT_LOOK_MS;
     const moments = await this.alertMoments(since, until);
     // what the system was handed (the phone asleep) it shows itself, at the moment it was handed for: never said here as
     // well; one it wasn't handed (an event made or moved since, by a check behind other apps) is this backend's to say
-    const due = moments.filter((m) => m.at <= now && handed.get(handedId(m)) !== m.at);
+    const due = moments.filter((m) => m.at <= now && handed.get(handedId(m)) !== m.at && (m.at > upTo || owed.get(handedId(m)) === m.at));
     const next = moments.find((m) => m.at > now)?.at ?? Infinity;
     if (!current() || !(await this.host.enabled())) return;
     if (due.length) {
@@ -449,9 +456,10 @@ export class CalendarService {
       const handed = await this.handedNow();
       if (!handed.size) return this.alertsNow();
       const held = new Set(pending);
-      // (said through now with only what the system showed kept back; once said, nothing is kept back any more)
+      // (said through now with only what the system showed kept back; once said, nothing is kept back any more). What it
+      // still held is owed: said here when due, even past where a look made meanwhile (a wake's) had gone
       this.handedAlerts = new Map([...handed].filter(([id, moment]) => moment <= at && !held.has(id)));
-      await this.alertsNow();
+      await this.alertsNow(undefined, new Map([...handed].filter(([id]) => held.has(id))));
       await this.setHanded(new Map());
     });
     this.alertRun = run.catch(() => {});

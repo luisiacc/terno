@@ -489,6 +489,23 @@ describe("alerts handed to the phone's system (plan 475 stage 5)", () => {
     expect(notices.map((n) => n.subject)).toEqual(["Standup"]);
   });
 
+  it("a wake's look before the take-back, the system still holding a due alert: taken back, it's said here, never lost past how far that look went (Astra's verification of the phone tab's fixes, #4)", async () => {
+    const { t, clock, notices } = await handing();
+    await t.save({ draft: await t.draft({ title: "Standup", alerts: [10], ...at("2027-01-05T09:00") }) });
+    const { alerts: handed } = await t.client.call("calendar.handOff", { max: 5 });
+    await t.client.call("calendar.handed", { alerts: handed });
+    // woken at its moment: the look skips it (the system's), and goes past it
+    clock.now = madrid("2027-01-05T08:50") + 30_000;
+    await t.backend.calendar.alerts();
+    expect(notices).toEqual([]);
+    // the system hadn't shown it yet: taken away, it's this backend's to say
+    await t.client.call("calendar.takeBack", { at: clock.now, pending: handed.map((h) => h.id) });
+    expect(notices.map((n) => n.subject)).toEqual(["Standup"]);
+    // said once
+    await t.backend.calendar.alerts();
+    expect(notices).toHaveLength(1);
+  });
+
   it("an event made or moved after the hand-off (a check behind other apps) is said here at its time, never taken for one the system shows (Astra's review of stage 5's phone tab, #8)", async () => {
     const { t, clock, notices } = await handing();
     const standup = await t.save({ draft: await t.draft({ title: "Standup", alerts: [10], ...at("2027-01-05T09:00") }) });
