@@ -27,7 +27,7 @@ function rpc(state: CalendarState, instances: CalendarInstance[]) {
 const hm = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: MADRID, weekday: "short", hour: "2-digit", minute: "2-digit" }).format(ms);
 
 describe("availability while replying (plan 475 §6.3)", () => {
-  it("the free stretches of the shown calendars, in the user's days and hours, from the next half hour", async () => {
+  it("the free stretches of the shown calendars, in the user's days and hours, from the next half hour, over seven days", async () => {
     const state: CalendarState = { enabled: true, calendars: [cal(1, 7), cal(2, 7, false), cal(3, 9), cal(4, null)], revision: 1 };
     const day = (d: number) => Date.UTC(2027, 2, d);
     const r = rpc(state, [
@@ -42,7 +42,7 @@ describe("availability while replying (plan 475 §6.3)", () => {
     expect(r.asked[1]!.params.calendarIds).toEqual([1, 4]);
     expect(got.kind).toBe("free");
     const slots = got.kind === "free" ? got.slots.map((s) => `${hm(s.startMs)}–${hm(s.endMs).slice(4)}`) : [];
-    expect(slots).toEqual(["Mon 15:30–18:00", "Tue 09:00–10:00", "Tue 11:00–18:00", "Thu 09:00–18:00", "Fri 09:00–18:00", "Mon 09:00–18:00"]);
+    expect(slots).toEqual(["Mon 15:30–18:00", "Tue 09:00–10:00", "Tue 11:00–18:00", "Thu 09:00–18:00", "Fri 09:00–18:00"]);
   });
 
   it("says why there's nothing: Calendar off, or no calendar shown", async () => {

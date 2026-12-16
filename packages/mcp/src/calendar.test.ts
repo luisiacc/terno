@@ -12,7 +12,8 @@ import { createMcpServer } from "./server";
 import type { CalendarEventView } from "@terno/core";
 import { msg } from "@terno/store/conformance";
 import { freeSlots } from "@terno/calendar/free";
-import { changedSpan, createSpan, instantOfTime, readWhen, zonedAt } from "./tools/calendar";
+import { zonedAt } from "@terno/calendar/zoned";
+import { changedSpan, createSpan, instantOfTime, readWhen } from "./tools/calendar";
 
 const MADRID = "Europe/Madrid";
 

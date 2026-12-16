@@ -3,7 +3,7 @@
 // change is one RPC; each that can be taken back registers an exact Undo (the event as it was, saved again).
 
 import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown } from "@terno/client/calendar/engine";
-import { dayStart, snapped, wallOf, weekStartFor, type CalendarView } from "@terno/client/calendar/view";
+import { dayStart, snapped, wallOf, weekStartFor, zonedAt, type CalendarView } from "@terno/client/calendar/view";
 import type { CalendarEventDraft, CalendarEventView, CalendarInfo, CalendarInstance, CalendarScope, CalendarState } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
@@ -139,6 +139,12 @@ export async function newEvent(span?: { startMs: number; endMs: number; allDay?:
   await calendarsRead();
   const calendarId = defaultCalendarId();
   if (calendarId === null) return (snack.error(t("calendar.noCalendar")), false);
+  // what's open is saved and closed first; it stays (and nothing new opens) when it can't be: a question to answer, a save
+  // that failed (Astra's review of stage 4's UI, #1: Add to calendar from Mail had replaced it, its edit lost)
+  if (useEditing.getState().editing) {
+    await leaveEditing();
+    if (useEditing.getState().editing) return false;
+  }
   const now = Date.now();
   const anchor = useCalendar.getState().anchor;
   const base = dayStart(now) === dayStart(anchor) || !span ? now : anchor;
@@ -148,7 +154,8 @@ export async function newEvent(span?: { startMs: number; endMs: number; allDay?:
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const draft: CalendarEventDraft = allDay
     ? { calendarId, title: "", start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) }, allDay: true }
-    : { calendarId, title: "", start: { kind: "zoned", local: wallOf(startMs), zone }, end: { kind: "zoned", local: wallOf(endMs), zone }, allDay: false };
+    : // (in the hour the clocks go back, a wall time names two instants: the one given is kept, Astra's review #5)
+      { calendarId, title: "", start: zonedAt(startMs, zone), end: zonedAt(endMs, zone), allDay: false };
   calendar.select(null);
   // (a new event from an email is made with its title and link at once: Astra round 2 #5)
   useEditing.setState({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, session: ++sessions }, scopeAsk: null });

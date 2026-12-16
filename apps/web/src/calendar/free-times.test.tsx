@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+/**
+ * Plan 475 §6.3: the free-times page's reading. Read again whenever the calendar changes while it's open, and a read that
+ * failed says so rather than "nothing free" (Astra's review of stage 4's UI, #4 and #8). The RPC client mocked.
+ */
+import type { CalendarState } from "@terno/core";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const fake = vi.hoisted(() => {
+  const g = globalThis as Record<string, unknown>;
+  g.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  return { state: null as (() => Promise<unknown>) | null, ranges: 0, listeners: new Map<string, () => void>() };
+});
+
+vi.mock("~/rpc/connection", () => ({
+  client: {
+    call: (method: string) => (method === "calendar.state" ? fake.state!() : (fake.ranges++, Promise.resolve([]))),
+    on: (event: string, fn: () => void) => {
+      fake.listeners.set(event, fn);
+      return () => fake.listeners.delete(event);
+    },
+    onAttach: () => () => {},
+  },
+}));
+
+const { useFreeTimes } = await import("./free-times");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const host = document.createElement("div");
+document.body.append(host);
+const root = createRoot(host);
+let shown: ReturnType<typeof useFreeTimes> = null;
+function Probe({ active }: { active: boolean }) {
+  shown = useFreeTimes(active);
+  return null;
+}
+const on: CalendarState = { enabled: true, revision: 1, calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable: true }] };
+const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+
+beforeEach(() => {
+  fake.ranges = 0;
+  fake.listeners.clear();
+});
+
+it("reads again when the calendar changes while open (Calendar turned off: no rows), and stops listening once closed", async () => {
+  fake.state = async () => on;
+  await act(async () => root.render(<Probe active />));
+  await settle();
+  expect(shown?.kind).toBe("free");
+  expect(fake.ranges).toBe(1);
+  fake.state = async () => ({ enabled: false, revision: 2, calendars: [] });
+  await act(async () => fake.listeners.get("calendar")!());
+  await settle();
+  expect(shown).toEqual({ kind: "off" });
+  await act(async () => root.render(<Probe active={false} />));
+  expect(fake.listeners.has("calendar")).toBe(false);
+});
+
+it("a read that failed says so, never that nothing is free", async () => {
+  fake.state = () => Promise.reject(new Error("offline"));
+  await act(async () => root.render(<Probe active />));
+  await settle();
+  expect(shown).toEqual({ kind: "failed" });
+  await act(async () => root.render(<Probe active={false} />));
+});

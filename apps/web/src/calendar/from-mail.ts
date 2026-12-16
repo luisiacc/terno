@@ -44,8 +44,8 @@ export async function addItemToCalendar(threadId: number, itemId: number): Promi
   const span = row?.dated ? datedSpan(row) : null;
   if (!row || !span) return void snack.error(t("calendar.fromItem.gone"));
   setSurface("calendar");
-  calendar.goTo(new Date(span.startMs).setHours(0, 0, 0, 0));
-  await newEvent(span, { title: row.text, sourceMessageId: row.messageId });
+  // its day, once the inspector holds it (an edit still open, waiting on a question, stays where it is)
+  if (await newEvent(span, { title: row.text, sourceMessageId: row.messageId })) calendar.goTo(new Date(span.startMs).setHours(0, 0, 0, 0));
 }
 
 /** An event's email, opened in Mail. */

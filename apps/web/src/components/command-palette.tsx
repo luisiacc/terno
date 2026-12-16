@@ -528,15 +528,17 @@ export function CommandPalette() {
       add({ id, group: inDraftNow ? "draft" : "actions", label: t(inDraftNow ? "palette.snippet.insert" : "palette.snippet.newFrom", { name }), search: name, icon: <NotepadText />, hint: snippetPreview(s, 40), keywords: [...english("palette.search.snippet").map((w) => `${w} ${name}`), `${t("palette.search.snippet")} ${name}`], searchOnly: true, scale: inDraftNow ? 1 : 0.5, draft: inDraftNow, run: use });
     }
     // ── plan 475 §6.3: the free-times page's rows (all of them first, then each); what's missing says why
-    if (page === "freeTimes" && inDraftNow) {
+    if (page === "freeTimes" && inDraftNow && calendarOn) {
       const insert = (slots: Parameters<typeof insertFreeTimes>[1]) => () => draftKey && runInDraft(draftKey, () => insertFreeTimes(draftKey, slots));
       const nothing = () => {};
       if (freeTimes === null) add({ id: "free.reading", group: "freeTimes", label: t("palette.freeTimes.reading"), icon: <CalendarDays />, disabled: true, testId: "palette-free-reading", run: nothing });
+      else if (freeTimes.kind === "failed") add({ id: "free.failed", group: "freeTimes", label: t("palette.freeTimes.failed"), icon: <CalendarDays />, disabled: true, testId: "palette-free-failed", run: nothing });
       else if (freeTimes.kind === "noCalendars") add({ id: "free.noCalendars", group: "freeTimes", label: t("palette.freeTimes.noCalendars"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
       else if (freeTimes.kind === "free" && !freeTimes.slots.length) add({ id: "free.none", group: "freeTimes", label: t("palette.freeTimes.none"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
       else if (freeTimes.kind === "free") {
         const all = freeTimes.slots;
-        if (all.length > 1) add({ id: "free.all", group: "freeTimes", label: t("palette.freeTimes.all"), search: `${t("palette.freeTimes.all")} ${all.map(freeTimeText).join(" ")}`, icon: <CalendarDays />, testId: "palette-free-all", draft: true, run: insert(all) });
+        // (only over the whole list: a search narrows the rows, and "all" would still be every one: Astra's review #3)
+        if (all.length > 1 && !value.trim()) add({ id: "free.all", group: "freeTimes", label: t("palette.freeTimes.all"), search: `${t("palette.freeTimes.all")} ${all.map(freeTimeText).join(" ")}`, icon: <CalendarDays />, testId: "palette-free-all", draft: true, run: insert(all) });
         all.forEach((slot, i) => add({ id: `free:${slot.startMs}`, group: "freeTimes", label: freeTimeText(slot), icon: <CalendarDays />, testId: `palette-free-${i}`, draft: true, run: insert([slot]) }));
       }
     }

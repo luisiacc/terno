@@ -90,6 +90,31 @@ describe("the inspector's saves (plan 475)", () => {
     expect(await newEvent(undefined, { title: "From mail", sourceMessageId: 4 })).toBe(false);
     expect(useEditing.getState().editing).toMatchObject({ session: 3e6, draft: { title: "Open" } });
   });
+
+  it("a new event never replaces an edit still open: a series waiting on which occurrences keeps it (Astra's review of stage 4's UI, #1)", async () => {
+    const series = { ...view(7, "Standup"), rrule: "FREQ=DAILY" } as CalendarEventView;
+    const draft = { ...(await draftOfView(series)), title: "Standup, moved" };
+    useEditing.setState({ editing: { event: series, occurrenceKey: "20270301T090000Z", recurring: true, draft, fresh: false, session: 4e6 }, scopeAsk: null });
+    expect(await newEvent({ startMs: 0, endMs: 3_600_000 }, { title: "From an item" })).toBe(false);
+    expect(useEditing.getState().editing).toMatchObject({ session: 4e6, draft: { title: "Standup, moved" } });
+    expect(useEditing.getState().scopeAsk).toEqual({ action: "save" });
+    expect(fake.saves).toEqual([]);
+  });
+
+  it("a new event in the hour the clocks go back keeps its instants: an hour long, never none (Astra's review of stage 4's UI, #5)", async () => {
+    const was = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      const startMs = Date.parse("2027-11-07T01:30:00-07:00");
+      expect(await newEvent({ startMs, endMs: startMs + 3_600_000 })).toBe(true);
+      const d = useEditing.getState().editing!.draft;
+      expect(d.start).toEqual({ kind: "zoned", local: "2027-11-07T01:30", zone: "America/Los_Angeles" });
+      // its end's wall clock, 1:30 again, would name the first 1:30: it's kept as the instant it is
+      expect(d.end).toEqual({ kind: "zoned", local: "2027-11-07T09:30", zone: "UTC" });
+    } finally {
+      process.env.TZ = was;
+    }
+  });
 });
 
 /** the draft the inspector holds for a saved event (as opening it makes) */

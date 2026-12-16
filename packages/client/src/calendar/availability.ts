@@ -10,7 +10,7 @@ import { zoneTimeline } from "@terno/calendar/zone-time";
 import type { RpcLike } from "../rpc";
 import { inScope } from "./engine";
 
-/** What the composer offers: weekdays 09:00–18:00 over the next week, stretches of half an hour or more, the first dozen. */
+/** What the composer offers: weekdays 09:00–18:00 over seven days from today, stretches of half an hour or more, the first dozen. */
 export const AVAILABILITY = { days: 7, minutes: 30, dayStart: 9 * HOUR_MS, dayEnd: 18 * HOUR_MS, max: 12 } as const;
 
 /** Why nothing is offered: Calendar is off, or no calendar is shown (so nothing says when the user is busy). */
@@ -19,7 +19,7 @@ export type FreeTimes = { kind: "free"; slots: Stretch[] } | { kind: "off" } | {
 const HALF_HOUR = 30 * MINUTE_MS;
 
 /**
- * The user's free stretches from `now` to the end of the `days`th day after today, in their zone, between the events of
+ * The user's free stretches from `now` to the end of the seventh day (today the first), in their zone, between the events of
  * the calendars they show in `scope` (a space's accounts; undefined: every one).
  */
 export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[] }): Promise<FreeTimes> {
@@ -31,7 +31,7 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
   // the first stretch starts on the next half hour of the user's clock: "free from 10:07" reads as a mistake
   const fromMs = Math.max(o.now, tl.instantOf(Math.ceil(tl.wallAt(o.now) / HALF_HOUR) * HALF_HOUR));
   const today = splitWall(tl.wallAt(o.now)).days;
-  const toMs = tl.instantOf((today + 1 + AVAILABILITY.days) * DAY_MS);
+  const toMs = tl.instantOf((today + AVAILABILITY.days) * DAY_MS);
   const read = paddedRange(fromMs, toMs);
   const hits = await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds });
   const busy = busyStretches(within(hits, fromMs, toMs, o.zone), o.zone);

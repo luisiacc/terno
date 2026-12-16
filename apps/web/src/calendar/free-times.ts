@@ -3,36 +3,45 @@
 // edit, never sent by itself. Read each time the page opens, so it's never an old answer.
 
 import { freeTimes, type FreeTimes, type Stretch } from "@terno/client/calendar/availability";
-import { t } from "@terno/i18n";
 import { useEffect, useState } from "react";
 import { controllerFor } from "~/components/composer/controller";
 import { useDrafts } from "~/lib/drafts";
-import { snack } from "~/lib/snack";
 import { windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
+import { getApp, useApp } from "~/state/app";
 import { freeTimeText } from "./format";
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** The free stretches, read while `active` (the palette on its page); null until the read is back. */
-export function useFreeTimes(active: boolean): FreeTimes | null {
-  const [found, setFound] = useState<FreeTimes | null>(null);
+/** What the page shows: the stretches, why there are none, or that the calendar couldn't be read. */
+export type FreeTimesShown = FreeTimes | { kind: "failed" };
+
+/**
+ * The free stretches, read while `active` (the palette on its page), and again whenever the calendar changes (an event
+ * here or in another window, a calendar hidden, Calendar off) or the window's space does, so a row is never an old answer
+ * (Astra's review #4). Null until the read is back.
+ */
+export function useFreeTimes(active: boolean): FreeTimesShown | null {
+  const [found, setFound] = useState<FreeTimesShown | null>(null);
+  const spaceId = useApp((s) => s.spaceId);
   useEffect(() => {
     if (!active) return;
-    let live = true;
-    setFound(null);
-    freeTimes(client, { now: Date.now(), zone: zone(), scope: windowAccounts() }).then(
-      (r) => live && setFound(r),
-      () => {
-        if (!live) return;
-        setFound({ kind: "free", slots: [] });
-        snack.error(t("palette.freeTimes.failed"));
-      },
-    );
-    return () => {
-      live = false;
+    let asked = 0;
+    const read = () => {
+      const ask = ++asked;
+      freeTimes(client, { now: Date.now(), zone: zone(), scope: windowAccounts() }).then(
+        (r) => ask === asked && setFound(r),
+        () => ask === asked && setFound({ kind: "failed" }),
+      );
     };
-  }, [active]);
+    setFound(null);
+    read();
+    const off = client.on("calendar", read);
+    return () => {
+      asked = -1;
+      off();
+    };
+  }, [active, spaceId]);
   return found;
 }
 
@@ -41,6 +50,8 @@ export const freeTimesText = (slots: readonly Stretch[]): string => slots.map(fr
 
 /** Puts the stretches into a draft on screen at its caret. False when it can't take them now (gone, sending, no editor). */
 export function insertFreeTimes(key: string, slots: readonly Stretch[]): boolean {
+  // Calendar turned off while the page was open: its rows no longer say anything (Astra's review #4)
+  if (getApp().settings?.calendarEnabled !== true) return false;
   const d = useDrafts.getState().drafts[key];
   const c = controllerFor(key);
   if (!d || d.sending || !c || !slots.length) return false;
