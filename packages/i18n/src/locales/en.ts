@@ -5542,6 +5542,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.scope.deleteAll": "Delete all events",
   "calendar.fromMail.new": "New event from this email",
   "calendar.fromMail.gone": "This conversation isn’t here any more.",
+  "calendar.fromItem.add": "Add to calendar",
+  "calendar.fromItem.gone": "This item isn’t here any more.",
 } as const;
 
 export default en;

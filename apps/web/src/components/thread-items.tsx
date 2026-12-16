@@ -13,6 +13,7 @@ import { handTo, seenOfReaderItem } from "~/lib/hand-to";
 import { historyWhen, todayWhen } from "~/lib/today-sentence";
 import { actOnReaderItem, actOnTodayRow, closeReaderLater } from "~/lib/today-task";
 import { client } from "~/rpc/connection";
+import { addItemToCalendar, calendarItemOf } from "~/calendar/from-mail";
 import { getApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
 import { forgetDone, noteDone, releaseDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
@@ -394,6 +395,9 @@ function ItemRow({ threadId, item, targeted, state, untick, now, fold }: { threa
   const acting = item.open && state === "live";
   const hold = useHoldKeys(threadId, acting ? item : null, lineRef);
   useFocusStaysInRow(lineRef, state);
+  // plan 475 §6.2: a dated item with a day can become an event, with Calendar on
+  const calendarOn = useApp((s) => s.settings?.calendarEnabled === true);
+  const calendarItem = calendarItemOf({ item });
   return (
     <TaskRow
       ref={lineRef}
@@ -423,6 +427,7 @@ function ItemRow({ threadId, item, targeted, state, untick, now, fold }: { threa
             acts={{
               later: (at) => void actOnReaderItem(threadId, item, "later", at),
               hand: () => void handTo(seenOfReaderItem(item)),
+              addToCalendar: calendarOn && calendarItem !== null ? () => void addItemToCalendar(threadId, calendarItem) : null,
               remove: () => void actOnReaderItem(threadId, item, "dismiss"),
             }}
           />
@@ -484,7 +489,7 @@ function WaitingRow({ row, task, state, untick, now, fold }: { row: FeedRow; tas
  * row's (Codex code review, #2). Hand to… opens a composer that takes the focus: the menu closing mustn't take it back to ⋯
  * (as the message menu's).
  */
-function ReaderControls({ itemKey, span, acts }: { itemKey: string | null; span: LaterWindow; acts: Pick<ItemActs, "later" | "hand" | "remove"> }) {
+function ReaderControls({ itemKey, span, acts }: { itemKey: string | null; span: LaterWindow; acts: Pick<ItemActs, "later" | "hand" | "remove" | "addToCalendar"> }) {
   const handedOff = useRef(false);
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);

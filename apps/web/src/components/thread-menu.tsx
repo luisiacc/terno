@@ -78,6 +78,7 @@ import { useFolderRows } from "~/lib/account-folders";
 import { moveToFolder } from "~/lib/folder-move";
 import { factsOf, listingFolder } from "~/lib/folder-rules";
 import { getApp, inSeparateTab, setApp, useApp, type ScopeSelection } from "~/state/app";
+import { addItemToCalendar, calendarItemOf } from "~/calendar/from-mail";
 import { shownDraftKey, useDrafts } from "~/lib/drafts";
 import { listKey, useList } from "~/state/list";
 import { actionView, placeActions } from "~/lib/places";
@@ -465,8 +466,10 @@ function RemindSub({ ids, disabled }: { ids: number[]; disabled: boolean }) {
 function TaskItems({ threadId }: { threadId: number }) {
   // plan 210 (iteration 2): the row right-clicked (or open) of this conversation: its own task, never a sibling's
   const row = useTodayTask(threadId, "menu");
+  const calendarOn = useApp((s) => s.settings?.calendarEnabled === true);
   if (!row) return null;
   const { rowId, task } = row;
+  const calendarItem = calendarOn ? calendarItemOf({ task }) : null;
   const now = Date.now();
   return (
     <>
@@ -491,6 +494,8 @@ function TaskItems({ threadId }: { threadId: number }) {
                   void handTo(seenOfTask(task), rowId, othersOfTask(task));
                 },
           // plan 216: a conversation waiting on you's Remove takes it off What matters only (it still waits in the Inbox)
+          // plan 475 §6.2: a dated item with a day, as a new event on it
+          addToCalendar: calendarItem !== null ? () => void addItemToCalendar(threadId, calendarItem) : null,
           remove: () => void actOnTodayRow(rowId, task, "dismiss"),
         }}
       />
