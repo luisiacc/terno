@@ -23,7 +23,7 @@ import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor } from "./format";
-import { answerScope, answerTell, cancelScope, deleteEditing, leaveEditing, saveEditing, sendInvites, useEditing, useScopedCalendars } from "./state";
+import { answerScope, answerTell, cancelScope, deleteEditing, leaveEditing, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -242,7 +242,10 @@ function Guests({ draft, event, accountId, onChange }: { draft: CalendarEventDra
     setText((was) => (JSON.stringify(guestsOf(was)) === kept ? was : formatAddressList((JSON.parse(kept) as CalendarGuest[]).map((g) => ({ name: g.name ?? "", email: g.email })))));
   }, [kept]);
   const state = event?.invites?.state ?? null;
-  const told = state === "sent" || state === "changed";
+  const told = state !== null && state !== "unsent";
+  // a send in the outbox: shown as it goes or fails, no polling (the outbox says when)
+  const ops = event?.invites?.ops.join(" ") ?? "";
+  useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
   return (
     <div className="flex flex-col gap-2" data-testid="calendar-guests">
       <div
@@ -281,10 +284,10 @@ function Guests({ draft, event, accountId, onChange }: { draft: CalendarEventDra
       )}
       {state && event?.invites && (
         <div className="flex min-h-8 items-center justify-between gap-3 text-sm" data-testid="calendar-invites" data-state={state}>
-          <span className="min-w-0 text-muted-foreground">{state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}</span>
-          {state !== "sent" && (
+          <span className="min-w-0 text-muted-foreground" role={state === "failed" || state === "uncertain" ? "alert" : undefined}>{state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}</span>
+          {state !== "sent" && state !== "sending" && (
             <Button size="sm" variant="outline" className="shrink-0" data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
-              {t(state === "changed" ? "calendar.invites.sendUpdate" : "calendar.invites.send")}
+              {t(state === "changed" ? "calendar.invites.sendUpdate" : state === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
             </Button>
           )}
         </div>

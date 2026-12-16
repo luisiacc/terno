@@ -230,6 +230,12 @@ describe("plan 475 stage 4: agents in the calendar", () => {
     await call("update_event", { eventId: made.json.eventId, guests: [{ email: "ana@example.org" }, { email: "ben@example.org" }] });
     expect((await call("get_event", { eventId: made.json.eventId })).json.invitations).toBe("changed");
     expect((await call("send_invitations", { eventId: made.json.eventId })).json).toEqual({ sent: true, emails: 1 });
+    // a series' guests change only for all of it (Astra's stage 6 review #5)
+    const series = await call("create_event", { title: "Weekly", start: "2027-05-10T10:00", repeat: { freq: "weekly", count: 3 }, guests: [{ email: "ana@example.org" }] });
+    const key = (await call("list_events", { from: "2027-05-17", to: "2027-05-17", query: "weekly" })).json.events[0].occurrenceKey;
+    const one = await call("update_event", { eventId: series.json.eventId, scope: "this", occurrenceKey: key, guests: [] });
+    expect(one.isError).toBe(true);
+    expect(one.raw).toMatch(/scope 'all'/);
     expect((await call("send_invitations", { eventId: made.json.eventId, cancel: true })).json).toEqual({ cancelled: true, emails: 1 });
     expect((await call("get_event", { eventId: made.json.eventId })).isError).toBe(true);
   });
