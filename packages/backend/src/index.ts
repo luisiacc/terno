@@ -18,3 +18,4 @@ export { DemoContactPhotos, type FaceFiles } from "./icons/demo-photos";
 export type { ContactPhotoSource } from "./icons/contact-photos";
 export { chooseCloud, cloudConfig } from "./cloud/config";
 export { startStandIn, type StandIn } from "./cloud/stand-in";
+export { CalendarService, type CalendarHost } from "./calendar/service";
