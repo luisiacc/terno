@@ -3,12 +3,26 @@
  * ⌘2 / ⌘1 and g c / g m go between Mail and Calendar, and Mail is where it was. An event made with c, named and saved,
  * shows in Day, Week, Month and List; Delete removes it and ⌘Z puts it back exactly. In a reply, the palette's Insert free
  * times… puts a free stretch of this week at the caret, as text. Guests added to it are told only by Send invitations
- * (stage 6), and deleting it then asks whether to tell them.
+ * (stage 6), and deleting it then asks whether to tell them. Stage 5: what syncing between devices says shows (its answers
+ * stubbed on the backend: a second device's sync is the backend's own tests').
  */
 import type { Page } from "@playwright/test";
 import { axeBothModes, expect, focusList, openRow, scenario, selectedId, test } from "./fixtures";
 
 const SHOTS = process.env.CALENDAR_SHOTS;
+
+/** stage 5: the backend's calendar sync, its answers stubbed for a scenario and put back after */
+type SyncStub = Record<"conflictOf" | "info" | "resolve" | "retry", unknown>;
+async function stubbed(server: { backend: unknown }, stubs: Partial<SyncStub>, run: () => Promise<void>): Promise<void> {
+  const sync = (server.backend as { calendarSync: SyncStub }).calendarSync;
+  const was = Object.fromEntries(Object.keys(stubs).map((k) => [k, sync[k as keyof SyncStub]]));
+  Object.assign(sync, stubs);
+  try {
+    await run();
+  } finally {
+    Object.assign(sync, was);
+  }
+}
 
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
@@ -20,7 +34,7 @@ const shot = async (page: Page, name: string) => {
 };
 
 test.describe("calendar", () => {
-  test("off by default; on in Settings; Mail or Calendar keeps Mail's place; an event made, shown in every view, deleted and undone", async ({ app: page }) => {
+  test("off by default; on in Settings; Mail or Calendar keeps Mail's place; an event made, shown in every view, deleted and undone", async ({ app: page, server }) => {
     const surface = page.getByTestId("calendar-surface");
     const events = page.getByTestId("calendar-event");
 
@@ -97,6 +111,26 @@ test.describe("calendar", () => {
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(0);
       await page.keyboard.press("Meta+z");
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
+    });
+
+    await scenario("stage 5: an event changed on another device too asks Keep mine or Use the other device's; held changes say so in Settings, with Try again", async () => {
+      const asked: string[] = [];
+      await stubbed(server, { conflictOf: async () => "deleted", resolve: async (_c: unknown, _uid: string, keep: string) => void asked.push(keep), info: () => ({ held: 2, full: true }), retry: () => void asked.push("retry") }, async () => {
+        await events.filter({ hasText: "Design review" }).click();
+        const banner = page.getByTestId("calendar-device-conflict");
+        await expect(banner).toHaveText(/This event was deleted on another of your devices\./);
+        await page.getByTestId("calendar-device-conflict-mine").click();
+        await expect.poll(() => asked).toEqual(["mine"]);
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Meta+1");
+        await page.getByTestId("open-settings").click();
+        await page.getByTestId("tab-calendar").click();
+        await expect(page.getByTestId("calendar-sync-held")).toContainText("2 calendar changes haven’t reached your other devices");
+        await page.getByTestId("calendar-sync-retry").click();
+        await expect.poll(() => asked).toEqual(["mine", "retry"]);
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Meta+2");
+      });
     });
 
     await scenario("guests are saved without being told; Send invitations; a change asks for an update; deleting asks whether to tell them (stage 6)", async () => {

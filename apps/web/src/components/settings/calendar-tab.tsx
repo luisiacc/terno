@@ -2,7 +2,7 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
-import type { CalendarConnection, CalendarInfo } from "@terno/core";
+import type { CalendarConnection, CalendarInfo, CalendarSyncInfo } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -35,10 +35,35 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
             <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} />
           ))}
           <ImportRow calendars={state.calendars.filter((c) => c.writable)} />
+          {state.sync && <HeldRow sync={state.sync} />}
         </SettingsGroup>
       )}
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
     </div>
+  );
+}
+
+/** Stage 5: changes to the Terno calendar the server hasn't taken: kept here, said, and sent again on Try again. */
+function HeldRow({ sync }: { sync: CalendarSyncInfo }) {
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await client.call("calendar.retrySync", {});
+    } catch (e) {
+      snack.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsRow find={false} label={t(sync.full ? "settings.calendar.sync.full" : "settings.calendar.sync.tooLarge", { count: sync.held })} testId="calendar-sync-held">
+      {() => (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void retry()} data-testid="calendar-sync-retry">
+          {t("settings.calendar.sync.retry")}
+        </Button>
+      )}
+    </SettingsRow>
   );
 }
 
