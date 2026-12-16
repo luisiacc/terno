@@ -104,6 +104,15 @@ export function Inspector() {
             </div>
           </div>
         )}
+        {event?.deviceConflict && (
+          <div role="group" aria-label={t(`calendar.deviceConflict.${event.deviceConflict}`)} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-device-conflict">
+            <span>{t(`calendar.deviceConflict.${event.deviceConflict}`)}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" data-testid="calendar-device-conflict-mine" onClick={() => void resolveConflict(event.id, "mine")}>{t("calendar.deviceConflict.mine")}</Button>
+              <Button size="sm" variant="outline" data-testid="calendar-device-conflict-theirs" onClick={() => void resolveConflict(event.id, "theirs")}>{t("calendar.deviceConflict.theirs")}</Button>
+            </div>
+          </div>
+        )}
         {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
