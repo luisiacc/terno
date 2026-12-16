@@ -23,6 +23,23 @@ describe("plan 475: the calendar's tables on IndexedDB", () => {
     }
   });
 
+  it("finishes account removal before closing during the calendar's first load", async () => {
+    const name = `cal-remove-${Math.random()}`;
+    const first = await open(name);
+    const [id] = await withAccounts(first, 1);
+    await first.calendar.createCalendar({ syncId: "bound", accountId: id!, source: "local", name: "Mine", now: NOW });
+    await first.close();
+    const store = await open(name);
+    await Promise.all([store.accounts.remove(id!), store.close()]);
+    const reopened = await open(name);
+    try {
+      expect(await reopened.accounts.list()).toHaveLength(0);
+      expect(await reopened.calendar.calendars()).toMatchObject([{ accountId: null }]);
+    } finally {
+      await reopened.close();
+    }
+  });
+
   it("stay on disk through a reopen until the calendar is used (nothing read while Calendar is off: Astra review #10)", async () => {
     const name = `cal-on-demand-${Math.random()}`;
     const first = await open(name);
