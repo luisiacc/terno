@@ -73,6 +73,16 @@ export class Session {
   readonly drafts = new Map<number, { generation: string; revision: number }>();
   /** plan 475: the Undo tokens of the calendar changes it made */
   readonly calendarUndos = new Set<string>();
+  private calendarChain: Promise<unknown> = Promise.resolve();
+  /**
+   * Plan 475: its calendar changes (and their undos), one at a time: each reads the event as the one before it left it,
+   * so two at once never write over each other (Astra's stage 4 review #2).
+   */
+  calendarTurn<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.calendarChain.then(fn, fn);
+    this.calendarChain = run.catch(() => {});
+    return run;
+  }
   /** filters it created, as saved (Codex code review #2: an id a deleted filter left may be the user's next one) */
   readonly filters = new Map<number, { name: string; rule: string }>();
 

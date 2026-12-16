@@ -4,7 +4,7 @@
 // through the user's own calendar.save and calendar.delete, so it shows at once and has the same Undo.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CALENDAR_ALERTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
+import { CALENDAR_ALERTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, mailLink, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
 import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal, splitWall, weekdayOf } from "@terno/calendar/wall";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { z } from "zod";
@@ -48,15 +48,40 @@ export function readWhen(text: string, zone: string): { date: string | null; wal
 }
 
 const minuteLocal = (wall: number) => formatLocal(wall).slice(0, 16);
+const dayOfWall = (wall: number) => Math.floor(wall / DAY_MS);
+const timeline = (zone: string) => zoneTimeline(zone) ?? zoneTimeline("UTC")!;
 
-/** An event's time as the agent reads it (a date, or the user's local time with its offset). */
-function timeText(t: CalendarTime): string {
-  if (t.kind === "date") return t.date;
-  if (t.kind === "floating") return t.local.slice(0, 16);
-  const wall = parseLocal(t.local.length === 16 ? `${t.local}:00` : t.local);
-  const tl = zoneTimeline(t.zone);
-  return wall === null || !tl ? `${t.local} (${t.zone})` : localTime(tl.instantOf(wall));
+/** A stored time as an instant (a date: its midnight in the user's zone; a floating time: in the user's zone). */
+export function instantOfTime(t: CalendarTime, zone: string): number {
+  if (t.kind === "date") return timeline(zone).instantOf(parseDate(t.date)! * DAY_MS);
+  const wall = parseLocal(t.local.length === 16 ? `${t.local}:00` : t.local)!;
+  return timeline(t.kind === "zoned" ? t.zone : zone).instantOf(wall);
 }
+
+/**
+ * An instant as a stored time in `zone`, to the minute. One its wall time can't name (in the hour the clocks go back,
+ * which comes twice) is kept in UTC, so the instant given is the one saved (Astra's stage 4 review #10).
+ */
+export function zonedAt(ms: number, zone: string): CalendarTime {
+  const at = Math.floor(ms / MINUTE_MS) * MINUTE_MS;
+  const tl = timeline(zone);
+  const wall = tl.wallAt(at);
+  return tl.instantOf(wall) === at ? { kind: "zoned", local: minuteLocal(wall), zone } : { kind: "zoned", local: minuteLocal(at), zone: "UTC" };
+}
+
+/** An instant as the same kind of time as `like`, in its zone (an end beside its start). */
+const timeLike = (like: CalendarTime, ms: number, zone: string): CalendarTime =>
+  like.kind === "floating" ? { kind: "floating", local: minuteLocal(timeline(zone).wallAt(ms)) } : zonedAt(ms, like.kind === "zoned" ? like.zone : zone);
+
+/** A time as the agent reads it: a date, or the user's local time with its offset. */
+const timeText = (t: CalendarTime, zone: string): string => (t.kind === "date" ? t.date : localTime(instantOfTime(t, zone)));
+
+/** An event's start and end as the agent reads them: an all-day end is its last day (Astra's stage 4 review #7). */
+const spanText = (e: { start: CalendarTime; end: CalendarTime; allDay: boolean }, zone: string) => ({
+  start: timeText(e.start, zone),
+  end: e.allDay && e.end.kind === "date" ? formatDate(parseDate(e.end.date)! - 1) : timeText(e.end, zone),
+  ...(e.allDay ? { allDay: true } : {}),
+});
 
 /** An all-day instance's dates (read at UTC midnight), its end the last day it covers. */
 const dayOf = (ms: number) => formatDate(Math.floor(ms / DAY_MS));
@@ -76,6 +101,9 @@ function instanceOut(i: CalendarInstance, calendars: ReadonlyMap<number, Calenda
   };
 }
 
+/** An all-day instance's stretch in the user's zone: from its first day's midnight there to the midnight after its last. */
+const localDays = (i: CalendarInstance, zone: string) => ({ startMs: timeline(zone).instantOf(Math.floor(i.startMs / DAY_MS) * DAY_MS), endMs: timeline(zone).instantOf(Math.ceil(i.endMs / DAY_MS) * DAY_MS) });
+
 /** The draft a change starts from: the event as stored (a rule the editor can't show is left as it is). */
 export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   calendarId: e.calendarId,
@@ -90,21 +118,45 @@ export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   busy: e.busy,
 });
 
-/** Start and end as an event keeps them: dates (the end the day after the last, as iCalendar has it) or zoned times. */
-function spanOf(start: string, end: string | undefined, minutes: number | undefined, allDay: boolean | undefined, zone: string): { start: CalendarTime; end: CalendarTime; allDay: boolean } {
-  const s = readWhen(start, zone);
-  const isDay = allDay ?? s.date !== null;
-  if (isDay) {
-    const first = Math.floor(s.wall / DAY_MS);
-    const last = end ? Math.floor(readWhen(end, zone).wall / DAY_MS) : first;
-    if (last < first) throw new AgentMistake("The end is before the start.");
-    return { start: { kind: "date", date: formatDate(first) }, end: { kind: "date", date: formatDate(last + 1) }, allDay: true };
+type Span = { start: CalendarTime; end: CalendarTime; allDay: boolean };
+
+/** Days, first to last (inclusive), as an event keeps them: its end the day after (RFC 5545). */
+function daySpan(first: number, last: number): Span {
+  if (last < first) throw new AgentMistake("The end is before the start.");
+  return { start: { kind: "date", date: formatDate(first) }, end: { kind: "date", date: formatDate(last + 1) }, allDay: true };
+}
+
+/** A timed stretch from its start: to the end given (a date: its midnight), else for `minutes`; the end in the start's zone. */
+function timedSpan(start: CalendarTime, startMs: number, end: string | undefined, minutes: number, zone: string): Span {
+  const endMs = end !== undefined ? readWhen(end, zone).ms : startMs + minutes * MINUTE_MS;
+  if (endMs <= startMs) throw new AgentMistake("The end must be after the start.");
+  return { start, end: timeLike(start, endMs, zone), allDay: false };
+}
+
+/** A new event's span: dates when the start is one (or allDay says so), else times in the user's zone. */
+export function createSpan(a: { start: string; end?: string; minutes?: number; allDay?: boolean }, zone: string): Span {
+  const s = readWhen(a.start, zone);
+  if (a.allDay ?? s.date !== null) return daySpan(dayOfWall(s.wall), a.end !== undefined ? dayOfWall(readWhen(a.end, zone).wall) : dayOfWall(s.wall));
+  return timedSpan(zonedAt(s.ms, zone), s.ms, a.end, a.minutes ?? 60, zone);
+}
+
+/**
+ * A changed span. `occ` is what's changed (an event, or one occurrence of a series); `lengthOf` gives the length kept
+ * (the series' own for a change to all of it). What isn't given stays: without a new start, the stored start (its
+ * zone too: Astra's stage 4 review #3); a new start keeps the length (its days, all day); an end or a length replaces it.
+ */
+export function changedSpan(occ: CalendarEventView, lengthOf: CalendarEventView, a: { start?: string; end?: string; minutes?: number; allDay?: boolean }, zone: string): Span {
+  const allDay = a.allDay ?? (a.start !== undefined ? readWhen(a.start, zone).date !== null : occ.allDay);
+  if (allDay) {
+    const first = a.start !== undefined ? dayOfWall(readWhen(a.start, zone).wall) : occ.start.kind === "date" ? parseDate(occ.start.date)! : dayOfWall(timeline(zone).wallAt(instantOfTime(occ.start, zone)));
+    const days = lengthOf.allDay && lengthOf.start.kind === "date" && lengthOf.end.kind === "date" ? parseDate(lengthOf.end.date)! - parseDate(lengthOf.start.date)! : 1;
+    return daySpan(first, a.end !== undefined ? dayOfWall(readWhen(a.end, zone).wall) : first + days - 1);
   }
-  const e = end ? readWhen(end, zone) : null;
-  const endMs = e ? (e.date !== null ? zoneTimeline(zone)!.instantOf(e.wall) : e.ms) : s.ms + (minutes ?? 60) * MINUTE_MS;
-  if (endMs <= s.ms) throw new AgentMistake("The end must be after the start.");
-  const tl = zoneTimeline(zone)!;
-  return { start: { kind: "zoned", local: minuteLocal(s.wall), zone }, end: { kind: "zoned", local: minuteLocal(tl.wallAt(endMs)), zone }, allDay: false };
+  if (occ.allDay && a.start === undefined) throw new AgentMistake("Give the start time it should have (start: 2027-03-01T14:30).");
+  const startMs = a.start !== undefined ? readWhen(a.start, zone).ms : instantOfTime(occ.start, zone);
+  const start = a.start !== undefined ? zonedAt(startMs, zone) : occ.start;
+  const length = lengthOf.allDay ? 60 : Math.round((instantOfTime(lengthOf.end, zone) - instantOfTime(lengthOf.start, zone)) / MINUTE_MS);
+  return timedSpan(start, startMs, a.end, a.minutes ?? length, zone);
 }
 
 /** Free stretches of at least `minutes` within each day's hours, in the user's zone, between busy instances. */
@@ -131,24 +183,6 @@ export function freeSlots(o: { fromMs: number; toMs: number; busy: readonly { st
   return out.slice(0, o.max);
 }
 
-/**
- * An event's new start and end from what a change gives: a new start keeps its length (its days, all day), an end or a
- * length replaces it; made all-day or timed, it says so with its start.
- */
-function newSpan(e: CalendarEventView, a: { start?: string; end?: string; minutes?: number; allDay?: boolean }, zone: string) {
-  const startText = a.start ?? timeText(e.start);
-  const allDay = a.allDay ?? (a.start !== undefined ? readWhen(a.start, zone).date !== null : e.allDay);
-  if (e.allDay && !allDay && a.start === undefined) throw new AgentMistake("Give the start time it should have (start: 2027-03-01T14:30).");
-  if (a.end !== undefined || a.minutes !== undefined || allDay !== e.allDay) return spanOf(startText, a.end, a.minutes, allDay, zone);
-  if (e.allDay) {
-    const days = parseDate(timeText(e.end))! - parseDate(timeText(e.start))!;
-    const first = Math.floor(readWhen(startText, zone).wall / DAY_MS);
-    return spanOf(startText, formatDate(first + days - 1), undefined, true, zone);
-  }
-  const length = Math.round((readWhen(timeText(e.end), zone).ms - readWhen(timeText(e.start), zone).ms) / MINUTE_MS);
-  return spanOf(startText, undefined, length, false, zone);
-}
-
 const hours = (text: string, what: string): number => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(text);
   const v = m ? (Number(m[1]) * 60 + Number(m[2])) * MINUTE_MS : NaN;
@@ -167,17 +201,31 @@ export function registerCalendarTools(server: McpServer, session: Session): void
   };
   const byId = (list: readonly CalendarInfo[]) => new Map(list.map((c) => [c.id, c]));
 
-  /** A range the agent gave, defaulting to the next week from now, within what one read takes. */
+  /** A range the agent gave, defaulting to the next week from now, within what one read takes (with a day each side). */
   const rangeOf = async (from: string | undefined, to: string | undefined, zone: string) => {
     const now = await session.now();
     const fromMs = from ? readWhen(from, zone).ms : now;
     const t = to ? readWhen(to, zone) : null;
     // a date as the end means through that day
-    const toMs = t ? (t.date !== null ? zoneTimeline(zone)!.instantOf(t.wall + DAY_MS) : t.ms) : fromMs + 7 * DAY_MS;
+    const toMs = t ? (t.date !== null ? timeline(zone).instantOf(t.wall + DAY_MS) : t.ms) : fromMs + 7 * DAY_MS;
     if (toMs <= fromMs) throw new AgentMistake("`to` must be after `from`.");
-    if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) throw new AgentMistake("That range is too long: read at most 400 days at a time.");
+    if (toMs - fromMs > CALENDAR_RANGE_MAX_MS - 2 * DAY_MS) throw new AgentMistake("That range is too long: read at most 398 days at a time.");
     return { fromMs, toMs };
   };
+
+  /**
+   * The instances in a range: timed ones by their instants, all-day ones by the user's own days (an all-day date is read
+   * at UTC midnight, so the read takes a day each side: Astra's stage 4 review #4).
+   */
+  const instancesIn = async (range: { fromMs: number; toMs: number }, ids: number[] | undefined, zone: string) => {
+    const hits = await app.call("calendar.range", { fromMs: range.fromMs - DAY_MS, toMs: range.toMs + DAY_MS, ...(ids ? { calendarIds: ids } : {}) });
+    return hits.filter((h) => {
+      const at = h.allDay ? localDays(h, zone) : h;
+      return at.startMs < range.toMs && (at.endMs > range.fromMs || at.startMs >= range.fromMs);
+    });
+  };
+
+  const inTurn = <T>(fn: () => Promise<T>) => session.calendarTurn(fn);
 
   const calendarIds = z.array(z.number().int().positive()).max(200).optional().describe("Only these calendars (list_calendars); default: the ones the user shows");
 
@@ -216,7 +264,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         const list = byId(await calendars());
         const zone = timeZone();
         const range = await rangeOf(from, to, zone);
-        let hits = await app.call("calendar.range", { ...range, ...(ids ? { calendarIds: ids } : {}) });
+        let hits = await instancesIn(range, ids, zone);
         const words = query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
         if (words.length) hits = hits.filter((h) => words.every((w) => `${h.title} ${h.location ?? ""}`.toLowerCase().includes(w)));
         hits = [...hits].sort((a, b) => a.startMs - b.startMs || a.eventId - b.eventId);
@@ -241,13 +289,11 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         const e = await app.call("calendar.event", { id: eventId, ...(occurrenceKey ? { occurrenceKey } : {}) });
         if (!e) throw new AgentMistake("No event with that id (it may have been deleted): list_events gives the current ones.");
         const links = e.sourceMessageId !== null ? await session.linksOf({ messageIds: [e.sourceMessageId] }) : null;
-        const link = e.sourceMessageId !== null ? links?.messages[e.sourceMessageId] : undefined;
+        const link = e.sourceMessageId !== null ? mailLink(links?.messages[e.sourceMessageId] ?? null) : null;
         return answer({
           eventId: e.id,
           title: e.title,
-          start: timeText(e.start),
-          end: timeText(e.end),
-          ...(e.allDay ? { allDay: true } : {}),
+          ...spanText(e, timeZone()),
           ...(e.location ? { location: e.location } : {}),
           ...(e.notes ? { notes: e.notes } : {}),
           calendar: list.get(e.calendarId)?.name ?? null,
@@ -291,8 +337,9 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         const start = hours(dayStart, "dayStart");
         const end = hours(dayEnd, "dayEnd");
         if (end <= start) throw new AgentMistake("dayEnd must be after dayStart.");
-        const hits = await app.call("calendar.range", { ...range, ...(ids ? { calendarIds: ids } : {}) });
-        const busy = hits.filter((h) => h.busy && h.status !== "cancelled" && h.myAnswer !== "declined");
+        const hits = await instancesIn(range, ids, zone);
+        // (an all-day one that keeps the user busy: their whole day, in their zone)
+        const busy = hits.filter((h) => h.busy && h.status !== "cancelled" && h.myAnswer !== "declined").map((h) => (h.allDay ? localDays(h, zone) : h));
         const slots = freeSlots({ ...range, busy, minutes, dayStart: start, dayEnd: end, weekends, zone, max: SLOTS_MAX });
         return answer({ free: slots.map((s) => ({ start: localTime(s.startMs), end: localTime(s.endMs), minutes: Math.round((s.endMs - s.startMs) / MINUTE_MS) })) });
       } catch (e) {
@@ -325,30 +372,43 @@ export function registerCalendarTools(server: McpServer, session: Session): void
       inputSchema: { start: when, ...fields, calendarId: z.number().int().positive().optional() },
       annotations: { destructiveHint: false },
     },
-    async (a) => {
+    (a) => inTurn(async () => {
       try {
         const list = await calendars();
         const writable = list.filter((c) => c.writable);
         const cal = a.calendarId ? list.find((c) => c.id === a.calendarId) : (writable.find((c) => c.visible && c.primary) ?? writable.find((c) => c.visible) ?? writable[0]);
         if (!cal) throw new AgentMistake(a.calendarId ? "No calendar with that id: list_calendars gives them." : "No calendar here takes events.");
         if (!cal.writable) throw new AgentMistake(`Events can't be made in ${cal.name}: pick a writable calendar (list_calendars).`);
-        const span = spanOf(a.start, a.end, a.minutes, a.allDay, timeZone());
+        const span = createSpan(a, timeZone());
         const draft: CalendarEventDraft = { calendarId: cal.id, title: a.title, location: a.location ?? null, notes: a.notes ?? null, ...span, repeat: (a.repeat as CalendarRepeat | undefined) ?? null, alerts: a.alertsMinutesBefore ?? [], busy: !a.free };
         const r = await app.call("calendar.save", { draft });
-        return answer({ eventId: r.event.id, ...(r.occurrenceKey ? { occurrenceKey: r.occurrenceKey } : {}), calendar: cal.name, start: timeText(r.event.start), end: timeText(r.event.end), ...changeNote(r.undo) });
+        return answer({ eventId: r.event.id, ...(r.occurrenceKey ? { occurrenceKey: r.occurrenceKey } : {}), calendar: cal.name, ...spanText(r.event, timeZone()), ...changeNote(r.undo) });
       } catch (e) {
         return failure(e);
       }
-    },
+    }),
   );
 
   const scope = z.enum(["this", "all"]).optional().describe("A repeating event: this occurrence (give occurrenceKey) or all of them; required for one");
   const target = { eventId: z.number().int().positive(), occurrenceKey: z.string().max(64).optional(), scope };
-  /** A repeating event's change names its reach; one occurrence names which. */
-  const reach = (e: CalendarEventView, s: "this" | "all" | undefined, key: string | undefined) => {
+  /**
+   * The event a change is about, as it is now: a repeating one's change names its reach, one occurrence names which, and
+   * that occurrence must still be one of the series (a key from before a change could name one deleted or moved: Astra's
+   * stage 4 review #6).
+   */
+  const current = async (id: number, s: "this" | "all" | undefined, key: string | undefined): Promise<CalendarEventView> => {
+    const e = await app.call("calendar.event", { id, ...(key ? { occurrenceKey: key } : {}) });
+    if (!e) throw new AgentMistake("No event with that id (it may have been deleted): list_events gives the current ones.");
+    if (!e.writable) throw new AgentMistake("That event's calendar can't be changed here.");
     const repeating = e.rrule !== null || e.recurrenceId !== "";
     if (repeating && !s) throw new AgentMistake("This event repeats: pass scope 'this' (with its occurrenceKey from list_events) or 'all'.");
     if (s === "this" && !key && e.recurrenceId === "") throw new AgentMistake("scope 'this' needs the occurrenceKey from list_events.");
+    if (key && e.recurrenceId === "" && e.rrule) {
+      const at = instantOfTime(e.start, timeZone());
+      const near = await app.call("calendar.range", { fromMs: at - DAY_MS, toMs: at + DAY_MS, calendarIds: [e.calendarId] });
+      if (!near.some((h) => h.eventId === e.id && h.occurrenceKey === key)) throw new AgentMistake("That occurrence isn't in the series any more (it was deleted or the series changed): list_events gives the current ones.");
+    }
+    return e;
   };
 
   server.registerTool(
@@ -359,15 +419,21 @@ export function registerCalendarTools(server: McpServer, session: Session): void
       inputSchema: { ...target, title: fields.title.optional(), start: when.optional(), end: fields.end, minutes: fields.minutes, allDay: fields.allDay, location: z.string().max(1000).nullable().optional(), notes: z.string().max(CALENDAR_NOTES_MAX).nullable().optional(), alertsMinutesBefore: fields.alertsMinutesBefore, free: fields.free, repeat: repeat.nullable().optional(), calendarId: z.number().int().positive().optional() },
       annotations: { destructiveHint: true },
     },
-    async (a) => {
+    (a) => inTurn(async () => {
       try {
         await calendars();
-        const e = await app.call("calendar.event", { id: a.eventId, ...(a.occurrenceKey ? { occurrenceKey: a.occurrenceKey } : {}) });
-        if (!e) throw new AgentMistake("No event with that id (it may have been deleted): list_events gives the current ones.");
-        if (!e.writable) throw new AgentMistake("That event's calendar can't be changed here.");
-        reach(e, a.scope, a.occurrenceKey);
-        const draft = draftOf(e);
-        if (a.start !== undefined || a.end !== undefined || a.minutes !== undefined || a.allDay !== undefined) Object.assign(draft, newSpan(e, a, timeZone()));
+        const e = await current(a.eventId, a.scope, a.occurrenceKey);
+        const repeating = e.rrule !== null || e.recurrenceId !== "";
+        // one occurrence stays in its series and its calendar (Astra's stage 4 review #8)
+        if (repeating && a.scope === "this" && (a.calendarId !== undefined || a.repeat !== undefined)) throw new AgentMistake("One occurrence can't move to another calendar or repeat on its own: use scope 'all' for the whole series.");
+        // all of a series from a changed occurrence: the series' own fields, never that occurrence's (Astra's stage 4 review #5)
+        const all = repeating && a.scope === "all";
+        const series = all && e.seriesId !== null ? await app.call("calendar.event", { id: e.seriesId }) : e;
+        if (!series) throw new AgentMistake("That event's series isn't here any more: list_events gives the current ones.");
+        const draft = draftOf(series);
+        const timed = a.start !== undefined || a.end !== undefined || a.minutes !== undefined || a.allDay !== undefined;
+        // (a time given moves the series as much as this occurrence moves, the series' length kept; none: the series' own)
+        if (timed) Object.assign(draft, changedSpan(e, series, a, timeZone()));
         if (a.title !== undefined) draft.title = a.title;
         if (a.location !== undefined) draft.location = a.location;
         if (a.notes !== undefined) draft.notes = a.notes;
@@ -375,12 +441,13 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         if (a.free !== undefined) draft.busy = !a.free;
         if (a.repeat !== undefined) draft.repeat = a.repeat as CalendarRepeat | null;
         if (a.calendarId !== undefined) draft.calendarId = a.calendarId;
-        const r = await app.call("calendar.save", { id: e.id, ...(a.occurrenceKey ? { occurrenceKey: a.occurrenceKey } : {}), ...(a.scope ? { scope: a.scope } : {}), draft });
-        return answer({ eventId: r.event.id, ...(r.occurrenceKey ? { occurrenceKey: r.occurrenceKey } : {}), title: r.event.title, start: timeText(r.event.start), end: timeText(r.event.end), ...changeNote(r.undo) });
+        const fromSeries = series !== e && !timed;
+        const r = await app.call("calendar.save", { id: fromSeries ? series.id : e.id, ...(a.occurrenceKey && !fromSeries ? { occurrenceKey: a.occurrenceKey } : {}), ...(a.scope ? { scope: a.scope } : {}), draft });
+        return answer({ eventId: r.event.id, ...(r.occurrenceKey ? { occurrenceKey: r.occurrenceKey } : {}), title: r.event.title, ...spanText(r.event, timeZone()), ...changeNote(r.undo) });
       } catch (e) {
         return failure(e);
       }
-    },
+    }),
   );
 
   server.registerTool(
@@ -391,18 +458,15 @@ export function registerCalendarTools(server: McpServer, session: Session): void
       inputSchema: target,
       annotations: { destructiveHint: true },
     },
-    async ({ eventId, occurrenceKey, scope: s }) => {
+    ({ eventId, occurrenceKey, scope: s }) => inTurn(async () => {
       try {
         await calendars();
-        const e = await app.call("calendar.event", { id: eventId, ...(occurrenceKey ? { occurrenceKey } : {}) });
-        if (!e) throw new AgentMistake("No event with that id (it may have been deleted): list_events gives the current ones.");
-        if (!e.writable) throw new AgentMistake("That event's calendar can't be changed here.");
-        reach(e, s, occurrenceKey);
+        await current(eventId, s, occurrenceKey);
         const r = await app.call("calendar.delete", { id: eventId, ...(occurrenceKey ? { occurrenceKey } : {}), ...(s ? { scope: s } : {}) });
         return answer(r.undo ? { deleted: true, ...changeNote(r.undo) } : { deleted: false, note: "It was already gone." });
       } catch (e) {
         return failure(e);
       }
-    },
+    }),
   );
 }
