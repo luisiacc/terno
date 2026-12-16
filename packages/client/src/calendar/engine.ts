@@ -1,0 +1,123 @@
+// Plan 475: the Calendar surface's engine, shared by both clients. It holds what's shown (the calendars, the view, its
+// days and their instances) in the host's cell, reads a range when the view moves or the backend says the calendar
+// changed (the `calendar` event) or the connection came back, and drops any answer older than the newest question. It
+// runs only while the surface is up: `start` when it mounts, the returned stop when it goes (nothing read in Mail).
+
+import type { CalendarInstance, CalendarState } from "@terno/core";
+import type { Cell } from "../autosaved-list";
+import type { RpcLike } from "../rpc";
+import { dayStart, stepAnchor, viewRange, type CalendarView } from "./view";
+
+export interface Selection {
+  eventId: number;
+  occurrenceKey: string;
+}
+
+export interface CalendarShown {
+  state: CalendarState;
+  view: CalendarView;
+  /** a day of the stretch shown (local midnight) */
+  anchor: number;
+  /** the range `instances` covers (null: none read yet) */
+  fromMs: number | null;
+  toMs: number | null;
+  instances: readonly CalendarInstance[];
+  /** a read is on its way (what's shown is the last one's) */
+  loading: boolean;
+  selected: Selection | null;
+}
+
+export const NO_CALENDAR: CalendarShown = {
+  state: { enabled: false, calendars: [], revision: 0 },
+  view: "week",
+  anchor: dayStart(Date.now()),
+  fromMs: null,
+  toMs: null,
+  instances: [],
+  loading: false,
+  selected: null,
+};
+
+export interface CalendarHost {
+  rpc: RpcLike;
+  onAttach?: (listener: () => void) => () => void;
+  state: Cell<CalendarShown>;
+  /** the week's first day (0 Sunday … 6 Saturday) */
+  weekStart: () => number;
+  /** "now" for Today (a test's clock) */
+  now?: () => number;
+  error: (message: string) => void;
+}
+
+export interface CalendarEngine {
+  /** The surface is up: read and listen until the returned function. */
+  start(): () => void;
+  setView(view: CalendarView): void;
+  /** Shows the stretch holding a day. */
+  goTo(day: number): void;
+  step(direction: 1 | -1): void;
+  today(): void;
+  select(selection: Selection | null): void;
+  /** Reads the range shown again (after a change made here, before the event says so). */
+  refresh(): Promise<void>;
+}
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function calendarEngine(host: CalendarHost): CalendarEngine {
+  const get = () => host.state.get();
+  const set = (patch: Partial<CalendarShown>) => host.state.set({ ...get(), ...patch });
+  let asked = 0;
+  let running = false;
+
+  const read = async (): Promise<void> => {
+    if (!running) return;
+    const ask = ++asked;
+    const { view, anchor } = get();
+    const { fromMs, toMs } = viewRange(view, anchor, host.weekStart());
+    set({ loading: true });
+    try {
+      const state = await host.rpc.call("calendar.state", {});
+      if (ask !== asked || !running) return;
+      const instances = state.enabled ? await host.rpc.call("calendar.range", { fromMs, toMs }) : [];
+      // a newer question was asked meanwhile, or the surface went: this answer is old
+      if (ask !== asked || !running) return;
+      const selected = get().selected;
+      const stillThere = selected && instances.some((i) => i.eventId === selected.eventId && i.occurrenceKey === selected.occurrenceKey);
+      set({ state, instances, fromMs, toMs, loading: false, selected: stillThere ? selected : null });
+    } catch (e) {
+      if (ask !== asked || !running) return;
+      set({ loading: false });
+      host.error(messageOf(e));
+    }
+  };
+
+  const move = (patch: Partial<Pick<CalendarShown, "view" | "anchor">>) => {
+    set(patch);
+    void read();
+  };
+
+  return {
+    start() {
+      running = true;
+      void read();
+      const offEvent = host.rpc.on("calendar", (state) => {
+        set({ state });
+        void read();
+      });
+      const offAttach = host.onAttach?.(() => void read());
+      return () => {
+        running = false;
+        asked++;
+        offEvent();
+        offAttach?.();
+      };
+    },
+    setView: (view) => move({ view }),
+    goTo: (day) => move({ anchor: dayStart(day) }),
+    step: (direction) => move({ anchor: stepAnchor(get().view, get().anchor, direction) }),
+    today: () => move({ anchor: dayStart(host.now?.() ?? Date.now()) }),
+    select: (selected) => set({ selected }),
+    refresh: read,
+  };
+}
