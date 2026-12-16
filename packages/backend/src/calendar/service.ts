@@ -101,8 +101,12 @@ function asRecord(input: EventInput, id: number): EventRecord {
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
 const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
 
+/** Changes kept for Undo (each a family's rows as they were). */
+const UNDO_MAX = 50;
+
 export class CalendarService {
   private revision = 0;
+  private readonly undos = new Map<string, { before: EventRecord[]; places: { calendarId: number; uid: string }[] }>();
   /** writes run one at a time: a series is never expanded twice at once */
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -257,11 +261,60 @@ export class CalendarService {
 
   // ───────────────────────────── writing ─────────────────────────────
 
-  async save(p: { id?: number; occurrenceKey?: string; scope?: CalendarScope; draft: CalendarEventDraft }): Promise<CalendarEventView> {
+  async save(p: { id?: number; occurrenceKey?: string; scope?: CalendarScope; draft: CalendarEventDraft }): Promise<{ event: CalendarEventView; undo: string }> {
     await this.on();
-    const saved = await this.serial(() => this.write(p));
+    const { saved, undo } = await this.serial(async () => {
+      const before = p.id === undefined ? [] : await this.familyOf(p.id);
+      const saved = await this.write(p);
+      return { saved, undo: this.remember(before, [saved]) };
+    });
     await this.changed();
-    return (await this.event(saved.id))!;
+    return { event: (await this.event(saved.id))!, undo };
+  }
+
+  /** The rows of an event's family (a series' master and its overrides, or the one event). */
+  private async familyOf(id: number): Promise<EventRecord[]> {
+    const e = await this.host.store.calendar.event(id);
+    return e ? this.host.store.calendar.eventsByUid(e.calendarId, e.uid) : [];
+  }
+
+  /** Keeps what a change replaced, for its Undo (the newest few: an old one is let go). */
+  private remember(before: EventRecord[], after: readonly Pick<EventRecord, "calendarId" | "uid">[]): string {
+    const token = this.host.uuid();
+    const places = [...before, ...after].map((e) => ({ calendarId: e.calendarId, uid: e.uid }));
+    this.undos.set(token, { before, places });
+    if (this.undos.size > UNDO_MAX) this.undos.delete(this.undos.keys().next().value!);
+    return token;
+  }
+
+  /** Takes a save or delete back exactly: the family's rows as they were (gone ones made again), anything since removed. */
+  async undo(token: string): Promise<boolean> {
+    await this.on();
+    const entry = this.undos.get(token);
+    if (!entry) return false;
+    this.undos.delete(token);
+    await this.serial(async () => {
+      const store = this.host.store.calendar;
+      const now = this.host.now();
+      const current = new Map<number, EventRecord>();
+      for (const place of entry.places) for (const e of await store.eventsByUid(place.calendarId, place.uid)) current.set(e.id, e);
+      const kept = new Set(entry.before.map((e) => e.id));
+      // removed first (the store's order): a row made since that holds a gone one's place makes way for it
+      const remove = [...current.keys()].filter((id) => !kept.has(id));
+      const inputs = entry.before.map((e) => {
+        const input = inputOf(e, now);
+        if (!current.has(e.id)) delete input.id;
+        return { e, input };
+      });
+      const saves = inputs.map(({ e, input }) => {
+        if (e.recurrenceId !== "") return this.withInstances(input, [], now, true);
+        const overrides = entry.before.filter((o) => o.recurrenceId !== "" && o.uid === e.uid && o.calendarId === e.calendarId).map((o, i) => ({ ...o, id: -1 - i }));
+        return this.withInstances(input, overrides, now);
+      });
+      await store.writeEvents(saves, remove);
+    });
+    await this.changed();
+    return true;
   }
 
   private async writableCalendar(id: number): Promise<CalendarRecord> {
@@ -355,15 +408,16 @@ export class CalendarService {
     return { input, instances: r.byEvent.get(me.id) ?? [], expandedTo: lone ? null : r.expandedTo };
   }
 
-  async delete(p: { id: number; occurrenceKey?: string; scope?: CalendarScope }): Promise<void> {
+  async delete(p: { id: number; occurrenceKey?: string; scope?: CalendarScope }): Promise<{ undo: string | null }> {
     await this.on();
-    await this.serial(async () => {
+    const undo = await this.serial(async (): Promise<string | null> => {
       const store = this.host.store.calendar;
       const now = this.host.now();
       const target = await store.event(p.id);
-      if (!target) return;
+      if (!target) return null;
       await this.writableCalendar(target.calendarId);
       const family = await store.eventsByUid(target.calendarId, target.uid);
+      const token = this.remember(family, []);
       const master = family.find((e) => e.recurrenceId === "" && e.rrule) ?? null;
       if (master && p.scope === "this" && (target.recurrenceId !== "" || p.occurrenceKey)) {
         // one occurrence: excluded from the series (and its change, if it had one, removed) in one write
@@ -375,11 +429,13 @@ export class CalendarService {
         const others = family.filter((e) => e.recurrenceId !== "" && e.recurrenceId !== key);
         const input = { ...inputOf(master, now), detail: { ...master.detail, exdates } };
         await store.writeEvents([this.withInstances(input, others, now)], removed);
-        return;
+        return token;
       }
       await store.writeEvents([], family.map((e) => e.id));
+      return token;
     });
     await this.changed();
+    return { undo };
   }
 
   // ───────────────────────────── files ─────────────────────────────
