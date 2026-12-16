@@ -11,9 +11,21 @@
 import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import type { GoogleTokens } from "./google-api";
-import type { GoogleAnswer } from "./google-push";
 import type { GoogleSyncHost } from "./google-sync";
 import type { CalendarOutbox } from "./outbox";
+
+/** An invitation's answer, made in the account's own calendar (plan 475 §6.1). */
+export interface RemoteAnswer {
+  /** the invitation's UID */
+  uid: string;
+  /** the occurrence answered, as an instant (null: the series, or a single event) */
+  occurrenceMs: number | null;
+  /** the account's attendee address, as the invitation names it */
+  you: string;
+  answer: "accepted" | "tentative" | "declined";
+  /** the message it came in, as the provider names it (Outlook finds the event through it) */
+  messageId: string | null;
+}
 
 /** What a provider's sync says went wrong, read the same way for every provider. */
 export interface RemoteFailure {
@@ -37,7 +49,7 @@ export interface RemoteAdapter {
   /** sends the changes made here that wait for this account (before its calendars are read); absent: read-only */
   push?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, outbox: CalendarOutbox, signal: AbortSignal): Promise<boolean>;
   /** answers an invitation in the account's own calendar (plan 475 §6.1); absent: its invitations aren't answered here */
-  answer?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, a: GoogleAnswer, signal: AbortSignal): Promise<void>;
+  answer?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, a: RemoteAnswer, signal: AbortSignal): Promise<void>;
   failure(error: unknown): RemoteFailure;
 }
 
@@ -182,7 +194,7 @@ export class RemoteCalendars {
    * Answers an invitation in the account's calendar (its copy here takes the answer), then reads the account. A refusal
    * there is the calendar's grant, never mail's status; every failure is thrown as a `RemoteAnswerError`.
    */
-  async answer(accountId: number, a: GoogleAnswer): Promise<void> {
+  async answer(accountId: number, a: RemoteAnswer): Promise<void> {
     const { signal, done } = this.signalFor(accountId);
     try {
       await this.answerWith(accountId, a, signal);
@@ -191,7 +203,7 @@ export class RemoteCalendars {
     }
   }
 
-  private async answerWith(accountId: number, a: GoogleAnswer, signal: AbortSignal): Promise<void> {
+  private async answerWith(accountId: number, a: RemoteAnswer, signal: AbortSignal): Promise<void> {
     const generation = this.generation;
     const live = () => generation === this.generation && !signal.aborted && this.grantOf(accountId) === "granted";
     const account = (await this.host.accounts()).find((x) => x.id === accountId);

@@ -125,6 +125,12 @@ export function defaultCalendarId(): number | null {
 }
 
 /** Opens an instance in the inspector (its occurrence for a series). */
+/**
+ * Whether an event is one of a series here, so a change asks "this one or all": a series, or an occurrence of one. An
+ * occurrence whose series isn't here (Outlook's, plan 475 stage 3) is changed on its own, without asking.
+ */
+const inSeries = (event: Pick<CalendarEventView, "rrule" | "seriesId">) => event.rrule !== null || event.seriesId !== null;
+
 export async function openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring">): Promise<void> {
   calendar.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
   const event = await client.call("calendar.event", { id: i.eventId, occurrenceKey: i.recurring ? i.occurrenceKey : undefined });
@@ -132,7 +138,7 @@ export async function openInstance(i: Pick<CalendarInstance, "eventId" | "occurr
   // another was opened meanwhile
   const sel = useCalendar.getState().selected;
   if (sel?.eventId !== i.eventId || sel.occurrenceKey !== i.occurrenceKey) return;
-  useEditing.setState({ editing: { event, occurrenceKey: i.recurring ? i.occurrenceKey : null, recurring: i.recurring || event.rrule !== null || event.recurrenceId !== "", draft: draftOf(event), fresh: false, session: ++sessions }, scopeAsk: null });
+  useEditing.setState({ editing: { event, occurrenceKey: i.recurring ? i.occurrenceKey : null, recurring: inSeries(event), draft: draftOf(event), fresh: false, session: ++sessions }, scopeAsk: null });
 }
 
 /** The calendars, read now if the surface hasn't yet (a new event from Mail before Calendar was ever shown: Astra review #15). */
@@ -308,7 +314,7 @@ export async function retime(i: CalendarInstance, startMs: number, endMs: number
   const draft: CalendarEventDraft = event.allDay
     ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
     : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, zone), zone } };
-  const recurring = i.recurring || event.rrule !== null || event.recurrenceId !== "";
+  const recurring = inSeries(event);
   calendar.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
   useEditing.setState({ editing: { event, occurrenceKey: i.recurring ? i.occurrenceKey : null, recurring, draft, fresh: false, session: ++sessions }, scopeAsk: null });
   await saveEditing();

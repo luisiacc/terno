@@ -72,7 +72,7 @@ const until = async (check: () => Promise<boolean>) => {
 };
 
 describe("connecting an Outlook calendar (plan 475 stage 3)", () => {
-  it("one consent for mail and the calendar: granted, the account's calendars are read with its own tokens (in UTC, immutable ids) and shown read-only", async () => {
+  it("one consent for mail and the calendar: granted, the account's calendars are read with its own tokens (in UTC, immutable ids) and changeable here", async () => {
     const t = await setup();
     expect(t.connect.mock.calls[0]![0]).not.toHaveProperty("calendar");
     expect((await t.client.call("calendar.state", {})).connections).toEqual([expect.objectContaining({ accountId: t.account.id, provider: "outlook", grant: "none" })]);
@@ -82,7 +82,7 @@ describe("connecting an Outlook calendar (plan 475 stage 3)", () => {
     expect(state.connections).toEqual([expect.objectContaining({ accountId: t.account.id, provider: "outlook", grant: "granted" })]);
     expect(new TextDecoder().decode(await t.secret())).toContain("with-calendar");
     await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "graph"));
-    expect((await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph")).toMatchObject({ accountId: t.account.id, name: "Calendar", primary: true, writable: false });
+    expect((await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph")).toMatchObject({ accountId: t.account.id, name: "Calendar", primary: true, writable: true });
     const range = () => t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) });
     await until(async () => (await range()).length > 0);
     expect((await range()).map((i) => i.title)).toEqual(["Standup"]);

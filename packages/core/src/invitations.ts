@@ -176,7 +176,7 @@ export interface ViewInput {
   record: InvitationRecord | null;
   seriesRecord: InvitationRecord | null;
   /**
-   * plan 475 §6.1: the account's Google calendar is connected, so an answer is made there (the route's own place), and
+   * plan 475 §6.1: the account's Google or Outlook calendar is connected, so an answer is made there (the route's own place), and
    * its copy's answer is the one shown (null: it has none yet). Absent: not connected.
    */
   calendar?: { answer: InvitationAnswer | null } | null;
@@ -239,7 +239,7 @@ export function invitationView(i: ViewInput): InvitationView | null {
   else if (standing && standing.order < 0) earlierAnswer = standing.answer;
   if (!answer && !earlierAnswer && attendee) answer = ANSWER_OF[attendee.partstat] ?? null;
   // answered in the connected calendar: its copy says what you answered (an email's PARTSTAT is the organizer's word)
-  const viaCalendar = i.route === "google-calendar" && !!i.calendar;
+  const viaCalendar = i.route !== "email" && !!i.calendar;
   if (viaCalendar) {
     answer = i.calendar!.answer ?? (attendee ? (ANSWER_OF[attendee.partstat] ?? null) : null);
     earlierAnswer = null;

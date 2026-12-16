@@ -9,6 +9,9 @@
 //   up to 1000, `@odata.nextLink`, `Prefer: outlook.timezone`)
 // - ids that survive a move: https://learn.microsoft.com/en-us/graph/outlook-immutable-id (`Prefer: IdType`)
 // - throttling: https://learn.microsoft.com/en-us/graph/throttling (429, Retry-After)
+// - a series' instances: https://learn.microsoft.com/en-us/graph/api/event-list-instances?view=graph-rest-1.0
+// - a meeting message's event: https://learn.microsoft.com/en-us/graph/api/eventmessage-get?view=graph-rest-1.0 (`$expand`)
+// - answers: event-accept, event-tentativelyaccept, event-decline (`sendResponse`, 202 with no body)
 // Graph documents no `If-Match` on an event's update (event-update lists only Authorization), so no write here is
 // conditional: a writer reads the event's `changeKey` again first, and never promises an atomic check.
 
@@ -104,7 +107,20 @@ export interface GraphCalendarApi {
   /** an update, unconditional (Graph documents no If-Match): the caller read the event's changeKey first */
   update(eventId: string, body: GraphEvent, signal?: AbortSignal): Promise<GraphEvent>;
   remove(eventId: string, signal?: AbortSignal): Promise<void>;
+  /** a series' occurrences and exceptions in a window (`instances`): one is found by its original start */
+  instances(masterId: string, window: GraphWindow, signal?: AbortSignal): Promise<GraphEvent[]>;
+  /**
+   * The event a meeting message is about (an `eventMessage`'s `event`, expanded): a request's, its series' or the
+   * occurrence's. Null when the message isn't a meeting message, or names no event.
+   */
+  eventOfMessage(messageId: string, signal?: AbortSignal): Promise<GraphEvent | null>;
+  /** the user's answer to an invitation, the organizer told (`accept`, `tentativelyAccept`, `decline` with `sendResponse`) */
+  respond(eventId: string, answer: "accepted" | "tentative" | "declined", signal?: AbortSignal): Promise<void>;
 }
+
+/** how many of a series' instances one read takes at most (a window of three days never holds more) */
+const INSTANCES_MAX = 50;
+const RESPOND: Readonly<Record<"accepted" | "tentative" | "declined", string>> = { accepted: "accept", tentative: "tentativelyAccept", declined: "decline" };
 
 export function graphCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GraphCalendarApi {
   const root = (o.root ?? GRAPH_ROOT).replace(/\/$/, "");
@@ -207,6 +223,17 @@ export function graphCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens;
     },
     async remove(eventId, signal) {
       await call<void>("DELETE", `/me/events/${enc(eventId)}`, { signal, empty: true });
+    },
+    async instances(masterId, w, signal) {
+      return pageOf<GraphEvent>(await call("GET", `/me/events/${enc(masterId)}/instances?${windowQuery(w)}&$top=${INSTANCES_MAX}`, { signal })).items;
+    },
+    async eventOfMessage(messageId, signal) {
+      const m = await call<{ event?: unknown }>("GET", `/me/messages/${enc(messageId)}?$expand=${enc("microsoft.graph.eventMessage/event")}`, { signal });
+      const e = m && typeof m === "object" ? m.event : null;
+      return e && typeof e === "object" && !Array.isArray(e) ? (e as GraphEvent) : null;
+    },
+    async respond(eventId, answer, signal) {
+      await call<void>("POST", `/me/events/${enc(eventId)}/${RESPOND[answer]}`, { body: { sendResponse: true }, signal, empty: true });
     },
   };
 }

@@ -76,8 +76,9 @@ describe("the card", () => {
     // a Terno email answer recorded on this account is the calendar's to say now
     const record = rec({ answer: "tentative", answerSequence: 0, answerStamp: "20261214T100000Z", opId: "op" });
     expect(view(invite(), { route: "google-calendar", calendar: { answer: "accepted" }, record, answerOp: "succeeded" })).toMatchObject({ answer: "accepted", delivery: null, opId: null });
-    // Outlook's isn't answered there yet, nor a closed one
-    expect(view(GOOGLE_INVITE, { route: "outlook-calendar", calendar: { answer: null } }).canAnswer).toBe(false);
+    // Outlook's connected calendar answers it too (plan 475 stage 3); a closed one never
+    expect(view(GOOGLE_INVITE, { route: "outlook-calendar", calendar: { answer: null } }).canAnswer).toBe(true);
+    expect(view(GOOGLE_INVITE, { route: "outlook-calendar" }).canAnswer).toBe(false);
     expect(view(invite({ method: "CANCEL" }), { route: "google-calendar", calendar: { answer: null } }).canAnswer).toBe(false);
   });
 
