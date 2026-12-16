@@ -35,7 +35,7 @@ async function nodeOnlyImports(entry: string): Promise<string[]> {
 
 describe("@terno/calendar is portable (plan 475)", () => {
   it("exports every module", () => {
-    expect(exported).toEqual(expect.arrayContaining(["./src/model.ts", "./src/recurrence.ts", "./src/ical-read.ts", "./src/zones.ts"]));
+    expect(exported).toEqual(expect.arrayContaining(["./src/model.ts", "./src/recurrence.ts", "./src/ical-read.ts", "./src/ical-write.ts", "./src/zones.ts"]));
   });
 
   it.each(exported)("%s bundles without anything Node-only", async (entry) => {
