@@ -5612,6 +5612,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.spaces.accounts": "Cuentas que incluye",
   "calendar.refused.invalid": "Terno no pudo guardar este evento. Revisa sus horas e inténtalo de nuevo.",
   "calendar.refused.gone": "Este calendario o evento ya no está.",
+  "calendar.refused.alreadyThere": "Ese calendario ya tiene este evento, así que se queda donde está.",
   "calendar.refused.off": "El calendario está desactivado. Actívalo en Ajustes → Calendario.",
   "calendar.refused.readonly": "Este calendario no se puede cambiar desde Terno.",
   "calendar.defaultName": "Calendario",

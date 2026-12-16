@@ -373,6 +373,7 @@ export class CalendarService {
       calendarId: e.calendarId,
       uid: e.uid,
       recurrenceId: e.recurrenceId,
+      seriesId: series?.id ?? null,
       title: e.title,
       location: e.location,
       notes: typeof e.detail.notes === "string" ? e.detail.notes : null,
@@ -540,7 +541,7 @@ export class CalendarService {
       const was = overrides.find((o) => o.recurrenceId === key);
       const recurrenceTime = timeOfKey(key);
       if (!recurrenceTime) throw invalid();
-      const input: EventInput = { ...(was ? inputOf(was, now) : { syncId: this.host.uuid(), calendarId: series.calendarId, uid: series.uid, recurrenceId: key, now }), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf({ ...(was?.detail ?? { notes: series.detail.notes, alerts: series.detail.alerts }), recurrenceTime }), now };
+      const input: EventInput = { ...(was ? inputOf(was, now) : { syncId: this.host.uuid(), calendarId: series.calendarId, uid: series.uid, recurrenceId: key, sourceMessageId: series.sourceMessageId, now }), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf({ ...(was?.detail ?? { notes: series.detail.notes, alerts: series.detail.alerts }), recurrenceTime }), now };
       const others = overrides.filter((o) => o.recurrenceId !== key);
       const saves = [this.withInstances(input, [], now, true), this.withInstances(inputOf(series, now), [...others, asRecord(input, -1)], now)];
       return (await store.writeEvents(saves))[0]!;
@@ -567,6 +568,9 @@ export class CalendarService {
     if (moved) delete detail.exdates;
     const input: EventInput = { ...inputOf(base, now), calendarId: cal.id, start: bStart, end: bEnd, allDay: d.allDay, firstMs: instantOf(bStart)!, rrule, untilMs: rrule ? untilOf(rrule, bStart) : null, ...fields, detail, ...(d.sourceMessageId !== undefined && { sourceMessageId: d.sourceMessageId }), now };
     if (cal.id !== base.calendarId) {
+      // never onto a copy of the same event there (by UID): that one's rows would be replaced, past Undo's reach (Astra's
+      // stage 4 review #1)
+      if ((await store.eventsByUid(cal.id, base.uid)).length) throw new RpcError("BAD_REQUEST", L("calendar.refused.alreadyThere"));
       // to another calendar: the event (and its changed occurrences) start again there, gone from the old one
       delete input.id;
       const moves = keep.map((o) => ({ ...inputOf(o, now), calendarId: cal.id, id: undefined, syncId: this.host.uuid() }));

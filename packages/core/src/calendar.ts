@@ -62,6 +62,8 @@ export interface CalendarEventView {
   uid: string;
   /** "" a single event or a series; else this is one occurrence changed on its own */
   recurrenceId: string;
+  /** a changed occurrence's series (its master's id); null for a single event or a series itself */
+  seriesId: number | null;
   title: string;
   location: string | null;
   notes: string | null;
