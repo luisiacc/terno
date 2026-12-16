@@ -4,6 +4,7 @@
 import { categoryColor, type CalendarInfo, type CalendarInstance, type CategoryColor, type Account } from "@terno/core";
 import type { CalendarView } from "./view";
 import { getLocale, t } from "@terno/i18n";
+import { formatSpan } from "@terno/calendar/span";
 
 const tag = () => (getLocale() === "en" ? "en-US" : getLocale());
 const cache = new Map<string, Intl.DateTimeFormat>();
@@ -15,15 +16,6 @@ const fmt = (key: string, options: Intl.DateTimeFormatOptions) => {
 };
 export const hour12 = () => getLocale() === "en";
 
-/**
- * A stretch from one moment to another: the runtime's own range where it has one (the desktop's), else the two ends
- * joined by a dash (the phone's Hermes has no `formatRange`); one moment alone when they read the same.
- */
-export function formatSpan(f: Pick<Intl.DateTimeFormat, "format"> & { formatRange?: Intl.DateTimeFormat["formatRange"] }, from: number | Date, to: number | Date): string {
-  if (typeof f.formatRange === "function") return f.formatRange(from, to);
-  const a = f.format(from), b = f.format(to);
-  return a === b ? a : `${a} – ${b}`;
-}
 
 /** "9:30 AM" / "9:30" */
 export const timeText = (ms: number) => fmt("time", { hour: "numeric", minute: "2-digit", hour12: hour12() }).format(ms);
