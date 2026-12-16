@@ -4,7 +4,7 @@ import { isOAuthKind, isValidEmail, messageOf, OAUTH_SUBJECT, signInMethod, unha
 import { RpcError, type OwnerIdentity } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { OAuthAdmission, OwnerClaim, OwnerDecision, SecretIntent } from "@terno/store";
-import { GOOGLE_CALENDAR_SCOPES, isSignInEnded, microsoftMailGranted, ProviderError, oauthToken, type GmailAccountConfig, type GmailConnectResult, type GmailRenewalProof, type ImapAccountConfig, type MicrosoftConnectResult, type OutlookAccountConfig } from "@terno/mail/portable";
+import { GOOGLE_CALENDAR_SCOPES, isSignInEnded, microsoftCalendarGranted, microsoftMailGranted, ProviderError, oauthToken, type GmailAccountConfig, type GmailConnectResult, type GmailRenewalProof, type ImapAccountConfig, type MicrosoftConnectResult, type OutlookAccountConfig } from "@terno/mail/portable";
 import type { BackendCore as Backend } from "./core";
 import { oauthClientFor, rememberedClient } from "./oauth-clients";
 
@@ -281,7 +281,7 @@ export async function connectExistingGoogle(b: Backend, account: Account, flow: 
  * Microsoft always issues a refresh token with offline_access, so there is no cold renewal beside it; its refusals
  * (denied, an administrator's approval) reach the person in its own words.
  */
-export async function connectExistingMicrosoft(b: Backend, account: Account, flow: AbortController): Promise<MicrosoftConnectResult> {
+export async function connectExistingMicrosoft(b: Backend, account: Account, flow: AbortController, calendar = false): Promise<MicrosoftConnectResult> {
   const connect = b.options.providers.connectMicrosoft;
   if (!connect || !b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.microsoft.needsDesktop"));
   const remembered = await rememberedClient(b, account.id, "microsoft");
@@ -294,7 +294,7 @@ export async function connectExistingMicrosoft(b: Backend, account: Account, flo
   let result: MicrosoftConnectResult;
   // through the request ledger, as a new sign-in is: a pause on Microsoft's token service holds this one too (review round 4)
   const requests = await b.initialOAuthRequests("outlook", true, account.id);
-  try { result = await connect({ clientId: oauth.clientId, openExternal: b.options.openExternal, signal: AbortSignal.any([b.abort.signal, flow.signal]), fetch: b.net.fetchFor("mail"), requests, loginHint: typeof username === "string" && username ? username : account.email }); }
+  try { result = await connect({ clientId: oauth.clientId, openExternal: b.options.openExternal, signal: AbortSignal.any([b.abort.signal, flow.signal]), fetch: b.net.fetchFor("mail"), requests, loginHint: typeof username === "string" && username ? username : account.email, ...(calendar && { calendar }) }); }
   catch (error) { b.assertSignIn(account.id, flow); throw error; }
   finally { requests.close(); }
   b.assertSignIn(account.id, flow);
@@ -317,7 +317,7 @@ async function signInAgain(b: Backend, account: Account, flow: AbortController, 
     if (expectedSubject !== null && expectedSubject !== google.sub) throw invalidRenewal();
     return { grant: { refreshToken: google.refreshToken, sub: google.sub! }, blob: google.refreshToken !== null ? await encryptCredential(b, account.id, "refreshToken", google.refreshToken) : undefined, google };
   }
-  const microsoft = await connectExistingMicrosoft(b, account, flow);
+  const microsoft = await connectExistingMicrosoft(b, account, flow, calendar);
   // another person behind the same address (a recreated mailbox): never this account's
   if (expectedSubject !== null && expectedSubject !== microsoft.subject) throw new RpcError("BAD_REQUEST", L("errors.microsoft.invalidResponse"));
   return { grant: { refreshToken: microsoft.refreshToken, sub: microsoft.subject }, blob: await encryptCredential(b, account.id, "refreshToken", microsoft.refreshToken), microsoft };
@@ -327,8 +327,7 @@ async function signInAgain(b: Backend, account: Account, flow: AbortController, 
 /** Plan 475: whether a sign-in's grant holds the calendar (Google's two scopes; Microsoft's Calendars.ReadWrite). */
 export function calendarScopesGranted(method: "google" | "microsoft", scopes: readonly string[]): boolean {
   if (method === "google") return GOOGLE_CALENDAR_SCOPES.every((s) => scopes.includes(s));
-  const names = new Set(scopes.map((s) => s.toLowerCase().replace(/^https:\/\/graph\.microsoft\.com\//, "")));
-  return names.has("calendars.readwrite");
+  return microsoftCalendarGranted(scopes);
 }
 
 /**

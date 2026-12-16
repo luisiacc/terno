@@ -15,6 +15,7 @@
 
 import { calendarFromGraph, eventFromGraph, graphMyAnswer, type GraphCalendarEntry, type GraphEvent } from "@terno/calendar/graph";
 import type { CalendarEvent } from "@terno/calendar/model";
+import { MICROSOFT_CALENDAR_SCOPES } from "@terno/mail/portable";
 import type { CalendarRecord, EventInput, EventRecord } from "@terno/store";
 import { GraphCalendarError, graphCalendarApi, type GraphCalendarApi, type GraphPage, type GraphWindow } from "./graph-api";
 import type { GoogleSyncHost as CalendarSyncHost } from "./google-sync";
@@ -248,7 +249,7 @@ export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): Rem
     provider: "outlook",
     accountKind: "outlook",
     // Microsoft's refresh names its scopes: once the calendar is granted, every refresh asks for it beside mail's
-    refreshScopes: ["Calendars.ReadWrite"],
+    refreshScopes: MICROSOFT_CALENDAR_SCOPES,
     async sync(host, accountId, tokens, signal) {
       const account = await host.store.accounts.get(accountId);
       if (!account) return { changed: false, more: false };

@@ -61,6 +61,7 @@ import { Forwarding } from "./forwarding";
 import { Invitations } from "./invitations";
 import { CalendarService } from "./calendar/service";
 import { googleAdapter } from "./calendar/google-sync";
+import { graphAdapter } from "./calendar/graph-sync";
 import { ForwardHomes } from "./sync/homes";
 import { ForwardTakeover } from "./sync/takeover";
 import { createHandlers } from "./handlers";
@@ -136,6 +137,8 @@ export interface BackendCoreOptions {
   providers: ProviderRegistry;
   /** plan 475: where Google Calendar's API is (tests and the dev backend move it to a synthetic Google) */
   googleCalendarRoot?: string;
+  /** plan 475 stage 3: where Microsoft Graph's calendar API is (tests move it to a synthetic Graph) */
+  microsoftGraphRoot?: string;
   /** Lazy host worker; only a lifetime-fenced run capability reaches providers. */
   incomingProcessor?: IncomingProcessor;
   /**
@@ -994,7 +997,10 @@ export class BackendCore {
       },
       // stages 2–3: a connected account's calendars, on its mail session's tokens (borrowed, never owned) and mail's network
       remote: {
-        adapters: [googleAdapter((input, init) => this.net.fetchFor("mail")(input, init), this.options.googleCalendarRoot)],
+        adapters: [
+          googleAdapter((input, init) => this.net.fetchFor("mail")(input, init), this.options.googleCalendarRoot),
+          graphAdapter((input, init) => this.net.fetchFor("mail")(input, init), this.options.microsoftGraphRoot),
+        ],
         tokens: async (accountId) => (await this.provider(accountId).catch(() => null))?.authorization ?? null,
       },
     });
