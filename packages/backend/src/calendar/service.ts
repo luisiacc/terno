@@ -12,7 +12,7 @@ import { mailLocale } from "../mail-locale";
 import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Gone, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, inputOf, withInstances, writeSeries } from "./family";
-import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Part, type Sent, type Shown } from "./organizer";
+import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 
 export interface CalendarHost {
@@ -385,7 +385,7 @@ export class CalendarService {
    * interrupted); one the server took for only some guests is partial, one whose recipients aren't known uncertain
    * (verification #6); one pruned from the outbox's history went.
    */
-  private async deliveries(parts: readonly Part[]): Promise<(p: Part) => Delivery> {
+  private async deliveries(parts: readonly Sending[]): Promise<(p: Sending) => Delivery> {
     // by the message's id: the parts are read again from the rows wherever they're asked about
     const byOp = new Map<string, Delivery>();
     for (const p of parts) {
@@ -682,42 +682,47 @@ export class CalendarService {
       const now = this.host.now();
       if (!live()) return { sent: 0, error: null };
       const was = sentOf(head.detail);
-      const delivered = await this.deliveries(was?.parts ?? []);
-      if (p.cancel) {
-        // (what they were shown, never an edit not sent: Astra's #1); the event goes once they're queued
-        for (const m of cancelSend(family, organizer, now, delivered)) await this.queueInvite(account, m.part.to, "cancel", { ...(m.part.shown ?? shownNow(head)), location: null, notes: "" }, "CANCEL", m.ics, now);
-        await store.writeEvents([], family.map((e) => e.id));
-        return { sent: was?.to.length ? 1 : 0, error: null };
+      const delivered = await this.deliveries([...(was?.parts ?? []), ...Object.values(was?.told ?? {})]);
+      // a cancellation begun goes on as one (Send again too): only what of it didn't go, then the event goes (round 3 #6)
+      const cancelling = p.cancel === true || was?.whole === true;
+      const s = cancelling ? cancelSend(family, organizer, now, delivered) : inviteSend(family, organizer, now, delivered);
+      if (!s) {
+        if (cancelling) await store.writeEvents([], family.map((e) => e.id));
+        return { sent: 0, error: null };
       }
-      const s = inviteSend(family, organizer, now, delivered);
-      if (!s) return { sent: 0, error: null };
       // each message is kept on the rows before it's queued (their SEQUENCE the one sent), its id once it is: a send cut
       // off between the two reads as one that may have gone, never as sent (verification #2); one queueing refuses is
       // failed, and so is every one after it, so Send again sends exactly those (never one that went)
-      const parts = s.sent.parts;
+      const sent: Sent = { ...s.sent, parts: [...s.sent.parts] };
       const record = () =>
         store.writeEvents(
           family.map((e) => {
-            const input = { ...inputOf(e, now), sequence: s.sequence, ...(e === head && { organizer: account.email.toLowerCase(), detail: { ...e.detail, sent: { ...s.sent, parts } satisfies Sent } }) };
+            const input = { ...inputOf(e, now), sequence: s.sequence, ...(e === head && { organizer: account.email.toLowerCase(), detail: { ...e.detail, sent } }) };
             if (e.recurrenceId !== "") return withInstances(input, [], now, true);
             return withInstances(input, family.filter((o) => o.recurrenceId !== ""), now);
           }),
         );
       await record();
       let queued = 0;
-      for (const m of s.queue) {
-        const at = parts.indexOf(m.part);
+      for (const [i, m] of s.queue.entries()) {
+        const at = sent.parts.indexOf(m.part);
         try {
-          const shown = m.part.kind === "cancel" ? { ...(m.part.shown ?? shownNow(head)), location: null, notes: "" } : { ...shownNow(head), location: head.location, notes: typeof head.detail.notes === "string" ? head.detail.notes : "" };
-          parts[at] = { ...m.part, op: await this.queueInvite(account, m.part.to, m.part.kind === "cancel" ? "cancel" : was ? "update" : "invite", shown, m.part.kind === "cancel" ? "CANCEL" : "REQUEST", m.ics, now) };
+          const cancel = m.part.kind === "cancel";
+          const shown = cancel ? { ...(m.part.shown ?? shownNow(head)), location: null, notes: "" } : { ...shownNow(head), location: head.location, notes: typeof head.detail.notes === "string" ? head.detail.notes : "" };
+          const op = await this.queueInvite(account, m.part.to, cancel ? "cancel" : was ? "update" : "invite", shown, cancel ? "CANCEL" : "REQUEST", m.ics, now);
+          sent.parts[at] = { ...m.part, op };
+          // who this REQUEST reached now has what it shows (what they had before kept, should it not go)
+          if (!cancel) sent.told = toldAfter(sent, sent.parts[at]!, delivered);
           queued++;
         } catch (error) {
-          for (const q of s.queue.slice(s.queue.indexOf(m))) parts[parts.indexOf(q.part)] = { ...q.part, failed: true };
+          for (const q of s.queue.slice(i)) sent.parts[sent.parts.indexOf(q.part)] = { ...q.part, failed: true };
           await record();
           return { sent: queued, error };
         }
         await record();
       }
+      // the whole cancellation queued: the event goes
+      if (cancelling) await store.writeEvents([], family.map((e) => e.id));
       return { sent: queued, error: null };
     });
     await this.changed();

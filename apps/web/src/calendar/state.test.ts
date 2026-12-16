@@ -10,13 +10,13 @@ const fake = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
   g.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   g.requestAnimationFrame = () => 0;
-  return { handlers: {} as Record<string, (params: unknown) => Promise<unknown>>, saves: [] as { id?: number; title: string }[] };
+  return { handlers: {} as Record<string, (params: unknown) => Promise<unknown>>, saves: [] as { id?: number; title: string }[], on: null as null | ((name: string, fn: never) => () => void) };
 });
 
 vi.mock("~/rpc/connection", () => ({
   client: {
     call: (method: string, params: unknown) => fake.handlers[method]?.(params) ?? Promise.resolve([]),
-    on: () => () => {},
+    on: (name: string, fn: (v: never) => void) => (fake.on ? fake.on(name, fn as never) : () => {}),
     onAttach: () => () => {},
   },
 }));
@@ -186,24 +186,80 @@ describe("plan 475 stage 6: Astra's verification, in the inspector", () => {
   });
 
   it("#5: a read after the outbox moves keeps what's typed, and one a save overtook is dropped", async () => {
-    let answer!: (e: CalendarEventView) => void;
-    fake.handlers["calendar.event"] = () => new Promise((r) => (answer = r));
+    const answers: ((e: CalendarEventView) => void)[] = [];
+    fake.handlers["calendar.event"] = () => new Promise((r) => answers.push(r));
+    /** the next read, once it has started */
+    const next = async () => {
+      const n = answers.length;
+      await vi.waitFor(() => expect(answers.length).toBe(n + 1));
+      return answers[n]!;
+    };
     const e = invited(7, "A", [ana], "sending");
     await open(e, { title: "typed, not saved" });
     const off = watchInvites(["op1"]);
-    answer(invited(7, "A", [ana], "sent"));
+    (await next())(invited(7, "A", [ana], "sent"));
     await new Promise((r) => setTimeout(r, 0));
     expect(useEditing.getState().editing).toMatchObject({ event: { invites: { state: "sent" } }, draft: { title: "typed, not saved" } });
-    // a read in flight when a save lands: what it brings is older than the save's, and dropped
-    const saved = invited(7, "Saved", [ana], "sending");
-    useEditing.setState((s) => ({ editing: { ...s.editing!, event: saved, draft: { ...s.editing!.draft, title: "Saved" } } }));
     off();
+    // a read in flight when a save lands: what it brings is older than the save's, and dropped
+    useEditing.setState((s) => ({ editing: { ...s.editing!, event: invited(7, "Saved", [ana], "sending"), draft: { ...s.editing!.draft, title: "Saved" } } }));
     const again = watchInvites(["op1"]);
+    const stale = await next();
     useEditing.setState((s) => ({ editing: { ...s.editing!, event: invited(7, "Saved later", [ana], "sending") } }));
-    answer(invited(7, "Stale", [ana], "sent"));
+    stale(invited(7, "Stale", [ana], "sent"));
     await new Promise((r) => setTimeout(r, 0));
     expect(useEditing.getState().editing!.event!.title).toBe("Saved later");
     again();
+  });
+
+  it("round 3 #4: a field left as it was follows the event, one typed stays: a typed title never keeps guests another window changed", async () => {
+    let answer!: (e: CalendarEventView) => void;
+    fake.handlers["calendar.event"] = () => new Promise((r) => (answer = r));
+    await open(invited(7, "A", [ana, bo], "sending"), { title: "typed" });
+    const off = watchInvites(["op1"]);
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    answer(invited(7, "A", [ana], "sent"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useEditing.getState().editing!.draft).toMatchObject({ title: "typed", guests: [ana] });
+    off();
+  });
+
+  it("round 3 #7: taking a guest back off before the save that added them answered is a change, and saved", async () => {
+    const saved: Record<string, unknown>[] = [];
+    const held: (() => void)[] = [];
+    fake.handlers["calendar.save"] = (p) => {
+      const draft = (p as { draft: Record<string, unknown> }).draft;
+      saved.push(draft);
+      return new Promise((r) => held.push(() => r({ event: invited(7, "A", (draft.guests as typeof ana[] | undefined) ?? [ana, bo]), undo: "u", occurrenceKey: null })));
+    };
+    await open(invited(7, "A", [ana]), {});
+    useEditing.setState((s) => ({ editing: { ...s.editing!, draft: { ...s.editing!.draft, guests: [ana, bo] } } }));
+    const first = saveEditing();
+    useEditing.setState((s) => ({ editing: { ...s.editing!, draft: { ...s.editing!.draft, guests: [ana] } } }));
+    const second = saveEditing();
+    await vi.waitFor(() => expect(held.length).toBe(1));
+    held.shift()!();
+    await vi.waitFor(() => expect(held.length).toBe(1));
+    held.shift()!();
+    await Promise.all([first, second]);
+    expect(saved.map((d) => (d.guests as typeof ana[]).map((g) => g.email))).toEqual([["ana@example.org", "bo@example.org"], ["ana@example.org"]]);
+  });
+
+  it("round 3 #8: rereads land in the order asked: an older Sending never covers a newer failure", async () => {
+    const answers: ((e: CalendarEventView) => void)[] = [];
+    let listener: ((op: { id: string; state: string }) => void) | null = null;
+    fake.handlers["calendar.event"] = () => new Promise((r) => answers.push(r));
+    fake.on = (_name: string, fn: (op: { id: string; state: string }) => void) => ((listener = fn), () => {});
+    await open(invited(7, "A", [ana], "sending"), {});
+    const off = watchInvites(["op1"]);
+    listener!({ id: "op1", state: "failed" });
+    await vi.waitFor(() => expect(answers.length).toBe(1));
+    answers[0]!(invited(7, "A", [ana], "sending"));
+    await vi.waitFor(() => expect(answers.length).toBe(2));
+    answers[1]!(invited(7, "A", [ana], "failed"));
+    await vi.waitFor(() => expect(useEditing.getState().editing!.event!.invites!.state).toBe("failed"));
+    off();
+    fake.on = null;
   });
 
   it("#9: telling guests of a cancellation names the revision shown", async () => {
