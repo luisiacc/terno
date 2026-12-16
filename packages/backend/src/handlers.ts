@@ -1192,6 +1192,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.event": ({ id, occurrenceKey }) => b.calendar.event(id, occurrenceKey),
     "calendar.save": (p) => b.calendar.save(p),
     "calendar.delete": (p) => b.calendar.delete(p),
+    "calendar.undo": ({ token }) => b.calendar.undo(token),
     "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
     "calendar.export": ({ id }) => b.calendar.exportIcs(id),

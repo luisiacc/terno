@@ -1302,10 +1302,12 @@ export const contract = {
   "calendar.range": m<import("../calendar").CalendarInstance[]>()(z.object({ fromMs: z.number().int(), toMs: z.number().int(), calendarIds: z.array(id).max(200).optional() }).refine((r) => r.toMs > r.fromMs && r.toMs - r.fromMs <= CALENDAR_RANGE_MAX_MS)),
   /** plan 475: one event as the editor shows it (an occurrence's key: that occurrence of a series) */
   "calendar.event": m<import("../calendar").CalendarEventView | null>()(z.object({ id, occurrenceKey: z.string().max(64).optional() })),
-  /** plan 475: makes an event, or changes one (a series: this occurrence or all of them) */
-  "calendar.save": m<import("../calendar").CalendarEventView>()(z.object({ id: id.optional(), occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional(), draft: calendarDraftSchema })),
-  /** plan 475: deletes an event (a series: this occurrence or all of them) */
-  "calendar.delete": m<void>()(z.object({ id, occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional() })),
+  /** plan 475: makes an event, or changes one (a series: this occurrence or all of them); with the token its Undo takes */
+  "calendar.save": m<{ event: import("../calendar").CalendarEventView; undo: string }>()(z.object({ id: id.optional(), occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional(), draft: calendarDraftSchema })),
+  /** plan 475: deletes an event (a series: this occurrence or all of them); the token its Undo takes (null: nothing was there) */
+  "calendar.delete": m<{ undo: string | null }>()(z.object({ id, occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional() })),
+  /** plan 475: a save or delete taken back exactly (the event and its occurrences as they were); false: too old to take back */
+  "calendar.undo": m<boolean>()(z.object({ token: z.string().min(1).max(64) })),
   /** plan 475: a calendar's name, color or whether it shows */
   "calendar.updateCalendar": m<import("../calendar").CalendarInfo>()(z.object({ id, name: z.string().trim().min(1).max(200).optional(), color: z.string().max(32).nullable().optional(), visible: z.boolean().optional() })),
   /** plan 475: an .ics file's events added to a calendar (bounded); what was added and skipped */
