@@ -239,6 +239,8 @@ describe("plan 320: devices and epochs", () => {
 
   it("Start over: a non-member with step-up starts a new epoch alone; without step-up it can't", async () => {
     const s = await shared(h, "over");
+    // plan 475 stage 5: the calendar's own count starts over with the epoch's records
+    await s.O.share("records/push", { epoch: 1, records: [record({ kind: "calEvent" })] }, { keys: s.keys });
     const fresh = await another(h, s.O, s.email);
     await fresh.noStepUp();
     const next = await deriveShareKeys(newRoot());
@@ -249,6 +251,7 @@ describe("plan 320: devices and epochs", () => {
     expect(startOverResponse.parse((await fresh.share("start-over", body, signed)).body)).toMatchObject({ epoch: 2 });
     expect((await fresh.share("start-over", body, signed)).status).toBe(200);
     expect((await fresh.share("devices/list", {})).body.devices.map((d: { installId: string }) => d.installId)).toEqual([fresh.id]);
+    expect(await objectSql(h, s.O.accountId, "SELECT k, v FROM meta WHERE k IN ('cal_records', 'cal_bytes') ORDER BY k")).toEqual([{ k: "cal_bytes", v: "0" }, { k: "cal_records", v: "0" }]);
     // §4.7 item 8 (the design review, G2): every other session ended; signed in again, O is told it was set up elsewhere
     expect((await s.O.share("records/pull", pullAll)).status).toBe(401);
     s.O.session = (await signIn(h, s.O.ins, s.email)).session;

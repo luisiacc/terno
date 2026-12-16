@@ -5,7 +5,7 @@
  * ends, so an idle object keeps nothing running and can hibernate. One alarm, armed only while something can expire.
  */
 import { DurableObject } from "cloudflare:workers";
-import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE_SIGNED_ROUTES, verifySharedSignature, type ShareRoute, type ShareSigRoute } from "@terno/cloud-protocol";
+import { ANSWER_TTL_MS, fromBase64Url, isCalendarKind, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE_SIGNED_ROUTES, verifySharedSignature, type ShareRoute, type ShareSigRoute } from "@terno/cloud-protocol";
 import type { Env } from "../env";
 import { Refusal } from "../http";
 import * as calls from "./calls";
@@ -232,12 +232,13 @@ export class AccountShare extends DurableObject<Env> implements Core {
       const answers = page("DELETE FROM calls WHERE rowid IN (SELECT rowid FROM calls WHERE state = 1 AND at <= ? ORDER BY at LIMIT ?) RETURNING length(ct) AS n", now - ANSWER_TTL_MS);
       if (answers) this.meta.set("answer_bytes", Math.max(0, this.meta.num("answer_bytes") - answers));
       page("DELETE FROM calls WHERE rowid IN (SELECT rowid FROM calls WHERE state = 0 AND until <= ? ORDER BY until LIMIT ?) RETURNING 0 AS n", now);
-      const before = this.meta.num("records");
-      const recordRows = this.sql.exec<{ n: number }>("DELETE FROM records WHERE rowid IN (SELECT rowid FROM records WHERE expires IS NOT NULL AND expires <= ? ORDER BY expires LIMIT ?) RETURNING length(ct) AS n", now, PAGE).toArray();
+      const recordRows = this.sql.exec<{ n: number; kind: string }>("DELETE FROM records WHERE rowid IN (SELECT rowid FROM records WHERE expires IS NOT NULL AND expires <= ? ORDER BY expires LIMIT ?) RETURNING length(ct) AS n, kind", now, PAGE).toArray();
       if (recordRows.length === PAGE) full = true;
-      if (recordRows.length) {
-        this.meta.set("records", Math.max(0, before - recordRows.length));
-        this.meta.set("record_bytes", Math.max(0, this.meta.num("record_bytes") - recordRows.reduce((s, r) => s + r.n, 0)));
+      // plan 475 stage 5: the Terno calendar's records are counted apart from the totals
+      for (const [count, bytes, rows] of [["records", "record_bytes", recordRows.filter((r) => !isCalendarKind(r.kind))], ["cal_records", "cal_bytes", recordRows.filter((r) => isCalendarKind(r.kind))]] as const) {
+        if (!rows.length) continue;
+        this.meta.set(count, Math.max(0, this.meta.num(count) - rows.length));
+        this.meta.set(bytes, Math.max(0, this.meta.num(bytes) - rows.reduce((s, r) => s + r.n, 0)));
       }
       pairing.sweepPairings(this, now);
       joins.sweepJoins(this, now);

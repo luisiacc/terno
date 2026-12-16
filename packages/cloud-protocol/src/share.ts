@@ -68,7 +68,17 @@ export const SHARE_BOUNDS = {
   deviceCallsPerDay: 50_000,
   /** expired rows are swept in pages of this many */
   sweepPage: 1_000,
+  /**
+   * Plan 475 stage 5: the Terno calendar's records have room of their own, apart from the totals above, so its events
+   * never push mail's thread records out: past it a push is refused (`calendar_full`) and nothing of it is written.
+   */
+  calendarRecords: 50_000,
+  calendarBytes: 16 * 1024 * 1024,
 } as const;
+
+/** Plan 475 stage 5: the Terno calendar's record kinds (its calendars' and events' revisions, each device's acknowledgement) */
+export const CALENDAR_RECORD_KINDS = ["cal", "calEvent", "calAck"] as const;
+export const isCalendarKind = (kind: string): boolean => (CALENDAR_RECORD_KINDS as readonly string[]).includes(kind);
 
 const DAY = 24 * 60 * 60_000;
 /** §3.3: expiry */
