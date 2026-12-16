@@ -1,6 +1,6 @@
 import type { Command, RemindPreset } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Ban, CalendarClock, CircleCheck, Clock, Forward } from "@terno/ui/icons";
+import { Ban, CalendarClock, CalendarDays, CircleCheck, Clock, Forward } from "@terno/ui/icons";
 import { useId, type ComponentType, type ReactNode } from "react";
 import { presetLabel, presetWhen } from "~/lib/reminders";
 
@@ -27,6 +27,8 @@ export interface ItemActs {
   pickLater: () => void;
   /** Hand to…: a conversation waiting on you is no item to hand on */
   hand: (() => void) | null;
+  /** plan 475 §6.2: a new event from the item, on its day (Calendar on, the item dated); absent or null: not offered */
+  addToCalendar?: (() => void) | null;
   remove: () => void;
 }
 
@@ -78,6 +80,12 @@ export function ItemActionItems({ parts, acts, now, testPrefix, hint, words }: {
         </SubContent>
       </Sub>
       <MenuNote id={laterId} testId={`${testPrefix}-later-note`} text={words?.laterNote ?? t("whatMatters.menu.laterHides")} />
+      {acts.addToCalendar && (
+        <Item data-testid={`${testPrefix}-calendar`} onClick={acts.addToCalendar}>
+          <CalendarDays />
+          <span className="min-w-0 flex-1 truncate">{t("calendar.fromItem.add")}</span>
+        </Item>
+      )}
       {/* plan 210 (iteration 4): Hand to…, an inline forward asking someone to take care of it; iteration 5: ⇧F and its note */}
       {acts.hand && (
         <>

@@ -35,7 +35,7 @@ import { englishWords as english } from "~/lib/palette-words";
 import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
 import { getApp, inArchiveList, navigate, setApp, useApp, ownList, shownSurface } from "~/state/app";
 import { calendarCommands } from "~/calendar/state";
-import { canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
+import { addItemToCalendar, calendarItemOf, canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
 import { insertFreeTimes, useFreeTimes } from "~/calendar/free-times";
 import { freeTimeText } from "~/calendar/format";
 import { setSurface } from "~/lib/surface";
@@ -712,6 +712,9 @@ export function CommandPalette() {
         const hand = () => void (readerItem ? handTo(seenOfReaderItem(readerItem)) : item && handTo(seenOfTask(item), todayTask!.rowId, othersOfTask(item)));
         add({ id: "dated.handTo", group: "item", label: t("whatMatters.handTo.action"), icon: <Forward />, shortcut: keysOf("today.handTo"), testId: "palette-dated-hand", ...synonyms("palette.alias.handTo", english("whatMatters.handTo.action")), takesFocus: true, run: () => requestAnimationFrame(hand) });
       }
+      // plan 475 §6.2: a dated item with a day, as a new event on it
+      const calendarItem = calendarOn ? calendarItemOf({ item: readerItem, task: todayTask?.task }) : null;
+      if (calendarItem !== null) add({ id: "dated.calendar", group: "item", label: t("calendar.fromItem.add"), icon: <CalendarDays />, testId: "palette-dated-calendar", keywords: english("calendar.fromItem.add"), run: () => void addItemToCalendar(single, calendarItem) });
       // plan 216: Remove, a conversation waiting on you's too (off What matters only)
       add({ id: "dated.dismiss", group: "item", label: t("palette.todayRemove"), icon: <Ban />, shortcut: keysOf("today.remove"), testId: "palette-dated-dismiss", ...synonyms("palette.alias.todayRemove", english("palette.todayRemove")), run: () => actOn("dismiss") });
     } else if (inToday && targets === 0) {

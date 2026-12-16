@@ -5696,6 +5696,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.scope.deleteAll": "Eliminar todos los eventos",
   "calendar.fromMail.new": "Nuevo evento desde este correo",
   "calendar.fromMail.gone": "Esta conversación ya no está.",
+  "calendar.fromItem.add": "Añadir al calendario",
+  "calendar.fromItem.gone": "Este elemento ya no está.",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;
