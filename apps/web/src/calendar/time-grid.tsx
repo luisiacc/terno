@@ -259,7 +259,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
         }
       }}
       className={cn(
-        "group/block absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group/block @container/block absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         short ? "justify-center py-0" : "py-px",
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
         outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn("bg-background", categoryInk(color), categoryEdge(color)),
@@ -278,14 +278,14 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
       <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2 break-words" : "truncate")}>
-        {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px]" />}
+        {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px] @max-[8rem]/block:hidden" />}
         {i.title || t("calendar.untitled")}
-        {!tall && <span className="ml-1 font-normal">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}
+        {!tall && <span className="ml-1 font-normal @max-[8rem]/block:hidden">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}
       </span>
       {tall && <span aria-hidden className="relative w-full truncate font-normal min-h-0">{wide ? spanText(i) : timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
-        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" onPointerDown={(e) => onDown(e, i, true)} />
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 group-hover/block:after:opacity-70" onPointerDown={(e) => onDown(e, i, true)} />
       )}
     </button>
   );

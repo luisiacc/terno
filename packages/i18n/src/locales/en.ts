@@ -5603,6 +5603,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.undoGone": "That change is too old to undo.",
   "calendar.delete": "Delete event",
   "calendar.inspector.title": "Event",
+  "calendar.inspector.enter": "Enter to save",
   "calendar.inspector.new": "New event",
   "calendar.field.title": "Title",
   "calendar.field.createTitle": "Add a title and press Enter",

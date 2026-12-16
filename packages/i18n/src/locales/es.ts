@@ -5532,6 +5532,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.undoGone": "Ese cambio es demasiado antiguo para deshacerlo.",
   "calendar.delete": "Eliminar evento",
   "calendar.inspector.title": "Evento",
+  "calendar.inspector.enter": "Intro para guardar",
   "calendar.inspector.new": "Nuevo evento",
   "calendar.field.title": "Título",
   "calendar.field.createTitle": "Escribe un título y pulsa Intro",

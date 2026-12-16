@@ -10,7 +10,7 @@ import { CategoryDot, categoryEdge, categorySoft } from "@terno/ui/components/ca
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { calendarColor, dayLong, dayNumber, hourText, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { calendarColor, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { newEvent, openInstance, useCalendar } from "./state";
 
 /** a line of a cell (an event's 20 px and the 1 px between) */
@@ -99,18 +99,19 @@ function Week({ week, lines, month, today, instances, color, isSel }: { week: re
   );
 }
 
-/** A timed event's line in a day. Use the shorter hour for a whole hour in a narrow cell. */
+/** In a narrow cell the title gets the whole line. Show time below it when the day has room. */
 function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
   return (
     <button
       type="button"
       data-testid="calendar-event"
+      title={instanceLabel(i)}
       onClick={(e) => {
         onOpened?.();
         void openInstance(i, { keyboard: e.detail === 0 });
       }}
       className={cn(
-        wrap ? "min-h-5" : "h-5",
+        wrap ? "min-h-5 @max-[9rem]:grid @max-[9rem]:grid-cols-[auto_minmax(0,1fr)] @max-[9rem]:gap-y-0" : "h-5",
         "flex min-w-0 shrink-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         selected && "bg-muted",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
@@ -118,9 +119,8 @@ function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: b
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <CategoryDot color={color} />
-      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "line-clamp-2 break-words" : "truncate")}>{i.title || t("calendar.untitled")}</span>
-      {!wide && !i.allDay && <span aria-hidden className="hidden shrink-0 text-muted-foreground tabular-nums @min-[6.5rem]:inline @min-[8.5rem]:hidden">{new Date(i.startMs).getMinutes() ? timeText(i.startMs) : hourText(new Date(i.startMs).getHours())}</span>}
-      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "hidden @min-[8.5rem]:inline")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
+      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[9rem]:whitespace-normal @min-[9rem]:line-clamp-2" : "truncate")}>{i.title || t("calendar.untitled")}</span>
+      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && (wrap ? "@max-[9rem]:col-start-2" : "@max-[9rem]:hidden"))}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
     </button>
   );
 }
