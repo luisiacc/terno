@@ -10,7 +10,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { Switch } from "@terno/ui/components/switch";
 import { Upload } from "@terno/ui/icons";
 import { useRef, useState } from "react";
-import { calendarColor } from "~/calendar/format";
+import { calendarColor } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";

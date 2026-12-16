@@ -3,10 +3,9 @@
 // event asks, here, which occurrences a change reaches. Times are edited as written: on the event's own zone's clock,
 // which is named when it isn't this device's.
 
-import { client } from "~/rpc/connection";
-import { snack } from "~/lib/snack";
-import { addDays, dayDate } from "@terno/client/calendar/view";
-import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarRepeat, type CalendarTime } from "@terno/core";
+import { allDayToggled, alertChoices, alertsOfChoice, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, otherZone, partsOf, repeatChoiceOf, repeatChoices, repeatOfChoice, wallMs, withParts, type RepeatChoice } from "@terno/client/calendar/draft";
+import { dayDate } from "@terno/client/calendar/view";
+import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
@@ -24,40 +23,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
-import { calendarColor } from "./format";
-import { answerScope, answerTell, cancelScope, deleteEditing, leaveEditing, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
+import { calendarColor } from "@terno/client/calendar/format";
+import { answerScope, answerTell, cancelScope, deleteEditing, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const ALERTS = [-1, 0, 5, 10, 15, 30, 60, 1440] as const;
-
-/** A time's day (`YYYY-MM-DD`) and minutes into it (null for a date). */
-function partsOf(time: CalendarTime): { date: string; minutes: number | null } {
-  if (time.kind === "date") return { date: time.date, minutes: null };
-  const [date, clock] = time.local.split("T") as [string, string];
-  const [h, m] = clock.split(":").map(Number) as [number, number];
-  return { date, minutes: h * 60 + m };
-}
-const pad = (n: number) => String(n).padStart(2, "0");
-const withParts = (time: CalendarTime, date: string, minutes: number | null): CalendarTime => {
-  if (time.kind === "date" || minutes === null) return { kind: "date", date };
-  const local = `${date}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
-  return time.kind === "zoned" ? { kind: "zoned", local, zone: time.zone } : { kind: "floating", local };
-};
-/** a wall time as a number to compare and shift (its zone's clock read as local; only differences are used) */
-const wallMs = (time: CalendarTime) => {
-  const { date, minutes } = partsOf(time);
-  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
-  return new Date(y, mo - 1, d, 0, minutes ?? 0).getTime();
-};
-const timeAtWall = (like: CalendarTime, ms: number): CalendarTime => {
-  const d = new Date(ms);
-  return withParts(like, dayDate(ms), like.kind === "date" ? null : d.getHours() * 60 + d.getMinutes());
-};
-const dayOf = (date: string) => {
-  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
-  return new Date(y, mo - 1, d);
-};
 
 export function Inspector() {
   const editing = useEditing((s) => s.editing);
@@ -73,28 +43,19 @@ export function Inspector() {
   const { draft, event } = editing;
   const writable = event ? event.writable : true;
   const set = (patch: Partial<CalendarEventDraft>, commit = true) => {
-    useEditing.setState((s) => (s.editing ? { editing: { ...s.editing, draft: { ...s.editing.draft, ...patch } } } : s));
+    edit(patch);
     if (commit) void saveEditing();
   };
-  const start = partsOf(draft.start), end = partsOf(draft.end);
   // a start moved keeps the length; an end before the start isn't saved (it says so)
-  const setStart = (next: CalendarTime) => set({ start: next, end: timeAtWall(draft.end, wallMs(draft.end) + (wallMs(next) - wallMs(draft.start))) });
-  const invalid = wallMs(draft.end) < wallMs(draft.start) || (draft.allDay && wallMs(draft.end) <= wallMs(draft.start));
+  const setStart = (next: CalendarTime) => set(movedStart(draft, next));
+  const invalid = endBeforeStart(draft);
   const setEnd = (next: CalendarTime) => {
     const bad = wallMs(next) < wallMs(draft.start);
     set({ end: next }, !bad);
   };
-  const toggleAllDay = (on: boolean) => {
-    if (on) {
-      const last = end.minutes === 0 && end.date > start.date ? dayDate(addDays(dayOf(end.date).getTime(), -1)) : end.date;
-      set({ allDay: true, start: { kind: "date", date: start.date }, end: { kind: "date", date: dayDate(addDays(dayOf(last < start.date ? start.date : last).getTime(), 1)) } });
-    } else {
-      const zone = deviceZone();
-      set({ allDay: false, start: { kind: "zoned", local: `${start.date}T09:00`, zone }, end: { kind: "zoned", local: `${start.date}T10:00`, zone } });
-    }
-  };
-  const zone = draft.start.kind === "zoned" && draft.start.zone !== deviceZone() ? draft.start.zone : null;
-  const repeatValue = draft.repeat ? draft.repeat.freq : event?.rrule && draft.repeat === undefined ? "custom" : "never";
+  const toggleAllDay = (on: boolean) => set(allDayToggled(draft, on, deviceZone()));
+  const zone = otherZone(draft, deviceZone());
+  const repeatValue = repeatChoiceOf(draft, event?.rrule ?? null);
   const writableCalendars = calendars.filter((c) => c.writable);
   const alert = draft.alerts?.[0] ?? -1;
   // stage 6: guests on an event of the user's own in a plain IMAP account's calendar (a new one: by its calendar's account)
@@ -178,13 +139,13 @@ export function Inspector() {
           {() => <When time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" onChange={setStart} />}
         </Field>
         <Field label={t("calendar.field.ends")} block>
-          {() => <When time={draft.allDay ? { kind: "date", date: dayDate(addDays(dayOf(end.date).getTime(), -1)) } : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" invalid={invalid} onChange={(next) => setEnd(next.kind === "date" ? { kind: "date", date: dayDate(addDays(dayOf(next.date).getTime(), 1)) } : next)} />}
+          {() => <When time={draft.allDay ? lastDayOf(draft.end) : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" invalid={invalid} onChange={(next) => setEnd(endAfterDay(next))} />}
         </Field>
         {invalid && <p role="alert" className="-mt-2 text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
         {zone && <p className="-mt-2 text-xs text-muted-foreground">{t("calendar.field.zone", { zone })}</p>}
         <Field label={t("calendar.field.repeat")}>
           {(id) => (
-            <Select value={repeatValue} disabled={!writable || (editing.recurring && editing.occurrenceKey !== null && draft.repeat === undefined && repeatValue === "custom")} onValueChange={(v) => set({ repeat: v === "never" ? null : v === "custom" ? undefined : ({ freq: v, interval: 1 } as CalendarRepeat) })} items={repeatChoices(repeatValue === "custom")}>
+            <Select value={repeatValue} disabled={!writable || (editing.recurring && editing.occurrenceKey !== null && draft.repeat === undefined && repeatValue === "custom")} onValueChange={(v) => set({ repeat: repeatOfChoice(v as RepeatChoice) })} items={repeatChoices(repeatValue === "custom")}>
               <SelectTrigger id={id} size="sm" className="w-40" data-testid="calendar-repeat"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {repeatChoices(repeatValue === "custom").map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
@@ -208,7 +169,7 @@ export function Inspector() {
         </Field>
         <Field label={t("calendar.field.alert")}>
           {(id) => (
-            <Select value={alert} disabled={!writable} onValueChange={(v) => set({ alerts: Number(v) < 0 ? [] : [Number(v)] })} items={alertChoices()}>
+            <Select value={alert} disabled={!writable} onValueChange={(v) => set({ alerts: alertsOfChoice(Number(v)) })} items={alertChoices()}>
               <SelectTrigger id={id} size="sm" className="w-40" data-testid="calendar-alert"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {alertChoices().map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
@@ -311,21 +272,6 @@ function Guests({ draft, event, accountId, onChange }: { draft: CalendarEventDra
   );
 }
 
-function repeatChoices(custom: boolean) {
-  const list = [
-    { value: "never", label: t("calendar.repeat.never") },
-    { value: "daily", label: t("calendar.repeat.daily") },
-    { value: "weekly", label: t("calendar.repeat.weekly") },
-    { value: "monthly", label: t("calendar.repeat.monthly") },
-    { value: "yearly", label: t("calendar.repeat.yearly") },
-  ];
-  return custom ? [...list, { value: "custom", label: t("calendar.repeat.custom") }] : list;
-}
-
-function alertChoices() {
-  return ALERTS.map((m) => ({ value: m, label: m < 0 ? t("calendar.alert.none") : m === 0 ? t("calendar.alert.atTime") : m < 60 ? t("calendar.alert.minutes", { count: m }) : m < 1440 ? t("calendar.alert.hours", { count: m / 60 }) : t("calendar.alert.days", { count: m / 1440 }) }));
-}
-
 function Field({ label, block, children }: { label: string; block?: boolean; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
@@ -395,11 +341,3 @@ function When({ time, label, testId, disabled, invalid, onChange }: { time: Cale
 }
 
 
-/** Stages 2–3: an edit that met a change made in the provider's calendar: the user's sent over it, or theirs kept. */
-async function resolveConflict(id: number, keep: "mine" | "theirs"): Promise<void> {
-  try {
-    await client.call("calendar.resolve", { id, keep });
-  } catch (e) {
-    snack.error(e instanceof Error ? e.message : String(e));
-  }
-}

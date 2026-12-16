@@ -17,7 +17,7 @@ import { useMemo } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
-import { calendarColor, rangeTitle } from "./format";
+import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
 import { calendar, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, weekStart } from "./state";

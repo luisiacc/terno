@@ -37,7 +37,7 @@ import { getApp, inArchiveList, navigate, setApp, useApp, ownList, shownSurface 
 import { calendarCommands } from "~/calendar/state";
 import { addItemToCalendar, calendarItemOf, canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
 import { insertFreeTimes, useFreeTimes } from "~/calendar/free-times";
-import { freeTimeText } from "~/calendar/format";
+import { freeTimeText } from "@terno/client/calendar/format";
 import { setSurface } from "~/lib/surface";
 import { openSettings } from "~/lib/settings-place";
 import { openFeedback } from "~/state/feedback";
