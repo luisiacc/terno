@@ -1224,7 +1224,8 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         for (const c of snap.categories) {
           const members = snap.threads.filter((t) => t.categoryIds.includes(c.id) && !t.inTrash && !t.inSpam);
           expect(counts.categoryTotal[c.id] ?? 0, c.name).toBe(members.length);
-          expect(counts.categoryUnread[c.id] ?? 0, c.name).toBe(members.filter((t) => t.unreadCount > 0).length);
+          // plan 483: a category's unread is its Inbox's (the category's list)
+          expect(counts.categoryUnread[c.id] ?? 0, c.name).toBe(members.filter((t) => t.unreadCount > 0 && t.inInbox).length);
         }
       });
 

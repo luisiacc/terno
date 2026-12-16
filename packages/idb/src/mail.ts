@@ -1666,7 +1666,8 @@ export function getCounts(c: Ctx, now: number, accounts?: readonly number[]): Co
     const t = threads.get(tc.thread_id)!;
     if (t.in_trash || t.in_spam || (scope && !inAccountScope(scope, t.account_id))) continue;
     categoryTotal[tc.category_id] = (categoryTotal[tc.category_id] ?? 0) + 1;
-    categoryUnread[tc.category_id] = (categoryUnread[tc.category_id] ?? 0) + (t.unread_count > 0 ? 1 : 0);
+    // plan 483: a category's list is its Inbox, and its count says what that shows
+    categoryUnread[tc.category_id] = (categoryUnread[tc.category_id] ?? 0) + (t.unread_count > 0 && t.in_inbox === 1 ? 1 : 0);
   }
   return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(c, out, scope), ...waitingCounts(c, now, scope), folderUnread: folderUnreadCounts(c), tabUnread, viewUnread };
 }

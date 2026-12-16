@@ -89,6 +89,8 @@ describe("navigation", () => {
     meta.largestCategoryThreads = largest.c;
     gate(`list largest category (${largest.c} threads)`, 5, () => listThreads(db, { view: "all", categoryId: largest.category_id, limit: 100 }));
     gate("list category ∩ inbox", 5, () => listThreads(db, { view: "inbox", categoryId: largest.category_id, limit: 100 }));
+    // plan 483: a category's Archived, beside its Inbox (the category's list since then)
+    gate("list category ∩ archive", 5, () => listThreads(db, { view: "archive", categoryId: largest.category_id, limit: 100 }));
   });
 
   it("lists an account's own folders (plan 68): big, sparse, deep, filtered, scopes", async () => {
