@@ -321,14 +321,14 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
 }
 
 /** Google's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
-export function googleAdapter(fetch: typeof globalThis.fetch, root?: string): RemoteAdapter {
+export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapter {
   return {
     provider: "google",
     accountKind: "gmail",
     // Google's refresh grants every scope the account consented to: nothing to name
     refreshScopes: [],
     async sync(host, accountId, tokens, signal) {
-      const api = googleCalendarApi({ fetch, tokens, root, now: () => host.now() });
+      const api = googleCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
       let changed = await syncCalendarList(host, accountId, api, signal);
       let more = false;
       const shown = (await host.store.calendar.calendars()).filter((c) => c.source === "google" && c.accountId === accountId && c.visible);
@@ -341,13 +341,13 @@ export function googleAdapter(fetch: typeof globalThis.fetch, root?: string): Re
       return { changed, more };
     },
     push(host, accountId, tokens, outbox, signal) {
-      return pushGoogle(host, accountId, googleCalendarApi({ fetch, tokens, root, now: () => host.now() }), outbox, signal);
+      return pushGoogle(host, accountId, googleCalendarApi({ fetch: request, tokens, root, now: () => host.now() }), outbox, signal);
     },
     async answer(host, accountId, tokens, a, signal) {
       // Google keeps an invitation in the account's primary calendar
       const cal = (await host.store.calendar.calendars()).find((c) => c.source === "google" && c.accountId === accountId && c.primary);
       if (!cal?.remoteId) throw new GoogleCalendarError("notFound", 404, "calendar");
-      const g = await answerOnGoogle(host, cal, googleCalendarApi({ fetch, tokens, root, now: () => host.now() }), a, signal);
+      const g = await answerOnGoogle(host, cal, googleCalendarApi({ fetch: request, tokens, root, now: () => host.now() }), a, signal);
       // its copy here takes the answer at once (a hidden calendar's events aren't kept: nothing to write)
       if (cal.visible) await host.write(async () => { if (host.live()) await adoptGoogleEvent(host, cal, g, a.uid); });
     },
