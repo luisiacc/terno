@@ -16,6 +16,8 @@ vi.mock("./context-row", () => ({ ContextRow: "ContextRow" }));
 vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("./row-surface", () => ({ RowStill: "RowStill", RowCard: "RowCard" }));
 vi.mock("./swipe-row", () => ({ SwipeRow: "SwipeRow" }));
+// plan 477 §6: the dot drawn as a plain view with its style (its motion is unread-dot's)
+vi.mock("./unread-dot", () => ({ UnreadDot: "View" }));
 // each act told apart by its glyph (its name), and what a swipe runs is heard (plan 455, Codex's critique, 10)
 const actOn = vi.fn();
 vi.mock("./thread-menu", () => ({ ACT: new Proxy({}, { get: (_, a) => ({ icon: "archive", label: a === "notSpam" ? "actions.notSpam" : a === "trash" ? "actions.trash" : "actions.archive" }) }), actIcon: (_: unknown, a: string) => `icon:${a}`, actOn: (...a: unknown[]) => actOn(...a), threadMenu: () => [{ key: "markRead", label: "Read" }] }));
@@ -195,7 +197,8 @@ describe("a conversation row at one size, the sender above or below (plan 427)",
   });
 
   it("marks unread with one dot, on the first line whichever it is, and a faint hairline over every row but the first", () => {
-    const isDot = (e: ReactElement<Record<string, unknown>>) => e.type === "View" && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread");
+    // a live row keeps its dot drawn while read (plan 477 §6, `unread` false): only an unread one shows
+    const isDot = (e: ReactElement<Record<string, unknown>>) => e.type === "View" && e.props.unread !== false && ([e.props.style].flat() as { backgroundColor?: string }[]).some((s) => s?.backgroundColor === "unread");
     // dots per block, top to bottom: one, in the first block only (Astra's plan 427 code review, 3)
     const perBlock = (r: ReturnType<typeof drawn>) => r.blocks.map((b) => [...elements(b)].filter(isDot).length);
     expect(perBlock(drawn({ unread: true }, "above"))).toEqual([1, 0, 0]);

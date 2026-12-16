@@ -10,6 +10,7 @@ import { t } from "@terno/i18n";
 import type { MenuEntry } from "./context-row";
 import type { IconName } from "./icon";
 import { animateNextListChange } from "./list-motion";
+import { noteReadAct } from "./read-acts";
 import { snack } from "./snack-store";
 
 /**
@@ -70,6 +71,8 @@ export const actIcon = (thread: ThreadSummary, action: ThreadAction): IconName =
 export function actOn(thread: ThreadSummary, action: ThreadAction, o: ThreadActs): void {
   // the row leaving its list on screen: the rows below glide up into its place
   if (o.list && actLeaves(o.place, action)) animateNextListChange();
+  // plan 477 §6: its row's unread dot answers this act; the reader's (no list) leaves the list to come back to it set
+  if (o.list && (action === "markRead" || action === "markUnread")) noteReadAct(thread.id, action === "markUnread");
   answered(actOnThreads(o.client, [thread], action, o.place, o.list, SAY), o);
 }
 

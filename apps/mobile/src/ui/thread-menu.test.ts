@@ -7,6 +7,7 @@ vi.mock("./list-motion", () => ({ animateNextListChange: () => {} }));
 vi.mock("./snack-store", () => ({ snack: { show: (text: string) => h.shown.push(text), error: (text: string) => h.errors.push(text), failedWithUndo: (text: string) => h.errors.push(text) } }));
 
 const { actOn, readerMore, threadMenu } = await import("./thread-menu");
+const { takeReadAct } = await import("./read-acts");
 
 const thread = { id: 7, accountId: 1, unread: false, starred: false, inInbox: true, inTrash: false, inSpam: false } as unknown as ThreadSummary;
 const inbox = { view: "inbox", categoryId: null, reviewCategoryId: null, folder: null, query: "" } as const;
@@ -60,5 +61,16 @@ describe("plan 419 §2: Not a newsletter, from the Newsletters pill", () => {
     const o = { client: rpcAnswering(async () => ({})), boot: null, place: inbox, list: null };
     const lead = [{ key: "move", label: "Move to…" }, { key: "forward", label: "Forward" }];
     expect(readerMore(thread, o, threadMenu(thread, o, "place"), lead).map((e) => e.key).slice(0, 3)).toEqual(["move", "forward", "markUnread"]);
+  });
+});
+
+describe("plan 477 §6: a row's read or unread act is noted for its dot", () => {
+  const hold = { done: () => {}, end: () => {} };
+  const list = { hide: () => hold, patch: () => hold } as unknown as import("@terno/client/paged").PagedThreads;
+  it("from a list's row, its dot answers it; from the reader, the list comes back to it set (Codex's code review, 5)", () => {
+    actOn(thread, "markUnread", { client: rpcAnswering(async () => ({ undoId: null })), boot: null, place: inbox, list });
+    expect(takeReadAct(thread.id, true)).toBe(true);
+    actOn(thread, "markUnread", { client: rpcAnswering(async () => ({ undoId: null })), boot: null, place: inbox, list: null });
+    expect(takeReadAct(thread.id, true)).toBe(false);
   });
 });

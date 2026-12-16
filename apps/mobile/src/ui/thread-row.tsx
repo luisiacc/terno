@@ -20,6 +20,7 @@ import { useOwnedMenu } from "./menu-store";
 import { RowCard, RowStill } from "./row-surface";
 import { threadRowText, type RowSearch, type ThreadRowText } from "./row-text";
 import { SwipeRow, type SwipeAct } from "./swipe-row";
+import { UnreadDot } from "./unread-dot";
 import { ACT, actIcon, actOn, threadMenu } from "./thread-menu";
 
 /** Where a list's rows are and what holds them while an act runs: a row acts through its list (plan 397 §2) */
@@ -95,7 +96,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
     // a change of the ways' settings is a new swipe: a row left open never keeps a side that's gone (Codex's critique, 3)
     <SwipeRow id={`${thread.id}:${ways.right}:${ways.left}`} leading={leading} trailing={trailing} more={more} inset={card ? metrics.gutter : 0}>
       <ContextRow href={inert ? null : href} menu={menu} style={card ? styles.card : styles.row} first={first} hair="text" card={card} label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
-        <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} inset={card ? metrics.cardInset : metrics.gutter} />
+        <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} inset={card ? metrics.cardInset : metrics.gutter} live={!inert} />
       </ContextRow>
     </SwipeRow>
   );
@@ -107,9 +108,10 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
  * onboarding's and Settings' previews still. Props only: no router, client or boot. The unread dot sits in the gutter on
  * the first line, whichever that is, so every text edge stays on the margin. `match`: a search's words, marked in the
  * sender's name, the subject and the line under it (plan 428); the line itself is `text`'s. `inset`: the text's margin,
- * the row's gutter or a card's (plan 454), where the dot is centred.
+ * the row's gutter or a card's (plan 454), where the dot is centred. `live`: a row that's acted on, whose dot answers a read
+ * or unread act (plan 477 §6); a picture's stays still.
  */
-export function ThreadRowView({ thread, text, sender = "above", match = null, icons = false, inset = metrics.gutter }: { thread: ThreadSummary; text: ThreadRowText; sender?: PhoneSenderLine; match?: RowMatch | null; icons?: boolean; inset?: number }) {
+export function ThreadRowView({ thread, text, sender = "above", match = null, icons = false, inset = metrics.gutter, live = false }: { thread: ThreadSummary; text: ThreadRowText; sender?: PhoneSenderLine; match?: RowMatch | null; icons?: boolean; inset?: number; live?: boolean }) {
   const p = usePalette();
   const { from, date, subject, preview: line } = text;
   const mark = match ? markStyle(p) : MARKLESS;
@@ -117,7 +119,8 @@ export function ThreadRowView({ thread, text, sender = "above", match = null, ic
   // squeezes the name out on a narrow phone (Astra's plan 427 code review, 1); the count stays by the name, whose it is
   // (under it, "6 Dec 10" read as a date)
   const stacked = useWindowDimensions().fontScale >= STACK_SCALE;
-  const dot = thread.unread ? <View style={[styles.dot, { start: -(inset + DOT) / 2, backgroundColor: p.unread }]} /> : null;
+  // a live row keeps its dot drawn, read or not, so a read or unread act can animate it (plan 477 §6)
+  const dot = live || thread.unread ? <UnreadDot id={thread.id} unread={thread.unread} live={live} style={[styles.dot, { start: -(inset + DOT) / 2, backgroundColor: p.unread }]} /> : null;
   const name = (
     <>
       {sender === "above" && dot}
