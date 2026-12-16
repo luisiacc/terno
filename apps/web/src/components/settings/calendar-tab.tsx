@@ -2,7 +2,7 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
-import type { CalendarConnection, CalendarInfo, CalendarSyncInfo } from "@terno/core";
+import type { Account, CalendarConnection, CalendarInfo, CalendarSyncInfo } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -32,7 +32,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
       {settings.calendarEnabled && (
         <SettingsGroup title={t("settings.calendar.calendars")} find="calendar.list" testId="calendar-list">
           {state.calendars.map((c) => (
-            <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} />
+            <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} account={accounts.find((a) => a.id === c.accountId) ?? null} />
           ))}
           <ImportRow calendars={state.calendars.filter((c) => c.writable)} />
           {state.sync && <HeldRow sync={state.sync} />}
@@ -67,9 +67,15 @@ function HeldRow({ sync }: { sync: CalendarSyncInfo }) {
   );
 }
 
-function CalendarItem({ calendar: c, color }: { calendar: CalendarInfo; color: ReturnType<typeof calendarColor> }) {
+/**
+ * A calendar: the account it's in (its name and address; the calendar's own name when it has none), and its name to
+ * change beside whether it shows. The name a Terno calendar starts with is its account's address, so the row names
+ * the account by its own name rather than saying the address twice.
+ */
+function CalendarItem({ calendar: c, color, account }: { calendar: CalendarInfo; color: ReturnType<typeof calendarColor>; account: Account | null }) {
+  const label = account?.displayName || c.name;
   return (
-    <SettingsRow find={false} label={<span className="flex min-w-0 items-center gap-2"><CategoryDot color={color} /><span className="truncate">{c.name}</span></span>} testId={`calendar-item-${c.id}`}>
+    <SettingsRow find={false} label={<span className="flex min-w-0 items-center gap-2"><CategoryDot color={color} /><span className="truncate">{label}</span></span>} hint={account && account.email !== label ? <span className="pl-4">{account.email}</span> : undefined} testId={`calendar-item-${c.id}`}>
       {(a) => (
         <div className="flex items-center gap-3">
           {c.writable && (

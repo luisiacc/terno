@@ -164,7 +164,7 @@ export function Inspector() {
         <Field label={t("calendar.field.repeat")}>
           {(id) => (
             <Select value={repeatValue} disabled={!writable || (editing.recurring && editing.occurrenceKey !== null && draft.repeat === undefined && repeatValue === "custom")} onValueChange={(v) => set({ repeat: repeatOfChoice(v as RepeatChoice) })} items={repeatChoices(repeatValue === "custom")}>
-              <SelectTrigger id={id} size="sm" className="w-40" data-testid="calendar-repeat"><SelectValue /></SelectTrigger>
+              <SelectTrigger id={id} size="sm" className="w-52 max-w-[66%]" data-testid="calendar-repeat"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {repeatChoices(repeatValue === "custom").map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
               </SelectContent>
@@ -174,7 +174,7 @@ export function Inspector() {
         <Field label={t("calendar.field.calendar")}>
           {(id) => (
             <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !imapCalendar(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
-              <SelectTrigger id={id} size="sm" className="w-40" data-testid="calendar-calendar"><SelectValue /></SelectTrigger>
+              <SelectTrigger id={id} size="sm" className="w-52 max-w-[66%]" data-testid="calendar-calendar"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {writableCalendars.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
@@ -188,7 +188,7 @@ export function Inspector() {
         <Field label={t("calendar.field.alert")}>
           {(id) => (
             <Select value={alert} disabled={!writable} onValueChange={(v) => set({ alerts: alertsOfChoice(Number(v)) })} items={alertChoices()}>
-              <SelectTrigger id={id} size="sm" className="w-40" data-testid="calendar-alert"><SelectValue /></SelectTrigger>
+              <SelectTrigger id={id} size="sm" className="w-52 max-w-[66%]" data-testid="calendar-alert"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {alertChoices().map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
               </SelectContent>
