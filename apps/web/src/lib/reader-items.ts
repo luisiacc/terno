@@ -162,9 +162,9 @@ export function repeatsItem(summaryText: string, itemTexts: readonly string[]): 
  * the line as drawn (`shown`, with its day in the line's own words: "Due Thursday · …", "Thursday 3:00 PM · Invited: …"),
  * so a row is checked against the day the reader sees, whatever the line's rules for which day that is.
  */
-export type SaidLine = { text: string; shown: string };
+export type SaidLine = { text: string; shown: string; /** the item's own day (`YYYY-MM-DD`): a weekday in `shown` may be last week's (code review 1) */ day: string };
 
-export const saidLine = (item: ReaderItem, now = Date.now()): SaidLine => ({ text: readerText(item), shown: readerLine(item, now) });
+export const saidLine = (item: ReaderItem, now = Date.now()): SaidLine => ({ text: readerText(item), shown: readerLine(item, now), day: dayKeyOf(item.dueAt) });
 
 /**
  * Plan 476 (Codex's critique 1–2): the meaning words two texts share: not a name in both (a person's "Tristin" on two
@@ -174,13 +174,6 @@ export const saidLine = (item: ReaderItem, now = Date.now()): SaidLine => ({ tex
 export function sharedMeaning(a: string, b: string, calendar: ReadonlySet<string>): number {
   const theirs = contentWords(b, calendar);
   return contentWords(a, calendar).filter((w) => theirs.some((x) => (!w.name || !x.name) && sameWord(w.word, x.word))).length;
-}
-
-/** Plan 476: every meaning word of `row` but its names is in `text`: the row says nothing the text doesn't. */
-export function saysNothingMore(row: string, text: string, calendar: ReadonlySet<string>): boolean {
-  const theirs = contentWords(text, calendar);
-  const ours = contentWords(row, calendar).filter((w) => !w.name);
-  return ours.length > 0 && ours.every((w) => theirs.some((x) => sameWord(w.word, x.word)));
 }
 
 /** Meaning words of a text, each marked a name when it's capitalised past the first word. */

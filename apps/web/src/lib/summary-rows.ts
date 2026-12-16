@@ -1,6 +1,6 @@
 import type { AiSummaryItem } from "@terno/core";
 import { getLocale } from "@terno/i18n";
-import { contentWords, fold, saysNothingMore, sharedMeaning, type SaidLine } from "~/lib/reader-items";
+import { contentWords, fold, sharedMeaning, type SaidLine } from "~/lib/reader-items";
 
 /**
  * Plan 476: what the Summary card's rows need to say each thing once. A row's words may already name its day; a date row
@@ -48,58 +48,86 @@ function daysFrom(day: Date, now: number): number {
   return Math.round((Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000);
 }
 
-/** The near days' words, in the summary's languages ("mañana" is also "morning": a day named twice is still that day). */
-const NEAR: Record<number, readonly string[]> = { 0: ["today", "hoy"], 1: ["tomorrow", "manana"], [-1]: ["yesterday", "ayer"] };
+/** "Mañana" is tomorrow, except as the morning ("esta mañana", "por la mañana": Codex's code review 6). */
+const MORNING = new Set(["la", "esta", "por", "de", "en"]);
 
 /**
- * Plan 476 (Codex's critique 4): the text names this day (`YYYY-MM-DD`) as a date: its number beside its month's name
- * ("17 December", "17 de diciembre", "Dec 17", "December 17th"), or near, its own word ("today", "tomorrow"), or within
- * six days either way, its weekday's name ("by Friday"). A number elsewhere isn't the day: "Pay the $17 December invoice",
- * "December 3 and January 17".
+ * Where a text gives a day as a date: each month's name takes one number, the one before it first ("17 December", "17 de
+ * diciembre"), else the one after it ("Dec 17"): "17 December, 3" is the 17th (at 3), never the 3rd too.
+ */
+function datePairs(tokens: readonly string[]): { at: number; day: number; month: number }[] {
+  const { months } = calendarNames();
+  const monthOf = (w: string | undefined) => (w === undefined ? -1 : months.findIndex((names) => names.includes(w)));
+  const isDay = (w: string | undefined) => w !== undefined && /^\d{1,2}$/.test(w);
+  const pairs: { at: number; day: number; month: number }[] = [];
+  const used = new Set<number>();
+  tokens.forEach((w, i) => {
+    const after = tokens[i + 1] === "de" ? i + 2 : i + 1;
+    if (isDay(w) && monthOf(tokens[after]) >= 0) {
+      pairs.push({ at: i, day: Number(w), month: monthOf(tokens[after]) });
+      used.add(after);
+    }
+  });
+  tokens.forEach((w, i) => {
+    if (monthOf(w) >= 0 && !used.has(i) && isDay(tokens[i + 1]) && !pairs.some((p) => p.at === i + 1)) pairs.push({ at: i + 1, day: Number(tokens[i + 1]), month: monthOf(w) });
+  });
+  return pairs;
+}
+
+/**
+ * Plan 476: the text names this day (`YYYY-MM-DD`). As a date: its number beside its month's name ("17 December", "17
+ * de diciembre", "Dec 17", "December 17th"); a text that gives another date instead doesn't name it ("Board meeting on
+ * Thursday 24 December" isn't the 17th, code review 1). A number elsewhere isn't a day: "Pay the $17 December invoice",
+ * "December 3 and January 17". Near, by its own word ("today", "tomorrow"); ahead within six days, by its weekday's name
+ * ("by Friday"); never a past day by its weekday, which reads as the next one (code review 1).
  */
 export function namesDay(text: string, due: string, now = Date.now()): boolean {
   const at = new Date(`${due}T12:00:00`);
   if (Number.isNaN(at.getTime())) return false;
-  const { months, weekdays } = calendarNames();
-  const month = months[at.getMonth()]!;
-  const day = String(at.getDate());
   const words = wordsOf(text);
-  const dated = words.some((w, i) => (w === day && (month.includes(words[i + 1] ?? "") || (words[i + 1] === "de" && month.includes(words[i + 2] ?? "")))) || (month.includes(w) && words[i + 1] === day));
-  if (dated) return true;
+  const dates = datePairs(words);
+  if (dates.length) return dates.some((d) => d.day === at.getDate() && d.month === at.getMonth());
   const away = daysFrom(at, now);
-  if (NEAR[away]?.some((w) => words.includes(w))) return true;
-  return Math.abs(away) < 7 && words.some((w) => weekdays[at.getDay()]!.includes(w));
+  if (away === 0) return words.some((w) => w === "today" || w === "hoy");
+  if (away === -1) return words.some((w) => w === "yesterday" || w === "ayer");
+  if (away === 1 && words.some((w, i) => w === "tomorrow" || (w === "manana" && !MORNING.has(words[i - 1] ?? "")))) return true;
+  return away >= 1 && away < 7 && words.some((w) => calendarNames().weekdays[at.getDay()]!.includes(w));
 }
 
 /**
- * Plan 476: a date row the screen already shows, hidden in this view (it stays in the summary and in Copy).
- * - A line above the card shows its day and the two share two meaning words (Codex's critique 1: "Board meeting" and
- *   "Dentist meeting" share one), or every one the shorter has when it has only one ("Dentist", "Dentist appointment").
- * - Or every text the card can show (the summary, and a since's) names its day, and the row says nothing more than it
- *   does but names and numbers (critique 3: "Lease signing at the notary at 10" stays beside "The signing moved to 19
- *   March"; critique 10: the rows are the same in both views).
- * Two things on one day both stay unless their words meet; a line that doesn't show the day never hides one.
+ * Plan 476: a date row a line above the card already shows, hidden in this view (it stays in the summary and in Copy).
+ * All of: the line is that day's (its own day, and its words say so, as the reader sees it); the two tasks share two
+ * meaning words, or every one the shorter has when it has only one (Codex's critique 1: "Board meeting" and "Dentist
+ * meeting" share one; code review 7: the tasks' words, never the line's "Due"); and the row gives no time, amount or
+ * number the line doesn't (code review 2: "Board meeting at 2 PM" beside "9:00 AM · Board meeting" stays). When unsure,
+ * it shows: the card's own text never hides a row (code review 3–5: a date and an event from two sentences, a duration's
+ * digits read as a time, a place read as a name).
  */
-export function shownElsewhere(item: Pick<AiSummaryItem, "kind" | "due" | "text">, said: readonly SaidLine[], texts: readonly string[], now = Date.now()): boolean {
+export function shownElsewhere(item: Pick<AiSummaryItem, "kind" | "due" | "text">, said: readonly SaidLine[], now = Date.now()): boolean {
   if (item.kind !== "date" || !item.due) return false;
   const due = item.due;
   const calendar = calendarWords();
   const rowWords = contentWords(item.text, calendar).length;
-  const byLine = said.some((s) => {
-    if (!namesDay(s.shown, due, now)) return false;
-    const need = Math.min(2, rowWords, contentWords(s.shown, calendar).length);
-    return need > 0 && sharedMeaning(s.shown, item.text, calendar) >= need;
+  const numbers = numbersOf(item.text);
+  return said.some((s) => {
+    if (s.day !== due || !namesDay(s.shown, due, now)) return false;
+    const need = Math.min(2, rowWords, contentWords(s.text, calendar).length);
+    if (need === 0 || sharedMeaning(s.text, item.text, calendar) < need) return false;
+    const theirs = numbersOf(s.shown);
+    return numbers.every((n) => theirs.includes(n));
   });
-  if (byLine) return true;
-  return texts.length > 0 && texts.every((text) => namesDay(text, due, now) && saysNothingMore(item.text, text, calendar) && numbersIn(item.text, due).every((n) => digitsOf(text).includes(n)));
 }
 
-const digitsOf = (text: string): string[] => text.match(/\d+/g) ?? [];
-
-/** The row's numbers but its day's: a time, an amount, a room ("at 10", "3–3:30") that the text must also give. */
-function numbersIn(text: string, due: string): string[] {
-  const day = String(Number(due.slice(8, 10)));
-  return digitsOf(text).filter((n) => n !== day);
+/**
+ * A text's numbers that aren't its dates: times by their start ("3–3:30pm" is "3"; "3:00 PM" is "3"), amounts with their
+ * currency ("$17"), rooms and counts as written.
+ */
+export function numbersOf(text: string): string[] {
+  // a range keeps its start; a whole hour loses its ":00"
+  const flat = text.replace(/(\d)\s*(?:am|pm)?\s*[–-]\s*\d{1,2}(?::\d{2})?/giu, "$1").replace(/(\d):00\b/g, "$1");
+  const tokens = [...flat.matchAll(/[$€£]?\d+(?::\d{2})?|\p{L}+/gu)].map((m) => fold(m[0]).replace(/^(\d{1,2})(?:st|nd|rd|th)$/, "$1"));
+  const dates = new Set(datePairs(tokens).map((p) => p.at));
+  return tokens.filter((w, i) => /\d/.test(w) && !dates.has(i));
 }
 
 /**

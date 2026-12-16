@@ -118,7 +118,12 @@ test.describe("summaries (plan 132)", () => {
     await expect(page.getByTestId("summary-item").first().locator("button")).toHaveCount(0);
     await expect(page.getByTestId("summary-reply")).toHaveCount(1);
     await expect(page.getByTestId("summary-reply")).toHaveAccessibleName("Reply");
-    expect(Math.abs((await page.getByTestId("summary-reply").boundingBox())!.x + 8 - (await page.getByTestId("summary-text").boundingBox())!.x)).toBeLessThanOrEqual(1);
+    // (code review 12) as drawn: a disc beside each row, hung outside the words' edge, which is the paragraph's; Reply's glyph
+    // on that edge
+    expect(await page.getByTestId("summary-items").evaluate((el) => getComputedStyle(el).listStyleType)).toBe("disc");
+    const edgeX = (await page.getByTestId("summary-text").boundingBox())!.x;
+    for (const words of await page.getByTestId("summary-item-text").all()) expect(Math.abs((await words.boundingBox())!.x - edgeX)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await page.getByTestId("summary-reply").locator("svg").boundingBox())!.x - edgeX)).toBeLessThanOrEqual(1);
 
     // it stands above the conversation
     const blockBox = (await block.boundingBox())!;

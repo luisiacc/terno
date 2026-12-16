@@ -34,7 +34,7 @@ After the council: "1. invitation gets [no] summary row at all 2. do what fable 
 6. **A row's day in the reader's line's words.** `dueWords` speaks as the reader's line does (`datedDay`): "today", "tomorrow", "yesterday", the weekday within six days ("Thursday", "by Friday"), further the date ("Dec 17"). It stays quiet only when the row's words already name that day: the day's number **and** its month's name (en, es and the UI locale, long or short), or the weekday's name when it's within six days. "Pay $17" keeps its day.
 7. **A date row the screen already shows is hidden** (in this view only; it stays in storage and in Copy):
    - **Against the reader's line:** a shown line above the card has the same day (the item's `due` equals the line's day, and the line shows a day) and the two share a meaning word, names aside (`meaningWords`, `sameWord`). Two things on one day both stay unless the words match. When the reader hides its lines ("Hide follow-ups") they're not shown, so the row comes back.
-   - **Against the card's own text:** the text on screen (the summary or the since) names the row's day and month and shares a meaning word with it.
+   - ~~Against the card's own text~~: dropped after the code review (below).
    - Nothing is matched against the subject in code (stage 2's prompt handles that). When unsure, it shows.
    - The existing rule for to-dos (`ASKED` + `repeatsItem`) stays as it is.
 8. `said` becomes `{ text, day }[]`: each shown line's words and its day key (`YYYY-MM-DD`) when the line shows a day, else `null` (a promise with no day). A helper in `reader-items.ts` reads it from a `ReaderItem`.
@@ -82,3 +82,16 @@ The prompt and its words (stage 2), the phone card (stage 2's prerequisite), the
 - `apps/web/src/lib/reader-items.ts`: `SaidLine`, `saidLine` (task words and the line as drawn), `sharedMeaning`, `saysNothingMore`, `contentWords`.
 - `thread-summary.tsx`: rows without a visible kind (`sr-only` "To do: "), "Waiting on" visible, medium on asks only, `list-disc` markers hung in the inset at two rows or more, one Reply (`summary-item-reply` on its row, `summary-reply` after the list), full source links, `dueWords` in `datedDay`'s words with "overdue". `itemLabel` and the short source are gone; `summary.kind.asks` and `summary.kind.overdue` removed; `summary.row.tomorrow`, `byNear`, `overdue`, `overdueBare` added (en, es).
 - Screenshots of the owner's invitation with its stored summary, light and dark: `docs/design/desktop/explore/summaries/476-invite-light.png`, `476-invite-dark.png` (the Date row and "Tristin asks ·" gone; the RSVP row and the long sentence are stage 2's).
+
+## Revisions after the Codex code review (12 findings)
+
+1. **A past weekday hid a future row** ("Was due Thursday" for the 10th hid the 17th's), and a text naming another date counted. `SaidLine` carries the item's own day (`dayKeyOf(item.dueAt)`) and it must equal the row's `due`, as well as the line's words naming it; a weekday only names a day ahead (1–6 days); a text that gives a date names only that date.
+2. **A matching line hid a row with a different time** ("Board meeting at 2 PM" beside "9:00 AM · Board meeting"). The row's numbers (times by their start, amounts with their currency, the date's own number left out: `numbersOf`) must all be in the line as drawn.
+3–5. **The card's own text no longer hides a row.** Date and event from two sentences, a duration's digits read as a time, a capitalised place dropped as a name: each made the card-text rule hide a row with information. "When unsure, show" wins; the reader's line is the one source, and stage 2's prompt stops the sentence repeating the day. (On the owner's real screen the line above is there and hides the row.)
+6. **Spanish "esta mañana" / "por la mañana"** isn't tomorrow: "mañana" counts as tomorrow only when not after la/esta/por/de/en.
+7. **The line's own "Due" counted as a shared word.** Meaning is compared on the tasks' words (`SaidLine.text`), the day on the line as drawn (`shown`).
+8. **A past question read "by Friday"** for last Friday. A past day beyond yesterday is worded by its date ("by Nov 20").
+9. **Relative days go stale across midnight** while a card stays open: pre-existing (`dueWords` read the clock in render before this plan too); not changed here.
+10. **Focus on a row that's hidden** fell to the page. Focus recovery covers any control in the card's panel: when the rows or the Reply's place change and focus fell to the page, it goes to the Reply, else the card's title.
+11. **A wrapped source link** started 9 px right of the words: it hangs its padding (`-ms-2`) when it leads its controls, as Reply does.
+12. **Tests that couldn't fail:** the e2e asserts the computed `list-style-type: disc`, every row's words on the paragraph's edge, and Reply's glyph (its svg) on that edge.

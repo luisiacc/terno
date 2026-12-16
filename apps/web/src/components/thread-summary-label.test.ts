@@ -20,14 +20,19 @@ describe("plan 279's panel, round 2; plan 476: a row shows its day in the reader
     expect(dueWords({ kind: "action", due: "2026-11-27", text: "Send it by Friday 27 November" }, now)).toBeNull();
     expect(dueWords({ kind: "date", due: "2026-12-17", text: "Discovery meeting, Thursday 17 December, 3–3:30pm CST" }, now)).toBeNull();
     expect(dueWords({ kind: "action", due: "2026-12-17", text: "Pay $17" }, now)).toMatch(/^by Dec 17$/);
+    // "por la mañana" is the morning, not tomorrow (code review 6)
+    expect(dueWords({ kind: "action", due: "2026-11-26", text: "Enviar el informe por la mañana" }, now)).toBe("by tomorrow");
   });
   it("a to-do past its day says so, with the day or alone when its words give the day (Codex's critique 5)", () => {
     expect(dueWords({ kind: "action", due: "2026-11-13", text: "Send the final P&L" }, now)).toMatch(/^overdue, Nov 13$/);
     expect(dueWords({ kind: "action", due: "2026-11-24", text: "Send the final P&L" }, now)).toBe("overdue, yesterday");
     expect(dueWords({ kind: "action", due: "2026-11-13", text: "Send the P&L by 13 November" }, now)).toBe("overdue");
     expect(overdue("2026-11-24", now)).toBe(true);
-    // a question's day passing doesn't make it overdue
+    // a question's day passing doesn't make it overdue; a past day goes by its date, never a weekday that reads as the
+    // next one (code review 8: last Friday as "by Friday")
     expect(dueWords({ kind: "question", due: "2026-11-13", text: "Can you?" }, now)).toMatch(/^by Nov 13$/);
+    expect(dueWords({ kind: "question", due: "2026-11-20", text: "Can you?" }, now)).toMatch(/^by Nov 20$/);
+    expect(dueWords({ kind: "date", due: "2026-11-20", text: "Hearing" }, now)).toMatch(/^Nov 20$/);
   });
 });
 

@@ -139,7 +139,7 @@ describe("the summary card", () => {
   it("a date row the line above already shows is hidden, and comes back when the line isn't shown", async () => {
     const d = day(20);
     const summary = card([{ kind: "date", text: "Discovery meeting with Tristin Spruill", due: d.key }]);
-    const said = [{ text: "Invited: Reddit Discovery Meeting", shown: `${d.words} 3:00 PM · Invited: Reddit Discovery Meeting` }];
+    const said = [{ text: "Invited: Reddit Discovery Meeting", shown: `${d.words} 3:00 PM · Invited: Reddit Discovery Meeting`, day: d.key }];
     await draw(<SummaryCardView summary={summary} messages={one} said={said} open mine={[]} />);
     expect(host.querySelector("[data-testid=summary-items]")).toBeNull();
     await draw(<SummaryCardView summary={summary} messages={one} said={[]} open mine={[]} />);
@@ -151,9 +151,20 @@ describe("the summary card", () => {
     await draw(<SummaryCardView summary={summary} messages={one} said={[]} open mine={[]} />);
     act(() => host.querySelector<HTMLElement>("[data-testid=summary-reply]")!.focus());
     // the reader's line now says the to-do: one answerable row left
-    await draw(<SummaryCardView summary={summary} messages={one} said={[{ text: "Send Jess the script", shown: "Due Friday · Send Jess the script" }]} open mine={[]} />);
+    await draw(<SummaryCardView summary={summary} messages={one} said={[{ text: "Send Jess the script", shown: "Due Friday · Send Jess the script", day: day(3).key }]} open mine={[]} />);
     expect(host.querySelector("[data-testid=summary-reply]")).toBeNull();
     expect(document.activeElement).toBe(host.querySelector("[data-testid=summary-item-reply]"));
+  });
+
+  it("a focused row hidden as the reader's line arrives leaves focus on the card, not the page (code review 10)", async () => {
+    const d = day(20);
+    const two = [message(-31, "Tom Berg", "tom@halden.example", Date.now() - 30 * HOUR), message(-32, "Ana Ruiz", "ana@example.com", Date.now() - 2 * HOUR)];
+    const summary = { ...card([{ kind: "date", text: "Discovery meeting with Tristin", due: d.key }]), items: [{ kind: "date" as const, text: "Discovery meeting with Tristin", due: d.key, messageId: -31 }] };
+    await draw(<SummaryCardView summary={summary} messages={two} said={[]} open mine={[]} />);
+    act(() => host.querySelector<HTMLElement>("[data-testid=summary-item-open]")!.focus());
+    await draw(<SummaryCardView summary={summary} messages={two} said={[{ text: "Discovery meeting", shown: `${d.words} · Discovery meeting`, day: d.key }]} open mine={[]} />);
+    expect(host.querySelector("[data-testid=summary-item]")).toBeNull();
+    expect(document.activeElement).toBe(host.querySelector("[data-testid=summary-toggle]"));
   });
 });
 

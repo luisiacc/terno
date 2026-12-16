@@ -45,7 +45,9 @@ export function dueWords(item: Pick<AiSummaryItem, "kind" | "due" | "text">, now
   const late = item.kind === "action" && overdue(item.due, now);
   if (namesDay(item.text, item.due, now)) return late ? t("summary.row.overdueBare") : null;
   const day = datedDay(at.getTime(), now);
-  const words = day.near ? t(`summary.row.${day.near}`) : day.text;
+  // a past day beyond yesterday by its date: its weekday reads as the next one ("by Friday" for last Friday: code review 8)
+  const past = calendarDay(at.getTime(), now);
+  const words = day.near ? t(`summary.row.${day.near}`) : overdue(item.due, now) && "date" in past ? past.date : day.text;
   if (late) return t("summary.row.overdue", { date: words });
   if (item.kind !== "action" && item.kind !== "question") return words;
   // Spanish: "para hoy", "para mañana", but "para el jueves", "para el 17 dic" (critique 6)
@@ -64,12 +66,12 @@ const asks = (kind: AiSummaryItem["kind"]): boolean => kind === "action" || kind
  * and read as a form); a question ends in "?", a to-do starts with a verb. The kind is still said to a screen reader and
  * kept in Copy. "Waiting on" is the one lead-in left: without it "Dan: the signed contract" reads as Dan's to-do.
  */
-function Item({ item, from, source, reply, onReplyFocus }: { item: AiSummaryItem; from: MessageDetail | undefined; source: string | null; /** this row holds the card's one Reply */ reply: boolean; onReplyFocus: (on: boolean) => void }) {
+function Item({ item, from, source, reply }: { item: AiSummaryItem; from: MessageDetail | undefined; source: string | null; /** this row holds the card's one Reply */ reply: boolean }) {
   const due = dueWords(item);
   // plan 476: whose message it was, now that no label names the asker (Codex's critique 12: its words may truncate, its
   // name never does)
   const go = source !== null && (
-    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className="max-w-full px-2 text-muted-foreground hover:text-foreground" onClick={() => revealSummaryMessage(item.messageId)}>
+    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className={cn("max-w-full px-2 text-muted-foreground hover:text-foreground", !reply && "-ms-2")} onClick={() => revealSummaryMessage(item.messageId)}>
       <span className="truncate">{source}</span>
       <ArrowRight aria-hidden />
     </Button>
@@ -91,7 +93,7 @@ function Item({ item, from, source, reply, onReplyFocus }: { item: AiSummaryItem
         </p>
         {(reply || go) && (
           <div className="flex min-w-0 flex-wrap items-center gap-1" data-testid="summary-item-controls">
-            {reply && <SummaryReply testId="summary-item-reply" onFocusChange={onReplyFocus} />}
+            {reply && <SummaryReply testId="summary-item-reply" />}
             {go && from ? (
               <Tooltip>
                 <TooltipTrigger render={go} />
@@ -110,9 +112,9 @@ function Item({ item, from, source, reply, onReplyFocus }: { item: AiSummaryItem
  * ai162-r03): an ordinary reply, as R is: the item is their question, not the user's answer, so it isn't put in ⌘J as the
  * instruction; (after ai162-r04) quiet, in the ink, its glyph on the words' edge.
  */
-function SummaryReply({ testId, onFocusChange }: { testId: string; onFocusChange: (on: boolean) => void }) {
+function SummaryReply({ testId }: { testId: string }) {
   return (
-    <Button variant="ghost" size="sm" data-testid={testId} data-summary-reply className="-ms-2 px-2 text-foreground" onClick={() => replyFromItem()} onFocus={() => onFocusChange(true)} onBlur={(e) => (e.relatedTarget || e.currentTarget.isConnected) && onFocusChange(false)}>
+    <Button variant="ghost" size="sm" data-testid={testId} data-summary-reply className="-ms-2 px-2 text-foreground" onClick={() => replyFromItem()}>
       <Reply aria-hidden />
       {t("actions.reply")}
     </Button>
@@ -174,20 +176,21 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
   // in this view only: the summary itself (and Copy) keeps every item. Plan 476: nor a date row the screen already
   // shows, by the lines above or by every text the card can show (so both views keep the same rows)
   const tasks = said.map((s) => s.text);
-  const texts = since ? [summary.summary, since.text] : [summary.summary];
-  const items = all.filter((i) => (!ASKED.has(i.kind) || !repeatsItem(i.text, tasks)) && !shownElsewhere(i, said, texts));
+  const items = all.filter((i) => (!ASKED.has(i.kind) || !repeatsItem(i.text, tasks)) && !shownElsewhere(i, said));
   const place = replyPlace(items.filter(offersReply).length);
   // plan 476: two rows listed get a marker each, hung in the inset so every row's words keep the paragraph's edge
   const listed = items.length >= 2;
-  // plan 476 (Codex's critique 11): the one Reply moves (on its row, or after the list) as the rows change under it;
-  // focused, focus moves with it, never to the page
+  // plan 476 (Codex's critique 11, code review 10): the rows change as the reader's lines arrive, and the one Reply moves
+  // (on its row, or after the list); focus on a control that went moves to the Reply, else to the card's title, never to
+  // the page. Only while it's really here: a click away blurs with the control still in place
   const block = useRef<HTMLDivElement>(null);
-  const replyFocused = useRef(false);
-  const onReplyFocus = (on: boolean) => { replyFocused.current = on; };
+  const hadFocus = useRef(false);
+  const rows = `${place}|${items.map((i) => `${i.messageId}:${i.kind}:${i.text}`).join("|")}`;
   useLayoutEffect(() => {
-    if (!replyFocused.current || document.activeElement !== document.body) return;
-    block.current?.querySelector<HTMLElement>("[data-summary-reply]")?.focus({ preventScroll: true });
-  }, [place]);
+    if (!hadFocus.current || document.activeElement !== document.body) return;
+    const card = block.current?.closest<HTMLElement>("[data-testid=summary-block]");
+    (block.current?.querySelector<HTMLElement>("[data-summary-reply]") ?? card?.querySelector<HTMLElement>("[data-testid=summary-toggle]"))?.focus({ preventScroll: true });
+  }, [rows]);
   return (
     <Collapsible open={open} onOpenChange={setSummaryOpen} data-testid="summary-block" data-state="ready" className={CARD}>
       {/* plan 181: one row, open or closed: the name (its chevron beside it, the trigger as wide as its words), then Copy at
@@ -205,7 +208,7 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
       {/* plan 162 (after ai162-r04): closing, the words fade as the card closes, so no half-cut line shows on the way */}
       <CollapsiblePanel className="mx-0 px-0 transition-[height,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0">
         {/* the padding inside the panel: a padded panel can't ease down to 0 */}
-        <div ref={block} className={AI_PAD}>
+        <div ref={block} className={AI_PAD} onFocusCapture={() => { hadFocus.current = true; }} onBlurCapture={(e) => { if (e.relatedTarget || (e.target as Node).isConnected) hadFocus.current = false; }}>
           {/* plan 279 (Codex and Fable reviews): the panel's first line, on the paragraph's edge, not the header (two labels
               don't fit beside the title, Copy and who wrote it); it closes with the card. Swapped in place: the rows stay */}
           {since && start && (
@@ -224,10 +227,10 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
           </p>
           {items.length > 0 && (
             <ul className={cn("mt-2 max-w-(--read-max)", listed ? "list-disc space-y-1.5 marker:text-muted-foreground" : "list-none")} data-testid="summary-items" data-listed={listed || undefined}>
-              {items.map((item) => <Item key={`${item.messageId}:${item.kind}:${item.text}`} item={item} from={messages.find((m) => m.id === item.messageId)} source={messageSource(messages, item.messageId, mine)} reply={place === "row" && offersReply(item)} onReplyFocus={onReplyFocus} />)}
+              {items.map((item) => <Item key={`${item.messageId}:${item.kind}:${item.text}`} item={item} from={messages.find((m) => m.id === item.messageId)} source={messageSource(messages, item.messageId, mine)} reply={place === "row" && offersReply(item)} />)}
             </ul>
           )}
-          {place === "list" && <div className="mt-1.5"><SummaryReply testId="summary-reply" onFocusChange={onReplyFocus} /></div>}
+          {place === "list" && <div className="mt-1.5"><SummaryReply testId="summary-reply" /></div>}
         </div>
       </CollapsiblePanel>
     </Collapsible>
