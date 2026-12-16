@@ -122,6 +122,11 @@ export interface KeyContext {
   characterKeys?: boolean;
   /** plan 475: the surface the window shows (default Mail): a binding of the other one never fires */
   surface?: Surface;
+  /**
+   * plan 475: Calendar is on. Off, the switch's keys aren't there at all: ⌘1/⌘2 are left to whoever else takes them and
+   * "g c" is c (New message) as before (Astra review #13)
+   */
+  calendar?: boolean;
 }
 
 /** Plan 475: what the window shows. */
@@ -352,6 +357,7 @@ export function resolveKey(
   const eligible = bindings.filter(
     (b) =>
       (b.surface === "both" || (b.surface ?? "mail") === surface) &&
+      (context.calendar === true || !b.command.startsWith("surface.")) &&
       !(b.macOnly && !isMac) &&
       (b.context === undefined || (b.context === "snackbar" && context.snackbar === true)) &&
       (!context.editable || b.inEditable) &&
@@ -366,6 +372,11 @@ export function resolveKey(
   // A failed sequence restarts from the current key alone ("g x" → try "x").
   if (pending) return resolveKey(input, context, null, bindings, isMac);
   return { command: null, pending: null };
+}
+
+/** Plan 475: a command belongs to this surface (or both): a menu's command for the other one does nothing there. */
+export function commandOn(command: Command, surface: Surface, bindings: readonly Binding[] = DEFAULT_BINDINGS): boolean {
+  return bindings.some((b) => b.command === command && (b.surface === "both" || (b.surface ?? "mail") === surface));
 }
 
 export function shortcutFor(command: Command, bindings: readonly Binding[] = DEFAULT_BINDINGS): string | null {

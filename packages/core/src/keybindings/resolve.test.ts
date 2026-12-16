@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_BINDINGS, chordOf, isCharacterBinding, offMacKeys, resolveKey, shortcutsFor, type KeyContext, type KeyInput } from "./resolve";
+import { DEFAULT_BINDINGS, commandOn, chordOf, isCharacterBinding, offMacKeys, resolveKey, shortcutsFor, type KeyContext, type KeyInput } from "./resolve";
 
 const ctx: KeyContext = { editable: false, composing: false, dialogOpen: false };
 const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({ key: k, meta: false, ctrl: false, alt: false, shift: false, ...mods });
@@ -339,7 +339,9 @@ describe("plan 365: Windows keys", () => {
   it("on the Mac they stay on the Control key: Ctrl+1 is a space, Cmd+1 isn't (plan 475: it's Mail)", () => {
     expect(at(key("1", { ctrl: true }), true)).toBe("space.1");
     expect(at(key("0", { ctrl: true }), true)).toBe("space.all");
-    expect(at(key("1", { meta: true }), true)).toBe("surface.mail");
+    // plan 475: Mail's, while Calendar is on; off, nothing (Astra review #13)
+    expect(resolveKey(key("1", { meta: true }), { ...ctx, calendar: true }, null, undefined, true).command).toBe("surface.mail");
+    expect(at(key("1", { meta: true }), true)).toBeNull();
   });
 
   it("offMacKeys names a Control-key binding as the modifier; chords with ⌘ and sequences stay as they are", () => {
@@ -379,7 +381,7 @@ describe("plan 365: Windows keys", () => {
 
 describe("surfaces (plan 475)", () => {
   const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({ key: k, meta: false, ctrl: false, alt: false, shift: false, ...mods });
-  const ctx = (surface?: "mail" | "calendar"): KeyContext => ({ editable: false, composing: false, dialogOpen: false, surface });
+  const ctx = (surface?: "mail" | "calendar"): KeyContext => ({ editable: false, composing: false, dialogOpen: false, surface, calendar: true });
 
   it("mail's keys never fire in Calendar, and Calendar's never in Mail", () => {
     expect(resolveKey(key("e"), ctx("calendar"), null).command).toBeNull();
@@ -399,6 +401,20 @@ describe("surfaces (plan 475)", () => {
       expect(resolveKey(key("c"), ctx(surface), "g").command).toBe("surface.calendar");
       expect(resolveKey(key("m"), ctx(surface), "g").command).toBe("surface.mail");
     }
+  });
+
+  it("with Calendar off the switch isn't there: ⌘1/⌘2 go to whoever else takes them, and g c is c, New message (Astra review #13)", () => {
+    const off: KeyContext = { editable: false, composing: false, dialogOpen: false };
+    expect(resolveKey(key("2", { meta: true }), off, null).command).toBeNull();
+    expect(resolveKey(key("c"), off, "g").command).toBe("compose.new");
+  });
+
+  it("a menu's command belongs to the surfaces its keys do: Print and Find are Mail's, Back and the palette both's (Astra review #2)", () => {
+    expect(commandOn("thread.print", "calendar")).toBe(false);
+    expect(commandOn("reader.find", "calendar")).toBe(false);
+    expect(commandOn("thread.print", "mail")).toBe(true);
+    expect(commandOn("nav.back", "calendar")).toBe(true);
+    expect(commandOn("palette.open", "calendar")).toBe(true);
   });
 
   it("⌘1 and ⌘2 are the Mac's alone: off it, Ctrl+1 stays a space's", () => {
