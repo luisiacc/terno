@@ -1,4 +1,4 @@
-import { BRIEF_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, EVENT_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD } from "@terno/core";
 import { redact, type MailNotice } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { codeNotice, type ArrivalRow } from "@terno/core";
@@ -91,6 +91,13 @@ describe("validation of what the backend reports", () => {
     expect(parseNotice({ ...notice(), subject: "x".repeat(5000) })!.subject).toHaveLength(300);
     for (const bad of [null, "x", { ...notice(), count: 0 }, { ...notice(), threadId: -1 }, { ...notice(), threadId: "42" }, { ...notice(), senders: ["a", "b", "c", "d"] }, { ...notice(), senders: [3] }, { ...notice(), subject: 3 }, { ...notice(), id: "" }, { ...notice(), senderCount: 0 }])
       expect(parseNotice(bad)).toBeNull();
+  });
+
+  it("plan 475: an event alert names nobody and opens Calendar; anything else in its shape is refused", () => {
+    const ev = { id: "event-1", kind: "event", count: 1, threadId: EVENT_NOTICE_THREAD, senders: [], senderCount: 0, subject: "Design review", snippet: "", startsAt: 1_800_000_000_000 };
+    expect(parseNotice(ev)).toEqual(ev);
+    expect(parseNotice({ ...ev, allDay: true, startsAt: "x" })).toEqual({ ...ev, allDay: true, startsAt: undefined });
+    for (const bad of [{ ...ev, senders: ["Ana"] }, { ...ev, threadId: 7, senderCount: 0 }]) expect(parseNotice(bad)).toBeNull();
   });
 });
 

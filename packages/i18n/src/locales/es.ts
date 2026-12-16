@@ -5168,6 +5168,10 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
 
   // ── system notifications (plan 41)
   "notify.count": { one: "# mensaje nuevo", other: "# mensajes nuevos" },
+  "notify.event": "Evento",
+  "notify.events": { one: "# evento", other: "# eventos" },
+  "notify.eventAt": "Empieza a las {time}",
+  "notify.eventAllDay": "Hoy, todo el día",
   "notify.reminder": "Recordatorio",
   "notify.reminders": { one: "# recordatorio", other: "# recordatorios" },
   "notify.new": "Correo nuevo",

@@ -3,7 +3,7 @@
  * number, and which new mail is worth a system notification and how a burst
  * of it is worded. Pure: the backend decides when, main and the page show.
  */
-import { t } from "@terno/i18n";
+import { getLocale, t } from "@terno/i18n";
 import { codeExpiry, codeFresh, groupCode } from "./codes";
 import { addressKey, automatedLevel } from "./people";
 import { leadScreen, type FirstScreen } from "./first-screen";
@@ -114,7 +114,7 @@ export interface MailNotice {
   /** only for a single message */
   snippet: string;
   /** plan 87: what it says: reminders that came due, plan 142: promises that came due, plan 335: a code (absent: new mail) */
-  kind?: "reminder" | "followup" | "brief" | "code";
+  kind?: "reminder" | "followup" | "brief" | "code" | "event";
   /** plan 238: new mail all in one account: a click on an account out of the all-accounts Inbox opens its own */
   accountId?: number;
   /** plan 335, a code's: the message it came in */
@@ -123,6 +123,20 @@ export interface MailNotice {
   expiresAt?: number;
   /** plan 335, a code's digits to show; redaction takes them away (desktop main gets them for Copy beside the notice) */
   code?: string;
+  /** plan 475, an event alert's: when the (first) event starts, and whether it's all day (no time to say) */
+  startsAt?: number;
+  allDay?: boolean;
+}
+
+/** Plan 475: an event alert's notice names no thread and opens Calendar (the brief's -1 idiom) */
+export const EVENT_NOTICE_THREAD = -3;
+
+/** Plan 475: events whose alert came due, in one notice: the first's title (redaction empties it) and when it starts. */
+export function eventNotice(rows: readonly { title: string; startMs: number; allDay: boolean }[], id: string): MailNotice | null {
+  const sorted = [...rows].sort((a, b) => a.startMs - b.startMs);
+  const first = sorted[0];
+  if (!first) return null;
+  return { id, kind: "event", count: sorted.length, threadId: EVENT_NOTICE_THREAD, senders: [], senderCount: 0, subject: clip(first.title, MAX_FIELD), snippet: "", startsAt: first.startMs, allDay: first.allDay };
 }
 
 export const NOTICE_SENDERS = 3;
@@ -238,6 +252,12 @@ export function noticeText(n: MailNotice): { title: string; subtitle: string; bo
     if (!n.code) return { title: t("notify.code"), subtitle: "", body: "" };
     const sender = n.senders[0];
     return { title: groupCode(n.code), subtitle: sender ? t("notify.codeFrom", { sender }) : t("notify.code"), body: "" };
+  }
+  // plan 475: the event and when it starts; several, how many and the first; redacted, only that it's time
+  if (n.kind === "event") {
+    const when = n.allDay || n.startsAt === undefined ? t("notify.eventAllDay") : t("notify.eventAt", { time: new Intl.DateTimeFormat(getLocale(), { hour: "numeric", minute: "2-digit" }).format(n.startsAt) });
+    if (n.count > 1) return { title: t("notify.events", { count: n.count }), subtitle: n.subject ? `${n.subject} · ${when}` : "", body: "" };
+    return { title: n.subject || t("notify.event"), subtitle: when, body: "" };
   }
   // plan 145: how many, and never who or what
   if (n.kind === "brief") return { title: t("notify.brief", { count: n.count }), subtitle: "", body: "" };

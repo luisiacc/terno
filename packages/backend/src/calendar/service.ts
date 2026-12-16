@@ -2,7 +2,7 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
-import type { CalendarEventDraft, CalendarEventView, CalendarInfo, CalendarInstance, CalendarScope, CalendarState } from "@terno/core";
+import { eventNotice, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
 import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore } from "@terno/store";
@@ -23,7 +23,22 @@ export interface CalendarHost {
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
   /** the user's language, for the name of a Terno calendar made with no account */
   language(): Promise<string>;
+  /** an event's alert came due: Mail's notices say it (their own switch, and preview's redaction, apply) */
+  notify(notice: MailNotice): void;
 }
+
+/** Alerts read this far ahead (one bounded range read): the next one's timer, or a look again before this runs out. */
+const ALERT_LOOK_MS = 21 * 86_400_000;
+/** An alert's lead considered at most (an imported one further ahead is left out) */
+const ALERT_LEAD_MAX_MS = 7 * 86_400_000;
+/** An alert late by more than this (the Mac asleep through it) isn't said any more */
+const ALERT_LATE_MS = 30 * 60_000;
+const ALERTED_KEY = "calendar.alertedUpTo";
+/** a local midnight for an all-day instance (stored at UTC midnight) */
+const localDay = (utcMidnight: number) => {
+  const d = new Date(utcMidnight);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime();
+};
 
 /** Series extended per range read at most (the rest on the next read: a view never waits on all of them). */
 const EXTEND_PER_READ = 200;
@@ -104,9 +119,24 @@ const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n i
 /** Changes kept for Undo (each a family's rows as they were). */
 const UNDO_MAX = 50;
 
+/** An event read from a file says what the stored one does (a second import of the same file changes nothing). */
+function sameEvent(i: EventInput, e: EventRecord | undefined): boolean {
+  if (!e) return false;
+  const pick = (x: { start: unknown; end: unknown; allDay: unknown; rrule?: unknown; status?: unknown; busy?: unknown; title?: unknown; location?: unknown; organizer?: unknown; sequence?: unknown; detail?: unknown }) =>
+    JSON.stringify([x.start, x.end, x.allDay, x.rrule ?? null, x.status ?? "confirmed", x.busy ?? true, x.title ?? "", x.location ?? null, x.organizer ?? null, x.sequence ?? 0, x.detail ?? {}]);
+  return pick(i) === pick(e);
+}
+const repeatText = (r: CalendarRepeat) => JSON.stringify(Object.entries(r).filter(([, v]) => v !== undefined && v !== null).sort(([a], [b]) => (a < b ? -1 : 1)));
+const sameRepeat = (a: CalendarRepeat, b: CalendarRepeat | null): boolean => b !== null && repeatText(a) === repeatText(b);
+const DAY_MS = 86_400_000;
+
+/** A family's rows as a change left them (not how far a series is written: a read extends that, and changes nothing). */
+const fingerprint = (rows: ReadonlyMap<number, EventRecord>): string =>
+  JSON.stringify([...rows.values()].sort((a, b) => a.id - b.id).map((row) => ({ ...row, expandedTo: null })));
+
 export class CalendarService {
   private revision = 0;
-  private readonly undos = new Map<string, { before: EventRecord[]; places: { calendarId: number; uid: string }[] }>();
+  private readonly undos = new Map<string, { before: EventRecord[]; places: { calendarId: number; uid: string }[]; after: string }>();
   /** writes run one at a time: a series is never expanded twice at once */
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -137,6 +167,80 @@ export class CalendarService {
   private async changed(): Promise<void> {
     this.revision++;
     this.host.emit(await this.state());
+    // what's due next may have changed (an event made, moved or deleted; Calendar turned on or off)
+    void this.alerts().catch((error: unknown) => this.host.log("warn", "calendar alerts couldn't be read", error instanceof Error ? error.message : error));
+  }
+
+  // ───────────────────────────── alerts ─────────────────────────────
+
+  private alertTimer: ReturnType<typeof setTimeout> | null = null;
+  private alertedUpTo: number | null = null;
+  private stopped = false;
+
+  /**
+   * The alerts that came due since the last look (and not long ago), in one notice; then one timer, for the next (or a
+   * look again before what's read ahead runs out). Off, nothing is read and no timer runs. Called after every change, at
+   * start, on a wake and a window's focus (the backend's refreshReminders), and by its own timer.
+   */
+  alerts(): Promise<void> {
+    // one look at a time: two at once would both say what came due, and arm two timers
+    const run = this.alertRun.then(() => this.alertsNow());
+    this.alertRun = run.catch(() => {});
+    return run;
+  }
+  private alertRun: Promise<void> = Promise.resolve();
+
+  private async alertsNow(): Promise<void> {
+    if (this.alertTimer) clearTimeout(this.alertTimer);
+    this.alertTimer = null;
+    if (this.stopped || !(await this.host.enabled())) return;
+    const store = this.host.store;
+    const now = this.host.now();
+    this.alertedUpTo ??= await store.settings.get<number>(ALERTED_KEY, now);
+    const since = Math.max(this.alertedUpTo, now - ALERT_LATE_MS);
+    const until = now + ALERT_LOOK_MS;
+    const hits = await this.serial(async () => {
+      await this.extend(until + ALERT_LEAD_MAX_MS);
+      return store.calendar.range(since, until + ALERT_LEAD_MAX_MS);
+    });
+    const leads = new Map<number, number[]>();
+    const due: { title: string; startMs: number; allDay: boolean }[] = [];
+    let next = Infinity;
+    for (const h of hits) {
+      if (h.status === "cancelled" || h.myAnswer === "declined") continue;
+      if (!leads.has(h.eventId)) {
+        const e = await store.calendar.event(h.eventId);
+        leads.set(h.eventId, alertsOf(e?.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS));
+      }
+      const start = h.allDay ? localDay(h.startMs) : h.startMs;
+      for (const m of leads.get(h.eventId)!) {
+        const at = start - m * 60_000;
+        if (at > since && at <= now) due.push({ title: h.title, startMs: start, allDay: h.allDay });
+        else if (at > now && at < next) next = at;
+      }
+    }
+    if (this.stopped) return;
+    if (due.length) {
+      const notice = eventNotice(due, `event-${now.toString(36)}`);
+      if (notice) this.host.notify(notice);
+    }
+    if (now > this.alertedUpTo) {
+      this.alertedUpTo = now;
+      await store.settings.set(ALERTED_KEY, now);
+    }
+    const wait = Math.max(1000, Math.min(next, until - ALERT_LEAD_MAX_MS) - now);
+    this.alertTimer = setTimeout(() => {
+      this.alertTimer = null;
+      void this.alerts().catch((error: unknown) => this.host.log("warn", "calendar alerts couldn't be read", error instanceof Error ? error.message : error));
+    }, Math.min(wait, 2 ** 31 - 1));
+    // never keeps a quitting process alive
+    (this.alertTimer as { unref?: () => void }).unref?.();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.alertTimer) clearTimeout(this.alertTimer);
+    this.alertTimer = null;
   }
 
   /** Calendar turned on or off on this device (or the backend started with it on): the Terno calendars, then the windows. */
@@ -225,6 +329,9 @@ export class CalendarService {
       }
     }
     const source = e.sourceMessageId !== null ? await store.drafts.sourceContext(e.sourceMessageId) : null;
+    // a changed occurrence repeats as its series does: what its editor shows, and what "All" keeps (Astra review #4)
+    const series = e.recurrenceId !== "" ? ((await store.calendar.eventsByUid(e.calendarId, e.uid)).find((m) => m.recurrenceId === "" && m.rrule) ?? null) : null;
+    const rule = series ?? e;
     return {
       id: e.id,
       calendarId: e.calendarId,
@@ -236,8 +343,8 @@ export class CalendarService {
       start,
       end,
       allDay: e.allDay,
-      repeat: e.rrule ? repeatOf(e.rrule, e.start) : null,
-      rrule: e.rrule,
+      repeat: rule.rrule ? repeatOf(rule.rrule, rule.start) : null,
+      rrule: rule.rrule,
       status: e.status,
       myAnswer: e.myAnswer,
       busy: e.busy,
@@ -261,15 +368,27 @@ export class CalendarService {
 
   // ───────────────────────────── writing ─────────────────────────────
 
-  async save(p: { id?: number; occurrenceKey?: string; scope?: CalendarScope; draft: CalendarEventDraft }): Promise<{ event: CalendarEventView; undo: string }> {
+  async save(p: { id?: number; occurrenceKey?: string; scope?: CalendarScope; draft: CalendarEventDraft }): Promise<{ event: CalendarEventView; undo: string; occurrenceKey: string | null }> {
     await this.on();
-    const { saved, undo } = await this.serial(async () => {
+    const { saved, undo, key } = await this.serial(async () => {
       const before = p.id === undefined ? [] : await this.familyOf(p.id);
       const saved = await this.write(p);
-      return { saved, undo: this.remember(before, [saved]) };
+      // a series saved from one of its occurrences (or made): the editor stays on that occurrence, in its new times (Astra
+      // review #6: never the series' first, with the old occurrence's key)
+      const key = saved.rrule ? await this.occurrenceAt(saved, p.draft) : null;
+      return { saved, undo: await this.remember(before, [saved]), key };
     });
     await this.changed();
-    return { event: (await this.event(saved.id))!, undo };
+    return { event: (await this.event(saved.id, key ?? undefined))!, undo, occurrenceKey: key };
+  }
+
+  /** The key of a series' occurrence that starts when the draft does (the one the editor was on). */
+  private async occurrenceAt(series: EventRecord, d: CalendarEventDraft): Promise<string | null> {
+    const cal = await this.host.store.calendar.calendar(series.calendarId);
+    const at = instantOf(storedTime(d.start, cal?.zone ?? deviceZone()) ?? series.start);
+    if (at === null) return null;
+    const near = await this.host.store.calendar.range(at - DAY_MS, at + DAY_MS, [series.calendarId]);
+    return near.find((h) => h.eventId === series.id && h.startMs === at)?.occurrenceKey ?? null;
   }
 
   /** The rows of an event's family (a series' master and its overrides, or the one event). */
@@ -278,13 +397,19 @@ export class CalendarService {
     return e ? this.host.store.calendar.eventsByUid(e.calendarId, e.uid) : [];
   }
 
-  /** Keeps what a change replaced, for its Undo (the newest few: an old one is let go). */
-  private remember(before: EventRecord[], after: readonly Pick<EventRecord, "calendarId" | "uid">[]): string {
+  /** Keeps what a change replaced, and what it left, for its Undo (the newest few: an old one is let go). */
+  private async remember(before: EventRecord[], after: readonly Pick<EventRecord, "calendarId" | "uid">[]): Promise<string> {
     const token = this.host.uuid();
     const places = [...before, ...after].map((e) => ({ calendarId: e.calendarId, uid: e.uid }));
-    this.undos.set(token, { before, places });
+    this.undos.set(token, { before, places, after: fingerprint(await this.rowsAt(places)) });
     if (this.undos.size > UNDO_MAX) this.undos.delete(this.undos.keys().next().value!);
     return token;
+  }
+
+  private async rowsAt(places: readonly { calendarId: number; uid: string }[]): Promise<Map<number, EventRecord>> {
+    const rows = new Map<number, EventRecord>();
+    for (const place of places) for (const e of await this.host.store.calendar.eventsByUid(place.calendarId, place.uid)) rows.set(e.id, e);
+    return rows;
   }
 
   /** Takes a save or delete back exactly: the family's rows as they were (gone ones made again), anything since removed. */
@@ -292,12 +417,15 @@ export class CalendarService {
     await this.on();
     const entry = this.undos.get(token);
     if (!entry) return false;
-    this.undos.delete(token);
-    await this.serial(async () => {
+    const done = await this.serial(async () => {
       const store = this.host.store.calendar;
       const now = this.host.now();
-      const current = new Map<number, EventRecord>();
-      for (const place of entry.places) for (const e of await store.eventsByUid(place.calendarId, place.uid)) current.set(e.id, e);
+      const current = await this.rowsAt(entry.places);
+      // changed since (another window, an import, a later edit): taking this back would undo that too (Astra review #7)
+      if (fingerprint(current) !== entry.after) {
+        this.undos.delete(token);
+        return false;
+      }
       const kept = new Set(entry.before.map((e) => e.id));
       // removed first (the store's order): a row made since that holds a gone one's place makes way for it
       const remove = [...current.keys()].filter((id) => !kept.has(id));
@@ -312,9 +440,12 @@ export class CalendarService {
         return this.withInstances(input, overrides, now);
       });
       await store.writeEvents(saves, remove);
+      // let go once it's done (a write that failed keeps it, to try again)
+      this.undos.delete(token);
+      return true;
     });
-    await this.changed();
-    return true;
+    if (done) await this.changed();
+    return done;
   }
 
   private async writableCalendar(id: number): Promise<CalendarRecord> {
@@ -357,6 +488,8 @@ export class CalendarService {
     const overrides = family.filter((e) => e.recurrenceId !== "");
     const series = master?.rrule ? master : null;
 
+    // "this" with no occurrence to name would reach them all (Astra review #6)
+    if (series && p.scope === "this" && target.recurrenceId === "" && !p.occurrenceKey) throw invalid();
     // one occurrence of a series: its override, written with the master's instances (without its slot) at once
     if (series && p.scope === "this" && (target.recurrenceId !== "" || p.occurrenceKey)) {
       const key = target.recurrenceId || p.occurrenceKey!;
@@ -380,7 +513,9 @@ export class CalendarService {
       bStart = timeAt(start, shifted);
       bEnd = timeAt(end, shifted + (endMs - startMs));
     }
-    const rrule = d.repeat === undefined ? base.rrule : d.repeat ? ruleOf(d.repeat, bStart) : null;
+    // the repeat the editor was shown, sent back as it was, keeps the rule as written (its own parts, its end)
+    const unchanged = d.repeat === undefined || (base.rrule !== null && d.repeat !== null && sameRepeat(d.repeat, repeatOf(base.rrule, base.start)));
+    const rrule = unchanged ? base.rrule : d.repeat ? ruleOf(d.repeat, bStart) : null;
     // its occurrences' keys move with its start: what named the old ones (changes, exclusions) no longer means anything
     const moved = !sameTime(bStart, base.start) || (rrule === null && base.rrule !== null);
     const keep = moved ? [] : overrides;
@@ -417,8 +552,9 @@ export class CalendarService {
       if (!target) return null;
       await this.writableCalendar(target.calendarId);
       const family = await store.eventsByUid(target.calendarId, target.uid);
-      const token = this.remember(family, []);
       const master = family.find((e) => e.recurrenceId === "" && e.rrule) ?? null;
+      // "this" with no occurrence to name would delete them all (Astra review #6)
+      if (master && p.scope === "this" && target.recurrenceId === "" && !p.occurrenceKey) throw invalid();
       if (master && p.scope === "this" && (target.recurrenceId !== "" || p.occurrenceKey)) {
         // one occurrence: excluded from the series (and its change, if it had one, removed) in one write
         const key = target.recurrenceId || p.occurrenceKey!;
@@ -429,10 +565,10 @@ export class CalendarService {
         const others = family.filter((e) => e.recurrenceId !== "" && e.recurrenceId !== key);
         const input = { ...inputOf(master, now), detail: { ...master.detail, exdates } };
         await store.writeEvents([this.withInstances(input, others, now)], removed);
-        return token;
+        return this.remember(family, []);
       }
       await store.writeEvents([], family.map((e) => e.id));
-      return token;
+      return this.remember(family, []);
     });
     await this.changed();
     return { undo };
@@ -457,8 +593,19 @@ export class CalendarService {
         if (inputs.some((i) => !i) || (series.master && !master)) { skipped += parts.length; continue; }
         const overrides = (master ? inputs.slice(1) : inputs) as EventInput[];
         try {
-          // a series already here (by UID): its rows are updated in place (the store matches calendar, UID and RECURRENCE-ID)
-          const saves = master ? [this.withInstances(master, overrides.map((o, i) => asRecord(o, -1 - i)), now)] : [];
+          // a series already here (by UID): its rows are updated in place (the store matches calendar, UID and RECURRENCE-ID),
+          // never by an older copy, and not at all by the same one (Astra review #9)
+          const stored = await this.host.store.calendar.eventsByUid(cal.id, (master ?? overrides[0]!).uid);
+          const storedMaster = stored.find((e) => e.recurrenceId === "") ?? null;
+          const incoming = (master ?? overrides[0]!).sequence ?? 0;
+          if (stored.length && incoming < Math.max(...stored.map((e) => e.sequence))) { skipped += parts.length; continue; }
+          const byKey = new Map(stored.map((e) => [e.recurrenceId, e]));
+          if (stored.length && (inputs as EventInput[]).every((i) => sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
+          // the slots of every change the series has, what's stored as well as what's read (a stored one stays)
+          const read = new Set(overrides.map((o) => o.recurrenceId));
+          const slots = [...overrides.map((o, i) => asRecord(o, -1 - i)), ...stored.filter((e) => e.recurrenceId !== "" && !read.has(e.recurrenceId))];
+          const series = master ?? (storedMaster?.rrule ? inputOf(storedMaster, now) : null);
+          const saves = series ? [this.withInstances(series, slots, now)] : [];
           saves.push(...overrides.map((o) => this.withInstances(o, [], now, true)));
           await this.host.store.calendar.writeEvents(saves);
           added += parts.length;
