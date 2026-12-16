@@ -107,6 +107,7 @@ async function device(share: FakeShare, keys: Awaited<ReturnType<typeof shareKey
   });
   /** what this device's own changes recorded, pushed */
   const send = async () => {
+    await backend.calendar.serial(async () => {});
     await vi.waitFor(async () => expect([...(await backend.store.syncRecords.state.all(calendarMetaScope(ACCOUNT))).keys()].filter((k) => k.startsWith("d:"))).toEqual([]));
     await engine!.push();
     await vi.waitFor(async () => expect(await backend.store.syncRecords.outbox.count(SCOPE)).toBe(0));
@@ -451,7 +452,7 @@ describe("plan 475 stage 5, Astra's review of the device sync", () => {
     expect(await metaKeys(B, "w:")).toEqual([]);
   });
 
-  it("3: picking between two versions keeps a third device's: it's asked about next, never dropped", async () => {
+  it.each([false, true])("3: picking between two versions keeps a third device’s (edit after failure: %s)", async (failed) => {
     const share = new FakeShare();
     const keys = await shareKeys();
     const members = { list: ["inst_aaaaaaaa", "inst_bbbbbbbb", "inst_cccccccc"] };
@@ -480,8 +481,16 @@ describe("plan 475 stage 5, Astra's review of the device sync", () => {
     await A.pull();
     // A asks about B's (C's came after): Use the other device's takes B's, and C's is asked about next
     expect((await A.client.call("calendar.event", { id: made.id }))!.deviceConflict).toBe("changed");
-    await A.client.call("calendar.resolve", { id: made.id, keep: "theirs" });
-    expect(await A.titles()).toEqual(["From B"]);
+    if (failed) {
+      vi.spyOn(A.store.calendar, "writeEvents").mockRejectedValueOnce(new Error("disk full"));
+      await expect(A.client.call("calendar.resolve", { id: made.id, keep: "theirs" })).rejects.toThrow();
+      await A.client.call("calendar.save", { id: made.id, draft: await A.draft({ title: "Edited" }) });
+      await A.backend.calendar.serial(async () => {});
+      expect(await A.titles()).toEqual(["Edited"]);
+    } else {
+      await A.client.call("calendar.resolve", { id: made.id, keep: "theirs" });
+      expect(await A.titles()).toEqual(["From B"]);
+    }
     expect((await A.client.call("calendar.event", { id: made.id }))!.deviceConflict).toBe("changed");
     await A.send();
     await C.pull();
@@ -545,10 +554,19 @@ describe("plan 475 stage 5, Astra's review of the device sync", () => {
     expect(await B.titles()).toEqual(["Third"]);
   });
 
-  it.each([false, true])("6: an invitation deleted on another device stays deleted when its mail is read again here (first pull includes deletion: %s)", async (together) => {
-    const { A, B } = await two();
+  it.each(["separate", "together", "undated SQL", "undated IndexedDB", "removed override"])("6: an invitation deleted on another device stays deleted (%s)", async (mode) => {
+    const pair = await two();
+    const [A, B] = mode === "undated SQL" ? [pair.B, pair.A] : [pair.A, pair.B];
+    const occurrence = mode === "removed override";
     const uid = "standup-2027@example.com";
-    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//t//EN", "METHOD:REQUEST", "BEGIN:VEVENT", `UID:${uid}`, "DTSTAMP:20270101T000000Z", "SEQUENCE:0", `DTSTART:${day.replace(/-/g, "")}T090000Z`, `DTEND:${day.replace(/-/g, "")}T100000Z`, "SUMMARY:Standup", "ORGANIZER:mailto:sam@example.com", `ATTENDEE:mailto:${ANA}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+    const date = day.replace(/-/g, "");
+    const common = [`UID:${uid}`, ...(mode.startsWith("undated") ? [] : ["DTSTAMP:20270101T000000Z"]), "SEQUENCE:0", "ORGANIZER:mailto:sam@example.com", `ATTENDEE:mailto:${ANA}`];
+    const ics = [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//t//EN", "METHOD:REQUEST",
+      "BEGIN:VEVENT", ...common, `DTSTART:${date}T090000Z`, `DTEND:${date}T100000Z`, "SUMMARY:Standup", ...(occurrence ? ["RRULE:FREQ=DAILY;COUNT=3"] : []), "END:VEVENT",
+      ...(occurrence ? ["BEGIN:VEVENT", ...common, `RECURRENCE-ID:${date}T090000Z`, `DTSTART:${date}T110000Z`, `DTEND:${date}T120000Z`, "SUMMARY:Later", "END:VEVENT"] : []),
+      "END:VCALENDAR", "",
+    ].join("\r\n");
     const invite = async (d: typeof A) => {
       const accountId = (await d.store.accounts.list()).find((a) => a.email === ANA)!.id;
       const now = Date.now();
@@ -557,19 +575,22 @@ describe("plan 475 stage 5, Astra's review of the device sync", () => {
       await d.backend.calendar.fromInvitation({ accountId, ics, method: "REQUEST", answer: "accepted", answeredInstance: false, organizer: "sam@example.com", messageId });
     };
     await invite(A);
-    expect(await A.titles()).toEqual(["Standup"]);
+    expect(await A.titles()).toEqual(occurrence ? ["Later", "Standup"] : ["Standup"]);
     await A.send();
-    if (!together) {
+    if (mode === "separate") {
       await B.pull();
       expect(await B.titles()).toEqual(["Standup"]);
     }
-    await A.client.call("calendar.delete", { id: await A.eventId("Standup") });
+    await A.client.call("calendar.delete", occurrence ? { id: await A.eventId("Later"), scope: "this" } : { id: await A.eventId("Standup") });
     await A.send();
     await B.pull();
-    expect(await B.titles()).toEqual([]);
-    // the same invitation's mail read again on B
+    const left = occurrence ? ["Standup"] : [];
+    expect(await B.titles()).toEqual(left);
+    await B.off();
+    await B.on();
     await invite(B);
-    expect(await B.titles()).toEqual([]);
+    expect(await B.titles()).toEqual(left);
+    expect(await B.store.calendar.eventsByUid(await B.calendarId(), uid)).toHaveLength(occurrence ? 1 : 0);
   });
 
   it("7: an event deleted here while it's told apart shows the other device's again, saying it was deleted here", async () => {
@@ -693,14 +714,17 @@ describe("plan 475 stage 5, Astra's review of the device sync", () => {
     await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Third" } });
     await A.send();
     await B.pull();
+    await B.send(); // only markers that have left the outbox can expire
     // the first two superseded 31 days ago on B (their markers' time is up); the first marker names nothing, the second the first
-    const rows = (await B.store.syncRecords.listByKind(SCOPE, CAL_EVENT_KIND, null, 10)).sort((a, b) => (a.hlc < b.hlc ? -1 : 1));
-    expect(rows).toHaveLength(3);
+    // Compaction restamps the ancestors, so the surviving tip can have the earliest clock.
+    const { gone: rows } = await mirrored(B);
+    expect(rows).toHaveLength(2);
     const old = (n: number) => `${String(Date.now() - 31 * DAY + n).padStart(15, "0")}:000000:inst_aaaaaaaa`;
     const marker = (r: (typeof rows)[number], n: number) => ({ kind: r.kind, key: r.key, hlc: old(n), deleted: false, value: JSON.stringify({ gone: true, p: (JSON.parse(r.value) as { p: string[] }).p }), holds: "", replace: true });
     await B.store.syncRecords.put(SCOPE, [marker(rows[0]!, 0), marker(rows[1]!, 1)], Date.now());
     await B.client.call("calendar.save", { id: await B.eventId("Third"), draft: { ...(await B.draft()), title: "Fourth" } });
-    await vi.waitFor(async () => expect(await metaKeys(B, "d:")).toEqual([]));
+    await B.backend.calendar.serial(async () => {});
+    expect(await metaKeys(B, "d:")).toEqual([]);
     expect((await mirrored(B)).gone).toEqual([]);
     expect((await mirrored(B)).live).toHaveLength(2);
     expect(await B.titles()).toEqual(["Fourth"]);
@@ -826,6 +850,86 @@ describe("Calendar sync recovery", () => {
     await A.pull();
     expect(await B.store.calendar.calendar(here)).toMatchObject({ name: "Custom", color: "blue" });
     expect(await A.store.calendar.calendar(id)).toMatchObject({ name: "Custom", color: "blue" });
+  });
+
+  it("recovery retires an obsolete edit before dispatch, without restarting", async () => {
+    const { A, B, share } = await two();
+    // Dispatch only when explicitly asked below, even on a busy test host.
+    const push = A.engine().push.bind(A.engine());
+    vi.spyOn(A.engine(), "push").mockResolvedValue(undefined);
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.backend.calendar.serial(async () => {});
+    vi.spyOn(A.store.syncRecords.outbox, "ack").mockRejectedValueOnce(new Error("disk full"));
+    await A.client.call("calendar.save", { id: made.id, draft: await A.draft({ title: "Second" }) });
+    await A.backend.calendar.serial(async () => {});
+    expect(await metaKeys(A, "f:")).toHaveLength(1);
+    await push();
+    await B.pull();
+    expect(revisions(share)).toBe(1);
+    expect(await B.titles()).toEqual(["Second"]);
+    expect(await metaKeys(A, "f:")).toEqual([]);
+  });
+
+  it("recovery compacts a predecessor accepted in flight before its successor expires", async () => {
+    const members = { list: ["inst_aaaaaaaa"] };
+    const { A, share, keys } = await two({ members });
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.backend.calendar.serial(async () => {});
+    share.before = async (route) => {
+      if (route !== "records/push") return;
+      share.before = null;
+      await A.client.call("calendar.save", { id: made.id, draft: await A.draft({ title: "Second" }) });
+      await A.backend.calendar.serial(async () => {});
+    };
+    await A.send();
+    await A.client.call("calendar.save", { id: made.id, draft: await A.draft({ title: "Third" }) });
+    await A.send();
+    for (const r of share.ofKind(CAL_EVENT_KIND)) if (r.expires) share.records.delete(r.id);
+    const C = await device(share, keys, "inst_cccccccc", "SQL");
+    await C.on();
+    expect((await mirrored(C)).live).toHaveLength(1);
+    expect(await C.titles()).toEqual(["Third"]);
+  });
+
+  it("recovery keeps a push replayable when stopped after acceptance", async () => {
+    const { A, share } = await two({ members: { list: ["inst_aaaaaaaa"] } });
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await A.client.call("calendar.save", { id: made.id, draft: await A.draft({ title: "Second" }) });
+    await A.backend.calendar.serial(async () => {});
+    share.after = (route) => {
+      if (route !== "records/push") return;
+      share.after = null;
+      void A.off();
+    };
+    await A.engine().push();
+    await A.on();
+    await A.send();
+    expect((await mirrored(A)).gone).toHaveLength(1);
+  });
+
+  it("recovery acknowledges committed pulls after both receivers restart", async () => {
+    const members = { list: ["inst_aaaaaaaa", "inst_bbbbbbbb", "inst_cccccccc"] };
+    const { A, B, share, keys } = await two({ members });
+    const C = await device(share, keys, "inst_cccccccc", "SQL", { members });
+    await C.on();
+    await C.send();
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await A.client.call("calendar.save", { id: made.id, draft: await A.draft({ title: "Second" }) });
+    await A.send();
+    for (const d of [B, C]) {
+      vi.spyOn(d.sync, "pulled").mockImplementationOnce(() => {});
+      await d.pull();
+      await d.off();
+    }
+    for (const d of [B, C]) {
+      await d.on();
+      await d.backend.calendar.serial(async () => {});
+      await d.send();
+    }
+    await A.pull();
+    await vi.waitFor(async () => expect((await mirrored(A)).gone).toHaveLength(1));
   });
 
   it("a chain of queued edits names only the real parent", async () => {

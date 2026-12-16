@@ -810,8 +810,13 @@ export class DevicesService {
     if (had !== null && had !== String(epoch)) await engine.rejoin();
     if (had !== String(epoch)) await this.host.store.syncRecords.state.set(meta, [{ k: CAL_EPOCH_KEY, v: String(epoch) }]);
     this.calEngine = engine;
-    await lane.running(engine);
-    if (this.calEngine === engine) await engine.start();
+    try {
+      await lane.running(engine);
+      if (this.calEngine === engine) await engine.start();
+    } catch (error) {
+      if (this.calEngine === engine) this.stopCalendar();
+      throw error;
+    }
   }
 
   private stopCalendar(): void {
