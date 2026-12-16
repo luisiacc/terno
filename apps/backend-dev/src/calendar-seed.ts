@@ -54,6 +54,7 @@ const calendar = new CalendarService({
   },
   language: async () => "en",
   notify: () => {},
+  shape: (notice) => notice,
   queued: () => {},
 });
 // Calendar turned on: the Terno calendar of each IMAP account
