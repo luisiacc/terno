@@ -1370,12 +1370,15 @@ export const contract = {
   "calendar.resolve": m<{ ok: true }>()(z.object({ id, keep: z.enum(["mine", "theirs"]) })),
   /** plan 475: the connected calendars read now (the user asked) */
   "calendar.refresh": m<{ ok: true }>()(z.object({})),
-  /** Plan 475 stage 5: the phone goes behind other apps: the alerts coming due, for its system to show (at most `max`), and how far they reach */
-  "calendar.handOff": m<{ alerts: { id: string; at: number; notice: MailNotice }[]; upTo: number }>()(z.object({ max: z.number().int().min(1).max(64) })),
-  /** Stage 5: the phone's system has them: those up to `upTo` aren't said by the backend until taken back */
-  "calendar.handed": m<{ ok: true }>()(z.object({ upTo: z.number().int() })),
-  /** Stage 5: the phone is back, its system's pending alerts taken away: alerts are the backend's again */
-  "calendar.takeBack": m<{ ok: true }>()(z.object({})),
+  /** Plan 475 stage 5: the phone goes behind other apps: the alerts coming due, for its system to show (at most `max`) */
+  "calendar.handOff": m<{ alerts: { id: string; at: number; notice: MailNotice }[] }>()(z.object({ max: z.number().int().min(1).max(64) })),
+  /** Stage 5: the phone's system has these (each by its id and moment): they aren't said by the backend until taken back */
+  "calendar.handed": m<{ ok: true }>()(z.object({ alerts: z.array(z.object({ id: z.string().max(200), at: z.number().int() })).max(64) })),
+  /**
+   * Stage 5: the phone is back: the alerts its system still held (`pending`, read at `at`) were taken away, and are the
+   * backend's to say with the rest; those it showed are said
+   */
+  "calendar.takeBack": m<{ ok: true }>()(z.object({ at: z.number().int(), pending: z.array(z.string().max(200)).max(256) })),
   /** plan 475 stage 5: the Terno calendar's changes the server didn't take go again (Settings → Calendar's Try again) */
   "calendar.retrySync": m<{ ok: true }>()(z.object({})),
 

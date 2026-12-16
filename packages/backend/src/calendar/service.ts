@@ -62,8 +62,14 @@ const ALERT_LEAD_MAX_MS = 7 * 86_400_000;
 /** An alert late by more than this (the Mac asleep through it) isn't said any more */
 const ALERT_LATE_MS = 30 * 60_000;
 const ALERTED_KEY = "calendar.alertedUpTo";
-/** Stage 5: how far the alerts handed to the phone's system reach (0: none), kept so a relaunch doesn't say them again */
-const HANDED_KEY = "calendar.handedUpTo";
+/**
+ * Stage 5: the alerts handed to the phone's system, each by its id and moment (`[id, at][]`, at most a hand-off's), kept so
+ * a relaunch doesn't say them again. Only those: one it wasn't handed is said here (Astra's review of stage 5's phone tab,
+ * #8). (Its first build kept a moment, `calendar.handedUpTo`, read no more.)
+ */
+const HANDED_KEY = "calendar.handedAlerts";
+/** A hand-off holds at most this many (the phone's system keeps 64 for an app) */
+const HANDED_MAX = 64;
 
 /** An alert's moment: when it shows, and the instance it's for. */
 interface AlertMoment {
@@ -81,6 +87,8 @@ export interface HandedAlert {
   at: number;
   notice: MailNotice;
 }
+/** an alert's id as the phone's system holds it */
+const handedId = (m: Pick<AlertMoment, "key">) => `calendar-${m.key}`;
 /** a local midnight for an all-day instance (stored at UTC midnight) */
 const localDay = (utcMidnight: number) => {
   const d = new Date(utcMidnight);
@@ -288,8 +296,8 @@ export class CalendarService {
 
   private alertTimer: ReturnType<typeof setTimeout> | null = null;
   private alertedUpTo: number | null = null;
-  /** stage 5: the last alert moment the phone handed to the system (0: none; undefined: not read yet) */
-  private handedUpTo: number | undefined;
+  /** stage 5: the alerts the phone's system has, id → moment (undefined: not read yet) */
+  private handedAlerts: ReadonlyMap<string, number> | undefined;
   private stopped = false;
   /**
    * Bumped when Calendar goes off and when the backend stops: an alert look still reading then says nothing and arms
@@ -337,21 +345,36 @@ export class CalendarService {
     return out.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
   }
 
-  private async alertsNow(): Promise<void> {
+  /** Stage 5: the alerts the phone's system has (read once, then kept here). */
+  private async handedNow(): Promise<ReadonlyMap<string, number>> {
+    if (!this.handedAlerts) {
+      const kept = await this.host.store.settings.get<unknown>(HANDED_KEY, []);
+      this.handedAlerts = new Map(Array.isArray(kept) ? kept.filter((x): x is [string, number] => Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "number").slice(0, HANDED_MAX) : []);
+    }
+    return this.handedAlerts;
+  }
+
+  private async setHanded(alerts: ReadonlyMap<string, number>): Promise<void> {
+    this.handedAlerts = alerts;
+    await this.host.store.settings.set(HANDED_KEY, [...alerts]);
+  }
+
+  /** `now`: the moment it says what came due through (a hand-off's own, so nothing falls between it and what's handed) */
+  private async alertsNow(now = this.host.now()): Promise<void> {
     if (this.alertTimer) clearTimeout(this.alertTimer);
     this.alertTimer = null;
     const generation = this.generation;
     const current = () => !this.stopped && generation === this.generation;
     if (!current() || !(await this.host.enabled())) return;
     const store = this.host.store;
-    const now = this.host.now();
     this.alertedUpTo ??= await store.settings.get<number>(ALERTED_KEY, now);
-    this.handedUpTo ??= await store.settings.get<number>(HANDED_KEY, 0);
-    // what the system was handed (the phone asleep) it shows itself: those are never said again here
-    const since = Math.max(this.alertedUpTo, now - ALERT_LATE_MS, Math.min(now, this.handedUpTo));
+    const handed = await this.handedNow();
+    const since = Math.max(this.alertedUpTo, now - ALERT_LATE_MS);
     const until = now + ALERT_LOOK_MS;
     const moments = await this.alertMoments(since, until);
-    const due = moments.filter((m) => m.at <= now);
+    // what the system was handed (the phone asleep) it shows itself, at the moment it was handed for: never said here as
+    // well; one it wasn't handed (an event made or moved since, by a check behind other apps) is this backend's to say
+    const due = moments.filter((m) => m.at <= now && handed.get(handedId(m)) !== m.at);
     const next = moments.find((m) => m.at > now)?.at ?? Infinity;
     if (!current() || !(await this.host.enabled())) return;
     if (due.length) {
@@ -375,64 +398,61 @@ export class CalendarService {
   /**
    * Stage 5: the phone is going behind other apps, where it can't keep a timer: the alerts coming due, at most `max` (the
    * system holds few), each as its notification would say it now (notifications off: none), for the system to show at
-   * their times, and how far they reach (`upTo`). Nothing changes here until the phone says the system has them
-   * (`handed`): a phone suspended before that says them here as ever, never loses one. Calendar off: nothing.
+   * their times. Until the phone says the system has them (`handed`), every alert is this backend's (an earlier hand-off
+   * the phone is replacing included): a phone suspended before that says them here as ever, never loses one. Calendar
+   * off: nothing.
    */
-  handOff(max: number): Promise<{ alerts: HandedAlert[]; upTo: number }> {
+  handOff(max: number): Promise<{ alerts: HandedAlert[] }> {
     const run = this.alertRun.then(async () => {
-      // what came due already is said first, here
-      await this.alertsNow();
+      // what came due already is said first, here, through the same moment the hand-off starts after (Astra's review of
+      // stage 5's phone tab, #4: one due between two reads of the clock was neither said nor handed)
       const now = this.host.now();
-      if (this.stopped || !(await this.host.enabled())) return { alerts: [], upTo: now };
+      await this.alertsNow(now);
+      if (this.stopped || !(await this.host.enabled())) return { alerts: [] };
+      await this.setHanded(new Map());
       const moments = await this.alertMoments(now, now + ALERT_LOOK_MS);
-      let handed = moments.slice(0, max);
-      let upTo = now + ALERT_LOOK_MS;
-      if (moments.length > max) {
-        // the system's last: those at the moment of the first left out stay here, with it
-        const first = moments[max]!.at;
-        handed = handed.filter((m) => m.at < first);
-        upTo = first - 1;
-      }
+      let handed = moments.slice(0, Math.min(max, HANDED_MAX));
+      // the system's last: those at the moment of the first left out stay here, with it
+      if (moments.length > handed.length) handed = handed.filter((m) => m.at < moments[handed.length]!.at);
       const alerts = handed.flatMap((m) => {
         const notice = this.host.shape(eventNotice([m], `event-${m.key}`)!);
-        return notice ? [{ id: `calendar-${m.key}`, at: m.at, notice }] : [];
+        return notice ? [{ id: handedId(m), at: m.at, notice }] : [];
       });
-      return { alerts, upTo: alerts.length ? upTo : now };
+      return { alerts };
     });
     this.alertRun = run.then(() => {}, () => {});
     return run;
   }
 
   /**
-   * Stage 5: the system has the alerts handed off up to `upTo`: until they're taken back, those are never said here as
-   * well (a timer that fires late on waking, a check behind other apps, a relaunch). Alerts past it are said here as ever.
+   * Stage 5: the system has these alerts (their ids and moments, as handed off): until they're taken back, those are never
+   * said here as well (a timer that fires late on waking, a check behind other apps, a relaunch). Any other alert (one
+   * left out, an event made or moved since) is said here as ever.
    */
-  handed(upTo: number): Promise<void> {
+  handed(alerts: readonly { id: string; at: number }[]): Promise<void> {
     const run = this.alertRun.then(async () => {
       if (this.stopped || !(await this.host.enabled())) return;
-      this.handedUpTo = upTo;
-      await this.host.store.settings.set(HANDED_KEY, upTo);
+      await this.setHanded(new Map(alerts.slice(0, HANDED_MAX).map((a) => [a.id, a.at])));
     });
     this.alertRun = run.catch(() => {});
     return run;
   }
 
   /**
-   * Stage 5: the phone is back (its pending notifications taken away): what the system showed meanwhile counts as said,
-   * and alerts are this backend's again, the next one's timer armed.
+   * Stage 5: the phone is back, and took away what the system still held (`pending`, read at `at`): what the system showed
+   * meanwhile (handed, due by `at` and not still held) counts as said; anything else is said here, and alerts are this
+   * backend's again, the next one's timer armed. (Astra's review of stage 5's phone tab, #3: an alert taken away while
+   * the mailbox was still opening was neither shown nor said.)
    */
-  takeBack(): Promise<void> {
+  takeBack(at: number, pending: readonly string[]): Promise<void> {
     const run = this.alertRun.then(async () => {
-      const store = this.host.store;
-      this.handedUpTo ??= await store.settings.get<number>(HANDED_KEY, 0);
-      if (this.handedUpTo) {
-        const shown = Math.min(this.host.now(), this.handedUpTo);
-        this.alertedUpTo = Math.max(this.alertedUpTo ?? (await store.settings.get<number>(ALERTED_KEY, shown)), shown);
-        await store.settings.set(ALERTED_KEY, this.alertedUpTo);
-        this.handedUpTo = 0;
-        await store.settings.set(HANDED_KEY, 0);
-      }
+      const handed = await this.handedNow();
+      if (!handed.size) return this.alertsNow();
+      const held = new Set(pending);
+      // (said through now with only what the system showed kept back; once said, nothing is kept back any more)
+      this.handedAlerts = new Map([...handed].filter(([id, moment]) => moment <= at && !held.has(id)));
       await this.alertsNow();
+      await this.setHanded(new Map());
     });
     this.alertRun = run.catch(() => {});
     return run;
