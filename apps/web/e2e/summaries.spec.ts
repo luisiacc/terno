@@ -475,6 +475,20 @@ test.describe("summaries (plan 132)", () => {
 
       // focus stayed with what the user is doing, and no ring after a click
       expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+
+      // plan 478's rating: a row whose only control is its source ("Waiting on", no Reply) shows the source's words whole
+      // with room beside them (it hangs into the row's edge, and a cap of its box cut "3:22 PM" to "3:22 …")
+      const { store } = server.backend;
+      const sources = (await store.aiSummaries.sources(threadId))!;
+      await store.aiSummaries.clear();
+      const waiting = { summary: written.summary, items: [{ kind: "waiting", text: "Yuki: the revised figures", messageId: sources.messages.at(-2)!.id }] };
+      await store.aiSummaries.finish({ threadId, stamp: sources.stamp, expectThrough: null, now: Date.now(), clearGeneration: store.aiSummaries.clearGeneration(), contentHash: "waiting", promptVersion: 12, language: "en", model: "demo", provider: "ollama", endpoint: null, bodyJson: JSON.stringify(waiting) });
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await page.locator(select).dispatchEvent("mousedown");
+      await expect(page.getByTestId("summary-item-kind")).toHaveText("Waiting on ");
+      await expect(page.getByTestId("summary-item-reply")).toHaveCount(0);
+      expect(await page.getByTestId("summary-item-open").locator("span").first().evaluate((s) => s.scrollWidth - s.clientWidth)).toBe(0);
     } finally {
       await stub.close();
     }

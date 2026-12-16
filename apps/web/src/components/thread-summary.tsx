@@ -36,9 +36,10 @@ export const offersReply = (item: Pick<AiSummaryItem, "kind" | "byReply">): bool
 function Item({ item, from, source, reply }: { item: AiSummaryItem; from: MessageDetail | undefined; source: string | null; /** this row holds the card's one Reply */ reply: boolean }) {
   const due = dueWords(item);
   // plan 476: whose message it was, now that no label names the asker (Codex's critique 12: its words may truncate, its
-  // name never does)
+  // name never does). Its words hang on the row's edge (-ms-2), so its cap is its box plus that margin: the box sizes to
+  // the button less the margin, and a cap of 100% cut "3:22 PM" to "3:22 …" with room beside it (plan 478's rating).
   const go = source !== null && (
-    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className="-ms-2 max-w-full px-2 text-muted-foreground hover:text-foreground" onClick={() => revealSummaryMessage(item.messageId)}>
+    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className="-ms-2 max-w-[calc(100%+--spacing(2))] px-2 text-muted-foreground hover:text-foreground" onClick={() => revealSummaryMessage(item.messageId)}>
       <span className="truncate">{source}</span>
       <ArrowRight aria-hidden />
     </Button>
