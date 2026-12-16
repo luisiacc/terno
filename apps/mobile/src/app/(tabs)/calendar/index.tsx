@@ -1,9 +1,9 @@
 import { calendarColor, dayLong, dayNumber, hourText, instanceLabel, rangeTitle, spanText, timeText, weekdayNarrow } from "@terno/client/calendar/format";
-import { addDays, addMonths, dayLayout, dayStart, inBand, onDay, snapped, viewRange, weekStartFor } from "@terno/client/calendar/view";
+import { addMonths, dayLayout, dayStart, inBand, onDay, snapped, viewRange, weekStartFor } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { localeTag, t } from "@terno/i18n";
 import { FlashList } from "@shopify/flash-list";
-import { Stack, useIsFocused, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
@@ -11,6 +11,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useClient } from "../../../client-context";
 import { useBoot } from "../../../lib/boot";
 import { agendaRows, monthDays, nowMinutes, readBusy, swiped, swipeStep, weekDays, type AgendaRow, type PhoneCalendar, type PhoneView } from "../../../lib/calendar";
+import { useNowLine, useToday } from "../../../lib/calendar-shown";
 import { haptic } from "../../../lib/haptics";
 import { useCalendar, useCell } from "../../../lib/use-calendar";
 import { CALENDAR_EVENT_ROUTE, dayOfParam } from "../../../routes";
@@ -52,15 +53,8 @@ export default function CalendarScreen() {
   }, [dayParam, calendar]);
   const view: PhoneView = shown.view === "day" ? "day" : "list";
   const weekStart = weekStartFor(localeTag());
-  // the strip's Today moves at midnight while the tab is in front (one timer, to the next midnight; none elsewhere)
-  const focused = useIsFocused();
-  const [today, setToday] = useState(() => dayStart(Date.now()));
-  useEffect(() => {
-    if (!focused) return;
-    setToday(dayStart(Date.now()));
-    const timer = setTimeout(() => setToday(dayStart(Date.now())), Math.max(1000, addDays(dayStart(Date.now()), 1) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [focused, today]);
+  // the strip's Today moves at midnight while the tab is shown (one timer, to the next midnight; none elsewhere)
+  const today = useToday();
 
   const opened = async (i: CalendarInstance) => {
     haptic.open();
@@ -237,16 +231,8 @@ function DayHours({ day, instances, calendars, accounts, onOpen, onNew, onSwipe 
   const [width, setWidth] = useState(0);
   const band = useMemo(() => onDay(instances, day).filter(inBand), [instances, day]);
   const items = useMemo(() => dayLayout(instances, day, 20), [instances, day]);
-  // a minute's tick is enough for the now line, and only while Day shows today in front
-  const focused = useIsFocused();
-  const [now, setNow] = useState(Date.now);
-  const line = nowMinutes(day, now);
-  useEffect(() => {
-    if (!focused || nowMinutes(day, Date.now()) === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, [day, focused]);
+  // a minute's tick is enough for the now line, and only while Day shows today, shown
+  const line = useNowLine(day);
   // opens on the morning, or an hour before now today
   const scroll = useRef<ScrollViewInstance>(null);
   useEffect(() => {
