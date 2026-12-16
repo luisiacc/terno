@@ -573,6 +573,8 @@ export interface MicrosoftConnectOptions {
   requests?: Pick<AccountRequests, "request">;
   /** plan 320: Terno's one-time value for this sign-in, so its ID token proves this install's own sign-in to Terno */
   nonce?: string;
+  /** plan 475: ask for the calendar too (MICROSOFT_CALENDAR_SCOPES), only when connecting it or keeping it connected */
+  calendar?: boolean;
 }
 
 /** The web's Gmail sign-in: short-lived access tokens from Google's token model, kept in memory. */

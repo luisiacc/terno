@@ -4,6 +4,12 @@
 /** Delegated, none needing an administrator's consent, all available to personal accounts (plan 259). */
 export const MICROSOFT_SCOPES = ["openid", "email", "profile", "offline_access", "User.Read", "Mail.ReadWrite", "Mail.Send"];
 
+/**
+ * Plan 475: what connecting an Outlook calendar adds to MICROSOFT_SCOPES, asked only then, never by a mail sign-in.
+ * Delegated, no administrator's consent by default, available to personal accounts (a tenant may still require one).
+ */
+export const MICROSOFT_CALENDAR_SCOPES = ["Calendars.ReadWrite"];
+
 /** The documented tenant id of personal Microsoft accounts (outlook.com, hotmail.com, live.com). */
 export const CONSUMER_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
@@ -13,6 +19,12 @@ const scopeName = (scope: string) => {
   const lower = scope.toLowerCase();
   return lower.startsWith(GRAPH_RESOURCE) ? lower.slice(GRAPH_RESOURCE.length) : lower;
 };
+
+/** Plan 475: whether a grant holds the calendar's scopes (in either of Microsoft's spellings). */
+export function microsoftCalendarGranted(scopes: readonly string[]): boolean {
+  const names = new Set(scopes.map(scopeName));
+  return MICROSOFT_CALENDAR_SCOPES.every((s) => names.has(s.toLowerCase()));
+}
 
 /** Whether a grant lets Terno read, change and send mail: what an Outlook account can't work without. */
 export function microsoftMailGranted(scopes: readonly string[]): boolean {

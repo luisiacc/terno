@@ -5,7 +5,7 @@ import { signInLog } from "./login-log";
 import { isValidEmail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { readResponseText } from "./http-body";
-import { CONSUMER_TENANT, MICROSOFT_SCOPES, microsoftMailGranted } from "./microsoft-scopes";
+import { CONSUMER_TENANT, MICROSOFT_CALENDAR_SCOPES, MICROSOFT_SCOPES, microsoftMailGranted } from "./microsoft-scopes";
 import { captureHttpResponseEvidence } from "./http-response-evidence";
 import { MICROSOFT_ENDPOINTS, microsoftInvalid, type MicrosoftEndpoints } from "./microsoft-session";
 import { idTokenOf, readJsonObject, validTokenResponse, withSignIn, type SignInFlow, type SignInWords } from "./oauth-flow";
@@ -135,7 +135,9 @@ export async function readMicrosoftIdentity(flow: SignInFlow, reach: MicrosoftNe
 export async function connectMicrosoftWith(options: MicrosoftSignInOptions, open: OpenCodeReceiver): Promise<MicrosoftConnectResult> {
   return withSignIn({ signal: options.signal, timeoutMs: options.timeoutMs ?? 300_000, words: MICROSOFT_SIGN_IN }, async (flow) => {
     const ep = { ...MICROSOFT_ENDPOINTS, ...options.endpoints };
-    const scope = MICROSOFT_SCOPES.join(" ");
+    // plan 475: the calendar's scope only when it's asked for (one consent for both: Microsoft names what it granted)
+    const asked = [...MICROSOFT_SCOPES, ...(options.calendar ? MICROSOFT_CALENDAR_SCOPES : [])];
+    const scope = asked.join(" ");
     const { verifier, challenge, state } = await flow.wait(pkce());
     const receiver = await openWithin(open, {
       provider: "microsoft", authorize: ep.authorize, state, invalid, flow,
@@ -164,7 +166,7 @@ export async function connectMicrosoftWith(options: MicrosoftSignInOptions, open
       });
       signInLog.tokenExchange("microsoft", ep.token, { tokens });
       if (!validTokenResponse(tokens)) throw invalid();
-      const grantedScopes = typeof tokens.scope === "string" ? tokens.scope.split(/\s+/).filter(Boolean) : [...MICROSOFT_SCOPES];
+      const grantedScopes = typeof tokens.scope === "string" ? tokens.scope.split(/\s+/).filter(Boolean) : asked;
       if (!microsoftMailGranted(grantedScopes)) throw new ProviderError(L("errors.microsoft.mailScopeRequired"), false);
       const identity = await readMicrosoftIdentity(flow, reach, ep, { accessToken: tokens.access_token, idToken: tokens.id_token, clientId: options.clientId });
       return { ...identity, refreshToken: tokens.refresh_token as string, grantedScopes, ...idTokenOf(tokens) };
