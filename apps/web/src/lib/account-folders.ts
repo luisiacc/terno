@@ -2,7 +2,7 @@ import type { Account, Folder, Tab, View } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
-import { getApp, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
+import { getApp, markVisit, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
 import { folderRowSteps, type FolderRow } from "@terno/client/folder-tree";
 
 export { folderRows, folderRowSteps, type FolderRow } from "@terno/client/folder-tree";
@@ -85,7 +85,7 @@ export function reconcileAccounts(accounts: readonly Account[]): void {
   const open = useOpenAccount.getState().id;
   if (open !== null && !has(open)) setOpenAccount(null);
   const { accountId } = getApp();
-  if (accountId !== null && !has(accountId)) navigate({ view: "inbox", accountId: null });
+  if (accountId !== null && !has(accountId)) navigate({ view: "inbox", accountId: null }, "auto");
 }
 
 // ── plan 108: focus on one account (the sidebar shows only it; search looks only in it)
@@ -106,6 +106,8 @@ function remember(id: number | null): void {
 /** Focus on an account: its Inbox, unless you're already in one of its places (then you stay). */
 export function focusAccount(id: number): void {
   const s = getApp();
+  // plan 473: focusing is a place of its own (a Back step), its Inbox and the focus together
+  markVisit();
   if (s.accountId === id && s.reviewCategoryId === null && !ownList(s)) {
     // a search there narrows to the account: what was checked or under the cursor may be another's (Codex code
     // review round 2 #1), so the selection starts again, as on any other list

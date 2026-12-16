@@ -84,5 +84,5 @@ useApp.subscribe((s, prev) => {
   if (!prev.settings) return;
   const now = followupsOffered(s);
   if (followupsOffered(prev) === now) return;
-  if (!now && s.followups) navigate({ view: "inbox" });
+  if (!now && s.followups) navigate({ view: "inbox" }, "auto");
 });

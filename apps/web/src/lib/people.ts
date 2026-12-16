@@ -702,7 +702,7 @@ export function returnFromPeople(): boolean {
     return true;
   }
   if (!r.mailbox) return true;
-  navigate(r.mailbox.place);
+  navigate(r.mailbox.place, "auto");
   if (r.mailbox.query || r.mailbox.solo !== null) setApp({ query: r.mailbox.query, soloAccountId: r.mailbox.solo });
   if (r.selectedId !== null) {
     noteOpen(r.selectedId);
@@ -875,6 +875,6 @@ export function installPeople(): void {
   useApp.subscribe((s, prev) => {
     if (!aiFeaturesOffered(prev) || aiFeaturesOffered(s)) return;
     cards.clear();
-    if (s.people) navigate({ view: "inbox" });
+    if (s.people) navigate({ view: "inbox" }, "auto");
   });
 }

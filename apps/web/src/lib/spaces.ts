@@ -13,7 +13,7 @@ import { refreshNotice } from "~/lib/put-away";
 import { useReminders } from "~/lib/reminders";
 import { useFollowups } from "~/state/followups";
 import { create } from "zustand";
-import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
+import { getApp, markVisit, navigate, setApp, useApp, type AppState } from "~/state/app";
 import { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccounts as scopeAccounts } from "~/state/space-scope";
 
 export { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccountList } from "~/state/space-scope";
@@ -49,6 +49,8 @@ export function switchSpace(id: string | null): void {
   const s = getApp();
   if (id !== null && !switchableSpaces(s).some((x) => x.id === id)) return;
   if (s.spaceId === id) return;
+  // plan 473: one Back step, whatever it writes on the way (its own place, its conversation's page)
+  markVisit();
   places.set(s.spaceId ?? "", { place: placeOf(s), members: spaceKey(s) });
   const ids = id === null ? null : spaceAccounts({ ...s, spaceId: id });
   const saved = places.get(id ?? "");
@@ -155,7 +157,7 @@ export function applySpaces(snapshot: SpacesSnapshot): void {
   const shrank = before !== null && ids !== null && before.some((id) => !ids.includes(id));
   // (its checks too: an Archive must never reach rows the window no longer shows)
   setApp({ spaces, ...(moved ? { accountId: null, soloAccountId: null } : {}), ...(shrank ? { selectedId: null, readerOpen: false, checked: new Set(), anchorId: null, scope: null } : {}) });
-  if (moved) navigate({ view: "inbox", accountId: null, categoryId: null });
+  if (moved) navigate({ view: "inbox", accountId: null, categoryId: null }, "auto");
   else followSpace();
 }
 
@@ -171,7 +173,7 @@ export function followSpace(): void {
   const outside = (id: number | null) => id !== null && !ids.includes(id);
   if (outside(s.accountId) || outside(s.soloAccountId)) {
     setApp({ soloAccountId: null });
-    navigate({ view: "inbox", accountId: null, categoryId: null });
+    navigate({ view: "inbox", accountId: null, categoryId: null }, "auto");
   }
 }
 

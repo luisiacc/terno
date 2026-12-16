@@ -22,7 +22,7 @@ import { client, connectBackend } from "~/rpc/connection";
 import { removeFromCategory } from "~/lib/categorize";
 import { getApp, navigate, setAccounts, setApp, setCategories, setFolders, type AppState } from "~/state/app";
 import { refreshList, reloadList, useList } from "~/state/list";
-import { bootPage, installPage, listCovered, readerShown, reloadsConversation } from "~/lib/page";
+import { bootPage, installPage, listCovered, readerShown, reloadedPlace, reloadsConversation } from "~/lib/page";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { snack } from "~/lib/snack";
 import { adoptSettings, applyAppearance, installAppearanceListeners, launchSettings, updateAppearance } from "~/lib/appearance";
@@ -73,10 +73,12 @@ export async function boot(): Promise<void> {
     // plan 207: the first screen, in the same change as the rest (one first list, never the Inbox's and then the feed's).
     // A reload that brings a conversation back (List's address) keeps it; a remembered focus on an account waits for the
     // next launch on the Inbox (What matters is every account's)
-    const launch = leadScreen(settings.firstScreen, todayOffered({ settings, devAi: b.devAi ?? null })) === "whatMatters" && !reloadsConversation();
+    // plan 473: Back or Forward to an entry from before a reload loads the page: that entry's place, before any of these
+    const kept = reloadedPlace({ accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], spaces: settings.spaces, settings, devAi: b.devAi ?? null });
+    const launch = !kept && leadScreen(settings.firstScreen, todayOffered({ settings, devAi: b.devAi ?? null })) === "whatMatters" && !reloadsConversation();
     // plan 326: the remembered space first (a remembered focus outside it isn't taken: the space wins)
-    const space = restoredSpace({ settings, spaces: settings.spaces, accounts: b.accounts });
-    const place: Partial<AppState> = launch ? { today: true, view: "all", accountId: null } : restoredFocus(b.accounts);
+    const space = kept ? {} : restoredSpace({ settings, spaces: settings.spaces, accounts: b.accounts });
+    const place: Partial<AppState> = kept ?? (launch ? { today: true, view: "all", accountId: null } : restoredFocus(b.accounts));
     setApp({ ready: true, accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, plan: b.plan ?? FREE_PLAN, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, b.accounts) : place) });
     // plan 108: focus on an account is remembered however it changes (the menu, the back arrow, leaving for another)
     rememberFocus();

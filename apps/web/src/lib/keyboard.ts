@@ -41,7 +41,7 @@ import { showChristmasOfferForDev } from "~/lib/christmas-offer";
 import { openProOffer } from "~/lib/pro-offer";
 import { useAskOffer } from "~/lib/ask-offer";
 import { markKeyed } from "~/lib/input-way";
-import { closePage, currentPage, goBack, goForward, listLayout, openThread, readerShown, uncoverList } from "~/lib/page";
+import { closePage, currentPage, goBack, goForward, listLayout, menuNav, openThread, readerShown, uncoverList } from "~/lib/page";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { snack } from "~/lib/snack";
@@ -423,6 +423,9 @@ function isEditable(el: Element | null, e: KeyboardEvent): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el as HTMLElement).isContentEditable || el.closest("[data-recipient-field]") !== null;
 }
 
+/** a text field has focus (what it types is its own) */
+const typingIn = (el: Element | null): boolean => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || (el as HTMLElement).isContentEditable);
+
 /**
  * Plan 188: where arrows, Delete and Backspace aren't the conversation's: a sidebar row (the pane of places, where a
  * screen reader user stands on "Inbox", and Delete took the open conversation with it), and a control with its own use
@@ -519,6 +522,9 @@ export function installKeyboard(): () => void {
     if (command === "dev.showProOffer") return void openProOffer();
     // plan 465: Dev Stuff → Show Christmas Offer (a local build only): the sidebar's card, whatever the month
     if (command === "dev.showChristmasOffer") return void showChristmasOfferForDev();
+    // plan 473: Back leaves the place now; while typing, ⌘[ and ⌘] are the field's (the composer's outdent and indent),
+    // and the accelerator's echo of them is dropped, as the key itself is
+    if ((command === "nav.back" || command === "nav.forward") && (typingIn(document.activeElement) || !menuNav(command === "nav.back"))) return;
     if (TOGGLES.has(command) && performance.now() - (lastKey.get(command) ?? -Infinity) < ECHO_MS) return;
     if (TOGGLES.has(command)) lastMenu.set(command, performance.now());
     // the menu's accelerators are keys too (Edit → Find's, Help → Command Palette's): what they open is there at once

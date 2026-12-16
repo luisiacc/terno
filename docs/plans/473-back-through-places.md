@@ -1,6 +1,6 @@
 # 473 · Back goes through places, not only out of a conversation
 
-Status: **owner answered 2026-12-15** (the refactor of plan 24's history is approved through the answers below).
+Status: **built 2026-12-15** (the owner's go-ahead: "yes run it now"), replacing plan 24's page history.
 
 ## Request (verbatim)
 
@@ -46,26 +46,12 @@ This is a refactor of `page-history.ts` (its central invariant changes) and of `
 
 ## Tests
 
-`page-history.test.ts` grows the stack: push per place, Back/Forward across places and pages, replace on j/k still debounced, renames across several entries, a gone place skipped, Safari's call budget. e2e: Inbox → folder → conversation → Back → Back lands on the Inbox at its scroll and cursor, in both layouts; the browser's Back on the web.
-
-## Revisions after the Codex review (critique of the plan, 12 points; all to be taken)
-
-The refactor is larger than "extend page-history": Codex recommends, and I agree, **replacing `createPageHistory` with one navigation machine** (its injected history, timers, rename log and test harness kept), with:
-
-1. **Versioned entries**: place, optional page (a conversation, a new message, What matters' digest as its own kind rather than id 0), mailbox, document, position in the stack, so traversal knows its direction.
-2. **A canonical `Place`**, apart from `navigate()` (which takes partial destinations) and `listKey()` (which carries filters, queries and preview ids): view, account, category, review category, folder, Gmail tab, Reminders, Follow-ups, Put away, What matters, People (+ its person, kept in the visit, never in a URL), solo account and space. Restoring writes explicit values, nulls included.
-3. **Spaces and account focus** commit one destination per switch (`switchSpace`, `focusAccount` write several times today), restored together through the existing validity rules.
-4. **People and Review** navigate outside `navigate()` (`selectPerson`, review switches, `leaveReview`, `returnFromPeople`): their returns don't push; a person selection updates the visit, never pushes.
-5. **An explicit cause on every place change**: a user's visit pushes; history replay, boot, renames, automatic corrections (an account removed, a folder gone, tabs combined, a category deleted, a space reconciled, a feature turned off) and action advances update the current entry or nothing. Notification jumps are classified.
-6. **Search and previews**: the last committed place is kept before a search rewrites state (typing can clear Review, Put away, People or What matters); a sidebar switch from results pushes from that origin; a traversal never dismisses an active search; preview ids are never stored.
-7. **Per-visit position**: the 24-list memory is per mailbox and evicts, so Inbox A → Sent → Inbox B → Back → Back would land on B. Each entry keeps its own cursor and scroll, updated without a push.
-8. **A transition table for List's pages**: Inbox → Folder → conversation → Sent leaves Inbox → Folder → Sent (the page closes, its pop is awaited, then Sent is pushed); ordered intents and expected-entry matching replace today's single queued snapshot; the 500 ms fallback and the 300 ms j/k replace stay.
-9. **What matters**: the digest and a newsletter opened from it keep their own Back (`backToDigest`), checked before place navigation.
-10. **Renames, then validity**: plan 107's log translates an entry's folder and list together (remembered positions too); an entry whose place no longer exists is skipped in the direction of travel, bounded at either end, never into another document.
-11. **Boot and budget**: the first place is seeded with `replaceState` before the first list load; mailbox scoping and typed-link rejection stay; one shared budget for every history write (Safari/WebKit limits, 100 per 10–30 s by version), a `SecurityError` caught without breaking navigation.
-12. **Swipe** through the existing `terno:command` bridge (`win.on("swipe")`, horizontal only, macOS), with packaged smoke coverage. e2e expectations: List needs two Backs from a conversation in a folder to the Inbox, Split one; browser Forward, mailbox isolation, search origin, stale traversal, the write budget.
-
-Size: a series in its own right (the machine and its tests, a place model, causes at ~50 call sites, per-visit position, What matters, swipe), with its own Codex review rounds. **Built separately, on the owner's go-ahead.**
+- `lib/nav-history.test.ts` (43): plan 24's page cases kept (push, j/k debounce, queued opens, fallback, Forward rules, compose, the digest), places (visit vs correction, per-visit positions across two visits to one mailbox, the page-then-place transition, gone and repeated places skipped both ways, a visit queued behind a traversal, renames of a place and under an open page, chained renames, entry validation, the write budget, a refusing browser), boot in both layouts, and one regression test per review finding (rounds 1 and 2). The harness's open and close call back into sync, as lib/page does.
+- `lib/page.test.ts`: Back from a focus keeps the conversation (jsdom's own history); the frame's ⌘[ and the menu's echo in both orders; a held search follows a rename; a Forward that loads the page reopens only over its own list.
+- `lib/keyboard.test.ts`: the menu's Back and Forward are dropped while typing. `lib/review.test.ts`: the countdown's switch is no Back step. `apps/desktop/src/swipe.test.ts`: the directions.
+- e2e `back-through-places.spec.ts`, Split and List: Inbox → Sent → a category, Back, Back lands on the Inbox's row (Split: its conversation open), Forward twice, nothing past the top; a conversation in a category takes two Backs in List, one in Split; ⌘[ on results (focus on the rows) stays, a place from them is a step from the Inbox; Back past a reload opens on that step's place; the browser's Back and Forward.
+- Run: the unit files of every module touched (353 tests); typecheck (web, worker, desktop), lint; e2e `back-through-places`, `list-layout`, `empty-list`, `composer`, `compose` (List/Split), `today` (the digest page in List), `account-focus`, `account-folders`, `first-screen`, `people`, `people-view`, `spaces`, `review-row-actions`, `categorize`, `sidebar-panels`, `search`, `followups`, `put-away`, `reminders`, `notifications`: 194 passed; `composer.spec.ts:850` failed once in that crowded run and passed 3 of 3 alone (flaky under load). `inbox-scan.spec.ts:337` (Review's search help rows) fails the same way without this change. Perf: holding j, List 1,500 deep (its one history write per 300 ms), switching design, the unread filter: pass.
+- No UI rating: nothing on screen looks different.
 
 ## Out of scope
 

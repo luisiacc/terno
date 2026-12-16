@@ -130,7 +130,7 @@ function NextPill({ next, slot, held: own }: { next: Category; slot: RefObject<H
   const held = useHeld(slot, own);
   const go = (byItself: boolean) => {
     const had = slot.current?.contains(document.activeElement) ?? false;
-    switchReview(next.id);
+    switchReview(next.id, byItself ? "auto" : "visit");
     if (byItself) announce(t("review.empty.nextNow", { category: next.name }));
     // where a switch made by hand leaves it (the pill goes with this list)
     if (had) focusQuietly(document.querySelector<HTMLElement>("[data-testid=review-category]"));

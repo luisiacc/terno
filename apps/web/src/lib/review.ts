@@ -1,4 +1,4 @@
-import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
+import { getApp, markVisit, navigate, setApp, useApp, type AppState } from "~/state/app";
 import { reloadList, useList } from "~/state/list";
 import { groupOf, markUnfolded } from "~/state/review-groups";
 
@@ -50,9 +50,13 @@ export function takeReviewArrival(categoryId: number, rows: number): boolean {
   return rows > 0;
 }
 
-/** Another category's suggestions, in the same Review: the way back stays the one you came in by. */
-export function switchReview(categoryId: number): void {
+/**
+ * Another category's suggestions, in the same Review: the way back stays the one you came in by. Plan 473: one picked
+ * is a Back step; the emptied Review's countdown going on by itself (`how: "auto"`) is the step it's on.
+ */
+export function switchReview(categoryId: number, how: "visit" | "auto" = "visit"): void {
   if (getApp().reviewCategoryId === categoryId) return;
+  if (how === "visit") markVisit();
   reviewArrival.categoryId = categoryId;
   setApp({ reviewCategoryId: categoryId, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false });
 }
@@ -78,7 +82,7 @@ export async function unfoldGroup(rowId: number): Promise<void> {
 /** Plan 192: out of an emptied Review with nothing left anywhere, to the Inbox (Esc still goes back where it was entered from). */
 export function reviewToInbox(): void {
   if (getApp().reviewCategoryId === null) return;
-  navigate({ view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null });
+  navigate({ view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null }, "auto");
 }
 
 /** Is the place still there (its category, account or folder gone meanwhile, maybe in another window: Codex code review #3)? */
@@ -94,10 +98,10 @@ export function leaveReview(): void {
   reviewFrom.origin = null;
   const s = getApp();
   if (s.reviewCategoryId === null) return;
-  if (!from || !stillThere(from, s)) return navigate({ view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null });
+  if (!from || !stillThere(from, s)) return navigate({ view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null }, "auto");
   const { query, selectedId, results, ...place } = from;
   if (!query.trim()) {
-    navigate({ ...place, reviewCategoryId: null });
+    navigate({ ...place, reviewCategoryId: null }, "auto");
     // plan 287: a focused account's People (its account is its own only while focused): the focus again with it
     if (place.people && place.accountId !== null) setApp({ soloAccountId: place.accountId, accountId: place.accountId });
     return;

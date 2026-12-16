@@ -384,6 +384,25 @@ describe("a desktop menu's command (plan 460, the Codex code review)", () => {
   });
 });
 
+describe("the menu's Back and Forward while typing (plan 473)", () => {
+  it("are the field's (the composer's outdent, indent): the accelerator's echo is dropped there, taken elsewhere", () => {
+    let menu!: (command: string) => void;
+    (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
+    const uninstall = installKeyboard();
+    const doc = document as unknown as { activeElement: unknown };
+    doc.activeElement = { tagName: "DIV", isContentEditable: true };
+    keyed.mockClear();
+    menu("nav.back");
+    menu("nav.forward");
+    expect(keyed).not.toHaveBeenCalled();
+    doc.activeElement = null;
+    menu("nav.back");
+    expect(keyed).toHaveBeenCalledOnce();
+    uninstall();
+    delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;
+  });
+});
+
 describe("Dev Stuff → Show Pro Offer (plan 348, a local build's menu)", () => {
   it("opens the sidebar box's Pro offer, in place of the dialog that was open", () => {
     let menu!: (command: string) => void;

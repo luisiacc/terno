@@ -14,7 +14,7 @@ vi.hoisted(() => {
 vi.mock("~/rpc/connection", () => ({ client: { call: () => new Promise(() => {}) } }));
 
 const { enterReview, leaveReview, reviewArrival, reviewFrom, switchReview, takeReviewArrival } = await import("./review");
-const { getApp, navigate, setApp, EMPTY_COUNTS } = await import("~/state/app");
+const { getApp, navigate, setApp, takeVisit, EMPTY_COUNTS } = await import("~/state/app");
 const { useList } = await import("~/state/list");
 
 const cat = (id: number, name: string): Category => ({ id, name, color: "cyan", showInInbox: true }) as unknown as Category;
@@ -145,5 +145,18 @@ describe("plan 197: the arrival a switch owes", () => {
     enterReview(2);
     expect(takeReviewArrival(2, 3)).toBe(false);
     leaveReview();
+  });
+});
+
+describe("plan 473 (Codex code review #11): which switches are a Back step", () => {
+  it("one picked is; the emptied Review's countdown going on by itself isn't", async () => {
+    setApp({ reviewCategoryId: 1 });
+    await Promise.resolve();
+    switchReview(2, "auto");
+    expect(takeVisit()).toBe(false);
+    await Promise.resolve();
+    switchReview(3);
+    expect(takeVisit()).toBe(true);
+    setApp({ reviewCategoryId: null });
   });
 });

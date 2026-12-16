@@ -1,8 +1,8 @@
 /**
  * Plan 24: which page the List layout shows (the list, a conversation, a new
  * message), derived from app state, and the ways in and out of it. Split
- * never has pages: everything here is a no-op there, and Split's behavior is
- * exactly what it was.
+ * never has pages. Plan 473: Back and Forward also go through places, in
+ * both layouts (lib/nav-history).
  */
 import { dwellOn } from "~/lib/open-dwell";
 import { returnFromMailReaderView } from "~/components/mail-reader-back";
@@ -10,9 +10,10 @@ import { focusSearch } from "~/components/thread-list";
 import { flushSync } from "react-dom";
 import { useAppearance } from "~/lib/appearance";
 import { leaveNewDraft, supersedeCompose } from "~/lib/compose";
-import { createPageHistory, entryOf, type Page, type PageHistory } from "~/lib/page-history";
-import { getApp, markSelectionIntent, setApp, useApp, type AppState } from "~/state/app";
-import { flushDeferredRefresh, followedRename, listKey, refreshPolicy, soloSearch } from "~/state/list";
+import { createNavHistory, entryOf, renameInList, type NavHistory, type Page } from "~/lib/nav-history";
+import { PLACE_KEYS, placeOf, placeValid, samePlace, type Place } from "~/lib/place";
+import { getApp, markSelectionIntent, setApp, takeVisit, useApp, type AppState } from "~/state/app";
+import { flushDeferredRefresh, followedRename, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
 import { noteOpen } from "~/lib/reminders";
 import { closePreviewRow } from "~/state/action-preview";
 import { backToDigest } from "~/state/today";
@@ -113,7 +114,9 @@ function focusList() {
   el?.focus({ preventScroll: true });
 }
 
-let history: PageHistory | null = null;
+let history: NavHistory | null = null;
+/** the place a search or a preview was started from (typing may clear What matters, Review or People): it stays the place */
+const searchOrigin: { place: Place | null; list: string } = { place: null, list: "" };
 
 // List's same-list refreshes keep the whole loaded window (an undo, a bulk result, new mail); Split keeps its cap
 refreshPolicy.keepWindow = listLayout;
@@ -132,20 +135,40 @@ useAppearance.subscribe((s, p) => {
   if (s.layout === "list" && p.layout !== "list" && getApp().readerOpen) setApp({ readerOpen: false });
 });
 
-/** ⌘[ / the menu's Back / the mouse's back button. */
+/**
+ * ⌘[ inside a mail's frame on the desktop is one press however it arrives: the frame's key and the menu accelerator's
+ * command may both come, in either order (lib/keyboard drops its own key's echo). Each notes when it acted; the other,
+ * within this long, is that same press.
+ */
+const navEcho = { frame: -Infinity, menu: -Infinity };
+const ECHO_MS = 300;
+/** The menu's Back (`back`) or Forward: false when it's the echo of a ⌘[ a mail's frame just handled. */
+export function menuNav(back: boolean): boolean {
+  if (!back) return true;
+  if (performance.now() - navEcho.frame < ECHO_MS) return false;
+  navEcho.menu = performance.now();
+  return true;
+}
+/** a search's results, or a sentence's preview: outside history (only Esc leaves them, plan 473) */
+const searching = (s: Pick<AppState, "query" | "actionPreview"> = getApp()) => s.query.trim() !== "" || s.actionPreview !== null;
+
+/** ⌘[ / the menu's Back / the mouse's back button / a swipe. */
 export function goBack(): void {
   if (returnFromMailReaderView()) return;
-  if (!listLayout() || currentPage() === "list") return;
-  // plan 251: List's Back from a newsletter the digest opened is the digest's page (the button above it went); only from
-  // the newsletter's own page (a new message's page over it closes as it always has: Codex review)
-  if (currentPage() === "thread" && backToDigest()) return;
-  markSelectionIntent();
-  closePage({ focus: true });
+  if (listLayout() && currentPage() !== "list") {
+    // plan 251: List's Back from a newsletter the digest opened is the digest's page (the button above it went); only from
+    // the newsletter's own page (a new message's page over it closes as it always has: Codex review)
+    if (currentPage() === "thread" && backToDigest()) return;
+    markSelectionIntent();
+    return closePage({ focus: true });
+  }
+  // plan 473: the place before (a search stays put: Esc is its way out)
+  if (!searching()) history?.back();
 }
 
-/** ⌘] / the menu's Forward / the mouse's forward button: the browser's own Forward (our entry above, if there is one). */
+/** ⌘] / the menu's Forward / the mouse's forward button / a swipe: the browser's own Forward (a page or a place). */
 export function goForward(): void {
-  if (listLayout() && currentPage() === "list") window.history.forward();
+  if (!searching()) history?.forward();
 }
 
 /**
@@ -161,9 +184,14 @@ export function relistPage(from: string, to: string): void {
   history?.relist(from, to);
 }
 
-/** plan 107: a folder renamed, shown or not: history entries over its lists follow it */
+/** plan 107: a folder renamed, shown or not: history entries over its lists follow it (and a search's place, plan 473) */
 export function refolderPage(accountId: number, from: string, to: string): void {
   history?.refolder(accountId, from, to);
+  const o = searchOrigin.place;
+  if (o && from !== to && o.accountId === accountId && o.folder === from) {
+    searchOrigin.place = { ...o, folder: to };
+    searchOrigin.list = renameInList(searchOrigin.list, accountId, from, to);
+  }
 }
 
 /** The mailbox this document opens: its path and query (?mailbox=, a demo's flags): entries of another never apply here. */
@@ -175,31 +203,49 @@ const mailboxOf = () => `${location.pathname}${location.search}`;
  * reload on a conversation reopens.
  */
 export function installPage(): () => void {
-  const h = createPageHistory({
+  const h = createNavHistory<ListPosition>({
     history: window.history,
     mailbox: mailboxOf(),
     hash: () => location.hash,
     open: (id) => openThread(id),
     close: () => { markSelectionIntent(); closePage({ focus: true }); },
+    restore: restorePlace,
+    valid: (p) => placeValid(p, getApp()),
+    pages: listLayout,
+    list: listKey,
+    held: () => searching(),
+    position: (list, live) => {
+      if (live) rememberShown();
+      return positionOf(list);
+    },
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+    now: () => performance.now(),
   });
   history = h;
+  searchOrigin.place = placeOf(getApp());
+  searchOrigin.list = listKey();
   const snapshot = () => {
     const s = getApp();
     const page = pageOf(s);
-    return { page, id: page === "thread" ? s.selectedId : null, list: listKey() };
+    const list = listKey();
+    if (!searching(s) || searchOrigin.place === null) {
+      searchOrigin.place = placeOf(s);
+      searchOrigin.list = list;
+    }
+    return { page, id: page === "thread" ? s.selectedId : null, list, place: searchOrigin.place, placeList: searchOrigin.list };
   };
-  let prev = snapshot().page;
+  let prev = snapshot();
   const onChange = () => {
     const next = snapshot();
-    const was = prev;
-    prev = next.page;
+    const was = prev.page;
+    const moved = !samePlace(next.place, prev.place);
+    prev = next;
     if (was === "list" && next.page !== "list") {
       const a = document.activeElement as HTMLElement | null;
       returnTo = a && a !== document.body && listSection()?.contains(a) ? a : null;
     }
-    h.sync(next);
+    h.sync(next, moved && takeVisit());
     if (was !== "list" && next.page === "list") {
       flushDeferredRefresh();
       if (restoreFocus) {
@@ -209,9 +255,9 @@ export function installPage(): () => void {
       }
     }
   };
-  const offApp = useApp.subscribe((s, p) => (s.compose !== p.compose || s.heldView !== p.heldView || s.readerOpen !== p.readerOpen || s.selectedId !== p.selectedId ? onChange() : undefined));
+  const offApp = useApp.subscribe((s, p) => (s.compose !== p.compose || s.heldView !== p.heldView || s.readerOpen !== p.readerOpen || s.selectedId !== p.selectedId || s.query !== p.query || s.actionPreview !== p.actionPreview || PLACE_KEYS.some((k) => s[k] !== p[k]) ? onChange() : undefined));
   const offLayout = useAppearance.subscribe((s, p) => (s.layout !== p.layout ? onChange() : undefined));
-  const onPop = (e: PopStateEvent) => h.onPop(e.state, listKey());
+  const onPop = (e: PopStateEvent) => h.onPop(e.state);
   window.addEventListener("popstate", onPop);
   // the desktop's mouse side buttons (the web's browser handles them itself, with a popstate)
   const onMouse = (e: MouseEvent) => {
@@ -230,20 +276,53 @@ export function installPage(): () => void {
   };
 }
 
-/** Plan 207: a reload in List that `bootPage` will bring a conversation back from (its own reading of the entry, before it's installed). */
-export const reloadsConversation = (): boolean => listLayout() && entryOf(window.history.state, mailboxOf())?.page === "thread";
+/**
+ * Plan 473: a Back or Forward to an entry written before a reload loads the page again (its document is gone): it opens
+ * on the place that entry names, if it's still there (its view, account, category, folder, focus and space), in boot's
+ * first write. A reload itself, or a launch, is null: the app's own first place, as before (What matters at launch, a
+ * remembered focus or space).
+ */
+const navigationType = () => (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+export function reloadedPlace(s: Parameters<typeof placeValid>[1]): Place | null {
+  if (navigationType() !== "back_forward") return null;
+  const e = entryOf(window.history.state, mailboxOf());
+  return e && placeValid(e.place, s) ? e.place : null;
+}
 
-/** At boot, in List: the thread a reload on a conversation reopens (applied before the first list load), or null. */
+/** Plan 207: a reload in List that `bootPage` will bring a conversation back from (its own reading of the entry, before it's installed). */
+export const reloadsConversation = (): boolean => listLayout() && entryOf(window.history.state, mailboxOf())?.kind === "thread";
+
+/**
+ * At boot, before the first list load: the entry the app opens on becomes its place's (plan 473: Back from there goes
+ * to the places before a reload). In List, the thread a reload on a conversation reopens, or null.
+ */
 export function bootPage(): number | null {
   if (!history) return null;
-  if (!listLayout()) {
-    // Split has no pages: an address left by List (switched away from, then reloaded) is just the app's
-    if (location.hash.startsWith("#/")) window.history.replaceState(null, "", `${location.pathname}${location.search}`);
-    return null;
-  }
-  const id = history.boot(listKey());
+  // a Forward or Back that loaded the page reopens a conversation only over the place and list it was opened on (Codex
+  // code review); a reload on one reopens it, as plan 24 does
+  const e = entryOf(window.history.state, mailboxOf());
+  const over = !e || navigationType() !== "back_forward" || (samePlace(e.place, placeOf(getApp())) && e.list === listKey());
+  const id = history.boot({ list: listKey(), place: placeOf(getApp()), placeList: listKey() }, listLayout() && over);
   if (id !== null) setApp({ selectedId: id, readerOpen: true });
   return id;
+}
+
+/**
+ * Plan 473: a traversal to another place: every part written (nulls included), where that visit was left put back
+ * first (its conversation in Split, its cursor and scroll), as a mailbox opens on another (selection, checks, a search
+ * and a preview end). The app state's own rules then hold it to what's valid.
+ */
+function restorePlace(place: Place, list: string, position: ListPosition | null): void {
+  if (position) seedPosition(list, position);
+  markSelectionIntent();
+  supersedeCompose();
+  if (getApp().compose) leaveNewDraft();
+  // the same list (only the focus differs; a search or preview never comes here): what's open and checked stays, as
+  // nothing else moves (Codex code review #6). One write: a second selection write would read as the user's own, and
+  // the list's first page would no longer open where the visit was left
+  const s = getApp();
+  const sameList = PLACE_KEYS.every((k) => k === "soloAccountId" || s[k] === place[k]);
+  setApp({ ...place, actionPreview: null, query: "", readerOpen: false, heldView: null, draftFocus: null, ...(sameList ? {} : { selectedId: null, checked: new Set<number>(), anchorId: null, scope: null }) });
 }
 
 /**
@@ -257,11 +336,22 @@ export function forwardNavKey(e: KeyboardEvent): void {
   const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   const back = (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) || (e.key === "[" && mod && !e.altKey && !e.shiftKey);
   if (!back) return;
+  if (e.key === "[") {
+    // the menu accelerator's command for this same press came first: done
+    if (performance.now() - navEcho.menu < ECHO_MS) return void e.preventDefault();
+    navEcho.frame = performance.now();
+  }
   if (returnFromMailReaderView()) { e.preventDefault(); return; }
   // plan 161, pass 2 (Codex review): from inside a newsletter's own document too, Esc goes back to the digest that opened it
   // plan 251: and ⌘[ in List, as its toolbar's Back does
   if ((e.key === "Escape" || (listLayout() && currentPage() === "thread")) && backToDigest(digestMorph)) { e.preventDefault(); return; }
   if (!listLayout() || currentPage() === "list") {
+    // plan 473: ⌘[ from inside a mail goes back as it does outside (the desktop menu's echo of it is dropped)
+    if (e.key === "[") {
+      e.preventDefault();
+      goBack();
+      return;
+    }
     // plan 161, pass 2: a preview's matched conversation closes back to its rule from inside its mail too (Split)
     if (e.key === "Escape" && !listLayout() && closePreviewRow()) {
       e.preventDefault();

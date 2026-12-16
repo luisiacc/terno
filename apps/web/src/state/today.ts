@@ -566,7 +566,7 @@ export function installToday(): void {
     const back = useToday.getState().fromDigest;
     if (back !== null && ((s.settings && !todayAvailable(s)) || !s.today || (s.selectedId !== back && s.selectedId !== DIGEST_ROW_ID))) useToday.setState({ fromDigest: null });
     if (!s.today) return;
-    if (s.settings && !todayAvailable(s)) navigate({ view: "inbox" });
+    if (s.settings && !todayAvailable(s)) navigate({ view: "inbox" }, "auto");
   });
 }
 

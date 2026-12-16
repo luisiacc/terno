@@ -389,7 +389,32 @@ export function setListAutoSelection(selectedId: number | null): void {
 }
 export const getApp = useApp.getState;
 
-export function navigate(to: { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null }): void {
+/**
+ * Plan 473: the user is going somewhere (a sidebar place, the palette's Go to, a shortcut, a notification, a space, an
+ * account's focus): the place this task ends on is a Back step. One per task: the writes after the first that moves the
+ * place (a space's own place, a focus after its Inbox) are the same step. An object's property, not a module let (React
+ * Compiler).
+ */
+const visitMark: { state: "idle" | "pending" | "spent" } = { state: "idle" };
+export function markVisit(): void {
+  if (visitMark.state !== "idle") return;
+  visitMark.state = "pending";
+  queueMicrotask(() => (visitMark.state = "idle"));
+}
+/** The place just moved: was it the user's visit (once per task)? */
+export function takeVisit(): boolean {
+  if (visitMark.state !== "pending") return false;
+  visitMark.state = "spent";
+  return true;
+}
+
+/**
+ * Where to go. `how`: "visit" (the user's: a Back step, plan 473), or "auto": the app correcting where it is (a folder,
+ * an account or a category gone, a feature turned off) or returning where a place was entered from (Esc out of Review,
+ * out of People): the step you're on becomes it.
+ */
+export function navigate(to: { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null }, how: "visit" | "auto" = "visit"): void {
+  if (how === "visit") markVisit();
   // plan 68: a folder is its account's, alone (no category, no review), its view "all"; anywhere else leaves it
   const folder = to.folder ?? null;
   // plan 87: Reminders is a list of its own, of every account
@@ -440,7 +465,7 @@ export function navigate(to: { view?: View; accountId?: number | null; categoryI
 export function setFolders(folders: Folder[]): void {
   setApp({ folders });
   const { folder, accountId } = getApp();
-  if (folder !== null && !folders.some((f) => f.accountId === accountId && f.key === folder && f.selectable)) navigate({ view: "inbox", accountId });
+  if (folder !== null && !folders.some((f) => f.accountId === accountId && f.key === folder && f.selectable)) navigate({ view: "inbox", accountId }, "auto");
 }
 
 /** Plan 83: the Inbox itself (not a category's tab of it, a folder, a Gmail tab, Revisar or a search): what hidden categories and Gmail tabs leave. */
@@ -475,7 +500,7 @@ export function setAccounts(accounts: Account[]): void {
   setApp({ accounts, ...(regrouped ? { scope: null, checked: new Set<number>() } : {}) });
   const { gmailTab, accountId } = getApp();
   const account = accounts.find((a) => a.id === accountId);
-  if (gmailTab !== null && (!account || !separatesTabs(account))) navigate({ view: "inbox", accountId: account ? accountId : null });
+  if (gmailTab !== null && (!account || !separatesTabs(account))) navigate({ view: "inbox", accountId: account ? accountId : null }, "auto");
 }
 
 /**
@@ -492,5 +517,5 @@ export function setCategories(categories: Category[]): void {
   setApp({ categories, ...(regrouped ? { scope: null, checked: new Set<number>() } : {}) });
   const { categoryId, reviewCategoryId } = getApp();
   const gone = (id: number | null) => id !== null && !categories.some((c) => c.id === id);
-  if (gone(categoryId) || gone(reviewCategoryId)) navigate({ view: "inbox", categoryId: null, reviewCategoryId: null });
+  if (gone(categoryId) || gone(reviewCategoryId)) navigate({ view: "inbox", categoryId: null, reviewCategoryId: null }, "auto");
 }

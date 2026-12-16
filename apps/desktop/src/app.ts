@@ -64,6 +64,7 @@ import { clockArgs } from "./window-clock";
 import { menuTemplate } from "./menu";
 import { readLanguage, switchLanguage, writeLanguage } from "./locale";
 import type { MenuCommand } from "./print-commands";
+import { swipeCommand } from "./swipe";
 import { LEGACY_STORAGE_PENDING } from "./profile";
 import { coordinateShutdown, type BackendOutcome, type ShutdownOutcome } from "./shutdown";
 import { DraftFlushRequests, type DraftFlush } from "./draft-flush";
@@ -891,6 +892,11 @@ function createWindow(focus = false) {
     if (flushRequests.resumeStopped(win.webContents)) void nativeReloads.request(win.webContents);
   });
   win.on("closed", () => windows.delete(win));
+  // plan 473: a three-finger swipe is the menu's Back or Forward, for this window's renderer
+  win.on("swipe", (_e, direction) => {
+    const command = swipeCommand(direction);
+    if (command && !win.isDestroyed() && quitState === "running") win.webContents.send("terno:command", command);
+  });
   if (trayHost) {
     // plan 365: Terno stays in the tray, so its drafts are saved before the window (and its renderer) go
     win.on("close", (event) => closeToTray(win, event));

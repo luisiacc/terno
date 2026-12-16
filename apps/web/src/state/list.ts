@@ -101,6 +101,26 @@ function rememberPlace(selectedId: number | null): void {
   if (places.size > PLACES_MAX) places.delete(places.keys().next().value!);
 }
 
+/**
+ * Plan 473: Back and Forward keep each visit's own position (two visits to one mailbox may be left at two places):
+ * where a list was just left, or is now (`rememberShown` measures it first), and a visit's put back before its list loads.
+ */
+export type ListPosition = Readonly<Place>;
+export function positionOf(key: string): ListPosition | null {
+  const k = key.startsWith("[") ? placeKey(key) : null;
+  return (k !== null && places.get(k)) || null;
+}
+export function rememberShown(): void {
+  rememberPlace(getApp().selectedId);
+}
+export function seedPosition(key: string, position: ListPosition): void {
+  const k = key.startsWith("[") ? placeKey(key) : null;
+  if (k === null) return;
+  places.delete(k);
+  places.set(k, position);
+  if (places.size > PLACES_MAX) places.delete(places.keys().next().value!);
+}
+
 /** What a list's first page opens: where it was left, else its nearest row now, else the top. */
 function openedOn(place: Place | undefined, items: readonly ThreadSummary[]): number | null {
   // plan 210: What matters, a feed, opens nothing by itself (a conversation comes in beside it when asked for)

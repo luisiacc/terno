@@ -50,7 +50,7 @@ export function FirstScreenDialog() {
       const ours = getApp().dialog === "firstScreen";
       setApp(ours ? { settings, dialog: null } : { settings });
       // what they chose, at once (only while it can still show)
-      if (ours && choice === "whatMatters" && todayOffered(getApp())) navigate({ today: true });
+      if (ours && choice === "whatMatters" && todayOffered(getApp())) navigate({ today: true }, "auto");
     } catch {
       // stays open and says so: never closed as if it were saved, never asked again behind their back
       setFailed(true);

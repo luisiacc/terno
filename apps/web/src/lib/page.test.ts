@@ -500,3 +500,81 @@ describe("plan 395: a removal steps on the way the cursor was moving", () => {
     expect(getApp().selectedId).toBe(1);
   });
 });
+
+describe("plan 473: Back through places, as installed (the Codex code review)", () => {
+  const popped = () => new Promise<void>((r) => window.addEventListener("popstate", () => setTimeout(r, 0), { once: true }));
+
+  it("#6 Back from an account's focus to the same list keeps the conversation it had open (Split)", async () => {
+    const { installPage, bootPage, goBack } = await import("./page");
+    const { focusAccount } = await import("./account-folders");
+    layout("split");
+    setApp({ accounts: [{ id: 1, email: "a@example.com", displayName: "A" }] as never, accountId: 1, soloAccountId: null });
+    // the account's list, loaded, its third conversation open
+    await new Promise((r) => setTimeout(r, 0));
+    const items = [row(1), row(2), row(3), row(4)];
+    useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])), key: listKey(), itemsKey: listKey() });
+    setApp({ selectedId: 3 });
+    const uninstall = installPage();
+    bootPage();
+    focusAccount(1);
+    expect(getApp().soloAccountId).toBe(1);
+    await Promise.resolve();
+    const landed = popped();
+    goBack();
+    await landed;
+    const { soloAccountId, accountId, selectedId } = getApp();
+    expect({ soloAccountId, accountId, selectedId }).toEqual({ soloAccountId: null, accountId: 1, selectedId: 3 });
+    uninstall();
+  });
+
+  it("re-check #7: a folder renamed during a search: the search's place follows it, so its step does too", async () => {
+    const { installPage, bootPage, refolderPage } = await import("./page");
+    layout("split");
+    setApp({ accounts: [{ id: 2, email: "b@example.com", displayName: "B" }] as never, folders: [{ accountId: 2, key: "Work", selectable: true }] as never, view: "all", accountId: 2, folder: "Work" });
+    const uninstall = installPage();
+    bootPage();
+    setApp({ query: "pago" });
+    refolderPage(2, "Work", "Job");
+    setApp({ folder: "Job" });
+    expect((window.history.state as { place: { folder: string } }).place.folder).toBe("Job");
+    setApp({ query: "" });
+    uninstall();
+  });
+
+  it("re-check #3: a Forward that loads the page reopens a conversation only over the list it was opened on", async () => {
+    const { installPage, bootPage } = await import("./page");
+    const { placeOf } = await import("./place");
+    layout("list");
+    const mailbox = `${location.pathname}${location.search}`;
+    const entry = { terno: 2, kind: "thread", id: 3, place: placeOf(getApp()), list: "a search's results", idx: 1, key: "k", mailbox, renames: 0, doc: "gone" };
+    window.history.replaceState(entry, "", "#/thread/3");
+    const real = performance.getEntriesByType.bind(performance);
+    performance.getEntriesByType = ((type: string) => (type === "navigation" ? [{ type: "back_forward" }] : real(type))) as typeof performance.getEntriesByType;
+    const uninstall = installPage();
+    expect(bootPage()).toBeNull();
+    // the same entry over this very list: reopened
+    window.history.replaceState({ ...entry, list: listKey() }, "", "#/thread/3");
+    expect(bootPage()).toBe(3);
+    performance.getEntriesByType = real;
+    uninstall();
+  });
+
+  it("#12 ⌘[ in a mail's frame and the desktop menu's echo of it are one Back, in either order; the menu's Forward is never taken for one", async () => {
+    const { menuNav } = await import("./page");
+    const key = () => new KeyboardEvent("keydown", { key: "[", ctrlKey: true, cancelable: true });
+    setApp({ selectedId: 2, readerOpen: true });
+    expect(currentPage()).toBe("thread");
+    // the frame's key first: it closes the page; the menu's command after it is its echo
+    forwardNavKey(key());
+    expect(currentPage()).toBe("list");
+    expect(menuNav(true)).toBe(false);
+    expect(menuNav(false)).toBe(true);
+    // the menu's first (as the accelerator may be): the frame's key after it does nothing more
+    await new Promise((r) => setTimeout(r, 320));
+    setApp({ selectedId: 2, readerOpen: true });
+    expect(menuNav(true)).toBe(true);
+    const e = key();
+    forwardNavKey(e);
+    expect([e.defaultPrevented, currentPage()]).toEqual([true, "thread"]);
+  });
+});
