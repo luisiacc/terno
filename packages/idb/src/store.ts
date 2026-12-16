@@ -215,7 +215,7 @@ import {
 } from "./mail";
 import type { Key, MemDb } from "./mem";
 import { idbCachedPage, IdbProviderStore } from "./provider-store";
-import { createMemDb, EARLY_TABLES, idbExists, LATE_TABLES, LOGICAL_SCHEMA, loadAll, PartialCommit, SEARCH_SCHEMA, openIdb, persist, readAll, readLazy, writeMeta } from "./schema";
+import { createMemDb, EARLY_TABLES, idbExists, LATE_TABLES, LOGICAL_SCHEMA, loadAll, ON_DEMAND_TABLES, PartialCommit, SEARCH_SCHEMA, openIdb, persist, readAll, readLazy, writeMeta } from "./schema";
 import { UncertainWriteError } from "./uncertainty";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, everWrittenTo, exactInSlice, fromAddress, generationForDraft, generationForMessage, generationPairs, hasBody, judgeProfile, listProfiles, liveThreads, readProfiles, resetProfile, restoreProfiles, sentHeadersInSlice, sentIds, sentIdsIn, sentNeedles, threadRecipients, transferGeneration, type ExactProgress } from "./writing";
 import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
@@ -3068,6 +3068,8 @@ export class IdbMailStore implements MailStore {
     update: (id, patch, sync) => this.command(() => withSync(this.c, updateAccount(this.c, id, patch), (a) => a !== null, sync)),
     reorder: (ids) => this.command(() => reorderAccounts(this.c, ids)),
     remove: async (id) => {
+      // its Terno calendar stays, unbound (the key's SET NULL): the calendar's rows must be in memory for it
+      await this.calendarLoaded();
       for (const row of await this.early(() => idbRecipientReceipts(this.db).all().filter((r) => r.accountId === id))) while (await this.recipientReceipts.retireSlice(row.opId, true)) await this.o.platform.yield();
       for (const row of await this.early(() => idbSendCopies(this.db).all().filter((r) => r.accountId === id))) while (await this.sendCopies.forgetSlice(row.opId, true)) await this.o.platform.yield();
       for (const row of await this.early(() => idbRecipientReceipts(this.db).all().filter((r) => r.accountId === id))) await this.recipientReceipts.finishRetire(row.opId);
@@ -3180,10 +3182,22 @@ export class IdbMailStore implements MailStore {
     noteSeen: (accountId, revisions) => this.command(() => noteSeenRows(idbInvitationRows(this.c), accountId, revisions)),
   };
 
-  // plan 475
+  // plan 475: the calendar's tables load the first time it's used (Calendar on), after the rest
+  private calendarLoad: Promise<void> | null = null;
+  private calendarLoaded(): Promise<void> {
+    this.calendarLoad ??= this.loaded.then(async () => {
+      await loadAll(this.idb, this.db, {}, ON_DEMAND_TABLES, () => this.o.platform.yield());
+    });
+    return this.calendarLoad;
+  }
+  /** for tests: whether the calendar's rows are in memory */
+  get calendarInMemory(): boolean {
+    return this.calendarLoad !== null;
+  }
+
   readonly calendar: MailStore["calendar"] = calendarStore(
-    (fn) => this.read(() => fn(idbCalendarRows(this.c))),
-    (fn) => this.command(() => fn(idbCalendarRows(this.c))),
+    async (fn) => (await this.calendarLoaded(), this.read(() => fn(idbCalendarRows(this.c)))),
+    async (fn) => (await this.calendarLoaded(), this.command(() => fn(idbCalendarRows(this.c)))),
   );
 
   // plan 282: Put away
@@ -3336,6 +3350,7 @@ export class IdbMailStore implements MailStore {
     }),
     verify: async () => {
       await this.settled();
+      await this.calendarLoaded();
       // memory and IndexedDB hold the same rows, and every index agrees with its table
       await this.exclusive(async () => {
         const stored = await readAll(this.idb, this.o.platform);

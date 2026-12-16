@@ -113,7 +113,7 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       expect(await s.calendar.event(override.id)).toBeNull();
     });
 
-    it("an account removed takes its calendars and their events", async () => {
+    it("an account removed leaves its Terno calendar, unbound, with every event (they exist nowhere else: Astra review #1)", async () => {
       const s = await fresh();
       const [a, b] = await withAccounts(s, 2);
       const mine = await s.calendar.createCalendar({ syncId: "c1", accountId: a!, source: "local", name: "A", now: NOW });
@@ -121,8 +121,9 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       await s.calendar.saveEvent(event(mine.id), [one(T0, T0 + H)], null);
       await s.calendar.saveEvent(event(theirs.id), [one(T0, T0 + H)], null);
       await s.accounts.remove(a!);
-      expect((await s.calendar.calendars()).map((c) => c.name)).toEqual(["B"]);
-      expect((await s.calendar.range(T0, T0 + DAY)).map((h) => h.calendarId)).toEqual([theirs.id]);
+      const store = await reopen(s);
+      expect((await store.calendar.calendars()).map((c) => [c.name, c.accountId])).toEqual([["A", null], ["B", b!]]);
+      expect((await store.calendar.range(T0, T0 + DAY)).map((h) => h.calendarId).sort()).toEqual([mine.id, theirs.id].sort());
     });
   });
 }
