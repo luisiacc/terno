@@ -167,8 +167,11 @@ describe("repeating events (plan 475)", () => {
     const o = await t.save({ id: s.id, occurrenceKey: second!.occurrenceKey, scope: "this", draft: await t.draft({ title: "Moved", start: { kind: "zoned", local: "2027-01-12T10:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T11:00", zone: "Europe/Madrid" } }) });
     // reopened (as the editor has it: the view's repeat sent back) and renamed for all
     const { id: _id, uid: _uid, recurrenceId: _r, rrule: _rr, status: _s, myAnswer: _m, organizer: _o, attendees: _a, sourceThreadId: _t, writable: _w, ...view } = o;
-    await t.save({ id: o.id, scope: "all", draft: { ...view, title: "Review", repeat: o.repeat } as CalendarEventDraft });
+    const all = await t.client.call("calendar.save", { id: o.id, scope: "all", draft: { ...view, title: "Review", repeat: o.repeat } as CalendarEventDraft });
     expect(await t.client.call("calendar.event", { id: s.id })).toMatchObject({ title: "Review", rrule: "FREQ=WEEKLY;BYDAY=TU" });
+    // the editor stays on the changed occurrence it was on (its own row, in its own time), never the series' first (Astra round 2 #7)
+    expect(all.event).toMatchObject({ id: o.id, start: { local: "2027-01-12T10:00:00" } });
+    expect(all.occurrenceKey).toBeNull();
     expect((await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"))).map((i) => i.occurrenceKey)).toContain(third!.occurrenceKey);
   });
 
@@ -319,6 +322,47 @@ describe("alerts (plan 475)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("a look still reading when Calendar goes off says nothing, and one reading when the backend stops arms no timer (Astra round 2 #10)", async () => {
+    const clock = { now: madrid("2027-01-05T08:00") };
+    const t = await setup({ clock });
+    const notices: unknown[] = [];
+    vi.spyOn(t.backend.attention, "remind").mockImplementation((n) => void notices.push(n));
+    await t.save({ draft: await t.draft({ title: "Design review", alerts: [10] }) });
+    await t.backend.calendar.alerts();
+    clock.now = madrid("2027-01-05T08:55");
+    // the look's read held until Calendar is off
+    const range = t.backend.store.calendar.range.bind(t.backend.store.calendar);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const spy = vi.spyOn(t.backend.store.calendar, "range").mockImplementation(async (...a) => (await held, range(...a)));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const look = t.backend.calendar.alerts();
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      await t.client.call("settings.update", { calendarEnabled: false });
+      release();
+      await look;
+      expect(notices).toEqual([]);
+      // on again, and the backend stops while a look writes how far it has looked: no timer is left behind
+      spy.mockRestore();
+      await t.client.call("settings.update", { calendarEnabled: true });
+      await t.backend.calendar.alerts();
+      clock.now += 60_000;
+      const set = t.backend.store.settings.set.bind(t.backend.store.settings);
+      let release2!: () => void;
+      const held2 = new Promise<void>((r) => (release2 = r));
+      const setSpy = vi.spyOn(t.backend.store.settings, "set").mockImplementation(async (...a) => (await held2, set(...a)));
+      const second = t.backend.calendar.alerts();
+      await vi.waitFor(() => expect(setSpy).toHaveBeenCalled());
+      t.backend.calendar.stop();
+      release2();
+      await second.catch(() => {});
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe(".ics files (plan 475)", () => {
@@ -372,6 +416,12 @@ describe(".ics files (plan 475)", () => {
     expect(older.added).toBe(0);
     expect(await read()).not.toContain("Old standup");
     await expect(t.client.call("calendar.import", { calendarId, ics: "not a calendar" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // each part against its own copy (Astra round 2 #6): a newer master with an older change takes the master, keeps the change
+    const at = (master: number, change: number, late: string) =>
+      ICS.replace("SUMMARY:Standup\r\n", `SUMMARY:Standup\r\nSEQUENCE:${master}\r\n`).replace("SUMMARY:Standup (late)\r\n", `SUMMARY:${late}\r\nSEQUENCE:${change}\r\n`);
+    await t.client.call("calendar.import", { calendarId, ics: at(2, 2, "Standup (late)") });
+    expect(await t.client.call("calendar.import", { calendarId, ics: at(3, 1, "Standup (older)") })).toEqual({ added: 1, skipped: 1 });
+    expect((await read()).filter((x) => x.startsWith("Standup"))).toEqual(["Standup", "Standup (late)", "Standup"]);
     const standup = (await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-06T00:00")))[0]!;
     const out = await t.client.call("calendar.export", { id: standup.eventId });
     expect(out.filename).toBe("Standup.ics");

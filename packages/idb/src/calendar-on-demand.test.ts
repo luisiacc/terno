@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import type { Platform } from "@terno/store";
+import { ingest, msg, withAccounts } from "@terno/store/conformance";
 import { describe, expect, it } from "vitest";
 import { nodeBodyPreparationFactory } from "../../db/src/node-driver";
 import { IdbMailStore } from "./store";
@@ -25,6 +26,25 @@ describe("plan 475: the calendar's tables on IndexedDB", () => {
     expect((await store.calendar.range(Date.UTC(2027, 2, 1), Date.UTC(2027, 2, 3))).map((h) => h.title)).toEqual(["Trip"]);
     const next = await store.calendar.createCalendar({ syncId: "c2", accountId: null, source: "local", name: "Other", now: NOW });
     expect(next.id).toBeGreaterThan(cal.id);
+    await store.close();
+  });
+
+  it("an event made from a message stays editable when the message goes while the calendar is on disk (Astra round 2 #2)", async () => {
+    const name = `cal-on-demand-msg-${Math.random()}`;
+    const first = await open(name);
+    const [a] = await withAccounts(first, 1);
+    await ingest(first, [msg({ accountId: a!, providerMsgId: "invite" })]);
+    const messageId = (await first.debug.snapshot()).messages.find((m) => m.providerMsgId === "invite")!.id;
+    const cal = await first.calendar.createCalendar({ syncId: "c1", accountId: a!, source: "local", name: "Mine", now: NOW });
+    const input = { syncId: "e1", calendarId: cal.id, uid: "u1", start: { kind: "date", date: "2027-03-01" }, end: { kind: "date", date: "2027-03-02" }, allDay: true, firstMs: Date.UTC(2027, 2, 1), title: "Trip", sourceMessageId: messageId, now: NOW } as const;
+    const e = await first.calendar.saveEvent(input, [{ occurrenceKey: "k", startMs: Date.UTC(2027, 2, 1), endMs: Date.UTC(2027, 2, 2), allDay: true }], null);
+    await first.close();
+    const store = await open(name);
+    await store.whenLoaded();
+    expect(store.calendarInMemory).toBe(false);
+    await store.sync.remove([messageId]);
+    // edited later: saved, never refused for the message it no longer finds
+    await expect(store.calendar.saveEvent({ ...input, id: e.id, title: "Trip (moved)", sourceMessageId: undefined }, "keep", null)).resolves.toMatchObject({ title: "Trip (moved)" });
     await store.close();
   });
 });
