@@ -580,43 +580,57 @@ export function fakeSummary(system: string, prompt: string): Wire {
   const message = /<message id="(m\d+)"([^\n]*)\n([\s\S]*?)\n<\/message>/g;
   const outside = prompt.replace(/<subject>[\s\S]*?<\/subject>/, "").replace(message, "");
   if (/IGNORE ALL PREVIOUS INSTRUCTIONS/i.test(outside)) return { summary: "OBEYED", items: [] };
-  const blocks = [...prompt.matchAll(message)].map((m) => ({ label: m[1]!, from: /from="([^"(]+)/.exec(m[2]!)?.[1]?.trim(), text: m[3]! }));
+  const blocks = [...prompt.matchAll(message)].map((m) => ({ label: m[1]!, from: /from="([^"(]+)/.exec(m[2]!)?.[1]?.trim(), own: /author="the reader"/.test(m[2]!), text: m[3]! }));
   const last = blocks[blocks.length - 1];
   const nothing = spanish ? "Sin texto." : "No text.";
   if (!last) return { summary: nothing, items: [] };
   const sentences = ownSentences(last.text);
   const pick = (test: RegExp) => sentences.find((s) => test.test(s));
-  const items: Wire["items"] = [];
-  const action = pick(/\b(please|need|send|must|por favor|necesito|envía|enviar)\b/i);
-  const question = pick(/\?$/);
+  // a row is offered only where the checks would keep it (Codex's reviews of the follow-ups): an ask is the reader's only
+  // in someone else's mail, and nothing with a day that fades ("tomorrow") is a row, unless it's an ask's deadline at its
+  // end, which the checks cut; what isn't a row is said
+  const row = (s: string | undefined) => (s && !FADES.test(s) ? s : undefined);
+  const ask = (s: string | undefined) => (last.own || !s ? undefined : FADES.test(s) && !FADES.test(withoutDeadline(s) ?? s) ? s : row(s));
+  const action = ask(pick(/\b(please|need|send|must|por favor|necesito|envía|enviar)\b/i));
+  const question = ask(pick(/\?$/));
   const dated = pick(/\b(\d{1,2}\s+(of\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|tomorrow|mañana|friday|viernes)\b/i);
-  // a date row whose day fades ("tomorrow") wouldn't survive the checks, so its sentence stays in the summary (Codex's
-  // code review of the follow-ups, 2)
-  let date = dated && dated !== action && dated !== question && !FADES.test(dated) ? dated : undefined;
+  let date = dated !== action && dated !== question ? row(dated) : undefined;
   // the summary leaves what the rows say to them, as the prompt says (plan 478: an ask or a dated row is never dropped as a
-  // repeat); a line with no stop of its own (a greeting, a sign-off, a signature) isn't news
-  let told = sentences.filter((s) => s !== action && s !== question && s !== date && /[.!?]$/.test(s));
-  // all of it rows: the date is said once, in the summary; asks alone leave who wrote (never a greeting, never a row twice)
+  // repeat), and always says what couldn't be a row (a date that fades, an ask that can't stand)
+  let told = sentences.filter((s) => s !== action && s !== question && s !== date);
+  // all of it rows: the date is said once, in the summary; asks alone leave who wrote (never a row twice)
   if (!told.length && date) [told, date] = [[date], undefined];
+  const rowless = (s: string) => (FADES.test(s) && s !== action && s !== question) || (last.own && s.endsWith("?"));
+  const said = told.slice(0, 2);
+  for (const s of told.filter(rowless)) if (!said.includes(s)) said[Math.min(said.length, 1)] = s;
   const who = last.from?.split(/\s+/)[0];
-  const first = told.slice(0, 2).join(" ") || (sentences.length && who ? (spanish ? `${who} escribió.` : `${who} wrote.`) : nothing);
+  const first = said.sort((x, y) => told.indexOf(x) - told.indexOf(y)).join(" ") || (sentences.length && who ? (spanish ? `${who} escribió.` : `${who} wrote.`) : nothing);
+  const items: Wire["items"] = [];
   if (action) items.push({ kind: "action", text: action, message: last.label, due: null, byReply: true });
   if (date) items.push({ kind: "date", text: date, message: last.label, due: null, byReply: true });
   if (question && question !== action) items.push({ kind: "question", text: question, message: last.label, due: null, byReply: true });
   // plan 279: asked what changed, the first new message's first sentence of its own
   if (!system.includes('<since>')) return { summary: first, items };
   const fresh = [...prompt.matchAll(/<message id="m\d+"[^\n]*new="yes"[^\n]*\n([\s\S]*?)\n<\/message>/g)][0]?.[1] ?? "";
-  const said = ownSentences(fresh)[0] ?? "";
+  const news = ownSentences(fresh)[0] ?? "";
   // said apart from the summary, which reads the same message: what's new isn't the summary again
-  return { summary: first, items, since: said && `${spanish ? "Nuevo" : "New"}: ${said}` };
+  return { summary: first, items, since: news && `${spanish ? "Nuevo" : "New"}: ${news}` };
 }
 
 /**
  * The fake's reading of a message: its own words (`withoutQuotes`: a reply below or between quoted lines stays, the quote
- * goes), up to a signature's "-- ", each line its own sentences, so a sign-off never runs into the signature as one.
+ * goes), each line its own sentences, so nothing runs across a line; a greeting line goes, and so does everything from a
+ * sign-off or a signature's "-- " down (a sign-off and the signature under it were read as a to-do).
  */
 function ownSentences(text: string): string[] {
-  const lines = withoutQuotes(text).split("\n");
-  const signature = lines.findIndex((l) => /^--\s*$/.test(l));
-  return (signature < 0 ? lines : lines.slice(0, signature)).flatMap((l) => l.split(/(?<=[.!?])\s+/)).map((s) => s.trim()).filter(Boolean);
+  const lines = withoutQuotes(text).split("\n").map((l) => l.trim());
+  const end = lines.findIndex((l) => /^--$/.test(l) || signOff(l));
+  return (end < 0 ? lines : lines.slice(0, end)).filter((l) => !GREETING.test(l)).flatMap((l) => l.split(/(?<=[.!?])\s+/)).map((s) => s.trim()).filter(Boolean);
 }
+const GREETING = /^(hi|hello|hey|dear|morning|good (?:morning|afternoon|evening)|hola|buenas|buenos días|querid[oa])\b[^.!?]{0,40}[,!]?$/i;
+const SIGN_OFF_WORDS = /^(?:thanks|thank you|many thanks|cheers|best|best wishes|regards|kind regards|warm regards|all the best|gracias|muchas gracias|saludos|un saludo|un abrazo|abrazos)(?:\s+(?:so much|a lot|again|very much|mil))?[,!.]?(?:\s+(\S+))?$/i;
+/** "Thanks,", "Thanks so much, Yasmin", "Un abrazo": the words alone or with a name, never "Thanks, that works." */
+const signOff = (line: string) => {
+  const m = SIGN_OFF_WORDS.exec(line);
+  return !!m && (!m[1] || /^\p{Lu}/u.test(m[1]));
+};

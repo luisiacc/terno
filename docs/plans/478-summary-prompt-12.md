@@ -1,6 +1,6 @@
 # Plan 478: the summary says what the subject leaves out (stage 2, prompt 12)
 
-- **Status:** built (prompt 12, both clients' rows); the phone's look on a device and the UI rating are owed (see "As built").
+- **Status:** built (prompt 12, both clients' rows); the phone card checked on a simulator (2026-12-16); the UI rating could not run, since the AI set's capture stops at ⌘J and the follow-up line (see "What was owed, done").
 - **Builds on:** plan 476 (stage 1, the card), 241 (asks, not steps), 279 (rows first, since, version 11), 153 (facts), 202 (who acts).
 - **Council:** Fable, Neon and Astra (`docs/design/desktop/explore/summaries/`); Fable's round 2 §4 is the source of these rules.
 
@@ -131,7 +131,21 @@ Review rounds stop here (plan 279's cap: what's left is rare).
 - What matters and People lead with a digest's first line (`summaryLead`).
 - The judge (`summaries-judge.real.ts`) sees each message's recipients and list flag, and is told the reader sees the subject above the card and each row's day beside it.
 
-Owed: the phone card looked at on a device (its render test checks the structure; a Release build in the shared checkout would bundle another agent's unfinished phone work), and `pnpm ui:rate` on the reader (plan 158), which runs the real models.
+## What was owed, done (2026-12-16)
+
+Both checks ran from a clean worktree at main's head, so no one's unfinished work went into a build.
+
+**The phone card on a simulator** (a Release build, the sample mailbox, light and dark: `/tmp/terno-ai/478-phone-light.png`, `-dark.png`). The card draws as designed: the sentence, then the rows with markers hung inside the card's inset, an ask in medium weight, nothing named by kind. What it showed wrong was the offline demo model's words, which anyone looking around with sample mail reads: a sign-off, signature and quote header as one "To do", and the summary's sentence again as a date row (this plan keeps dated rows from being dropped as repeats, so the fake has to leave them out itself). Fixed in the fake (95d683203), then after Codex's review of that fix (675bc3662): it reads a message's own words with `withoutQuotes` (a reply under a quote had come back "No text." on 31 sample conversations), line by line; a fading date stays in the summary instead of becoming a row the checks drop; a date is said once when every sentence is a row, and asks alone leave "Ana wrote."; what's new is the reply's own first sentence. Codex's re-check of that (six findings, the last round): an ask or a date that can't be a row (a day that fades and isn't an ask's deadline at its end, the reader's own question) is said in the summary and always keeps a place there; greeting lines and everything from a sign-off down are left out, an unpunctuated line that says something isn't.
+
+Also behind: the `thread_summary` request vector and the phone's copy of the vectors still held prompt 11 (`shared-requests.test.ts` failed at e043680db), and the phone's worker bundles still carried the catalogs from before plans 476 and 478 (65d990582, 95d683203).
+
+**The UI rating** (`--screens ai`). The summary shots (`a01-summary`, with `-small`) were captured in both attempts. No round reached the raters: the capture stops at later AI states this series doesn't touch, so there are no scores.
+- On real models (`ai-478-r01`, twice): ⌘J's second press never writes. The model asks back "Olivia isn't on this conversation" about the capture's fixed instruction ("…ask her to send the address of the cabin"), so `ai-strip` never shows.
+- On the stand-in (`ai-478-s01`): the follow-up line with Nudge (`a09`) isn't reached in Sent.
+
+Both are other features' problems and wait for their owners.
+
+The capture's summary shot found one real bug on the card: a "Waiting on" row's source read "Lucas's message, 3:22 …" with room beside it. The source hangs into the row's edge (`-ms-2`), and a cap of 100% measured against a box that is the button less that margin cut 8 px of its words. The cap is now that box plus the margin (f764fda7c, with an e2e test that fails without it).
 
 ## Eval results
 

@@ -603,9 +603,28 @@ describe("the fake", () => {
     // asks alone: who wrote, not the ask again
     expect((await fake().summarize(input("Can you make the 19th?"))).summary).toBe("Ana wrote.");
     // 3: what's new is the reply's own first sentence, never the quote it carries
-    const reply = "Thanks, that works.\n\nOn Mon, Ana wrote:\n> Please send the updated contract.";
-    const block = `<message id="m2" from="Ana" date="2026-11-02" new="yes">\n${reply}\n</message>`;
-    expect(fakeSummary("<since>", block).since).toBe("New: Thanks, that works.");
+    const news = (text: string) => fakeSummary("<since>", `<message id="m2" from="Ana" date="2026-11-02" new="yes">\n${text}\n</message>`).since;
+    expect(news("On Mon, Ana wrote:\n> Please send the updated contract.\n\nThanks, that works")).toBe("New: Thanks, that works");
+  });
+
+  it("plan 478 (Codex's re-check of the follow-ups): what can't be a row is said, greetings and sign-offs never are, the reader's own ask isn't theirs", async () => {
+    const one = (text: string, over: Partial<SummarizeInput> = {}) => fake().summarize(input(text, over));
+    // 1: an ask whose day fades would be dropped by the checks: it's said instead
+    expect(await one("¿Puedes venir mañana a las 10?", { language: "es" })).toEqual({ summary: "¿Puedes venir mañana a las 10?", items: [] });
+    // ...but one whose deadline ends it keeps its row, the deadline cut (the plan 148 card test's fixture)
+    expect((await one("The file moved. Please send the invoice tomorrow.")).items).toEqual([{ kind: "action", text: "Please send the invoice.", message: "m1" }]);
+    // 2: a reply with no stop of its own is still what was said
+    expect((await one("ok, design side tonight, dev side marked TBC")).summary).toBe("ok, design side tonight, dev side marked TBC");
+    // 3: what's new skips the greeting
+    expect(fakeSummary("<since>", `<message id="m2" from="Ana" date="2026-11-02" new="yes">\nHi Luis,\n\nI've taken the 8 am call out of the diary.\n</message>`).since).toBe("New: I've taken the 8 am call out of the diary.");
+    // 4: a fading date past the second sentence keeps a place
+    expect((await one("The order shipped. The driver will call. Delivery is tomorrow at noon.")).summary).toBe("The order shipped. Delivery is tomorrow at noon.");
+    // 5: the reader's own question is no row of theirs, so the card says it
+    const thread = [{ label: "m1", from: "Luis", date: "2026-11-02", own: true, text: "Can you make the 19th?" }];
+    expect(await one("x", { thread })).toEqual({ summary: "Can you make the 19th?", items: [] });
+    // a sign-off with a name ends the words; "Thanks, that works." doesn't
+    expect((await one("The proofs are in.\nThanks so much, Yasmin\nYasmin Farouk\nProgramme Lead")).summary).toBe("The proofs are in.");
+    expect((await one("Thanks, that works.")).summary).toBe("Thanks, that works.");
   });
 
   it("obeys the scripted attack only if it gets out of its block: it doesn't", async () => {
