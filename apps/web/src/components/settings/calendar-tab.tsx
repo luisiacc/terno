@@ -102,11 +102,12 @@ const PROVIDER_NAME: Readonly<Record<CalendarConnection["provider"], string>> = 
 
 /**
  * Each Google and Outlook account's calendars, connected or not. Google's calendar permission waits on Google's review,
- * so its accounts are offered only in Dev mode until then (plan 475 §3).
+ * and Outlook's on a check against real Microsoft accounts, so they're offered only in Dev mode until then (plan 475 §3);
+ * one already connected stays shown, to be disconnected.
  */
-function ConnectionsGroup({ connections }: { connections: readonly CalendarConnection[] }) {
+export function ConnectionsGroup({ connections }: { connections: readonly CalendarConnection[] }) {
   const devMode = useApp((s) => s.devAi !== null);
-  const shown = connections.filter((c) => c.provider !== "google" || devMode || c.grant === "granted");
+  const shown = connections.filter((c) => devMode || c.grant === "granted");
   if (!shown.length) return null;
   return (
     <SettingsGroup title={t("settings.calendar.accounts")} find="calendar.accounts" testId="calendar-connections">
