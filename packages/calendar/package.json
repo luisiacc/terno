@@ -14,7 +14,8 @@
     "./recurrence": "./src/recurrence.ts",
     "./ical-read": "./src/ical-read.ts",
     "./ical-write": "./src/ical-write.ts",
-    "./google": "./src/google.ts"
+    "./google": "./src/google.ts",
+    "./graph": "./src/graph.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
