@@ -16,6 +16,7 @@ export * from "./sent-files-perf";
 export * from "./ask-perf";
 export * from "./actions-perf";
 export * from "./action-targets-perf";
+export * from "./calendar-perf";
 export * from "./replies-perf";
 export * from "./today-perf";
 export * from "./followups-perf";
