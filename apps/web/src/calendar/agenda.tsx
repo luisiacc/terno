@@ -20,6 +20,7 @@ const EVENT_PX = 34;
 
 /** `empty`: what it says with nothing to show (List's six weeks by default; Day's list says the day) */
 export function Agenda({ days, instances, calendars, accounts, empty }: { days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[]; empty?: string }) {
+  const besideDay = days.length === 1;
   const selected = useCalendar((s) => s.selected);
   const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   const rows = useMemo<Row[]>(() => {
@@ -35,7 +36,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
   const now = Date.now();
   const today = dayStart(now);
   const scroller = useRef<HTMLDivElement>(null);
-  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: (i) => (rows[i]!.kind === "day" ? DAY_PX : EVENT_PX), overscan: 8 });
+  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: (i) => (rows[i]!.kind === "day" ? DAY_PX : besideDay ? 52 : EVENT_PX), overscan: 8 });
   if (rows.length === 0) {
     // nothing because every calendar is hidden: said so, with the way back
     const hidden = calendars.length > 0 && calendars.every((c) => !c.visible);
@@ -80,12 +81,13 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                 className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
-                <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>
+                {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>}
                 <CategoryDot color={calendarColor(byId.get(i.calendarId), accounts)} />
-                {/* the title, and where right after it (not across the pane) */}
-                <span aria-hidden className="flex min-w-0 flex-1 items-baseline gap-2">
+                <span aria-hidden className={cn("flex min-w-0 flex-1", besideDay ? "flex-col" : "items-baseline gap-2")}>
                   <span className={cn("min-w-0 shrink truncate", over ? "font-medium" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>
-                  {i.location && <span className="max-w-[50%] min-w-0 shrink-[2] truncate text-muted-foreground">{i.location}</span>}
+                  {besideDay ? (
+                    <span className="truncate text-xs text-muted-foreground tabular-nums">{spanText(i)}{i.location && ` · ${i.location}`}</span>
+                  ) : i.location && <span className="max-w-[50%] min-w-0 shrink-[2] truncate text-muted-foreground">{i.location}</span>}
                 </span>
               </button>
             </li>

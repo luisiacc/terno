@@ -12,7 +12,9 @@ const STACK_APART = 30;
  * stack (each later one indented a step over those still running), so every title keeps most of the width; a cluster
  * with two starting together goes side by side, each in its column.
  */
-export function placeBlocks(items: readonly HourItem[]): Placed[] {
+export function placeBlocks(items: readonly HourItem[], wide = false): Placed[] {
+  // Day has enough width to show each full duration, including both resize handles.
+  if (wide) return items.map((a) => ({ ...a, left: (a.column / a.columns) * 100, width: 100 / a.columns, clear: a.height }));
   const out: Placed[] = [];
   let cluster: HourItem[] = [];
   let end = -1;
