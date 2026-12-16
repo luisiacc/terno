@@ -63,8 +63,9 @@ export interface CalendarEngine {
   /** Reads the range shown again (after a change made here, before the event says so). */
   refresh(): Promise<void>;
   /**
-   * The window's accounts changed (another space): what another space's calendars showed goes at once, never while the
-   * new one reads (nor for good, when that read fails), and the range is read again.
+   * The window's accounts changed (another space, or the space's own accounts): what another space's calendars showed
+   * goes at once, never while the new one reads (nor for good, when that read fails), and the range is read again if the
+   * surface is up. Not up, the next `start` reads.
    */
   rescoped(): Promise<void>;
 }
@@ -107,6 +108,18 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     }
   };
 
+  /** What another space's calendars showed (and a selection among them) goes, at once. */
+  const pruned = () => {
+    const scope = host.scope?.();
+    if (!scope) return;
+    const { state, instances, selected } = get();
+    const kept = new Set(state.calendars.filter((c) => inScope(c, scope)).map((c) => c.id));
+    const shown = instances.filter((i) => kept.has(i.calendarId));
+    if (shown.length === instances.length) return;
+    const stillThere = selected && shown.some((i) => i.eventId === selected.eventId && i.occurrenceKey === selected.occurrenceKey);
+    set({ instances: shown, selected: stillThere ? selected : null });
+  };
+
   const move = (patch: Partial<Pick<CalendarShown, "view" | "anchor">>) => {
     set(patch);
     void read();
@@ -115,6 +128,8 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
   return {
     start() {
       running = true;
+      // (the window's accounts may have changed while it wasn't running: what it kept from before isn't shown again)
+      pruned();
       void read();
       const offEvent = host.rpc.on("calendar", (state) => {
         set({ state });
@@ -135,12 +150,7 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     select: (selected) => set({ selected }),
     refresh: read,
     rescoped() {
-      const scope = host.scope?.();
-      const { state, instances, selected } = get();
-      const kept = new Set(state.calendars.filter((c) => inScope(c, scope)).map((c) => c.id));
-      const shown = instances.filter((i) => kept.has(i.calendarId));
-      const stillThere = selected && shown.some((i) => i.eventId === selected.eventId && i.occurrenceKey === selected.occurrenceKey);
-      set({ instances: shown, selected: stillThere ? selected : null });
+      pruned();
       return read();
     },
   };

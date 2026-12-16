@@ -96,4 +96,20 @@ describe("the Calendar engine (plan 475)", () => {
     await t.answer(0, { ...STATE, calendars: [cal(1, 5), cal(2, 6), cal(3, null), cal(4, 5, false)] });
     expect(t.calls[1]!.params).toMatchObject({ calendarIds: [1, 3] });
   });
+
+  it("another space chosen while the surface wasn't up: started again, the last one's events are gone before anything is read, and stay gone if that read fails (Astra's verification of the phone tab's fixes, #7)", async () => {
+    let scope: readonly number[] | undefined;
+    const t = setup(() => scope);
+    const stop = t.engine.start();
+    const cal = (id: number, accountId: number | null) => ({ id, accountId, visible: true, name: `c${id}`, color: null, source: "local" as const, primary: false, writable: true, zone: null });
+    await t.answer(0, { ...STATE, calendars: [cal(1, 5), cal(2, 6)] });
+    await t.answer(1, [{ ...inst(1, 1), calendarId: 1 }, { ...inst(2, 2), calendarId: 2 }]);
+    stop();
+    scope = [5];
+    t.engine.start();
+    expect(t.shown().instances.map((i) => i.eventId)).toEqual([1]);
+    t.calls[2]!.resolve(Promise.reject(new Error("gone")));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.shown().instances.map((i) => i.eventId)).toEqual([1]);
+  });
 });
