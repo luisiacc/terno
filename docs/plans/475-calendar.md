@@ -432,3 +432,27 @@ The MCP tools of §6.7, in `packages/mcp/src/tools/calendar.ts`. Calendar's own 
     - The inspector rereads the event when one of those messages leaves the outbox, on the outbox's own event, without polling.
 11. **An unsent event moved to another account kept the old organizer.** It moves with its guests and becomes the new account's.
 12. **With every guest taken off and told, Send update stayed on.** Nobody left to tell means nothing to send, and no "tell guests?" on delete.
+
+### Revisions after Astra's verification of stage 6 (2026-12-16)
+
+Astra checked the 12 fixes: #2, #5, #7, #8, #9 and #11 closed; #1, #3, #4, #6, #10 and #12 only partly. It found nine more problems. All nine are fixed, each with a regression test that fails without its fix (mutation-checked).
+
+The root cause of 1, 2, 6 and 7: a send was recorded as one thing when it's up to two messages. **A send is now its messages** (`Part`: the REQUEST to the guests, a CANCEL to those taken off), each with its own outbox id and delivery. This replaces revision 4's "put the rows back".
+
+1. **Send again told a removed guest about a rename.** A CANCEL keeps what it said (what its guests were shown) and its SEQUENCE. Send again resends only the messages that never went, or may not have, exactly as they were. A CANCEL still owed rides along with a later update, and with a whole cancellation.
+2. **A send that failed partway lost the REQUEST, and a cut-off send read as sent.**
+   - Each message is written to the rows before it's queued, and its id once it is.
+   - A message queueing refuses is `failed`, along with every one after it.
+   - A message with no id and no failure (the send was cut off between the two writes) may have gone, so it reads as `uncertain`.
+3. **Send could go to a guest the user never saw** (another window added them during Send's save). Send compares the saved guest list with the one in the inspector when Send was pressed. A guest the user didn't approve stops the send and is shown instead.
+4. **A queued save put back stale guests.** Whether the guests were edited is decided when the save is asked for, against what that opening showed. A save queued behind another keeps that intent and doesn't compare against the list the first save brought back.
+5. **Rereading after the outbox moved dropped unsaved typing.** The fields follow the fresh event only when nothing in them was unsaved. A read that a save overtook is dropped.
+6. **Partial SMTP delivery read as sent.**
+   - `send_partial` is a new state, **partial**. It points to the account's Recipient outcomes, where the rest are resent; Send again doesn't resend to accepted guests.
+   - `send_recipient_unknown` reads as uncertain.
+   - The overall state shows uncertain first, then partial, failed, sending.
+7. **A cancellation to the last guest stopped being followed.** It shows Sending… and then any failure until it's delivered. Only after that is there nothing more to say.
+8. **An imported CANCEL from another organizer cancelled the user's event.** For an event the user organizes, a cancellation file counts only when it names the user as its sole organizer.
+9. **The inspector's cancel and the agent's send skipped the revision check.** Both now name the revision they read. The revision now includes whom the event was last sent to, so a send from another window since changes it.
+
+Also fixed while building these: deliveries were looked up by object identity, so a reread part was never seen as failed. They're keyed by op id now.
