@@ -156,7 +156,7 @@ export function Inspector() {
         <Input
           ref={titleRef}
           aria-label={t("calendar.field.title")}
-          placeholder={t("calendar.field.titlePlaceholder")}
+          placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
           data-testid="calendar-title"
           disabled={!writable}
           value={draft.title}

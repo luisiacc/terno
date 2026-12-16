@@ -12,7 +12,7 @@ import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { placeBlocks, type Placed } from "./placement";
 import { calendarColor, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
+import { leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
 /** px an hour is tall */
 export const HOUR_PX = 48;
@@ -23,7 +23,7 @@ const CLICK_SLOP = 4;
 const MIN = 60_000;
 
 type Drag =
-  | { kind: "create"; day: number; from: number; to: number }
+  | { kind: "create"; y: number; day: number; from: number; to: number }
   | { kind: "move"; instance: CalendarInstance; x: number; y: number; dayDelta: number; minutes: number; moved: boolean }
   | { kind: "resize"; instance: CalendarInstance; y: number; minutes: number; moved: boolean };
 
@@ -101,7 +101,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     const { day, minutes } = at(e);
     const from = Math.floor(minutes / 15) * 15;
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ kind: "create", day, from, to: from + 15 });
+    setDrag({ kind: "create", y: e.clientY, day, from, to: from + 15 });
   };
   const onBlockDown = (e: ReactPointerEvent, instance: CalendarInstance, resize = false) => {
     if (e.button !== 0) return;
@@ -125,11 +125,12 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
       } else setDrag({ ...drag, moved, minutes });
     }
   };
-  const onUp = () => {
+  const onUp = (e: ReactPointerEvent) => {
     const d = drag;
     setDrag(null);
     if (!d) return;
     if (d.kind === "create") {
+      if (Math.abs(d.y - e.clientY) <= CLICK_SLOP) return void leaveEditing();
       const day = days[d.day]!;
       return void newEvent({ startMs: snapped(day, d.from), endMs: snapped(day, Math.min(d.to, 24 * 60)) });
     }
@@ -248,6 +249,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       aria-hidden={ghost || undefined}
       data-testid={ghost ? "calendar-ghost" : "calendar-event"}
       data-selected={selected || undefined}
+      title={ghost ? undefined : instanceLabel(i)}
       onPointerDown={(e) => onDown(e, i)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -260,7 +262,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
         short ? "justify-center py-0" : "py-0.5",
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
         outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn("bg-background", categoryInk(color), categoryEdge(color)),
-        selected && "border",
+        selected && "border ring-1 ring-current",
         i.myAnswer === "declined" && "line-through",
         dragging && "border border-dashed bg-transparent text-muted-foreground",
         ghost && "pointer-events-none z-20 shadow-menu",
@@ -274,12 +276,12 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      <span aria-hidden className={cn("relative truncate font-medium", !tall && "leading-3.5")}>
+      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", tall && !wide ? "line-clamp-2 break-words" : "truncate", !tall && "leading-3.5")}>
         {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px]" />}
         {i.title || t("calendar.untitled")}
         {!tall && <span className="ml-1 font-normal">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}
       </span>
-      {tall && <span aria-hidden className="relative truncate font-normal">{wide ? spanText(i) : timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
+      {tall && <span aria-hidden className="relative w-full truncate font-normal min-h-0">{wide ? spanText(i) : timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" onPointerDown={(e) => onDown(e, i, true)} />

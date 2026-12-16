@@ -77,14 +77,14 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                 type="button"
                 data-testid="calendar-event"
                 onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
-                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", over && "text-muted-foreground", i.myAnswer === "declined" && "text-muted-foreground line-through")}
+                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
                 <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>
                 <CategoryDot color={calendarColor(byId.get(i.calendarId), accounts)} />
                 {/* the title, and where right after it (not across the pane) */}
                 <span aria-hidden className="flex min-w-0 flex-1 items-baseline gap-2">
-                  <span className="min-w-0 shrink truncate font-medium">{i.title || t("calendar.untitled")}</span>
+                  <span className={cn("min-w-0 shrink truncate", over ? "font-medium" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>
                   {i.location && <span className="max-w-[50%] min-w-0 shrink-[2] truncate text-muted-foreground">{i.location}</span>}
                 </span>
               </button>

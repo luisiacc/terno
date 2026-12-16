@@ -2,6 +2,7 @@
 // title bar's line where Mail's has it, the month to pick a day from, and the calendars with their checks; then the
 // stretch shown (Day, Week, Month or List) under its toolbar, and an open event's inspector beside it.
 
+import { SnackDock } from "~/components/snack-dock";
 import { CALENDAR_VIEWS, viewRange, type CalendarView } from "@terno/client/calendar/view";
 import type { CalendarInfo } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
@@ -127,22 +128,23 @@ function CalendarMain() {
         {view === "month" ? (
           <MonthGrid days={range.days} anchor={anchor} instances={instances} calendars={calendars} accounts={accounts} />
         ) : view === "list" ? (
-          <Agenda days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
-        ) : view === "day" && !open ? (
+          <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+        ) : view === "day" ? (
           // Day: the hours, and the day's events as a list beside them (what's on, where, at a glance); the inspector,
           // when open, takes that place
           <div className="flex min-h-0 flex-1">
             <div className="flex min-h-0 min-w-0 flex-[3] flex-col">
               <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
             </div>
-            <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
-              <Agenda days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
-            </section>
+            {!open && <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
+              <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
+            </section>}
           </div>
         ) : (
           <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
         )}
       </div>
+      <SnackDock over="list" />
     </main>
   );
 }
