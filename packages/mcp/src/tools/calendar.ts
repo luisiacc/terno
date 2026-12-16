@@ -4,7 +4,7 @@
 // calendar.save and calendar.delete, so it shows at once and has the same Undo.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, mailLink, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
+import { INVITATION_ANSWERS, invitationRevision, CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, mailLink, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
 import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal } from "@terno/calendar/wall";
 import { busyStretches, freeSlots, paddedRange, within } from "@terno/calendar/free";
 import { zoneTimeline } from "@terno/calendar/zone-time";
@@ -440,6 +440,61 @@ export function registerCalendarTools(server: McpServer, session: Session): void
       }
     }),
   );
+  const threadId = z.number().int().positive().describe("The conversation containing the invitation");
+
+  server.registerTool(
+    "list_invitations",
+    {
+      title: "Read a conversation's invitations",
+      description: "Shows the invitation cards in one mail thread, including who receives a response, the current answer and whether Terno can answer. Use the messageId and revision together for answer_invitation.",
+      inputSchema: { threadId },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ threadId }) => {
+      try {
+        await calendars();
+        const cards = await app.call("invitations.read", { threadId });
+        return answer({ invitations: cards.map((v) => ({
+          messageId: v.messageId, revision: invitationRevision(threadId, v), title: v.title, start: v.start, end: v.end,
+          repeats: v.repeats, location: v.location, organizer: v.organizer, you: v.you, route: v.route,
+          status: v.status, canAnswer: v.canAnswer, answer: v.answer, delivery: v.delivery,
+        })) });
+      } catch (e) {
+        return failure(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "answer_invitation",
+    {
+      title: "Answer a meeting invitation",
+      description: "Responds to one invitation by email or through the connected Google or Outlook calendar. This queues an email or submits the response to the provider. There is no undo. Check outcome before retrying. Only when the user explicitly asked to send this response. Check the organizer and time in list_invitations first." + needs("send"),
+      inputSchema: {
+        threadId,
+        messageId: z.number().int().positive(),
+        revision: z.string().length(16).describe("The revision returned by list_invitations for this message"),
+        answer: z.enum(INVITATION_ANSWERS),
+        userAskedToSend: z.string().trim().min(3).max(500).describe("The user's own words requesting this response"),
+      },
+      annotations: { destructiveHint: true, openWorldHint: true },
+    },
+    ({ threadId, messageId, revision, answer: choice }) => inTurn(async () => {
+      try {
+        await calendars();
+        const card = (await app.call("invitations.read", { threadId })).find((v) => v.messageId === messageId);
+        if (!card || invitationRevision(threadId, card) !== revision) throw new AgentMistake("The invitation or its answer changed. Check list_invitations before responding.");
+        if (!card.canAnswer) throw new AgentMistake("This invitation cannot be answered in Terno. Check its status in Mail.");
+        const { attachmentId, uid, recurrenceId, sequence, stamp } = card;
+        const result = await app.call("invitations.answer", { threadId, messageId, attachmentId, uid, recurrenceId, sequence, stamp, expectedRevision: revision, answer: choice });
+        return answer({ messageId, route: result.route, outcome: result.outcome, requested: choice,
+          answer: result.outcome === "submitted" ? choice : result.answer, delivery: result.delivery });
+      } catch (e) {
+        return failure(e);
+      }
+    }),
+  );
+
   server.registerTool(
     "send_invitations",
     {

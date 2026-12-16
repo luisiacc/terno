@@ -626,7 +626,7 @@ const en = {
   "settings.agents.access.organize": "Read and organize",
   "settings.agents.access.organize.hint": "Also archive, mark, categorize, create filters and drafts, and change your calendar's events. Nothing is sent.",
   "settings.agents.access.send": "Read, organize and send",
-  "settings.agents.access.send.hint": "Also send mail, and add mail to categories that forward.",
+  "settings.agents.access.send.hint": "Also send mail, send and answer invitations, and add mail to categories that forward.",
   "settings.agents.apps.looking": "Looking for agent apps…",
   "settings.agents.byHand": "Set up by hand",
   "settings.agents.noCommand": "Windows didn’t say where Terno’s agent command is. Quit Terno from the tray and open it again, then come back here.",

@@ -5,7 +5,7 @@
 
 import type { Attendee, AttendeeAnswer, CalendarEvent } from "@terno/calendar/model";
 import { escapeText, writeIcal } from "@terno/calendar/ical-write";
-import { CALENDAR_GUESTS_MAX, CALENDAR_TITLE_MAX, fold, icsStamp, propLine, type CalendarAnswer, type CalendarGuest, type CalendarInviteState } from "@terno/core";
+import { CALENDAR_GUESTS_MAX, CALENDAR_TITLE_MAX, fold, icsStamp, invitationFingerprint, propLine, type CalendarAnswer, type CalendarGuest, type CalendarInviteState } from "@terno/core";
 import type { EventRecord, EventTimeValue } from "@terno/store";
 import { engineEvent } from "./expand";
 
@@ -172,18 +172,6 @@ export const sameGuests = (a: readonly Guest[], b: readonly Guest[]) => a.length
 const canonical = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canonical(x)])) : v;
 
-/** Two FNV-1a passes over the text: a fixed-length fingerprint (64 bits), whatever the event holds. */
-function hash(text: string): string {
-  let a = 0x811c9dc5;
-  let b = 0x050c5d1f;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193) >>> 0;
-    b = Math.imul(b ^ c, 0x01000193 + 0x9e3779b1) >>> 0;
-  }
-  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
-}
-
 /**
  * What the guests see of a family (its times, repeat and exclusions, title, place, notes, status, each changed occurrence
  * too), as a fingerprint: a change to any of it is an update to send. The user's own alerts and busy aren't theirs.
@@ -192,7 +180,7 @@ export function invitePrint(family: readonly EventRecord[]): string {
   const rows = [...family]
     .sort((a, b) => (a.recurrenceId < b.recurrenceId ? -1 : a.recurrenceId > b.recurrenceId ? 1 : 0))
     .map((e) => ({ r: e.recurrenceId, s: e.start, e: e.end, a: e.allDay, rule: e.rrule, x: e.detail.exdates ?? null, d: e.detail.rdates ?? null, t: e.title, l: e.location, n: e.detail.notes ?? null, st: e.status }));
-  return hash(JSON.stringify(canonical(rows)));
+  return invitationFingerprint(JSON.stringify(canonical(rows)));
 }
 
 /**
@@ -205,7 +193,7 @@ export function familyRevision(family: readonly EventRecord[]): string {
   // and who it went to, and who a cancellation is still owed to: a send elsewhere since changes it (verification #9,
   // round 3 #2)
   const owed = (sent?.parts ?? []).filter((p) => p.kind === "cancel").flatMap((p) => p.to);
-  return hash(invitePrint(family) + JSON.stringify(head ? [guestsOf(head.detail).map((g) => [g.email, g.name]), [...(sent?.to ?? [])].sort(), [...new Set(owed)].sort(), sent?.whole === true] : []));
+  return invitationFingerprint(invitePrint(family) + JSON.stringify(head ? [guestsOf(head.detail).map((g) => [g.email, g.name]), [...(sent?.to ?? [])].sort(), [...new Set(owed)].sort(), sent?.whole === true] : []));
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));

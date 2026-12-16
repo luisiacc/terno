@@ -55,6 +55,8 @@ export type InvitationStatus =
 
 export type InvitationDelivery = "sending" | "sent" | "failed" | "uncertain";
 
+export type InvitationResult = InvitationView & { outcome: "queued" | "submitted" | "unchanged" | "failed" | "unconfirmed" };
+
 export interface InvitationView {
   messageId: number;
   attachmentId: number;
@@ -83,6 +85,23 @@ export interface InvitationView {
   /** how the answer sent from Terno is getting on (null: none sent to this revision) */
   delivery: InvitationDelivery | null;
   opId: string | null;
+}
+
+/** Two FNV-1a passes over the text: a fixed-length fingerprint (64 bits), whatever the event holds. */
+export function invitationFingerprint(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x050c5d1f;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x01000193 + 0x9e3779b1) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+}
+
+/** The exact card an agent saw, including the answer, which can change without a new SEQUENCE. */
+export function invitationRevision(threadId: number, card: InvitationView): string {
+  return invitationFingerprint(JSON.stringify([threadId, card]));
 }
 
 /** An event's revision (RFC 5546 §2.1.5): SEQUENCE first, DTSTAMP the tie-breaker. Negative when `a` is older. */
@@ -175,6 +194,8 @@ export interface ViewInput {
   /** the store's rows for this invitation's event: its key's, and the series' (for a cancellation of all of it) */
   record: InvitationRecord | null;
   seriesRecord: InvitationRecord | null;
+  /** Revisions found while previewing a thread without recording them. */
+  preview?: readonly { uid: string; recurrenceId: string; sequence: number; stamp: string; cancelled: boolean }[];
   /**
    * plan 475 §6.1: the account's Google or Outlook calendar is connected, so an answer is made there (the route's own place), and
    * its copy's answer is the one shown (null: it has none yet). Absent: not connected.
@@ -208,14 +229,25 @@ export function invitationView(i: ViewInput): InvitationView | null {
   const series = i.seriesRecord;
   const newer = (r: InvitationRecord | null) => !!r && compareRevision({ sequence: r.seenSequence, stamp: r.seenStamp }, revision) > 0;
   const cancelledSince = (r: InvitationRecord | null) => !!r && r.cancelled && compareRevision({ sequence: r.seenSequence, stamp: r.seenStamp }, revision) >= 0;
+  const seen = (key: string) => {
+    let newest: NonNullable<ViewInput["preview"]>[number] | undefined;
+    for (const r of i.preview ?? []) {
+      if (r.uid !== inv.uid || r.recurrenceId !== key) continue;
+      const order = newest ? compareRevision(r, newest) : 1;
+      if (order > 0 || (order === 0 && r.cancelled)) newest = r;
+    }
+    return newest;
+  };
+  const newerInThread = seen(event.recurrenceId ?? "");
+  const cancelledInThread = (r: typeof newerInThread) => r?.cancelled && compareRevision(r, revision) >= 0;
   const over = eventOverAt(event);
 
   let status: InvitationStatus;
   if (inv.method === "CANCEL" || event.status === "CANCELLED") status = "cancelled";
   else if (i.ownCopy || organizerEmail === me) status = "organizer";
   else if (i.inTrash) status = "trash";
-  else if (cancelledSince(rec) || (event.recurrenceId !== null && cancelledSince(series))) status = "wasCancelled";
-  else if (newer(rec)) status = "updated";
+  else if (cancelledSince(rec) || cancelledInThread(newerInThread) || (event.recurrenceId !== null && (cancelledSince(series) || cancelledInThread(seen(""))))) status = "wasCancelled";
+  else if (newer(rec) || (newerInThread && compareRevision(newerInThread, revision) > 0)) status = "updated";
   else if (!attendee) status = "notInvited";
   // (RFC 5546 §3.2.2: a request has a DTSTART and a UTC DTSTAMP; without them its revision and its REPLY are guesses)
   else if (!shownEvent(inv) || event.organizers !== 1 || !organizerEmail || !isValidEmail(organizerEmail) || !event.start || !isUtcStamp(event.stamp) || undefinedInstanceZone(inv, event)) status = "unanswerable";

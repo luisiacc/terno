@@ -404,7 +404,7 @@ export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapte
       // Outlook finds the event through the meeting message it came in
       if (!a.messageId) throw new GraphCalendarError("notFound", 404, "invitation");
       const api = graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
-      const { copy: g, series } = await answerOnGraph(host, api, { messageId: a.messageId, occurrenceMs: a.occurrenceMs, answer: a.answer }, signal);
+      const { copy: g, series } = await answerOnGraph(host, api, { messageId: a.messageId, occurrenceMs: a.occurrenceMs, answer: a.answer, beforeSend: a.beforeSend }, signal);
       // Outlook's answer shown at once where its copy is mirrored (the read that follows brings the rest)
       await host.write(async () => {
         if (!host.live()) return;

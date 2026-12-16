@@ -80,6 +80,8 @@ export const AGENT_METHODS: Partial<Record<MethodName, AgentAccess>> = {
   "calendar.undo": "organize",
   // stage 6: telling guests reaches other people, as sending mail does
   "calendar.tellGuests": "send",
+  "invitations.read": "read",
+  "invitations.answer": "send",
   "compose.send": "send",
 };
 
@@ -112,6 +114,8 @@ export function agentRefusal(needed: AgentAccess, method?: string): string {
   // plan 475 stage 6: an event's invitations have no draft to fall back on; the user sends them from the event
   // i18n-ignore: for the agent, which tells the user
   if (method === "calendar.tellGuests") return `Not allowed: sending an event's invitations needs '${AGENT_ACCESS_LABEL.send}' access, which the user hasn't given. Ask the user to open the event in Terno's Calendar and press Send invitations, or to change the access in Terno → Settings → Agents.`;
+  // i18n-ignore: for the agent, which tells the user
+  if (method === "invitations.answer") return `Answering an invitation needs '${AGENT_ACCESS_LABEL.send}' access. Ask the user to answer in Mail or change access in Terno → Settings → Agents.`;
   // i18n-ignore: for the agent, which tells the user
   if (needed === "send") return `Not allowed: sending needs '${AGENT_ACCESS_LABEL.send}' access, which the user hasn't given. Create a draft with create_draft instead and ask the user to review and send it in Terno, or to change the access in Terno → Settings → Agents.`;
   // i18n-ignore: as above

@@ -8,6 +8,8 @@
 // - in the background, every ~15 minutes on the same tick, so an alert set elsewhere still fires;
 // - and nothing at all while Calendar is off or no account is connected.
 
+import { RpcError } from "@terno/core/rpc";
+import type { AttendeeAnswer } from "@terno/calendar/model";
 import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import type { GoogleTokens } from "./google-api";
@@ -16,6 +18,8 @@ import type { CalendarOutbox } from "./outbox";
 
 /** An invitation's answer, made in the account's own calendar (plan 475 §6.1). */
 export interface RemoteAnswer {
+  /** Agents check the current provider response and permission just before notifying the organizer. */
+  beforeSend?(current: AttendeeAnswer | null): Promise<void>;
   /** the invitation's UID */
   uid: string;
   /** the occurrence answered, as an instant (null: the series, or a single event) */
@@ -214,6 +218,7 @@ export class RemoteCalendars {
     try {
       await adapter.answer(this.hostFor(live), accountId, tokens, a, signal);
     } catch (error) {
+      if (error instanceof RpcError) throw error;
       // disconnected (or Calendar turned off) while it went: stopped, as refused
       if (!live()) throw new RemoteAnswerError("refused");
       const f = adapter.failure(error);

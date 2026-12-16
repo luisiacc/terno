@@ -10,6 +10,7 @@ import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createMcpServer } from "./server";
 import type { CalendarEventView } from "@terno/core";
+import { invite } from "@terno/core/ics-fixtures";
 import { msg } from "@terno/store/conformance";
 import { freeSlots } from "@terno/calendar/free";
 import { zonedAt } from "@terno/calendar/zoned";
@@ -242,5 +243,38 @@ describe("plan 475 stage 4: agents in the calendar", () => {
     expect(one.raw).toMatch(/scope 'all'/);
     expect((await call("send_invitations", { eventId: made.json.eventId, cancel: true })).json).toEqual({ cancelled: true, emails: 1 });
     expect((await call("get_event", { eventId: made.json.eventId })).isError).toBe(true);
+  });
+
+  it("reads the invitation in a thread, then answers only that revision with Send and Calendar on", async () => {
+    const bytes = new TextEncoder().encode(invite({ start: ":20390301T100000Z", end: ":20390301T110000Z" }));
+    const { touched: [threadId] } = await backend.store.sync.ingest([msg({
+      accountId: account, from: { name: "Ana Ruiz", email: "ana.ruiz@example.org" },
+      to: [{ email: "sam@example.com", name: "Sam" }], hasAttachments: true,
+      attachments: [{ filename: "invite.ics", mime: "text/calendar", bytes, size: bytes.length }],
+    })], { now: Date.now(), classifier: null, applyFilters: false });
+    await settings({ calendarEnabled: true, agents: { enabled: true, access: "read" } });
+    const read = await call("list_invitations", { threadId });
+    expect(read.json?.invitations).toEqual([expect.objectContaining({
+      canAnswer: true, route: "email", organizer: expect.objectContaining({ email: "ana.ruiz@example.org" }), revision: expect.any(String),
+    })]);
+    const { messageId, revision } = read.json.invitations[0];
+    const args = { threadId, messageId, revision, answer: "accepted", userAskedToSend: "Accept Ana's invitation" };
+    await settings({ agents: { access: "organize" } });
+    expect((await call("answer_invitation", args)).raw).toMatch(/answering.*send/i);
+    await settings({ agents: { access: "send" } });
+    expect((await call("answer_invitation", { ...args, revision: "0".repeat(16) })).raw).toMatch(/changed/);
+    const current = (await app.call("invitations.read", { threadId: threadId! }))[0]!;
+    const { attachmentId, uid, recurrenceId, sequence, stamp } = current;
+    const change = { threadId: threadId!, messageId, attachmentId, uid, recurrenceId, sequence, stamp, answer: "declined" as const };
+    await expect(app.call("invitations.answer", change)).rejects.toMatchObject({ code: "STALE" });
+    const accepted = await call("answer_invitation", args);
+    expect(accepted.json).toMatchObject({ answer: "accepted", route: "email", outcome: "queued" });
+    const refreshed = (await call("list_invitations", { threadId })).json.invitations[0];
+    expect((await call("answer_invitation", { ...args, revision: refreshed.revision })).json?.outcome).toBe("unchanged");
+    await expect(app.call("invitations.answer", { ...change, expectedRevision: revision })).rejects.toMatchObject({ code: "STALE" });
+    expect((await call("answer_invitation", { ...args, answer: "declined" })).raw).toMatch(/changed/);
+    await settings({ calendarEnabled: false });
+    expect((await call("list_invitations", { threadId })).raw).toMatch(/Settings → Calendar/);
+    await expect(app.call("invitations.read", { threadId: threadId! })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });

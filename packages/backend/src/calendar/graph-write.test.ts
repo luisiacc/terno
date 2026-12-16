@@ -389,7 +389,8 @@ describe("changing a connected Outlook calendar (plan 475 stage 3)", () => {
     const threadId = (await t.backend.store.debug.snapshot()).messages.find((x) => x.providerMsgId === "graph-m1")!.threadId as number;
     const v = (await t.client.call("invitations.read", { threadId }))[0]!;
     expect(v).toMatchObject({ route: "outlook-calendar", canAnswer: true });
-    await t.client.call("invitations.answer", { threadId, messageId: v.messageId, attachmentId: v.attachmentId, uid: v.uid, recurrenceId: v.recurrenceId, sequence: v.sequence, stamp: v.stamp, answer: "accepted" });
+    const result = await t.client.call("invitations.answer", { threadId, messageId: v.messageId, attachmentId: v.attachmentId, uid: v.uid, recurrenceId: v.recurrenceId, sequence: v.sequence, stamp: v.stamp, answer: "accepted" });
+    expect(result.outcome).toBe("submitted");
     const answer = t.graph.writes().find((c) => c.path.startsWith("/me/events/inv/"))!;
     expect(answer).toMatchObject({ method: "POST", path: "/me/events/inv/accept", body: { sendResponse: true } });
     await until(async () => (await t.client.call("invitations.read", { threadId }))[0]!.answer === "accepted");
