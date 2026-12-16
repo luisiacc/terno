@@ -658,6 +658,25 @@ describe("as organizer (plan 475 stage 6)", () => {
     expect(await t.client.call("calendar.event", { id: e.id })).toBeNull();
   });
 
+  it("delete and tell guests on an engine with no formatRange (the phone's Hermes): the cancellation still goes, its times joined (Astra's review of stage 5's phone tab, #7)", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 1) }) });
+    const day = await t.save({ draft: await t.draft({ title: "Offsite", guests: guests.slice(0, 1), allDay: true, start: { kind: "date", date: "2027-01-05" }, end: { kind: "date", date: "2027-01-07" } }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    await t.client.call("calendar.tellGuests", { id: day.id });
+    const range = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "formatRange")!;
+    delete (Intl.DateTimeFormat.prototype as Partial<Intl.DateTimeFormat>).formatRange;
+    try {
+      expect(await t.client.call("calendar.tellGuests", { id: e.id, cancel: true })).toEqual({ sent: 1 });
+      expect(await t.client.call("calendar.tellGuests", { id: day.id, cancel: true })).toEqual({ sent: 1 });
+    } finally {
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "formatRange", range);
+    }
+    const [timed, allDay] = (await sends(t)).slice(-2);
+    expect(timed!.text).toContain("9:00 AM – Tuesday, January 5, 2027 at 10:00 AM (Europe/Madrid)");
+    expect(allDay!.text).toContain("Tuesday, January 5, 2027 – Wednesday, January 6, 2027");
+  });
+
   it("a guest's answer, read in the conversation, is kept; one from someone else, or older than what was sent, isn't", async () => {
     const t = await setup();
     const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 2) }) });

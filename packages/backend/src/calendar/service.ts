@@ -4,6 +4,7 @@
 
 import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
+import { formatSpan } from "@terno/calendar/span";
 import { L, tIn } from "@terno/i18n";
 import type { CalendarRecord, CalendarStore, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
 import type { Account } from "@terno/core";
@@ -163,13 +164,14 @@ function inviteWhen(e: Pick<EventRecord, "start" | "end" | "firstMs" | "allDay">
   const endMs = instantOf(e.end) ?? startMs;
   if (e.allDay) {
     const f = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: "UTC" });
-    return endMs - startMs > DAY_MS ? f.formatRange(startMs, endMs - DAY_MS) : f.format(startMs);
+    return endMs - startMs > DAY_MS ? formatSpan(f, startMs, endMs - DAY_MS) : f.format(startMs);
   }
+  // (the phone's Hermes has no formatRange: `formatSpan` joins the ends there, Astra's review of stage 5's phone tab, #7)
   const timeZone = e.start.kind === "zoned" ? e.start.zone : "UTC";
   try {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone, timeZoneName: undefined }).formatRange(startMs, Math.max(startMs, endMs)) + ` (${timeZone})`;
+    return formatSpan(new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone, timeZoneName: undefined }), startMs, Math.max(startMs, endMs)) + ` (${timeZone})`;
   } catch {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone: "UTC" }).formatRange(startMs, Math.max(startMs, endMs)) + " (UTC)";
+    return formatSpan(new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone: "UTC" }), startMs, Math.max(startMs, endMs)) + " (UTC)";
   }
 }
 

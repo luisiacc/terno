@@ -9,6 +9,7 @@
     "./wall": "./src/wall.ts",
     "./free": "./src/free.ts",
     "./zoned": "./src/zoned.ts",
+    "./span": "./src/span.ts",
     "./zone-time": "./src/zone-time.ts",
     "./zones": "./src/zones.ts",
     "./recurrence": "./src/recurrence.ts",
