@@ -282,6 +282,7 @@ const es = {
   "settings.calendar.connect.waiting": "Termina en el navegador…",
   "settings.calendar.connect.done": "Los calendarios de {email} están conectados.",
   "settings.calendar.connect.removed": "Los calendarios de {email} ya no se muestran aquí. Siguen en {provider}.",
+  "settings.calendar.connect.removedKept": { one: "Los calendarios de {email} ya no se muestran aquí. Un evento cambiado aquí aún no había llegado a {provider}: se guarda en tu calendario de Terno.", other: "Los calendarios de {email} ya no se muestran aquí. # eventos cambiados aquí aún no habían llegado a {provider}: se guardan en tu calendario de Terno." },
   "settings.find.words.calendar": "calendario eventos ics importar agenda horario reuniones",
   "app.boundary.saved": "Terno guardó los detalles del error en este equipo.",
   "app.boundary.reference": "Referencia {id}",

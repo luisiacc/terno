@@ -1328,7 +1328,8 @@ export const contract = {
    */
   "calendar.connect": m<import("../calendar").CalendarState>()(z.object({ accountId: id }), { timeoutMs: 300_000 }),
   /** plan 475: stops showing an account's calendars here (they stay at Google or Microsoft); the state after */
-  "calendar.disconnect": m<import("../calendar").CalendarState>()(z.object({ accountId: id })),
+  /** `kept`: events with changes that hadn't reached the provider, kept in a Terno calendar */
+  "calendar.disconnect": m<{ state: import("../calendar").CalendarState; kept: number }>()(z.object({ accountId: id })),
   /** plan 475: this window shows Calendar now (or stopped): its connected calendars are kept up to date while it does */
   "calendar.showing": m<{ ok: true }>()(z.object({ showing: z.boolean() })),
   /** plan 475: an event changed both here and in its provider's calendar: the user's edit sent over theirs, or theirs kept */

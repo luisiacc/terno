@@ -7,6 +7,7 @@ import type { OAuthAdmission, OwnerClaim, OwnerDecision, SecretIntent } from "@t
 import { GOOGLE_CALENDAR_SCOPES, isSignInEnded, microsoftCalendarGranted, microsoftMailGranted, ProviderError, oauthToken, type GmailAccountConfig, type GmailConnectResult, type GmailRenewalProof, type ImapAccountConfig, type MicrosoftConnectResult, type OutlookAccountConfig } from "@terno/mail/portable";
 import type { BackendCore as Backend } from "./core";
 import { oauthClientFor, rememberedClient } from "./oauth-clients";
+import { readCalendarEnabled } from "./settings";
 
 /**
  * A failed live login: the provider's own words when they are Terno's (they
@@ -324,6 +325,13 @@ async function signInAgain(b: Backend, account: Account, flow: AbortController, 
 }
 
 /** Explicit credential changes retain one owner through preparation, durable commit and state publication. */
+/** A sign-in the provider refused (denied, or consent an administrator must give), as each provider's sign-in says it. */
+const CONSENT_REFUSALS: ReadonlySet<string> = new Set(["errors.google.denied", "errors.google.adminPolicy", "errors.microsoft.denied", "errors.microsoft.adminConsent", "errors.microsoft.consentRequired"]);
+function consentRefused(error: unknown): boolean {
+  const key = error instanceof RpcError || error instanceof ProviderError ? error.i18n?.key : undefined;
+  return key !== undefined && CONSENT_REFUSALS.has(key);
+}
+
 /** Plan 475: whether a sign-in's grant holds the calendar (Google's two scopes; Microsoft's Calendars.ReadWrite). */
 export function calendarScopesGranted(method: "google" | "microsoft", scopes: readonly string[]): boolean {
   if (method === "google") return GOOGLE_CALENDAR_SCOPES.every((s) => scopes.includes(s));
@@ -352,8 +360,8 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
     let blob: Uint8Array | undefined;
     let username: string | undefined;
     // plan 475: a mail reconnect of an account whose calendar is connected asks for it again (a new grant holds only
-    // what it asked for)
-    const calendar = ask?.calendar ?? (method !== "password" && b.calendar.remote.grantOf(accountId) === "granted");
+    // what it asked for), unless Calendar is off on this device (Astra's stage 2 review #6)
+    const calendar = ask?.calendar ?? (method !== "password" && b.calendar.remote.grantOf(accountId) === "granted" && (await readCalendarEnabled(b.store)));
     let calendarGranted: boolean | null = null;
     switch (method) {
     case "password": {
@@ -367,7 +375,15 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
     }
     case "google":
     case "microsoft": {
-      const signed = await signInAgain(b, account, flow, method, admission!.expectedSubject, calendar);
+      let signed: Awaited<ReturnType<typeof signInAgain>>;
+      try {
+        signed = await signInAgain(b, account, flow, method, admission!.expectedSubject, calendar);
+      } catch (error) {
+        // the provider refused a mail reconnect that asked for the calendar too (an administrator may block calendars):
+        // the calendar is refused here, so the next try asks for mail alone and mail comes back (Astra's stage 2 review #6)
+        if (calendar && !ask?.required && consentRefused(error)) await b.calendar.remote.setGrant(accountId, "refused");
+        throw error;
+      }
       ({ grant, blob } = signed);
       username = signed.microsoft?.username;
       if (calendar) {

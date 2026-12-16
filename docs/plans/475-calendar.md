@@ -521,6 +521,23 @@ Mail is untouched: every calendar failure is the calendar's own, and the tests p
 - **Settings → Calendar → Account calendars.** It connects and disconnects. Google's and Outlook's are offered only in Dev mode until Google's review is done and each is checked on real accounts. One already connected stays shown, so it can be disconnected.
 - **Owed to the owner:** a check against a real Google account.
 
+### Revisions after the Astra review of stages 2–3 (2026-12-16)
+
+Twelve findings, all fixed, each with a regression test that fails without its fix:
+
+1. **The outbox takes its changes one at a time.** Two at once never write over each other. A push confirms a sent row inside the calendar's serialized write, against the row as it is then.
+2. **An insert whose answer was lost, then edited:** the retry finds Terno's id taken and patches it with the row as it is now. It never adopts the older copy.
+3. **No guests are ever sent.** A patch omits `attendees`. Keep mine, and an occurrence's first change, re-read Google's copy first; one that gained guests or another organizer is taken as Google's and becomes read-only.
+4. **An event moved between calendars leaves its provider id and etag behind.** The push makes new copies before it deletes old ones, so a failed insert leaves the source in place.
+5. **Disconnecting, or a calendar gone at Google, keeps unsent changes.** Changes that hadn't reached the provider are kept as events of a Terno calendar (the account's, else the default; made if there's none). The snack says so.
+6. **A mail reconnect asks for the calendar only while Calendar is on.** If the provider refuses that combined sign-in (denied, admin policy, consent required), the calendar is refused, so the next reconnect asks for mail alone.
+7. **Answering after a disconnect sends nothing.** An answer checks liveness before it patches, and a late refusal never re-creates a grant that was disconnected.
+8. **A cancelled occurrence is never answered or changed.** Only a live one with an etag is. The answered event must list the user as a guest and be organized by someone else.
+9. **Use Google's touches only the conflicted rows.** Each is read back from Google by the push (the outbox's `theirs`). Another occurrence's waiting change still goes.
+10. **A patch leaves untouched settings alone.** It never clears Google's reminders (its defaults, its email reminders) unless they were changed here. A series made single sends `recurrence: []`.
+11. **Removing a mail account removes its provider calendars here.** Unsent changes are kept, as in 5.
+12. **Background reads (about every 15 minutes) run only for an account with a change to send, or an alert in the next day.** An Outlook window bigger than one pass goes on from where it stopped, never from its first page. The progress is kept in memory, so a restart reads from the start. Google's cap (40 pages of 2,500 per sync) is left as it was.
+
 ## Stage 3 as built: Outlook (2026-12-16)
 
 Outlook calendars are mirrored read-only, the same shape as Google's (stage 2). Writes from the UI, op dispatch and invitation answers through Graph are another stage. They stay read-only because `writable` needs `source === "local"`.

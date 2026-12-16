@@ -141,8 +141,9 @@ function ConnectionRow({ connection: c }: { connection: CalendarConnection }) {
   const disconnect = async () => {
     setBusy(true);
     try {
-      useCalendar.setState({ state: await client.call("calendar.disconnect", { accountId: c.accountId }) });
-      snack(t("settings.calendar.connect.removed", { email, provider }));
+      const { state, kept } = await client.call("calendar.disconnect", { accountId: c.accountId });
+      useCalendar.setState({ state });
+      snack(kept ? t("settings.calendar.connect.removedKept", { email, provider, count: kept }) : t("settings.calendar.connect.removed", { email, provider }));
     } catch (e) {
       snack.error(e instanceof Error ? e.message : String(e));
     } finally {

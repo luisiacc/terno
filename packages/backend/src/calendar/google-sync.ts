@@ -32,6 +32,8 @@ export interface GoogleSyncHost {
    * the read leaves them as they are, and keeps its place so it reads that change again once they're sent.
    */
   held?(rows: readonly Pick<EventRecord, "id">[], calendarId: number, remoteId: string | null): Promise<boolean>;
+  /** Removes calendars gone at the provider, changes made here that hadn't reached it kept (service.ts `dropMirrors`); inside `write` */
+  dropMirrors?(going: readonly CalendarRecord[], accountId: number): Promise<number>;
 }
 
 /** Calendar list pages read at most (250 each): far beyond anyone's list, and never a loop. */
@@ -96,12 +98,14 @@ async function applyList(host: GoogleSyncHost, accountId: number, entries: reado
       changed = true;
     }
   }
-  if (whole)
-    for (const c of mine)
-      if (c.remoteId && !listed.has(c.remoteId)) {
-        await store.removeCalendar(c.id);
-        changed = true;
-      }
+  if (whole) {
+    const gone = mine.filter((c) => c.remoteId && !listed.has(c.remoteId));
+    if (gone.length) {
+      if (host.dropMirrors) await host.dropMirrors(gone, accountId);
+      else for (const c of gone) await store.removeCalendar(c.id);
+      changed = true;
+    }
+  }
   return changed;
 }
 
@@ -122,6 +126,8 @@ function inputOf(e: CalendarEvent, g: GoogleEvent, cal: CalendarRecord, zone: st
       ...input.detail,
       ...(e.attendees.length && { attendees: e.attendees.map((a) => ({ email: a.email, name: a.name, answer: a.answer, role: a.role })) }),
       ...(Object.keys(e.extra).length && { google: e.extra }),
+      // the reminders as read: an edit that leaves them alone leaves Google's own as they are (google-push.ts)
+      googleAlerts: input.detail?.alerts ?? [],
     },
   };
 }

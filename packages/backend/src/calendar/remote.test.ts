@@ -10,7 +10,7 @@ const imap = { id: 3, kind: "imap", email: "lee@example.com" } as Account;
 
 const later = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(o: { on?: boolean; accounts?: Account[]; grants?: Record<string, unknown> } = {}) {
+function setup(o: { on?: boolean; accounts?: Account[]; grants?: Record<string, unknown>; background?: (accountId: number) => boolean } = {}) {
   const settings = new Map<string, unknown>(o.grants ? [["calendar.grants", o.grants]] : []);
   let now = 1_000_000;
   let on = o.on ?? true;
@@ -18,7 +18,7 @@ function setup(o: { on?: boolean; accounts?: Account[]; grants?: Record<string, 
   const store = { settings: { get: async (k: string, d: unknown) => (settings.has(k) ? settings.get(k) : d), set: async (k: string, v: unknown) => void settings.set(k, structuredClone(v)) } } as unknown as MailStore;
   const changed = vi.fn(async () => {});
   const tokens = vi.fn(async () => ({ token: async () => "t", invalidate() {} }));
-  const host: RemoteHost = { outbox: new CalendarOutbox(store), store, now: () => now, uuid: () => "u", yieldTurn: async () => void (await later()), write: (fn) => fn(), enabled: async () => on, accounts: async () => accounts, tokens, changed, log() {} };
+  const host: RemoteHost = { outbox: new CalendarOutbox(store), store, now: () => now, uuid: () => "u", yieldTurn: async () => void (await later()), write: (fn) => fn(), enabled: async () => on, accounts: async () => accounts, tokens, changed, dropMirrors: async () => 0, background: async (id) => o.background?.(id) ?? true, log() {} };
   const syncs: { accountId: number; live: () => boolean; release: (r?: { changed?: boolean; more?: boolean } | Error) => void }[] = [];
   const adapter = (provider: "google" | "outlook", accountKind: Account["kind"], refreshScopes: string[] = []): RemoteAdapter => ({
     provider, accountKind, refreshScopes,
@@ -120,6 +120,29 @@ describe("connected calendars (plan 475 stages 2–3)", () => {
     t.remote.tick();
     await later();
     expect(t.syncs).toHaveLength(3);
+  });
+
+  it("in the background, only an account with a change to send or an alert to come is read (Astra's stage 2 review #12)", async () => {
+    const wants = new Set<number>();
+    const t = setup({ background: (id) => wants.has(id) });
+    await t.remote.setGrant(1, "granted");
+    await t.remote.setGrant(2, "granted");
+    for (let i = 0; i < 22; i++) t.remote.tick();
+    await later();
+    expect(t.syncs).toHaveLength(0);
+    wants.add(2);
+    for (let i = 0; i < 22; i++) t.remote.tick();
+    await later();
+    await later();
+    expect(t.syncs.map((s) => s.accountId)).toEqual([2]);
+    t.syncs[0]!.release();
+    await later();
+    // shown: every connected account, whatever it holds
+    t.advance(31_000);
+    t.remote.show("w", true);
+    await later();
+    await later();
+    expect(t.syncs.slice(1).map((s) => s.accountId).sort()).toEqual([1, 2]);
   });
 
   it("a refusal marks only the calendar refused, and nothing is asked of it again until connected anew", async () => {

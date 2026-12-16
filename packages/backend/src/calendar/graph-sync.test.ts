@@ -176,6 +176,21 @@ describe("Outlook calendars, mirrored (plan 475 stage 3)", () => {
     expect(await t.backend.store.calendar.eventByRemote((await t.cal()).id, "o1")).toBeNull();
   });
 
+  it("a window bigger than one pass goes on where it stopped, never from its first page, and sweeps with all it saw (Astra's stage 2 review #12)", async () => {
+    const t = await setup();
+    await syncGraphCalendars(t.host, t.account, "sam@outlook.com", graph({ list: [[DEFAULT]] }).api);
+    const one = (i: number): GraphEvent => ({ ...lunch, id: `e${i}`, iCalUId: `uid-${i}`, changeKey: `ck-${i}`, subject: `Event ${i}` });
+    const pages: Page[] = Array.from({ length: 101 }, (_, i) => (i < 100 ? { items: [one(i)], next: `https://graph.test/v1.0/next${i + 1}` } : { items: [one(i)], delta: "https://graph.test/v1.0/delta1" }));
+    const g = graph({ pages });
+    expect(await syncGraphEvents(t.host, await t.cal(), g.api, { isDefault: true })).toMatchObject({ more: true });
+    expect(g.asked).toHaveLength(100);
+    expect(await syncGraphEvents(t.host, await t.cal(), g.api, { isDefault: true })).toMatchObject({ full: true, more: false });
+    expect(g.asked.at(-1)).toMatchObject({ link: "https://graph.test/v1.0/next100" });
+    expect(g.asked).toHaveLength(101);
+    expect((await t.backend.store.calendar.eventKeys((await t.cal()).id)).length).toBe(101);
+    expect((await t.cal()).sync.deltaLink).toBe("https://graph.test/v1.0/delta1");
+  });
+
   it("Calendar turned off while the last page is written: its delta link isn't kept", async () => {
     const t = await setup();
     await syncGraphCalendars(t.host, t.account, "sam@outlook.com", graph({ list: [[DEFAULT]] }).api);

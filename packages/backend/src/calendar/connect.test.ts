@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
-import type { GmailConnectResult, ProviderRegistry } from "@terno/mail";
+import { ProviderError, type GmailConnectResult, type ProviderRegistry } from "@terno/mail";
+import { L } from "@terno/i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../backend";
 
@@ -97,6 +98,28 @@ describe("connecting a Google calendar (plan 475 stage 2)", () => {
     expect(t.google.asked).toEqual([]);
   });
 
+  it("a mail reconnect the provider refuses for the calendar's sake refuses the calendar, so the next one is mail's alone; Calendar off asks for mail's only (Astra's stage 2 review #6)", async () => {
+    const t = await setup();
+    await t.client.call("calendar.connect", { accountId: t.account.id });
+    // an administrator's policy blocks the calendar: Google refuses the whole sign-in
+    t.connect.mockImplementationOnce(async () => { throw new ProviderError(L("errors.google.adminPolicy"), false); });
+    await expect(t.client.call("accounts.reconnect", { id: t.account.id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(t.connect.mock.calls.at(-1)![0]).toMatchObject({ calendar: true });
+    expect((await t.client.call("calendar.state", {})).connections[0]).toMatchObject({ grant: "refused" });
+    t.grant([MAIL]);
+    t.refreshTo("mail-back");
+    await t.client.call("accounts.reconnect", { id: t.account.id });
+    expect(t.connect.mock.calls.at(-1)![0]).not.toHaveProperty("calendar");
+    expect(new TextDecoder().decode(await t.secret())).toContain("mail-back");
+
+    // connected again, then Calendar turned off on this device: a mail reconnect asks for mail's scopes alone
+    t.grant([MAIL, ...CALENDAR]);
+    await t.client.call("calendar.connect", { accountId: t.account.id });
+    await t.client.call("settings.update", { calendarEnabled: false });
+    await t.client.call("accounts.reconnect", { id: t.account.id });
+    expect(t.connect.mock.calls.at(-1)![0]).not.toHaveProperty("calendar");
+  });
+
   it("a mail reconnect of a connected account asks for the calendar too; granted without it, the calendar is refused and mail reconnects", async () => {
     const t = await setup();
     await t.client.call("calendar.connect", { accountId: t.account.id });
@@ -115,7 +138,8 @@ describe("connecting a Google calendar (plan 475 stage 2)", () => {
     const t = await setup();
     await t.client.call("calendar.connect", { accountId: t.account.id });
     await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "google"));
-    const state = await t.client.call("calendar.disconnect", { accountId: t.account.id });
+    const { state, kept } = await t.client.call("calendar.disconnect", { accountId: t.account.id });
+    expect(kept).toBe(0);
     expect(state.calendars.filter((c) => c.source === "google")).toEqual([]);
     expect(state.connections[0]).toMatchObject({ grant: "none" });
     await t.client.call("settings.update", { calendarEnabled: false });

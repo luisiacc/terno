@@ -36,6 +36,8 @@ async function fakeGoogle() {
   /** the next patch finds the event changed in Google meanwhile (a 412) */
   let raceNextPatch = false;
   let refuse = false;
+  /** the next lookup by UID waits until released */
+  let held: Promise<void> | null = null;
   const stamp = () => `"${++version}"`;
   const read = (req: IncomingMessage) => new Promise<string>((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
   const server: Server = createServer(async (req, res) => {
@@ -52,6 +54,7 @@ async function fakeGoogle() {
     if (refuse && req.method !== "GET") return send(403, { error: { errors: [{ reason: "insufficientPermissions" }] } });
     if (!m[1]) {
       const uid = url.searchParams.get("iCalUID");
+      if (uid !== null && held) { const wait = held; held = null; await wait; }
       return send(200, { items: [...events.values()].filter((e) => uid === null || e.iCalUID === uid), nextSyncToken: `s${version}`, timeZone: "UTC" });
     }
     const box = events.has(decodeURIComponent(m[1])) ? events : expanded;
@@ -83,6 +86,7 @@ async function fakeGoogle() {
     /** an invitation Google put in the calendar (its iCalUID the invitation's UID) */
     add: (e: Record<string, unknown> & { id: string; iCalUID: string }, unchanged = false) => (unchanged ? expanded : events).set(e.id, { status: "confirmed", summary: "Planning", organizer: { email: "ana.ruiz@example.org" }, attendees: guests, start: { dateTime: "2027-03-01T10:00:00Z" }, end: { dateTime: "2027-03-01T11:00:00Z" }, ...e, etag: stamp() }),
     raceNextPatch: () => (raceNextPatch = true),
+    holdLookup: () => { let release!: () => void; held = new Promise((r) => (release = r)); return release; },
     refuse: () => (refuse = true),
   };
 }
@@ -174,6 +178,32 @@ describe("answering a Gmail invitation in its connected Google calendar (plan 47
     expect((await t.read(other)).answer).toBe("declined");
     // the other occurrence keeps its own answer
     expect((await t.read(threadId)).answer).toBe("tentative");
+  });
+
+  it("a cancelled occurrence is never answered, even when Google still lists it among the instances (Astra's stage 2 review #8)", async () => {
+    const t = await setup();
+    t.google.add({ id: "s", iCalUID: "weekly@example.org", recurrence: ["RRULE:FREQ=WEEKLY"] });
+    t.google.add({ id: "s_20270322T100000Z", iCalUID: "weekly@example.org", recurringEventId: "s", status: "cancelled", originalStartTime: { dateTime: "2027-03-22T10:00:00Z" } }, true);
+    await t.connect();
+    const threadId = await t.deliver("m1", invite({ uid: "weekly@example.org", recurrenceId: ":20270322T100000Z", start: ":20270322T100000Z", end: ":20270322T110000Z", attendees: ATTENDEE }));
+    await expect(t.answer(await t.read(threadId), threadId, "accepted")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(t.google.patches()).toEqual([]);
+  });
+
+  it("disconnected while the invitation is looked up: nothing is sent, and the disconnect stands (Astra's stage 2 review #7)", async () => {
+    const t = await setup();
+    t.google.add({ id: "g1", iCalUID: "plan-1@example.org" });
+    await t.connect();
+    const threadId = await t.deliver("m1", invite({ uid: "plan-1@example.org", attendees: ATTENDEE }));
+    const v = await t.read(threadId);
+    const release = t.google.holdLookup();
+    const answering = t.answer(v, threadId, "accepted");
+    await until(async () => t.google.calls.some((c) => c.query.get("iCalUID") !== null));
+    await t.client.call("calendar.disconnect", { accountId: t.account.id });
+    release();
+    await expect(answering).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(t.google.patches()).toEqual([]);
+    expect((await t.client.call("calendar.state", {})).connections[0]).toMatchObject({ grant: "none" });
   });
 
   it("an event changed in Google between the read and the answer is read again and answered once more", async () => {
