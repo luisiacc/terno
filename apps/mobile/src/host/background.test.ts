@@ -15,6 +15,7 @@ function setup(o: { active?: boolean; which?: Which; accounts?: number; check?: 
     boot: vi.fn(),
     opened: o.opened ?? (async () => (o.opens === false ? null : { which: state.which, mailbox })),
     posted: vi.fn(o.posted ?? (async () => (order.push("posted"), true))),
+    alerts: vi.fn(async () => (order.push("alerts"), true)),
     now: () => 1000,
     // iOS granted the refresh at 50_000 on the wall clock (`refresh` below)
     wall: () => o.wall ?? 50_000,
@@ -33,7 +34,10 @@ describe("plan 381 §6: a background check", () => {
     expect(t.port.refreshDone).toHaveBeenCalledWith(1, true);
     expect(t.port.schedule).toHaveBeenCalledWith(REFRESH_EVERY_S);
     // Astra's review, 2 and 11: asked for before anything can stop the check; done only once iOS has the notices
-    expect(t.order).toEqual(["schedule", "check", "posted", "done"]);
+    // plan 475 stage 5: the Calendar's alerts as the check left the calendar are iOS's before it ends (Astra's
+    // verification of the phone tab's fixes, #6: a cold launch never went behind other apps to hand them)
+    expect(t.order).toEqual(["schedule", "check", "alerts", "posted", "done"]);
+    expect(t.deps.alerts).toHaveBeenCalledWith(CHECK_MS);
   });
 
   it("Astra's review, 2: the next is asked for even when the open fails or the check throws", async () => {
@@ -78,6 +82,8 @@ describe("plan 381 §6: a background check", () => {
     t.checks.expired(1);
     await running;
     expect(signal!.aborted).toBe(true);
+    // (iOS ended the task: nothing more is handed)
+    expect(t.deps.alerts).not.toHaveBeenCalled();
   });
 
   it("Astra's review, 11: a check whose notices iOS didn't take in time isn't a finished one", async () => {

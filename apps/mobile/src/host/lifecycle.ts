@@ -31,6 +31,16 @@ export function installLifecycle(): void {
     return engine ? storeFind(engine.store)(ref) : null;
   };
 
+  // plan 475 stage 5: the Calendar's alerts are iOS's while the app is behind other apps, yours' only
+  const alerts = calendarAlerts(port, {
+    open: () => {
+      const m = mailbox.get();
+      return m.engine === "ready" && m.which === "mail" ? m.client : null;
+    },
+    opened: async () => ((await yours()) ? mailbox.get().client : null),
+    log,
+  });
+
   const checks = backgroundChecks(port, {
     active,
     // the open one's; while none is open (a cold launch), the one that will be (`mailbox.json`)
@@ -43,18 +53,9 @@ export function installLifecycle(): void {
       return { which: open.which, mailbox: { hasAccounts: async () => (await store.accounts.list()).length > 0, check: (until, signal) => backend.backgroundCheck({ until, signal }) } };
     },
     posted: (withinMs) => attention.posted(withinMs),
+    alerts: (withinMs) => alerts.checked(withinMs),
     now: () => performance.now(),
     wall: () => Date.now(),
-    log,
-  });
-
-  // plan 475 stage 5: the Calendar's alerts are iOS's while the app is behind other apps, yours' only
-  const alerts = calendarAlerts(port, {
-    open: () => {
-      const m = mailbox.get();
-      return m.engine === "ready" && m.which === "mail" ? m.client : null;
-    },
-    opened: async () => ((await yours()) ? mailbox.get().client : null),
     log,
   });
 
