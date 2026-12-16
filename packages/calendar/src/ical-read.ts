@@ -4,7 +4,7 @@
 // read, events past `maxEvents` are left out, and everything left out is reported.
 
 import { type IcsComponent, type IcsProp, durationParts, icsPerson, parseComponents, stampMs, unescapeText, vtimezoneOffset } from "@terno/core";
-import type { Alert, AlertAction, Attendee, AttendeeAnswer, AttendeeRole, CalendarEvent, EventStatus, EventTime, Person } from "./model";
+import type { Alert, AlertAction, Attendee, AttendeeAnswer, AttendeeRole, CalendarEvent, EventStatus, EventTime, Person, Recurrence } from "./model";
 import { occurrenceKey, wallOf } from "./recurrence";
 import { DAY_MS, formatDate, formatLocal, parseLocal } from "./wall";
 import { zoneTimeline } from "./zone-time";
@@ -103,6 +103,22 @@ function timeList(c: IcsComponent, name: string, zones: ReadonlyMap<string, IcsC
     }
   }
   return out;
+}
+
+/**
+ * A series' rule as a provider gives it, one iCalendar line each (Google's `recurrence`: RRULE, RDATE and EXDATE lines,
+ * RFC 5545 §3.8.5): null when there's none. Other lines, and anything that would break out of one line, are left out.
+ */
+export function recurrenceOf(lines: readonly string[]): Recurrence | null {
+  const kept = lines.filter((l) => typeof l === "string" && !/[\r\n]/.test(l) && /^(RRULE|RDATE|EXDATE)[;:]/i.test(l.trim()));
+  if (!kept.length) return null;
+  const roots = parseComponents(["BEGIN:VEVENT", ...kept.map((l) => l.trim()), "END:VEVENT", ""].join("\r\n"), { maxBytes: 256 * 1024, maxLines: 2000 });
+  const c = roots?.find((x) => x.name === "VEVENT");
+  if (!c) return null;
+  const rrule = prop(c, "RRULE")?.value.trim() || null;
+  const rdates = timeList(c, "RDATE", new Map());
+  const exdates = timeList(c, "EXDATE", new Map());
+  return rrule || rdates.length || exdates.length ? { rrule, rdates, exdates } : null;
 }
 
 /** A time plus a DURATION: its days on the wall clock, its hours as elapsed time (RFC 5545 §3.3.6). */
