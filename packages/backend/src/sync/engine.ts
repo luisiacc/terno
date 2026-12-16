@@ -596,7 +596,15 @@ export class RecordsEngine implements SendsLink {
     this.host.held?.([]);
   }
 
-  private hold(entries: readonly SyncOutboxEntry[], reason: string): void {
+  private async currentEntries(entries: readonly SyncOutboxEntry[]): Promise<SyncOutboxEntry[]> {
+    const queued = await this.host.store.outbox.queued(this.host.acct, entries);
+    const versions = new Map(queued.map((q) => [recKey(q.kind, q.key), q.version]));
+    return entries.filter((e) => versions.get(recKey(e.kind, e.key)) === e.version);
+  }
+
+  private async hold(refused: readonly SyncOutboxEntry[], reason: string): Promise<void> {
+    const entries = await this.currentEntries(refused);
+    if (this.halted || !entries.length) return;
     for (const e of entries) this.held.set(recKey(e.kind, e.key), { kind: e.kind, key: e.key, reason });
     this.host.log("warn", `records sync: ${entries.length} record(s) held (${reason})`);
     this.host.held?.([...this.held.values()]);
@@ -803,6 +811,7 @@ export class RecordsEngine implements SendsLink {
       const touched = new Set<KindAdapter>();
       const waited = new Map<KindAdapter, { key: string; hlc: string }[]>();
       for (const o of chunk) {
+        if (this.halted) throw new Halted();
         const row = before.get(recKey(o.kind, o.key));
         const adapter = this.host.registry.get(o.kind);
         if (!newerClock(o.hlc, row?.hlc)) {
@@ -828,6 +837,7 @@ export class RecordsEngine implements SendsLink {
         }
         await this.flush(touched);
       }
+      if (this.halted) throw new Halted();
       if (writes.length || stashed.length) await this.writePage(writes, [...stashed, this.clock.write()]);
       // plan 420 (revision 6): what waits now, looked at again (a row written meanwhile missed it)
       for (const [adapter, records] of waited) adapter.waited!(records);
@@ -1538,7 +1548,8 @@ export class RecordsEngine implements SendsLink {
       const adapter = this.host.registry.get(kind) ?? null;
       let batch: SyncRecord[] = [];
       const now = this.serverNow();
-      for await (const r of this.mirror(kind)) {
+      const rows = this.mirror(kind);
+      for await (const r of adapter?.reconcileRows?.(rows, now) ?? rows) {
         if (r.holds && !held.has(r.holds)) continue;
         // plan 420 (revision 8): one past its lifetime never goes up again (its expiry runs from its clock)
         if (expired(adapter, r, now)) continue;
@@ -1716,10 +1727,22 @@ export class RecordsEngine implements SendsLink {
           this.host.log("warn", "records sync: records too large or unreadable to push were dropped");
           await this.host.store.outbox.ack(this.host.acct, dropped);
         }
-        if (tooLarge.length) this.hold(tooLarge, "too_large");
+        if (tooLarge.length) await this.hold(tooLarge, "too_large");
         if (!wire.length) break;
+        const finish = [];
+        for (const kind of new Set(sent.map((e) => e.kind))) {
+          const adapter = this.host.registry.get(kind);
+          if (adapter?.publishing) finish.push(await adapter.publishing(sent.filter((e) => e.kind === kind)));
+        }
+        // A queued revision may have folded into its successor while the batch was being sealed.
+        if (finish.length && (await this.currentEntries(sent)).length !== sent.length) {
+          for (const done of finish) await done(null);
+          break;
+        }
+        if (this.halted) return;
         const res = await t.call("records/push", { epoch: this.host.epoch, records: wire }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
         if (res.ok) {
+          for (const done of finish) await done(res.value.seq);
           await this.host.store.outbox.ack(this.host.acct, sent.map((e) => ({ kind: e.kind, key: e.key, version: e.version })));
           this.noteSeq(res.value.seq, writtenOf(res.value));
           this.retryMs = PUSH_RETRY_MS;
@@ -1728,6 +1751,7 @@ export class RecordsEngine implements SendsLink {
           break;
         }
         const f = res.failure;
+        if (f.kind === "clock" || f.kind === "refused") for (const done of finish) await done(null);
         if (f.kind === "clock" && restamps++ < RESTAMPS_MAX) {
           // §5.2: restamped at the server's time, in order, with the mirror's copies and the clock; sent again at once. Plan
           // 420 (Astra's review, 7): only the ones too far ahead, when the server's check names some; the others keep their
@@ -1742,7 +1766,7 @@ export class RecordsEngine implements SendsLink {
         if (f.kind === "refused") {
           // plan 475 stage 5: the calendar's room is full: everything this push carried is held, none of it dropped
           if (f.code === "calendar_full" && sent.every((e) => this.holds(e.kind))) {
-            this.hold(sent, f.code);
+            await this.hold(sent, f.code);
             break;
           }
           if (sent.length > 1) {
@@ -1750,7 +1774,7 @@ export class RecordsEngine implements SendsLink {
             break;
           }
           if (this.holds(sent[0]!.kind)) {
-            this.hold(sent, f.code);
+            await this.hold(sent, f.code);
             break;
           }
           // the server will never take this one as it is (malformed, too large): dropped rather than retried forever
