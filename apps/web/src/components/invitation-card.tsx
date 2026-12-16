@@ -2,8 +2,13 @@ import { invitationKey, invitationLine, pendingKey, type InvitationLine } from "
 import { INVITATION_ANSWERS, type InvitationAnswer, type InvitationView, type MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { CalendarDays } from "@terno/ui/icons";
+import { CalendarDays, Check, Settings2 } from "@terno/ui/icons";
+import { useEffect } from "react";
 import { answerInvitation, useInvitations, useInvitationsRead } from "~/lib/invitations";
+import { offerTip, tipShown, usePendingTip } from "~/lib/tips";
+import { useApp } from "~/state/app";
+import { Tip } from "./tip";
+import { TipPicture, TipRow } from "./tip-picture";
 
 const ANSWER_LABEL = { accepted: "invitation.accept", tentative: "invitation.maybe", declined: "invitation.decline" } as const;
 
@@ -37,7 +42,7 @@ function InvitationCard({ threadId, view: v, line, busy }: { threadId: number; v
     if (next !== answer && !busy) void answerInvitation(threadId, v, next);
   };
   return (
-    <section data-testid="invitation-card" data-status={v.status} aria-label={t("invitation.label")} className="mb-3 border-b border-border pb-2.5 text-sm">
+    <section data-invitation={v.attachmentId} data-testid="invitation-card" data-status={v.status} aria-label={t("invitation.label")} className="mb-3 border-b border-border pb-2.5 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <p data-testid="invitation-when" className="flex min-w-0 items-center gap-2 text-foreground tabular">
           <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -66,7 +71,45 @@ function InvitationCard({ threadId, view: v, line, busy }: { threadId: number; v
           line.overtaken && <p data-testid="invitation-note" className="text-muted-foreground">{line.overtaken}</p>
         )}
       </div>
+      {v.route === "email" && line.canAnswer && <CalendarTip attachment={v.attachmentId} />}
       {line.notes.map((n) => <p key={n} data-testid="invitation-note" className="mt-1 pl-6 text-muted-foreground">{n}</p>)}
     </section>
+  );
+}
+
+function CalendarTip({ attachment }: { attachment: number }) {
+  const off = useApp((s) => s.settings != null && !s.settings.calendarEnabled && s.settings.tips);
+  const target = usePendingTip("calendar-invitation");
+  useEffect(() => {
+    if (!off || tipShown("calendar-invitation")) return;
+    // The reader can mount a folded or offscreen message before its line is visible.
+    const line = document.querySelector(`[data-invitation="${attachment}"]`);
+    if (!line) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry || entry.intersectionRatio < 1) return;
+      observer.disconnect();
+      offerTip("calendar-invitation", attachment);
+    }, { threshold: 1 });
+    observer.observe(line);
+    return () => observer.disconnect();
+  }, [off, attachment]);
+  if (target !== attachment) return null;
+  return (
+    <Tip
+      id="calendar-invitation"
+      anchor={`[data-invitation="${attachment}"]`}
+      ended={!off}
+      reveal={false}
+      side="bottom"
+      title={t("calendar.tip.title")}
+      body={t("calendar.tip.body")}
+      picture={
+        <TipPicture>
+          <TipRow icon={<Settings2 />} label={t("common.settings")} />
+          <TipRow className="ml-4" icon={<CalendarDays />} label={t("settings.tab.calendar")} active />
+          <TipRow className="ml-8" icon={<Check />} label={t("settings.calendar.use")} />
+        </TipPicture>
+      }
+    />
   );
 }

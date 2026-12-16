@@ -258,6 +258,8 @@ const es = {
   "app.boundary.settings": "No se pudo mostrar esta sección",
   "app.boundary.calendar": "No se pudo mostrar el Calendario",
   "settings.tab.calendar": "Calendario",
+  "calendar.tip.title": "Guarda tus invitaciones en Calendario",
+  "calendar.tip.body": "Activa Calendario en Ajustes para ver las invitaciones que aceptes aquí y crear eventos a partir de correos.",
   "settings.calendar.use": "Usar Calendario",
   "settings.calendar.hint": "Tus eventos junto a tu correo, en este Mac. Cambia con ⌘1 y ⌘2. Al desactivarlo se oculta el Calendario y tus eventos se conservan.",
   "settings.calendar.calendars": "Calendarios",

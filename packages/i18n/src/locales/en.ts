@@ -267,6 +267,8 @@ const en = {
   "app.boundary.settings": "This section couldn’t be shown",
   "app.boundary.calendar": "Calendar couldn’t be shown",
   "settings.tab.calendar": "Calendar",
+  "calendar.tip.title": "Keep invitations in Calendar",
+  "calendar.tip.body": "Turn on Calendar in Settings to see invitations you accept here and create events from email.",
   "settings.calendar.use": "Use Calendar",
   "settings.calendar.hint": "Your events beside your mail, on this Mac. Switch with ⌘1 and ⌘2. Turning it off hides Calendar and keeps your events.",
   "settings.calendar.calendars": "Calendars",

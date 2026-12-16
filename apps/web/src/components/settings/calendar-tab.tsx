@@ -10,9 +10,10 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
 import { Upload } from "@terno/ui/icons";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { calendarColor } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
+import { retireTip } from "~/lib/tips";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
@@ -22,6 +23,9 @@ const ICS_MAX = 5 * 1024 * 1024;
 
 export function CalendarTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const state = useCalendarState(settings.calendarEnabled);
+  useEffect(() => {
+    if (settings.calendarEnabled) retireTip("calendar-invitation");
+  }, [settings.calendarEnabled]);
   const accounts = useApp((s) => s.accounts);
   return (
     <div data-testid="calendar-tab">
