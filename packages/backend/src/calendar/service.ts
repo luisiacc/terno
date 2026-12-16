@@ -5,12 +5,13 @@
 import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
-import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
+import type { CalendarRecord, EventInput, EventRecord, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
 import type { Account } from "@terno/core";
-import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand, firstHorizon } from "./expand";
+import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand } from "./expand";
 import { mailLocale } from "../mail-locale";
 import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Gone, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
+import { asRecord, inputOf, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sent, type Shown } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 
@@ -54,69 +55,6 @@ const invalid = () => new RpcError("BAD_REQUEST", L("calendar.refused.invalid"))
 const gone = () => new RpcError("NOT_FOUND", L("calendar.refused.gone"));
 
 const writable = (c: CalendarRecord) => c.source === "local" && (c.access === "owner" || c.access === "writer");
-
-/** The stored event as a save's input (what isn't changing kept as it is). */
-function inputOf(e: EventRecord, now: number): EventInput {
-  return {
-    id: e.id,
-    syncId: e.syncId,
-    calendarId: e.calendarId,
-    remoteId: e.remoteId,
-    uid: e.uid,
-    recurrenceId: e.recurrenceId,
-    start: e.start,
-    end: e.end,
-    allDay: e.allDay,
-    firstMs: e.firstMs,
-    rrule: e.rrule,
-    untilMs: e.untilMs,
-    status: e.status === "unknown" ? undefined : e.status,
-    myAnswer: e.myAnswer === "unknown" ? undefined : e.myAnswer,
-    busy: e.busy,
-    title: e.title,
-    location: e.location,
-    organizer: e.organizer,
-    etag: e.etag,
-    sequence: e.sequence,
-    sourceMessageId: e.sourceMessageId,
-    detail: e.detail,
-    now,
-  };
-}
-
-/**
- * A save's input as the record it will be, for the expander before the store gives it an id. Stand-in ids are distinct
- * (0 a new master, below 0 its overrides): instances are told apart by event, so two sharing one would swap rows.
- */
-function asRecord(input: EventInput, id: number): EventRecord {
-  return {
-    id,
-    syncId: input.syncId,
-    calendarId: input.calendarId,
-    remoteId: input.remoteId ?? null,
-    uid: input.uid,
-    recurrenceId: input.recurrenceId ?? "",
-    start: input.start,
-    end: input.end,
-    allDay: input.allDay,
-    firstMs: input.firstMs,
-    rrule: input.rrule ?? null,
-    untilMs: input.untilMs ?? null,
-    expandedTo: null,
-    status: input.status ?? "confirmed",
-    myAnswer: input.myAnswer ?? null,
-    busy: input.busy !== false,
-    title: input.title,
-    location: input.location ?? null,
-    organizer: input.organizer ?? null,
-    etag: input.etag ?? null,
-    sequence: input.sequence ?? 0,
-    sourceMessageId: input.sourceMessageId ?? null,
-    detail: input.detail ?? {},
-    createdAt: input.now,
-    updatedAt: input.now,
-  };
-}
 
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
 const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
@@ -537,9 +475,9 @@ export class CalendarService {
         return { e, input };
       });
       const saves = inputs.map(({ e, input }) => {
-        if (e.recurrenceId !== "") return this.withInstances(input, [], now, true);
+        if (e.recurrenceId !== "") return withInstances(input, [], now, true);
         const overrides = entry.before.filter((o) => o.recurrenceId !== "" && o.uid === e.uid && o.calendarId === e.calendarId).map((o, i) => ({ ...o, id: -1 - i }));
-        return this.withInstances(input, overrides, now);
+        return withInstances(input, overrides, now);
       });
       await store.writeEvents(saves, remove);
       // let go once it's done (a write that failed keeps it, to try again)
@@ -602,7 +540,7 @@ export class CalendarService {
       const rrule = d.repeat ? ruleOf(d.repeat, start) : null;
       const invited = withGuests(null, detailOf({}));
       const input: EventInput = { syncId: this.host.uuid(), calendarId: cal.id, uid: `${this.host.uuid()}@terno`, start, end, allDay: d.allDay, firstMs: startMs, rrule, untilMs: rrule ? untilOf(rrule, start) : null, ...fields, organizer: invited.organizer, sourceMessageId: d.sourceMessageId ?? null, detail: invited.detail, now };
-      return (await store.writeEvents([this.withInstances(input, [], now)]))[0]!;
+      return (await store.writeEvents([withInstances(input, [], now)]))[0]!;
     }
 
     const target = await store.event(p.id);
@@ -626,7 +564,7 @@ export class CalendarService {
       // the guests are the whole series': one occurrence never changes them (Astra's stage 6 review #5)
       const ownSeries = sender !== null && (series.organizer === null || series.organizer.toLowerCase() === sender.email.toLowerCase());
       if (d.guests !== undefined && ownSeries && !sameGuests(normalGuests(d.guests, guestsOf(series.detail), sender.email), guestsOf(series.detail))) throw new RpcError("BAD_REQUEST", L("calendar.refused.guestsOfAll"));
-      const saves = [this.withInstances(input, [], now, true), this.withInstances(inputOf(series, now), [...others, asRecord(input, -1)], now)];
+      const saves = [withInstances(input, [], now, true), withInstances(inputOf(series, now), [...others, asRecord(input, -1)], now)];
       return (await store.writeEvents(saves))[0]!;
     }
 
@@ -662,22 +600,14 @@ export class CalendarService {
       delete input.id;
       const moves = keep.map((o) => ({ ...inputOf(o, now), calendarId: cal.id, id: undefined, syncId: this.host.uuid() }));
       const fresh = { ...input, syncId: this.host.uuid() };
-      const saves = [this.withInstances(fresh, moves.map((m, i) => asRecord(m, -1 - i)), now), ...moves.map((m) => this.withInstances(m, [], now, true))];
+      const saves = [withInstances(fresh, moves.map((m, i) => asRecord(m, -1 - i)), now), ...moves.map((m) => withInstances(m, [], now, true))];
       return (await store.writeEvents(saves, family.map((e) => e.id)))[0]!;
     }
     const dropped = overrides.filter((o) => !keep.includes(o)).map((o) => o.id);
-    return (await store.writeEvents([this.withInstances(input, keep, now)], dropped))[0]!;
+    return (await store.writeEvents([withInstances(input, keep, now)], dropped))[0]!;
   }
 
   /** A save with its instances: a master's (its overrides' slots left out) up to its first horizon, or an override's own. */
-  private withInstances(input: EventInput, overrides: readonly EventRecord[], now: number, lone = false): EventSave {
-    const me = asRecord(input, input.id ?? 0);
-    const r = lone ? expand(null, [me], -8.64e15, EXPANDED_ALL) : expand(me, overrides, me.firstMs, firstHorizon(me, now));
-    // a rule this build can't expand: its first occurrence alone, never nothing
-    if (!r) return { input, instances: [{ occurrenceKey: "first", startMs: me.firstMs, endMs: Math.max(me.firstMs, instantOf(me.end) ?? me.firstMs), allDay: me.allDay }], expandedTo: EXPANDED_ALL };
-    return { input, instances: r.byEvent.get(me.id) ?? [], expandedTo: lone ? null : r.expandedTo };
-  }
-
   async delete(p: { id: number; occurrenceKey?: string; scope?: CalendarScope }): Promise<{ undo: string | null }> {
     await this.on();
     const undo = await this.serial(async (): Promise<string | null> => {
@@ -699,7 +629,7 @@ export class CalendarService {
         const removed = family.filter((e) => e.recurrenceId === key).map((e) => e.id);
         const others = family.filter((e) => e.recurrenceId !== "" && e.recurrenceId !== key);
         const input = { ...inputOf(master, now), detail: { ...master.detail, exdates } };
-        await store.writeEvents([this.withInstances(input, others, now)], removed);
+        await store.writeEvents([withInstances(input, others, now)], removed);
         // a changed occurrence an invitation made stays gone when its mail is read again (Astra round 4 #6)
         await this.dismiss(family.filter((e) => e.recurrenceId === key));
         return this.remember(family, []);
@@ -762,8 +692,8 @@ export class CalendarService {
         family.map((e) => {
           const sentNow: Sent = { ...s.sent, ops };
           const input = { ...inputOf(e, now), sequence: s.sequence, ...(e === head && { organizer: account.email.toLowerCase(), detail: { ...e.detail, sent: sentNow } }) };
-          if (e.recurrenceId !== "") return this.withInstances(input, [], now, true);
-          return this.withInstances(input, family.filter((o) => o.recurrenceId !== ""), now);
+          if (e.recurrenceId !== "") return withInstances(input, [], now, true);
+          return withInstances(input, family.filter((o) => o.recurrenceId !== ""), now);
         });
       await store.writeEvents(record([]));
       const ops: string[] = [];
@@ -771,7 +701,7 @@ export class CalendarService {
         if (s.removed) ops.push(await this.queueInvite(account, s.removed.to, "cancel", { ...(was?.shown ?? shownNow(head)), location: null, notes: "" }, "CANCEL", s.removed.ics, now));
         if (s.request) ops.push(await this.queueInvite(account, s.request.to.map((g) => g.email), was ? "update" : "invite", { ...shownNow(head), location: head.location, notes: typeof head.detail.notes === "string" ? head.detail.notes : "" }, "REQUEST", s.request.ics, now));
       } catch (error) {
-        await store.writeEvents(ops.length ? record(ops) : family.map((e) => (e.recurrenceId !== "" ? this.withInstances(inputOf(e, now), [], now, true) : this.withInstances(inputOf(e, now), family.filter((o) => o.recurrenceId !== ""), now))));
+        await store.writeEvents(ops.length ? record(ops) : family.map((e) => (e.recurrenceId !== "" ? withInstances(inputOf(e, now), [], now, true) : withInstances(inputOf(e, now), family.filter((o) => o.recurrenceId !== ""), now))));
         throw error;
       }
       await store.writeEvents(record(ops));
@@ -833,7 +763,7 @@ export class CalendarService {
       if (!guests || !live()) return false;
       const now = this.host.now();
       const input = { ...inputOf(head, now), detail: { ...head.detail, guests } };
-      await this.host.store.calendar.writeEvents([this.withInstances(input, family.filter((o) => o.recurrenceId !== ""), now)]);
+      await this.host.store.calendar.writeEvents([withInstances(input, family.filter((o) => o.recurrenceId !== ""), now)]);
       return true;
     });
     if (changed) await this.changed();
@@ -918,7 +848,7 @@ export class CalendarService {
           const mine = (i: EventInput) => keepPersonal(i, byKey.get(i.recurrenceId ?? ""));
           const write = { master: master && mine(master), overrides: overrides.map(mine) };
           if (stored.length && [write.master, ...write.overrides].every((i) => !i || sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
-          await this.writeSeries(write.master, write.overrides, stored, now);
+          await writeSeries(this.host.store, write.master, write.overrides, stored, now);
           added += taken;
         } catch {
           skipped += parts.length;
@@ -929,21 +859,6 @@ export class CalendarService {
     });
     if (result.added) await this.changed();
     return result;
-  }
-
-  /**
-   * A series read from a file or an invitation, written over what's stored of it (by calendar, UID and RECURRENCE-ID): the
-   * master expanded around the slots of every change it has, stored ones as well as read ones (a stored one stays); a lone
-   * change re-expands the stored master.
-   */
-  private async writeSeries(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number, dropped: readonly number[] = []): Promise<void> {
-    const storedMaster = stored.find((e) => e.recurrenceId === "") ?? null;
-    const read = new Set(overrides.map((o) => o.recurrenceId));
-    const slots = [...overrides.map((o, i) => asRecord(o, -1 - i)), ...stored.filter((e) => e.recurrenceId !== "" && !read.has(e.recurrenceId))];
-    const series = master ?? (storedMaster?.rrule ? inputOf(storedMaster, now) : null);
-    const saves = series ? [this.withInstances(series, slots, now)] : [];
-    saves.push(...overrides.map((o) => this.withInstances(o, [], now, true)));
-    await this.host.store.calendar.writeEvents(saves, dropped);
   }
 
   // ───────────────────────────── invitations ─────────────────────────────
@@ -1045,7 +960,7 @@ export class CalendarService {
       const times = plan.exclude.map(timeOfKey).filter((t) => t !== null);
       master = { ...master, detail: { ...master.detail, exdates: [...(Array.isArray(master.detail?.exdates) ? (master.detail.exdates as EventTimeValue[]) : []), ...times] } };
     }
-    if (master || plan.overrides.length) await this.writeSeries(master, plan.overrides, stored.filter((e) => !plan.drop.includes(e.id)), now, plan.drop);
+    if (master || plan.overrides.length) await writeSeries(this.host.store, master, plan.overrides, stored.filter((e) => !plan.drop.includes(e.id)), now, plan.drop);
     if (plan.patches.length && live()) await store.writeEvents(plan.patches.map((input) => ({ input, instances: "keep" as const, expandedTo: stored.find((e) => e.id === input.id)?.expandedTo ?? null })));
     if (plan.remember.length && live()) await this.rememberGone(plan.remember.map((r) => ({ calendarId, uid, ...r })), live);
     const n = (master ? 1 : 0) + plan.overrides.length + plan.patches.length + plan.drop.length;
