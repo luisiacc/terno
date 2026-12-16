@@ -233,14 +233,20 @@ export function electronEnv({ base = process.env, profile, log, mode, keys, cloc
  * demo mailbox's database after its AI preparation, What matters' readers' queues emptied, so every launch, the capture's
  * and a rater's, opens on the same feed and reads nothing in the background. Only its database files are copied.
  */
+/**
+ * The style a fresh profile opens in (core's DEFAULT_DESIGN: Atelier since plan 358). A launch in any other style sets it
+ * on a first launch; before this named it, a "lumen" launch skipped that and was rated in Atelier.
+ */
+export const FRESH_DESIGN = "atelier";
+
 export function seedProfile(profile, seed) {
-  // the seed's own look would be every capture's: it must be Lumen in its own colors, light and dark following the
-  // system, as a fresh profile starts (each style's first launch then picks its style, as on a fresh profile)
+  // the seed's own look would be every capture's: it must be a fresh profile's (FRESH_DESIGN in its own colors), light and dark
+  // following the system (each style's first launch then picks its style, as on a fresh profile)
   const db = new DatabaseSync(join(seed, "terno.db"), { readOnly: true });
   let app;
   try { app = JSON.parse(db.prepare("SELECT value_json FROM settings WHERE key = 'app'").get()?.value_json ?? "{}"); } finally { db.close(); }
-  const look = { design: app.design ?? "lumen", lightTheme: app.lightTheme ?? "design", darkTheme: app.darkTheme ?? "design" };
-  if (look.design !== "lumen" || look.lightTheme !== "design" || look.darkTheme !== "design") throw new Error(`the seed's look isn't a fresh profile's (Lumen in its own colors): ${JSON.stringify(look)}`);
+  const look = { design: app.design ?? FRESH_DESIGN, lightTheme: app.lightTheme ?? "design", darkTheme: app.darkTheme ?? "design" };
+  if (look.design !== FRESH_DESIGN || look.lightTheme !== "design" || look.darkTheme !== "design") throw new Error(`the seed's look isn't a fresh profile's (${FRESH_DESIGN} in its own colors): ${JSON.stringify(look)}`);
   mkdirSync(profile, { recursive: true });
   for (const f of readdirSync(seed)) if (/^terno\.db(\.(search|contacts))?$/.test(f)) copyFileSync(join(seed, f), join(profile, f));
 }
@@ -297,8 +303,8 @@ export async function launch({ design = "lumen", dark = false, width = 1440, hei
   let opened;
   try {
     opened = await open();
-    if (design !== "lumen" || mode) {
-      if (design !== "lumen") await setDesign(opened.page, design);
+    if (design !== FRESH_DESIGN || mode) {
+      if (design !== FRESH_DESIGN) await setDesign(opened.page, design);
       // the window's first paint asks for sender icons before they're turned off; on real models the log starts once
       // they are, before Pro AI (and its keys) is on
       if (mode) await setUpAi(opened.page, mode, stub?.url, () => rmSync(log, { force: true }));

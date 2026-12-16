@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { aiMode, netProblems } from "./harness.mjs";
+import { DEFAULT_DESIGN } from "../../packages/core/src/themes";
+import { aiMode, FRESH_DESIGN, netProblems } from "./harness.mjs";
 import { briefFor } from "./sets.mjs";
 
 const dir = mkdtempSync("/tmp/net-check-");
@@ -99,5 +100,11 @@ describe("the AI brief follows the round's models (plan 161, Codex review)", () 
     expect(stub).not.toContain("real AI models");
     expect(stub).not.toContain("ai: true");
     expect(stub).toContain('ai: "stub"');
+  });
+});
+
+describe("the style a launch is rated in", () => {
+  it("knows the style a fresh profile opens in, so a launch in any other style picks its own (a Lumen launch was Atelier)", () => {
+    expect(FRESH_DESIGN).toBe(DEFAULT_DESIGN);
   });
 });
