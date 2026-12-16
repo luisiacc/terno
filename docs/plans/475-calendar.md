@@ -828,7 +828,7 @@ Astra reviewed the phone Calendar tab and the editing logic it shares with the d
 **Open:**
 - Not run in a simulator, as the brief said. The swipe, the background behaviour and the alerts on a device are unchecked.
 - Not run: the desktop's e2e (`calendar.spec.ts`), a Codex review of this series, and the UI rating.
-- Switching to the sample mail cancels every pending notification (`port.cancel()`, plan 381). The backend still counts the alerts it handed as iOS's, so an alert that comes due while the sample mail is open goes unsaid. This was the case before this series.
+- ~~Switching to the sample mail cancels every pending notification (`port.cancel()`, plan 381).~~ Corrected in the next section: `port.cancel()` only cancels the background refresh request.
 - A handed alert whose event moved still shows at its old moment on iOS until the next hand-off, which follows the change while the app is away. The backend says the new one.
 
 
@@ -885,3 +885,69 @@ There's no migration.
 - A `w:` mark for a calendar that never arrives stays. It is one key per event family.
 - Open item 1 above (a silent member blocks compaction) is unchanged.
 - The Codex review of stage 5 is still owed.
+||||||| parent of 0f0a95da1 (docs(plans): plan 475, revisions after Astra's verification of the phone tab's fixes (and port.cancel() corrected: it cancels only the background refresh request))
+
+
+## Revisions after Astra's verification of the phone tab's fixes (2026-12-16)
+
+Astra checked the fixes above: eight held and nine findings remained, most reproduced on the real backend or client. Each was checked against the code first, and all nine held. Each fix has a test that fails without it (mutation-checked: the fix reverted, the test seen failing, the fix put back).
+
+**The shared editing logic** (`client/calendar/editing.ts`, so the desktop's inspector too):
+
+1. **"Only this one" could move an occurrence onto another.** Example: March 8 open, and another device makes it weekly from March 1. The editor took March 8's key but merged the series' fields, so it showed March 1's times. A rename then made two March 1s and removed March 8.
+   - Now a series reached with no occurrence key is shown as the occurrence nearest the time that was shown. That occurrence is read in its own times (`calendar.event` with the key) before its fields are merged (`placed`).
+   - The same applies when an event is opened, or moved on the grid, from a list read before it was made repeating. `openInstance` takes the instance's `startMs`, and the selection follows the occurrence it found.
+   - Before, "Only this one" failed for good in that case.
+3. **What was typed could be dropped silently.** Example: notes typed while the event was writable, then a reread made it read-only. `unsaved()` said no, and closing let the notes go.
+   - `unsavedIn` now compares what's typed whether or not the event can be changed. Titles are trimmed, and an emptied location or note counts as none, so an untouched read-only event (the #6 case) still closes at once.
+   - `strandedIn` names the case where the event is read-only and something typed is still there. Leaving keeps it open, and nothing is saved.
+   - The inspector and the event sheet both say: "This event can’t be changed here any more, so what you typed can’t be saved. Discard it to see the event as it is now." The notice has a **Discard what I typed** button (`discardTyped`), and the strings are in en and es. On the phone the notice is scrolled into sight.
+   - The fields keep showing what was typed until it's discarded.
+
+**Coming back** (#2): the open event is now read again as soon as the Calendar runs again: the phone back in front (`calendarRunning`), and the desktop's surface shown again (`useCalendarRunning`). Before, it was read again only on the next `calendar` event, so a change made elsewhere while the sheet sat behind other apps was saved over by the next edit. What was typed stays, as with any reread.
+
+**The desktop's space** (#7):
+- The window's accounts are now compared as they are (`spaceKey`), not by space id, in one module-level subscription that runs whether or not Calendar is shown. That catches another space chosen from Mail, and an account taken out of the active space.
+- When they change, another space's events and any selection among them go at once (`rescoped`: pruned, then read if the surface is up), and an open event outside them is saved and closed.
+- The engine also drops them as it starts. A surface shown again never paints them, even when its first read fails.
+- `useScopedCalendars` follows the same key.
+
+**Alerts:**
+
+4. **A wake's look could swallow a pending alert** (`service.ts`). Example: a look running before `takeBack` skipped an alert iOS still held, as iOS's, but moved `alertedUpTo` past it. Taken back, that alert was then said by nobody.
+   - `takeBack` now passes what iOS still held to `alertsNow` as owed, by id and moment.
+   - An owed alert is said when it comes due, apart from that watermark. The look reaches back to the earliest owed moment, within the 30 minutes an alert may be late.
+   - Nothing already said is said again.
+5. **A change during the first hand-off was missed** (`host/calendar-alerts.ts`). The calendar's changes are now heard before the hand-off reads, so a change while it reads or posts brings one more after it.
+6. **Background refreshes and replacement** (`host/calendar-alerts.ts`, `host/background.ts`, `host/lifecycle.ts`):
+   - **A refresh hands off too.** It hands the alerts to iOS as its check ends, within the check's time (`checked(withinMs)`), and before iOS hears the task is over. This covers warm and cold launches; a cold launch for a refresh never went behind other apps, so this is also where it starts listening. Nothing is handed once iOS has ended the task.
+   - **A hand-off replaces the last in place.** Only the requests it leaves out are taken away. The rest are posted again under the same ids, which iOS replaces in place (`UNNotificationRequest`'s identifier). A phone suspended mid-way now keeps every alert still to come, where it had removed them all before posting.
+   - No Swift changed.
+
+**The phone tab** (#8): Day showing tomorrow got no now line after midnight. `useNowLine` now takes the strip's `today` and starts again when it moves.
+
+**The plan** (#9): the open item above said switching to the sample mail cancels every pending notification. It doesn't:
+- `port.cancel()` only cancels the background refresh request (`LifecycleCenter.cancel`, `BGTaskScheduler`).
+- `attention.clear()` only takes away delivered notifications.
+- Calendar alerts already handed stay with iOS and show at their time, which is what yours' backend counts on.
+
+What does happen: while the sample mail is open, yours' engine is stopped and nothing is handed. An alert of yours that comes due then is said when yours opens again, if that's within half an hour, and not at all after that.
+
+**Also:** the phone's worker bundles were built again, because the catalog has new strings.
+
+**Tests:**
+- Unit tests in `client/calendar/editing.test.ts` and `engine.test.ts`, `web/src/calendar/state.test.ts`, `backend/calendar/service.test.ts`, `mobile/src/lib/calendar.test.ts` and `calendar-shown.test.tsx`, and `mobile/src/host/calendar-alerts.test.ts` and `background.test.ts`.
+- `e2e/calendar.spec.ts` has a new scenario: notes kept and said in an event that turns read-only, closing keeps them, and Discard lets them go. Screenshots were looked at in light and dark, and axe is clean in both.
+
+**Tests run:**
+- Unit tests: `client/calendar`, `web/src/calendar`, `backend/src/calendar`, `mobile/src/lib`, `mobile/src/host`, the worker-bundle check and `packages/i18n`. 1,038 of 1,039 pass. The one failure is `i18n/scan.test.ts`, on `apps/site/src/copy` strings this series didn't touch.
+- Typecheck: client, backend, web, mobile and i18n.
+- oxlint on every changed file.
+- `calendar.spec.ts` passes on the desktop build.
+
+**Open:**
+- Not run in a simulator, as the brief said. The discard notice on the phone, a refresh's hand-off, and the in-place replacement on a device are unchecked.
+- No Codex review of this series, and no UI rating for the new notice.
+- An event made repeating elsewhere with no occurrence near the time that was shown (moved far away at the same time) still has no key. Its "Only this one" is refused by the backend, as before; "All" works.
+- The discard notice offers no copy of what was typed. The fields show it, but disabled fields on the desktop can't be selected.
+
