@@ -5,8 +5,8 @@
 // (plan 282) on its seed.
 // `--screens people` shoots People (plan 281), on the local stand-in unless `--ai real`; `--screens council`, plans
 // 433–435's composer lines and Send later switch, on their seed; `--screens asktask`, Ask doing tasks
-// (plan 446), on the stand-in only.
-//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask] [--ai real|stub]
+// (plan 446), on the stand-in only; `--screens calendar`, Calendar (plan 475) on its seed.
+//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask|calendar] [--ai real|stub]
 import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -775,6 +775,92 @@ async function councilPass(design, mode, dir) {
 }
 
 /**
+ * Plan 475: Calendar, on its seed (calendar-seed.ts) at the rating's instant: Calendar is on, so the sidebar's switch
+ * opens it (⌘2) on the week of Thursday 22 October. The week at rest (and in 1100x700); the launch review opened, its
+ * guests and their answers in the inspector; a new event (c) being named, its title typed and not yet kept (cleared and
+ * left after the shot, so nothing is added); Day, Month and List by their keys; Settings → Calendar.
+ */
+async function calPass(design, mode, dir) {
+  const { app, page, close } = await launch({ design, dark: mode === "dark", clock: true });
+  const surface = page.getByTestId("calendar-surface");
+  const events = page.getByTestId("calendar-event");
+  const inspector = page.getByTestId("calendar-inspector");
+  const still = async () => {
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || !(Number(a.effect?.getComputedTiming().endTime) <= 1000)));
+    await page.waitForTimeout(400);
+  };
+  const noSnacks = async () => {
+    for (const x of await page.getByTestId("snack-close").all()) if (await x.isVisible()) await x.click({ timeout: 2000 }).catch(() => {});
+    await page.getByTestId("snack").first().waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+  };
+  const s = async (name, { small = false } = {}) => {
+    await noSnacks();
+    await still();
+    await shot(page, `${name}-${mode}`, dir);
+    if (!small) return;
+    await resize(app, 1100, 700);
+    await page.waitForFunction(() => innerWidth === 1100);
+    await still();
+    await shot(page, `${name}-small-${mode}`, dir);
+    await resize(app, 1440, 900);
+    await page.waitForFunction(() => innerWidth === 1440);
+    await still();
+  };
+  /** a view by its key, from the grid (no field focused) */
+  const view = async (key, testId) => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(key);
+    await page.getByTestId(testId).waitFor();
+    await events.first().waitFor();
+  };
+  try {
+    await page.getByTestId("surface-switch").waitFor();
+    await page.keyboard.press("Meta+2");
+    await surface.waitFor();
+    await page.getByTestId("calendar-time-grid").waitFor();
+    await events.filter({ hasText: "Launch review" }).waitFor();
+    await s("k01-week", { small: true });
+
+    // the launch review: its guests' answers, the invitations as sent (the seed's send leaves the outbox once the app runs)
+    await events.filter({ hasText: "Launch review" }).click();
+    await inspector.getByTestId("calendar-guest-answers").waitFor();
+    await inspector.locator("[data-testid=calendar-invites][data-state=sent]").waitFor({ timeout: 30_000 });
+    await s("k02-event-inspector");
+
+    // a new event, named and not yet kept
+    await inspector.getByTestId("calendar-inspector-close").click();
+    await inspector.waitFor({ state: "detached" });
+    await page.keyboard.press("c");
+    const title = page.getByTestId("calendar-title");
+    await title.waitFor();
+    await page.keyboard.type("Coffee with Isla");
+    await s("k03-new-event");
+    await title.fill("");
+    await title.press("Escape");
+    await inspector.waitFor({ state: "detached" });
+
+    await view("d", "calendar-time-grid");
+    await page.getByTestId("calendar-day-head").nth(1).waitFor({ state: "detached" });
+    await s("k04-day");
+    await view("m", "calendar-month");
+    await s("k05-month");
+    await view("l", "calendar-agenda");
+    await s("k06-list");
+    await view("w", "calendar-time-grid");
+
+    await page.keyboard.press("Meta+,");
+    await page.getByTestId("tab-calendar").click();
+    await page.getByTestId("calendar-list").waitFor();
+    await s("k07-settings");
+    await page.keyboard.press("Escape");
+  } catch (error) {
+    await page.screenshot({ path: join(dir, `FAILED-${mode}.png`) }).catch(() => {});
+    throw error;
+  } finally { await close(); }
+}
+
+/**
  * Plan 446: what Ask is given to do, fixed, so every round asks the same. Each reaches its state on the demo mailbox as
  * it is: Ricardo Flores writes from two addresses (the typo offers both), Isla Shah is two people and is written to from
  * three accounts, she sent two sprint plannings, Henry Haddad is written to from three accounts, "Tickets for the game"
@@ -937,10 +1023,10 @@ const args = process.argv.slice(2);
 const set = screensFlag(args);
 const ai = aiFlag(args, set);
 const [design, dir, only] = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--screens" && args[i - 1] !== "--ai");
-if (!design || !dir) throw new Error("usage: capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway] [--ai real|stub]");
+if (!design || !dir) throw new Error("usage: capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask|calendar] [--ai real|stub]");
 try {
   mkdirSync(dir, { recursive: true });
-  for (const mode of only ? [only] : ["light", "dark"]) await (set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : set === "asktask" ? askTaskPass(design, mode, dir) : pass(design, mode, dir));
+  for (const mode of only ? [only] : ["light", "dark"]) await (set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : set === "asktask" ? askTaskPass(design, mode, dir) : set === "calendar" ? calPass(design, mode, dir) : pass(design, mode, dir));
   // every file of the set, or the capture failed
   const missing = shotFiles(set).filter((f) => (!only || f.endsWith(`-${only}.png`)) && !existsSync(join(dir, f)));
   if (missing.length) throw new Error(`capture ${set} is missing ${missing.join(", ")}`);

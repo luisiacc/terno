@@ -49,6 +49,13 @@ const COUNCIL_SHOTS = ["c01-replied", "c02-quote", "c03-attachment", "c04-file-o
 export const ASKTASK_SMALL = ["t01-progress", "t02-choice-person", "t05-draft-landed"];
 const ASKTASK_SHOTS = ["t01-progress", "t02-choice-person", "t03-choice-from", "t04-choice-source", "t05-draft-landed", "t06-reminder-undo", "t07-ready-row", "t08-declined"];
 
+/**
+ * Plan 475: Calendar, from a seed (apps/backend-dev/src/calendar-seed.ts): the week at rest, an event with guests open in
+ * the inspector, a new event being named, Day, Month, List and Settings → Calendar. ◆ also in 1100x700 (`-small`).
+ */
+export const CALENDAR_SMALL = ["k01-week"];
+const CALENDAR_SHOTS = ["k01-week", "k02-event-inspector", "k03-new-event", "k04-day", "k05-month", "k06-list", "k07-settings"];
+
 export const SETS = {
   everyday: {
     brief: "brief.md",
@@ -79,6 +86,11 @@ export const SETS = {
     brief: "brief-council.md",
     screens: ["before_send", "file_offer", "send_unless_reply"],
     shots: COUNCIL_SHOTS.flatMap((s) => (COUNCIL_SMALL.includes(s) ? [s, `${s}-small`] : [s])),
+  },
+  calendar: {
+    brief: "brief-calendar.md",
+    screens: ["calendar_week", "event_inspector", "calendar_day_month", "calendar_list", "calendar_settings"],
+    shots: CALENDAR_SHOTS.flatMap((s) => (CALENDAR_SMALL.includes(s) ? [s, `${s}-small`] : [s])),
   },
   asktask: {
     brief: "brief-asktask.md",

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { aiProblems, belowBar, DESIGNS, FACETS, missingShots, modelsLine, RATERS, reportProblems, roundSet, SCREENS, verdict } from "./gate.mjs";
 import { runRecord } from "./harness.mjs";
 import { PRO_ROUTING } from "./keys.mjs";
-import { briefFor, SETS, shotFiles } from "./sets.mjs";
+import { briefFor, SETS, shotFiles, usesAi } from "./sets.mjs";
 
 function report(score = 9, screens: readonly string[] = SCREENS) {
   return {
@@ -87,6 +87,20 @@ describe("plan 161: a round rates the set it froze", () => {
     expect(() => roundSet({ set: "lunch" })).toThrow("unknown set");
     // a round with a set can't drop its evidence list, or thin it, and pass
     for (const shots of [undefined, null, [], shotFiles("ai").slice(2)]) expect(() => roundSet({ set: "ai", screens: AI, shots })).toThrow("shots aren't the ai set's");
+  });
+
+  it("every set's brief is in the folder and names each screen its raters score", () => {
+    for (const set of Object.values(SETS)) {
+      const brief = readFileSync(join(import.meta.dirname, set.brief), "utf8");
+      expect(set.screens.filter((s) => !brief.includes(`\`${s}\``))).toEqual([]);
+    }
+  });
+
+  it("plan 475: Calendar's set rates its five screens without AI, its week also in 1100x700", () => {
+    expect(SETS.calendar.screens).toEqual(["calendar_week", "event_inspector", "calendar_day_month", "calendar_list", "calendar_settings"]);
+    expect(usesAi("calendar")).toBe(false);
+    expect(shotFiles("calendar")).toEqual(expect.arrayContaining(["k01-week-small-light.png", "k01-week-small-dark.png", "k07-settings-dark.png"]));
+    expect(shotFiles("calendar")).toHaveLength(16);
   });
 
   it("the round's evidence is whole: every frozen shot, for every style", () => {

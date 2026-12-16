@@ -91,6 +91,28 @@ pnpm ui:gate /tmp/terno-scratch/rating/asktask-r01
 node scripts/ui-rating/capture.mjs lumen /tmp/shots --screens asktask   # the shots alone
 ```
 
+## The Calendar set (plan 475)
+
+Calendar gets a set of its own, `--screens calendar`: five screens, eight states, with `brief-calendar.md`. No AI.
+
+| Screen | Shots | State |
+|---|---|---|
+| `calendar_week` | `k01-week` ◆ | the week of the rating's instant at rest, opened from Mail with ⌘2 |
+| `event_inspector` | `k02-event-inspector`, `k03-new-event` | the launch review open in the inspector (three guests, the invitations sent, two answered); a new event made with `c`, its title typed and not yet kept |
+| `calendar_day_month` | `k04-day`, `k05-month` | Day and Month by their keys |
+| `calendar_list` | `k06-list` | List |
+| `calendar_settings` | `k07-settings` | Settings → Calendar |
+
+◆ also at 1100x700 (`-small`). `scripts/ui-rating/capture.mjs` (`calPass`) holds the states. The new event's title is cleared and left after its shot, so nothing is added.
+
+Every launch starts from a seed (`--seed`, default `/tmp/terno-scratch/rating/calendar-seed`): the desktop's demo mailbox as its first launch makes it (the demo edition, AI off), with Calendar on and a month of events around the rating's instant, read on its clock as Put away's are. The demo's two IMAP accounts give the two Terno calendars, in their accounts' colors. The week holds timed and all-day events (one over three days, one repeating yearly), an overlapping pair, the weekday stand-up (a repeating event) and the launch review with guests, its invitations sent through stage 6's own send and two answers read as their REPLYs are. Every event goes through the backend's `CalendarService`, as the app's own calls do. Make the seed again whenever the store's schema changes:
+
+```sh
+pnpm --filter @terno/backend-dev exec tsx src/calendar-seed.ts --out /tmp/terno-scratch/rating/calendar-seed
+pnpm ui:rate --screens calendar --out /tmp/terno-scratch/rating/calendar-r01
+pnpm ui:gate /tmp/terno-scratch/rating/calendar-r01
+```
+
 ## What's scored
 
 Each screen gets an overall and eleven facets. Each facet has a score and `improve`, the specific change that would raise it, so a low number always says what to do.
