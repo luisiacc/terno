@@ -33,8 +33,8 @@ describe("plan 419 §3: the Mail menu", () => {
     expect(sections[1]!.rows.map((r) => r.key)).toEqual(["inbox", "sent", "drafts", "starred", "archive", "spam", "trash"]);
     expect(sections[1]!.rows.find((r) => r.key === "spam")).toMatchObject({ count: 6, open: { view: "spam" } });
     expect(sections[2]!.rows).toMatchObject([{ key: "tab:social", label: "Social", count: 3, open: { view: "inbox", tab: "social" } }]);
-    // a category's list is all its mail, archived too (Astra's step 2 review, 1)
-    expect(sections[3]!.rows).toMatchObject([{ label: "Bills", mark: "lime", count: 4, open: { view: "all", categoryId: "9" } }]);
+    // plan 483: a category's list is its Inbox, as the desktop's (archived mail leaves it)
+    expect(sections[3]!.rows).toMatchObject([{ label: "Bills", mark: "lime", count: 4, open: { view: "inbox", categoryId: "9" } }]);
   });
 
   it("one account chosen: it's ticked, its numbers, no Social for an account without the tab", () => {

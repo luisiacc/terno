@@ -119,13 +119,13 @@ export function menuSections(m: MenuInput): MenuSection[] {
     labels.push({ kind: "box", key: `tab:${tab}`, label: t(label), icon: tab === "social" ? "social" : "otherMail", mark: null, count, unread: true, open: { view: "inbox", title: t(label), tab } });
   }
   if (labels.length) sections.push({ key: "labels", title: t("mobile.mail.menu.labels"), rows: labels });
-  // the categories: a category's list is all its mail, archived too, as the desktop's (Astra's step 2 review, 1)
+  // the categories: a category's list is its Inbox, as the desktop's (plan 483: archived mail leaves it; its count is the Inbox's)
   const categories = [...m.categories].sort((a, b) => a.position - b.position);
   if (categories.length)
     sections.push({
       key: "categories",
       title: t("sidebar.categories"),
-      rows: categories.map((c) => ({ kind: "box", key: `c:${c.id}`, label: c.name, icon: null, mark: c.color, count: counts.categoryUnread[c.id] ?? 0, unread: true, open: { view: "all", title: c.name, categoryId: String(c.id) } })),
+      rows: categories.map((c) => ({ kind: "box", key: `c:${c.id}`, label: c.name, icon: null, mark: c.color, count: counts.categoryUnread[c.id] ?? 0, unread: true, open: { view: "inbox", title: c.name, categoryId: String(c.id) } })),
     });
   if (scope.accounts.some((a) => m.folders.some((f) => f.accountId === a.id))) sections.push({ key: "folders", title: null, rows: [{ kind: "folders", key: "folders", label: t("mobile.folders") }] });
   return sections;
