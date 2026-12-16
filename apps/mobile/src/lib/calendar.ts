@@ -48,7 +48,7 @@ export function phoneCalendar(rpc: RpcLike, deps: PhoneCalendarDeps): PhoneCalen
       const next = ids ?? undefined;
       if (JSON.stringify(next) === JSON.stringify(scope)) return;
       scope = next;
-      void engine.refresh();
+      void engine.rescoped();
     },
     scope: () => scope,
   };
