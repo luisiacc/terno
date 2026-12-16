@@ -6,6 +6,7 @@ import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { msg } from "@terno/store/conformance";
 import { Backend, plaintextCipher } from "../backend";
 import { deviceZone } from "./times";
 
@@ -52,13 +53,17 @@ async function setup(o: { kinds?: ("imap" | "gmail")[]; on?: boolean; clock?: { 
 const madrid = (local: string) => Date.parse(`${local}:00+01:00`); // winter: UTC+1
 
 describe("Calendar on and off (plan 475)", () => {
-  it("is off until turned on: nothing to read, nothing made, and an agent can't reach it", async () => {
+  it("is off until turned on: nothing to read, nothing made, and an agent finds it off too", async () => {
     const t = await setup({ on: false });
     expect(await t.client.call("calendar.state", {})).toMatchObject({ enabled: false, calendars: [] });
     await expect(t.range(NOW, NOW + DAY)).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(await t.backend.store.calendar.calendars()).toEqual([]);
     await t.client.call("settings.update", { agents: { enabled: true, access: "send" } });
-    await expect(t.pair("mcp").call("calendar.state", {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // plan 475 stage 4: an agent reads that it's off, and can neither read nor make events
+    const agent = t.pair("mcp");
+    expect(await agent.call("calendar.state", {})).toMatchObject({ enabled: false, calendars: [] });
+    await expect(agent.call("calendar.range", { fromMs: NOW, toMs: NOW + DAY })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(agent.call("calendar.import", { calendarId: 1, ics: "" })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("turned on, each IMAP account gets its Terno calendar and the windows hear of it; off and on again loses nothing", async () => {
@@ -428,5 +433,35 @@ describe(".ics files (plan 475)", () => {
     expect(out.ics).toContain("UID:standup@example.org");
     expect(out.ics).toContain("RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=3");
     expect(out.ics).toContain("RECURRENCE-ID");
+  });
+});
+
+describe("plan 475: Astra's stage 4 review, in the service", () => {
+  it("an event never moves onto another calendar's copy of itself (that copy and Undo stay whole)", async () => {
+    const t = await setup({ kinds: ["imap", "imap"] });
+    const [a, b] = (await t.client.call("calendar.state", {})).calendars.map((c) => c.id);
+    const ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:same@x\r\nDTSTAMP:20261214T100000Z\r\nDTSTART:20270105T090000Z\r\nDTEND:20270105T100000Z\r\nSUMMARY:Offsite\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    await t.client.call("calendar.import", { calendarId: a!, ics });
+    await t.client.call("calendar.import", { calendarId: b!, ics });
+    const hits = await t.range(Date.UTC(2027, 0, 5), Date.UTC(2027, 0, 6));
+    const inA = hits.find((h) => h.calendarId === a)!, inB = hits.find((h) => h.calendarId === b)!;
+    const viewB = (await t.client.call("calendar.event", { id: inB.eventId }))!;
+    await t.save({ id: viewB.id, draft: { calendarId: b!, title: viewB.title, start: viewB.start, end: viewB.end, allDay: false, notes: "mine" } });
+    const viewA = (await t.client.call("calendar.event", { id: inA.eventId }))!;
+    await expect(t.client.call("calendar.save", { id: viewA.id, draft: { calendarId: b!, title: viewA.title, start: viewA.start, end: viewA.end, allDay: false } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(await t.client.call("calendar.event", { id: viewB.id })).toMatchObject({ notes: "mine", calendarId: b });
+    expect(await t.client.call("calendar.event", { id: viewA.id })).toMatchObject({ calendarId: a });
+  });
+
+  it("a changed occurrence keeps its series' email, and names its series", async () => {
+    const t = await setup();
+    await t.backend.store.sync.ingest([msg({ accountId: t.accounts[0]!, providerMsgId: "m", rfcMessageId: "m@x", subject: "Standup", date: NOW - 3_600_000 })], { applyFilters: false, now: NOW, classifier: null });
+    const messageId = (await t.backend.store.debug.snapshot()).messages.find((m) => m.providerMsgId === "m")!.id as number;
+    const series = await t.save({ draft: await t.draft({ repeat: { freq: "daily", interval: 1, count: 3 }, sourceMessageId: messageId }) });
+    const [, second] = (await t.range(Date.UTC(2027, 0, 5), Date.UTC(2027, 0, 8))).filter((h) => h.eventId === series.id);
+    const view = (await t.client.call("calendar.event", { id: series.id, occurrenceKey: second!.occurrenceKey }))!;
+    const changed = await t.save({ id: series.id, occurrenceKey: second!.occurrenceKey, scope: "this", draft: { calendarId: view.calendarId, title: "Standup (moved)", start: view.start, end: view.end, allDay: false } });
+    expect(changed).toMatchObject({ title: "Standup (moved)", sourceMessageId: messageId, seriesId: series.id });
+    expect(series.seriesId).toBeNull();
   });
 });
