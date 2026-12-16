@@ -8,7 +8,8 @@
     "./model": "./src/model.ts",
     "./wall": "./src/wall.ts",
     "./zone-time": "./src/zone-time.ts",
-    "./zones": "./src/zones.ts"
+    "./zones": "./src/zones.ts",
+    "./recurrence": "./src/recurrence.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
