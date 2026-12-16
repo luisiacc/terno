@@ -273,7 +273,7 @@ test.describe("agents", () => {
     // the level round-trips
     await page.getByTestId("agents-access").click();
     await page.getByTestId("agents-access-organize").click();
-    await expect(page.getByText("Also archive, mark, categorize, and create filters and drafts. Nothing is sent.")).toBeVisible();
+    await expect(page.getByText("Also archive, mark, categorize, create filters and drafts, and change your calendar's events. Nothing is sent.")).toBeVisible();
     await page.reload();
     await page.locator("[data-ready]").waitFor();
     await page.keyboard.press("Meta+Comma");
