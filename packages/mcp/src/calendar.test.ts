@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMcpServer } from "./server";
 import type { CalendarEventView } from "@terno/core";
 import { msg } from "@terno/store/conformance";
-import { changedSpan, createSpan, freeSlots, instantOfTime, readWhen, zonedAt } from "./tools/calendar";
+import { freeSlots } from "@terno/calendar/free";
+import { changedSpan, createSpan, instantOfTime, readWhen, zonedAt } from "./tools/calendar";
 
 const MADRID = "Europe/Madrid";
 

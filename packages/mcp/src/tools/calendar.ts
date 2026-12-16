@@ -5,7 +5,8 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CALENDAR_ALERTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, mailLink, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
-import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal, splitWall, weekdayOf } from "@terno/calendar/wall";
+import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal } from "@terno/calendar/wall";
+import { busyStretches, freeSlots, paddedRange, within } from "@terno/calendar/free";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { z } from "zod";
 import { AgentMistake, answer, failure, localTime, timeZone, type Session } from "../session";
@@ -101,8 +102,6 @@ function instanceOut(i: CalendarInstance, calendars: ReadonlyMap<number, Calenda
   };
 }
 
-/** An all-day instance's stretch in the user's zone: from its first day's midnight there to the midnight after its last. */
-const localDays = (i: CalendarInstance, zone: string) => ({ startMs: timeline(zone).instantOf(Math.floor(i.startMs / DAY_MS) * DAY_MS), endMs: timeline(zone).instantOf(Math.ceil(i.endMs / DAY_MS) * DAY_MS) });
 
 /** The draft a change starts from: the event as stored (a rule the editor can't show is left as it is). */
 export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
@@ -159,30 +158,6 @@ export function changedSpan(occ: CalendarEventView, lengthOf: CalendarEventView,
   return timedSpan(start, startMs, a.end, a.minutes ?? length, zone);
 }
 
-/** Free stretches of at least `minutes` within each day's hours, in the user's zone, between busy instances. */
-export function freeSlots(o: { fromMs: number; toMs: number; busy: readonly { startMs: number; endMs: number }[]; minutes: number; dayStart: number; dayEnd: number; weekends: boolean; zone: string; max: number }): { startMs: number; endMs: number }[] {
-  const tl = zoneTimeline(o.zone);
-  if (!tl) return [];
-  const busy = [...o.busy].sort((a, b) => a.startMs - b.startMs);
-  const out: { startMs: number; endMs: number }[] = [];
-  const firstDay = splitWall(tl.wallAt(o.fromMs)).days;
-  const lastDay = splitWall(tl.wallAt(o.toMs - 1)).days;
-  for (let d = firstDay; d <= lastDay && out.length < o.max; d++) {
-    const wd = weekdayOf(d);
-    if (!o.weekends && (wd === 0 || wd === 6)) continue;
-    let from = Math.max(o.fromMs, tl.instantOf(d * DAY_MS + o.dayStart));
-    const to = Math.min(o.toMs, tl.instantOf(d * DAY_MS + o.dayEnd));
-    for (const b of busy) {
-      if (b.endMs <= from || b.startMs >= to) continue;
-      if (b.startMs - from >= o.minutes * MINUTE_MS) out.push({ startMs: from, endMs: b.startMs });
-      from = Math.max(from, b.endMs);
-      if (out.length >= o.max) break;
-    }
-    if (out.length < o.max && to - from >= o.minutes * MINUTE_MS) out.push({ startMs: from, endMs: to });
-  }
-  return out.slice(0, o.max);
-}
-
 const hours = (text: string, what: string): number => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(text);
   const v = m ? (Number(m[1]) * 60 + Number(m[2])) * MINUTE_MS : NaN;
@@ -218,11 +193,9 @@ export function registerCalendarTools(server: McpServer, session: Session): void
    * at UTC midnight, so the read takes a day each side: Astra's stage 4 review #4).
    */
   const instancesIn = async (range: { fromMs: number; toMs: number }, ids: number[] | undefined, zone: string) => {
-    const hits = await app.call("calendar.range", { fromMs: range.fromMs - DAY_MS, toMs: range.toMs + DAY_MS, ...(ids ? { calendarIds: ids } : {}) });
-    return hits.filter((h) => {
-      const at = h.allDay ? localDays(h, zone) : h;
-      return at.startMs < range.toMs && (at.endMs > range.fromMs || at.startMs >= range.fromMs);
-    });
+    const read = paddedRange(range.fromMs, range.toMs);
+    const hits = await app.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, ...(ids ? { calendarIds: ids } : {}) });
+    return within(hits, range.fromMs, range.toMs, zone);
   };
 
   const inTurn = <T>(fn: () => Promise<T>) => session.calendarTurn(fn);
@@ -339,7 +312,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         if (end <= start) throw new AgentMistake("dayEnd must be after dayStart.");
         const hits = await instancesIn(range, ids, zone);
         // (an all-day one that keeps the user busy: their whole day, in their zone)
-        const busy = hits.filter((h) => h.busy && h.status !== "cancelled" && h.myAnswer !== "declined").map((h) => (h.allDay ? localDays(h, zone) : h));
+        const busy = busyStretches(hits, zone);
         const slots = freeSlots({ ...range, busy, minutes, dayStart: start, dayEnd: end, weekends, zone, max: SLOTS_MAX });
         return answer({ free: slots.map((s) => ({ start: localTime(s.startMs), end: localTime(s.endMs), minutes: Math.round((s.endMs - s.startMs) / MINUTE_MS) })) });
       } catch (e) {
