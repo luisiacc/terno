@@ -302,6 +302,21 @@ The background work was rebuilt rather than patched (#2, #3, #10, #11). The cale
 11. **Stopping the backend closed the database under the queue.** Stopping lets go of what waits and finishes the conversation under way before the store closes.
 12. **The same file imported again counted as added and broke Undo.** The comparison is made after the user's own fields are merged in, with key order ignored.
 
+## Revisions after the Astra review, round 5 (2026-12-16)
+
+The last pass for stage 1 was limited to regressions and high-severity bugs. It found no shutdown deadlock and no Gmail or Outlook regression. It returned 8 findings; 7 are fixed, each with a test that fails without it.
+
+1. **A cancellation addressed to someone else, or from another organizer, still disables a genuine invitation's card.** Not fixed here. It predates this plan: the card's `noteSeen` (plan 464, shipped on main) records every cancellation it reads. It needs someone to send a cancellation carrying the real invitation's UID. It is for the owner to decide whether to fix in the invitation cards, apart from the calendar.
+2. **One invitation the calendar couldn't take (too big for it) lost the rest of its conversation.** Each invitation is written on its own, and an error is logged for that one alone.
+3. **The same file imported again replaced the user's edits.** Only a newer revision goes in; the same one again changes nothing, and Undo still works.
+4. **The original file brought back a cancellation tied with it.** Also fixed by #3: a revision equal to the stored one changes nothing, so a tied cancellation stands.
+5. **An occurrence answered on its own became the series' answer when the mail was read again.** Its own answer survives a newer revision: the occurrence is asked again, and the series' answer doesn't reach it.
+6. **An occurrence's cancellation still depended on reading order.** One rule for both forms: whichever is newer wins. A newer series removes an older cancelled change of an occurrence, and an older remembered cancellation doesn't hide that occurrence from it.
+7. **A request whose STATUS is CANCELLED, addressed to others, cancelled the event.** Both forms of cancellation are checked alike.
+8. **A cancellation remembered while Calendar went off was still kept.** Checked again just before it's written. The other half, an invitation read while Calendar was off appearing once it's back on before the queue empties, is left as it is: nothing is written while Calendar is off, and an answer from before Calendar was on already counts (stage 1's own rule).
+
+Stage 1's reviews end here: five rounds, 56 findings. All are fixed except the sparse-rule limit (round 2 #11), the card issue that predates the plan (round 5 #1), and the Settings import parse (round 3's note).
+
 ## Stage 1 as built (2026-12-16)
 
 - **Accepted invitations on plain IMAP accounts** (`Invitations.followInCalendar` → `CalendarService.fromInvitation`). Accepted or maybe puts the event in the account's Terno calendar, linked to its email. A later revision moves it and sets it back to "needs an answer" unless that revision is answered too. A cancellation cancels it, and a decline marks it. An answer whose send failed leaves it unanswered and never makes one. Trash, Spam, your own copies and accounts that answer through Google's or Microsoft's calendars write nothing. Two changes from revision 9:
