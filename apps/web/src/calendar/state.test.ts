@@ -23,7 +23,7 @@ vi.mock("~/rpc/connection", () => ({
   },
 }));
 
-const { deleteEditing, leaveEditing, newEvent, saveEditing, sendInvites, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
+const { deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendInvites, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
 const view = (id: number, title: string): CalendarEventView =>
@@ -56,6 +56,16 @@ beforeEach(() => {
 });
 
 describe("the inspector's saves (plan 475)", () => {
+  it("an occurrence whose series isn't here (Outlook's) is changed on its own, without asking this one or all; one of a series here asks", async () => {
+    const own = { ...view(7, "Daily"), recurrenceId: "20270301T090000Z", seriesId: null } as unknown as CalendarEventView;
+    fake.handlers["calendar.event"] = async () => own;
+    await openInstance({ eventId: 7, occurrenceKey: "20270301T090000Z", recurring: true });
+    expect(useEditing.getState().editing).toMatchObject({ recurring: false });
+    fake.handlers["calendar.event"] = async () => ({ ...own, seriesId: 3 });
+    await openInstance({ eventId: 7, occurrenceKey: "20270301T090000Z", recurring: true });
+    expect(useEditing.getState().editing).toMatchObject({ recurring: true });
+  });
+
   it("a save queued behind another is the opening it was asked in, on the id the first made, never the event opened since (Astra round 2 #3)", async () => {
     const held = heldSaves();
     await newEvent();

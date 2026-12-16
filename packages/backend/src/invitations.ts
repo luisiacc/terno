@@ -56,7 +56,7 @@ export interface InvitationsHost {
     /** and what its copy there says was answered (null: no copy yet, or no answer) */
     answerOf?(accountId: number, uid: string, occurrenceMs: number | null): Promise<InvitationAnswer | null>;
     /** answers there (the calendar tells the organizer); throws what went wrong in plain words */
-    answer?(accountId: number, a: { uid: string; occurrenceMs: number | null; you: string; answer: InvitationAnswer }): Promise<void>;
+    answer?(accountId: number, a: { uid: string; occurrenceMs: number | null; you: string; answer: InvitationAnswer; messageId: string | null }): Promise<void>;
   };
   log?(level: "warn", message: string, detail?: unknown): void;
 }
@@ -127,7 +127,8 @@ export class Invitations {
         if (!calendar?.answer) throw new RpcError("BAD_REQUEST", refusal(view));
         const occurrenceMs = event.recurrenceId === null ? null : recurrenceInstant(event, invitation.zones);
         if (event.recurrenceId !== null && occurrenceMs === null) throw new RpcError("BAD_REQUEST", L("invitation.refused.cantAnswer"));
-        await calendar.answer(message.accountId, { uid: invitation.uid, occurrenceMs, you: view.you!, answer: p.answer });
+        const messageId = (await this.host.store.providerStore(message.accountId).providerIds([message.id])).get(message.id) ?? null;
+        await calendar.answer(message.accountId, { uid: invitation.uid, occurrenceMs, you: view.you!, answer: p.answer, messageId });
         const after = (await this.load(p.threadId)).find((l) => l.view.messageId === p.messageId);
         return after?.view ?? view;
       }
@@ -239,7 +240,7 @@ export class Invitations {
       const imapHost = account.kind === "imap" ? ((await store.accounts.config<ImapAccountConfig>(accountId))?.config.imap?.host ?? null) : null;
       const route = answerRoute(account.kind, imapHost);
       // plan 475 §6.1: a connected Google calendar is where this account's invitations are answered
-      const viaCalendar = route === "google-calendar" && (await this.host.calendar?.answering?.(accountId)) === true;
+      const viaCalendar = route !== "email" && (await this.host.calendar?.answering?.(accountId)) === true;
       routes.set(accountId, { email: account.email, route, viaCalendar });
       // what this read shows is seen: an older invitation opened after it knows it's older
       await store.invitations.noteSeen(accountId, seen.filter((x) => x.accountId === accountId).flatMap((x) => invitationRevisions(x.invitation)));

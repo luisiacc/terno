@@ -14,8 +14,7 @@ import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, inputOf, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
-import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter } from "./remote";
-import type { GoogleAnswer } from "./google-push";
+import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
 import { CalendarOutbox } from "./outbox";
 import type { GoogleTokens } from "./google-api";
 
@@ -63,6 +62,9 @@ const gone = () => new RpcError("NOT_FOUND", L("calendar.refused.gone"));
 const writable = (c: CalendarRecord) => c.source === "local" && (c.access === "owner" || c.access === "writer");
 
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
+/** A row's detail without what names it at a provider (its fields there, the baselines, the ids it's made under). */
+const stripProvider = (d: Record<string, unknown>): Record<string, unknown> => ({ ...d, google: undefined, googleInsertId: undefined, googleAlerts: undefined, graph: undefined, graphNotes: undefined, graphAlerts: undefined, graphTransaction: undefined });
+
 const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
 
 /** The largest calendar file a message's tile adds: a message's calendar file is an invitation or a few events (Astra round 3 #12). */
@@ -412,15 +414,16 @@ export class CalendarService {
   }
 
   /** Answers an invitation in the account's calendar, which tells the organizer; what went wrong said in plain words. */
-  async answerInvitation(accountId: number, a: GoogleAnswer): Promise<void> {
+  async answerInvitation(accountId: number, a: RemoteAnswer): Promise<void> {
     await this.on();
     try {
       await this.remote.answer(accountId, a);
     } catch (error) {
       if (!(error instanceof RemoteAnswerError)) throw error;
-      if (error.kind === "missing") throw new RpcError("NOT_FOUND", L("invitation.refused.notInCalendar"));
+      const outlook = (await this.host.store.accounts.get(accountId))?.kind === "outlook";
+      if (error.kind === "missing") throw new RpcError("NOT_FOUND", L(outlook ? "invitation.refused.notInOutlook" : "invitation.refused.notInCalendar"));
       if (error.kind === "refused") throw new RpcError("FORBIDDEN", L("invitation.refused.calendarRefused"));
-      throw new RpcError("UNAVAILABLE", L("invitation.refused.calendarFailed"));
+      throw new RpcError("UNAVAILABLE", L(outlook ? "invitation.refused.outlookFailed" : "invitation.refused.calendarFailed"));
     }
   }
 
@@ -521,7 +524,7 @@ export class CalendarService {
       const clean = (e: EventRecord, own = uid): EventInput => {
         const input = inputOf(e, now);
         delete input.id;
-        return { ...input, calendarId: target.id, syncId: this.host.uuid(), uid: own, remoteId: null, etag: null, detail: { ...input.detail, google: undefined, googleInsertId: undefined, googleAlerts: undefined, graph: undefined, graphNotes: undefined, graphAlerts: undefined, graphTransaction: undefined, attendees: undefined } };
+        return { ...input, calendarId: target.id, syncId: this.host.uuid(), uid: own, remoteId: null, etag: null, detail: { ...stripProvider(input.detail ?? {}), attendees: undefined } };
       };
       const master = family.find((e) => e.recurrenceId === "");
       if (master) {
@@ -852,6 +855,16 @@ export class CalendarService {
     const overrides = family.filter((e) => e.recurrenceId !== "");
     const series = master?.rrule ? master : null;
 
+    // an occurrence whose series isn't here (Outlook gives occurrences, never their series; an invitation to one
+    // occurrence): changed on its own, its siblings as they are; to another calendar, an event of its own there
+    if (!series && target.recurrenceId !== "") {
+      if (d.repeat) throw invalid();
+      const own: EventInput = { ...inputOf(target, now), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf(target.detail), ...(d.sourceMessageId !== undefined && { sourceMessageId: d.sourceMessageId }), now };
+      if (cal.id === target.calendarId) return (await store.writeEvents([withInstances(own, [], now, true)]))[0]!;
+      const alone: EventInput = { ...own, id: undefined, syncId: this.host.uuid(), calendarId: cal.id, uid: `${this.host.uuid()}@terno`, recurrenceId: undefined, remoteId: null, etag: null, organizer: null, detail: { ...stripProvider(own.detail ?? {}), recurrenceTime: undefined, attendees: undefined } };
+      return (await store.writeEvents([withInstances(alone, [], now)], [target.id]))[0]!;
+    }
+
     // "this" with no occurrence to name would reach them all (Astra review #6)
     if (series && p.scope === "this" && target.recurrenceId === "" && !p.occurrenceKey) throw invalid();
     // one occurrence of a series: its override, written with the master's instances (without its slot) at once
@@ -901,7 +914,7 @@ export class CalendarService {
       delete input.id;
       // a new event there: never the old one's provider id or version, which name another calendar's event (Astra's
       // stage 2 review #4); its new copy is made at the provider before the old one is deleted (google-push.ts)
-      const away = (i: EventInput): EventInput => ({ ...i, remoteId: null, etag: null, detail: { ...i.detail, googleInsertId: undefined, googleAlerts: undefined, ...(cal.source !== "google" && { google: undefined }) } });
+      const away = (i: EventInput): EventInput => ({ ...i, remoteId: null, etag: null, detail: { ...stripProvider(i.detail ?? {}), ...(cal.source === "google" && { google: i.detail?.google }), ...(cal.source === "graph" && { graph: i.detail?.graph }) } });
       const moves = keep.map((o) => away({ ...inputOf(o, now), calendarId: cal.id, id: undefined, syncId: this.host.uuid() }));
       const fresh = away({ ...input, syncId: this.host.uuid() });
       const saves = [withInstances(fresh, moves.map((m, i) => asRecord(m, -1 - i)), now), ...moves.map((m) => withInstances(m, [], now, true))];
@@ -923,6 +936,13 @@ export class CalendarService {
       const family = await store.eventsByUid(target.calendarId, target.uid);
       await this.assertEventEditable(cal, family);
       const master = family.find((e) => e.recurrenceId === "" && e.rrule) ?? null;
+      // an occurrence whose series isn't here: deleted on its own (Outlook deletes that occurrence alone)
+      if (!master && target.recurrenceId !== "") {
+        await store.writeEvents([], [target.id]);
+        await this.dismiss([target]);
+        // the whole family is what it was before (its siblings unchanged, so nothing of theirs is sent)
+        return this.remember(family, []);
+      }
       // "this" with no occurrence to name would delete them all (Astra review #6)
       if (master && p.scope === "this" && target.recurrenceId === "" && !p.occurrenceKey) throw invalid();
       if (master && p.scope === "this" && (target.recurrenceId !== "" || p.occurrenceKey)) {

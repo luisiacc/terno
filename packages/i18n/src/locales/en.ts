@@ -2217,6 +2217,8 @@ const en = {
   "invitation.refused.notInCalendar": "This invitation isn’t in your Google calendar yet. Try again in a moment, or answer it in Google Calendar.",
   "invitation.refused.calendarRefused": "Terno can no longer reach this account’s calendar. Connect it again in Settings → Calendar.",
   "invitation.refused.calendarFailed": "Your answer couldn’t reach Google Calendar. Check your connection and try again.",
+  "invitation.refused.notInOutlook": "Outlook couldn’t find this invitation in your calendar. Answer it in Outlook.",
+  "invitation.refused.outlookFailed": "Your answer couldn’t reach Outlook. Check your connection and try again.",
   "unsubscribe.done": "Unsubscribed from {name}.",
   "unsubscribe.requested": "Sent an unsubscribe request to {host}.",
   "unsubscribe.queued": "Queued an unsubscribe request to {address}.",

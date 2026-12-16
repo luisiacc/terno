@@ -32,7 +32,9 @@ export interface Identity {
 export interface SendContext {
   /** the user kept their version over the provider's: it goes under the provider's version as it is now */
   forced: boolean;
-  /** a new event sent before exactly as it is now, its answer lost: if it's there, the provider's copy is the answer */
+  /** a new event sent before, its answer lost (it may be there already) */
+  again: boolean;
+  /** ...and sent exactly as it is now: if it's there, the provider's copy is the answer */
   retried: boolean;
 }
 
@@ -61,7 +63,8 @@ export interface PushDriver<E> {
   baseline(cal: CalendarRecord, e: E): Record<string, unknown>;
   /** a row's detail for making it there again under a new identity (its old one deleted there since it was read) */
   again(detail: Record<string, unknown>): Record<string, unknown>;
-  classify(error: unknown): "conflict" | "gone" | null;
+  /** conflict: changed there since; gone: deleted there; kept: the provider can't hold it as it is (kept as a Terno event) */
+  classify(error: unknown): "conflict" | "gone" | "kept" | null;
 }
 
 const without = (list: number[], id: number) => list.filter((x) => x !== id);
@@ -153,15 +156,17 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     let sending: EventRecord = row;
     let sent: E | null = null;
     for (let attempt = 0; attempt < 2 && !sent; attempt++) {
-      let retried = false;
+      let again = false, retried = false;
       if (sending.etag === null && !sending.remoteId && sending.recurrenceId === "") {
         // what's sent is noted first: a retry of it then knows whether the row changed since (Astra's verification #3)
         const print = rowHash(sending);
-        retried = (await outbox.read()).tried.some((t) => t.id === id && t.print === print);
+        const before = (await outbox.read()).tried.find((t) => t.id === id);
+        again = before !== undefined;
+        retried = before?.print === print;
         if (!retried) await outbox.update((y) => ({ ...y, tried: [...y.tried.filter((t) => t.id !== id), { id, print }] }));
       }
       try {
-        sent = await driver.send(cal, sending, { forced: x.forced.includes(id), retried });
+        sent = await driver.send(cal, sending, { forced: x.forced.includes(id), again, retried });
       } catch (error) {
         if (error instanceof Waiting) break;
         if (error instanceof NowShared) {
@@ -197,10 +202,11 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
           sending = again;
           continue;
         }
-        if (f === "gone") {
-          // not there to change (an occurrence deleted there, the calendar gone). The calendar gone: its changes were kept
-          // as it went. Else this one is kept as a Terno event, and the provider's copy read again (verification #7, #8)
-          if (!(await stillThere(cal))) break;
+        if (f === "gone" || f === "kept") {
+          // not there to change (an occurrence deleted there, the calendar gone), or not something the provider can hold.
+          // The calendar gone: its changes were kept as it went. Else this one is kept as a Terno event, and the
+          // provider's copy read again (verification #7, #8)
+          if (f === "gone" && !(await stillThere(cal))) break;
           await host.write(async () => {
             const now = await store.event(id);
             if (now) {

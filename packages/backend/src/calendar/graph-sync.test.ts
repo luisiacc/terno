@@ -42,6 +42,9 @@ function graph(o: { list?: GraphCalendarEntry[][]; pages?: Page[] }) {
     create: async () => ({}),
     update: async () => ({}),
     remove: async () => {},
+    instances: async () => [],
+    eventOfMessage: async () => null,
+    respond: async () => {},
   };
   return { api, asked, more: (...p: Page[]) => pages.push(...p), lists: (...l: GraphCalendarEntry[][]) => lists.push(...l) };
 }

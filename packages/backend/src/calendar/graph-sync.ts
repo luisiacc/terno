@@ -10,8 +10,9 @@
 //
 // Series are stored as Graph gives them, never expanded by Terno: a calendar view gives occurrences and exceptions but
 // never the series' master, and the master's cancelled occurrences need `$select`, which a delta refuses. So each
-// occurrence is a row of its own (an override of its series, keyed by the master's id and its original start) and the
-// master is read only to change a series (the writes, another stage). Nothing here writes to Outlook.
+// occurrence is a row of its own (an override of its series, keyed by the master's id and its original start), changed
+// here one at a time (graph-push.ts sends them). A family with a change of its own waiting to be sent is left as it is
+// (the delta link isn't moved past it), as Google's sync does.
 
 import { calendarFromGraph, eventFromGraph, graphMyAnswer, type GraphCalendarEntry, type GraphEvent } from "@terno/calendar/graph";
 import type { CalendarEvent } from "@terno/calendar/model";
@@ -20,6 +21,7 @@ import type { CalendarRecord, EventInput, EventRecord } from "@terno/store";
 import { GraphCalendarError, graphCalendarApi, type GraphCalendarApi, type GraphPage, type GraphWindow } from "./graph-api";
 import type { GoogleSyncHost as CalendarSyncHost } from "./google-sync";
 import type { RemoteAdapter } from "./remote";
+import { answerOnGraph, pushGraph } from "./graph-push";
 import { writeSeries } from "./family";
 import { importInput } from "./transfer";
 import { instantOf } from "./times";
@@ -112,12 +114,15 @@ export async function syncGraphCalendars(host: CalendarSyncHost, accountId: numb
         changed = true;
       }
     }
-    if (whole)
-      for (const c of mine)
-        if (c.remoteId && !listed.has(c.remoteId)) {
-          await store.removeCalendar(c.id);
-          changed = true;
-        }
+    if (whole) {
+      // gone there: removed here, a change that hadn't reached Outlook kept as a Terno event
+      const gone = mine.filter((c) => c.remoteId && !listed.has(c.remoteId));
+      if (gone.length) {
+        if (host.dropMirrors) await host.dropMirrors(gone, accountId);
+        else for (const c of gone) await store.removeCalendar(c.id);
+        changed = true;
+      }
+    }
     return changed;
   });
 }
@@ -139,8 +144,39 @@ function inputOf(e: CalendarEvent, g: GraphEvent, cal: CalendarRecord, stored: r
       ...input.detail,
       ...(e.attendees.length && { attendees: e.attendees.map((a) => ({ email: a.email, name: a.name, answer: a.answer, role: a.role })) }),
       ...(Object.keys(kept).length && { graph: kept }),
+      // the notes and reminder as read: an edit that leaves them alone leaves Outlook's own as they are (graph-push.ts)
+      graphNotes: (input.detail?.notes as string | undefined) ?? null,
+      graphAlerts: input.detail?.alerts ?? [],
     },
   };
+}
+
+/** The notes and reminder of Graph's copy as a row keeps them, the baselines a later change is compared with. */
+export function graphBaseline(cal: CalendarRecord, g: GraphEvent): Record<string, unknown> {
+  const e = eventFromGraph(g, { calendarId: String(cal.id) });
+  const input = e ? importInput(e, cal.id, cal.zone ?? "UTC", "", 0) : null;
+  return { graphNotes: (input?.detail?.notes as string | undefined) ?? null, graphAlerts: input?.detail?.alerts ?? [] };
+}
+
+/**
+ * Graph's copy of an event written over what's stored of it, as a read writes it (a write's answer, Use Outlook's). A
+ * series' master (made here) is written as it is, and the calendar read whole next, so its occurrences, as Graph keeps
+ * them, take its place.
+ */
+export async function adoptGraphEvent(host: CalendarSyncHost, cal: CalendarRecord, g: GraphEvent): Promise<void> {
+  const e = eventFromGraph(g, { calendarId: String(cal.id) });
+  if (!e) return;
+  const store = host.store.calendar;
+  const stored = await store.eventsByUid(cal.id, e.uid);
+  const input = inputOf(e, g, cal, stored, host);
+  if (!input || instantOf(input.start) === null) return;
+  if (e.recurrenceId) await writeSeries(host.store, null, [input], stored, host.now());
+  else await writeSeries(host.store, input, [], stored.filter((s) => s.recurrenceId === ""), host.now());
+  if (g.type === "seriesMaster") {
+    const fresh = await store.calendar(cal.id);
+    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, deltaLink: null, readAt: null }, now: host.now() });
+    resumesOf(host.store).delete(cal.id);
+  }
 }
 
 export interface GraphEventsSync {
@@ -173,6 +209,13 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   let seen = resume ? resume.seen : new Set<string>();
   let restarted = false;
   let changed = 0;
+  /** a family left as it is (a change of its own waits to be sent): the delta link isn't moved past what it skipped */
+  let skipped = false;
+  const held = async (rows: readonly Pick<EventRecord, "id">[], remoteId: string | null) => {
+    if (!(await host.held?.(rows, cal.id, remoteId))) return false;
+    skipped = true;
+    return true;
+  };
   let pages = 0;
   let deltaLink: string | null = null;
 
@@ -180,7 +223,7 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   const drop = (id: string) =>
     host.write(async () => {
       const row = await store.eventByRemote(cal.id, id);
-      if (!row) return 0;
+      if (!row || (await held([row], id))) return 0;
       await store.writeEvents([], [row.id]);
       return 1;
     });
@@ -192,6 +235,8 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
       // unchanged since it was written (its changeKey is the same): nothing to write
       if (before && e.etag !== null && before.etag === e.etag) return 0;
       const stored = await store.eventsByUid(cal.id, e.uid);
+      // a change of the user's to this event (or its series) waits to be sent: it stays as it is
+      if (await held(stored, e.remoteId)) return 0;
       const input = inputOf(e, g, cal, stored, host);
       if (!input || instantOf(input.start) === null) return 0;
       // the same Graph event stored under another key before (never expected with immutable ids): that row goes
@@ -260,11 +305,12 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   changed += await host.write(async () => {
     let gone: number[] = [];
     if (full) {
-      gone = (await store.eventKeys(cal.id)).filter((k) => k.remoteId !== null && !swept.has(k.remoteId)).map((k) => k.id);
+      for (const k of await store.eventKeys(cal.id)) if (k.remoteId !== null && !swept.has(k.remoteId) && !(await held([k], null))) gone.push(k.id);
       if (gone.length) await store.writeEvents([], gone);
     }
     const fresh = await store.calendar(cal.id);
-    const next: GraphSyncState = o.isDefault ? { anchor, deltaLink } : { anchor, readAt: host.now() };
+    // a family skipped keeps the delta link where it was: what it skipped is read again next time
+    const next: GraphSyncState = o.isDefault ? { anchor, deltaLink: skipped && sameWindow ? (state.deltaLink ?? null) : skipped ? null : deltaLink } : { anchor, readAt: skipped ? null : host.now() };
     if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, ...next }, now: host.now() });
     return gone.length;
   });
@@ -300,12 +346,32 @@ export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): Rem
       }
       return { changed, more };
     },
+    async push(host, accountId, tokens, outbox, signal) {
+      const account = await host.store.accounts.get(accountId);
+      if (!account) return false;
+      return pushGraph(host, accountId, account.email, graphCalendarApi({ fetch, tokens, root, now: () => host.now() }), outbox, signal);
+    },
+    async answer(host, accountId, tokens, a, signal) {
+      // Outlook finds the event through the meeting message it came in
+      if (!a.messageId) throw new GraphCalendarError("notFound", 404, "invitation");
+      const api = graphCalendarApi({ fetch, tokens, root, now: () => host.now() });
+      const g = await answerOnGraph(host, api, { messageId: a.messageId, occurrenceMs: a.occurrenceMs, answer: a.answer }, signal);
+      if (!g) return;
+      // Outlook's answer shown at once where its copy is mirrored (the read that follows brings the rest)
+      await host.write(async () => {
+        if (!host.live()) return;
+        const cals = (await host.store.calendar.calendars()).filter((c) => c.source === "graph" && c.accountId === accountId && c.visible);
+        for (const cal of cals) if (typeof g.id === "string" && (await host.store.calendar.eventByRemote(cal.id, g.id))) await adoptGraphEvent(host, cal, g);
+      });
+    },
     failure(error) {
       if (!(error instanceof GraphCalendarError)) return { kind: "other" };
       switch (error.failure) {
       case "refused": return { kind: "refused" };
       case "auth": return { kind: "auth" };
       case "quota": return { kind: "quota", retryAfterMs: error.retryAfterMs };
+      case "notFound":
+      case "gone": return { kind: "missing" };
       default: return { kind: "other" };
       }
     },

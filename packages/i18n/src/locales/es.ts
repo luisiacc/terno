@@ -2197,6 +2197,8 @@ const es = {
   "invitation.refused.notInCalendar": "Esta invitación aún no está en tu calendario de Google. Vuelve a intentarlo en un momento o respóndela en Google Calendar.",
   "invitation.refused.calendarRefused": "Terno ya no puede acceder al calendario de esta cuenta. Vuelve a conectarlo en Ajustes → Calendario.",
   "invitation.refused.calendarFailed": "Tu respuesta no pudo llegar a Google Calendar. Comprueba tu conexión y vuelve a intentarlo.",
+  "invitation.refused.notInOutlook": "Outlook no encontró esta invitación en tu calendario. Respóndela en Outlook.",
+  "invitation.refused.outlookFailed": "Tu respuesta no pudo llegar a Outlook. Comprueba tu conexión y vuelve a intentarlo.",
   "unsubscribe.done": "Cancelaste tu suscripción a {name}.",
   "unsubscribe.requested": "Se envió una solicitud de baja a {host}.",
   "unsubscribe.queued": "Solicitud de baja a {address} en cola.",
