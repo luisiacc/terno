@@ -90,7 +90,21 @@ export type Command =
   | "pane.next"
   | "pane.prev"
   | "suggestion.accept"
-  | "suggestion.reject";
+  | "suggestion.reject"
+  /** plan 475: the window's two surfaces (from either) */
+  | "surface.mail"
+  | "surface.calendar"
+  /** plan 475: the Calendar surface's own keys (never in Mail) */
+  | "calendar.today"
+  | "calendar.next"
+  | "calendar.prev"
+  | "calendar.day"
+  | "calendar.week"
+  | "calendar.month"
+  | "calendar.list"
+  | "calendar.new"
+  | "calendar.delete"
+  | "calendar.close";
 
 export interface KeyContext {
   /** focus is in an input/textarea/contenteditable */
@@ -106,7 +120,12 @@ export interface KeyContext {
   onControl?: boolean;
   /** plan 188 (WCAG 2.1.4): false drops every shortcut made of character keys alone (e, #, j, g i…); named keys and chords stay */
   characterKeys?: boolean;
+  /** plan 475: the surface the window shows (default Mail): a binding of the other one never fires */
+  surface?: Surface;
 }
+
+/** Plan 475: what the window shows. */
+export type Surface = "mail" | "calendar";
 
 export interface KeyInput {
   key: string;
@@ -130,6 +149,10 @@ interface Binding {
   context?: "snackbar";
   /** plan 188: a key a focused control has its own meaning for (arrows, Delete, Backspace): never taken from one */
   native?: true;
+  /** plan 475: the surface it belongs to (default Mail), or both */
+  surface?: Surface | "both";
+  /** plan 475: a Mac chord with no twin elsewhere (⌘1 there; off the Mac, Ctrl+1 is a space's) */
+  macOnly?: true;
 }
 
 export const DEFAULT_BINDINGS: readonly Binding[] = [
@@ -194,8 +217,8 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { keys: "shift+n", command: "message.next" },
   { keys: "shift+p", command: "message.prev" },
   { keys: "shift+e", command: "message.toggleAll" },
-  { keys: "z", command: "action.undo" },
-  { keys: "mod+z", command: "action.undo" },
+  { keys: "z", command: "action.undo", surface: "both" },
+  { keys: "mod+z", command: "action.undo", surface: "both" },
   { keys: "c", command: "compose.new" },
   { keys: "r", command: "compose.reply" },
   { keys: "a", command: "compose.replyAll" },
@@ -207,7 +230,7 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { keys: "mod+shift+c", command: "compose.cc", inEditable: true, inDialog: true },
   { keys: "mod+shift+b", command: "compose.bcc", inEditable: true, inDialog: true },
   { keys: "/", command: "search.focus" },
-  { keys: "mod+k", command: "palette.open", inEditable: true, inDialog: true },
+  { keys: "mod+k", command: "palette.open", inEditable: true, inDialog: true, surface: "both" },
   // plan 317: find in the conversation, also while typing (a chord types nothing); never under a dialog
   { keys: "mod+f", command: "reader.find", inEditable: true },
   { keys: "mod+g", command: "reader.findNext", inEditable: true },
@@ -226,9 +249,29 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   // plan 326: Arc's keys for its spaces, from anywhere but a dialog (a chord types nothing)
   { keys: "ctrl+0", command: "space.all", inEditable: true },
   ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({ keys: `ctrl+${n}`, command: `space.${n}` as const, inEditable: true })),
-  { keys: "?", command: "help.shortcuts" },
+  { keys: "?", command: "help.shortcuts", surface: "both" },
   // the platform's Settings shortcut: from anywhere, also while typing or writing a draft (a chord types nothing)
-  { keys: "mod+,", command: "settings.open", inEditable: true, inDialog: true },
+  { keys: "mod+,", command: "settings.open", inEditable: true, inDialog: true, surface: "both" },
+  // plan 475: Mail and Calendar, as Apple's apps switch their views (⌘1, ⌘2) and as Gmail goes places (g …)
+  { keys: "mod+1", command: "surface.mail", surface: "both", macOnly: true },
+  { keys: "mod+2", command: "surface.calendar", surface: "both", macOnly: true },
+  { keys: "g m", command: "surface.mail", surface: "both" },
+  { keys: "g c", command: "surface.calendar", surface: "both" },
+  // plan 475: Calendar's own (Apple Calendar's letters for the views, j/k and the arrows for the next and previous range)
+  { keys: "t", command: "calendar.today", surface: "calendar" },
+  { keys: "j", command: "calendar.next", surface: "calendar" },
+  { keys: "arrowright", command: "calendar.next", surface: "calendar", native: true },
+  { keys: "k", command: "calendar.prev", surface: "calendar" },
+  { keys: "arrowleft", command: "calendar.prev", surface: "calendar", native: true },
+  { keys: "d", command: "calendar.day", surface: "calendar" },
+  { keys: "w", command: "calendar.week", surface: "calendar" },
+  { keys: "m", command: "calendar.month", surface: "calendar" },
+  { keys: "l", command: "calendar.list", surface: "calendar" },
+  { keys: "c", command: "calendar.new", surface: "calendar" },
+  { keys: "backspace", command: "calendar.delete", surface: "calendar", native: true },
+  { keys: "delete", command: "calendar.delete", surface: "calendar", native: true },
+  { keys: "escape", command: "calendar.close", surface: "calendar" },
+  { keys: "mod+[", command: "nav.back", surface: "calendar" },
   // the platform's print chords resolve everywhere (else the browser prints the app's own window); the dispatcher decides if they apply
   { keys: "mod+p", command: "thread.print", inEditable: true, inDialog: true },
   { keys: "mod+shift+p", command: "thread.exportPdf", inEditable: true, inDialog: true },
@@ -241,8 +284,8 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { keys: "5", command: "snackbar.action5", context: "snackbar" },
   // plan 91: "No, only …" after a default
   { keys: "0", command: "snackbar.only", context: "snackbar" },
-  { keys: "z", command: "snackbar.undo", context: "snackbar" },
-  { keys: "escape", command: "snackbar.close", context: "snackbar" },
+  { keys: "z", command: "snackbar.undo", context: "snackbar", surface: "both" },
+  { keys: "escape", command: "snackbar.close", context: "snackbar", surface: "both" },
   // plan 188: F6 moves between the panes (a snack that's up first: the docked snackbar never takes focus by itself), from
   // the list or while typing (the handler skips it under a dialog)
   { keys: "f6", command: "pane.next", inEditable: true, inDialog: true },
@@ -305,8 +348,11 @@ export function resolveKey(
 ): ResolveResult {
   const chord = chordOf(input, isMac);
   const sequence = pending ? `${pending} ${chord}` : chord;
+  const surface = context.surface ?? "mail";
   const eligible = bindings.filter(
     (b) =>
+      (b.surface === "both" || (b.surface ?? "mail") === surface) &&
+      !(b.macOnly && !isMac) &&
       (b.context === undefined || (b.context === "snackbar" && context.snackbar === true)) &&
       (!context.editable || b.inEditable) &&
       !(b.native && context.onControl) &&
@@ -329,5 +375,5 @@ export function shortcutFor(command: Command, bindings: readonly Binding[] = DEF
 /** Every binding of a command, in table order ("#", "backspace", …): the help dialog lists them all. */
 export function shortcutsFor(command: Command, bindings: readonly Binding[] = DEFAULT_BINDINGS, isMac = true): string[] {
   // Apple-only chords (⌃⌘) don't exist elsewhere: off Mac "mod" is Ctrl, so "mod+ctrl" can't be typed
-  return bindings.filter((b) => b.command === command && b.context === undefined && (isMac || !b.keys.includes("mod+ctrl"))).map((b) => b.keys);
+  return bindings.filter((b) => b.command === command && b.context === undefined && (isMac || (!b.keys.includes("mod+ctrl") && !b.macOnly))).map((b) => b.keys);
 }
