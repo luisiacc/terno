@@ -476,28 +476,49 @@ The per-message redesign had eight gaps. Astra reproduced each one with a probe,
 
 Stage 6 has had three review rounds, so I stopped reviewing here (the bounded-rounds rule). Anything left would only show in rare interleavings.
 
-## Stage 2 so far (2026-12-16)
+## Stage 2 as built: Google (2026-12-16)
 
-What's built is additive and touches nothing in mail. None of it is wired up yet.
+Mail is untouched: every calendar failure is the calendar's own, and the tests pin that mail's credential and status stay as they were.
 
-- **`calendar/google.ts`:** Google's resources mapped to the model and back. Pure.
-- **`backend/calendar/google-api.ts`:** the API client. It takes the account's tokens (borrowed) and fetch (injected).
-  - Error reasons are classified: `refused` means only the calendar permission is missing, so mail is unaffected. Quota errors carry their wait.
-  - Bodies are bounded and redirects aren't followed.
-  - Writes use `If-Match` and Terno's own event ids.
-- **`backend/calendar/google-sync.ts`:** the read-only mirror.
-  - The calendar list is read whole.
-  - Each shown calendar is read whole, then by sync token.
-  - Occurrences can arrive before their series.
-  - A deletion that carries only its id is handled (`eventByRemote`).
-  - After a 410, everything is read again, and rows Google no longer has are swept (`eventKeys`).
-  - The token is saved only once the last page is written.
-- **Still to do:**
-  - Stage 0's per-service grant (`authScope: "calendar"`) and the scope request with `login_hint`.
-  - Calendar op dispatch and recovery, for writes.
-  - When syncs run: on open, focus and wake; with a mail calendar part; and every 15 minutes for calendars with alerts.
-  - The Settings → Calendar control to connect a Google account (Dev mode until Google approves).
-  - Showing Google events in the grid. They're read-only until writes land.
+- **Resources and client.**
+  - `calendar/google.ts` maps Google's resources to the model and back. It is pure.
+  - `backend/calendar/google-api.ts` is the client, on the account's borrowed tokens. It sorts failures by reason (`refused` means only the calendar permission is missing; quota carries its wait), bounds bodies and refuses redirects.
+- **The read mirror (`google-sync.ts`).**
+  - The calendar list is read whole. Each shown calendar is read whole once, then by sync token.
+  - After a 410 the calendar is read again and what Google no longer has is swept.
+  - The token is saved only after the last page is written.
+- **Connect (one consent).**
+  - `calendar.connect` signs in again with mail's scopes plus `calendar.events` and `calendar.calendarlist.readonly`, using `login_hint`.
+  - What Google granted decides. If the calendar is refused, the stored credential and mail stay exactly as they were, and the grant is recorded as refused.
+  - The grant is the calendar's own record per account and device (settings key `calendar.grants`), not stage 0's `authScope` on the account. That keeps it off mail's status entirely.
+  - A mail reconnect of an account whose calendar is connected asks for the calendar again. If that grant comes back without the calendar, the calendar is refused and mail reconnects normally.
+- **When it reads (`remote.ts`, `RemoteCalendars`).** It has no timer of its own:
+  - when Calendar shows;
+  - on focus and wake while it shows;
+  - on the backend's 40 s tick while it shows (at most every 30 s);
+  - about every 15 minutes otherwise (every 22nd tick);
+  - when a calendar part is read for a connected account;
+  - when a hidden calendar is shown, or Calendar is turned on.
+
+  One sync runs per account at a time, with one more queued if another is asked for. Retry-After is honoured (5 minutes when absent). Nothing runs while Calendar is off, and an account that is off or disconnected mid-sync writes nothing more.
+- **Writes (`outbox.ts`, `google-push.ts`).**
+  - This replaces stage 0's "calendar op dispatch". Each save, delete and Undo on a Google event is recorded in the calendar's outbox (settings key `calendar.outbox`) and sent before the account's next read.
+  - Inserts go under Terno's own id, so a retry whose answer was lost finds the event (409, then GET) instead of making two.
+  - Patches and deletes carry the etag last read, with `sendUpdates=none`.
+  - A 412 is kept as a conflict, and the inspector offers Keep mine or Use Google's.
+  - An event deleted in Google meanwhile is made again.
+  - A read skips a family whose edit is still waiting and keeps the sync token where it was, so it never writes Google's copy over that edit or moves past it.
+- **Read-only where Terno can't do it right.** These are shown read-only and refused in the service (`calendar.refused.providerGuests`) until Terno can send updates the provider's way:
+  - an event with guests;
+  - an event someone else organizes.
+- **Invitation answers (§6.1).**
+  - When a Gmail account's calendar is connected (and Calendar is on), its invitation cards answer in Google.
+  - The event is the one Google put in the primary calendar, found by `iCalUID`. One occurrence is matched by its original start, among the series' changed occurrences or else its `events.instances`. Anything other than exactly one match is refused in plain words.
+  - Only the guest's own response is sent (`attendeesOmitted`), under the event's etag, with `sendUpdates=all` so the organizer hears. A 412 is read again and answered once more.
+  - The card shows the answer from the calendar's copy, never the email's PARTSTAT. No email is sent.
+  - If the permission was withdrawn, the answer and the calendar are refused, never mail.
+  - Outlook's invitations aren't answered from Terno yet; Outlook is read-only.
+- **Settings → Calendar → Account calendars.** It connects and disconnects. Google's and Outlook's are offered only in Dev mode until Google's review is done and each is checked on real accounts. One already connected stays shown, so it can be disconnected.
 - **Owed to the owner:** a check against a real Google account.
 
 ## Stage 3 as built: Outlook (2026-12-16)
