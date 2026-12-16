@@ -601,6 +601,98 @@ describe("plan 475: a plain IMAP account's Terno calendar follows its invitation
     expect(await events(t)).toEqual([]);
   });
 
+  it("one invitation the calendar can't take leaves the rest of its conversation to it (Astra round 5 #2)", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true });
+    const { threadId } = await t.deliver("h0", [part(invite({ uid: "huge", summary: "Huge", attendees: accepted, extra: [`DESCRIPTION:${"x".repeat(70_000)}`] }))]);
+    await t.deliver("h1", [part(invite({ uid: "fine", summary: "Fine", attendees: accepted }))], { inReplyTo: "h0@x", references: ["h0@x"], date: NOW - 60_000 });
+    await t.read(threadId);
+    expect((await events(t)).map((e) => e.title)).toContain("Fine");
+  });
+
+  it("the same file again keeps the user's edits and Undo, and never undoes a cancellation tied with it (Astra round 5 #3, #4)", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true });
+    const f = await t.deliver("p0", [part(invite({ uid: "pub", method: "PUBLISH", summary: "Offsite" }), "offsite.ics")], { subject: "Offsite" });
+    const file = { accountId: t.account, assetId: await fileOf(t, f.threadId) };
+    await t.client.call("calendar.importFile", file);
+    const [hit] = await instances(t);
+    const view = (await t.client.call("calendar.event", { id: hit!.eventId }))!;
+    const { undo } = await t.client.call("calendar.save", { id: view.id, draft: { ...draftOf(view), title: "My offsite" } as never });
+    expect(await t.client.call("calendar.importFile", file)).toMatchObject({ added: 0, skipped: 0 });
+    expect(await t.client.call("calendar.event", { id: view.id })).toMatchObject({ title: "My offsite" });
+    expect(await t.client.call("calendar.undo", { token: undo })).toBe(true);
+    // a series accepted, then cancelled at the same SEQUENCE and DTSTAMP: its original file added again changes nothing
+    const { threadId } = await t.deliver("q0", [part(invite({ uid: "q", rrule: daily, attendees: accepted }), "invite.ics")], { subject: "Q" });
+    await t.read(threadId);
+    await t.deliver("q1", [part(invite({ uid: "q", method: "CANCEL", status: "CANCELLED" }))], { inReplyTo: "q0@x", references: ["q0@x"], date: NOW - 60_000, subject: "Q" });
+    await t.read(threadId);
+    expect((await events(t)).filter((e) => e.title === "Planning")).toEqual([]);
+    await t.client.call("calendar.importFile", { accountId: t.account, assetId: await fileOf(t, threadId) });
+    expect((await events(t)).filter((e) => e.title === "Planning")).toEqual([]);
+  });
+
+  it("an occurrence answered on its own stays its own through a newer revision; a newer series reinstates an older occurrence's cancellation, whatever the order read (Astra round 5 #5, #6)", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true });
+    const { threadId } = await t.deliver("d0", [part(invite({ uid: "d", rrule: daily, attendees: accepted }))]);
+    await t.read(threadId);
+    const declined = ["ATTENDEE;CN=Sam Lee;PARTSTAT=DECLINED:mailto:sam@example.com"];
+    await t.read((await t.deliver("d0i", [part(invite({ uid: "d", recurrenceId: ":20270302T100000Z", start: ":20270302T100000Z", end: ":20270302T110000Z", attendees: declined }))], { subject: "One" })).threadId);
+    const moved = invite({ uid: "d", sequence: 1, recurrenceId: ":20270302T100000Z", start: ":20270302T150000Z", end: ":20270302T160000Z", summary: "Moved", attendees: accepted, ...later("20261214T110000Z") });
+    await t.deliver("d1", [part(withChange(invite({ uid: "d", sequence: 1, rrule: daily, attendees: accepted, ...later("20261214T110000Z") }), moved))], { inReplyTo: "d0@x", references: ["d0@x"], date: NOW - 60_000 });
+    for (let i = 0; i < 2; i++) {
+      await t.read(threadId);
+      expect((await events(t)).map((e) => e.myAnswer)).toEqual(["accepted", "needsAction", "accepted"]);
+    }
+    // SEQUENCE 0 series, an occurrence cancelled at 2, the series at 3: all three days, as when the cancellation is read first
+    const cx = (uid: string) => part(invite({ uid, method: "CANCEL", status: "CANCELLED", sequence: 2, recurrenceId: ":20270302T100000Z", start: "", end: null, ...later("20261214T120000Z") }));
+    const three = (uid: string) => part(invite({ uid, rrule: daily, sequence: 3, summary: uid, attendees: accepted, ...later("20261214T130000Z") }));
+    await t.read((await t.deliver("e0", [part(invite({ uid: "e", rrule: daily, summary: "e", attendees: accepted }))], { subject: "E" })).threadId);
+    await t.read((await t.deliver("e2", [cx("e")], { subject: "E off" })).threadId);
+    expect((await events(t)).filter((e) => e.title === "e")).toHaveLength(2);
+    await t.read((await t.deliver("e3", [three("e")], { subject: "E3" })).threadId);
+    await t.read((await t.deliver("g2", [cx("g")], { subject: "G off" })).threadId);
+    await t.read((await t.deliver("g3", [three("g")], { subject: "G3" })).threadId);
+    const all = await events(t);
+    expect([all.filter((e) => e.title === "e").length, all.filter((e) => e.title === "g").length]).toEqual([3, 3]);
+  });
+
+  it("a request whose STATUS is CANCELLED, to others alone, cancels nothing (Astra round 5 #7)", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true });
+    const { threadId } = await t.deliver("n0", [part(invite({ uid: "n", rrule: daily, attendees: accepted }))]);
+    await t.read(threadId);
+    await t.deliver("n1", [part(invite({ uid: "n", rrule: daily, status: "CANCELLED", sequence: 1, attendees: ["ATTENDEE:mailto:eve@example.net"], ...later("20261214T110000Z") }))], { inReplyTo: "n0@x", references: ["n0@x"], date: NOW - 60_000 });
+    await t.read(threadId);
+    expect(await events(t)).toHaveLength(3);
+  });
+
+  it("a cancellation remembered while Calendar goes off is kept for nothing (Astra round 5 #8)", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const get = t.backend.store.settings.get.bind(t.backend.store.settings);
+    let held = false;
+    const spy = vi.spyOn(t.backend.store.settings, "get").mockImplementation((async (key: string, fallback: unknown) => {
+      if (key === "calendar.dismissedInvitations" && !held) {
+        held = true;
+        await gate;
+      }
+      return get(key, fallback as never);
+    }) as never);
+    await t.read((await t.deliver("z2", [part(invite({ uid: "z", method: "CANCEL", status: "CANCELLED", sequence: 2, recurrenceId: ":20270302T100000Z", start: "", end: null, ...later("20261214T120000Z") }))], { subject: "Z off" })).threadId);
+    await new Promise((r) => setTimeout(r, 20));
+    await t.client.call("settings.update", { calendarEnabled: false });
+    release();
+    await t.backend.invitations.followed();
+    spy.mockRestore();
+    await t.client.call("settings.update", { calendarEnabled: true });
+    await t.read((await t.deliver("z0", [part(invite({ uid: "z", rrule: daily, attendees: accepted }))], { subject: "Z" })).threadId);
+    expect(await events(t)).toHaveLength(3);
+  });
+
   it("an account whose answers go to its provider's calendar (Gmail over IMAP) writes nothing to Terno's", async () => {
     const t = await setup({ host: "imap.gmail.com" });
     await t.client.call("settings.update", { calendarEnabled: true });

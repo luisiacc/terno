@@ -51,13 +51,14 @@ const answerOf = (row: EventRecord | undefined): Answer | null => (row?.myAnswer
  */
 export function keepPersonal(input: EventInput, row: EventRecord | undefined): EventInput {
   if (!row) return input;
-  const { notes, alerts, invitation } = row.detail;
+  const { notes, alerts, invitation, ownAnswer } = row.detail;
   return {
     ...input,
     id: row.id,
     syncId: row.syncId,
     myAnswer: input.myAnswer ?? answerOf(row),
-    detail: { ...input.detail, ...(notes !== undefined && { notes }), ...(alerts !== undefined && { alerts }), ...(invitation !== undefined && input.detail?.invitation === undefined && { invitation }) },
+    // (an occurrence answered on its own stays its own through a newer revision: Astra round 5 #5)
+    detail: { ...input.detail, ...(notes !== undefined && { notes }), ...(alerts !== undefined && { alerts }), ...(invitation !== undefined && input.detail?.invitation === undefined && { invitation }), ...(ownAnswer === true && { ownAnswer }) },
   };
 }
 
@@ -70,11 +71,13 @@ export interface Plan {
   patches: EventInput[];
   /** occurrences the written master leaves out (a cancellation read before the series: Astra round 4 #5) */
   exclude: string[];
+  /** stored rows to remove: an occurrence's cancellation a newer series supersedes (Astra round 5 #6) */
+  drop: number[];
   /** components to remember at a revision, nothing stored to hold it (a cancellation of what isn't here yet) */
   remember: { recurrenceId: string; revision: Gone }[];
 }
 
-const nothing = (): Plan => ({ master: null, overrides: [], patches: [], exclude: [], remember: [] });
+const nothing = (): Plan => ({ master: null, overrides: [], patches: [], exclude: [], drop: [], remember: [] });
 
 /** An occurrence's answer is its own once answered on its own card; until then it follows the series' (Astra round 4 #7). */
 const ownAnswer = (row: EventRecord | undefined): boolean => row?.detail.ownAnswer === true;
@@ -127,10 +130,14 @@ export function planRequest(o: { stored: readonly EventRecord[]; incoming: reado
       plan.patches.push({ ...o.inputOf(row), myAnswer: series });
     }
   }
-  // a master written while an occurrence's cancellation (newer than it) waits for it: that occurrence left out (one
-  // the user deleted comes back with a newer series, as the series itself would)
+  // a master written: an occurrence's cancellation newer than it leaves that occurrence out, stored (a cancelled change)
+  // or waiting for it (remembered); an older one gives way to it, either way: the newer word wins, whatever the order
+  // the mail was read in (Astra round 5 #6). One the user deleted comes back with a newer series, as the series would.
   if (plan.master) {
     const at = o.incoming.find((i) => (i.input.recurrenceId ?? "") === "")!.revision;
+    for (const row of o.stored) {
+      if (row.recurrenceId !== "" && row.status === "cancelled" && !planned.has(row.recurrenceId) && compareRevision(appliedRevision(row), at) < 0) plan.drop.push(row.id);
+    }
     for (const [key, gone] of o.dismissed) {
       if (gone.cancelled && holds(gone, plan.master) && key !== "" && !byKey.has(key) && !planned.has(key) && compareRevision(gone, at) > 0) plan.exclude.push(key);
     }
