@@ -27,4 +27,8 @@ describe("what fits on the row", () => {
     expect(fitStrip({ ...base, widths: [80, 80], available: 250, selected: -1 })).toEqual({ visible: [], overflow: [0, 1] });
     expect(fitStrip({ ...base, widths: [80, 80], available: 250, selected: 1 }).visible).toEqual([1]);
   });
+  it("More always there (pinned, its width given as 0): nothing more is reserved for it (Codex review, plan 483)", () => {
+    // 200 + two of 84 = 368 ≤ 380, but past 380 when they don't all fit: room 380 - 200 = 180 → two of 84 still fit
+    expect(fitStrip({ ...base, more: 0, widths: [80, 80, 80], available: 380, selected: -1 })).toEqual({ visible: [0, 1], overflow: [2] });
+  });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Plan 483: a category's list is its Inbox (archiving takes a row out), and its Archived is a choice beside All and
- * Unread. Every way of choosing goes through one place: a filter from Archived goes back to the Inbox with it, in one load.
+ * Plan 483: a category's list is its Inbox (archiving takes a row out), and Archived, in the filters' menu, shows its
+ * archived conversations instead, with any filter: the two share the category's filter, so a switch is one load.
  */
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -21,7 +21,7 @@ window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEvent
 
 const { getApp, navigate, setApp } = await import("~/state/app");
 const { activeFilter } = await import("./unread-filter");
-const { chooseQuick, setListFilter, showCategoryArchive, toggleUnreadFilter } = await import("./unread");
+const { chooseQuick, setCategoryArchive, setListFilter, toggleUnreadFilter } = await import("./unread");
 const { parsePlace, placeOf } = await import("./place");
 const { staysInView } = await import("@terno/client/thread-actions");
 
@@ -46,31 +46,42 @@ it("a category opens on its Inbox, or its Archived when asked; never All Mail", 
   expect(getApp()).toMatchObject({ reviewCategoryId: CAT, categoryId: null, view: "all" });
 });
 
-it("Archived, then back by All or Unread (the segments, ⇧A, ⇧U, the palette's toggle): the Inbox with that filter", () => {
+it("Archived goes with any filter: the segments, ⇧A, ⇧U and the menu filter it in place, and it keeps the filter on and off", () => {
   navigate({ categoryId: CAT });
-  chooseQuick("archived");
+  setCategoryArchive(true);
   expect(getApp().view).toBe("archive");
-  // nothing filters Archived
   expect(activeFilter(getApp())).toBeUndefined();
   setListFilter("unread");
-  expect(getApp()).toMatchObject({ categoryId: CAT, view: "inbox" });
+  expect(getApp()).toMatchObject({ categoryId: CAT, view: "archive" });
   expect(activeFilter(getApp())).toBe("unread");
-  showCategoryArchive();
-  chooseQuick("all");
-  expect(getApp().view).toBe("inbox");
-  expect(activeFilter(getApp())).toBeUndefined();
-  showCategoryArchive();
+  chooseQuick("starred");
+  expect(activeFilter(getApp())).toBe("starred");
   toggleUnreadFilter();
+  expect(activeFilter(getApp())).toBe("unread");
+  setCategoryArchive(false);
   expect(getApp().view).toBe("inbox");
   expect(activeFilter(getApp())).toBe("unread");
+  chooseQuick("all");
+  setCategoryArchive(true);
+  expect(getApp().view).toBe("archive");
+  expect(activeFilter(getApp())).toBeUndefined();
 });
 
-it("a filter chosen in Archived loads the Inbox once, already filtered", () => {
-  navigate({ categoryId: CAT, view: "archive" });
-  calls.length = 0;
+it("Archived on or off loads the other view once, already filtered", () => {
+  navigate({ categoryId: CAT });
   chooseQuick("starred");
+  calls.length = 0;
+  setCategoryArchive(true);
+  expect(lists()).toHaveLength(1);
+  expect(lists()[0]!.params).toMatchObject({ view: "archive", categoryId: CAT, filter: "starred" });
+  calls.length = 0;
+  setCategoryArchive(false);
   expect(lists()).toHaveLength(1);
   expect(lists()[0]!.params).toMatchObject({ view: "inbox", categoryId: CAT, filter: "starred" });
+  // asking for what's on already does nothing
+  calls.length = 0;
+  setCategoryArchive(false);
+  expect(lists()).toHaveLength(0);
 });
 
 it("a search started in Archived is filtered in place: the search, its open conversation and the place stay (Codex code review)", () => {
@@ -84,14 +95,14 @@ it("a search started in Archived is filtered in place: the search, its open conv
   const searches = calls.filter((c) => c.method === "threads.search");
   expect(searches).toHaveLength(1);
   expect(searches[0]!.params).toMatchObject({ query: "invoice", filter: "unread" });
-  // the search over: Archived, unfiltered (its filters are the Inbox's)
-  setApp({ query: "" });
-  expect(activeFilter(getApp())).toBeUndefined();
 });
 
 it("Archived is offered in a category only: elsewhere it does nothing", () => {
-  showCategoryArchive();
+  setCategoryArchive(true);
   expect(getApp()).toMatchObject({ view: "inbox", categoryId: null });
+  navigate({ view: "all", reviewCategoryId: CAT, accountId: null });
+  setCategoryArchive(true);
+  expect(getApp()).toMatchObject({ view: "all", reviewCategoryId: CAT });
 });
 
 it("archiving takes a row out of a category's Inbox; Move to Inbox out of its Archived", () => {

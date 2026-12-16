@@ -294,3 +294,24 @@ it("plan 158: the skip link with no rows lands on the list's first control, a pr
   expect(document.activeElement?.id).toBe("first");
   document.body.innerHTML = "";
 });
+
+it("plan 483 (Codex review): Lumen's Archived chip, turned off from the keyboard, hands its focus to More, where Archived is", async () => {
+  const app = useApp.getState(), list = useList.getState(), appearance = useAppearance.getState();
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    useAppearance.setState({ design: "lumen" });
+    useApp.setState({ ready: true, dialog: null, menuOpen: false, categoryId: 7, reviewCategoryId: null, categories: [{ id: 7, name: "Test" }] as never, view: "archive", selectedId: null, listFilters: new Map(), query: "" });
+    await act(async () => root.render(<ThreadList />));
+    const chip = host.querySelector<HTMLButtonElement>("[data-testid=quick-filter-archived-on]")!;
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    chip.focus();
+    await act(async () => chip.click());
+    expect(useApp.getState().view).toBe("inbox");
+    expect(chip.isConnected).toBe(false);
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("quick-filter-more");
+  } finally {
+    await act(async () => root.unmount());
+    useApp.setState(app, true); useList.setState(list, true); useAppearance.setState(appearance, true); host.remove();
+  }
+});

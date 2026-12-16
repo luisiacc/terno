@@ -77,11 +77,13 @@ test.describe("categories", () => {
     const db = sqlDb(server.backend.store);
     const members = (place: string) => `FROM thread_categories tc JOIN threads t ON t.id = tc.thread_id WHERE tc.category_id = c.id AND ${place}`;
     const unreadInInbox = "t.in_inbox = 1 AND t.unread_count > 0";
+    const archivedHere = "t.in_inbox = 0 AND t.in_trash = 0 AND t.in_spam = 0";
     // a category with archived members and an unread conversation in its Inbox newer than all of them (so it heads Archived
     // once archived); the count's move is checked on it (Codex code review: never skipped)
     const cat = db.get<{ id: number; name: string; tid: number }>(
       `SELECT c.id, c.name, (SELECT t.id ${members(unreadInInbox)} ORDER BY t.last_date DESC, t.id DESC LIMIT 1) AS tid FROM categories c
-       WHERE (SELECT max(t.last_date) ${members(unreadInInbox)}) > (SELECT max(t.last_date) ${members("t.in_inbox = 0 AND t.in_trash = 0 AND t.in_spam = 0")}) LIMIT 1`,
+       WHERE (SELECT max(t.last_date) ${members(unreadInInbox)}) > (SELECT max(t.last_date) ${members(archivedHere)})
+         AND EXISTS (SELECT 1 FROM (SELECT t.unread_count ${members(archivedHere)} ORDER BY t.last_date DESC LIMIT 20) WHERE unread_count = 0) LIMIT 1`,
     )!;
     await page.getByTestId(`nav-category-${cat.id}`).click();
     await expect(page.getByTestId("list-title")).toHaveText(cat.name);
@@ -101,15 +103,33 @@ test.describe("categories", () => {
     await page.getByTestId("menu-archive").click();
     await expect(target).toHaveCount(0);
     await expect(count).toHaveText(inboxUnread > 1 ? String(inboxUnread - 1) : "");
-    // Archived, the third choice beside All and Unread (the segments, or Lumen's chips)
-    const archivedChoice = page.locator("[data-testid=filter-segment-archived], [data-testid=quick-filter-archived]");
-    await expect(archivedChoice).toHaveAttribute("aria-pressed", "false");
-    await archivedChoice.click();
-    await expect(archivedChoice).toHaveAttribute("aria-pressed", "true");
+    // Archived, in the filters' menu (the segments' ⋯ menu, or Lumen's More): ticked, the list is the category's archived
+    const menu = page.locator("[data-testid=filter-menu], [data-testid=quick-filter-more]");
+    const archivedItem = page.locator("[data-testid=filter-option-archived], [data-testid=quick-filter-archived]");
+    const archivedOn = page.locator("[data-testid=filter-menu][data-active], [data-testid=quick-filter-archived-on]");
+    await expect(archivedOn).toHaveCount(0);
+    await menu.click();
+    await expect(archivedItem).toHaveAttribute("aria-checked", "false");
+    await archivedItem.click();
+    await expect(archivedOn).toBeVisible();
     await expect(page.getByTestId("list-title")).toHaveText(cat.name);
     await expect(page.getByTestId("list-subtitle")).toHaveCount(0);
     await expect(target).toBeVisible();
+    // with a filter too: Unread filters Archived in place (the row, still unread, stays; the read ones go), All brings them back
+    const read = page.locator("[data-testid=thread-row]:not([data-unread])");
+    await expect(read.first()).toBeVisible();
+    const unreadChoice = page.locator("[data-testid=filter-segment-unread], [data-testid=quick-filter-unread]");
+    const allChoice = page.locator("[data-testid=filter-segment-all], [data-testid=quick-filter-all]");
+    await unreadChoice.click();
+    await expect(unreadChoice).toHaveAttribute("aria-pressed", "true");
+    await expect(archivedOn).toBeVisible();
+    await expect(read).toHaveCount(0);
+    await expect(target).toBeVisible();
     await axeBothModes(page, "[data-testid=list-header]");
+    await allChoice.click();
+    await expect(allChoice).toHaveAttribute("aria-pressed", "true");
+    await expect(archivedOn).toBeVisible();
+    await expect(read.first()).toBeVisible();
     // its reader offers the way back (Archive would do nothing here), and e does nothing (Codex code review)
     await target.click();
     await expect(page.getByTestId("action-archive")).toHaveCount(0);
@@ -117,9 +137,11 @@ test.describe("categories", () => {
     await expect(target).toBeVisible();
     await page.getByTestId("action-inbox").click();
     await expect(target).toHaveCount(0);
-    // All: the category's Inbox again, the row with it
-    await page.locator("[data-testid=filter-segment-all], [data-testid=quick-filter-all]").click();
-    await expect(archivedChoice).toHaveAttribute("aria-pressed", "false");
+    // Archived off: the category's Inbox again, the row with it
+    await menu.click();
+    await expect(archivedItem).toHaveAttribute("aria-checked", "true");
+    await archivedItem.click();
+    await expect(archivedOn).toHaveCount(0);
     await expect(target).toBeVisible();
   });
 });

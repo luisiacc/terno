@@ -19,7 +19,6 @@ export function canToggleUnread(s = getApp()): boolean {
 export function setListFilter(filter: ListFilter | undefined): void {
   const s = getApp();
   if (!canToggleUnread(s)) return;
-  if (inCategoryArchive(s)) return void filterCategoryInbox(filter);
   // (plan 395: one the mailbox doesn't offer does nothing, as ⇧U in Sent)
   if (activeFilter(s) === filter || (filter && !offersFilter(s, filter))) return;
   const listFilters = withFilter(s.listFilters, mailboxKey(s), filter);
@@ -28,34 +27,22 @@ export function setListFilter(filter: ListFilter | undefined): void {
   setApp({ listFilters, checked: new Set(), anchorId: null, scope: null });
 }
 
-/** What the filter controls choose: All, a filter, or (plan 483, in a category) its Archived. */
-export type QuickChoice = ListFilter | "all" | "archived";
+/** What the filter controls choose: All or a filter (the segments, the chips, their menus). */
+export type QuickChoice = ListFilter | "all";
 
-/** One choice of the segments, the chips, their menus and the palette. */
+/** One choice of the segments, the chips and their menus. */
 export function chooseQuick(choice: QuickChoice): void {
-  if (choice === "archived") showCategoryArchive();
-  else setListFilter(choice === "all" ? undefined : choice);
+  setListFilter(choice === "all" ? undefined : choice);
 }
 
 /**
- * Plan 483: from a category's Archived, a filter (All too) is its Inbox's: back there, with it, in one load. The filter is
- * written first (Archived has none, so its list doesn't change), then the move loads the Inbox with it.
+ * Plan 483: a category's Archived on or off, beside whatever filter is on (both views share the category's filter, so
+ * the switch is one load of the other view, filtered).
  */
-function filterCategoryInbox(filter: ListFilter | undefined): void {
+export function setCategoryArchive(on: boolean): void {
   const s = getApp();
-  const home = { ...s, view: "inbox" as const };
-  if (filter && !offersFilter(home, filter)) return;
-  const listFilters = withFilter(s.listFilters, mailboxKey(home), filter);
-  saveListFilters(listFilters);
-  setApp({ listFilters });
-  navigate({ view: "inbox", categoryId: s.categoryId });
-}
-
-/** Plan 483: the category's Archived, beside its Inbox (a place of its own: no filter applies there). */
-export function showCategoryArchive(): void {
-  const s = getApp();
-  if (!canToggleUnread(s) || !archivable(s) || inCategoryArchive(s)) return;
-  navigate({ view: "archive", categoryId: s.categoryId });
+  if (!canToggleUnread(s) || !archivable(s) || inCategoryArchive(s) === on) return;
+  navigate({ view: on ? "archive" : "inbox", categoryId: s.categoryId });
 }
 
 /** The button, the palette and the View menu: unread ↔ everything (another filter on: unread). */

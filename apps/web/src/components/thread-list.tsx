@@ -7,9 +7,10 @@ import { AlarmClock, Archive, ChevronDown, FolderInput, Inbox, Info, ListFilter,
 import { cn } from "@terno/ui/lib/utils";
 import { LIST_BAR_ROOM } from "~/lib/pane-lines";
 import { activeFilter, archivable, inCategoryArchive, offeredFilters } from "~/lib/unread-filter";
-import { chooseQuick, setListFilter, type QuickChoice } from "~/lib/unread";
+import { chooseQuick, setCategoryArchive, setListFilter, type QuickChoice } from "~/lib/unread";
 import { ASK_QUESTION_MAX, matchesFilter, rowMatchOf, savesRuleOnly, separatesTabs, tabRef, type ListFilter as QuickFilter } from "@terno/core";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
+import { Toggle } from "@terno/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
@@ -130,19 +131,6 @@ const FILTER_NAME = {
 /** What a filter keeps, for those whose name doesn't say it all: the chip's tooltip. */
 const FILTER_HELP: Partial<Record<QuickFilter, "list.filter.peopleHelp">> = { people: "list.filter.peopleHelp" };
 
-/**
- * Plan 483: Archived's face: its name, or in a narrow list (its header under 21rem) its icon, the name kept for screen
- * readers and in its tooltip, so the title and the other choices keep their room.
- */
-function ArchivedFace() {
-  return (
-    <>
-      <span className="@max-[21rem]:sr-only">{t("list.filter.archived")}</span>
-      <Archive aria-hidden className="hidden size-4 @max-[21rem]:block" />
-    </>
-  );
-}
-
 /** A filter's name, at render time (the active language). */
 function filterName(f: QuickFilter): string {
   return t(FILTER_NAME[f]);
@@ -152,15 +140,13 @@ function filterName(f: QuickFilter): string {
 function useOfferedFilters(): readonly QuickFilter[] {
   const view = useApp((s) => s.view);
   const folder = useApp((s) => s.folder);
-  const categoryId = useApp((s) => s.categoryId);
-  const reviewCategoryId = useApp((s) => s.reviewCategoryId);
   const supported = useApp((s) => s.supportedFilters);
-  return useMemo(() => offeredFilters({ view, folder, categoryId, reviewCategoryId }, supported), [supported, view, folder, categoryId, reviewCategoryId]);
+  return useMemo(() => offeredFilters({ view, folder }, supported), [supported, view, folder]);
 }
 
 /**
- * Plan 483: a category's list is its Inbox, and Archived is a choice beside its filters (not while searching: a search
- * looks everywhere in the category). `on`: the list is its Archived.
+ * Plan 483: a category's list is its Inbox, and Archived (in the filters' menu) shows its archived conversations instead,
+ * with any filter (not while searching: a search looks everywhere in the category). `on`: the list is its Archived.
  */
 function useArchivedChoice(search: boolean): { offered: boolean; on: boolean } {
   const offered = useApp((s) => archivable(s)) && !search;
@@ -168,8 +154,34 @@ function useArchivedChoice(search: boolean): { offered: boolean; on: boolean } {
   return { offered, on };
 }
 
+/**
+ * Plan 483: Lumen's Archived chip, on: its name, or in a narrow list (its header under 21rem) its icon, the name kept for
+ * screen readers, so All, the filter that's on and More keep their room (Codex review: More was pushed off at 300 px).
+ */
+function ArchivedChipFace() {
+  return (
+    <>
+      <span className="@max-[21rem]:sr-only">{t("list.filter.archived")}</span>
+      <Archive aria-hidden className="hidden size-4 @max-[21rem]:block" />
+    </>
+  );
+}
+
 /** The filters behind More filters: what isn't All or Unread. */
 const MORE_FILTERS = (f: QuickFilter) => f !== "unread";
+
+/** Plan 483: a category's Archived, last in the filters' menu: ticked beside whichever filter is on. */
+function ArchivedItem({ archived, separate, testId }: { archived: { offered: boolean; on: boolean }; separate: boolean; testId: string }) {
+  if (!archived.offered) return null;
+  return (
+    <>
+      {separate && <DropdownMenuSeparator />}
+      <DropdownMenuCheckboxItem checked={archived.on} onCheckedChange={(on) => setCategoryArchive(on)} closeOnClick data-testid={testId}>
+        <span className="min-w-0 flex-1 truncate">{t("list.filter.archived")}</span>
+      </DropdownMenuCheckboxItem>
+    </>
+  );
+}
 
 /**
  * Where a design keeps its filters in a menu (plan 158): the one that's used most is one click, on a segmented All |
@@ -186,18 +198,20 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
   const other = filter && filter !== "unread" ? filter : undefined;
   // plan 395: where Unread means nothing (Sent) there's no All | Unread: the menu is the filters, All first in it
   const segments = offered.includes("unread");
-  const moreName = segments ? (other ? t("list.filter.moreOn", { name: filterName(other) }) : t("list.filter.more")) : other ? t("list.filter.menuOn", { name: filterName(other) }) : t("list.filter.menu");
+  // what the menu holds that's on: its filter, and a category's Archived (plan 483)
+  const onNames = [...(other ? [filterName(other)] : []), ...(archived.on ? [t("list.filter.archived")] : [])].join(", ");
+  const moreName = segments ? (onNames ? t("list.filter.moreOn", { name: onNames }) : t("list.filter.more")) : onNames ? t("list.filter.menuOn", { name: onNames }) : t("list.filter.menu");
   return (
     <div data-testid="filter-control" className="no-drag flex shrink-0 items-center gap-1">
       {segments && <ToggleGroup
         data-testid="filter-segments"
         aria-label={t("list.filter.label")}
         variant="segmented"
-        // with another filter on, neither: All clears it, Unread takes its place (plan 483: a category's Archived is the third)
-        value={archived.on ? ["archived"] : filter === "unread" ? ["unread"] : other ? [] : ["all"]}
+        // with another filter on, neither: All clears it, Unread takes its place
+        value={filter === "unread" ? ["unread"] : other ? [] : ["all"]}
         onValueChange={(v: string[]) => v[0] && chooseQuick(v[0] as QuickChoice)}
       >
-        {(archived.offered ? (["all", "unread", "archived"] as const) : (["all", "unread"] as const)).map((f) => (
+        {(["all", "unread"] as const).map((f) => (
           <Tooltip key={f}>
             <TooltipTrigger
               render={
@@ -215,27 +229,15 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
                 />
               }
             >
-              {f === "all" ? (
-                t("list.filter.all")
-              ) : f === "archived" ? (
-                <ArchivedFace />
-              ) : (
-                filterName("unread")
-              )}
+              {f === "all" ? t("list.filter.all") : filterName("unread")}
             </TooltipTrigger>
             <TooltipContent>
-              {f === "archived" ? (
-                t("list.filter.archivedHelp")
-              ) : (
-                <>
-                  {f === "unread" && n ? t("list.filter.onCount", { name: filterName("unread"), n }) : f === "all" ? t(archived.offered ? "list.filter.allCategoryHelp" : "list.filter.allHelp") : t("list.filter.unreadHelp")} <Shortcut keys={f === "all" ? "shift+a" : "shift+u"} />
-                </>
-              )}
+              {f === "unread" && n ? t("list.filter.onCount", { name: filterName("unread"), n }) : f === "all" ? t(archived.on ? "list.filter.allArchivedHelp" : archived.offered ? "list.filter.allCategoryHelp" : "list.filter.allHelp") : t("list.filter.unreadHelp")} <Shortcut keys={f === "all" ? "shift+a" : "shift+u"} />
             </TooltipContent>
           </Tooltip>
         ))}
       </ToggleGroup>}
-      {more.length > 0 && (
+      {(more.length > 0 || archived.offered) && (
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger
@@ -244,11 +246,11 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
                   render={
                     <Button
                       data-testid="filter-menu"
-                      data-active={other ? true : undefined}
+                      data-active={onNames ? true : undefined}
                       variant="ghost"
                       size="icon-sm"
                       aria-label={moreName}
-                      className={cn("text-muted-foreground hover:text-foreground aria-expanded:text-foreground", other && "bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground")}
+                      className={cn("text-muted-foreground hover:text-foreground aria-expanded:text-foreground", onNames && "bg-accent text-accent-foreground hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground")}
                     />
                   }
                 />
@@ -271,6 +273,7 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
+            <ArchivedItem archived={archived} separate={more.length > 0 || !segments} testId="filter-option-archived" />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -289,34 +292,36 @@ const CHIP_GAP = 6;
 function QuickChips({ filter, search }: { filter: QuickFilter | undefined; search: boolean }) {
   const offered = useOfferedFilters();
   const rest = useMemo(() => offered.filter((f) => f !== "waiting" || filter === "waiting"), [offered, filter]);
-  // plan 483: a category's Archived, after the filters, always shown as All is (never behind More: it's where the rest went)
+  // plan 483: a category's Archived is in More (always there in a category), with a chip of its own while it's on
   const archived = useArchivedChoice(search);
-  const tail = useMemo<"archived"[]>(() => (archived.offered ? ["archived"] : []), [archived.offered]);
-  const chosen: QuickChoice = archived.on ? "archived" : (filter ?? "all");
+  const chosen: QuickChoice = filter ?? "all";
   const stripRef = useRef<HTMLDivElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
-  const [m, setM] = useState<{ available: number; widths: number[]; all: number; tail: number; more: number }>({ available: Infinity, widths: [], all: 0, tail: 0, more: 0 });
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const archivedChipRef = useRef<HTMLButtonElement>(null);
+  const [m, setM] = useState<{ available: number; widths: number[]; all: number; archived: number; more: number }>({ available: Infinity, widths: [], all: 0, archived: 0, more: 0 });
   useLayoutEffect(() => {
     const strip = stripRef.current;
     const mirror = mirrorRef.current;
     if (!strip || !mirror) return;
     const read = () => {
       const w = [...mirror.children].map((el) => (el as HTMLElement).offsetWidth);
-      const filters = w.length - 2 - tail.length;
-      const next = { available: strip.clientWidth, all: w[0] ?? 0, widths: w.slice(1, 1 + filters), tail: w.slice(1 + filters, -1).reduce((n, x) => n + x + CHIP_GAP, 0), more: w.at(-1) ?? 0 };
-      setM((p) => (p.available === next.available && p.all === next.all && p.tail === next.tail && p.more === next.more && p.widths.join() === next.widths.join() ? p : next));
+      const next = { available: strip.clientWidth, all: w[0] ?? 0, widths: w.slice(1, -2), archived: w.at(-2) ?? 0, more: w.at(-1) ?? 0 };
+      setM((p) => (p.available === next.available && p.all === next.all && p.archived === next.archived && p.more === next.more && p.widths.join() === next.widths.join() ? p : next));
     };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(strip);
     for (const el of mirror.children) ro.observe(el);
     return () => ro.disconnect();
-  }, [rest, tail]);
-  const fit = m.widths.length === rest.length ? fitStrip({ widths: m.widths, available: m.available, pinned: m.all + m.tail, more: m.more, gap: CHIP_GAP, selected: filter ? rest.indexOf(filter) : -1 }) : { visible: rest.map((_, i) => i), overflow: [] };
-  const visible: QuickChoice[] = ["all", ...fit.visible.map((i) => rest[i]!), ...tail];
+  }, [rest]);
+  // in a category More always shows (Archived is in it): its room is taken first, and Archived's chip's while it's on
+  const pinned = m.all + (archived.on ? m.archived + CHIP_GAP : 0) + (archived.offered ? m.more + CHIP_GAP : 0);
+  const fit = m.widths.length === rest.length ? fitStrip({ widths: m.widths, available: m.available, pinned, more: archived.offered ? 0 : m.more, gap: CHIP_GAP, selected: filter ? rest.indexOf(filter) : -1 }) : { visible: rest.map((_, i) => i), overflow: [] };
+  const visible: QuickChoice[] = ["all", ...fit.visible.map((i) => rest[i]!)];
   const overflow = fit.overflow.map((i) => rest[i]!);
   const chip = "h-7 shrink-0 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-pressed:bg-muted data-pressed:text-foreground";
-  const label = (f: QuickChoice) => (f === "all" ? t("list.filter.all") : f === "archived" ? t("list.filter.archived") : filterName(f));
+  const label = (f: QuickChoice) => (f === "all" ? t("list.filter.all") : filterName(f));
   return (
     <div ref={stripRef} className="no-drag relative flex min-w-0 flex-1 items-center gap-1.5 py-0.5">
       <ToggleGroup
@@ -330,10 +335,10 @@ function QuickChips({ filter, search }: { filter: QuickFilter | undefined; searc
         {visible.map((f) => {
           const item = (
             <ToggleGroupItem key={f} value={f} data-testid={`quick-filter-${f}`} className={cn(chip, f !== "all" && "data-pressed:bg-accent data-pressed:text-accent-foreground")}>
-              {f === "archived" ? <ArchivedFace /> : label(f)}
+              {label(f)}
             </ToggleGroupItem>
           );
-          const help = f === "all" ? undefined : f === "archived" ? "list.filter.archivedHelp" : FILTER_HELP[f];
+          const help = f === "all" ? undefined : FILTER_HELP[f];
           if (!help) return item;
           return (
             <Tooltip key={f}>
@@ -343,11 +348,34 @@ function QuickChips({ filter, search }: { filter: QuickFilter | undefined; searc
           );
         })}
       </ToggleGroup>
-      {overflow.length > 0 && (
+      {archived.on && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Toggle
+                ref={archivedChipRef}
+                pressed
+                onPressedChange={(on) => {
+                  // the chip goes with it: focus it held moves to More, where Archived is (Codex review)
+                  const held = archivedChipRef.current?.contains(document.activeElement);
+                  setCategoryArchive(on);
+                  if (held) moreRef.current?.focus();
+                }}
+                data-testid="quick-filter-archived-on"
+                className={cn(chip, "data-pressed:bg-accent data-pressed:text-accent-foreground")}
+              >
+                <ArchivedChipFace />
+              </Toggle>
+            }
+          />
+          <TooltipContent>{t("list.filter.archivedOff")}</TooltipContent>
+        </Tooltip>
+      )}
+      {(overflow.length > 0 || archived.offered) && (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <button type="button" data-testid="quick-filter-more" aria-label={t("list.filter.moreLabel", { count: overflow.length })} className={cn(chip, "flex items-center gap-0.5")}>
+              <button ref={moreRef} type="button" data-testid="quick-filter-more" aria-label={t("list.filter.moreLabel", { count: overflow.length + (archived.offered ? 1 : 0) })} className={cn(chip, "flex items-center gap-0.5")}>
                 {t("list.filter.overflow")}
                 <ChevronDown aria-hidden className="size-3" />
               </button>
@@ -362,14 +390,16 @@ function QuickChips({ filter, search }: { filter: QuickFilter | undefined; searc
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
+            <ArchivedItem archived={archived} separate={overflow.length > 0} testId="quick-filter-archived" />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
       <div aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden">
         <div ref={mirrorRef} className="flex w-max">
-          {(["all", ...rest, ...tail] as const).map((f) => (
-            <span key={f} className={cn(chip, "flex items-center")}>{f === "archived" ? <ArchivedFace /> : label(f)}</span>
+          {(["all", ...rest] as const).map((f) => (
+            <span key={f} className={cn(chip, "flex items-center")}>{label(f)}</span>
           ))}
+          <span className={cn(chip, "flex items-center")}><ArchivedChipFace /></span>
           <span className={cn(chip, "flex items-center gap-0.5")}>
             {t("list.filter.overflow")}
             <ChevronDown className="size-3" />

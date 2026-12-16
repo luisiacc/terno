@@ -22,8 +22,8 @@ import { updateAppearance, useAppearance } from "~/lib/appearance";
 import { copyOpenThread } from "~/lib/copy-thread";
 import { copyOpenThreadLink, MAIL_LINKS_OFFERED } from "~/lib/copy-mail-link";
 import { printCommand } from "~/lib/print-open";
-import { setListFilter, showCategoryArchive, toggleUnreadFilter } from "~/lib/unread";
-import { activeFilter, archivable, filterHome, inCategoryArchive, isUnreadOnly, offersFilter } from "~/lib/unread-filter";
+import { setCategoryArchive, setListFilter, toggleUnreadFilter } from "~/lib/unread";
+import { activeFilter, archivable, inCategoryArchive, isUnreadOnly, offersFilter } from "~/lib/unread-filter";
 import { DESIGNS } from "@terno/ui/designs/index";
 import { designName } from "~/lib/design";
 import { aiFeaturesOffered, aiReady, askOffered, followupsOffered, summariesOffered, todayOffered } from "~/lib/ai";
@@ -76,7 +76,7 @@ const DRAFT_FOCUS_MS = 300;
 
 /** A command's synonyms: the language's own, and in another language the English ones too (matched, not shown). */
 type AliasKey = Extract<TextKey, `palette.alias.${string}`>;
-type FilterKey = "palette.showAll" | "palette.showUnread" | "palette.showArchived" | "palette.showPeople" | "palette.showWaiting" | "palette.showAttachments" | "palette.showStarred";
+type FilterKey = "palette.showAll" | "palette.showUnread" | "palette.showArchived" | "palette.hideArchived" | "palette.showPeople" | "palette.showWaiting" | "palette.showAttachments" | "palette.showStarred";
 const synonyms = (key: AliasKey, label: string[] = []) => ({ aliases: words(t(key)), keywords: [...label, ...english(key).flatMap(words)] });
 
 /**
@@ -361,10 +361,9 @@ export function CommandPalette() {
   const active = useApp((s) => (open ? activeFilter(s) : undefined));
   const supported = useApp((s) => s.supportedFilters);
   // plan 395: the header's rule (no Unread in Sent, no Starred in Starred)
-  // (plan 483: from a category's Archived, its Inbox's: choosing one goes there)
-  const offersUnread = useApp((s) => offersFilter(filterHome(s), "unread"));
-  const offersStarred = useApp((s) => offersFilter(filterHome(s), "starred"));
-  // plan 483: a category's Archived, beside its filters (not in a search, which looks everywhere in it)
+  const offersUnread = useApp((s) => offersFilter(s, "unread"));
+  const offersStarred = useApp((s) => offersFilter(s, "starred"));
+  // plan 483: a category's Archived, with any filter (not in a search, which looks everywhere in it)
   const archivedChoice = useApp((s) => (open && archivable(s) && !s.query.trim() ? (inCategoryArchive(s) ? "on" : "off") : null));
   const design = useApp((s) => (open ? (s.settings?.design ?? null) : null));
   const canAi = useApp((s) => open && aiReady(s.settings?.ai));
@@ -698,12 +697,15 @@ export function CommandPalette() {
       const filterSearch = (key: FilterKey) => `${t(key)} ${t("palette.search.unreadFilter")}`;
       const toggle = filter === "on" ? "palette.showAll" : "palette.showUnread";
       if (offersUnread) add({ id: "filter.unread", group: "actions", label: t(toggle), search: filterSearch(toggle), icon: <ListFilter />, testId: "palette-unread-filter", keywords: filterWords(toggle), run: toggleUnreadFilter });
-      if ((active && active !== "unread") || archivedChoice === "on") add({ id: "filter.all", group: "actions", label: t("palette.showAll"), search: filterSearch("palette.showAll"), icon: <ListFilter />, shortcut: keysOf("list.filterAll"), testId: "palette-filter-all", keywords: filterWords("palette.showAll"), run: () => setListFilter(undefined) });
+      if (active && active !== "unread") add({ id: "filter.all", group: "actions", label: t("palette.showAll"), search: filterSearch("palette.showAll"), icon: <ListFilter />, shortcut: keysOf("list.filterAll"), testId: "palette-filter-all", keywords: filterWords("palette.showAll"), run: () => setListFilter(undefined) });
       if (active !== "people" && supported.includes("people")) add({ id: "filter.people", group: "actions", label: t("palette.showPeople"), search: filterSearch("palette.showPeople"), icon: <Users />, testId: "palette-filter-people", keywords: filterWords("palette.showPeople"), run: () => setListFilter("people") });
       if (active !== "waiting" && supported.includes("waiting")) add({ id: "filter.waiting", group: "actions", label: t("palette.showWaiting"), search: filterSearch("palette.showWaiting"), icon: <Reply />, testId: "palette-filter-waiting", keywords: filterWords("palette.showWaiting"), run: () => setListFilter("waiting") });
       if (active !== "attachments") add({ id: "filter.attachments", group: "actions", label: t("palette.showAttachments"), search: filterSearch("palette.showAttachments"), icon: <Paperclip />, testId: "palette-filter-attachments", keywords: filterWords("palette.showAttachments"), run: () => setListFilter("attachments") });
       if (active !== "starred" && offersStarred) add({ id: "filter.starred", group: "actions", label: t("palette.showStarred"), search: filterSearch("palette.showStarred"), icon: <Star />, testId: "palette-filter-starred", keywords: filterWords("palette.showStarred"), sameAs: "go.starred", run: () => setListFilter("starred") });
-      if (archivedChoice === "off") add({ id: "filter.archived", group: "actions", label: t("palette.showArchived"), search: filterSearch("palette.showArchived"), icon: <Archive />, testId: "palette-filter-archived", keywords: filterWords("palette.showArchived"), run: showCategoryArchive });
+      if (archivedChoice) {
+        const key = archivedChoice === "on" ? "palette.hideArchived" : "palette.showArchived";
+        add({ id: "filter.archived", group: "actions", label: t(key), search: filterSearch(key), icon: <Archive />, testId: "palette-filter-archived", keywords: filterWords(key), run: () => setCategoryArchive(archivedChoice === "off") });
+      }
     }
     if (design) {
       for (const d of DESIGNS) {

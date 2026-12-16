@@ -21,11 +21,7 @@
 A category is a place with two lists: **its Inbox** (the default) and **its Archived**. Both are existing views narrowed to the category (`"inbox"` and `"archive"`), so archiving, moving to the Inbox, undo, select-all scopes and paging follow the rules every view already has. No new query shape and no new filter kind.
 
 1. **Navigation** (`navigate`): a category's view is `"inbox"` unless `"archive"` is asked for; nothing else (`"all"` and the rest) is a category's view any more. The sidebar row, the palette and a new category open its Inbox; clicking the category's row while in its Archived goes back to its Inbox. Review (`reviewCategoryId`) keeps `"all"`: it is a different list.
-2. **Archived as a filter choice.** In a category, the filter controls offer **Archived** after the filters:
-   - segmented designs: **All | Unread | Archived** (Archived only in a category), More filters as today;
-   - Lumen's chips: All, the filters, then **Archived**.
-
-   Archived is a place, not a predicate, so it is exclusive with the filters: on, it is the one selected choice; All, Unread or any other filter goes back to the category's Inbox with that filter (one `navigate` and the filter set on the Inbox's mailbox key). In a category's Archived `offersFilter` is false for every filter (so no remembered filter applies there and ⇧U/⇧A/the palette, which go through `setListFilter`, take you back to the Inbox with Unread/All), while the controls offer the filters of the category's Inbox. One function in `lib/unread.ts` makes each choice (`chooseQuick`: `"all"`, a filter, or `"archived"`); the segments, the chips, their overflow menu and the palette call it.
+2. **Archived in the filters' menu, with any filter** (owner, after the first build: "move it inside the 3 lines menu instead … and you can select it with the others too, multi-select filters there"). In a category the filters' menu (the ListFilter button beside All | Unread; Lumen's More) ends with **Archived**, a checkbox after a separator: ticked, the list is the category's Archived. It goes with any filter: a category's Archived shares its Inbox's mailbox key (`mailboxKey` maps it to `inbox|…`), so Unread, Starred or People filter Archived in place, and the filter holds when Archived goes on or off (one `navigate`, one load, already filtered). While it's on, the menu button is filled (as with a menu filter on) and named "More filters · Archived"; Lumen, where More holds what doesn't fit, shows an Archived chip while it's on (a `Toggle`, as Waiting has a chip only while on), which turns it off. `setCategoryArchive(on)` in `lib/unread.ts` is the one way in: the menu, the chip and the palette ("Show archived" / "Hide archived"). The filters themselves stay one at a time: the stores take one filter (each pinned to its own index), so Unread with Starred together is a store change of its own (out of scope).
 3. **Archive and Move to Inbox** behave as in any Inbox and Archive: archiving in a category's Inbox takes the row out (the fade, the cursor moving on, Undo bringing it back); Move to Inbox in its Archived takes it out of there. `staysInView` already says so by view; nothing changes in it.
 4. **Counts follow the list.** `categoryUnread` counts the category's unread conversations in the Inbox (`in_inbox = 1`), in both stores, so the sidebar's number and the subtitle say what the category's list shows (no unread count for archived mail, as Archive has none in the sidebar). SQLite: a second, covered query on `threads_unread_id` (`(id, account_id, in_inbox, …) WHERE unread_count > 0`), seeking from each membership, no table reads (the property `category-counts.test.ts` asserts); `categoryTotal` keeps its own query. No migration.
 5. **The header.** In Archived the title stays the category's name and the subtitle (the unread count) is absent, as in Archive. Empty states: a category's Inbox says "Nothing in {category}" / "What you archive here is under Archived."; its Archived says "Nothing archived in {category}" / "Conversations you archive here show up here.".
@@ -35,13 +31,14 @@ A category is a place with two lists: **its Inbox** (the default) and **its Arch
 ## Copy (en, es)
 
 - `list.filter.archived`: "Archived" / "Archivados"
-- `list.filter.archivedHelp`: "Conversations you archived from this category" / "Conversaciones que archivaste de esta categoría"
+- `list.filter.archivedOff` (Lumen's chip, on): "Show the conversations not archived" / "Mostrar las conversaciones sin archivar"
 - `list.empty.categoryTitle`: "Nothing in {category}" / "Nada en {category}"
 - `list.empty.categoryBody`: "What you archive here is under Archived." / "Lo que archives aquí está en Archivados."
 - `list.empty.categoryArchivedTitle`: "Nothing archived in {category}" / "Nada archivado en {category}"
 - `list.empty.categoryArchivedBody`: "What you archive in this category shows up here." / "Lo que archives en esta categoría aparece aquí."
-- `list.filter.allCategoryHelp` (All's tooltip in a category): "Every conversation not archived" / "Todas las conversaciones sin archivar"
-- `palette.showArchived`: "Show archived" / "Mostrar archivados"
+- `list.filter.allCategoryHelp` (All's tooltip in a category): "Every conversation not archived" / "Todas las conversaciones sin archivar"; in its Archived `list.filter.allArchivedHelp`: "Every archived conversation in this category" / "Todas las conversaciones archivadas de esta categoría"
+- `palette.showArchived` / `palette.hideArchived`: "Show archived" / "Hide archived", "Mostrar archivados" / "Ocultar archivados"
+- `list.scope.archived` (select all): "{label} · Archived" / "{label} · Archivados"
 
 ## Tests
 
@@ -61,6 +58,8 @@ A category is a place with two lists: **its Inbox** (the default) and **its Arch
 - Unread counts for a category's archived mail.
 
 ## Revisions after the Codex review
+
+(Points 1, 2, 4 and 12 describe the first build, where Archived was a third segment exclusive with the filters; Design 2 replaced it.)
 
 Codex's critique (12 points) against the code, and what changed:
 
@@ -90,6 +89,15 @@ Seven findings, all fixed:
 7. **The e2e test** read the count before and after without knowing the archived row was unread in the Inbox; it now picks, by SQL, a category whose newest unread Inbox member sorts first, checks the sidebar count against the database, and that it drops by one.
 
 Migration 102 is the next number on main; a branch that also adds 102 renumbers when it lands. `inbox-scan.spec.ts` "Sort into categories … Esc goes back" fails now and then at the search help row under load (1 in 6 at the commit before this plan too): flaky, not this change.
+
+## Archived in the filters' menu: what the Codex review changed
+
+Codex reviewed the menu change (Design 2); four findings, fixed:
+
+1. **Lumen at its narrowest** (a 300 px list): All, a filter that's on, the Archived chip and More overflowed the strip. The chip shows its icon below a 21 rem header (its name for screen readers), measured the same way in the hidden copy; More stays inside in English and Spanish (checked at a 980 px window in all three designs).
+2. **The chip turned off from the keyboard** took focus with it (to the body); focus moves to More, where Archived is (`thread-list-work.test.tsx`, fails without the fix).
+3. **`fitStrip` reserved More's gap twice** when More is pinned (given as 0); it reserves nothing more then (`fit-strip.test.ts`).
+4. **The e2e test** would pass if Unread did nothing in Archived; it now picks a category with a read archived conversation near the top and checks Unread hides it, All brings it back, and the pressed states.
 
 ## Checks
 

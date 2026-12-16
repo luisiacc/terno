@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LIST_FILTERS } from "@terno/core";
-import { activeFilter, filterHome, inCategoryArchive, isUnreadOnly, LEGACY_FILTERS, offeredFilters, offersFilter, LEGACY_KEY, loadListFilters, mailboxKey, MAX_KEYS, parseLegacy, parseStored, saveListFilters, STORAGE_KEY, supportedFilters, withFilter } from "./unread-filter";
+import { activeFilter, inCategoryArchive, isUnreadOnly, LEGACY_FILTERS, offeredFilters, offersFilter, LEGACY_KEY, loadListFilters, mailboxKey, MAX_KEYS, parseLegacy, parseStored, saveListFilters, STORAGE_KEY, supportedFilters, withFilter } from "./unread-filter";
 
 const inbox = { view: "inbox" as const, accountId: null, categoryId: null, reviewCategoryId: null };
 
@@ -95,17 +95,19 @@ describe("plan 483: a category's Inbox and its Archived", () => {
   const category = { ...inbox, categoryId: 7 };
   const archived = { ...category, view: "archive" as const };
 
-  it("Archived is a choice of its own: nothing filters it, and its controls offer the Inbox's filters", () => {
+  it("Archived is its Inbox shown another way: one remembered filter for both, the plain Archive's its own", () => {
     expect(inCategoryArchive(archived)).toBe(true);
     expect(inCategoryArchive(category)).toBe(false);
-    // the plain Archive and a category's Review are no category's Archived
+    // the plain Archive, a category's Review and a search are no category's Archived
     expect(inCategoryArchive({ ...inbox, view: "archive" })).toBe(false);
     expect(inCategoryArchive({ ...archived, reviewCategoryId: 7 })).toBe(false);
-    expect(offersFilter(archived, "unread")).toBe(false);
-    expect(activeFilter({ ...archived, listFilters: new Map([["archive||7", "starred" as const]]) })).toBeUndefined();
+    expect(inCategoryArchive({ ...archived, query: "invoice" })).toBe(false);
+    expect(mailboxKey(archived)).toBe(mailboxKey(category));
+    expect(mailboxKey({ ...inbox, view: "archive" })).toBe("archive||");
+    const remembered = new Map([["inbox||7", "starred" as const]]);
+    expect(activeFilter({ ...archived, listFilters: remembered })).toBe("starred");
+    expect(activeFilter({ ...category, listFilters: remembered })).toBe("starred");
     expect(offeredFilters(archived, LIST_FILTERS)).toEqual(offeredFilters(category, LIST_FILTERS));
-    expect(filterHome(archived).view).toBe("inbox");
-    expect(filterHome({ ...inbox, view: "archive" }).view).toBe("archive");
   });
 
   it("a category's remembered filter follows it from All Mail to its Inbox; All Mail's and a folder's stay", () => {

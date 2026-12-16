@@ -10,7 +10,8 @@ export function fitStrip(o: { widths: readonly number[]; available: number; pinn
   const all = widths.map((_, i) => i);
   const total = pinned + widths.reduce((n, w) => n + w + gap, 0);
   if (total <= available) return { visible: all, overflow: [] };
-  const room = available - pinned - more - gap;
+  // (More already in `pinned`, given as 0: no gap of its own to reserve either)
+  const room = available - pinned - (more > 0 ? more + gap : 0);
   const visible: number[] = [];
   let used = 0;
   for (const i of all) {

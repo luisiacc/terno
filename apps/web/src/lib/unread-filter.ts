@@ -32,8 +32,11 @@ export interface Mailbox {
   gmailTab?: string | null;
 }
 
-/** "inbox||", "all||7", "inbox|2|", a folder's "all|2||Work" (plan 68) and a Gmail tab's "inbox|2||~promotions" (plan 86) */
-export const mailboxKey = (m: Mailbox): string => `${m.view}|${m.accountId ?? ""}|${m.categoryId ?? ""}${m.folder ? `|${m.folder}` : m.gmailTab ? `|~${m.gmailTab}` : ""}`;
+/**
+ * "inbox||", "inbox||7", "inbox|2|", a folder's "all|2||Work" (plan 68) and a Gmail tab's "inbox|2||~promotions" (plan 86).
+ * Plan 483: a category's Archived is its Inbox's key: one mailbox shown two ways, so a filter holds across the switch.
+ */
+export const mailboxKey = (m: Mailbox): string => `${archivable(m) && m.view === "archive" ? "inbox" : m.view}|${m.accountId ?? ""}|${m.categoryId ?? ""}${m.folder ? `|${m.folder}` : m.gmailTab ? `|~${m.gmailTab}` : ""}`;
 
 /** Plan 15's filters: what a backend that doesn't say (older than plan 17) knows. */
 export const LEGACY_FILTERS: readonly ListFilter[] = ["unread", "attachments", "starred"];
@@ -48,34 +51,20 @@ export function supportedFilters(said: readonly unknown[] | undefined): readonly
  * nor Starred in Starred. A search from there follows the same rule: it inherits the mailbox's filter (plan 12), and a
  * hidden one coming back in a search would filter what nothing on screen says is filtered.
  */
-export function offersFilter(m: Pick<Mailbox, "view" | "folder"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>, filter: ListFilter): boolean {
-  // plan 483: a category's Archived is a choice beside its filters, not filtered (choosing one goes back to its Inbox)
-  if (inCategoryArchive(m)) return false;
+export function offersFilter(m: Pick<Mailbox, "view" | "folder">, filter: ListFilter): boolean {
   const view = m.folder ? null : m.view;
   return !(filter === "unread" && view === "sent") && !(filter === "starred" && view === "starred");
 }
 
-/**
- * The filters this mailbox's controls offer, of those the backend knows, in their order (the header's, the palette's):
- * from a category's Archived, its Inbox's (plan 483: choosing one goes there).
- */
-export function offeredFilters(m: Pick<Mailbox, "view" | "folder"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>, supported: readonly ListFilter[]): ListFilter[] {
-  const home = filterHome(m);
-  return supported.filter((f) => offersFilter(home, f));
+/** The filters this mailbox's controls offer, of those the backend knows, in their order (the header's, the palette's). */
+export function offeredFilters(m: Pick<Mailbox, "view" | "folder">, supported: readonly ListFilter[]): ListFilter[] {
+  return supported.filter((f) => offersFilter(m, f));
 }
 
-/** Where a filter chosen here applies: the mailbox, or (plan 483) a category's Inbox from its Archived. */
-export function filterHome<M extends Pick<Mailbox, "view"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>>(m: M): M {
-  return inCategoryArchive(m) ? { ...m, view: "inbox" } : m;
-}
-
-/** Plan 483: a category's list is its Inbox; can it show its Archived instead (a category, not its Review)? */
+/** Plan 483: a category's list is its Inbox; can it show its Archived instead (a category, not its Review), its filter kept? */
 export const archivable = (m: Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>): boolean => m.categoryId != null && m.reviewCategoryId == null;
 
-/**
- * Plan 483: the list is a category's Archived (not a search from it: that looks everywhere in the category, and its filter
- * filters it in place, as any mailbox's search, so the open conversation stays: Codex code review).
- */
+/** Plan 483: the list is a category's Archived (not a search from it: that looks everywhere in the category). */
 export const inCategoryArchive = (m: Pick<Mailbox, "view"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">> & { query?: string }): boolean =>
   archivable(m) && m.view === "archive" && !m.query?.trim();
 
