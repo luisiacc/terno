@@ -3,6 +3,7 @@
 Everything Terno does today, with links to the plan behind each part. For the AI features, see [AI](AI.md).
 
 - Unlimited accounts: Gmail via OAuth, plus any IMAP/SMTP server.
+- [Calendar](plans/475-calendar.md) is optional on each device. Turn it on in Settings → Calendar. Use ⌘2 to see Day, Week, Month or List and ⌘1 to return to mail. IMAP accounts have Terno calendars with invitations, alerts and event links to mail. Syncing those calendars between devices requires Pro. Google and Outlook connections are in Dev mode pending [provider checks](calendar-provider-checks.md).
 - Categories that span accounts, with smart categorization: Terno learns from how you file (sender, list, domain and content, all on this Mac, no AI needed), files new mail on its own only when it is sure and says why, suggests the rest, and after every filing offers "everything from this sender / about these topics" in one keystroke, all undoable.
 - Filters built with AI from a plain-language description, then refined in a visual editor. The AI can run on this Mac (Ollama, LM Studio, any local OpenAI-compatible server) or in the cloud with your own key (Claude, OpenAI, OpenRouter, Groq, Together, Azure).
 - **Your mail is stored only on this Mac:** Terno has no server of its own that keeps it. Everything else that uses the internet follows its own setting or your choice: updates, website icons, remote images (blocked until you load them per message, or with "Always load remote images"), cloud AI, error reports and unsubscribe.
