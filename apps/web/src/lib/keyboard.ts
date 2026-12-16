@@ -4,7 +4,7 @@ import { closePreviewRow, leavePreview } from "~/state/action-preview";
 import { goToFolder } from "~/lib/account-folders";
 import { switchToNumber } from "~/lib/spaces";
 import { aiFeaturesOffered } from "~/lib/ai";
-import { resolveKey, type Command } from "@terno/core";
+import { commandOn, resolveKey, type Command } from "@terno/core";
 import { act, openCompose, toggleRead, toggleStar, undoLast } from "~/lib/actions";
 import { togglePin } from "~/lib/pins";
 import { focusReader, movePane } from "~/lib/pane-focus";
@@ -489,6 +489,7 @@ export function installKeyboard(): () => void {
         characterKeys: s.settings?.characterKeys !== false,
         // plan 475: Mail's keys never reach Calendar, nor Calendar's Mail
         surface: shownSurface(s),
+        calendar: s.settings?.calendarEnabled === true,
       },
       s.pendingKeys,
       undefined,
@@ -553,6 +554,9 @@ export function installKeyboard(): () => void {
     // (plan 460, the Codex code review: ⌘P's command may come before its key, after a click)
     markKeyed();
     keyUsed(command);
+    // plan 475: a command for the surface that isn't shown does nothing (Print, Find, the unread filter on the mail under
+    // Calendar: Astra review #2), as its key wouldn't
+    if (!commandOn(command, shownSurface(getApp()))) return;
     // (Edit → Find's: the same check as their keys)
     if (DECIDES[command]) return void DECIDES[command]();
     HANDLERS[command]?.();

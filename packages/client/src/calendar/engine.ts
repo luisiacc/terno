@@ -46,6 +46,8 @@ export interface CalendarHost {
   weekStart: () => number;
   /** "now" for Today (a test's clock) */
   now?: () => number;
+  /** the accounts the window shows (a space's; undefined: every one): another's calendars aren't read (Astra review #11) */
+  scope?: () => readonly number[] | undefined;
   error: (message: string) => void;
 }
 
@@ -64,6 +66,12 @@ export interface CalendarEngine {
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** A calendar belongs to the window's accounts (one of its own, bound to none, belongs to every space). */
+export const inScope = (c: { accountId: number | null }, scope: readonly number[] | undefined): boolean => !scope || c.accountId === null || scope.includes(c.accountId);
+
+/** The visible calendars of the window's accounts. */
+const shownIn = (state: CalendarState, scope: readonly number[]): number[] => state.calendars.filter((c) => c.visible && inScope(c, scope)).map((c) => c.id);
+
 export function calendarEngine(host: CalendarHost): CalendarEngine {
   const get = () => host.state.get();
   const set = (patch: Partial<CalendarShown>) => host.state.set({ ...get(), ...patch });
@@ -79,7 +87,9 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     try {
       const state = await host.rpc.call("calendar.state", {});
       if (ask !== asked || !running) return;
-      const instances = state.enabled ? await host.rpc.call("calendar.range", { fromMs, toMs }) : [];
+      const scope = host.scope?.();
+      const calendarIds = scope ? shownIn(state, scope) : undefined;
+      const instances = state.enabled ? (calendarIds?.length === 0 ? [] : await host.rpc.call("calendar.range", { fromMs, toMs, ...(calendarIds && { calendarIds }) })) : [];
       // a newer question was asked meanwhile, or the surface went: this answer is old
       if (ask !== asked || !running) return;
       const selected = get().selected;

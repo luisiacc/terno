@@ -5,7 +5,7 @@ import { calendarEngine, NO_CALENDAR, type CalendarShown } from "./engine";
 const STATE: CalendarState = { enabled: true, calendars: [], revision: 1 };
 const inst = (eventId: number, startMs: number): CalendarInstance => ({ eventId, occurrenceKey: String(startMs), calendarId: 1, startMs, endMs: startMs + 3_600_000, allDay: false, title: `e${eventId}`, location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false });
 
-function setup() {
+function setup(scope?: () => readonly number[] | undefined) {
   let shown: CalendarShown = { ...NO_CALENDAR, anchor: new Date(2027, 0, 6).getTime() };
   const calls: { method: string; params: unknown; resolve: (v: unknown) => void }[] = [];
   const listeners = new Map<string, (p: unknown) => void>();
@@ -17,7 +17,7 @@ function setup() {
     },
   };
   const errors: string[] = [];
-  const engine = calendarEngine({ rpc: rpc as never, state: { get: () => shown, set: (v) => (shown = v) }, weekStart: () => 1, error: (m) => errors.push(m) });
+  const engine = calendarEngine({ rpc: rpc as never, state: { get: () => shown, set: (v) => (shown = v) }, weekStart: () => 1, error: (m) => errors.push(m), scope });
   const answer = async (i: number, v: unknown) => {
     calls[i]!.resolve(v);
     await new Promise((r) => setTimeout(r, 0));
@@ -69,5 +69,13 @@ describe("the Calendar engine (plan 475)", () => {
     await t.answer(0, { enabled: false, calendars: [], revision: 0 });
     expect(t.calls).toHaveLength(1);
     expect(t.shown().state.enabled).toBe(false);
+  });
+
+  it("in a space, reads only the calendars of its accounts and those of no account (Astra review #11)", async () => {
+    const t = setup(() => [5]);
+    t.engine.start();
+    const cal = (id: number, accountId: number | null, visible = true) => ({ id, accountId, visible, name: `c${id}`, color: null, source: "local" as const, primary: false, writable: true, zone: null });
+    await t.answer(0, { ...STATE, calendars: [cal(1, 5), cal(2, 6), cal(3, null), cal(4, 5, false)] });
+    expect(t.calls[1]!.params).toMatchObject({ calendarIds: [1, 3] });
   });
 });

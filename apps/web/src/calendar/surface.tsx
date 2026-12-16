@@ -20,7 +20,7 @@ import { Agenda } from "./agenda";
 import { calendarColor, rangeTitle } from "./format";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
-import { calendar, newEvent, useCalendar, useCalendarRunning, useEditing, weekStart } from "./state";
+import { calendar, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, weekStart } from "./state";
 import { TimeGrid } from "./time-grid";
 
 export function CalendarSurface() {
@@ -38,7 +38,7 @@ export function CalendarSurface() {
 
 function CalendarSidebar() {
   const anchor = useCalendar((s) => s.anchor);
-  const calendars = useCalendar((s) => s.state.calendars);
+  const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const day = new Date(anchor);
   return (
@@ -47,17 +47,20 @@ function CalendarSidebar() {
         <SurfaceSwitch />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
-        <Calendar
-          mode="single"
-          required
-          selected={day}
-          month={day}
-          onMonthChange={(m) => calendar.goTo(m.getTime())}
-          weekStartsOn={weekStart() as 0 | 1}
-          locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
-          onSelect={(d) => calendar.goTo(d.getTime())}
-          className="mx-auto"
-        />
+        {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit */}
+        <div className="@container">
+          <Calendar
+            mode="single"
+            required
+            selected={day}
+            month={day}
+            onMonthChange={(m) => calendar.goTo(m.getTime())}
+            weekStartsOn={weekStart() as 0 | 1}
+            locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
+            onSelect={(d) => calendar.goTo(d.getTime())}
+            className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))]"
+          />
+        </div>
         <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
           <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
           {calendars.map((c) => <CalendarRow key={c.id} calendar={c} color={calendarColor(c, accounts)} />)}
@@ -80,23 +83,23 @@ function CalendarRow({ calendar: c, color }: { calendar: CalendarInfo; color: Re
   );
 }
 
-/** a calendar's check in its color (the categories' fills) */
+/** a calendar's check in its color (the categories' fills), in dark too (the check's own dark fill is primary) */
 const COLOR_CHECK: Record<ReturnType<typeof calendarColor>, string> = {
-  rose: "data-checked:bg-cat-rose",
-  amber: "data-checked:bg-cat-amber",
-  lime: "data-checked:bg-cat-lime",
-  emerald: "data-checked:bg-cat-emerald",
-  cyan: "data-checked:bg-cat-cyan",
-  brown: "data-checked:bg-cat-brown",
-  violet: "data-checked:bg-cat-violet",
-  slate: "data-checked:bg-cat-slate",
+  rose: "data-checked:bg-cat-rose dark:data-checked:bg-cat-rose",
+  amber: "data-checked:bg-cat-amber dark:data-checked:bg-cat-amber",
+  lime: "data-checked:bg-cat-lime dark:data-checked:bg-cat-lime",
+  emerald: "data-checked:bg-cat-emerald dark:data-checked:bg-cat-emerald",
+  cyan: "data-checked:bg-cat-cyan dark:data-checked:bg-cat-cyan",
+  brown: "data-checked:bg-cat-brown dark:data-checked:bg-cat-brown",
+  violet: "data-checked:bg-cat-violet dark:data-checked:bg-cat-violet",
+  slate: "data-checked:bg-cat-slate dark:data-checked:bg-cat-slate",
 };
 
 function CalendarMain() {
   const view = useCalendar((s) => s.view);
   const anchor = useCalendar((s) => s.anchor);
   const instances = useCalendar((s) => s.instances);
-  const calendars = useCalendar((s) => s.state.calendars);
+  const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
   const title = rangeTitle(view, range.days, anchor);
@@ -109,14 +112,14 @@ function CalendarMain() {
             <IconButton label={t("calendar.previous")} shortcut="k" onClick={() => calendar.step(-1)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
             <IconButton label={t("calendar.next")} shortcut="j" onClick={() => calendar.step(1)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
           </div>
-          <h1 className="min-w-0 flex-1 truncate text-base font-medium" aria-live="polite" data-testid="calendar-title">{title}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-base font-medium" aria-live="polite" data-testid="calendar-range">{title}</h1>
           <div className="no-drag flex items-center gap-2">
             <ToggleGroup aria-label={t("calendar.view")} value={[view]} onValueChange={(v: string[]) => v[0] && calendar.setView(v[0] as CalendarView)} data-testid="calendar-views">
               {CALENDAR_VIEWS.map((v) => (
                 <ToggleGroupItem key={v} value={v} size="sm" data-testid={`calendar-view-${v}`}>{t(`calendar.view.${v}`)}</ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <IconButton label={t("calendar.new")} shortcut="c" onClick={() => newEvent()} data-testid="calendar-new"><Plus aria-hidden /></IconButton>
+            <IconButton label={t("calendar.new")} shortcut="c" onClick={() => void newEvent()} data-testid="calendar-new"><Plus aria-hidden /></IconButton>
           </div>
         </div>
         {view === "month" ? (

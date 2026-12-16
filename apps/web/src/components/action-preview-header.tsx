@@ -21,7 +21,7 @@ import { PANE_TITLE, PANE_TITLE_TOP, READING_COLUMN } from "~/lib/pane-lines";
 import { hasDetails, patternTerms, ruleDetails, ruleRow, senderNotLooked } from "~/lib/rule-words";
 import { isMac } from "~/lib/select";
 import { closePreviewRow, focusWhenReady, leavePreview, useActionRows } from "~/state/action-preview";
-import { getApp, setApp, useApp } from "~/state/app";
+import { getApp, mailHidden, setApp, useApp } from "~/state/app";
 import { useList } from "~/state/list";
 import { useSnack } from "~/lib/snack";
 
@@ -105,7 +105,8 @@ export default function ActionPreviewHeader() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || !(isMac ? e.metaKey : e.ctrlKey) || e.defaultPrevented || getApp().dialog !== null || getApp().menuOpen) return;
+      // (plan 475: never under Calendar: Astra review #2)
+      if (e.key !== "Enter" || !(isMac ? e.metaKey : e.ctrlKey) || e.defaultPrevented || getApp().dialog !== null || getApp().menuOpen || mailHidden()) return;
       // ⌘↩ in a reply sends the reply: only the list's own focus means Apply
       const at = e.target instanceof Element ? e.target : null;
       if (at?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=menu], [data-composer]")) return;

@@ -47,15 +47,15 @@ export function Agenda({ days, instances, calendars, accounts }: { days: readonl
             <li key={`e${row.day}:${i.eventId}:${i.occurrenceKey}`} className="absolute inset-x-0 px-3" style={{ top: v.start, height: v.size }}>
               <button
                 type="button"
-                aria-label={instanceLabel(i)}
                 data-testid="calendar-event"
                 onClick={() => void openInstance(i)}
                 className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
-                <span className="w-32 shrink-0 text-muted-foreground tabular-nums">{spanText(i)}</span>
+                <span className="sr-only">{instanceLabel(i)}</span>
+                <span aria-hidden className="w-32 shrink-0 text-muted-foreground tabular-nums">{spanText(i)}</span>
                 <CategoryDot color={calendarColor(byId.get(i.calendarId), accounts)} />
-                <span className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
-                {i.location && <span className="max-w-[40%] min-w-0 truncate text-muted-foreground">{i.location}</span>}
+                <span aria-hidden className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
+                {i.location && <span aria-hidden className="max-w-[40%] min-w-0 truncate text-muted-foreground">{i.location}</span>}
               </button>
             </li>
           );

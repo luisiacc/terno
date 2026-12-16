@@ -22,7 +22,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor } from "./format";
-import { answerScope, cancelScope, closeEditing, deleteEditing, saveEditing, useCalendar, useEditing } from "./state";
+import { answerScope, cancelScope, deleteEditing, leaveEditing, saveEditing, useEditing, useScopedCalendars } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -59,7 +59,7 @@ const dayOf = (date: string) => {
 export function Inspector() {
   const editing = useEditing((s) => s.editing);
   const scopeAsk = useEditing((s) => s.scopeAsk);
-  const calendars = useCalendar((s) => s.state.calendars);
+  const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const titleRef = useRef<HTMLInputElement>(null);
   const headingId = useId();
@@ -96,10 +96,19 @@ export function Inspector() {
   const alert = draft.alerts?.[0] ?? -1;
 
   return (
-    <aside aria-labelledby={headingId} className="pane-card relative flex min-h-0 flex-col" data-testid="calendar-inspector" data-own-keys>
+    <aside aria-labelledby={headingId} className="pane-card relative flex min-h-0 flex-col" data-testid="calendar-inspector"
+      data-own-keys
+      onKeyDown={(e) => {
+        // a text field keeps Esc from the keys' table (it types there): here it leaves, saved. A menu portaled out of the
+        // inspector (a picker, a select) handles its own Esc, so only what's inside the aside counts
+        if (e.key !== "Escape" || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+        e.preventDefault();
+        void leaveEditing();
+      }}
+    >
       <div className="flex h-(--pane-bar) shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
         <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2>
-        <CloseButton label={t("common.close")} onClick={closeEditing} data-testid="calendar-inspector-close" />
+        <CloseButton label={t("common.close")} onClick={() => void leaveEditing()} data-testid="calendar-inspector-close" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         {scopeAsk && (

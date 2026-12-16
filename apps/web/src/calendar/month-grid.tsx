@@ -38,7 +38,7 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
               className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1", index % 7 === 0 && "border-l-0")}
               onDoubleClick={(e) => {
                 if ((e.target as HTMLElement).closest("button")) return;
-                newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
+                void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
               }}
             >
               <span className={cn("ml-auto inline-flex size-6 items-center justify-center rounded-full text-xs tabular-nums", d === today ? "bg-primary font-medium text-primary-foreground" : new Date(d).getMonth() === month ? "text-foreground" : "text-muted-foreground")}>{dayNumber(d)}</span>
@@ -49,7 +49,6 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
                   <button
                     key={`${i.eventId}:${i.occurrenceKey}`}
                     type="button"
-                    aria-label={instanceLabel(i)}
                     data-testid="calendar-event"
                     onClick={() => void openInstance(i)}
                     className={cn(
@@ -59,9 +58,10 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
                       i.myAnswer === "declined" && (inBand(i) ? "line-through" : "text-muted-foreground line-through"),
                     )}
                   >
+                    <span className="sr-only">{instanceLabel(i)}</span>
                     {!inBand(i) && <CategoryDot color={color} />}
-                    <span className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
-                    {!inBand(i) && <span className="shrink-0 text-muted-foreground tabular-nums">{timeText(i.startMs)}</span>}
+                    <span aria-hidden className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
+                    {!inBand(i) && <span aria-hidden className="shrink-0 text-muted-foreground tabular-nums">{timeText(i.startMs)}</span>}
                   </button>
                 );
               })}

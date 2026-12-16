@@ -20,7 +20,7 @@ export async function newEventFromMail(): Promise<void> {
   if (!detail) return void snack.error(t("calendar.fromMail.gone"));
   const last = detail.messages.at(-1);
   setSurface("calendar");
-  newEvent();
+  await newEvent();
   useEditing.setState((s) => (s.editing ? { editing: { ...s.editing, draft: { ...s.editing.draft, title: detail.thread.subject, sourceMessageId: last?.id ?? null } } } : s));
 }
 
