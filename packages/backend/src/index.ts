@@ -10,6 +10,7 @@ export * from "./secret-access";
 export * from "./demo";
 export * from "./demo-since";
 export * from "./demo-files";
+export * from "./demo-calendar";
 export * from "./net-policy";
 export * from "./identity";
 export { parseGoogleClients, parseOAuthClients, type GoogleClients, type OAuthClientSet } from "./oauth-clients";
