@@ -48,6 +48,8 @@ export interface InvitationsHost {
     follow(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<void>;
     /** stage 6: a guest's REPLY to an event this account organizes (their answer, when it's theirs to give) */
     reply(p: { accountId: number; ics: string; from: string }): Promise<void>;
+    /** stage 2: an invitation read on an account whose calendar is connected: its calendar now (nothing if it isn't) */
+    kick?(accountId: number): void;
   };
   log?(level: "warn", message: string, detail?: unknown): void;
 }
@@ -158,6 +160,8 @@ export class Invitations {
   /** A conversation's cards; a plain IMAP account's queued for its calendar to follow. */
   private async load(threadId: number): Promise<Loaded[]> {
     const { out, replies } = await this.readCards(threadId);
+    // plan 475 stage 2: a provider's calendar changed with this invitation (one connected is read now; others: nothing)
+    if (this.host.calendar?.kick) for (const accountId of new Set(out.map((l) => l.message.accountId))) this.host.calendar.kick(accountId);
     // (only plain IMAP accounts answer by email: no other conversation is ever queued; a guest's answer goes to the
     // calendar, which keeps only those to its own IMAP accounts' events)
     if (out.some((l) => l.view.route === "email") || (replies.length && (await this.repliesToImap(replies)))) this.follow(threadId);

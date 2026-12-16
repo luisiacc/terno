@@ -1322,6 +1322,17 @@ export const contract = {
   "calendar.importFile": m<{ added: number; skipped: number; calendar: string }>()(assetRequest, { timeoutMs: 60_000 }),
   /** plan 475: an event as an .ics file */
   "calendar.export": m<{ filename: string; ics: string }>()(z.object({ id })),
+  /**
+   * plan 475 stages 2–3: shows a Google or Outlook account's calendars: one consent for its mail and calendar (the
+   * browser), checked for what was granted. Refused: nothing changes but the record of it. The state after.
+   */
+  "calendar.connect": m<import("../calendar").CalendarState>()(z.object({ accountId: id }), { timeoutMs: 300_000 }),
+  /** plan 475: stops showing an account's calendars here (they stay at Google or Microsoft); the state after */
+  "calendar.disconnect": m<import("../calendar").CalendarState>()(z.object({ accountId: id })),
+  /** plan 475: this window shows Calendar now (or stopped): its connected calendars are kept up to date while it does */
+  "calendar.showing": m<{ ok: true }>()(z.object({ showing: z.boolean() })),
+  /** plan 475: the connected calendars read now (the user asked) */
+  "calendar.refresh": m<{ ok: true }>()(z.object({})),
 
   /** plan 464: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),

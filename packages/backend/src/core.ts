@@ -56,6 +56,7 @@ import { ScheduledSync } from "./sync/scheduled-sync";
 import { Forwarding } from "./forwarding";
 import { Invitations } from "./invitations";
 import { CalendarService } from "./calendar/service";
+import { googleAdapter } from "./calendar/google-sync";
 import { ForwardHomes } from "./sync/homes";
 import { ForwardTakeover } from "./sync/takeover";
 import { createHandlers } from "./handlers";
@@ -127,6 +128,8 @@ export interface BackendCoreOptions {
   version: string;
   cipher: SecretCipher;
   providers: ProviderRegistry;
+  /** plan 475: where Google Calendar's API is (tests and the dev backend move it to a synthetic Google) */
+  googleCalendarRoot?: string;
   /** Lazy host worker; only a lifetime-fenced run capability reaches providers. */
   incomingProcessor?: IncomingProcessor;
   /**
@@ -926,7 +929,7 @@ export class BackendCore {
         this.kickWorker();
       },
       // plan 475: a plain IMAP account's Terno calendar follows its invitations (the service does nothing while Calendar is off)
-      calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p), reply: (p) => this.calendar.fromReply(p) },
+      calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p), reply: (p) => this.calendar.fromReply(p), kick: (accountId) => this.calendar.remote.kick(accountId) },
       log: (level, message, detail) => this.log(level, message, detail),
     });
     this.calendar = new CalendarService({
@@ -945,6 +948,11 @@ export class BackendCore {
         this.categorizer.apply(deltas);
         this.notifyChanged([threadId]);
         this.kickWorker();
+      },
+      // stages 2–3: a connected account's calendars, on its mail session's tokens (borrowed, never owned) and mail's network
+      remote: {
+        adapters: [googleAdapter((input, init) => this.net.fetchFor("mail")(input, init), this.options.googleCalendarRoot)],
+        tokens: async (accountId) => (await this.provider(accountId).catch(() => null))?.authorization ?? null,
       },
     });
     this.forwards = new Forwarding({
@@ -1146,6 +1154,7 @@ export class BackendCore {
         this.agentWaits.disconnected(ctx.clientId);
         this.agentSearches.disconnected(ctx.clientId);
         this.codeWatch.disconnected(ctx.clientId);
+        this.calendar.remote.forget(ctx.clientId);
       },
     });
   }
@@ -1373,6 +1382,8 @@ export class BackendCore {
 
   /** Starts background work (model rebuild, unfinished moves, sync loops, the ops worker); resolves once they are scheduled. */
   async start(): Promise<void> {
+    // plan 475: the calendar grants, before any account's session refreshes (Microsoft's asks the calendar's scope by them)
+    await this.calendar.remote.load().catch((error: unknown) => this.log("warn", "calendar grants couldn't be read", error instanceof Error ? error.name : error));
     await this.ready;
     if (this.stopped) return;
     // plan 123: only Terno's own Google clients; a secret saved for one of the user's goes (before the keychain move,
@@ -1514,6 +1525,8 @@ export class BackendCore {
    */
   private async tick(): Promise<void> {
     if (!this.connectivity.online || this.stopped) return;
+    // plan 475: connected calendars ride this tick (every time while Calendar shows, about every 15 minutes otherwise)
+    this.calendar.remote.tick();
     for (const account of await this.store.accounts.list()) {
       // started here, not after the sync: a long or failing pass mustn't postpone it (one probe per watcher)
       const life = this.lifetimes.get(account.id);
@@ -1548,6 +1561,8 @@ export class BackendCore {
     if (focused) this.pro.focused();
     // plan 320 §4.5: a paired Mac pulls its devices' records when it comes to the front
     if (focused) this.devices.wake();
+    // plan 475: a window showing Calendar back in front reads its connected calendars
+    if (focused) this.calendar.remote.front();
   }
 
   /**
@@ -1879,6 +1894,8 @@ export class BackendCore {
       // plan 320 §4.5: a paired Mac pulls its devices' records on waking
       this.devices.wake();
       this.refreshReminders();
+      // plan 475: and a window showing Calendar reads its connected calendars
+      this.calendar.remote.front();
       this.today.wake();
       this.scheduled.poke();
       void this.scheduledSync.wake();
@@ -3210,6 +3227,8 @@ export class BackendCore {
           if (!this.refusals.has(error)) this.reportRefusal(error, this.refused(accountId, account.kind, life, this.credentialsOf(accountId), error, false));
         },
         flagObservation: true,
+        // plan 475: a refresh asks the calendar's scopes too once it's granted (Microsoft names them), and says what it got
+        oauthScopes: { extra: () => this.calendar.remote.refreshScopes(account), granted: (scopes) => this.calendar.remote.observeGranted(account, scopes) },
         store: this.providerStore(life), account, config: cfg.config,
         incoming: {
           acquire: (id, signal, reset, admission) => this.incoming.acquire(id, signal, reset, admission),

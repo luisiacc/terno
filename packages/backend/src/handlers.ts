@@ -1198,6 +1198,23 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
     "calendar.importFile": ({ accountId, assetId }) => b.calendar.importFile(accountId, assetId),
     "calendar.export": ({ id }) => b.calendar.exportIcs(id),
+    "calendar.connect": async ({ accountId }) => {
+      await b.calendar.canConnect(accountId);
+      await reconnectAccount(b, accountId, undefined, { calendar: true, required: true });
+      return b.calendar.state();
+    },
+    "calendar.disconnect": async ({ accountId }) => {
+      await b.calendar.disconnect(accountId);
+      return b.calendar.state();
+    },
+    "calendar.showing": ({ showing }, ctx) => {
+      b.calendar.remote.show(ctx.clientId, showing);
+      return { ok: true as const };
+    },
+    "calendar.refresh": () => {
+      b.calendar.remote.refresh(true);
+      return { ok: true as const };
+    },
     /** Plan 96: what Unsubscribe would do here, read when the menu opens (no network). */
     "unsubscribe.find": ({ threadId }) => findUnsubscribe(store, threadId),
     "unsubscribe.run": ({ threadId, messageId, method, target }) =>

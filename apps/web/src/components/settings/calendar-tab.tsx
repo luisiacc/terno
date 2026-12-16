@@ -2,7 +2,7 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
-import type { CalendarInfo } from "@terno/core";
+import type { CalendarConnection, CalendarInfo } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -11,7 +11,7 @@ import { Switch } from "@terno/ui/components/switch";
 import { Upload } from "@terno/ui/icons";
 import { useRef, useState } from "react";
 import { calendarColor } from "~/calendar/format";
-import { useCalendarState } from "~/calendar/state";
+import { useCalendar, useCalendarState } from "~/calendar/state";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
@@ -37,6 +37,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
           <ImportRow calendars={state.calendars.filter((c) => c.writable)} />
         </SettingsGroup>
       )}
+      {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
     </div>
   );
 }
@@ -93,6 +94,73 @@ function ImportRow({ calendars }: { calendars: readonly CalendarInfo[] }) {
           </Button>
         </>
       )}
+    </SettingsRow>
+  );
+}
+
+const PROVIDER_NAME: Readonly<Record<CalendarConnection["provider"], string>> = { google: "Google", outlook: "Microsoft" };
+
+/**
+ * Each Google and Outlook account's calendars, connected or not. Google's calendar permission waits on Google's review,
+ * so its accounts are offered only in Dev mode until then (plan 475 §3).
+ */
+function ConnectionsGroup({ connections }: { connections: readonly CalendarConnection[] }) {
+  const devMode = useApp((s) => s.devAi !== null);
+  const shown = connections.filter((c) => c.provider !== "google" || devMode || c.grant === "granted");
+  if (!shown.length) return null;
+  return (
+    <SettingsGroup title={t("settings.calendar.accounts")} find="calendar.accounts" testId="calendar-connections">
+      {shown.map((c) => <ConnectionRow key={c.accountId} connection={c} />)}
+    </SettingsGroup>
+  );
+}
+
+function ConnectionRow({ connection: c }: { connection: CalendarConnection }) {
+  const email = useApp((s) => s.accounts.find((a) => a.id === c.accountId)?.email);
+  const [busy, setBusy] = useState(false);
+  if (!email) return null;
+  const provider = PROVIDER_NAME[c.provider];
+  const hint =
+    c.grant === "none" ? t("settings.calendar.connect.none", { provider })
+    : c.grant === "refused" ? t("settings.calendar.connect.refused", { provider })
+    : c.trouble === "quota" ? t("settings.calendar.connect.quota", { provider })
+    : c.trouble === "failed" ? t("settings.calendar.connect.failed")
+    : t("settings.calendar.connect.granted");
+  const connect = async () => {
+    setBusy(true);
+    try {
+      useCalendar.setState({ state: await client.call("calendar.connect", { accountId: c.accountId }) });
+      snack(t("settings.calendar.connect.done", { email }));
+    } catch (e) {
+      snack.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const disconnect = async () => {
+    setBusy(true);
+    try {
+      useCalendar.setState({ state: await client.call("calendar.disconnect", { accountId: c.accountId }) });
+      snack(t("settings.calendar.connect.removed", { email, provider }));
+    } catch (e) {
+      snack.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsRow find={false} label={email} hint={busy && c.grant !== "granted" ? t("settings.calendar.connect.waiting") : hint} testId={`calendar-connection-${c.accountId}`}>
+      {() =>
+        c.grant === "granted" ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void disconnect()} data-testid={`calendar-disconnect-${c.accountId}`}>
+            {t("settings.calendar.connect.disconnect")}
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void connect()} data-testid={`calendar-connect-${c.accountId}`}>
+            {t(c.grant === "refused" ? "settings.calendar.connect.again" : "settings.calendar.connect.button")}
+          </Button>
+        )
+      }
     </SettingsRow>
   );
 }

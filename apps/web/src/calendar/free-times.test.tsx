@@ -36,7 +36,7 @@ function Probe({ active }: { active: boolean }) {
   shown = useFreeTimes(active);
   return null;
 }
-const on: CalendarState = { enabled: true, revision: 1, calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable: true }] };
+const on: CalendarState = { enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable: true }] };
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)));
 
 beforeEach(() => {

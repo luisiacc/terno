@@ -51,7 +51,7 @@ async function setup() {
   const account = createAccount(sqlDb(backend.store), { kind: "gmail", email: "sam@gmail.com", displayName: "Sam", color: "brown", providerConfig: {} }).id;
   let live = true;
   let n = 0;
-  const host: GoogleSyncHost = { store: backend.store, now: () => NOW, uuid: () => `u${++n}`, yieldTurn: async () => {}, live: () => live };
+  const host: GoogleSyncHost = { store: backend.store, now: () => NOW, uuid: () => `u${++n}`, yieldTurn: async () => {}, live: () => live, write: (fn) => fn() };
   const calendars = async () => (await backend.store.calendar.calendars()).filter((c) => c.source === "google");
   const range = async (calendarId: number, from = Date.UTC(2027, 0, 1), to = Date.UTC(2027, 1, 15)) => (await backend.store.calendar.range(from, to, [calendarId])).map((h) => [h.title, new Date(h.startMs).toISOString()]);
   return { backend, account, host, calendars, range, off: () => (live = false) };

@@ -28,7 +28,7 @@ export interface CalendarShown {
 }
 
 export const NO_CALENDAR: CalendarShown = {
-  state: { enabled: false, calendars: [], revision: 0 },
+  state: { enabled: false, calendars: [], connections: [], revision: 0 },
   view: "week",
   anchor: dayStart(Date.now()),
   fromMs: null,

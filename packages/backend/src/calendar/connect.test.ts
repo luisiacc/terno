@@ -1,0 +1,124 @@
+// Plan 475 stage 2: connecting a Google account's calendar end to end: the consent asks mail's and the calendar's scopes,
+// what Google granted decides (refused: the stored credential and mail stay exactly as they were), a reconnect of mail
+// keeps asking for a connected calendar, and the calendars it lists are read through the account's own tokens.
+import { createServer, type Server } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import type { GmailConnectResult, ProviderRegistry } from "@terno/mail";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Backend, plaintextCipher } from "../backend";
+
+const TEST_GOOGLE = { preferred: "synthetic-client", clients: [{ clientId: "synthetic-client", clientSecret: "" }] };
+const MAIL = "https://www.googleapis.com/auth/gmail.modify";
+const CALENDAR = ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
+const identity = { email: "sam@gmail.com", name: "Sam", sub: "google-subject", emailVerified: true };
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+
+/** A synthetic Google Calendar: one calendar, one event. */
+async function fakeGoogle(): Promise<{ root: string; asked: string[]; tokens: string[] }> {
+  const asked: string[] = [];
+  const tokens: string[] = [];
+  const server: Server = createServer((req, res) => {
+    const url = new URL(req.url!, "http://x");
+    asked.push(url.pathname);
+    tokens.push(String(req.headers.authorization));
+    res.setHeader("content-type", "application/json");
+    if (url.pathname.endsWith("/users/me/calendarList")) return void res.end(JSON.stringify({ items: [{ id: "sam@gmail.com", summary: "Sam", timeZone: "UTC", accessRole: "owner", primary: true, selected: true }] }));
+    if (url.pathname.endsWith("/events")) return void res.end(JSON.stringify({ items: [{ id: "e1", iCalUID: "e1@google.com", status: "confirmed", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" }, etag: "\"1\"" }], nextSyncToken: "s1", timeZone: "UTC" }));
+    res.statusCode = 404;
+    res.end("{}");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  cleanups.push(() => new Promise((r) => server.close(() => r())));
+  return { root: `http://127.0.0.1:${(server.address() as AddressInfo).port}/calendar/v3`, asked, tokens };
+}
+
+async function setup() {
+  const google = await fakeGoogle();
+  let granted = [MAIL, ...CALENDAR];
+  let refresh = "first-refresh";
+  const connect = vi.fn<ProviderRegistry["connectGmail"]>(async () => ({ ...identity, refreshToken: refresh, grantedScopes: granted }) as GmailConnectResult);
+  const providers: ProviderRegistry = {
+    create: () => ({ async verify() {}, async sync() {}, async execute() {}, async close() {}, authorization: { token: async () => "lent-token", invalidate() {} } }),
+    async verifyImap() {},
+    connectGmail: connect,
+  };
+  const dir = mkdtempSync(join(tmpdir(), "terno-gcal-connect-"));
+  const backend = new Backend({ googleClients: TEST_GOOGLE, dbPath: join(dir, "test.db"), version: "test", cipher: plaintextCipher, providers, openExternal: async () => {}, now: () => Date.UTC(2027, 0, 20), autoSync: false, googleCalendarRoot: google.root });
+  const [c, s] = createMemoryTransportPair();
+  backend.connect(s, { clientId: "w", origin: "renderer" });
+  const client = new RpcClient(c);
+  cleanups.push(async () => { await backend.stop(); rmSync(dir, { recursive: true, force: true }); });
+  granted = [MAIL];
+  const account = await client.call("accounts.connectGmail", {});
+  granted = [MAIL, ...CALENDAR];
+  await client.call("settings.update", { calendarEnabled: true });
+  const secret = () => backend.store.secrets.get(`account:${account.id}:refreshToken`);
+  return { backend, client, connect, google, account, secret, grant: (g: string[]) => (granted = g), refreshTo: (r: string) => (refresh = r) };
+}
+
+const until = async (check: () => Promise<boolean>) => {
+  for (let i = 0; i < 200 && !(await check()); i++) await new Promise((r) => setTimeout(r, 10));
+};
+
+describe("connecting a Google calendar (plan 475 stage 2)", () => {
+  it("one consent for mail and the calendar: granted, the account's calendars are read with its own tokens and shown", async () => {
+    const t = await setup();
+    expect(t.connect.mock.calls[0]![0]).not.toHaveProperty("calendar");
+    t.refreshTo("with-calendar");
+    const state = await t.client.call("calendar.connect", { accountId: t.account.id });
+    expect(t.connect.mock.calls[1]![0]).toMatchObject({ calendar: true, loginHint: "sam@gmail.com" });
+    expect(state.connections).toEqual([expect.objectContaining({ accountId: t.account.id, provider: "google", grant: "granted" })]);
+    expect(new TextDecoder().decode(await t.secret())).toContain("with-calendar");
+    await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "google"));
+    const google = (await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "google")!;
+    expect(google).toMatchObject({ accountId: t.account.id, name: "Sam", writable: false });
+    await until(async () => (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) })).length > 0);
+    expect((await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) })).map((i) => i.title)).toEqual(["Standup"]);
+    expect(new Set(t.google.tokens)).toEqual(new Set(["Bearer lent-token"]));
+  });
+
+  it("a consent without the calendar changes nothing: the mail credential and account stay, and it says why", async () => {
+    const t = await setup();
+    const before = await t.secret();
+    const stamp = await t.backend.store.accounts.stamp(t.account.id);
+    t.grant([MAIL]);
+    t.refreshTo("mail-only");
+    await expect(t.client.call("calendar.connect", { accountId: t.account.id })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Google didn’t allow access to your calendar") });
+    expect(await t.secret()).toEqual(before);
+    expect(await t.backend.store.accounts.stamp(t.account.id)).toEqual(stamp);
+    expect((await t.client.call("calendar.state", {})).connections[0]).toMatchObject({ grant: "refused" });
+    expect((await t.client.call("app.bootstrap", {})).accounts[0]!.syncState.authRequired).toBeFalsy();
+    expect(t.google.asked).toEqual([]);
+  });
+
+  it("a mail reconnect of a connected account asks for the calendar too; granted without it, the calendar is refused and mail reconnects", async () => {
+    const t = await setup();
+    await t.client.call("calendar.connect", { accountId: t.account.id });
+    t.grant([MAIL]);
+    t.refreshTo("mail-again");
+    await t.client.call("accounts.reconnect", { id: t.account.id });
+    expect(t.connect.mock.calls.at(-1)![0]).toMatchObject({ calendar: true });
+    expect(new TextDecoder().decode(await t.secret())).toContain("mail-again");
+    expect((await t.client.call("calendar.state", {})).connections[0]).toMatchObject({ grant: "refused" });
+    // refused: a later mail reconnect asks for mail's alone
+    await t.client.call("accounts.reconnect", { id: t.account.id });
+    expect(t.connect.mock.calls.at(-1)![0]).not.toHaveProperty("calendar");
+  });
+
+  it("disconnecting removes the account's calendars here and forgets the grant; Calendar off refuses connecting", async () => {
+    const t = await setup();
+    await t.client.call("calendar.connect", { accountId: t.account.id });
+    await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "google"));
+    const state = await t.client.call("calendar.disconnect", { accountId: t.account.id });
+    expect(state.calendars.filter((c) => c.source === "google")).toEqual([]);
+    expect(state.connections[0]).toMatchObject({ grant: "none" });
+    await t.client.call("settings.update", { calendarEnabled: false });
+    await expect(t.client.call("calendar.connect", { accountId: t.account.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});

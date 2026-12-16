@@ -4,7 +4,7 @@ import { isOAuthKind, isValidEmail, messageOf, OAUTH_SUBJECT, signInMethod, unha
 import { RpcError, type OwnerIdentity } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { OAuthAdmission, OwnerClaim, OwnerDecision, SecretIntent } from "@terno/store";
-import { isSignInEnded, microsoftMailGranted, ProviderError, oauthToken, type GmailAccountConfig, type GmailConnectResult, type GmailRenewalProof, type ImapAccountConfig, type MicrosoftConnectResult, type OutlookAccountConfig } from "@terno/mail/portable";
+import { GOOGLE_CALENDAR_SCOPES, isSignInEnded, microsoftMailGranted, ProviderError, oauthToken, type GmailAccountConfig, type GmailConnectResult, type GmailRenewalProof, type ImapAccountConfig, type MicrosoftConnectResult, type OutlookAccountConfig } from "@terno/mail/portable";
 import type { BackendCore as Backend } from "./core";
 import { oauthClientFor, rememberedClient } from "./oauth-clients";
 
@@ -249,7 +249,7 @@ export async function oauthAdmission(b: Backend, accountId: number, flow: AbortC
   } };
 }
 
-export async function connectExistingGoogle(b: Backend, account: Account, flow: AbortController): Promise<GmailConnectResult> {
+export async function connectExistingGoogle(b: Backend, account: Account, flow: AbortController, calendar = false): Promise<GmailConnectResult> {
   if (b.options.providers.gmailTokens) throw new RpcError("UNAVAILABLE", L("errors.gmailReconnectInBrowser"));
   // plan 99: an account signs in again with the client that connected it (its refresh token works with no other)
   const remembered = await rememberedClient(b, account.id, "google");
@@ -258,7 +258,7 @@ export async function connectExistingGoogle(b: Backend, account: Account, flow: 
   if (!oauth) throw new RpcError("BAD_REQUEST", L(remembered ? "errors.google.clientGone" : "errors.google.noClient"));
   if (!b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.googleConnectNeedsDesktop"));
   let result: GmailConnectResult;
-  try { result = await b.options.providers.connectGmail({ clientId: oauth.clientId, clientSecret: oauth.clientSecret, openExternal: b.options.openExternal, signal: AbortSignal.any([b.abort.signal, flow.signal]), fetch: b.net.fetchFor("mail"), loginHint: account.email, allowOmittedRefreshToken: true }); }
+  try { result = await b.options.providers.connectGmail({ clientId: oauth.clientId, clientSecret: oauth.clientSecret, openExternal: b.options.openExternal, signal: AbortSignal.any([b.abort.signal, flow.signal]), fetch: b.net.fetchFor("mail"), loginHint: account.email, allowOmittedRefreshToken: true, ...(calendar && { calendar }) }); }
   catch (error) {
     b.assertSignIn(account.id, flow);
     // plan 379: a sign-in the person closed (the phone's sheet) or let run out says so, as Microsoft's does, and so do
@@ -311,9 +311,9 @@ async function rememberMicrosoftUsername(b: Backend, accountId: number, username
 }
 
 /** The account's OAuth sign-in, whichever provider: its grant, checked against the subject the account keeps. */
-async function signInAgain(b: Backend, account: Account, flow: AbortController, method: "google" | "microsoft", expectedSubject: string | null): Promise<{ grant: OAuthGrant; blob?: Uint8Array; google?: GmailConnectResult; microsoft?: MicrosoftConnectResult }> {
+async function signInAgain(b: Backend, account: Account, flow: AbortController, method: "google" | "microsoft", expectedSubject: string | null, calendar: boolean): Promise<{ grant: OAuthGrant; blob?: Uint8Array; google?: GmailConnectResult; microsoft?: MicrosoftConnectResult }> {
   if (method === "google") {
-    const google = await connectExistingGoogle(b, account, flow);
+    const google = await connectExistingGoogle(b, account, flow, calendar);
     if (expectedSubject !== null && expectedSubject !== google.sub) throw invalidRenewal();
     return { grant: { refreshToken: google.refreshToken, sub: google.sub! }, blob: google.refreshToken !== null ? await encryptCredential(b, account.id, "refreshToken", google.refreshToken) : undefined, google };
   }
@@ -324,7 +324,23 @@ async function signInAgain(b: Backend, account: Account, flow: AbortController, 
 }
 
 /** Explicit credential changes retain one owner through preparation, durable commit and state publication. */
-export async function reconnectAccount(b: Backend, accountId: number, password: string | undefined): Promise<Account> {
+/** Plan 475: whether a sign-in's grant holds the calendar (Google's two scopes; Microsoft's Calendars.ReadWrite). */
+export function calendarScopesGranted(method: "google" | "microsoft", scopes: readonly string[]): boolean {
+  if (method === "google") return GOOGLE_CALENDAR_SCOPES.every((s) => scopes.includes(s));
+  const names = new Set(scopes.map((s) => s.toLowerCase().replace(/^https:\/\/graph\.microsoft\.com\//, "")));
+  return names.has("calendars.readwrite");
+}
+
+/**
+ * Plan 475: `calendar` asks the account's calendar too (connecting it, or keeping it through a mail reconnect).
+ * `required`: connecting it, so a consent without it changes nothing (the stored credential stays) and says so.
+ */
+export interface CalendarAsk {
+  calendar: boolean;
+  required: boolean;
+}
+
+export async function reconnectAccount(b: Backend, accountId: number, password: string | undefined, ask?: CalendarAsk): Promise<Account> {
   const flow = beginSignIn(b, accountId);
   try {
     const account = await b.store.accounts.get(accountId), stamp = await b.store.accounts.stamp(accountId);
@@ -336,6 +352,10 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
     let grant: OAuthGrant | undefined;
     let blob: Uint8Array | undefined;
     let username: string | undefined;
+    // plan 475: a mail reconnect of an account whose calendar is connected asks for it again (a new grant holds only
+    // what it asked for)
+    const calendar = ask?.calendar ?? (method !== "password" && b.calendar.remote.grantOf(accountId) === "granted");
+    let calendarGranted: boolean | null = null;
     switch (method) {
     case "password": {
       if (!b.host.capabilities.imap) throw new RpcError("UNAVAILABLE", L("errors.imapNeedsDesktop"));
@@ -348,15 +368,23 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
     }
     case "google":
     case "microsoft": {
-      const signed = await signInAgain(b, account, flow, method, admission!.expectedSubject);
+      const signed = await signInAgain(b, account, flow, method, admission!.expectedSubject, calendar);
       ({ grant, blob } = signed);
       username = signed.microsoft?.username;
+      if (calendar) {
+        calendarGranted = calendarScopesGranted(method, signed.google?.grantedScopes ?? signed.microsoft?.grantedScopes ?? []);
+        // connecting the calendar, and it wasn't allowed: nothing changes but the record of it
+        if (!calendarGranted && ask?.required) {
+          await b.calendar.remote.setGrant(accountId, "refused");
+          throw new RpcError("BAD_REQUEST", L(method === "google" ? "calendar.connect.refusedGoogle" : "calendar.connect.refusedMicrosoft"));
+        }
+      }
       break;
     }
     default: unhandled(method);
     }
     b.assertSignIn(accountId, flow);
-    return await b.credentialFlow(accountId, flow, async () => {
+    const current = await b.credentialFlow(accountId, flow, async () => {
       await sameAccount(b, stamp, flow);
       await b.dropAccount(accountId);
       b.assertSignIn(accountId, flow);
@@ -374,6 +402,9 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
       b.startAccount(current);
       return current;
     });
+    // plan 475: what the new grant holds of the calendar (asked for: connecting it, or keeping it through a reconnect)
+    if (calendarGranted !== null) await b.calendar.connected(accountId, calendarGranted);
+    return current;
   } finally { await endSignIn(b, accountId, flow); }
 }
 
@@ -404,13 +435,13 @@ export async function changeOwnerTo(b: Backend, accountId: number, password: str
       claim = imapClaim(account, config as unknown as ImapAccountConfig, (config as unknown as ImapAccountConfig).senderName || account.displayName);
       break;
     case "google": {
-      const signedIn = await signInAgain(b, account, flow, method, admission!.expectedSubject);
+      const signedIn = await signInAgain(b, account, flow, method, admission!.expectedSubject, b.calendar.remote.grantOf(accountId) === "granted");
       ({ grant, blob } = signedIn);
       claim = gmailClaim({ ...signedIn.google!, name: signedIn.google!.name || (config as unknown as GmailAccountConfig).senderName });
       break;
     }
     case "microsoft": {
-      const signedIn = await signInAgain(b, account, flow, method, admission!.expectedSubject);
+      const signedIn = await signInAgain(b, account, flow, method, admission!.expectedSubject, b.calendar.remote.grantOf(accountId) === "granted");
       ({ grant, blob } = signedIn);
       claim = microsoftClaim({ ...signedIn.microsoft!, name: signedIn.microsoft!.name || (config as unknown as OutlookAccountConfig).senderName });
       break;

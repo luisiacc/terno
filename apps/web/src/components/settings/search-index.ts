@@ -103,6 +103,7 @@ export const SETTINGS_INDEX = [
   // plan 475: Calendar
   { id: "calendar.use", tab: "calendar", label: "settings.calendar.use", hint: "settings.calendar.hint", words: "settings.find.words.calendar" },
   { id: "calendar.list", tab: "calendar", label: "settings.calendar.calendars", words: "settings.find.words.calendar" },
+  { id: "calendar.accounts", tab: "calendar", label: "settings.calendar.accounts", words: "settings.find.words.calendar" },
   { id: "account.name", tab: "accounts", label: "account.name", hint: "account.name.hint", scope: "account" },
   { id: "account.sender", tab: "accounts", label: "account.sender", hint: "account.sender.hint", scope: "account" },
   { id: "account.color", tab: "accounts", label: "settings.color", scope: "account" },
