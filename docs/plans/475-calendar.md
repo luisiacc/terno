@@ -499,3 +499,66 @@ What's built is additive and touches nothing in mail. None of it is wired up yet
   - The Settings → Calendar control to connect a Google account (Dev mode until Google approves).
   - Showing Google events in the grid. They're read-only until writes land.
 - **Owed to the owner:** a check against a real Google account.
+
+## Stage 3 as built: Outlook (2026-12-16)
+
+Outlook calendars are mirrored read-only, the same shape as Google's (stage 2). Writes from the UI, op dispatch and invitation answers through Graph are another stage. They stay read-only because `writable` needs `source === "local"`.
+
+- **`calendar/graph.ts` (pure):** Graph's event and calendar resources mapped to the model and back.
+  - Times are read in UTC (`Prefer: outlook.timezone="UTC"`) and shown on the clock of `originalStartTimeZone` / `originalEndTimeZone`, through the Windows → IANA table. A zone Terno can't place is shown in UTC, and the instant stays the same.
+  - An all-day event lands on its maker's day, whether Graph writes it as midnight or as that midnight read in UTC.
+  - `patternedRecurrence` becomes an RRULE and goes back, for what Graph can state: hourly rules, BYMONTHDAY lists, RDATE and EXDATE give `null`. An `endDate` is inclusive (Graph's recurrenceRange says so), so UNTIL is that day's last second in the range's zone.
+  - `changeKey` is the etag; `responseStatus` gives the user's own answer; `showAs: free` means not busy; `isCancelled` means cancelled.
+  - HTML notes are read as text. The HTML body is kept, and sent back untouched when the notes didn't change.
+  - Unknown fields go to `extra`. `windowsFromIana` was added to `zones.ts` for writes.
+- **`backend/calendar/graph-api.ts`:** a stateless client. Tokens are borrowed and fetch is injected.
+  - Every request sends `Prefer: IdType="ImmutableId"`.
+  - Reads: the calendar list, `/me/calendarView/delta` (window once, then Graph's links, `odata.maxpagesize=200`) and `/me/calendars/{id}/calendarView` (`$top=500`).
+  - Writes: get, create with `transactionId`, update and delete. Nothing is conditional.
+  - Links are followed only under Graph's root, as mail's `resolve` does. Redirects are refused and bodies are bounded. The bounded body and Retry-After are shared with Google's client (`calendar/http.ts`).
+  - Failures: 403 or `ErrorAccessDenied` is `refused`; 429, or 503 with Retry-After, is `quota`; 410, or a delta's `syncStateNotFound`, is `gone`.
+- **`backend/calendar/graph-sync.ts` and `graphAdapter`:** registered in `core.ts` beside Google's. `microsoftGraphRoot` moves Graph for tests.
+  - The calendar list is read whole. The default calendar and calendars the user owns are shown; ones shared with them are hidden until shown, so nothing is read for them.
+  - The default calendar is read by delta over a window from a year back to two years ahead. The window is anchored on the first of the current UTC month. A new month, or an expired link, reads the window whole again and sweeps what's gone. The delta link is kept only once its last page is written.
+  - Other shown calendars are read whole by `calendarView` at most every 10 minutes (Codex #11).
+  - Unchanged `changeKey`s write nothing. `@removed` takes the row out, whether the event was deleted or left the window.
+  - A 403 on a shared calendar skips that calendar only. A 403 on the list or the default calendar refuses the connection, and mail is untouched.
+- **Series are stored as Graph expands them.** Each occurrence or exception is a lone override of its series, keyed by `seriesMasterId` and its `originalStart`. There's no expanding master, because:
+  - a calendar view (and its delta) never returns the master;
+  - the master's `cancelledOccurrences` needs `$select`, which delta refuses;
+  - so a Terno-expanded master would bring back deleted occurrences.
+
+  A single event's uid is its `iCalUId`. An occurrence's `iCalUId` is its own (one per occurrence), so it isn't used to group a series.
+- **Connect:** Microsoft's sign-in takes `calendar: true`, which adds `MICROSOFT_CALENDAR_SCOPES` (`Calendars.ReadWrite`, named in one place) to the consent and the code exchange.
+  - `signInAgain` passes the flag through, so `calendar.connect` and a mail reconnect of a connected account ask for it.
+  - `calendarScopesGranted` reads the grant through `microsoftCalendarGranted`.
+  - The refresh already asks for the scope through `refreshScopes`.
+  - Both scope lists are pinned in `microsoft-scopes.test.ts`.
+- **Tests:**
+  - `calendar/graph.test.ts` and `zones.test.ts`;
+  - `graph-api.test.ts`, `graph-sync.test.ts`, and `graph-connect.test.ts` (end to end over RPC against a loopback Graph);
+  - each behaviour mutation-checked.
+
+**What Graph documents, and what it doesn't (checked 2026-12-16):**
+
+- Documented, and relied on:
+  - calendarView delta takes its window once, and its links carry it after. It returns "single instances or occurrences and exceptions", never masters. Its only `@removed` reason is `deleted`, and events outside the window are reported in the delta too.
+  - `iCalUId` "is different for each occurrence".
+  - `originalStart` isn't returned for single instances.
+  - `$top` on calendarView is 1–1000.
+  - `Prefer: outlook.timezone` and `Prefer: odata.maxpagesize` are documented headers.
+  - The delta overview names 410 and `syncStateNotFound` as expiry.
+- Not documented, and avoided:
+  - `If-Match` on an event's PATCH: event-update lists only Authorization. The client never sends it; a writer re-reads `changeKey` first.
+  - A per-calendar `calendarView/delta` in v1.0: secondary calendars use plain `calendarView`.
+  - How an all-day event's times look under `outlook.timezone="UTC"`: both possible forms are read correctly.
+  - The `@removed` reason for leaving the window: treated the same as deleted, since the mirror holds only the window.
+  - The status Graph gives a duplicate `transactionId`: 409 reads as `conflict`. The writes stage must read it back before any retry.
+  - Calendar-list paging and `isDefaultCalendar` on the list page: the default is found by `isDefaultCalendar` when present. Without it, every calendar is read by `calendarView`.
+
+**Open questions:**
+
+1. **Settings shows Outlook's Connect to everyone.** Settings → Calendar gates only Google behind Dev mode (`calendar-tab.tsx`), so the Outlook control now shows for everyone. Should Outlook also wait for Dev mode until it's checked against a real account and the Entra app (plan 259) is confirmed to allow `Calendars.ReadWrite`?
+2. **Large windows restart instead of resuming.** A window bigger than one pass (100 pages, about 20,000 instances) is read again from the start on the next pass, as Google's is. Resuming mid-round would need a persisted record of what was seen, for the sweep.
+3. **Default-calendar flag isn't followed.** A calendar that becomes the default isn't followed (`primary` isn't updated after creation).
+4. **Owed to the owner:** a check against a real Outlook account, personal and work.
