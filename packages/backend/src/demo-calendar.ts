@@ -5,9 +5,12 @@ import { dayNumber, formatDate, weekdayOf } from "@terno/calendar/wall";
 import { deviceZone } from "./calendar/times";
 import type { BackendCore } from "./core";
 import { demoEditionOf } from "./demo";
-import type { StoredSettings } from "./settings";
+import { DEMO_WEEKS } from "./demo-schedule";
+import { readCalendarEnabled, type StoredSettings } from "./settings";
 
 const KEY = "demo.calendar";
+// The original seed stored true on completion and only the clock while importing.
+type Seed = null | true | 2 | { today: number; zone: string; upgrade?: boolean };
 
 interface Sample {
   key: string;
@@ -20,7 +23,7 @@ interface Sample {
   notes?: string;
 }
 
-function samples(today: number, personal: boolean): Sample[] {
+function originalSamples(today: number, personal: boolean): Sample[] {
   const monday = today - (weekdayOf(today) + 6) % 7;
   if (personal) return [
     { key: "swim", title: "Morning swim", day: monday - 13, hours: ["07:30", "08:15"], weekly: "TU,TH", location: "Community pool" },
@@ -48,14 +51,31 @@ function samples(today: number, personal: boolean): Sample[] {
   ];
 }
 
+function samples(today: number, personal: boolean, upgrade: boolean): Sample[] {
+  const result = upgrade ? [] : originalSamples(today, personal);
+  const firstSunday = today - weekdayOf(today) - 7;
+  const group = personal ? "personal" : "work";
+  for (const [week, schedule] of DEMO_WEEKS.entries()) {
+    for (const [index, entry] of schedule[group].entries()) {
+      const [weekday, title] = entry;
+      const day = firstSunday + week * 7 + weekday;
+      const key = `${group}-${week}-${index}`;
+      if (entry.length === 3) result.push({ key, day, title, days: entry[2] });
+      else result.push({ key, day, title, hours: [entry[2], entry[3]], location: entry[4] });
+    }
+  }
+  return result;
+}
+
 function event(calendarId: number, s: Sample, zone: string): CalendarEvent {
+  const overnight = s.hours && s.hours[1] < s.hours[0];
   const time = (end: boolean): EventTime => s.hours
-    ? { kind: "zoned", zone, local: `${formatDate(s.day)}T${s.hours[end ? 1 : 0]}:00` }
+    ? { kind: "zoned", zone, local: `${formatDate(s.day + (end && overnight ? 1 : 0))}T${s.hours[end ? 1 : 0]}:00` }
     : { kind: "date", date: formatDate(s.day + (end ? s.days ?? 1 : 0)) };
   return {
     id: s.key, calendarId: String(calendarId), uid: `terno-demo-${s.key}@calendar.example`,
     title: s.title, location: s.location ?? null, description: s.notes ?? null,
-    start: time(false), end: time(true), busy: !!s.hours || !!s.days, status: "confirmed",
+    start: time(false), end: time(true), busy: !!s.hours || (s.days ?? 1) > 1, status: "confirmed",
     recurrence: s.weekly ? { rrule: `FREQ=WEEKLY;BYDAY=${s.weekly}`, rdates: [], exdates: [] } : null,
     recurrenceId: null, sequence: 0, stampMs: null, organizer: null, attendees: [], alerts: [],
     remoteId: null, etag: null, extra: {},
@@ -65,8 +85,10 @@ function event(calendarId: number, s: Sample, zone: string): CalendarEvent {
 /** Separate from the mail seed so prepared profiles keep their mail, AI results and later calendar edits. */
 export async function seedDemoCalendar(b: BackendCore): Promise<void> {
   const { store, calendar } = b;
-  let seed = await store.settings.get<true | { today: number; zone: string } | null>(KEY, null);
-  if (seed === true) return;
+  let seed = await store.settings.get<Seed>(KEY, null);
+  if (seed === 2) return;
+  const upgrade = seed === true || seed?.upgrade === true;
+  if (upgrade && !(await readCalendarEnabled(store))) return;
   const edition = await demoEditionOf(store);
   if (edition !== "demo" && edition !== "corpus") return;
   const accounts = await store.accounts.list();
@@ -77,12 +99,12 @@ export async function seedDemoCalendar(b: BackendCore): Promise<void> {
   }
 
   // A retry after midnight or a change of zone must keep the two calendars on the same schedule.
-  if (!seed) {
+  if (!seed || seed === true) {
     const now = new Date(b.now());
-    seed = { today: dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate()), zone: deviceZone() };
+    seed = { today: dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate()), zone: deviceZone(), upgrade };
     await store.settings.set(KEY, seed);
   }
-  await store.settings.update<StoredSettings, void>("app", {}, (app) => ({ value: { ...app, calendarEnabled: true }, result: undefined }));
+  if (!upgrade) await store.settings.update<StoredSettings, void>("app", {}, (app) => ({ value: { ...app, calendarEnabled: true }, result: undefined }));
   await calendar.settingsChanged();
   const { calendars } = await calendar.state();
   for (const account of imap) {
@@ -90,7 +112,7 @@ export async function seedDemoCalendar(b: BackendCore): Promise<void> {
     if (!local) throw new Error("Missing local demo calendar");
     // A partial import or a sample previously imported by hand wins, whatever revision it has.
     const events: CalendarEvent[] = [];
-    for (const sample of samples(seed.today, account.email.endsWith("@icloud.com"))) {
+    for (const sample of samples(seed.today, account.email.endsWith("@icloud.com"), upgrade)) {
       const e = event(local.id, sample, seed.zone);
       if (!(await store.calendar.eventsByUid(local.id, e.uid)).length) events.push(e);
     }
@@ -99,5 +121,5 @@ export async function seedDemoCalendar(b: BackendCore): Promise<void> {
     const { skipped } = await calendar.importIcs(local.id, ics);
     if (skipped) throw new Error(`Demo calendar skipped ${skipped} events`);
   }
-  await store.settings.set(KEY, true);
+  await store.settings.set(KEY, 2);
 }

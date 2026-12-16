@@ -111,3 +111,59 @@ it("uses the demo clock's zone even when the local calendars were created in ano
   const review = (await week(b)).find((e) => e.title === "Brand review")!;
   expect(review.startMs).toBe(new Date(2027, 2, 13, 15).getTime());
 });
+
+const month = (b: Backend) => b.calendar.range(new Date(2027, 1, 28).getTime(), new Date(2027, 2, 28).getTime());
+
+it("fills four weeks with distinct appointments, concurrent starts, all-day stacks and overnight events", async () => {
+  const { b } = await profile();
+  await seedDemoCalendar(b);
+  const events = await month(b);
+  expect(new Set(events.map((e) => e.eventId)).size).toBeGreaterThanOrEqual(100);
+  const keys = await Promise.all((await b.store.calendar.calendars()).map((c) => b.store.calendar.eventKeys(c.id)));
+  expect(new Set(keys.flat().map((e) => e.uid)).size).toBe(124);
+  for (let i = 0; i < 4; i++) {
+    const starts = events.filter((e) => {
+      const date = (d: number) => e.allDay ? Date.UTC(2027, 1, 28 + d) : new Date(2027, 1, 28 + d).getTime();
+      return !e.recurring && e.startMs >= date(i * 7) && e.startMs < date(i * 7 + 7);
+    });
+    expect(starts.length).toBeGreaterThanOrEqual(26);
+    expect(starts.some((e) => e.allDay)).toBe(true);
+    const timed = starts.filter((e) => !e.allDay);
+    expect(timed.some((a) => timed.some((b) => a !== b && a.startMs < b.endMs && b.startMs < a.endMs))).toBe(true);
+  }
+  const at = (ms: number, allDay: boolean) => events.filter((e) => e.allDay === allDay && e.startMs <= ms && ms < e.endMs);
+  expect(at(new Date(2027, 2, 10, 14, 15).getTime(), false)).toHaveLength(4);
+  expect(at(Date.UTC(2027, 2, 17), true).length).toBeGreaterThanOrEqual(3);
+  expect(events.some((e) => !e.allDay && new Date(e.startMs).getDate() !== new Date(e.endMs).getDate())).toBe(true);
+});
+
+it("upgrades a completed 20-event demo once, respecting disabled Calendar and previously deleted samples", async () => {
+  const { b } = await profile();
+  await b.store.settings.set("demo.calendar", true);
+  await b.store.settings.set("app", { calendarEnabled: false });
+  await seedDemoCalendar(b);
+  expect((await b.calendar.state()).enabled).toBe(false);
+  await b.store.settings.set("app", { calendarEnabled: true });
+  const real = b.calendar.importIcs.bind(b.calendar);
+  const importer = vi.spyOn(b.calendar, "importIcs").mockImplementationOnce(async (id, text) => {
+    const first = text.slice(0, text.indexOf("END:VEVENT") + "END:VEVENT".length);
+    await real(id, first + "\r\nEND:VCALENDAR\r\n");
+    return { added: 1, skipped: 1 };
+  });
+  await expect(seedDemoCalendar(b)).rejects.toThrow(/calendar/i);
+  importer.mockRestore();
+  const partial = await month(b);
+  expect(partial).toHaveLength(1);
+  await b.store.settings.set("app", { calendarEnabled: false });
+  await seedDemoCalendar(b);
+  expect((await b.calendar.state()).enabled).toBe(false);
+  await b.store.settings.set("app", { calendarEnabled: true });
+  await seedDemoCalendar(b);
+  const added = await month(b);
+  expect(added).toHaveLength(104);
+  expect(added).toContainEqual(partial[0]);
+  expect(added.some((e) => e.title === "Brand review")).toBe(false);
+  await b.calendar.delete({ id: added[0]!.eventId });
+  await seedDemoCalendar(b);
+  expect(await month(b)).toHaveLength(103);
+});
