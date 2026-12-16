@@ -139,6 +139,11 @@ export interface SyncRecordsStore {
    * (`SYNC_ACTS_WAITING_MAX`); at most `limit` in one call. How many went, and whether more would.
    */
   pruneWaitingActs(acct: string, o: { before: string; max?: number; limit: number }): Promise<{ dropped: number; more: boolean }>;
+  /**
+   * Plan 475 stage 5 (Astra's review, 12): these mirror rows dropped, whatever their clock (records the server no longer
+   * holds and nothing here needs: the caller decides); a waiting record's anchors go with it. How many went.
+   */
+  forget(acct: string, refs: readonly { kind: string; key: string }[]): Promise<number>;
 
   outbox: {
     /**
@@ -156,6 +161,8 @@ export interface SyncRecordsStore {
      */
     restamp(acct: string, items: readonly (SyncOutboxRef & { hlc: string })[], state?: readonly SyncStateWrite[]): Promise<number>;
     count(acct: string): Promise<number>;
+    /** Plan 475 stage 5 (Astra's review, 8): which of these records are still queued (not acknowledged), each at its version */
+    queued(acct: string, refs: readonly { kind: string; key: string }[]): Promise<SyncOutboxRef[]>;
   };
 
   state: {

@@ -177,6 +177,19 @@ export function restampSyncOutbox(db: Db, acct: string, items: readonly (SyncOut
   });
 }
 
+export function queuedSyncOutbox(db: Db, acct: string, refs: readonly { kind: string; key: string }[]): SyncOutboxRef[] {
+  if (!refs.length) return [];
+  // one seek of the queue's (acct, kind, stable_key) key a record
+  return db
+    .all<{ kind: string; stable_key: string; version: number }>(`SELECT o.kind, o.stable_key, o.version FROM json_each(?) j CROSS JOIN sync_outbox o ON o.acct = ? AND o.kind = j.value ->> 0 AND o.stable_key = j.value ->> 1`, JSON.stringify(refs.map((r) => [r.kind, r.key])), acct)
+    .map((r) => ({ kind: r.kind, key: r.stable_key, version: r.version }));
+}
+
+/** Mirror rows dropped whatever their clock (the anchors' index follows by trigger) */
+export function forgetSyncRecords(db: Db, acct: string, refs: readonly { kind: string; key: string }[]): number {
+  return db.tx(() => refs.reduce((n, r) => n + db.run("DELETE FROM sync_local WHERE acct = ? AND kind = ? AND stable_key = ?", acct, r.kind, r.key).changes, 0));
+}
+
 export const countSyncOutbox = (db: Db, acct: string): number => db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_outbox INDEXED BY sync_outbox_order WHERE acct = ?", acct)!.n;
 
 export function waitingSyncRecords(db: Db, acct: string, msgKeys: readonly string[]): SyncRecord[] {

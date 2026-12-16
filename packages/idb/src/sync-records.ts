@@ -445,6 +445,27 @@ export function restampSyncOutbox(c: Ctx, acct: string, items: readonly (SyncOut
   return n;
 }
 
+export function queuedSyncOutbox(c: Ctx, acct: string, refs: readonly { kind: string; key: string }[]): SyncOutboxRef[] {
+  const table = T(c, "sync_outbox");
+  return refs.flatMap((ref) => {
+    const r = table.by("identity", acct, ref.kind, ref.key)[0];
+    return r ? [{ kind: ref.kind, key: ref.key, version: r.version as number }] : [];
+  });
+}
+
+/** Mirror rows dropped whatever their clock, each with its value */
+export function forgetSyncRecords(c: Ctx, acct: string, refs: readonly { kind: string; key: string }[]): number {
+  const table = T(c, "sync_local");
+  let n = 0;
+  for (const ref of refs) {
+    const r = table.get(acct, ref.kind, ref.key);
+    if (!r) continue;
+    deleteRecord(c, r);
+    n++;
+  }
+  return n;
+}
+
 export const countSyncOutbox = (c: Ctx, acct: string): number => T(c, "sync_outbox").count("acct", acct);
 
 export function bindSyncThread(c: Ctx, acct: string, kind: string, key: string, threadId: number | null, o: { hlc?: string } = {}): boolean {

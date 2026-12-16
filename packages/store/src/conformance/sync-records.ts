@@ -77,6 +77,33 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
       expect(await store.syncRecords.outbox.count(B)).toBe(1);
     });
 
+    it("plan 475 stage 5: which records are still queued, each at its version, and only that account's", async () => {
+      const s = await fresh();
+      const push = (key: string, at: number) => ({ kind: "cal", key, hlc: hlc(at), payload: "{}" });
+      await s.syncRecords.outbox.enqueue(A, [push("x", 1), push("y", 2)], NOW);
+      await s.syncRecords.outbox.enqueue(A, [push("x", 3)], NOW);
+      await s.syncRecords.outbox.enqueue(B, [push("z", 1)], NOW);
+      await s.syncRecords.outbox.ack(A, [{ kind: "cal", key: "y", version: 1 }]);
+      const store = await reopen(s);
+      const asked = [{ kind: "cal", key: "x" }, { kind: "cal", key: "y" }, { kind: "cal", key: "z" }, { kind: "calEvent", key: "x" }];
+      expect(await store.syncRecords.outbox.queued(A, asked)).toEqual([{ kind: "cal", key: "x", version: 2 }]);
+      expect(await store.syncRecords.outbox.queued(B, asked)).toEqual([{ kind: "cal", key: "z", version: 1 }]);
+      expect(await store.syncRecords.outbox.queued(A, [])).toEqual([]);
+    });
+
+    it("plan 475 stage 5: forgotten mirror rows go whatever their clock, a waiting one's anchors with it, and only that account's", async () => {
+      const s = await fresh();
+      await s.syncRecords.put(A, [rec("cal", "x", 5), rec("cal", "y", 1), thread("t", 1, ["m1"])], NOW);
+      await s.syncRecords.put(B, [rec("cal", "x", 1)], NOW);
+      expect(await s.syncRecords.forget(A, [{ kind: "cal", key: "x" }, { kind: "pin", key: "t" }, { kind: "cal", key: "none" }])).toBe(2);
+      const store = await reopen(s);
+      expect(await keys(store.syncRecords.listByKind(A, "cal", null, 10))).toEqual(["y"]);
+      expect(await store.syncRecords.waiting(A, ["m1"])).toEqual([]);
+      expect(await keys(store.syncRecords.listByKind(B, "cal", null, 10))).toEqual(["x"]);
+      // a record forgotten is new again: an older clock than the one that was there is taken
+      expect(await store.syncRecords.put(A, [rec("cal", "x", 2)], NOW)).toEqual([true]);
+    });
+
     it("an older clock never replaces a newer queued push, alone or in a local change; an equal one is the same write", async () => {
       const store = await fresh();
       const push = (at: number, n = 0) => ({ kind: "setting", key: "x", hlc: hlc(at, n), payload: JSON.stringify({ at, n }) });
