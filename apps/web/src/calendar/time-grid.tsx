@@ -52,19 +52,19 @@ const deviceWallMs = (time: CalendarTime): number | null =>
   time.kind === "floating" || (time.kind === "zoned" && time.zone === Intl.DateTimeFormat().resolvedOptions().timeZone) ? new Date(time.local).getTime() : null;
 
 /** The new event being named in the inspector, as a block where it will be (it isn't kept until it has a title). */
-function useFreshBlock(): CalendarInstance | null {
+function useFreshBlock(calendars: readonly CalendarInfo[]): CalendarInstance | null {
   const draft = useEditing((s) => (s.editing && !s.editing.event && !s.editing.draft.allDay ? s.editing.draft : null));
   return useMemo(() => {
-    if (!draft) return null;
+    if (!draft || !calendars.some((c) => c.id === draft.calendarId)) return null;
     const startMs = deviceWallMs(draft.start), endMs = deviceWallMs(draft.end);
     if (startMs === null || endMs === null || Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null;
     return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, startMs, endMs, allDay: false, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: true, recurring: false };
-  }, [draft]);
+  }, [draft, calendars]);
 }
 
 export function TimeGrid({ days, instances, calendars, accounts }: { days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
   const now = useNow();
-  const fresh = useFreshBlock();
+  const fresh = useFreshBlock(calendars);
   const selected = useCalendar((s) => s.selected);
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
@@ -74,9 +74,9 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   const writable = (i: CalendarInstance) => byId.get(i.calendarId)?.writable === true;
   const band = useMemo(() => bandLayout(instances, days), [instances, days]);
   const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
-  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d))), [instances, days]);
   // Day has the width to say when an event ends and where it is
   const wide = days.length === 1;
+  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d), wide)), [instances, days, wide]);
   const today = dayStart(now);
 
   // first shown: the hour before now on a stretch with today, else 8 in the morning
@@ -237,8 +237,9 @@ const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: C
 
 function Block({ item, wide, color, selected, dragging, ghost, writable, onDown }: { item: Placed; wide: boolean; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
-  // two lines while they're in the clear (one stacked over it from half an hour in leaves it one)
-  const tall = item.clear >= 40;
+  // Reserve whole lines, including padding and the selection border, before letting a title wrap.
+  const lines = Math.floor(((item.clear / 60) * HOUR_PX - 6) / 14);
+  const tall = lines >= 2;
   // a quarter of an hour (12 px): one line, centred in the block, so nothing of it is cut off
   const short = item.height < 30;
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
@@ -258,8 +259,8 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
         }
       }}
       className={cn(
-        "group/block absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        short ? "justify-center py-0" : "py-0.5",
+        "group/block absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        short ? "justify-center py-0" : "py-px",
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
         outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn("bg-background", categoryInk(color), categoryEdge(color)),
         selected && "border ring-1 ring-current",
@@ -276,7 +277,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", tall && !wide ? "line-clamp-2 break-words" : "truncate", !tall && "leading-3.5")}>
+      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2 break-words" : "truncate")}>
         {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px]" />}
         {i.title || t("calendar.untitled")}
         {!tall && <span className="ml-1 font-normal">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}

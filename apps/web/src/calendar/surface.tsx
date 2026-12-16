@@ -9,12 +9,13 @@ import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { Checkbox } from "@terno/ui/components/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { SurfaceSwitch } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
-import { ChevronLeft, ChevronRight, Plus } from "@terno/ui/icons";
-import { useMemo } from "react";
+import { ChevronLeft, ChevronRight, Columns2, Plus } from "@terno/ui/icons";
+import { useMemo, useSyncExternalStore } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
@@ -24,52 +25,68 @@ import { MonthGrid } from "./month-grid";
 import { calendar, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, weekStart } from "./state";
 import { TimeGrid } from "./time-grid";
 
+// Reserve room for the seven day columns while the inspector is open.
+const compactQuery = "(max-width: 1279px)";
+function watchWidth(changed: () => void) {
+  const query = window.matchMedia(compactQuery);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+}
+
 export function CalendarSurface() {
   useCalendarRunning();
+  const narrow = useSyncExternalStore(watchWidth, () => window.matchMedia(compactQuery).matches);
   const calendars = useScopedCalendars();
   const open = useEditing(({ editing: e }) => !!e && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
+  const compact = narrow && open;
   return (
-    <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", open ? "app-panes-calendar-open" : "app-panes-calendar")} data-testid="calendar-surface">
+    <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", compact ? "grid-cols-[minmax(0,1fr)_clamp(280px,26vw,360px)]" : open ? "app-panes-calendar-open" : "app-panes-calendar")} data-testid="calendar-surface">
       <div aria-hidden className="shell-drag" />
-      <CalendarSidebar />
-      <CalendarMain open={open} />
+      {!compact && <CalendarSidebar />}
+      <CalendarMain open={open} compact={compact} />
       {open && <Inspector />}
     </div>
   );
 }
 
 function CalendarSidebar() {
-  const anchor = useCalendar((s) => s.anchor);
-  const calendars = useScopedCalendars();
-  const accounts = useApp((s) => s.accounts);
-  const day = new Date(anchor);
   return (
     <aside className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none" data-testid="calendar-sidebar" aria-label={t("calendar.sidebar")}>
       <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 pr-(--sidebar-pad) pl-21">
         <SurfaceSwitch />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
-        {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit; today's dot
-            at the foot of its smaller day, clear of the number */}
-        <div className="@container">
-          <Calendar
-            mode="single"
-            required
-            selected={day}
-            month={day}
-            onMonthChange={(m) => calendar.goTo(m.getTime())}
-            weekStartsOn={weekStart() as 0 | 1}
-            locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
-            onSelect={(d) => calendar.goTo(d.getTime())}
-            className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
-          />
-        </div>
-        <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
-          <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
-          {calendars.map((c) => <CalendarRow key={c.id} calendar={c} color={calendarColor(c, accounts)} />)}
-        </section>
-      </div>
+      <CalendarPicker />
     </aside>
+  );
+}
+
+function CalendarPicker() {
+  const anchor = useCalendar((s) => s.anchor);
+  const calendars = useScopedCalendars();
+  const accounts = useApp((s) => s.accounts);
+  const day = new Date(anchor);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
+      {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit; today's dot
+          at the foot of its smaller day, clear of the number */}
+      <div className="@container">
+        <Calendar
+          mode="single"
+          required
+          selected={day}
+          month={day}
+          onMonthChange={(m) => calendar.goTo(m.getTime())}
+          weekStartsOn={weekStart() as 0 | 1}
+          locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
+          onSelect={(d) => calendar.goTo(d.getTime())}
+          className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
+        />
+      </div>
+      <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
+        <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
+        {calendars.map((c) => <CalendarRow key={c.id} calendar={c} color={calendarColor(c, accounts)} />)}
+      </section>
+    </div>
   );
 }
 
@@ -98,7 +115,7 @@ const COLOR_CHECK: Record<ReturnType<typeof calendarColor>, string> = {
   slate: "data-checked:bg-cat-slate dark:data-checked:bg-cat-slate",
 };
 
-function CalendarMain({ open }: { open: boolean }) {
+function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
   const view = useCalendar((s) => s.view);
   const anchor = useCalendar((s) => s.anchor);
   const instances = useCalendar((s) => s.instances);
@@ -110,6 +127,17 @@ function CalendarMain({ open }: { open: boolean }) {
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
         <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3">
+          {compact && (
+            <div className="no-drag flex items-center gap-1 pl-18">
+              <SurfaceSwitch />
+              <Popover>
+                <PopoverTrigger render={<IconButton label={t("calendar.sidebar")} data-testid="calendar-picker"><Columns2 aria-hidden /></IconButton>} />
+                <PopoverContent align="start" className="sidebar-ground max-h-[80vh] w-64 p-0 pt-3 text-sidebar-foreground" aria-label={t("calendar.sidebar")} data-testid="calendar-picker-content">
+                  <CalendarPicker />
+                </PopoverContent>
+              </Popover>
+            </div>
+          )}
           <div className="no-drag flex items-center gap-1">
             <Button size="sm" variant="outline" onClick={calendar.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
             <IconButton label={t("calendar.previous")} shortcut="k" onClick={() => calendar.step(-1)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>

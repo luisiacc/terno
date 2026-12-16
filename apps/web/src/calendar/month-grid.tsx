@@ -89,7 +89,7 @@ function Week({ week, lines, month, today, instances, color, isSel }: { week: re
             <span className={cn("ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs tabular-nums", d === today ? "bg-primary font-medium text-primary-foreground" : outside ? "text-muted-foreground" : "text-foreground")}>{dayNumber(d)}</span>
             {/* the day's bars' lines, kept clear */}
             {bars > 0 && <div aria-hidden className="shrink-0" style={{ height: bars * LINE_PX - 1 }} />}
-            {shown.map((i) => <Line key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
+            {shown.map((i) => <Line wrap={all && room >= 2 * shown.length} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
             {more > 0 && <More day={d} count={more} instances={instances} color={color} isSel={isSel} />}
           </div>
         );
@@ -100,7 +100,7 @@ function Week({ week, lines, month, today, instances, color, isSel }: { week: re
 }
 
 /** A timed event's line in a day. Use the shorter hour for a whole hour in a narrow cell. */
-function Line({ instance: i, color, selected, wide, onOpened }: { instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
+function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
   return (
     <button
       type="button"
@@ -110,14 +110,15 @@ function Line({ instance: i, color, selected, wide, onOpened }: { instance: Cale
         void openInstance(i, { keyboard: e.detail === 0 });
       }}
       className={cn(
-        "flex h-5 min-w-0 shrink-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        wrap ? "min-h-5" : "h-5",
+        "flex min-w-0 shrink-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         selected && "bg-muted",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
       )}
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <CategoryDot color={color} />
-      <span aria-hidden className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
+      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "line-clamp-2 break-words" : "truncate")}>{i.title || t("calendar.untitled")}</span>
       {!wide && !i.allDay && <span aria-hidden className="hidden shrink-0 text-muted-foreground tabular-nums @min-[6.5rem]:inline @min-[8.5rem]:hidden">{new Date(i.startMs).getMinutes() ? timeText(i.startMs) : hourText(new Date(i.startMs).getHours())}</span>}
       <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "hidden @min-[8.5rem]:inline")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
     </button>

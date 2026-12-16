@@ -9,6 +9,11 @@ const event = (id: number, from: number, to: number): CalendarInstance => ({ eve
 const placed = (...events: CalendarInstance[]) => Object.fromEntries(placeBlocks(dayLayout(events, DAY)).map((p) => [p.instance.eventId, [p.left, p.width, p.clear]]));
 
 describe("plan 475: Week's blocks across a day", () => {
+  it("Day leaves the foot of both overlapping events in reach", () => {
+    const items = dayLayout([event(1, at(15), at(16)), event(2, at(15, 30), at(16, 30))], DAY);
+    expect(placeBlocks(items, true).map((p) => [p.left, p.width, p.clear])).toEqual([[0, 50, 60], [50, 50, 60]]);
+  });
+
   it("a lone event has the whole width", () => {
     expect(placed(event(1, at(9), at(10)))).toEqual({ 1: [0, 100, 60] });
   });
