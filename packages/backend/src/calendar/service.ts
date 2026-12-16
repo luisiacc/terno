@@ -519,7 +519,7 @@ export class CalendarService {
       const syncId = ternoCalendarId(a.email);
       const unbound = local.find((c) => c.accountId === null && c.syncId === syncId);
       if (unbound) await this.cal.updateCalendar(unbound.id, { accountId: a.id, now });
-      else await this.cal.createCalendar({ syncId, accountId: a.id, source: "local", name: a.email, primary: true, zone: deviceZone(), position: local.length, now });
+      else await this.cal.createCalendar({ syncId, accountId: a.id, source: "local", name: a.displayName.trim() || a.email, primary: true, zone: deviceZone(), position: local.length, now });
       made = true;
     }
     if (!made && local.length === 0) {

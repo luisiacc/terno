@@ -70,9 +70,10 @@ describe("Calendar on and off (plan 475)", () => {
   it("turned on, each IMAP account gets its Terno calendar and the windows hear of it; off and on again loses nothing", async () => {
     const t = await setup({ kinds: ["imap", "gmail", "imap"] });
     const state = await t.client.call("calendar.state", {});
+    // each named as its account is in the sidebar (these accounts are all "Sam")
     expect(state.calendars.map((c) => [c.name, c.accountId, c.source, c.writable])).toEqual([
-      ["sam0@example.com", t.accounts[0], "local", true],
-      ["sam2@example.com", t.accounts[2], "local", true],
+      ["Sam", t.accounts[0], "local", true],
+      ["Sam", t.accounts[2], "local", true],
     ]);
     expect(t.states.at(-1)).toMatchObject({ enabled: true, calendars: state.calendars });
     const e = await t.save({ draft: await t.draft() });
