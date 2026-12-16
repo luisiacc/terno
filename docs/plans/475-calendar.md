@@ -246,3 +246,30 @@ Astra (a delegate with a read-only brief: the branch since `5adc2894e`, the plan
 15. **`c` before the calendars had loaded made an event with no calendar.** `newEvent` waits for the calendars.
 
 The end-to-end run (`e2e/calendar.spec.ts`) found three more, fixed the same way: an event's accessible name didn't hold its visible text (axe's label-in-content; the name is now its content, the full description read out and the visible lines hidden from it); Esc in the inspector's fields did nothing and × closed without saving (both now save, then close, and the inspector stays open when the save didn't happen, so nothing typed is lost); the mini month lost its last column in a narrow sidebar (its days now shrink to fit 200 px), and the calendars' checks lost their colours in dark.
+
+## Revisions after the Astra review, round 2 (2026-12-16)
+
+A second Astra pass over the fixes returned 12 findings; 11 are fixed, each with a test that fails without it.
+
+1. **View → Filter Unread stopped working (with Calendar off too).** `commandOn` found no binding for a menu-only command and said no. A command no key reaches is Mail's.
+2. **On IndexedDB, an event made from an email could become uneditable.** A message deleted while the calendar's tables were on disk couldn't clear `source_message_id`, and the next write failed its parent check. The IndexedDB column has no constraint now; a link to a message that's gone reads as none (the service asks for the message each time it shows the link). SQLite keeps its `ON DELETE SET NULL`.
+3. **A queued save could save the event opened since.** Each save is bound to the opening and the draft it was asked for, and goes on from the id an earlier save of that opening made.
+4. **Esc could drop what was typed during its save.** Leaving saves again until what's shown is what's saved, then closes.
+5. **A new event from an email could overwrite the open inspector**, and the inspector outlived a space that doesn't show its calendar. `newEvent` takes the title and link and makes the opening in one step (returning false, touching nothing, when there's nowhere to add it); a space change that hides the open event's calendar saves and closes it.
+6. **Import could bring back an older occurrence.** Each component is weighed against its own stored copy (by RECURRENCE-ID), not the family's highest SEQUENCE.
+7. **Saving "All" from a changed occurrence lost the occurrence.** The editor stays on that occurrence's own row.
+8. **An event notice's click opened the Inbox.** The preload dropped `-3`; its check is now one tested function (`noticeThreadId`).
+9. **The web build showed no event alert in a visible tab.** Events show there, as reminders do.
+10. **An alert look still reading when Calendar went off could notify, and one reading when the backend stopped could arm a timer.** A generation is checked before notifying and before arming.
+11. **A sparse minute- or hour-level rule could stop short** (the step budget ends a walk that found nothing new, and the series reads as finished). Not fixed: real calendars don't send such rules, and the fix means persisting the expander's cursor in the event's detail. Recorded as a known limit; revisit if a provider ever sends one.
+12. **A reader dwell that ended under Calendar was dropped.** It waits, and starts over when Mail shows (if its conversation is still open).
+
+## Stage 1 as built (2026-12-16)
+
+- **Accepted invitations on plain IMAP accounts** (`Invitations.followInCalendar` → `CalendarService.fromInvitation`). Accepted or maybe puts the event in the account's Terno calendar, linked to its email. A later revision moves it and sets it back to "needs an answer" unless that revision is answered too. A cancellation cancels it, and a decline marks it. An answer whose send failed leaves it unanswered and never makes one. Trash, Spam, your own copies and accounts that answer through Google's or Microsoft's calendars write nothing. Two changes from revision 9:
+  - It isn't one transaction with `queueSend`. Every read of the conversation's invitations (answering reads them again) brings the calendar in line, by UID and SEQUENCE and idempotently, so a crash between the answer and the calendar is put right by the next read. That keeps the send path, the store contract and both engines' `queueSend` untouched, which the brief asked for ("do not introduce bugs to the currently working email client").
+  - Incoming revisions and cancellations are applied when the conversation is read, not when a calendar part's bytes are stored. Applying them on ingest is left for stage 2's work on the sync path.
+- **Add to Calendar** on a message's calendar file (its right-click menu, while Calendar is on). The backend reads the stored file and imports it by UID into the account's own calendar, else the first that takes events.
+- **IndexedDB:** the calendar tables are on-demand mirrors, loaded the first time Calendar reads them, rather than revision 10's native ordered-index reads. A cold first read of the perf gate's 60k instances takes ~300 ms on fake-indexeddb, and the web build is the low priority. Native index reads stay the next step if that ever matters.
+- **Perf gate** (`calendar.perf.test.ts` in both stores): ~60k instances over two years (10k singles, 40 daily series, a daily all-day series, 50 trips, 20 hidden calendars). SQLite reads a week in 1.5 ms and a month in 7 ms; IndexedDB in 0.35 and 1.6 ms. Budgets are about five times those, plus a 1.5 s cold first read on IndexedDB and none before Calendar is used.
+- **Left for later stages, as planned:** Google (stage 2) and Outlook (stage 3) sync, which need the verified scopes and real accounts to test; agents' calendar tools (stage 4); the phone tab and device sync (stage 5); organizer invitations on IMAP (stage 6); the UI rating (plan 158) of the Calendar screens.
