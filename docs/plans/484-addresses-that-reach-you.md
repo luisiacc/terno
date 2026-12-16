@@ -268,7 +268,7 @@ Codex reviewed the five commits (12 findings). Each fix has a regression test th
 9. **A removed route that became yours** lost its tombstone: only live routes that became yours are dropped, with their
    repairs (conformance, both stores).
 10. **An account read again** wakes the reader, so a repair it kept while off runs then ("10: …").
-11. **v102's seed** read the whole messages table (`max(id)` with `HAVING`): `ORDER BY id DESC LIMIT 1` now.
+11. **The migration's seed** (v103 once rebased onto plan 483's v102) read the whole messages table (`max(id)` with `HAVING`): `ORDER BY id DESC LIMIT 1` now.
 12. **Undo after the row closed**: a restore reloads whichever row of that account is on screen
     (`account-routes.test.tsx`).
 
