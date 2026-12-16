@@ -14,6 +14,8 @@ struct PostedNotice: Record {
   @Field var code: String? = nil
   /** a code's end (ms since 1970): Copy does nothing after it */
   @Field var expiresAt: Double? = nil
+  /** plan 475 stage 5: shown at this moment (ms since 1970) rather than now: a calendar alert handed over as the app leaves */
+  @Field var at: Double? = nil
 }
 
 struct CategoryAction: Record {
@@ -85,7 +87,9 @@ public class TernoLifecycleModule: Module {
         info["expiresAt"] = expiresAt
       }
       content.userInfo = info
-      try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
+      // an instant, whatever the clock or zone does meanwhile; one a moment away still waits its second
+      let trigger = notice.at.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0 / 1000 - Date().timeIntervalSince1970), repeats: false) }
+      try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: trigger))
     }
 
     Function("remove") { (ids: [String]) in
@@ -93,6 +97,13 @@ public class TernoLifecycleModule: Module {
       center.removePendingNotificationRequests(withIdentifiers: ids)
       center.removeDeliveredNotifications(withIdentifiers: ids)
     }
+
+    /** plan 475 stage 5: the ids of notifications still waiting for their moment */
+    AsyncFunction("pending") { () async -> [String] in
+      await UNUserNotificationCenter.current().pendingNotificationRequests().map { $0.identifier }
+    }
+
+    Function("removePending") { (ids: [String]) in UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
 
     AsyncFunction("delivered") { () async -> [[String: String]] in
       await UNUserNotificationCenter.current().deliveredNotifications().map { n in

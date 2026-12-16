@@ -22,6 +22,8 @@ export interface PostedNotice {
   code?: string;
   /** the code's end, ms since 1970: Copy does nothing after it */
   expiresAt?: number;
+  /** plan 475 stage 5: shown at this moment (ms since 1970), not now: a calendar alert handed over as the app leaves */
+  at?: number;
 }
 
 export interface DeliveredNotice {
@@ -82,6 +84,9 @@ export interface LifecyclePort {
   post(notice: PostedNotice): Promise<void>;
   remove(ids: string[]): void;
   delivered(): Promise<DeliveredNotice[]>;
+  /** plan 475 stage 5: the ids of notifications waiting for their moment, and taking them away */
+  pending(): Promise<string[]>;
+  removePending(ids: string[]): void;
   setBadge(count: number): Promise<void>;
   addListener(event: "refresh", listener: (e: RefreshEvent) => void): EventSubscription;
   addListener(event: "refreshExpired", listener: (e: RefreshExpired) => void): EventSubscription;

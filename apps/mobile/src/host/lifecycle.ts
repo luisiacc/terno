@@ -2,6 +2,7 @@ import { AppState } from "react-native";
 import { mailbox } from "../rpc";
 import { phoneWakes } from "./push";
 import { backgroundChecks, POST_MS } from "./background";
+import { calendarAlerts } from "./calendar-alerts";
 import { phoneMailboxFiles } from "./connect";
 import { lifecycleNative } from "./lifecycle-native";
 import { answerResponse, storeFind, tapTarget, type FindMessage } from "./notices";
@@ -79,6 +80,16 @@ export function installLifecycle(): void {
     posted: (ms) => attention.posted(ms),
   });
   port.addListener("phonePush", (e) => void wakes.push(e));
+  // plan 475 stage 5: the Calendar's alerts are iOS's while the app is behind other apps, yours' only
+  const alerts = calendarAlerts(port, {
+    open: () => {
+      const m = mailbox.get();
+      return m.engine === "ready" && m.which === "mail" ? m.client : null;
+    },
+    opened: async () => ((await yours()) ? mailbox.get().client : null),
+    log,
+  });
+
   attention.categories();
   port.addListener("refresh", (e) => void checks.refresh(e));
   port.addListener("refreshExpired", (e) => checks.expired(e.id));
@@ -118,9 +129,13 @@ export function installLifecycle(): void {
   AppState.addEventListener("change", (state) => {
     if (state === was) return;
     was = state;
-    if (state === "background") void checks.left();
+    if (state === "background") {
+      void checks.left();
+      void alerts.left();
+    }
     if (state === "active") {
       wakes.cancel();
+      void alerts.back();
       // a code past its end goes (Notification Center keeps it until it's taken away)
       void attention.sweepCodes();
       // the permission may have been given in iOS Settings meanwhile
@@ -140,6 +155,9 @@ export function installLifecycle(): void {
       void attention.clear();
     }
   });
+
+  // a launch in front: what an earlier run handed iOS is taken back (one for a refresh behind other apps leaves it there)
+  if (active()) void alerts.back();
 
   port.ready();
 }

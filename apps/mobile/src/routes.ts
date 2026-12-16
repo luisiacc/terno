@@ -1,4 +1,5 @@
 import type { ListPlace } from "@terno/client/thread-actions";
+import { dayStart } from "@terno/client/calendar/view";
 import { TABS, VIEWS, type Tab } from "@terno/core";
 /**
  * Where a conversation opens: in the stack of the tab whose list it was tapped in, so Back returns to that list (Search's
@@ -79,6 +80,22 @@ export function placeOfParam(param: string | undefined): ListPlace | null {
     ...(o.putAway === true ? { putAway: true } : {}),
     ...(o.inboxPart === "main" || o.inboxPart === "newsletters" || o.inboxPart === "all" ? { inboxPart: o.inboxPart } : {}),
   };
+}
+
+/** Plan 475 stage 5: the Calendar tab (shown while Calendar is on here), on a day */
+export const CALENDAR_ROUTE = "/calendar";
+/** its event sheet: a new event, or one of its instances (an occurrence of a series by its key) */
+export const CALENDAR_EVENT_ROUTE = "/calendar/event";
+
+/** The Calendar tab on the day holding a moment (its local midnight); on today without one */
+export function calendarHref(at?: number) {
+  return { pathname: CALENDAR_ROUTE, params: at === undefined ? {} : { day: String(dayStart(at)) } } as const;
+}
+
+/** The day a Calendar route was asked for, as `calendarHref` wrote it; null for none, or a param that isn't one */
+export function dayOfParam(param: string | undefined): number | null {
+  const ms = param === undefined ? NaN : Number(param);
+  return Number.isSafeInteger(ms) ? dayStart(ms) : null;
 }
 
 /** Plan 397: one mailbox's list in the Mail tab (a view, an account's, a category's, a folder's) */

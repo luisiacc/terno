@@ -4,7 +4,7 @@ import { useRouter, type Href } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
 import type { Which } from "../host/mailbox";
 import type { pendingOpen } from "../host/notices";
-import { readerHref } from "../routes";
+import { calendarHref, readerHref } from "../routes";
 import { mailAccount } from "./mail-scope";
 import { useSwitchMailbox } from "./mailbox-context";
 import { useSpace, type SpaceView } from "./space";
@@ -13,9 +13,10 @@ import { useSpace, type SpaceView } from "./space";
  * Plan 381 §4: where a notification's tap lands in yours. A conversation opens in the Mail tab's stack (Back: the Inbox);
  * a burst, its account's Inbox (plan 238), or all accounts' when the account is gone or none is named (plan 419);
  * the morning brief and promises come due, What matters (the phone has no Follow-ups list of its own); an old one tapped
- * once AI is hidden (plan 505), Mail, the tab there is.
+ * once AI is hidden (plan 505), Mail, the tab there is; an event's alert,
+ * the Calendar tab on its day while Calendar is on here (plan 475), else What matters.
  */
-export function noticeHref(target: NoticeTarget, noAi = false): Href {
+export function noticeHref(target: NoticeTarget, noAi = false, calendarOn = false): Href {
   switch (target.to) {
     case "thread":
       return readerHref("mail", String(target.threadId)) as Href;
@@ -25,6 +26,8 @@ export function noticeHref(target: NoticeTarget, noAi = false): Href {
     case "whatMatters":
     case "followups":
       return noAi ? "/mail" : "/";
+    case "calendar":
+      return calendarOn ? (calendarHref(target.day) as Href) : "/";
   }
 }
 
@@ -56,7 +59,7 @@ export function noticeSpace(target: NoticeTarget, view: Pick<SpaceView, "ids" | 
  * Opens the tap waiting in `pending` once yours is on the screen with its accounts (`ready`); a tap that came while the
  * sample mail is open switches to yours first (Settings' sheet goes with the switch). On Welcome (no account) it's dropped.
  */
-export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Which, accounts: readonly Account[] | null, welcome: boolean, noAi: boolean): void {
+export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Which, accounts: readonly Account[] | null, welcome: boolean, noAi: boolean, calendarOn: boolean): void {
   const router = useRouter();
   const switchMailbox = useSwitchMailbox();
   const space = useSpace();
@@ -80,7 +83,7 @@ export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Wh
       if (to !== undefined) space.switchTo(to);
       const account = noticeAccount(target, accounts);
       if (account !== undefined) mailAccount.open(which, account);
-      router.navigate(noticeHref(target, noAi));
+      router.navigate(noticeHref(target, noAi, calendarOn));
     }, () => {});
-  }, [tap, which, accounts, welcome, noAi, pending, router, switchMailbox, space]);
+  }, [tap, which, accounts, welcome, noAi, calendarOn, pending, router, switchMailbox, space]);
 }

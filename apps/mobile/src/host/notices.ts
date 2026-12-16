@@ -57,6 +57,7 @@ export function parseNoticeData(text: string): NoticeData | null {
   if (target.to === "thread" && isId(target.threadId)) parsed = { to: "thread", threadId: target.threadId, ...(isId(target.accountId) && { accountId: target.accountId }) };
   else if (target.to === "inbox" && (target.accountId === null || isId(target.accountId))) parsed = { to: "inbox", accountId: target.accountId };
   else if (target.to === "whatMatters" || target.to === "followups") parsed = { to: target.to };
+  else if (target.to === "calendar") parsed = { to: "calendar", ...(Number.isSafeInteger(target.day) && { day: target.day as number }) };
   else return null;
   const ref = refOf(o.ref);
   return {
@@ -79,6 +80,8 @@ export function threadOf(notice: MailNotice, target: NoticeTarget): string {
       return "matters";
     case "followups":
       return "followups";
+    case "calendar":
+      return "calendar";
   }
 }
 

@@ -1,4 +1,4 @@
-import { BRIEF_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, EVENT_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD } from "@terno/core";
 import { describe, expect, it } from "vitest";
 import { noticeTarget } from "./notice-target";
 
@@ -15,5 +15,10 @@ describe("noticeTarget", () => {
     expect(noticeTarget({ threadId: FOLLOWUPS_NOTICE_THREAD })).toEqual({ to: "followups" });
     expect(noticeTarget({ threadId: -7 })).toEqual({ to: "inbox", accountId: null });
     expect(noticeTarget({ threadId: 1.5 })).toEqual({ to: "inbox", accountId: null });
+  });
+
+  it("an event's alert opens the Calendar on the day it starts (plan 475)", () => {
+    expect(noticeTarget({ threadId: EVENT_NOTICE_THREAD, startsAt: 1_800_000_000_000 })).toEqual({ to: "calendar", day: 1_800_000_000_000 });
+    expect(noticeTarget({ threadId: EVENT_NOTICE_THREAD })).toEqual({ to: "calendar" });
   });
 });
