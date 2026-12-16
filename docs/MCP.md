@@ -26,9 +26,9 @@ Without `TERNO_USER_DATA`, `terno-mcp` reaches the default profile (`~/Library/A
 
 ## Tools
 
-Read (every level): `list_accounts` (accounts, categories, the user's time and zone), `needs_you` (what What matters and the follow-ups track: plan 299), `search_emails` and `list_threads` (pages by cursor, quick filters, notes on how a query was read), `get_thread` (up to 10 conversations, quoted history left out), `get_attachment`, `wait_for_new_mail` (5–45 s, plan 191), `list_filters`, `list_drafts`.
+Read (every level): `list_accounts` (accounts, categories, the user's time and zone), `needs_you` (what What matters and the follow-ups track: plan 299), `search_emails` and `list_threads` (pages by cursor, quick filters, notes on how a query was read), `get_thread` (up to 10 conversations, quoted history left out), `get_attachment`, `wait_for_new_mail` (5–45 s, plan 191), `list_filters`, `list_drafts`; and, while the user has Calendar on (plan 475), `list_calendars`, `list_events` (each occurrence on its own, in the user's local time), `get_event` and `find_free_time`.
 
-**Read and organize**: `update_threads`, `categorize`, `undo` (only the session's own actions), `create_draft`, `update_draft` and `delete_draft` (only the session's own drafts, untouched by the user), `create_filter` (a dry run needs only read) and `apply_filter`.
+**Read and organize**: `update_threads`, `categorize`, `undo` (only the session's own actions), `create_draft`, `update_draft` and `delete_draft` (only the session's own drafts, untouched by the user), `create_filter` (a dry run needs only read) and `apply_filter`; `create_event`, `update_event` and `delete_event` (a repeating event names its scope), which notify no one and go through the user's own Undo (`undo` with the `calendarUndoId`).
 
 **Read, organize and send**: `send_email`, which names the user's words that asked for it and adds the account's signature.
 
