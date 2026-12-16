@@ -15,6 +15,16 @@ const fmt = (key: string, options: Intl.DateTimeFormatOptions) => {
 };
 export const hour12 = () => getLocale() === "en";
 
+/**
+ * A stretch from one moment to another: the runtime's own range where it has one (the desktop's), else the two ends
+ * joined by a dash (the phone's Hermes has no `formatRange`); one moment alone when they read the same.
+ */
+export function formatSpan(f: Pick<Intl.DateTimeFormat, "format"> & { formatRange?: Intl.DateTimeFormat["formatRange"] }, from: number | Date, to: number | Date): string {
+  if (typeof f.formatRange === "function") return f.formatRange(from, to);
+  const a = f.format(from), b = f.format(to);
+  return a === b ? a : `${a} – ${b}`;
+}
+
 /** "9:30 AM" / "9:30" */
 export const timeText = (ms: number) => fmt("time", { hour: "numeric", minute: "2-digit", hour12: hour12() }).format(ms);
 /** the grid's hour labels: "9 AM" / "9:00" */
@@ -32,7 +42,7 @@ export function rangeTitle(view: CalendarView, days: readonly number[], anchor: 
   if (view === "day") return fmt("full", { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(anchor);
   if (view === "month") return fmt("my", { month: "long", year: "numeric" }).format(anchor);
   const first = days[0]!, last = days.at(-1)!;
-  return fmt("range", { month: "short", day: "numeric", year: "numeric" }).formatRange(first, last);
+  return formatSpan(fmt("range", { month: "short", day: "numeric", year: "numeric" }), first, last);
 }
 
 /** "9:00 – 10:00 AM", "All day", "Jan 5 – 7" (all-day over several days). */
@@ -41,9 +51,9 @@ export function spanText(i: Pick<CalendarInstance, "startMs" | "endMs" | "allDay
     const days = Math.round((i.endMs - i.startMs) / 86_400_000);
     if (days <= 1) return t("calendar.allDay");
     const utc = (ms: number) => new Date(new Date(ms).getUTCFullYear(), new Date(ms).getUTCMonth(), new Date(ms).getUTCDate());
-    return fmt("md", { month: "short", day: "numeric" }).formatRange(utc(i.startMs), utc(i.endMs - 86_400_000));
+    return formatSpan(fmt("md", { month: "short", day: "numeric" }), utc(i.startMs), utc(i.endMs - 86_400_000));
   }
-  return fmt("span", { hour: "numeric", minute: "2-digit", hour12: hour12() }).formatRange(i.startMs, Math.max(i.startMs, i.endMs));
+  return formatSpan(fmt("span", { hour: "numeric", minute: "2-digit", hour12: hour12() }), i.startMs, Math.max(i.startMs, i.endMs));
 }
 
 /** A calendar's color: its own, else its account's, else slate. */
@@ -62,4 +72,4 @@ export function instanceLabel(i: CalendarInstance): string {
 
 /** A free stretch as the composer inserts it: "Tue, Mar 2, 11:00 AM – 6:00 PM" / "mar, 2 mar, 11:00–18:00". */
 export const freeTimeText = (s: { startMs: number; endMs: number }): string =>
-  fmt("free", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: hour12() }).formatRange(s.startMs, Math.max(s.startMs, s.endMs));
+  formatSpan(fmt("free", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: hour12() }), s.startMs, Math.max(s.startMs, s.endMs));
