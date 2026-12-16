@@ -3,7 +3,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { describe, expect, it, vi } from "vitest";
 import { cell } from "../autosaved-list";
-import { calendarEditing, draftOf, NOT_EDITING, unsavedIn, type EditingState } from "./editing";
+import { calendarEditing, draftOf, NOT_EDITING, strandedIn, unsavedIn, type EditingState } from "./editing";
 import { NO_CALENDAR, type CalendarShown } from "./engine";
 
 setLocale("en", en);
@@ -148,5 +148,30 @@ describe("the shared editing logic (plan 475)", () => {
     expect(f.calls.some(([m]) => m === "calendar.save")).toBe(false);
     // (one that can be changed, with the same stored title, isn't unsaved either: nothing was typed)
     expect(unsavedIn({ event: { ...meeting, writable: true }, occurrenceKey: null, recurring: false, draft: { ...draftOf(meeting), title: "Meeting" }, fresh: false, session: 1 })).toBe(false);
+  });
+
+  it("notes typed in an event read again as read only are kept and said, never let go by closing; discarded, it closes (Astra's verification of the phone tab's fixes, #3)", async () => {
+    let event = view(4);
+    const f = fixture({ "calendar.event": () => event });
+    await f.edit.openInstance({ eventId: 4, occurrenceKey: "", recurring: false });
+    f.edit.edit({ notes: "Bring the slides" });
+    // its calendar became one Terno can't change, elsewhere; the calendars' change reads it again
+    event = view(4, { writable: false, location: "Room 2" });
+    await f.edit.rereadOpen();
+    expect(f.editing.get().editing).toMatchObject({ draft: { notes: "Bring the slides", location: "Room 2" } });
+    expect(f.edit.unsaved()).toBe(true);
+    expect(strandedIn(f.editing.get().editing!)).toBe(true);
+    await f.edit.leaveEditing();
+    expect(f.editing.get().editing).toMatchObject({ draft: { notes: "Bring the slides" } });
+    expect(f.calls.some(([m]) => m === "calendar.save")).toBe(false);
+    f.edit.discardTyped();
+    expect(f.edit.unsaved()).toBe(false);
+    await f.edit.leaveEditing();
+    expect(f.editing.get().editing).toBeNull();
+  });
+
+  it("a location emptied where there was none isn't unsaved (nothing to keep)", () => {
+    const e = view(5, { writable: false });
+    expect(unsavedIn({ event: e, occurrenceKey: null, recurring: false, draft: { ...draftOf(e), location: "", notes: "" }, fresh: false, session: 1 })).toBe(false);
   });
 });

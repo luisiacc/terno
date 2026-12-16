@@ -98,7 +98,7 @@ const editing = calendarEditing({
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
 
-export const { defaultCalendarId, openInstance, newEvent, edit, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, sendInvites, watchInvites, resolveConflict } = editing;
+export const { defaultCalendarId, openInstance, newEvent, edit, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
 
 // a space that doesn't show the open event's calendar: what was typed is saved and the inspector goes (Astra round 2 #5)
 useApp.subscribe((s, prev) => {
