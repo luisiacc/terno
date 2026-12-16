@@ -549,11 +549,14 @@ describe("the privacy policy", () => {
     expect(page("/privacy/").querySelector("section#google")!.textContent).toContain("will adhere to the Google API Services User Data Policy, including the Limited Use requirements");
   });
 
-  it("plan 258: asks Google for the profile and Gmail only: no contacts, no People API, no Photos from Google, in either language", () => {
+  it("plans 258 and 475: separate calendar consent, mail sign-in unchanged, no contacts or photos", () => {
     for (const path of ["/privacy/", "/es/privacy/"]) {
       const doc = page(path);
       const google = doc.querySelector("section#google")!;
       expect(google.querySelectorAll("ul > li")).toHaveLength(2);
+      expect([...google.querySelectorAll("code")].map((el) => el.textContent)).toEqual(["gmail.modify", "calendar.calendarlist.readonly", "calendar.events"]);
+      expect(google.textContent).toContain(path === "/privacy/" ? "separately" : "por separado");
+      expect(doc.body.textContent).toContain("Calendars.ReadWrite");
       expect(doc.body.textContent).not.toMatch(/your contacts|contacts’|other contacts|tus contactos|otros contactos|People API|Photos from Google|Fotos de Google/i);
     }
   });
