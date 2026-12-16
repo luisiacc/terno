@@ -1186,7 +1186,7 @@ export function createHandlers(b: Backend): Handlers {
       if (ctx.origin !== "renderer") throw new RpcError("FORBIDDEN", L("invitation.refused.cantAnswer"));
       return b.invitations.answer(p);
     },
-    // plan 475: the calendar, the user's windows' (agents reach it in stage 4, through AGENT_METHODS and its levels)
+    // plan 475: the calendar (agents read and change it through AGENT_METHODS, stage 4; files and calendar settings are the user's)
     "calendar.state": () => b.calendar.state(),
     "calendar.range": ({ fromMs, toMs, calendarIds }) => b.calendar.range(fromMs, toMs, calendarIds),
     "calendar.event": ({ id, occurrenceKey }) => b.calendar.event(id, occurrenceKey),

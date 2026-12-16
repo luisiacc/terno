@@ -71,6 +71,8 @@ export class Session {
   readonly batches = new Map<number, { categoryId: number; name: string }>();
   /** drafts it made, at the revision it last saw */
   readonly drafts = new Map<number, { generation: string; revision: number }>();
+  /** plan 475: the Undo tokens of the calendar changes it made */
+  readonly calendarUndos = new Set<string>();
   /** filters it created, as saved (Codex code review #2: an id a deleted filter left may be the user's next one) */
   readonly filters = new Map<number, { name: string; rule: string }>();
 
