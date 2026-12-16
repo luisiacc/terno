@@ -25,3 +25,19 @@ Gate on both dev and demo, check every account's demo flag and initialize the lo
 The review found three data cases, all reproduced in failing tests before the fixes. Skip sample UIDs already present so even a newer import survives and startup succeeds. Save the initial civil day and device zone until the seed finishes so a retry across midnight keeps overlapping events together. Write timed samples in that zone explicitly because an existing calendar can default to a different zone. Document the direct pnpm commands for generated mailboxes because run.sh does not forward flags.
 
 Verified the written and generated editions, a mixed profile, a reopen after deletion and disabling Calendar, partial imports, and the renderer's calendar range. The temporary desktop profiles showed the real and AI demo weeks with Calendar enabled, including the overlapping appointments. Checked light and dark. The packaged startup smoke passed. No paid AI preparation or live provider connection was used.
+
+## Revision 2. A full schedule
+
+> what do you mean 20 samples, i need at least 100 events
+
+The first seed has 20 distinct event records. Add five weeks of 25 individual appointments each, centered on the demo week, for 145 distinct records in each standard demo mailbox. Count recurring series only once. Use a varied schedule of project work on weekdays, errands, meals and outings with stable identities, keeping the existing 20 events. Reuse the existing clock, local calendars and iCalendar import path.
+
+Upgrade a completed 20-event profile by adding only the new set. Leave Calendar off if the user switched it off and defer the upgrade until an enabled launch. Keep the original day and zone across a partial import. Check counts by UID and visible event IDs on both editions, interrupted imports, legacy upgrades and deletion preservation. Bound work to a single seed per profile revision. No schema changes, external calendar or AI traffic, or new UI.
+
+> i want to have like 4 weeks where i can see different views like how concurrent events lookk, how all day events look, and multiple variations so i can easily test how they look
+
+### Revisions after the Codex review
+
+Use four curated weeks instead of five, with 26 new one-off events in each (104 additional and 124 total). From the preceding week through two weeks ahead, vary short and adjacent appointments, simultaneous and staggered starts, overlapping all-day spans, a weekend crossing and overnight shifts. Include multiple calendars, empty stretches and long titles. Verify distinct counts and these layouts across the full range and inspect the desktop views.
+
+Version the marker. A completed original seed upgrades on its first enabled launch, anchoring the four weeks then. An unfinished original seed keeps its saved anchor. Keep upgrade state until both imports finish, defer even mid-upgrade while disabled and skip original UIDs altogether during upgrades. Test a partial write within one calendar and a disabled retry.
