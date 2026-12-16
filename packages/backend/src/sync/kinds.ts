@@ -1,4 +1,4 @@
-import type { SyncRecord } from "@terno/store";
+import type { SyncOutboxEntry, SyncRecord } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 
 /**
@@ -178,6 +178,10 @@ export interface KindAdapter {
    * change. Absent: dropped and logged, as a value too large to sync is (§3.3).
    */
   readonly holdRefused?: true;
+  /** A revision history can omit ancestors whose supersession markers have expired in a new epoch. */
+  reconcileRows?(rows: AsyncIterable<SyncRecord>, now: number): AsyncIterable<SyncRecord>;
+  /** Immutable revisions can be folded until dispatched. A definite refusal makes them eligible again. */
+  publishing?(entries: readonly SyncOutboxEntry[]): Promise<(seq: number | null) => Promise<void>>;
   /** a value that clears something (an unpinned pin, a cleared reminder): applied before additions, as deletions are */
   isClear?(value: unknown): boolean;
   /**

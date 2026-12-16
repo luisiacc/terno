@@ -18,7 +18,7 @@ export function compareRevision(a: Revision, b: Revision): number {
 }
 
 /** The revision an invitation last wrote to a row (a row it never wrote: its SEQUENCE, older than any DTSTAMP). */
-export function appliedRevision(row: EventRecord): Revision {
+export function appliedRevision(row: Pick<EventRecord, "sequence" | "detail">): Revision {
   const r = row.detail.invitation as { sequence?: unknown; stampMs?: unknown } | undefined;
   if (r && typeof r.sequence === "number" && typeof r.stampMs === "number") return { sequence: r.sequence, stampMs: r.stampMs };
   return { sequence: row.sequence, stampMs: -Infinity };

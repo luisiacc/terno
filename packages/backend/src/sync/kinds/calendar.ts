@@ -2,9 +2,10 @@ import { parseHlc } from "@terno/cloud-protocol";
 import type { CalendarDeviceConflict, CalendarSyncInfo } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import type { CalendarRecord, CalendarStore, EventInput, EventRecord, MailStore, SyncMirrorWrite, SyncRecord } from "@terno/store";
+import type { CalendarRecord, CalendarStore, EventInput, EventRecord, MailStore, SyncMirrorWrite, SyncOutboxEntry, SyncOutboxRef, SyncRecord } from "@terno/store";
 import { canonicalJson, normalizeAddress } from "@terno/sync";
 import { ternoCalendarEmail, writeSeries } from "../../calendar/family";
+import { appliedRevision } from "../../calendar/scheduling";
 import type { DevicesCalendar } from "../devices";
 import { calendarMetaScope, calendarScope } from "../devices";
 import type { HeldRecord, RecordsEngine } from "../engine";
@@ -116,7 +117,8 @@ function readRow(v: unknown): Row | null {
  * What a revision says, as compared: two tips saying the same are one. A row's own id (`syncId`) is each device's (one
  * file imported on two devices makes two), so it never tells two versions apart (Astra's review, 11).
  */
-type Content = { deleted: true } | { rows: Row[] } | { props: CalProps };
+type Dismissed = { recurrenceId: string; sequence: number; stampMs: number | null };
+type Content = { deleted: true; dismissed?: Dismissed[] } | { rows: Row[] } | { props: CalProps };
 const byRecurrence = (a: Row, b: Row) => (a.recurrenceId < b.recurrenceId ? -1 : a.recurrenceId > b.recurrenceId ? 1 : 0);
 const contentKey = (c: Content): string => ("deleted" in c ? "-" : "rows" in c ? canonicalJson([...c.rows].sort(byRecurrence).map((r) => ({ ...r, syncId: undefined }))) : canonicalJson(c.props));
 
@@ -143,7 +145,11 @@ function readRev(kind: string, key: string, rev: string, hlc: string, value: str
   if (kind === CAL_KIND) {
     const c = v.c;
     if (isObject(c) && str(c.name) && strOrNull(c.color) && strOrNull(c.zone)) content = { props: { name: c.name, color: c.color, zone: c.zone } };
-  } else if (v.d === true) content = { deleted: true };
+  } else if (v.d === true) {
+    const dismissed = Array.isArray(v.dismissed) ? v.dismissed.filter((d): d is Dismissed =>
+      isObject(d) && str(d.recurrenceId) && typeof d.sequence === "number" && (d.stampMs === null || typeof d.stampMs === "number")) : [];
+    content = { deleted: true, dismissed };
+  }
   else if (Array.isArray(v.rows) && v.rows.length) {
     const rows = v.rows.map(readRow);
     if (rows.every((r): r is Row => r !== null)) content = { rows };
@@ -153,7 +159,7 @@ function readRev(kind: string, key: string, rev: string, hlc: string, value: str
 }
 
 const valueOf = (parents: readonly string[], by: string, content: Content): Record<string, unknown> =>
-  "props" in content ? { p: parents, by, c: content.props } : "deleted" in content ? { p: parents, by, d: true } : { p: parents, by, rows: content.rows };
+  "props" in content ? { p: parents, by, c: content.props } : "deleted" in content ? { p: parents, by, d: true, dismissed: content.dismissed } : { p: parents, by, rows: content.rows };
 
 /** the revisions no other names: what the family is now (two or more: changed apart) */
 function tipsOf(revs: Iterable<Rev>): Rev[] {
@@ -184,8 +190,42 @@ interface Incoming {
   rows: SyncMirrorWrite[];
 }
 
+/** On a new epoch an expired marker will not travel. Leave the history it hides behind too. */
+async function* reconcileRows(rows: AsyncIterable<SyncRecord>, now: number): AsyncGenerator<SyncRecord> {
+  const family = new Map<string, { row: SyncRecord; rev: Rev }>();
+  function* kept() {
+    const hidden = new Set<string>();
+    const stack = [...family.values()].filter(({ rev }) => rev.gone && expired(rev, now)).flatMap(({ rev }) => rev.parents);
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (hidden.has(id)) continue;
+      hidden.add(id);
+      for (const parent of family.get(id)?.rev.parents ?? []) stack.push(parent);
+    }
+    for (const [id, { row }] of family) if (!hidden.has(id)) yield row;
+  }
+  let prefix: string | undefined;
+  for await (const row of rows) {
+    const next = prefixOf(row.key);
+    if (prefix !== next) {
+      yield* kept();
+      family.clear();
+      prefix = next;
+    }
+    const rev = readRev(row.kind, row.key, row.key.slice(prefix.length), row.hlc, row.value);
+    if (rev) family.set(rev.id, { row, rev });
+    else yield row;
+  }
+  yield* kept();
+}
+
+const expired = (r: Rev, now: number) => (parseHlc(r.hlc)?.wall ?? now) + GONE_TTL_MS <= now;
+
 const K = {
   seeded: "seeded",
+  compactAfter: "compactAfter",
+  sweep: (kind: string) => `sweep:${kind}`,
+  fold: (fam: string) => `f:${fam}`,
   ack: "ack",
   /** a family changed here and not recorded yet: `1`; `j` a calendar's own at a first start (the account's wins) */
   dirty: (fam: string) => `d:${fam}`,
@@ -219,7 +259,7 @@ export interface CalendarSyncHost {
   /** a change to the calendar in turn with the calendar's own */
   write<T>(fn: () => Promise<T>): Promise<T>;
   /** events another device deleted: an invitation's stay gone here when its mail is read again, as one deleted here does */
-  dismiss(rows: readonly EventRecord[]): Promise<void>;
+  dismiss(rows: readonly Pick<EventRecord, "calendarId" | "uid" | "recurrenceId" | "sequence" | "detail">[]): Promise<void>;
   /** another device's change was applied, or what's held or conflicting changed: the windows hear it */
   changed(): void;
   now(): number;
@@ -240,6 +280,8 @@ export class CalendarSync implements DevicesCalendar {
   private readonly noted = new Set<string>();
   /** this engine's first pull has ended (a calendar's own, marked at a first start, waits for it) */
   private pulledOnce = false;
+  /** A restart or a lost reply makes publication uncertain. Keep those ids in the ancestry. */
+  private readonly unpublished = new Set<string>();
   private brought = false;
   private heldNow: readonly HeldRecord[] = [];
 
@@ -254,6 +296,8 @@ export class CalendarSync implements DevicesCalendar {
       ...holdOn,
       order,
       ttlFor,
+      reconcileRows,
+      publishing: (entries) => this.publishing(entries),
       applyRemote: (c) => this.applyRemote(c),
       flush: () => this.flush(),
     });
@@ -273,16 +317,33 @@ export class CalendarSync implements DevicesCalendar {
   async running(engine: RecordsEngine | null): Promise<void> {
     this.engine = engine;
     // read again at each start: a sign-out cleared what was kept, whatever was read before
-    this.meta = null;
     this.pending.clear();
+    this.unpublished.clear();
+    this.brought = false;
     this.noted.clear();
     this.pulledOnce = false;
     // what an engine held is its own: the next one holds again what it can't send (Astra's review, 8)
     this.heldNow = [];
     this.host.changed();
     if (!engine) return;
-    await this.load();
-    if (!this.has(K.seeded)) await this.host.write(() => this.seed());
+    // An in-progress family owns its metadata through keep(), even if the engine stopped meanwhile.
+    await this.host.write(async () => {
+      if (this.engine !== engine) return;
+      this.meta = null;
+      await this.load();
+      if (!this.has(K.seeded)) await this.seed();
+      for (const [k, v] of this.metaEntries()) {
+        if (!k.startsWith("f:")) continue;
+        const fam = famOfId(k.slice(2));
+        const fold = parseJson(v);
+        if (fam && isObject(fold) && str(fold.rev) && Array.isArray(fold.queued)) {
+          const queued = fold.queued.filter((q): q is SyncOutboxRef => isObject(q) && q.kind === fam.kind && str(q.key) && q.key.startsWith(famPrefix(fam)) && typeof q.version === "number");
+          if (await this.host.store.syncRecords.get(engine.acct, fam.kind, famPrefix(fam) + fold.rev)) await this.retire(engine, queued);
+        }
+        await this.writeMeta([{ k, v: null }]);
+      }
+    });
+    if (this.engine !== engine) return;
     void this.host.write(() => this.catchUp()).catch((error: unknown) => this.failed("calendar sync: local changes couldn't be recorded", error));
   }
 
@@ -346,12 +407,19 @@ export class CalendarSync implements DevicesCalendar {
       // a calendar removed is this device's own doing (an account gone): never synced, its events stay elsewhere
       removeCalendar: (id) => store().removeCalendar(id),
       createCalendar: async (input) => {
-        const fams: Fam[] = input.source === "local" ? [{ kind: CAL_KIND, cal: input.syncId }] : [];
-        return (await touched(fams, () => store().createCalendar(input))) as CalendarRecord;
+        if (input.source !== "local") return store().createCalendar(input);
+        await this.load();
+        const fam: Fam = { kind: CAL_KIND, cal: input.syncId };
+        if (this.has(K.seeded) && !this.dirty(fam)) await this.writeMeta([{ k: K.dirty(famId(fam)), v: JOIN }]);
+        const cal = await store().createCalendar(input);
+        // Account defaults must see the shared name before they can be published, even after pairing.
+        if (this.engine && this.pulledOnce) void this.engine.pull();
+        return cal;
       },
       updateCalendar: async (id, patch) => {
         const cal = (await locals()).get(id);
-        return (await touched(cal ? [{ kind: CAL_KIND, cal: cal.syncId }] : [], () => store().updateCalendar(id, patch))) as CalendarRecord;
+        if (!cal || (["name", "color", "zone"] as const).every((k) => patch[k] === undefined || patch[k] === cal[k])) return store().updateCalendar(id, patch);
+        return (await touched([{ kind: CAL_KIND, cal: cal.syncId }], () => store().updateCalendar(id, patch))) as CalendarRecord;
       },
       saveEvent: async (input, instances, expandedTo) => (await touched(await eventFams([input]), () => store().saveEvent(input, instances, expandedTo))) as EventRecord,
       removeEvent: async (id) => void (await touched(await eventFams(await removed([id])), () => store().removeEvent(id))),
@@ -432,11 +500,11 @@ export class CalendarSync implements DevicesCalendar {
    * the slice waited applies and keeps nothing of it: the engine keeps none of its page either (Astra's review, 1).
    */
   private async flush(): Promise<void> {
-    if (!this.pending.size) return;
     const engine = this.engine;
+    if (!engine || engine.stopped) throw new Stopped();
+    if (!this.pending.size) return;
     const batch = [...this.pending.values()].sort((a, b) => (a.fam.kind === b.fam.kind ? 0 : a.fam.kind === CAL_KIND ? -1 : 1));
     this.pending.clear();
-    if (!engine) throw new Stopped();
     await this.load();
     await this.host.write(async () => {
       const settled: (typeof batch)[number][] = [];
@@ -530,7 +598,7 @@ export class CalendarSync implements DevicesCalendar {
       if (had) await this.writeMeta([{ k: K.conflict(id), v: null }]);
       if (!tips.length) return;
       const win = newest(tips);
-      if ((await this.localText(fam)) !== win.text) await this.apply(fam, win.content);
+      if (("deleted" in win.content && win.content.dismissed?.length) || (await this.localText(fam)) !== win.text) await this.apply(fam, win.content);
       return;
     }
     const local = await this.localText(fam);
@@ -587,7 +655,7 @@ export class CalendarSync implements DevicesCalendar {
    */
   private async prune(fam: Fam, engine: RecordsEngine, revs: Map<string, Rev>): Promise<Map<string, Rev>> {
     const now = engine.serverNow();
-    const old = [...revs.values()].filter((r) => r.gone && (parseHlc(r.hlc)?.wall ?? now) + GONE_TTL_MS <= now && r.parents.every((p) => revs.get(p)?.gone !== false));
+    const old = [...revs.values()].filter((r) => r.gone && expired(r, now) && r.parents.every((p) => revs.get(p)?.gone !== false));
     if (!old.length) return revs;
     const queued = new Set((await this.host.store.syncRecords.outbox.queued(engine.acct, old.map((r) => ({ kind: fam.kind, key: r.key })))).map((q) => q.key));
     const going = old.filter((r) => !queued.has(r.key));
@@ -631,7 +699,9 @@ export class CalendarSync implements DevicesCalendar {
       if (fam && r) await this.finishResolving(fam, engine, r);
       else await this.writeMeta([{ k, v: null }]);
     }
-    const marked = keys.filter(([k, v]) => k.startsWith("d:") && v !== JOIN).flatMap(([k]) => famOfId(k.slice(2)) ?? []);
+    // The local change may already be recorded when applying the visible side of a conflict failed.
+    const ids = new Set(keys.filter(([k, v]) => (k.startsWith("d:") && v !== JOIN) || k.startsWith("c:")).map(([k]) => k.slice(2)));
+    const marked = [...ids].flatMap((id) => famOfId(id) ?? []);
     marked.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === CAL_KIND ? -1 : 1));
     for (const fam of marked) {
       if (!this.engine) return;
@@ -682,24 +752,86 @@ export class CalendarSync implements DevicesCalendar {
    * it's taken out of the queue (Astra's review, 8 and 12). What's held is tried again with the change.
    */
   private async revise(fam: Fam, engine: RecordsEngine, rev: string, from: readonly string[], revs: ReadonlyMap<string, Rev>, content: Content): Promise<void> {
-    const own = from.flatMap((id) => revs.get(id) ?? []).filter((r) => !r.gone && r.by === engine.installId);
+    const previous = from.flatMap((id) => revs.get(id) ?? []);
+    // A device receiving the creation and deletion together never had the invitation in its event table.
+    if ("deleted" in content && !content.dismissed?.length) {
+      const dismissed = previous.flatMap((r) => "rows" in r.content ? r.content.rows : []).filter((row) => row.detail.invitation !== undefined).map((row) => {
+        const { sequence, stampMs } = appliedRevision(row);
+        return { recurrenceId: row.recurrenceId, sequence, stampMs: Number.isFinite(stampMs) ? stampMs : null };
+      });
+      if (dismissed.length) content = { deleted: true, dismissed };
+    }
+    const own = previous.filter((r) => !r.gone && r.by === engine.installId);
     const queued = own.length ? await this.host.store.syncRecords.outbox.queued(engine.acct, own.map((r) => ({ kind: fam.kind, key: r.key }))) : [];
     const unsent = own.filter((r) => queued.some((q) => q.key === r.key));
-    const parents = [...new Set([...from, ...unsent.flatMap((r) => r.parents)])];
-    await engine.writeLocal(fam.kind, famPrefix(fam) + rev, { value: valueOf(parents, engine.installId, content) });
-    // a stopped engine writes nothing: what asked keeps its mark
+    const folded = new Set(unsent.filter((r) => this.unpublished.has(r.key)).map((r) => r.id));
+    const parents = [...new Set([...from.filter((id) => !folded.has(id)), ...unsent.flatMap((r) => r.parents)])];
+    const k = K.fold(famId(fam));
+    // Retire only after the replacement is durable. A quit before either half replays from the marker.
+    if (queued.length) await this.writeMeta([{ k, v: JSON.stringify({ rev, queued }) }]);
+    const key = famPrefix(fam) + rev;
+    await engine.writeLocal(fam.kind, key, { value: valueOf(parents, engine.installId, content) });
     if (engine.stopped) throw new Stopped();
-    if (unsent.length) {
-      await this.host.store.syncRecords.outbox.ack(engine.acct, queued);
-      await this.host.store.syncRecords.forget(engine.acct, unsent.map((r) => ({ kind: fam.kind, key: r.key })));
+    this.unpublished.add(key);
+    if (queued.length) {
+      await this.retire(engine, queued);
+      await this.writeMeta([{ k, v: null }]);
     }
     engine.changed();
+  }
+
+  private async retire(engine: RecordsEngine, queued: readonly SyncOutboxRef[]): Promise<void> {
+    const store = this.host.store.syncRecords;
+    await store.outbox.ack(engine.acct, queued);
+    await store.forget(engine.acct, queued);
+    for (const q of queued) this.unpublished.delete(q.key);
+  }
+
+  /** Serialize dispatch with edits. The server's acknowledgement is also evidence of supersession on this device. */
+  private async publishing(entries: readonly SyncOutboxEntry[]) {
+    const engine = this.engine;
+    const first = await this.host.write(async () => entries.filter((e) => this.unpublished.delete(e.key)));
+    return async (seq: number | null) => this.host.write(async () => {
+      if (!engine || engine.stopped || this.engine !== engine) return;
+      if (seq === null) {
+        const queued = await this.host.store.syncRecords.outbox.queued(engine.acct, first);
+        for (const q of queued) this.unpublished.add(q.key);
+        return;
+      }
+      const writes = new Map<string, string>();
+      for (const e of entries) {
+        const row = await engine.current(e.kind, e.key);
+        if (!row || row.hlc !== e.hlc) continue;
+        const value = parseJson(row.value);
+        if (!isObject(value) || value.gone || !Array.isArray(value.p)) continue;
+        for (const id of value.p.filter(str)) {
+          const k = K.candidate(e.kind, prefixOf(e.key) + id);
+          if (!this.has(k)) writes.set(k, JSON.stringify({ by: engine.installId, seq }));
+        }
+      }
+      if (writes.size) {
+        await this.writeMeta([...writes].map(([k, v]) => ({ k, v })));
+        await this.compact(engine);
+      }
+    });
   }
 
   /** a pick written (unless it was before a stop) and shown; the family decided again (a third version asks next) */
   private async finishResolving(fam: Fam, engine: RecordsEngine, r: Resolution): Promise<void> {
     let revs = await this.revisions(fam);
     const picked = revs.get(r.pick);
+    // An edit after a failed pick descends from the pick, never from a third, unseen tip.
+    if (this.dirty(fam)) {
+      const local = await this.localContent(fam);
+      if (!local) return;
+      const made = revs.get(r.rev);
+      if (!made || made.text !== contentKey(local)) {
+        await this.revise(fam, engine, this.newId(), made ? [r.rev] : r.from, revs, local);
+      }
+      await this.writeMeta([{ k: K.resolving(famId(fam)), v: null }, { k: K.dirty(famId(fam)), v: null }]);
+      await this.decide(fam, await this.revisions(fam));
+      return;
+    }
     if (!revs.has(r.rev) && picked && !picked.gone) {
       await this.revise(fam, engine, r.rev, r.from, revs, picked.content);
       revs = await this.revisions(fam);
@@ -752,9 +884,11 @@ export class CalendarSync implements DevicesCalendar {
     if (!cal) return;
     const stored = await store.eventsByUid(cal.id, fam.uid);
     if ("deleted" in content) {
-      if (!stored.length) return;
-      await store.writeEvents([], stored.map((e) => e.id));
-      await this.host.dismiss(stored);
+      const carried = (content.dismissed ?? []).map(({ recurrenceId, sequence, stampMs }) => ({
+        calendarId: cal.id, uid: fam.uid, recurrenceId, sequence, detail: { invitation: { sequence, stampMs } },
+      }));
+      await this.host.dismiss([...stored, ...carried]);
+      if (stored.length) await store.writeEvents([], stored.map((e) => e.id));
       return;
     }
     if (!("rows" in content)) return;
@@ -783,6 +917,7 @@ export class CalendarSync implements DevicesCalendar {
    * it brought; superseded revisions every device has are marked gone.
    */
   private async afterPull(engine: RecordsEngine, seq: number, settled: readonly string[]): Promise<void> {
+    if (this.engine !== engine || engine.stopped) return;
     await this.load();
     const given = new Set(settled);
     const writes: { k: string; v: string }[] = [];
@@ -803,7 +938,35 @@ export class CalendarSync implements DevicesCalendar {
       if (engine.stopped) return;
       await this.writeMeta([{ k: K.ack, v: String(seq) }]);
     }
-    await this.host.write(() => this.compact(engine));
+    await this.host.write(async () => {
+      if (this.engine !== engine || engine.stopped) return;
+      await this.compact(engine);
+      await this.sweep(engine);
+    });
+  }
+
+  /** One bounded page per kind per pull, including families nobody edits again. */
+  private async sweep(engine: RecordsEngine): Promise<void> {
+    const store = this.host.store.syncRecords;
+    const now = engine.serverNow();
+    for (const kind of [CAL_KIND, CAL_EVENT_KIND]) {
+      if (engine.stopped) return;
+      const k = K.sweep(kind);
+      const after = this.meta?.map.get(k) ?? null;
+      const page = await store.listByKind(engine.acct, kind, after, COMPACT_MAX);
+      const families = new Map<string, Fam>();
+      for (const row of page) {
+        if ((parseHlc(row.hlc)?.wall ?? now) + GONE_TTL_MS > now) continue;
+        const parsed = parseKey(kind, row.key);
+        if (parsed && readRev(kind, row.key, parsed.rev, row.hlc, row.value)?.gone) families.set(famId(parsed.fam), parsed.fam);
+      }
+      for (const fam of families.values()) {
+        if (engine.stopped) return;
+        await this.prune(fam, engine, await this.revisions(fam));
+        await this.host.yieldTurn();
+      }
+      if (after || page.length === COMPACT_MAX) await this.writeMeta([{ k, v: page.length === COMPACT_MAX ? page.at(-1)!.key : null }]);
+    }
   }
 
   /**
@@ -817,6 +980,10 @@ export class CalendarSync implements DevicesCalendar {
     const members = this.host.members();
     const queue = [...(this.meta?.map.entries() ?? [])].filter(([k]) => k.startsWith("k:"));
     if (!acct || !members || !queue.length) return;
+    // A prefix of blocked children must not use every pull's budget.
+    const after = this.meta?.map.get(K.compactAfter);
+    const offset = after ? queue.findIndex(([k]) => k === after) + 1 : 0;
+    if (offset) queue.push(...queue.splice(0, offset));
     const acks = new Map<string, number>();
     for (let after: string | null = null; ; ) {
       const page = await this.host.store.syncRecords.listByKind(calendarScope(acct), CAL_ACK_KIND, after, PAGE);
@@ -832,9 +999,11 @@ export class CalendarSync implements DevicesCalendar {
     const writes = new Map<string, string | null>();
     try {
       for (let steps = 0; queue.length && steps < COMPACT_MAX && !engine.stopped; steps++) {
+        writes.set(K.compactAfter, queue[0]![0]);
         if (await this.compactOne(engine, acct, members, acks, queue, retried, writes)) wrote = true;
       }
     } finally {
+      if (!queue.length) writes.set(K.compactAfter, null);
       await this.writeMeta([...writes].map(([k, v]) => ({ k, v })));
     }
     if (wrote) engine.changed();
@@ -895,6 +1064,10 @@ export class CalendarSync implements DevicesCalendar {
     await this.loading;
   }
 
+  private metaEntries() {
+    return this.meta?.map.entries() ?? [];
+  }
+
   private has(k: string): boolean {
     return this.meta?.map.has(k) ?? false;
   }
@@ -906,7 +1079,8 @@ export class CalendarSync implements DevicesCalendar {
 
   private async writeMeta(writes: readonly { k: string; v: string | null }[]): Promise<void> {
     const meta = this.meta;
-    if (!meta || !writes.length) return;
+    if (!writes.length) return;
+    if (!meta) throw new Stopped();
     await this.host.store.syncRecords.state.set(calendarMetaScope(meta.acct), writes);
     for (const w of writes) {
       if (w.v === null) meta.map.delete(w.k);
