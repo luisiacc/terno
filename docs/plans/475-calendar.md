@@ -540,7 +540,7 @@ Twelve findings, all fixed, each with a regression test that fails without its f
 
 ## Stage 3 as built: Outlook (2026-12-16)
 
-Outlook calendars are mirrored read-only, the same shape as Google's (stage 2). Writes from the UI, op dispatch and invitation answers through Graph are another stage. They stay read-only because `writable` needs `source === "local"`.
+Outlook calendars are mirrored the same shape as Google's (stage 2). The reads came first; writes and invitation answers followed the same day (see "Outlook writes as built" below). Connect stays behind Dev mode until it's checked against real Microsoft accounts.
 
 - **`calendar/graph.ts` (pure):** Graph's event and calendar resources mapped to the model and back.
   - Times are read in UTC (`Prefer: outlook.timezone="UTC"`) and shown on the clock of `originalStartTimeZone` / `originalEndTimeZone`, through the Windows → IANA table. A zone Terno can't place is shown in UTC, and the instant stays the same.
@@ -594,9 +594,36 @@ Outlook calendars are mirrored read-only, the same shape as Google's (stage 2). 
   - The status Graph gives a duplicate `transactionId`: 409 reads as `conflict`. The writes stage must read it back before any retry.
   - Calendar-list paging and `isDefaultCalendar` on the list page: the default is found by `isDefaultCalendar` when present. Without it, every calendar is read by `calendarView`.
 
-**Open questions:**
+**Open questions (both since settled):**
 
-1. **Settings shows Outlook's Connect to everyone.** Settings → Calendar gates only Google behind Dev mode (`calendar-tab.tsx`), so the Outlook control now shows for everyone. Should Outlook also wait for Dev mode until it's checked against a real account and the Entra app (plan 259) is confirmed to allow `Calendars.ReadWrite`?
-2. **Large windows restart instead of resuming.** A window bigger than one pass (100 pages, about 20,000 instances) is read again from the start on the next pass, as Google's is. Resuming mid-round would need a persisted record of what was seen, for the sweep.
+1. **Settings shows Outlook's Connect to everyone.** Settled: Outlook waits for Dev mode too (5b725488e). Settings → Calendar gates only Google behind Dev mode (`calendar-tab.tsx`), so the Outlook control now shows for everyone. Should Outlook also wait for Dev mode until it's checked against a real account and the Entra app (plan 259) is confirmed to allow `Calendars.ReadWrite`?
+2. **Large windows restart instead of resuming.** Settled: a read cut off goes on from where it stopped (in memory; Astra's stage 2–3 review #12).
+
+### Revisions after Astra's verification of the stage 2–3 fixes (2026-12-16)
+
+Astra found two fixes complete and ten partial. The push's order, conflicts and acknowledgements moved into one module (`push.ts`) that Google's and Outlook's drivers share, so each fix holds for both. Fixed, each with a regression test that fails without it:
+
+1. **A change the provider can no longer take is kept as a Terno event, never dropped:** guests added there (the user's version kept beside the provider's), the event or occurrence deleted there, Use Google's on a series Google deleted (its occurrences' unsent changes kept). `service.keepCopies` is the one place that copies, shared with disconnecting.
+2. **A calendar gone at the provider no longer blocks the account.** A send that finds nothing reads the calendar list again; a calendar gone is dropped with its changes kept.
+3. **A lost insert unchanged since it went takes the provider's copy** (an edit made there meanwhile stays). The outbox keeps a short print of each new event as last sent (`tried`).
+4. **An undone delete never goes.** Each delete is checked against the outbox just before it's sent.
+5. **A reminder changed and set back while the change went still reaches the provider:** the baseline follows each answer. An occurrence changed for the first time uses its series' baseline.
+6. **Keep mine never writes over a cancelled copy:** a deleted series is made again, a deleted occurrence is kept as a Terno event. An event the user organizes is never answered as a guest.
+7. **A disconnect aborts the account's requests in flight**, a token being fetched included.
+8. **Background reads follow alert time** (an event a day and a half away with a day's lead counts), and a conflict alone never triggers one.
+
+Left as it is: moving an event between two Google accounts can delete the old copy before the new one is made. The event stays on this device, in its outbox, until the new copy goes, so nothing is lost.
+
+### Outlook writes as built (2026-12-16)
+
+- **`graph-push.ts`, Outlook's driver for `push.ts`.** Graph documents no If-Match, so every update and delete reads the event first. A `changeKey` other than the one last read is a conflict (Keep mine or Use Outlook's, as Google's). The moment between the read and the write is the one gap, and it's stated.
+  - Only what Terno changes is sent: title, place, times, all-day, busy. The notes are sent (as text) and the reminder only once changed here, against `graphNotes` and `graphAlerts` kept at each read; an HTML body left alone stays HTML. Guests are never sent.
+  - A create carries a stable `transactionId` (the row's sync id). A retry of one whose answer was lost looks for that id first, in the calendar around the event's time, since what Graph answers a repeated one isn't documented.
+  - An event that gained guests or another organizer in Outlook is taken as Outlook's, the user's version kept as a Terno event.
+  - A series made here goes with its rule. Its master is written as Outlook answered, and the calendar is read whole next, so Outlook's occurrences take its place. A series Outlook can't hold as it is (an occurrence taken out before it went) is kept as a Terno event, never sent half.
+- **One occurrence at a time.** Outlook's series aren't kept here (graph-sync above), so an occurrence is changed or deleted on its own, and the editor doesn't ask "this one or all". Changing a whole Outlook series is Outlook's for now.
+- **Reads leave a waiting change alone** (a family held, as Google's), and the delta link isn't moved past it. A calendar gone in Outlook keeps its unsent changes.
+- **Invitations are answered in Outlook** through the meeting message they came in: `eventMessage.event` (expanded), one occurrence among the series' instances by its original start, then `accept`, `tentativelyAccept` or `decline` with `sendResponse`. Anything but one live event someone else organizes refuses, and the card says to answer it in Outlook.
+- **Tests:** `graph-write.test.ts`, end to end over RPC against a loopback Graph that versions by changeKey and refuses a repeated transaction id. Every behaviour is mutation-checked.
 3. **Default-calendar flag isn't followed.** A calendar that becomes the default isn't followed (`primary` isn't updated after creation).
 4. **Owed to the owner:** a check against a real Outlook account, personal and work.
