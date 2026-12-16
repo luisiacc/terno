@@ -31,6 +31,8 @@ async function fakeGoogle() {
   let down = false;
   /** the next insert is stored but its answer lost (a 500) */
   let loseNextInsert = false;
+  /** inserts refused (a 503) while the rest works */
+  let refuseInserts = false;
   const stamp = () => `"${++version}"`;
   const read = (req: IncomingMessage) => new Promise<string>((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
   const server: Server = createServer(async (req, res) => {
@@ -48,6 +50,7 @@ async function fakeGoogle() {
     const id = m[1] ? decodeURIComponent(m[1]) : null;
     if (!id && req.method === "GET") return send(200, { items: [...events.values()], nextSyncToken: `s${version}`, timeZone: "UTC" });
     if (!id && req.method === "POST") {
+      if (refuseInserts) return send(503, { error: { errors: [{ reason: "backendError" }] } });
       const body = call.body as Ev;
       if (events.has(body.id)) return send(409, { error: { errors: [{ reason: "duplicate" }] } });
       const made: Ev = { ...body, iCalUID: `${body.id}@google.com`, etag: stamp(), status: "confirmed" };
@@ -74,6 +77,7 @@ async function fakeGoogle() {
     add: (e: Record<string, unknown> & { id: string }) => events.set(e.id, { iCalUID: `${e.id}@google.com`, status: "confirmed", ...e, etag: stamp() }),
     down: (d: boolean) => (down = d),
     loseNextInsert: () => (loseNextInsert = true),
+    refuseInserts: (r: boolean) => (refuseInserts = r),
   };
 }
 
@@ -133,12 +137,160 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
     await until(async () => t.google.writes().length === 1);
     await t.sync();
     expect(t.google.events.size).toBe(1);
-    expect(t.google.writes().map((c) => c.method)).toEqual(["POST", "POST"]);
+    expect(t.google.writes().map((c) => c.method)).toEqual(["POST", "POST", "PATCH"]);
     expect(await t.titles()).toEqual(["Design review"]);
     // linked to the one Google has: nothing more waits, and nothing more is sent
     expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
     await t.sync();
-    expect(t.google.writes()).toHaveLength(2);
+    expect(t.google.writes()).toHaveLength(3);
+  });
+
+  it("an edit made after an insert whose answer was lost is what Google ends with, never the older copy (Astra's stage 2 review #2)", async () => {
+    const t = await setup();
+    t.google.loseNextInsert();
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ title: "A" }) });
+    await until(async () => t.google.writes().length === 1);
+    await t.client.call("calendar.save", { id: event.id, draft: t.draft({ title: "B" }) });
+    await t.sync();
+    expect([...t.google.events.values()].map((e) => e.summary)).toEqual(["B"]);
+    expect(await t.titles()).toEqual(["B"]);
+    expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
+  });
+
+  it("a new copy is made before the old one goes: a failing insert leaves the delete waiting (Astra's stage 2 review #4)", async () => {
+    const t = await setup();
+    t.google.add({ id: "old", summary: "Old", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    await t.sync();
+    const old = (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) }))[0]!.eventId;
+    t.google.refuseInserts(true);
+    await t.client.call("calendar.save", { draft: t.draft({ title: "New" }) });
+    await t.client.call("calendar.delete", { id: old });
+    // the push the change asked for, and one more, both done
+    const settled = () => (t.backend.calendar.remote as unknown as { running: Map<number, unknown> }).running.size === 0;
+    await until(async () => settled() && t.google.calls.some((c) => c.method === "POST"));
+    await t.sync();
+    await until(async () => settled());
+    expect(t.google.events.has("old")).toBe(true);
+    t.google.refuseInserts(false);
+    await t.sync();
+    await until(async () => settled());
+    expect(t.google.events.has("old")).toBe(false);
+    expect([...t.google.events.values()].map((e) => e.summary)).toEqual(["New"]);
+  });
+
+  it("an event moved to a Terno calendar leaves Google's identity behind, and is deleted there (Astra's stage 2 review #4)", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    await t.sync();
+    const id = (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) }))[0]!.eventId;
+    const local = (await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "local")!.id;
+    const { event } = await t.client.call("calendar.save", { id, draft: t.draft({ calendarId: local, title: "Standup", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    expect(await t.backend.store.calendar.event(event.id)).toMatchObject({ calendarId: local, remoteId: null, etag: null });
+    await until(async () => !t.google.events.has("e1"));
+    await t.sync();
+    expect(await t.titles()).toEqual(["Standup"]);
+  });
+
+  it("a patch sends no guests and leaves Google's reminders alone; a series made single has its rule cleared (Astra's stage 2 review #3, #10)", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" }, reminders: { useDefault: true } });
+    t.google.add({ id: "s1", summary: "Weekly", start: { dateTime: "2027-02-02T09:00:00Z" }, end: { dateTime: "2027-02-02T09:15:00Z" }, recurrence: ["RRULE:FREQ=WEEKLY"] });
+    await t.sync();
+    const hits = await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 3) });
+    const e1 = hits.find((h) => h.title === "Standup")!.eventId;
+    await t.client.call("calendar.save", { id: e1, draft: t.draft({ title: "Standup, renamed", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await until(async () => t.google.events.get("e1")!.summary === "Standup, renamed");
+    const patch = t.google.writes().find((c) => c.method === "PATCH")!;
+    expect(patch.body).not.toHaveProperty("attendees");
+    expect(patch.body).not.toHaveProperty("reminders");
+    expect(t.google.events.get("e1")!.reminders).toEqual({ useDefault: true });
+
+    const s1 = hits.find((h) => h.title === "Weekly")!.eventId;
+    await t.client.call("calendar.save", { id: s1, draft: t.draft({ title: "Weekly", start: { kind: "zoned", local: "2027-02-02T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-02T09:15", zone: "UTC" }, repeat: null }) });
+    await until(async () => t.google.writes().filter((c) => c.method === "PATCH").length === 2);
+    expect(t.google.writes().filter((c) => c.method === "PATCH")[1]!.body).toMatchObject({ recurrence: [] });
+  });
+
+  it("guests added in Google meanwhile: Keep mine doesn't write over them, Google's copy comes back read-only (Astra's stage 2 review #3)", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    await t.sync();
+    const id = (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) }))[0]!.eventId;
+    t.google.edit("e1", { summary: "Standup with Kim", attendees: [{ email: "sam@gmail.com", self: true, responseStatus: "accepted" }, { email: "kim@example.com", responseStatus: "needsAction" }] });
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Mine", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await until(async () => (await t.client.call("calendar.event", { id }))!.conflict);
+    await t.client.call("calendar.resolve", { id, keep: "mine" });
+    await until(async () => (await t.titles()).join() === "Standup with Kim");
+    expect(t.google.writes().filter((c) => c.method === "PATCH")).toHaveLength(1);
+    expect(t.google.events.get("e1")!.attendees).toHaveLength(2);
+    expect((await t.client.call("calendar.event", { id }))).toMatchObject({ writable: false, conflict: false });
+  });
+
+  it("removing the account removes its Google calendars from this device, a change that hadn't gone kept (Astra's stage 2 review #11)", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    t.google.add({ id: "e2", summary: "Lunch", start: { dateTime: "2027-02-01T12:00:00Z" }, end: { dateTime: "2027-02-01T13:00:00Z" } });
+    await t.sync();
+    const id = (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) })).find((h) => h.title === "Standup")!.eventId;
+    t.google.down(true);
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Offline edit", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await t.client.call("accounts.remove", { id: t.account.id });
+    await until(async () => (await t.client.call("calendar.state", {})).calendars.every((c) => c.source === "local"));
+    expect(await t.titles()).toEqual(["Offline edit"]);
+  });
+
+  it("read in the background only with a change to send or an alert in the next day (Astra's stage 2 review #12)", async () => {
+    const t = await setup();
+    const wants = () => (t.backend.calendar as unknown as { wantsBackground(id: number): Promise<boolean> }).wantsBackground(t.account.id);
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-01-20T09:00:00Z" }, end: { dateTime: "2027-01-20T09:15:00Z" }, reminders: { useDefault: false, overrides: [] } });
+    await t.sync();
+    expect(await wants()).toBe(false);
+    t.google.edit("e1", { reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 10 }] } });
+    await t.sync();
+    expect(await wants()).toBe(true);
+    t.google.edit("e1", { reminders: { useDefault: false, overrides: [] } });
+    await t.sync();
+    expect(await wants()).toBe(false);
+    t.google.down(true);
+    await t.client.call("calendar.save", { draft: t.draft({ title: "Later" }) });
+    expect(await wants()).toBe(true);
+  });
+
+  it("disconnecting keeps a change that hadn't reached Google in the Terno calendar (Astra's stage 2 review #5)", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    await t.sync();
+    const id = (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) }))[0]!.eventId;
+    t.google.down(true);
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Offline edit", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    const { state, kept } = await t.client.call("calendar.disconnect", { accountId: t.account.id });
+    expect(kept).toBe(1);
+    expect(state.calendars.map((c) => c.source)).toEqual(["local"]);
+    expect(await t.titles()).toEqual(["Offline edit"]);
+    expect(await t.backend.calendar.outbox.read()).toEqual({ saves: [], deletes: [], conflicts: [], forced: [], theirs: [] });
+  });
+
+  it("Use Google's for one occurrence leaves another occurrence's waiting change to go (Astra's stage 2 review #9)", async () => {
+    const t = await setup();
+    t.google.add({ id: "s1", summary: "Weekly", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" }, recurrence: ["RRULE:FREQ=DAILY;COUNT=3"] });
+    t.google.add({ id: "s1_mon", summary: "Weekly (Mon)", recurringEventId: "s1", originalStartTime: { dateTime: "2027-02-01T09:00:00Z" }, start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    t.google.add({ id: "s1_tue", summary: "Weekly (Tue)", recurringEventId: "s1", originalStartTime: { dateTime: "2027-02-02T09:00:00Z" }, start: { dateTime: "2027-02-02T09:00:00Z" }, end: { dateTime: "2027-02-02T09:15:00Z" } });
+    await t.sync();
+    const rows = await t.backend.store.calendar.eventsByUid(t.calendarId, (await t.backend.store.calendar.eventByRemote(t.calendarId, "s1"))!.uid);
+    const mon = rows.find((r) => r.remoteId === "s1_mon")!.id, tue = rows.find((r) => r.remoteId === "s1_tue")!.id;
+    t.google.edit("s1_mon", { summary: "Theirs (Mon)" });
+    await t.client.call("calendar.save", { id: mon, scope: "this", draft: t.draft({ title: "Mine (Mon)", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await until(async () => (await t.client.call("calendar.event", { id: mon }))!.conflict);
+    t.google.down(true);
+    await t.client.call("calendar.save", { id: tue, scope: "this", draft: t.draft({ title: "Mine (Tue)", start: { kind: "zoned", local: "2027-02-02T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-02T09:15", zone: "UTC" } }) });
+    await t.client.call("calendar.resolve", { id: mon, keep: "theirs" });
+    expect((await t.backend.calendar.outbox.read()).saves).toContain(tue);
+    t.google.down(false);
+    await t.sync();
+    await t.sync();
+    expect(t.google.events.get("s1_tue")!.summary).toBe("Mine (Tue)");
+    expect((await t.backend.store.calendar.event(mon))!.title).toBe("Theirs (Mon)");
+    expect((await t.backend.store.calendar.event(tue))!.title).toBe("Mine (Tue)");
   });
 
   it("a change and a delete go under the etag last read", async () => {

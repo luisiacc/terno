@@ -5,7 +5,7 @@
 import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
-import type { CalendarRecord, EventInput, EventRecord, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
+import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
 import type { Account } from "@terno/core";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand } from "./expand";
 import { mailLocale } from "../mail-locale";
@@ -154,6 +154,8 @@ export class CalendarService {
       accounts: () => host.store.accounts.list(),
       tokens: (accountId) => host.remote?.tokens(accountId) ?? Promise.resolve(null),
       changed: () => this.changed(),
+      dropMirrors: (going, accountId) => this.dropMirrors(going, accountId),
+      background: (accountId) => this.wantsBackground(accountId),
       log: (level, message, extra) => host.log(level, message, extra),
     }, host.remote?.adapters ?? []);
   }
@@ -309,8 +311,16 @@ export class CalendarService {
   /** Accounts came or went: an IMAP account added while Calendar is on gets its Terno calendar. */
   async accountsChanged(): Promise<void> {
     await this.remote.accountsChanged();
+    // a removed account's provider calendars go with it (the stores keep a calendar whose account went, for the Terno
+    // calendar's sake), what hadn't reached the provider kept (Astra's stage 2 review #11)
+    const dropped = await this.serial(async () => {
+      const accounts = new Set((await this.host.store.accounts.list()).map((a) => a.id));
+      const orphans = (await this.host.store.calendar.calendars()).filter((c) => c.source !== "local" && (c.accountId === null || !accounts.has(c.accountId)));
+      await this.dropMirrors(orphans, null);
+      return orphans.length > 0;
+    });
     if (!(await this.host.enabled())) return;
-    if (await this.serial(() => this.ensureTernoCalendars())) await this.changed();
+    if ((await this.serial(() => this.ensureTernoCalendars())) || dropped) await this.changed();
   }
 
   /**
@@ -340,8 +350,8 @@ export class CalendarService {
 
   /**
    * An event changed both here and in its provider's calendar (a 412): the user's edit sent over theirs ("mine"), or
-   * theirs read again and kept ("theirs": the calendar is read whole once more, which writes it over this edit; a change
-   * of an occurrence the provider no longer has goes).
+   * theirs read back and kept ("theirs": each conflicted row read from the provider and written over this edit, the
+   * family's other waiting changes left to go; a change of an occurrence the provider no longer has goes).
    */
   async resolve(id: number, keep: "mine" | "theirs"): Promise<void> {
     await this.on();
@@ -357,12 +367,14 @@ export class CalendarService {
         await this.outbox.update((o) => ({ ...o, conflicts: o.conflicts.filter((c) => !ids.has(c)), saves: [...new Set([...o.saves, ...conflicted])], forced: [...new Set([...o.forced, ...conflicted])] }));
         return cal.accountId;
       }
-      await this.outbox.update((o) => ({ ...o, conflicts: o.conflicts.filter((c) => !ids.has(c)), saves: o.saves.filter((c) => !ids.has(c)), forced: o.forced.filter((c) => !ids.has(c)) }));
+      // only the conflicted rows: another occurrence's change still waiting goes as it would (Astra's stage 2 review #9)
       const now = this.host.now();
       const master = family.find((e) => e.recurrenceId === "");
       const local = family.filter((e) => conflicted.includes(e.id) && e.remoteId === null && e.recurrenceId !== "");
+      const theirs = conflicted.filter((id) => !local.some((e) => e.id === id));
+      await this.outbox.update((o) => ({ ...o, conflicts: o.conflicts.filter((c) => !conflicted.includes(c)), saves: o.saves.filter((c) => !conflicted.includes(c)), forced: o.forced.filter((c) => !conflicted.includes(c)), theirs: [...new Set([...o.theirs, ...theirs])] }));
+      // a change of an occurrence Google no longer has goes; the others are read back from Google by the push
       if (local.length && master) await store.writeEvents([withInstances(inputOf(master, now), family.filter((e) => e.recurrenceId !== "" && !local.includes(e)), now)], local.map((e) => e.id));
-      await store.updateCalendar(cal.id, { sync: { ...cal.sync, syncToken: null }, now });
       return cal.accountId;
     });
     if (accountId !== null && accountId !== undefined) this.toSend.add(accountId);
@@ -408,6 +420,29 @@ export class CalendarService {
     }
   }
 
+  /**
+   * Whether an account's calendars are read while Calendar isn't showing (plan 475 §3: every ~15 minutes for calendars
+   * with alerts): a change of its waits to be sent, or an event in its shown calendars has an alert in the next day.
+   */
+  private async wantsBackground(accountId: number): Promise<boolean> {
+    const store = this.host.store.calendar;
+    const calendars = (await store.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
+    const ids = new Set(calendars.map((c) => c.id));
+    const o = await this.outbox.read();
+    if (o.deletes.some((d) => ids.has(d.calendarId))) return true;
+    for (const id of [...o.saves, ...o.conflicts, ...o.theirs]) if (ids.has((await store.event(id))?.calendarId ?? -1)) return true;
+    const shown = calendars.filter((c) => c.visible).map((c) => c.id);
+    if (!shown.length) return false;
+    const now = this.host.now();
+    const seen = new Set<number>();
+    for (const h of await store.range(now, now + DAY_MS, shown)) {
+      if (seen.has(h.eventId) || h.status === "cancelled") continue;
+      seen.add(h.eventId);
+      if (alertsOf((await store.event(h.eventId))?.detail.alerts).length) return true;
+    }
+    return false;
+  }
+
   /** Connecting this account's calendar may start: Calendar is on, and it's a Google or Outlook account. */
   async canConnect(accountId: number): Promise<void> {
     await this.on();
@@ -427,13 +462,71 @@ export class CalendarService {
    * The account's calendars no longer shown here: its grant forgotten, its calendars and their events removed from this
    * device (Google and Microsoft keep them; the permission stays with the account's sign-in until it's removed).
    */
-  async disconnect(accountId: number): Promise<void> {
+  async disconnect(accountId: number): Promise<{ kept: number }> {
     await this.on();
     await this.remote.setGrant(accountId, null);
-    await this.serial(async () => {
-      for (const c of await this.host.store.calendar.calendars()) if (c.accountId === accountId && c.source !== "local") await this.host.store.calendar.removeCalendar(c.id);
+    const kept = await this.serial(async () => {
+      const going = (await this.host.store.calendar.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
+      return this.dropMirrors(going, accountId);
     });
     await this.changed();
+    return { kept };
+  }
+
+  /**
+   * Provider calendars removed from this device. Changes made here that hadn't reached the provider are kept as events
+   * of a Terno calendar (the account's own, else the first), never lost with them; the outbox forgets the rest
+   * (Astra's stage 2 review #5). Runs in turn (inside `serial`). How many events were kept.
+   */
+  async dropMirrors(going: readonly CalendarRecord[], accountId: number | null): Promise<number> {
+    if (!going.length) return 0;
+    const store = this.host.store.calendar;
+    const now = this.host.now();
+    const ids = new Set(going.map((c) => c.id));
+    const o = await this.outbox.read();
+    const families = new Map<string, EventRecord[]>();
+    for (const id of new Set([...o.saves, ...o.conflicts])) {
+      const row = await store.event(id);
+      if (!row || !ids.has(row.calendarId) || families.has(`${row.calendarId}\n${row.uid}`)) continue;
+      families.set(`${row.calendarId}\n${row.uid}`, await store.eventsByUid(row.calendarId, row.uid));
+    }
+    let kept = 0;
+    if (families.size) {
+      const target = await this.keepingCalendar(accountId);
+      const saves: EventSave[] = [];
+      for (const family of families.values()) {
+        const uid = `${this.host.uuid()}@terno`;
+        const clean = (e: EventRecord, own = uid): EventInput => {
+          const input = inputOf(e, now);
+          delete input.id;
+          return { ...input, calendarId: target.id, syncId: this.host.uuid(), uid: own, remoteId: null, etag: null, detail: { ...input.detail, google: undefined, googleInsertId: undefined, googleAlerts: undefined, attendees: undefined } };
+        };
+        const master = family.find((e) => e.recurrenceId === "");
+        if (master) {
+          const moves = family.filter((e) => e.recurrenceId !== "").map((e) => clean(e));
+          saves.push(withInstances(clean(master), moves.map((m, i) => asRecord(m, -1 - i)), now), ...moves.map((m) => withInstances(m, [], now, true)));
+        } else {
+          // occurrences without their series here: each an event of its own
+          for (const e of family) saves.push(withInstances({ ...clean(e, `${this.host.uuid()}@terno`), recurrenceId: undefined }, [], now));
+        }
+        kept++;
+      }
+      await store.writeEvents(saves);
+    }
+    const rows = new Set((await Promise.all(going.map((c) => store.eventKeys(c.id)))).flat().map((k) => k.id));
+    const left = (list: number[]) => list.filter((id) => !rows.has(id));
+    await this.outbox.update((x) => ({ saves: left(x.saves), conflicts: left(x.conflicts), forced: left(x.forced), theirs: left(x.theirs), deletes: x.deletes.filter((d) => !ids.has(d.calendarId)) }));
+    for (const c of going) await store.removeCalendar(c.id);
+    return kept;
+  }
+
+  /** The Terno calendar changes kept from a provider's go to: the account's, else the default one, else one made now. */
+  private async keepingCalendar(accountId: number | null): Promise<CalendarRecord> {
+    const local = (await this.host.store.calendar.calendars()).filter((c) => c.source === "local");
+    const found = local.find((c) => accountId !== null && c.accountId === accountId) ?? local.find((c) => c.accountId === null && c.primary) ?? local[0];
+    if (found) return found;
+    const { locale, catalog } = await mailLocale(this.host);
+    return this.host.store.calendar.createCalendar({ syncId: this.host.uuid(), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
   }
 
   async updateCalendar(id: number, patch: { name?: string; color?: string | null; visible?: boolean }): Promise<CalendarInfo> {
@@ -790,8 +883,11 @@ export class CalendarService {
       if ((await store.eventsByUid(cal.id, base.uid)).length) throw new RpcError("BAD_REQUEST", L("calendar.refused.alreadyThere"));
       // to another calendar: the event (and its changed occurrences) start again there, gone from the old one
       delete input.id;
-      const moves = keep.map((o) => ({ ...inputOf(o, now), calendarId: cal.id, id: undefined, syncId: this.host.uuid() }));
-      const fresh = { ...input, syncId: this.host.uuid() };
+      // a new event there: never the old one's provider id or version, which name another calendar's event (Astra's
+      // stage 2 review #4); its new copy is made at the provider before the old one is deleted (google-push.ts)
+      const away = (i: EventInput): EventInput => ({ ...i, remoteId: null, etag: null, detail: { ...i.detail, googleInsertId: undefined, googleAlerts: undefined, ...(cal.source !== "google" && { google: undefined }) } });
+      const moves = keep.map((o) => away({ ...inputOf(o, now), calendarId: cal.id, id: undefined, syncId: this.host.uuid() }));
+      const fresh = away({ ...input, syncId: this.host.uuid() });
       const saves = [withInstances(fresh, moves.map((m, i) => asRecord(m, -1 - i)), now), ...moves.map((m) => withInstances(m, [], now, true))];
       return (await store.writeEvents(saves, family.map((e) => e.id)))[0]!;
     }

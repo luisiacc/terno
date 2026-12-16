@@ -9,6 +9,7 @@
 // - and nothing at all while Calendar is off or no account is connected.
 
 import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
+import type { CalendarRecord } from "@terno/store";
 import type { GoogleTokens } from "./google-api";
 import type { GoogleAnswer } from "./google-push";
 import type { GoogleSyncHost } from "./google-sync";
@@ -40,7 +41,9 @@ export interface RemoteAdapter {
   failure(error: unknown): RemoteFailure;
 }
 
-export interface RemoteHost extends Omit<GoogleSyncHost, "live" | "held"> {
+export interface RemoteHost extends Omit<GoogleSyncHost, "live" | "held" | "dropMirrors"> {
+  /** calendars gone at the provider removed here, what hadn't reached it kept (inside `write`) */
+  dropMirrors(going: readonly CalendarRecord[], accountId: number): Promise<number>;
   /** the changes made here waiting to reach the providers */
   readonly outbox: CalendarOutbox;
   /** Settings → Calendar's switch */
@@ -50,6 +53,8 @@ export interface RemoteHost extends Omit<GoogleSyncHost, "live" | "held"> {
   tokens(accountId: number): Promise<GoogleTokens | null>;
   /** the calendars changed: the windows hear it */
   changed(): Promise<void>;
+  /** worth reading while Calendar isn't showing: a change waits to be sent, or an alert may come (Astra's stage 2 review #12) */
+  background(accountId: number): Promise<boolean>;
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
 }
 
@@ -186,7 +191,8 @@ export class RemoteCalendars {
     } catch (error) {
       const f = adapter.failure(error);
       this.host.log("warn", "calendar answer failed", { provider: adapter.provider, kind: f.kind });
-      if (f.kind === "refused") await this.refused(accountId);
+      // disconnected meanwhile: its grant stays as the disconnect left it (Astra's stage 2 review #7)
+      if (f.kind === "refused" && live()) await this.refused(accountId);
       throw new RemoteAnswerError(f.kind);
     }
     await this.host.changed();
@@ -195,7 +201,7 @@ export class RemoteCalendars {
 
   private hostFor(live: () => boolean): GoogleSyncHost {
     const outbox = this.host.outbox;
-    return { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live, held: (rows, calendarId, remoteId) => outbox.holds(rows, calendarId, remoteId) };
+    return { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live, held: (rows, calendarId, remoteId) => outbox.holds(rows, calendarId, remoteId), dropMirrors: (going, accountId) => this.host.dropMirrors(going, accountId) };
   }
 
   /** Each Google and Outlook account's connection, for Settings and the Calendar surface. */
@@ -240,7 +246,7 @@ export class RemoteCalendars {
   tick(): void {
     this.ticks++;
     if (this.showing.size) this.refresh(false);
-    else if (this.ticks % BACKGROUND_TICKS === 0) this.refresh(false);
+    else if (this.ticks % BACKGROUND_TICKS === 0) this.refresh(false, true);
   }
 
   /** A conversation with a calendar part was read for this account: its calendars now (an invitation changed them). */
@@ -248,12 +254,15 @@ export class RemoteCalendars {
     if (this.grantOf(accountId) === "granted") this.sync(accountId, true);
   }
 
-  /** Every connected account (`force`: the user asked, so the quiet wait doesn't apply). */
-  refresh(force: boolean): void {
+  /**
+   * Every connected account (`force`: the user asked, so the quiet wait doesn't apply; `background`: nobody is looking,
+   * so only an account with a change to send or an alert to come).
+   */
+  refresh(force: boolean, background = false): void {
     void (async () => {
       if (!(await this.host.enabled())) return;
       const grants = await this.load();
-      for (const [id, g] of grants) if (g.state === "granted") this.sync(id, force);
+      for (const [id, g] of grants) if (g.state === "granted" && (!background || (await this.host.background(id)))) this.sync(id, force);
     })().catch((error: unknown) => this.host.log("warn", "calendar refresh failed", error instanceof Error ? error.message : error));
   }
 

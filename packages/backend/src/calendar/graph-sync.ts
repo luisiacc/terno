@@ -45,6 +45,24 @@ interface GraphSyncState {
 
 const syncOf = (c: CalendarRecord): GraphSyncState => c.sync as GraphSyncState;
 
+/**
+ * A read cut short by the page cap, carried to the next pass (and the next sync) instead of starting again from its
+ * first page, so a window bigger than one pass still ends (Astra's stage 2 review #12). Kept in memory, per store and
+ * calendar: a restart reads from the beginning, as before.
+ */
+interface Resume {
+  anchor: string;
+  link: string;
+  full: boolean;
+  seen: Set<string>;
+}
+const resumes = new WeakMap<object, Map<number, Resume>>();
+const resumesOf = (store: object) => {
+  let m = resumes.get(store);
+  if (!m) resumes.set(store, (m = new Map()));
+  return m;
+};
+
 /** The window for a moment: from the first of its month (UTC) a year back, to the same day two years on. */
 export function windowAt(nowMs: number): { anchor: string; window: GraphWindow } {
   const d = new Date(nowMs);
@@ -147,9 +165,13 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   const sameWindow = state.anchor === anchor;
   // another calendar read whole a moment ago: nothing to do yet
   if (!o.isDefault && sameWindow && typeof state.readAt === "number" && host.now() - state.readAt < VIEW_EVERY_MS) return { changed: 0, full: false, more: false };
-  let link = o.isDefault && sameWindow ? (state.deltaLink ?? null) : null;
-  let full = link === null;
-  let seen = new Set<string>();
+  const carried = resumesOf(host.store).get(cal.id);
+  const resume = carried && carried.anchor === anchor ? carried : null;
+  resumesOf(host.store).delete(cal.id);
+  let link = resume ? resume.link : o.isDefault && sameWindow ? (state.deltaLink ?? null) : null;
+  let full = resume ? resume.full : link === null;
+  let seen = resume ? resume.seen : new Set<string>();
+  let restarted = false;
   let changed = 0;
   let pages = 0;
   let deltaLink: string | null = null;
@@ -203,13 +225,19 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   };
 
   for (;;) {
-    if (pages >= EVENT_PAGES_MAX || !host.live()) return { changed, full, more: true };
+    if (pages >= EVENT_PAGES_MAX || !host.live()) {
+      // where it got to, for the next pass
+      if (link && host.live()) resumesOf(host.store).set(cal.id, { anchor, link, full, seen });
+      return { changed, full, more: true };
+    }
     let page: GraphPage<GraphEvent>;
     try {
       page = o.isDefault ? await api.delta({ ...(link ? { link } : { window }), signal: o.signal }) : await api.view(cal.remoteId, { ...(link ? { link } : { window }), signal: o.signal });
     } catch (error) {
       // the delta link spent: the window whole again, once
-      if (error instanceof GraphCalendarError && error.failure === "gone" && o.isDefault && !full && pages === 0) {
+      // (a carried read's link spent too: its window whole again)
+      if (error instanceof GraphCalendarError && error.failure === "gone" && pages === 0 && !restarted && ((o.isDefault && !full) || resume)) {
+        restarted = true;
         link = null;
         full = true;
         seen = new Set();

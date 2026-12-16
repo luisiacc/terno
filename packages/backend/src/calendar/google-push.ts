@@ -38,9 +38,28 @@ class Waiting extends Error {}
 
 const failure = (e: unknown) => (e instanceof GoogleCalendarError ? e.failure : null);
 
+/** Not this push's to make: the event has guests (or another organizer) in Google now, so it's Google's to change. */
+class NowShared extends Error {
+  constructor(readonly there: GoogleEvent) {
+    super("shared");
+  }
+}
+
+/** Whether Google's copy has anyone but the calendar's owner in it: guests, or another organizer (service.ts's rule, there). */
+function shared(g: GoogleEvent, cal: CalendarRecord): boolean {
+  const me = (email: unknown) => typeof email === "string" && email.toLowerCase() === cal.remoteId?.toLowerCase();
+  const attendees = Array.isArray(g.attendees) ? g.attendees : [];
+  if (attendees.some((a) => isObject(a) && a.self !== true && !me(a.email))) return true;
+  const org = g.organizer;
+  return isObject(org) && org.self !== true && typeof org.email === "string" && !me(org.email);
+}
+
 /**
- * What waits for this account is sent. True when anything here changed (a write's answer, a conflict). A failure that
- * isn't the event's own (the network, quota, a refusal) stops the push and is the sync's to report.
+ * What waits for this account is sent: rows settled with Google's copy read back, then each change, then each delete (a
+ * move's new copy is made before its old one goes). True when anything here changed. Every acknowledgement is made in
+ * turn with the calendar's own writes, against the row as it is then, so an edit made while one went is never lost
+ * (Astra's stage 2 review #1). A failure that isn't the event's own (the network, quota, a refusal) stops the push and
+ * is the sync's to report.
  */
 export async function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleCalendarApi, outbox: CalendarOutbox, signal?: AbortSignal): Promise<boolean> {
   const store = host.store.calendar;
@@ -54,20 +73,31 @@ export async function pushGoogle(host: GoogleSyncHost, accountId: number, api: G
   let changed = false;
   const o = await outbox.read();
 
-  for (const d of o.deletes) {
-    const cal = mine(d.calendarId);
-    if (cal === undefined) continue;
+  // conflicts settled with Google's copy: each read back from Google, the rest of its family left as it is (review #9)
+  for (const id of o.theirs) {
     if (!host.live()) return changed;
-    if (cal) {
+    const row = await store.event(id);
+    const cal = row ? mine(row.calendarId) : null;
+    if (cal === undefined) continue;
+    let g: GoogleEvent | null = null;
+    if (row && cal && row.remoteId) {
       try {
-        await api.remove(cal.remoteId!, d.remoteId, d.etag, "none", signal);
+        g = await api.event(cal.remoteId!, row.remoteId, signal);
       } catch (error) {
-        // gone already: done; changed in Google since: Google's version stays (the next read brings it back)
-        if (!["notFound", "gone", "conflict"].includes(failure(error) ?? "")) throw error;
-        if (failure(error) === "conflict") changed = true;
+        if (!["notFound", "gone"].includes(failure(error) ?? "")) throw error;
       }
     }
-    await outbox.update((x) => ({ ...x, deletes: x.deletes.filter((y) => !(y.calendarId === d.calendarId && y.remoteId === d.remoteId)) }));
+    await host.write(async () => {
+      // edited again since: that edit is what goes now
+      if (!(await outbox.read()).theirs.includes(id)) return;
+      const now = await store.event(id);
+      if (now && cal) {
+        if (g && g.status !== "cancelled") await adoptGoogleEvent(host, cal, g, now.uid);
+        else await store.writeEvents([], now.recurrenceId === "" ? (await store.eventsByUid(cal.id, now.uid)).map((e) => e.id) : [now.id]);
+      }
+      await outbox.update((x) => ({ ...x, theirs: x.theirs.filter((t) => t !== id) }));
+    });
+    changed = true;
   }
 
   const rows = (await Promise.all(o.saves.filter((id) => !o.conflicts.includes(id)).map((id) => store.event(id).then((e) => ({ id, e })))));
@@ -78,7 +108,9 @@ export async function pushGoogle(host: GoogleSyncHost, accountId: number, api: G
     const cal = row ? mine(row.calendarId) : null;
     if (cal === undefined) continue;
     if (!row || !cal) {
-      await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id) }));
+      await host.write(async () => {
+        if (!(await store.event(id)) || !cal) await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id) }));
+      });
       continue;
     }
     let sending: EventRecord = row;
@@ -88,9 +120,20 @@ export async function pushGoogle(host: GoogleSyncHost, accountId: number, api: G
         g = await send(api, cal, sending, store, o.forced.includes(id), signal);
       } catch (error) {
         if (error instanceof Waiting) break;
+        if (error instanceof NowShared) {
+          // guests added in Google meanwhile: Google's copy is kept, and the event is Google's to change now (review #3)
+          const there = error.there;
+          await host.write(async () => {
+            const now = await store.event(id);
+            if (now) await adoptGoogleEvent(host, cal, there, now.uid);
+            await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id) }));
+          });
+          changed = true;
+          break;
+        }
         const f = failure(error);
         if (f === "conflict") {
-          await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), conflicts: [...new Set([...x.conflicts, id])] }));
+          await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id), conflicts: [...new Set([...x.conflicts, id])] }));
           changed = true;
           break;
         }
@@ -112,12 +155,12 @@ export async function pushGoogle(host: GoogleSyncHost, accountId: number, api: G
     if (!g) continue;
     const answer = g;
     const print = rowPrint(sending);
-    const done = await host.write(async () => {
+    await host.write(async () => {
       const now = await store.event(id);
       if (!now) {
         // deleted here while it went: deleted there too
-        if (answer.id) await outbox.update((x) => ({ ...x, deletes: [...x.deletes, { calendarId: cal.id, remoteId: answer.id!, etag: answer.etag ?? null }] }));
-        return true;
+        await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id), deletes: answer.id ? [...x.deletes, { calendarId: cal.id, remoteId: answer.id, etag: answer.etag ?? null }] : x.deletes }));
+        return;
       }
       // an event made here is named as Google named it (its UID), the whole family with it
       let uid = now.uid;
@@ -127,50 +170,87 @@ export async function pushGoogle(host: GoogleSyncHost, accountId: number, api: G
       }
       if (rowPrint(now) === print) {
         await adoptGoogleEvent(host, cal, answer, uid);
-        return true;
+        await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id) }));
+        return;
       }
-      // changed again meanwhile: linked to Google's copy, and sent again as it is now
+      // changed again meanwhile: linked to Google's copy (under its etag now), and sent again as it is
       const fresh = (await store.event(id))!;
       await store.saveEvent({ ...inputOf(fresh, host.now()), remoteId: answer.id ?? fresh.remoteId, etag: answer.etag ?? fresh.etag }, "keep", fresh.expandedTo);
-      return false;
+      await outbox.update((x) => ({ ...x, forced: x.forced.filter((s) => s !== id) }));
     });
-    if (done) await outbox.update((x) => ({ ...x, saves: x.saves.filter((s) => s !== id), forced: x.forced.filter((s) => s !== id) }));
     changed = true;
   }
+
+  for (const d of o.deletes) {
+    const cal = mine(d.calendarId);
+    if (cal === undefined) continue;
+    if (!host.live()) return changed;
+    if (cal) {
+      try {
+        await api.remove(cal.remoteId!, d.remoteId, d.etag, "none", signal);
+      } catch (error) {
+        // gone already: done; changed in Google since: Google's version stays (the next read brings it back)
+        if (!["notFound", "gone", "conflict"].includes(failure(error) ?? "")) throw error;
+        if (failure(error) === "conflict") changed = true;
+      }
+    }
+    await outbox.update((x) => ({ ...x, deletes: x.deletes.filter((y) => !(y.calendarId === d.calendarId && y.remoteId === d.remoteId)) }));
+  }
   return changed;
+}
+
+/**
+ * A row as the body Google is sent: never its guests (only events without them change here, and a list sent replaces
+ * Google's), its reminders only once changed here (Google's own, its defaults or email ones, stay as they are), and a
+ * rule taken off a series cleared (a patch keeps any field it isn't sent). Astra's stage 2 review #3 and #10.
+ */
+function bodyOf(row: EventRecord, cal: CalendarRecord, patch: boolean): GoogleEvent {
+  const body = eventToGoogle(modelOf(row), cal.zone);
+  delete body.attendees;
+  const read = row.detail.googleAlerts;
+  if (read !== undefined && JSON.stringify(row.detail.alerts ?? []) === JSON.stringify(read)) delete body.reminders;
+  if (row.recurrenceId === "" && !body.recurrence) body.recurrence = [];
+  if (patch) delete body.iCalUID;
+  return body;
 }
 
 /** One row sent: a new event inserted, a known one patched, an occurrence patched as its own instance. */
 async function send(api: GoogleCalendarApi, cal: CalendarRecord, row: EventRecord, store: GoogleSyncHost["store"]["calendar"], forced: boolean, signal?: AbortSignal): Promise<GoogleEvent> {
   const calendarId = cal.remoteId!;
-  const body = eventToGoogle(modelOf(row), cal.zone);
-  // kept over Google's copy (the user's choice): under the version Google has now
-  const etagNow = async (remoteId: string, etag: string | null) => (forced ? ((await api.event(calendarId, remoteId, signal)).etag ?? null) : etag);
+  /** Google's version of it now (kept over Google's copy, or found already made), refused if it has guests now */
+  const current = async (remoteId: string) => {
+    const there = await api.event(calendarId, remoteId, signal);
+    if (shared(there, cal)) throw new NowShared(there);
+    return there.etag ?? null;
+  };
   if (row.recurrenceId === "") {
-    if (row.etag !== null && row.remoteId) return api.patch(calendarId, row.remoteId, body, await etagNow(row.remoteId, row.etag), "none", signal);
+    if (row.etag !== null && row.remoteId) return api.patch(calendarId, row.remoteId, bodyOf(row, cal, true), forced ? await current(row.remoteId) : row.etag, "none", signal);
     const id = insertIdOf(row);
     try {
-      return await api.insert(calendarId, { ...body, id }, "none", signal);
+      return await api.insert(calendarId, { ...bodyOf(row, cal, false), id }, "none", signal);
     } catch (error) {
-      // a retry of one that went (its answer lost): it's there under Terno's id
-      if (failure(error) === "duplicate") return api.event(calendarId, id, signal);
+      // a retry of one that went (its answer lost): it's there under Terno's id, as it was then; the row as it is now
+      // goes over it (an edit made since is never lost to that older copy, review #2)
+      if (failure(error) === "duplicate") return api.patch(calendarId, id, bodyOf(row, cal, true), await current(id), "none", signal);
       throw error;
     }
   }
-  if (row.remoteId && row.etag !== null) return api.patch(calendarId, row.remoteId, body, await etagNow(row.remoteId, row.etag), "none", signal);
+  if (row.remoteId && row.etag !== null) return api.patch(calendarId, row.remoteId, bodyOf(row, cal, true), forced ? await current(row.remoteId) : row.etag, "none", signal);
   // an occurrence changed on its own for the first time: found among the series' instances by its original start
   const series = (await store.eventsByUid(row.calendarId, row.uid)).find((e) => e.recurrenceId === "") ?? null;
   if (!series?.remoteId || series.etag === null) throw new Waiting();
   const at = instantOf((row.detail.recurrenceTime as EventRecord["start"] | undefined) ?? row.start);
   if (at === null) throw new GoogleCalendarError("bad", 0, "occurrence");
   const instances = await api.instances(calendarId, series.remoteId, { fromMs: at - DAY_MS, toMs: at + 2 * DAY_MS, signal });
+  // a live one, with its version: a cancelled one is never changed back (review #8)
   const inst = instances.find((i) => {
     const t = timeFromGoogle(i.originalStartTime, cal.zone);
-    return t !== null && instantOf(t) === at;
+    return i.status !== "cancelled" && !!i.etag && t !== null && instantOf(t) === at;
   });
   // not among them (the series changed in Google since): the user chooses, as for any change made elsewhere
   if (!inst?.id) throw new GoogleCalendarError("conflict", 412, "occurrence");
-  return api.patch(calendarId, inst.id, body, inst.etag ?? null, "none", signal);
+  if (shared(inst, cal)) throw new NowShared(inst);
+  return api.patch(calendarId, inst.id, bodyOf(row, cal, true), inst.etag ?? null, "none", signal);
 }
 
 /** An invitation's answer, as the guest's own response in Google's copy of the event (plan 475 §6.1). */
@@ -210,14 +290,20 @@ export async function answerOnGoogle(host: GoogleSyncHost, cal: CalendarRecord, 
     if (changed.length === 1) return changed[0]!;
     const series = found.filter((g) => !g.recurringEventId && Array.isArray(g.recurrence));
     if (changed.length || series.length !== 1 || !series[0]!.id) throw new GoogleCalendarError("notFound", 404, "invitation");
-    const instances = (await api.instances(calendarId, series[0]!.id, { fromMs: at - DAY_MS, toMs: at + 2 * DAY_MS, signal })).filter(original);
+    // never a cancelled one (Google lists those too, with no version): only a live occurrence is answered (review #8)
+    const instances = (await api.instances(calendarId, series[0]!.id, { fromMs: at - DAY_MS, toMs: at + 2 * DAY_MS, signal })).filter((g) => g.status !== "cancelled" && original(g));
     if (instances.length !== 1) throw new GoogleCalendarError("notFound", 404, "invitation");
     return instances[0]!;
   };
   const body: GoogleEvent = { attendeesOmitted: true, attendees: [{ email: a.you, responseStatus: RESPONSE[a.answer] }] };
   for (let attempt = 0; ; attempt++) {
     const event = await find();
-    if (!event.id) throw new GoogleCalendarError("notFound", 404, "invitation");
+    // the user's own invitation, as Google has it now: they're among its guests, someone else organizes it, and it has a version
+    const you = a.you.toLowerCase();
+    const guest = Array.isArray(event.attendees) && event.attendees.some((x) => isObject(x) && (x.self === true || (typeof x.email === "string" && x.email.toLowerCase() === you)));
+    if (!event.id || !event.etag || !guest || !shared(event, cal)) throw new GoogleCalendarError("notFound", 404, "invitation");
+    // disconnected (or Calendar turned off) while it was found: nothing is sent (review #7)
+    if (!host.live()) throw new GoogleCalendarError("refused", 0, "disconnected");
     try {
       // the organizer hears of it, as answering in Google Calendar tells them
       return await api.patch(calendarId, event.id, body, event.etag ?? null, "all", signal);

@@ -1181,8 +1181,8 @@ export function createHandlers(b: Backend): Handlers {
       return b.calendar.state();
     },
     "calendar.disconnect": async ({ accountId }) => {
-      await b.calendar.disconnect(accountId);
-      return b.calendar.state();
+      const { kept } = await b.calendar.disconnect(accountId);
+      return { state: await b.calendar.state(), kept };
     },
     "calendar.showing": ({ showing }, ctx) => {
       b.calendar.remote.show(ctx.clientId, showing);

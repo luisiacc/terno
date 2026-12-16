@@ -291,6 +291,7 @@ const en = {
   "settings.calendar.connect.waiting": "Finish in your browser…",
   "settings.calendar.connect.done": "{email}’s calendars are connected.",
   "settings.calendar.connect.removed": "{email}’s calendars no longer show here. They’re still in {provider}.",
+  "settings.calendar.connect.removedKept": { one: "{email}’s calendars no longer show here. An event changed here hadn’t reached {provider} yet: it’s kept in your Terno calendar.", other: "{email}’s calendars no longer show here. # events changed here hadn’t reached {provider} yet: they’re kept in your Terno calendar." },
   "settings.find.words.calendar": "calendar events ics import agenda schedule meetings",
   "app.boundary.saved": "Terno saved the details of the error on this computer.",
   "app.boundary.reference": "Reference {id}",

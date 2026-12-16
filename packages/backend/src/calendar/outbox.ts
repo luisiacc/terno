@@ -24,9 +24,11 @@ export interface OutboxState {
   conflicts: number[];
   /** rows the user chose to keep over the provider's copy: sent under the provider's version as it is then */
   forced: number[];
+  /** rows whose conflict the user settled with the provider's copy: read back from it, one by one (Astra's stage 2 review #9) */
+  theirs: number[];
 }
 
-const EMPTY: OutboxState = { saves: [], deletes: [], conflicts: [], forced: [] };
+const EMPTY: OutboxState = { saves: [], deletes: [], conflicts: [], forced: [], theirs: [] };
 
 /** What makes two versions of a row different to the provider (not how far it's expanded, nor when it was written). */
 export const rowPrint = (e: EventRecord): string => JSON.stringify({ ...e, expandedTo: null, updatedAt: 0, createdAt: 0 });
@@ -35,6 +37,8 @@ const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is num
 
 export class CalendarOutbox {
   private cached: OutboxState | null = null;
+  /** every change in turn: two at once never read the same state and write over each other (Astra's stage 2 review #1) */
+  private chain: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly store: Pick<MailStore, "settings">) {}
 
@@ -44,7 +48,7 @@ export class CalendarOutbox {
     const deletes = Array.isArray(raw.deletes)
       ? (raw.deletes as Partial<RemoteDelete>[]).filter((d): d is RemoteDelete => !!d && Number.isSafeInteger(d.calendarId) && typeof d.remoteId === "string" && !!d.remoteId).map((d) => ({ calendarId: d.calendarId, remoteId: d.remoteId, etag: typeof d.etag === "string" ? d.etag : null }))
       : [];
-    this.cached = { saves: ids(raw.saves), deletes, conflicts: ids(raw.conflicts), forced: ids(raw.forced) };
+    this.cached = { saves: ids(raw.saves), deletes, conflicts: ids(raw.conflicts), forced: ids(raw.forced), theirs: ids(raw.theirs) };
     return this.cached;
   }
 
@@ -53,8 +57,10 @@ export class CalendarOutbox {
     this.cached = next;
   }
 
-  async update(fn: (o: OutboxState) => OutboxState): Promise<void> {
-    await this.write(fn(await this.read()));
+  update(fn: (o: OutboxState) => OutboxState): Promise<void> {
+    const run = this.chain.then(async () => this.write(fn(await this.read())));
+    this.chain = run.catch(() => {});
+    return run;
   }
 
   /**
@@ -81,6 +87,8 @@ export class CalendarOutbox {
         // an edit again after a conflict waits for the same choice; a row gone ends it
         conflicts: o.conflicts.filter((id) => !goneIds.has(id)),
         forced: o.forced.filter((id) => !goneIds.has(id)),
+        // edited again after choosing the provider's copy: the edit is what's sent now
+        theirs: o.theirs.filter((id) => !goneIds.has(id) && !send.includes(id)),
       };
     });
     return true;
@@ -89,7 +97,7 @@ export class CalendarOutbox {
   /** Whether any of these rows, or a provider event being deleted, waits to be sent (a sync leaves them as they are). */
   async holds(rows: readonly Pick<EventRecord, "id">[], calendarId: number, remoteId: string | null): Promise<boolean> {
     const o = await this.read();
-    if (rows.some((r) => o.saves.includes(r.id) || o.conflicts.includes(r.id))) return true;
+    if (rows.some((r) => o.saves.includes(r.id) || o.conflicts.includes(r.id) || o.theirs.includes(r.id))) return true;
     return remoteId !== null && o.deletes.some((d) => d.calendarId === calendarId && d.remoteId === remoteId);
   }
 }

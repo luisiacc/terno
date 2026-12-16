@@ -7,7 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})), on: () => () => {}, connectionVersion: 1 } }));
+const call = vi.fn(async (_method: string, _params?: unknown): Promise<unknown> => ({}));
+vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));
+const snack = vi.fn();
+vi.mock("~/lib/snack", () => ({ snack: Object.assign(snack, { success: snack, error: snack }) }));
 
 const { ConnectionsGroup } = await import("./calendar-tab");
 const { useApp } = await import("~/state/app");
@@ -28,6 +31,19 @@ describe("Account calendars", () => {
     expect(rows()).not.toContain("a2@example.com");
     await act(async () => useApp.setState({ devAi: {} as never }));
     for (const id of [1, 2, 3]) expect(rows()).toContain(`a${id}@example.com`);
+    await act(async () => root.unmount());
+  });
+
+  it("disconnecting says when changes that hadn't reached the provider were kept in the Terno calendar", async () => {
+    useApp.setState({ accounts: [{ id: 3, email: "a3@example.com" }] as never, devAi: null });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<ConnectionsGroup connections={[connection(3, "outlook", "granted")]} />));
+    call.mockResolvedValueOnce({ state: { enabled: true, calendars: [], connections: [], revision: 1 }, kept: 2 });
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=calendar-disconnect-3]")!.click());
+    expect(call).toHaveBeenCalledWith("calendar.disconnect", { accountId: 3 });
+    expect(snack).toHaveBeenCalledWith(expect.stringContaining("2 events changed here hadn’t reached Microsoft yet"));
     await act(async () => root.unmount());
   });
 });
