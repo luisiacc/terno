@@ -40,6 +40,8 @@ async function fakeGraph() {
   let version = 0;
   let down = false;
   let loseNextCreate = false;
+  /** the calendar deleted in Outlook: gone from the list, its views not found */
+  let calendarGone = false;
   /** requests answered with an error once ("METHOD path" → status and code) */
   const failOnce = new Map<string, { status: number; code: string }>();
   /** requests held until released ("METHOD path") */
@@ -67,9 +69,16 @@ async function fakeGraph() {
     }
     if (down && req.method !== "GET") return send(503, { error: { code: "ServiceUnavailable" } });
     const p = call.path;
-    if (p === "/me/calendars") return send(200, { value: [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, owner: { address: ME } }] });
+    if (p === "/me/calendars") return send(200, { value: calendarGone ? [] : [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, owner: { address: ME } }] });
+    if (calendarGone && p.startsWith("/me/calendar")) return send(404, { error: { code: "ErrorItemNotFound" } });
     // the window's events: single ones, occurrences and exceptions (never a series' master)
-    if (p === "/me/calendarView/delta") return send(200, { value: [...events.values()].filter((e) => e.type !== "seriesMaster" && e.isCancelled !== true), "@odata.deltaLink": `${root}/me/calendarView/delta?$deltatoken=d${version}` });
+    // the window's events, then only what changed since the link was given (as Graph's delta: an event unchanged
+    // there is never sent again)
+    if (p === "/me/calendarView/delta") {
+      const since = Number(/^d(\d+)$/.exec(url.searchParams.get("$deltatoken") ?? "")?.[1] ?? -1);
+      const changedSince = (e: Ev) => Number(e.changeKey.slice(2)) > since;
+      return send(200, { value: [...events.values()].filter((e) => e.type !== "seriesMaster" && e.isCancelled !== true && changedSince(e)), "@odata.deltaLink": `${root}/me/calendarView/delta?$deltatoken=d${version}` });
+    }
     if (p === "/me/calendars/def/events" && req.method === "POST") {
       const body = call.body as Record<string, unknown>;
       const tx = body.transactionId as string;
@@ -122,6 +131,7 @@ async function fakeGraph() {
     /** an edit made in Outlook itself */
     edit: (id: string, patch: Record<string, unknown>) => events.set(id, { ...events.get(id)!, ...patch, changeKey: stamp() }),
     down: (d: boolean) => (down = d),
+    removeCalendar: () => (calendarGone = true),
     failOnce: (method: string, path: string, status: number, code: string) => failOnce.set(`${method} ${path}`, { status, code }),
     /** the next such request waits until `release` is called; `reached` resolves once it's there */
     hold: (method: string, path: string) => {
@@ -616,3 +626,260 @@ describe("Astra's review of Outlook writes (plan 475 stage 3)", () => {
     expect(reads).toBeLessThan(8);
   });
 });
+
+describe("Astra's verification of the Outlook review's fixes (plan 475 stage 3)", () => {
+  const otherCalendar = (t: Awaited<ReturnType<typeof setup>>) => t.backend.store.calendar.createCalendar({ syncId: "google-cal", accountId: t.account.id, source: "google", remoteId: "other@example.com", name: "Google", now: NOW });
+  const nine = { start: { kind: "zoned" as const, local: "2027-02-01T09:00", zone: "UTC" }, end: { kind: "zoned" as const, local: "2027-02-01T10:00", zone: "UTC" }, allDay: false, firstMs: Date.UTC(2027, 1, 1, 9), now: NOW };
+  const lostCreate = async (t: Awaited<ReturnType<typeof setup>>, draft = t.draft({ title: "A" })) => {
+    t.graph.loseNextCreate();
+    const { event } = await t.client.call("calendar.save", { draft });
+    await until(async () => t.graph.writes().length === 1);
+    await t.settled();
+    return event;
+  };
+
+  it("#1: a lost create that has guests in Outlook by now is never deleted from here (its guests would be told it's cancelled)", async () => {
+    const t = await setup();
+    const event = await lostCreate(t);
+    t.graph.edit("ev1", { attendees: [{ emailAddress: { address: "kim@example.com" }, type: "required", status: { response: "none" } }] });
+    await t.client.call("calendar.delete", { id: event.id });
+    await t.settled();
+    await t.sync();
+    expect(t.graph.events.has("ev1")).toBe(true);
+    expect(t.graph.writes().filter((c) => c.method === "DELETE")).toEqual([]);
+    expect((await t.backend.calendar.outbox.read()).unmade).toEqual([]);
+  });
+
+  it("#2: a lost create deleted and undone stays in Outlook, linked again", async () => {
+    const t = await setup();
+    const event = await lostCreate(t);
+    const { undo } = await t.client.call("calendar.delete", { id: event.id });
+    expect(await t.client.call("calendar.undo", { token: undo! })).toBe(true);
+    await t.settled();
+    await t.sync();
+    await t.sync();
+    expect(t.graph.events.has("ev1")).toBe(true);
+    expect(await t.titles()).toEqual(["A"]);
+    expect(await t.backend.calendar.outbox.read()).toMatchObject({ unmade: [], saves: [] });
+  });
+
+  it("#3: a move made while a change went still waits for its new copy", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const store = t.backend.store.calendar;
+    const id = await t.idOf("Standup");
+    const patch = t.graph.hold("PATCH", "/me/events/e1");
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Renamed", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await patch.reached;
+    const was = (await store.event(id))!;
+    const other = await otherCalendar(t);
+    const moved = await store.saveEvent({ syncId: "s2", calendarId: other.id, uid: "u@google", title: "Renamed", ...nine }, [], null);
+    await store.writeEvents([], [was.id]);
+    await t.backend.calendar.outbox.track([was], [moved], (c) => c === t.calendarId || c === other.id);
+    patch.release();
+    await t.settled();
+    await t.sync();
+    expect(t.graph.events.has("e1")).toBe(true);
+    expect((await t.backend.calendar.outbox.read()).deletes).toMatchObject([{ remoteId: "e1", after: [moved.id] }]);
+  });
+
+  it("#3: a lost create moved to another calendar stays in Outlook until its new copy is made", async () => {
+    const t = await setup();
+    const event = await lostCreate(t);
+    const store = t.backend.store.calendar;
+    const was = (await store.event(event.id))!;
+    const other = await otherCalendar(t);
+    const moved = await store.saveEvent({ syncId: "s2", calendarId: other.id, uid: "u@google", title: "A", ...nine }, [], null);
+    await store.writeEvents([], [was.id]);
+    await t.backend.calendar.outbox.track([was], [moved], (c) => c === t.calendarId || c === other.id);
+    await t.sync();
+    expect(t.graph.events.has("ev1")).toBe(true);
+    expect((await t.backend.calendar.outbox.read()).unmade).toMatchObject([{ calendarId: t.calendarId, after: [moved.id] }]);
+  });
+
+  it("#3: a move's new copy moved on again: the old copy waits for where it went", async () => {
+    const t = await setup();
+    const store = t.backend.store.calendar;
+    const outbox = t.backend.calendar.outbox;
+    const other = await otherCalendar(t);
+    const provider = (c: number) => c === t.calendarId || c === other.id;
+    const source = await store.saveEvent({ syncId: "s1", calendarId: t.calendarId, uid: "u1", remoteId: "e1", etag: "ck1", title: "X", ...nine }, [], null);
+    const first = await store.saveEvent({ syncId: "s2", calendarId: other.id, uid: "u2", title: "X", ...nine }, [], null);
+    await outbox.track([source], [first], provider);
+    const second = await store.saveEvent({ syncId: "s3", calendarId: other.id, uid: "u3", title: "X", ...nine }, [], null);
+    await outbox.track([first], [second], provider);
+    expect((await outbox.read()).deletes).toMatchObject([{ remoteId: "e1", after: [second.id] }]);
+  });
+
+  it("#4: a calendar found by another account's sync while this push ran keeps its waiting deletes", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const patch = t.graph.hold("PATCH", "/me/events/e1");
+    await t.client.call("calendar.save", { id: await t.idOf("Standup"), draft: t.draft({ title: "Renamed", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await patch.reached;
+    const other = await otherCalendar(t);
+    await t.backend.calendar.outbox.update((o) => ({ ...o, deletes: [...o.deletes, { calendarId: other.id, remoteId: "g1", etag: "x" }] }));
+    patch.release();
+    await t.settled();
+    expect((await t.backend.calendar.outbox.read()).deletes).toMatchObject([{ calendarId: other.id, remoteId: "g1" }]);
+  });
+
+  it("#5: Keep mine over an event that became an online meeting in Outlook keeps the user's version as a Terno event", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const id = await t.idOf("Standup");
+    t.graph.edit("e1", { subject: "Theirs" });
+    await t.client.call("calendar.save", { id, draft: { ...t.draft({ title: "Mine", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }), notes: "my notes" } });
+    await until(async () => !!(await t.client.call("calendar.event", { id }))?.conflict);
+    // made an online meeting in Outlook before the user chose
+    t.graph.edit("e1", { isOnlineMeeting: true, body: { contentType: "html", content: "<a>Join</a>" } });
+    await t.client.call("calendar.resolve", { id, keep: "mine" });
+    await t.settled();
+    await t.sync();
+    expect(t.graph.writes().filter((c) => c.method === "PATCH")).toEqual([]);
+    expect(t.graph.events.get("e1")!.body).toEqual({ contentType: "html", content: "<a>Join</a>" });
+    const mine = (await t.range()).find((h) => h.title === "Mine")!;
+    expect((await t.backend.store.calendar.calendar(mine.calendarId))!.source).toBe("local");
+  });
+
+  for (const keep of ["mine", "theirs"] as const) {
+    it(`#6: an occurrence of a series made here, changed before the series went, settles with ${keep === "mine" ? "Keep mine" : "Use Outlook's"} after its series is read as occurrences`, async () => {
+      const t = await setup();
+      t.graph.down(true);
+      const { event } = await t.client.call("calendar.save", { draft: t.draft({ title: "Daily", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" }, repeat: { freq: "daily", interval: 1, count: 3 } }) });
+      await t.settled();
+      const second = (await t.range())[1]!;
+      await t.client.call("calendar.save", { id: event.id, occurrenceKey: second.occurrenceKey, scope: "this", draft: t.draft({ title: "Daily (later)", start: { kind: "zoned", local: "2027-02-02T11:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-02T11:15", zone: "UTC" } }) });
+      await t.settled();
+      t.graph.down(false);
+      await t.sync();
+      // the series made; Outlook's occurrences of it appear
+      const master = [...t.graph.events.values()].find((e) => e.type === "seriesMaster")!;
+      for (const day of ["01", "02", "03"]) t.graph.add({ id: `${master.id}_${day}`, type: "occurrence", seriesMasterId: master.id, originalStart: `2027-02-${day}T09:00:00Z`, subject: "Daily", start: at(`2027-02-${day}T09:00:00Z`), end: at(`2027-02-${day}T09:15:00Z`) });
+      await t.sync();
+      const override = (await t.backend.calendar.outbox.read()).conflicts[0]!;
+      expect(override).toBeDefined();
+      await t.client.call("calendar.resolve", { id: override, keep });
+      // Use Outlook's: the change of it goes at once, never left showing until the next read
+      if (keep === "theirs") expect(await t.titles()).not.toContain("Daily (later)");
+      await t.settled();
+      await t.sync();
+      await t.sync();
+      expect(await t.backend.calendar.outbox.read()).toMatchObject({ saves: [], conflicts: [] });
+      if (keep === "mine") expect(t.graph.events.get(`${master.id}_02`)!.subject).toBe("Daily (later)");
+      else expect(await t.titles()).toEqual(["Daily", "Daily", "Daily"]);
+    });
+  }
+
+  it("#7: a lost create's calendar deleted in Outlook: the look for it ends, and the account's sync goes on", async () => {
+    const t = await setup();
+    const event = await lostCreate(t);
+    // gone in Outlook before the push that looks for it, which runs before any read of the list
+    t.graph.removeCalendar();
+    await t.client.call("calendar.delete", { id: event.id });
+    await t.settled();
+    expect((await t.backend.calendar.outbox.read()).unmade).toEqual([]);
+    await t.sync();
+    expect((await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "graph")).toBe(false);
+  });
+
+  it("#8: a change Outlook refuses: the user's version kept as a Terno event, and Outlook's unchanged copy back beside it", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    t.graph.failOnce("PATCH", "/me/events/e1", 400, "ErrorInvalidRequest");
+    await t.client.call("calendar.save", { id: await t.idOf("Standup"), draft: t.draft({ title: "Mine", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await t.settled();
+    await t.sync();
+    expect((await t.titles()).sort()).toEqual(["Mine", "Standup"]);
+  });
+
+  it("#9: a lost series create is found through its series (the view lists only its occurrences), never made twice", async () => {
+    const t = await setup();
+    await lostCreate(t, t.draft({ title: "Daily", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" }, repeat: { freq: "daily", interval: 1, count: 2 } }));
+    for (const day of ["01", "02"]) t.graph.add({ id: `ev1_${day}`, type: "occurrence", seriesMasterId: "ev1", originalStart: `2027-02-${day}T09:00:00Z`, subject: "Daily", start: at(`2027-02-${day}T09:00:00Z`), end: at(`2027-02-${day}T09:15:00Z`) });
+    await t.sync();
+    await t.sync();
+    expect(t.graph.writes().filter((c) => c.method === "POST")).toHaveLength(1);
+    expect(await t.backend.calendar.outbox.read()).toMatchObject({ saves: [], tried: [] });
+    expect((await t.client.call("calendar.state", {})).calendars.filter((c) => c.source === "local").length).toBe(1);
+    const local = (await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "local")!;
+    expect((await t.range()).filter((h) => h.calendarId === local.id)).toEqual([]);
+  });
+
+  it("#10: a row read before its baseline was kept sends only what changed against Outlook's copy as read now", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Offsite", showAs: "oof", location: { displayName: "Lisbon" }, start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T17:00:00Z") });
+    await t.sync();
+    const store = t.backend.store.calendar;
+    const id = await t.idOf("Offsite");
+    const row = (await store.event(id))!;
+    await store.saveEvent({ ...inputOf(row, NOW), detail: { ...row.detail, graphRead: undefined } }, "keep", row.expandedTo);
+    const was = (await t.client.call("calendar.event", { id }))!;
+    await t.client.call("calendar.save", { id, draft: { calendarId: t.calendarId, title: "Offsite, day one", start: was.start, end: was.end, allDay: false, location: was.location ?? undefined, busy: was.busy, notes: was.notes ?? undefined, alerts: was.alerts } });
+    await until(async () => t.graph.events.get("e1")!.subject === "Offsite, day one");
+    expect(Object.keys(t.graph.writes().find((c) => c.method === "PATCH")!.body!)).toEqual(["subject"]);
+  });
+
+  it("#10: an all-day event's new days go in the zone Outlook made it in", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Holiday", isAllDay: true, originalStartTimeZone: "Pacific Standard Time", start: { dateTime: "2027-02-01T00:00:00.0000000", timeZone: "UTC" }, end: { dateTime: "2027-02-02T00:00:00.0000000", timeZone: "UTC" } });
+    await t.sync();
+    const id = await t.idOf("Holiday");
+    const was = (await t.client.call("calendar.event", { id }))!;
+    await t.client.call("calendar.save", { id, draft: { calendarId: t.calendarId, title: "Holiday", start: was.start, end: { kind: "date", date: "2027-02-03" }, allDay: true, location: was.location ?? undefined, busy: was.busy, notes: was.notes ?? undefined, alerts: was.alerts } });
+    await until(async () => t.graph.writes().some((c) => c.method === "PATCH"));
+    expect(t.graph.writes().find((c) => c.method === "PATCH")!.body).toMatchObject({ isAllDay: true, start: { timeZone: "Pacific Standard Time" }, end: { dateTime: "2027-02-03T00:00:00", timeZone: "Pacific Standard Time" } });
+  });
+
+  it("#10: a lost series create no longer repeating here is kept as a Terno event (Graph documents no way to take a rule away)", async () => {
+    const t = await setup();
+    const event = await lostCreate(t, t.draft({ title: "Daily", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" }, repeat: { freq: "daily", interval: 1, count: 2 } }));
+    for (const day of ["01", "02"]) t.graph.add({ id: `ev1_${day}`, type: "occurrence", seriesMasterId: "ev1", originalStart: `2027-02-${day}T09:00:00Z`, subject: "Daily", start: at(`2027-02-${day}T09:00:00Z`), end: at(`2027-02-${day}T09:15:00Z`) });
+    await t.client.call("calendar.save", { id: event.id, scope: "all", draft: t.draft({ title: "Once", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" }, repeat: null }) });
+    await t.settled();
+    await t.sync();
+    expect(t.graph.writes().filter((c) => c.method === "PATCH")).toEqual([]);
+    const once = (await t.range()).find((h) => h.title === "Once")!;
+    expect((await t.backend.store.calendar.calendar(once.calendarId))!.source).toBe("local");
+  });
+
+  it("#11: a series answered here shows the series' answer, not an occurrence's own", async () => {
+    const t = await setup();
+    const guest = { isOrganizer: false, organizer: { emailAddress: { address: "ana.ruiz@example.org" } }, responseStatus: { response: "notResponded" }, attendees: [{ emailAddress: { address: ME }, type: "required", status: { response: "notResponded" } }] };
+    t.graph.add({ id: "m1", type: "seriesMaster", iCalUId: "weekly-1@example.org", subject: "Planning", ...guest, start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    for (const day of ["01", "08"]) t.graph.add({ id: `o${day}`, type: "occurrence", seriesMasterId: "m1", originalStart: `2027-02-${day}T09:00:00Z`, ...guest, subject: "Planning", start: at(`2027-02-${day}T09:00:00Z`), end: at(`2027-02-${day}T09:15:00Z`) });
+    t.graph.messages.set("graph-m1", "m1");
+    await t.sync();
+    const bytes = new TextEncoder().encode(invite({ uid: "weekly-1@example.org", start: ":20270201T090000Z", end: ":20270201T091500Z", rrule: "FREQ=WEEKLY;COUNT=2", attendees: [`ATTENDEE;CN=Sam;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${ME}`] }));
+    await t.backend.store.sync.ingest([msg({ accountId: t.account.id, providerMsgId: "graph-m1", rfcMessageId: "m1@x", subject: "Invitation: Planning", from: { name: "Ana Ruiz", email: "ana.ruiz@example.org" }, to: [{ name: "Sam", email: ME }], date: NOW - 3_600_000, hasAttachments: true, attachments: [{ filename: "invite.ics", mime: "text/calendar", size: bytes.length, bytes }] })], { applyFilters: false, now: NOW, classifier: null });
+    const threadId = (await t.backend.store.debug.snapshot()).messages.find((x) => x.providerMsgId === "graph-m1")!.threadId as number;
+    const v = (await t.client.call("invitations.read", { threadId }))[0]!;
+    await t.client.call("invitations.answer", { threadId, messageId: v.messageId, attachmentId: v.attachmentId, uid: v.uid, recurrenceId: v.recurrenceId, sequence: v.sequence, stamp: v.stamp, answer: "accepted" });
+    await t.settled();
+    // the first occurrence declined in Outlook itself
+    t.graph.edit("o01", { responseStatus: { response: "declined" } });
+    await t.sync();
+    expect((await t.client.call("invitations.read", { threadId }))[0]!.answer).toBe("accepted");
+  });
+
+  it("#12: what's kept of a lost create stays small however often it's changed before it goes", async () => {
+    const t = await setup();
+    t.graph.down(true);
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ title: "A" }) });
+    await t.settled();
+    for (let i = 0; i < 6; i++) {
+      const day = String(i + 2).padStart(2, "0");
+      await t.client.call("calendar.save", { id: event.id, draft: t.draft({ title: `A${i}`, start: { kind: "zoned", local: `2027-02-${day}T09:00`, zone: "UTC" }, end: { kind: "zoned", local: `2027-02-${day}T10:00`, zone: "UTC" } }) });
+      await t.settled();
+    }
+    const [tried] = (await t.backend.calendar.outbox.read()).tried;
+    expect(tried!.prints.length).toBeLessThanOrEqual(2);
+    expect(tried!.spans.length).toBeLessThanOrEqual(4);
+    expect(tried!.spans[0]).toEqual([Date.UTC(2027, 1, 1, 9), Date.UTC(2027, 1, 1, 10)]);
+  });
+});
+

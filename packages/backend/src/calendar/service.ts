@@ -538,6 +538,9 @@ export class CalendarService {
       await this.outbox.update((o) => ({ ...o, conflicts: o.conflicts.filter((c) => !conflicted.includes(c)), saves: o.saves.filter((c) => !conflicted.includes(c)), forced: o.forced.filter((c) => !conflicted.includes(c)), theirs: [...new Set([...o.theirs, ...theirs])] }));
       // a change of an occurrence Google no longer has goes; the others are read back from Google by the push
       if (local.length && master) await store.writeEvents([withInstances(inputOf(master, now), family.filter((e) => e.recurrenceId !== "" && !local.includes(e)), now)], local.map((e) => e.id));
+      // (its series made here and gone from this device, Outlook's occurrences in its place: it goes, and the read brings
+      // Outlook's: Astra's verification #6)
+      else if (local.length) await store.writeEvents([], local.map((e) => e.id));
       return cal.accountId;
     });
     if (accountId !== null && accountId !== undefined) this.toSend.add(accountId);
@@ -564,7 +567,8 @@ export class CalendarService {
   async invitationAnswer(accountId: number, uid: string, occurrenceMs: number | null): Promise<InvitationAnswer | null> {
     const store = this.cal;
     // Outlook names a series' occurrences by the series, never the invitation's UID: the series it was answered in
-    const series = await graphSeriesOf(this.host.store, accountId, uid);
+    const answered = await graphSeriesOf(this.host.store, accountId, uid);
+    const series = answered?.series ?? null;
     for (const cal of await store.calendars()) {
       if (cal.accountId !== accountId || cal.source === "local") continue;
       let rows = await store.eventsByUid(cal.id, uid);
@@ -576,6 +580,8 @@ export class CalendarService {
       // the series answered as a whole, without its master here (Outlook's): as its next occurrence says (review #11)
       const now = this.host.now();
       const next = !master && occurrenceMs === null ? (occurrences.filter((r) => r.firstMs >= now).sort((x, y) => x.firstMs - y.firstMs)[0] ?? occurrences.at(-1)) : undefined;
+      // the series answered as a whole from here: that answer, never one occurrence's own (verification #11)
+      if (!own && !master && occurrenceMs === null && answered?.answer && occurrences.length) return answered.answer;
       const row = own ?? master ?? next;
       if (!row) continue;
       const a = row.myAnswer;

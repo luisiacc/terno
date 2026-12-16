@@ -15,13 +15,16 @@ import { eventToGraph, recurrenceToGraph, type GraphEvent } from "@terno/calenda
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import { engineEvent } from "./expand";
 import { GraphCalendarError, type GraphCalendarApi } from "./graph-api";
-import { adoptGraphEvent, graphBaseline, syncGraphCalendars } from "./graph-sync";
+import { adoptGraphEvent, graphBaseline, rereadGraph, syncGraphCalendars } from "./graph-sync";
 import type { GoogleSyncHost } from "./google-sync";
 import type { CalendarOutbox } from "./outbox";
 import { NowShared, pushChanges, Waiting, type PushDriver, type SendContext } from "./push";
-import { instantOf } from "./times";
+import { deviceZone, instantOf } from "./times";
 
 const DAY_MS = 86_400_000;
+/** a lost create's look, bounded: pages of a window, and series read for their transactionId */
+const MADE_PAGES = 10;
+const MADE_SERIES = 20;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const failure = (e: unknown) => (e instanceof GraphCalendarError ? e.failure : null);
@@ -55,14 +58,22 @@ function readOf(row: EventRecord): { title: unknown; location: unknown; busy: un
  * places, and busy replaces oof or tentative (Astra's Outlook review #8). The notes and reminder only once changed
  * here (or when it's made); a series' rule only on a series.
  */
-function bodyOf(row: EventRecord, cal: CalendarRecord, made: boolean): GraphEvent {
-  const full = eventToGraph(engineEvent(row), cal.zone);
-  const was = made ? null : readOf(row);
+function bodyOf(row: EventRecord, cal: CalendarRecord, made: boolean, there: GraphEvent | null = null): GraphEvent {
+  // (a day's midnights in a zone: the calendar's, else this device's, never UTC for a day Outlook shows in Pacific time)
+  const full = eventToGraph(engineEvent(row), cal.zone ?? deviceZone());
+  // what Outlook had as last read; a row read before that was kept compares with Outlook's copy as read now
+  // (Astra's verification #10)
+  const was = made ? null : (readOf(row) ?? (there ? readOf({ detail: graphBaseline(cal, there) } as EventRecord) : null));
   const changed = (field: keyof NonNullable<ReturnType<typeof readOf>>, now: unknown) => !was || JSON.stringify(was[field] ?? null) !== JSON.stringify(now ?? null);
   const body: GraphEvent = {};
   if (changed("title", row.title)) body.subject = full.subject;
   if (changed("location", row.location)) body.location = full.location;
-  if (changed("start", row.start) || changed("end", row.end) || changed("allDay", row.allDay)) Object.assign(body, { start: full.start, end: full.end, isAllDay: full.isAllDay });
+  if (changed("start", row.start) || changed("end", row.end) || changed("allDay", row.allDay)) {
+    Object.assign(body, { start: full.start, end: full.end, isAllDay: full.isAllDay });
+    // an all-day event's midnights in the zone Outlook made it in (verification #10)
+    const own = there?.originalStartTimeZone;
+    if (row.allDay && typeof own === "string" && own && full.start && full.end) Object.assign(body, { start: { ...full.start, timeZone: own }, end: { ...full.end, timeZone: own } });
+  }
   if (changed("busy", row.busy)) body.showAs = full.showAs;
   const notes = typeof row.detail.notes === "string" ? row.detail.notes : null;
   const read = row.detail.graphNotes;
@@ -97,38 +108,53 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
   const current = async (remoteId: string): Promise<GraphEvent> => {
     const there = await read(remoteId);
     if (!there || there.isCancelled === true || typeof there.changeKey !== "string" || !there.changeKey) throw new GraphCalendarError("gone", 410, "cancelled");
-    if (sharedOnGraph(there, you)) throw new NowShared(there);
+    // an online meeting now (its joining details in the body an edit would replace) is Outlook's too (verification #5)
+    if (sharedOnGraph(there, you) || there.isOnlineMeeting === true) throw new NowShared(there);
     return there;
   };
   /** an update of what Outlook has, unless it changed there since it was read (`forced`: the user kept theirs over it) */
   const update = async (row: EventRecord, cal: CalendarRecord, remoteId: string, etag: string | null, c: SendContext): Promise<GraphEvent> => {
     const there = await current(remoteId);
     if (!c.forced && there.changeKey !== etag) throw new GraphCalendarError("conflict", 412, "changeKey");
-    const body = bodyOf(row, cal, false);
+    // a series Outlook has, no longer repeating here: Graph documents no way to take a series' rule away (verification #10)
+    if (row.recurrenceId === "" && !row.rrule && there.type === "seriesMaster") throw new Unsendable("unrepeat");
+    const body = bodyOf(row, cal, false, there);
     // nothing changed since it was read (a delete undone): Outlook's copy as it is
     return Object.keys(body).length ? api.update(remoteId, body, signal) : there;
   };
 
   /**
    * An event made before under this transaction id, found in the calendar around each time it was sent at (the row may
-   * have moved since: Astra's Outlook review #10).
+   * have moved since: Astra's Outlook review #10). A calendar view lists a series' occurrences, never the series: each
+   * series seen there is read for its own transactionId (an event's documented property; an occurrence's isn't).
+   * `complete`: every page was read (verification #9).
    */
-  const madeBefore = async (cal: CalendarRecord, tx: string, spans: readonly (readonly [number, number])[]): Promise<GraphEvent | null> => {
+  const madeBefore = async (cal: CalendarRecord, tx: string, spans: readonly (readonly [number, number])[]): Promise<{ found: GraphEvent | null; complete: boolean }> => {
     const seen = new Set<string>();
+    const masters = new Set<string>();
     for (const [from, to] of spans) {
       if (seen.has(`${from}-${to}`)) continue;
       seen.add(`${from}-${to}`);
       let link: string | null = null;
-      for (let page = 0; page < 10; page++) {
+      let page = 0;
+      for (;; page++) {
+        if (page === MADE_PAGES) return { found: null, complete: false };
         const r = await api.view(cal.remoteId!, link ? { link, signal } : { window: { start: new Date(from - DAY_MS).toISOString(), end: new Date(to + DAY_MS).toISOString() }, signal });
-        // an occurrence of a series made so carries its series' id: the series is what was made
-        const hit = r.items.find((g) => g.transactionId === tx && typeof g.id === "string");
-        if (hit) return hit.type === "occurrence" || hit.type === "exception" ? (typeof hit.seriesMasterId === "string" ? read(hit.seriesMasterId) : null) : hit;
+        for (const g of r.items) {
+          if (typeof g.id !== "string") continue;
+          const inSeries = g.type === "occurrence" || g.type === "exception";
+          if (!inSeries && g.transactionId === tx) return { found: g, complete: true };
+          if (!inSeries || typeof g.seriesMasterId !== "string" || masters.has(g.seriesMasterId)) continue;
+          masters.add(g.seriesMasterId);
+          if (masters.size > MADE_SERIES) return { found: null, complete: false };
+          const master = await read(g.seriesMasterId);
+          if (master?.transactionId === tx) return { found: master, complete: true };
+        }
         if (!r.next) break;
         link = r.next;
       }
     }
-    return null;
+    return { found: null, complete: true };
   };
   const spansOf = (row: EventRecord, c: SendContext): [number, number][] => {
     const from = instantOf(row.start), to = instantOf(row.end);
@@ -142,7 +168,10 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
       // a retry of one whose answer was lost: looked for first by its transactionId (an event's own property), since
       // what Graph answers a repeated one isn't documented. Unchanged here since, Outlook's copy is the answer; changed,
       // the row as it is now goes over it
-      const found = c.again ? await madeBefore(cal, tx, spansOf(row, c)) : null;
+      const look = c.again ? await madeBefore(cal, tx, spansOf(row, c)) : { found: null, complete: true };
+      // a look cut short: never made again blind (it may be there), tried again next time
+      if (!look.complete) throw new Waiting();
+      const found = look.found;
       if (found) return c.retried ? found : update(row, cal, found.id!, null, { ...c, forced: true });
       try {
         return await api.create(cal.remoteId!, { ...bodyOf(row, cal, true), transactionId: tx }, signal);
@@ -150,7 +179,9 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
         // refused as a repeat after all (made between the look and the create): what was made is read back. Not found
         // there, it's kept as a Terno event rather than left as a change with no Outlook copy to settle it with
         if (failure(error) !== "conflict") throw error;
-        const again = await madeBefore(cal, tx, spansOf(row, c));
+        const look = await madeBefore(cal, tx, spansOf(row, c));
+        if (!look.complete) throw new Waiting();
+        const again = look.found;
         if (!again) throw new Unsendable("repeat");
         return update(row, cal, again.id!, null, { ...c, forced: true });
       }
@@ -158,10 +189,13 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
     // an occurrence of a series made here, changed on its own before its occurrences were read: found among the
     // series' instances by its original start
     const series = (await store.eventsByUid(row.calendarId, row.uid)).find((e) => e.recurrenceId === "") ?? null;
-    if (!series?.remoteId || series.etag === null) throw new Waiting();
+    if (series && (!series.remoteId || series.etag === null)) throw new Waiting();
+    // the series made here and taken away by the read that brought its occurrences (Outlook's series aren't kept): its
+    // id is the family's UID now (verification #6)
+    const masterId = series?.remoteId ?? row.uid;
     const at = instantOf((row.detail.recurrenceTime as EventRecord["start"] | undefined) ?? row.start);
     if (at === null) throw new GraphCalendarError("bad", 0, "occurrence");
-    const instances = await api.instances(series.remoteId, { start: new Date(at - DAY_MS).toISOString(), end: new Date(at + 2 * DAY_MS).toISOString() }, signal);
+    const instances = await api.instances(masterId, { start: new Date(at - DAY_MS).toISOString(), end: new Date(at + 2 * DAY_MS).toISOString() }, signal);
     const inst = instances.find((i) => i.isCancelled !== true && typeof i.originalStart === "string" && Date.parse(i.originalStart) === at && typeof i.id === "string");
     if (!inst) throw new GraphCalendarError(c.forced ? "gone" : "conflict", c.forced ? 410 : 412, "occurrence");
     return update(row, cal, inst.id!, inst.changeKey ?? null, c);
@@ -187,6 +221,8 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
     },
     madeKey: (row) => transactionOf(row),
     findMade: (cal, key, spans) => madeBefore(cal, key, spans),
+    shared: (_cal, g) => sharedOnGraph(g, you) || g.isOnlineMeeting === true,
+    reread: (cal) => rereadGraph(host, cal),
     adopt: (cal, g) => adoptGraphEvent(host, cal, g),
     relist: async () => {
       const account = await host.store.accounts.get(accountId);
