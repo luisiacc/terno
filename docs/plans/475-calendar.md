@@ -326,3 +326,15 @@ Stage 1's reviews end here: five rounds, 56 findings. All are fixed except the s
 - **IndexedDB:** the calendar tables are on-demand mirrors, loaded the first time Calendar reads them, rather than revision 10's native ordered-index reads. A cold first read of the perf gate's 60k instances takes ~300 ms on fake-indexeddb, and the web build is the low priority. Native index reads stay the next step if that ever matters.
 - **Perf gate** (`calendar.perf.test.ts` in both stores): ~60k instances over two years (10k singles, 40 daily series, a daily all-day series, 50 trips, 20 hidden calendars). SQLite reads a week in 1.5 ms and a month in 7 ms; IndexedDB in 0.35 and 1.6 ms. Budgets are about five times those, plus a 1.5 s cold first read on IndexedDB and none before Calendar is used.
 - **Left for later stages, as planned:** Google (stage 2) and Outlook (stage 3) sync, which need the verified scopes and real accounts to test; agents' calendar tools (stage 4); the phone tab and device sync (stage 5); organizer invitations on IMAP (stage 6); the UI rating (plan 158) of the Calendar screens.
+
+## Stage 4 as built: agents (2026-12-16)
+
+The MCP tools of §6.7, in `packages/mcp/src/tools/calendar.ts`. Calendar's own methods are added to `AGENT_METHODS` at their levels; the handlers are the user's, unchanged.
+
+- **Read:** `list_calendars` (with the user's zone), `list_events` (each occurrence on its own, in order, at most 200, with `query` over title and place), `get_event` (notes, repeat, organizer, guests, alerts, the link to its email) and `find_free_time` (stretches of a length within each day's hours, weekdays by default; events marked free, declined or cancelled don't count). It is computed in the user's zone with the calendar's own zone tables, so DST and half-hour offsets hold.
+- **Read and organize:** `create_event`, `update_event` and `delete_event`. No event in a Terno calendar notifies anyone yet, so none needs Send. When organizer invitations come (stage 6) and provider calendars do (stages 2–3), a change that reaches guests is classified by the backend and needs Send, as §11's revision 1 says. A repeating event's change names its scope (`this` with an `occurrenceKey`, or `all`). A change says only what changes; the rest is the stored event (a custom rule the editor can't show is kept as it is). A new start keeps the event's length.
+- **Undo:** each change returns a `calendarUndoId` for `undo`, which takes back only that session's own changes, with the user's own Undo (refused once the event changed since).
+- **Off:** while Calendar is off, every tool says so and where the user turns it on, and the backend refuses the methods as before.
+- **Not in agents' reach:** importing files, the calendars' own settings (name, color, shown), and linking an event to an email. Answering invitations from an agent (Send) waits for the provider stages, where answers stop being only emails.
+- Settings → Agents' level hints say what each level does with the calendar (en, es).
+
