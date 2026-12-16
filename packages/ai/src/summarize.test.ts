@@ -196,8 +196,10 @@ describe("the prompt", () => {
     expect(lean).toMatch(/Three cards done well/);
     expect(lean).toContain("Priya invited you");
     expect(lean).toContain("billing@vidal-legal-pay.example");
-    // the room it leaves at 8,192: no less than version 11's full prompt left, less 10%
-    expect(summaryBudget(8192).promptChars).toBeGreaterThan(10_872 * 0.9);
+    // the room it leaves at 8,192, against version 11's in the same mode (re-check 5): 10,428 of 12,540 characters, and
+    // 8,832 of 10,872 with a since (all five cards would leave 9,280 and 7,632)
+    expect(summaryBudget(8192).promptChars).toBeGreaterThan(12_540 * 0.8);
+    expect(summaryBudget(8192, true).promptChars).toBeGreaterThan(10_872 * 0.8);
   });
 
   it("plan 202: the closing line comes out of what the serialized prompt may use, counted once", () => {
@@ -301,8 +303,11 @@ describe("the prompt", () => {
 
     it.each([
       ["Ana moved the project kickoff in London to Dec 19 at 12.", "Ana moved the project kickoff in London from Dec 12 to Dec 19 at 12."],
-      ["Ana moved the project kickoff in London to Jan 19.", "Ana moved the project kickoff in London from Dec 19 to Jan 19."],
-      ["Ana movió la reunión al 19 de enero.", "Ana movió la reunión del 19 de diciembre al 19 de enero."],
+      // (as alike as words go: without the dates these would read as the summary again, re-check 6)
+      ["Ana moved the project kickoff with the London design team and the client to Jan 19 at the usual office.", "Ana moved the project kickoff with the London design team and the client from Dec 19 to Jan 19 at the usual office."],
+      ["Ana movió la reunión del equipo de diseño de Londres con el cliente al 19 de enero en la oficina de siempre.", "Ana movió la reunión del equipo de diseño de Londres con el cliente del 19 de diciembre al 19 de enero en la oficina de siempre."],
+      ["Ana movió la reunión del equipo de diseño de Londres con el cliente al 19 dic a las 12 en la oficina de siempre.", "Ana movió la reunión del equipo de diseño de Londres con el cliente del 12 al 19 dic a las 12 en la oficina de siempre."],
+      ["Ana moved the project kickoff with the London design team and the client to December 19th at the usual office.", "Ana moved the project kickoff with the London design team and the client from December 12th to December 19th at the usual office."],
     ])("plan 478 (Codex's code review 8): a date the summary lacks keeps the since, even when its numbers are there: %s", async (summary, since) => {
       await expect(ask([{ summary, items: [], since }]).run).resolves.toMatchObject({ since });
     });
@@ -496,7 +501,7 @@ describe("what comes back", () => {
     });
 
     it("with no repair left a check drops the row and never the card", async () => {
-      const bad = wire({ summary: "The total is 1,250.", items: [{ kind: "action", text: "Pay today", message: "m1" }] });
+      const bad = wire({ summary: "The total is 1,250.", items: [{ kind: "date", text: "Due today", message: "m1" }] });
       const t = scripted((n) => (n < 2 ? "not json" : bad));
       const r = await createAi(config({ capabilities: { output: "json_object", contextTokens: null, embeddings: false, probedAt: 1 } }), { transport: t }).summarize(input(mail));
       expect(t.requests).toHaveLength(3);
@@ -514,14 +519,27 @@ describe("what comes back", () => {
   });
 
   it.each([
-    ["Send the report this week", "Send the report"],
-    ["Pay it by tomorrow", "Pay it"],
-    ["¿Te parece si lo cerramos esta semana?", "¿Te parece si lo cerramos?"],
-    ["Enviar el informe para mañana", "Enviar el informe"],
-  ])("plan 478 (Codex's code review 4): an ask still saying a day that fades after the repair keeps its row without it: %s", async (text, kept) => {
-    const bad = wire({ summary: "Ana wrote.", items: [{ kind: "action", text, message: "m1" }] });
+    ["action", "Send the report this week", "Send the report"],
+    ["action", "Pay it by tomorrow", "Pay it"],
+    ["action", "Enviar el informe para mañana", "Enviar el informe"],
+    // a word left is still the ask (re-check 2)
+    ["action", "Reply today", "Reply"],
+    ["question", "¿Te parece si lo cerramos esta semana?", "¿Te parece si lo cerramos?"],
+    ["question", "¿Vienes mañana?", "¿Vienes?"],
+  ])("plan 478 (Codex's code review 4): an ask still ending on a deadline that fades after the repair keeps its row without it: %s %s", async (kind, text, kept) => {
+    const bad = wire({ summary: "Ana wrote.", items: [{ kind, text, message: "m1" }] });
     const t = scripted(() => bad);
     expect((await createAi(config(), { transport: t }).summarize(input())).items.map((i) => i.text)).toEqual([kept]);
+  });
+
+  it.each(["Do not send the file until tomorrow", "No enviar el archivo hasta mañana", "Enviar el informe pasado mañana", "Don't reply today"])("plan 478 (Codex's re-check 1): a day the ask turns on is never cut from it: %s goes, as a row still wrong does", async (text) => {
+    const t = scripted(() => wire({ summary: "Ana wrote.", items: [{ kind: "action", text, message: "m1" }] }));
+    expect((await createAi(config(), { transport: t }).summarize(input())).items).toEqual([]);
+  });
+
+  it("plan 478 (Codex's re-check 7): an ask that becomes another once its fading day is cut takes one place, so a seventh still fits", async () => {
+    const t = scripted(() => wire({ summary: "Ana wrote.", items: [{ kind: "action", text: "Send the report", message: "m1" }, { kind: "action", text: "Send the report today", message: "m1" }, ...Array.from({ length: 5 }, (_, i) => ({ kind: "action", text: `Send item ${i}`, message: "m1" }))] }));
+    expect((await createAi(config(), { transport: t }).summarize(input())).items.map((i) => i.text)).toEqual(["Send the report", ...Array.from({ length: 5 }, (_, i) => `Send item ${i}`)]);
   });
 
   it("plan 478 (Codex's code review 3): two people asking the same thing are two rows", async () => {

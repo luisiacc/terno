@@ -32,6 +32,18 @@ export function shownElsewhere(item: Pick<AiSummaryItem, "kind" | "due" | "text"
 }
 
 /**
+ * Plan 478: a reader's line that may stand in for a to-do row (plan 210's word match decides the rest): a dated to-do's
+ * line shows its day (Codex's code review 2; re-check 3: an undated line keeps its day inside), and the line gives every
+ * time and date the row's words do ("after Dec 17", "by 10 AM": re-check 4). Without it the row's day or time is nowhere.
+ */
+export function mayStandFor(item: Pick<AiSummaryItem, "due" | "text">, line: SaidLine, now = Date.now()): boolean {
+  if (item.due && (line.day !== item.due || !namesDay(line.shown, item.due, now))) return false;
+  const due = item.due ?? "";
+  const theirs = figuresOf(line.shown, due);
+  return figuresOf(item.text, due).every((f) => hasFigure(theirs, f));
+}
+
+/**
  * What a text says in figures, beside its date (re-check 1–4, 6–7): times ("t:3pm", "t:9:30am", and "t:9" for "at 9"
  * with no half of the day; a range by its start, "3–3:30pm" is 3 pm), amounts whole with their currency ("$100.50"),
  * other dates ("d:12-18": "Dec 17–18" says the 18th too), other numbers as written ("n:2", a room). The day's own number

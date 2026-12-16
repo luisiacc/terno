@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { figuresOf, replyPlace, shownElsewhere } from "./summary-rows";
+import { figuresOf, mayStandFor, replyPlace, shownElsewhere } from "./summary-rows";
 
 // Tuesday 15 December 2026, 9:00
 const now = new Date(2026, 11, 15, 9).getTime();
@@ -68,5 +68,19 @@ describe("plan 476: the card's one Reply", () => {
     expect(replyPlace(1)).toBe("row");
     expect(replyPlace(2)).toBe("list");
     expect(replyPlace(4)).toBe("list");
+  });
+});
+
+describe("plan 478: a reader's line stands in for a to-do only with its day and its times", () => {
+  it("a dated to-do: a line of its day that shows it; never an undated line's hidden day (Codex's re-check 3)", () => {
+    expect(mayStandFor({ due: "2026-12-17", text: "Confirm the address" }, { text: "Confirm the address", shown: "Due Thursday · Confirm the address", day: "2026-12-17" }, now)).toBe(true);
+    expect(mayStandFor({ due: "2026-12-17", text: "Confirm the address" }, { text: "Confirm the address", shown: "Confirm the address", day: "2026-12-17" }, now)).toBe(false);
+    expect(mayStandFor({ due: "2026-12-17", text: "Confirm the address" }, { text: "Confirm the address", shown: "Due Friday · Confirm the address", day: "2026-12-18" }, now)).toBe(false);
+  });
+  it("a row's own time or date the line lacks keeps the row (Codex's re-check 4)", () => {
+    expect(mayStandFor({ text: "Send the report after Dec 17" }, { text: "Send the report", shown: "Due Dec 19 · Send the report", day: "2026-12-19" }, now)).toBe(false);
+    expect(mayStandFor({ due: "2026-12-17", text: "Send the report by 10 AM" }, { text: "Send the report", shown: "Due Thursday · Send the report", day: "2026-12-17" }, now)).toBe(false);
+    expect(mayStandFor({ due: "2026-12-17", text: "Send the report by 10 AM" }, { text: "Send the report", shown: "Thursday 10:00 AM · Send the report", day: "2026-12-17" }, now)).toBe(true);
+    expect(mayStandFor({ text: "Send the report" }, { text: "Send the report", shown: "Due Dec 19 · Send the report", day: "2026-12-19" }, now)).toBe(true);
   });
 });

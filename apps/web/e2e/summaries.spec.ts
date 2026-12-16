@@ -172,8 +172,10 @@ test.describe("summaries (plan 132)", () => {
     const lines = page.getByTestId("summary-text").locator("li");
     await expect(lines).toHaveCount(3);
     expect(await page.getByTestId("summary-text").evaluate((el) => getComputedStyle(el).listStyleType)).toBe("disc");
-    const rowX = (await page.getByTestId("summary-item-text").first().boundingBox())!.x;
-    for (const line of await lines.all()) expect(Math.abs((await line.boundingBox())!.x - rowX)).toBeLessThanOrEqual(1);
+    // where the words start, not their boxes: a padding or a marker moved inside shifts the words and not the box (re-check 8)
+    const wordsX = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects()[0]!.x; };
+    const rowX = await page.getByTestId("summary-item-text").first().locator("> span").nth(1).evaluate(wordsX);
+    for (const line of await lines.all()) expect(Math.abs((await line.evaluate(wordsX)) - rowX)).toBeLessThanOrEqual(1);
 
     // plan 161, pass 3: three AI marks, three names, each with its key where it has one
     await expect(page.getByTestId("action-summarize")).toHaveAccessibleName("Summarize this conversation");

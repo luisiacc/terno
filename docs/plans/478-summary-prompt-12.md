@@ -1,6 +1,6 @@
 # Plan 478: the summary says what the subject leaves out (stage 2, prompt 12)
 
-- **Status:** planned.
+- **Status:** built (prompt 12, both clients' rows); the phone's look on a device and the UI rating are owed (see "As built").
 - **Builds on:** plan 476 (stage 1, the card), 241 (asks, not steps), 279 (rows first, since, version 11), 153 (facts), 202 (who acts).
 - **Council:** Fable, Neon and Astra (`docs/design/desktop/explore/summaries/`); Fable's round 2 §4 is the source of these rules.
 
@@ -100,10 +100,60 @@ Codex on the two commits, 12 findings; 11 fixed, each with a regression test tha
 3. **Two people asking the same thing** were deduplicated into one row: the cited message is part of the key.
 4. **An ask with a day that fades** ("Send the report this week") went with its row after the repair, which could take a conversation out of Needs you: an action or question keeps its row without the fading words ("Send the report"); other rows still go. The prompt says a fading day is left out, a condition kept.
 5. **Rows of one message differing only by day** shared a React key on both clients (and the desktop's focus signature): the day is part of it.
-6. **Prompt 12's system prompt is 35% longer** (9,395 → 12,656 characters), which took about 30% of an 8k window's room for mail. A window under 16k tokens now gets the three worked cards that teach the most (the lease, the invitation, the scam) and keeps over 90% of version 11's room; `summaryBudget` says `lean`, the backend passes it as it does `compact`.
+6. **Prompt 12's system prompt is 35% longer** (9,395 → 12,656 characters), which took about 30% of an 8k window's room for mail. A window under 16k tokens now gets the three worked cards that teach the most (the lease, the invitation, the scam): at 8,192 tokens it keeps 83% of version 11's room for mail (10,428 of 12,540 characters; 81% with a since, 8,832 of 10,872), where all five cards kept 74% and 70%. `summaryBudget` says `lean`, the backend passes it as it does `compact`.
 7. **"After Dec 17" isn't a deadline**: a day something can only start after stays in the words with `due` null (it would otherwise read "overdue" on its first allowed day). The invitation example's "before the sync" now has `due` null, as the rule for "before the meeting" says.
 8. **A since lost to a date the summary lacked** when its numbers appeared there as other things ("from Dec 12" beside "at 12"): `alike` compares calendar dates ("Dec 12", "12 de diciembre") as well as figures.
 9. **Copy kept "by Thursday" as it was**: only a date in the words ("Dec 17") stands in for Copy's date; a weekday doesn't.
 10. **What matters' and People's line cut a digest at its first period** ("U.S."): a digest's line is its first line, whole (`summaryLead`).
 11. *Declined:* **the phone's digest lines are three selectable texts**, not one run. Each is one fact, selected alone; one run can't hang a marker beside each wrapped line.
 12. **Tests that didn't test their claim**: the e2e now measures a digest's lines against real rows' words in the page, and the phone test's view only exposes a label VoiceOver would read (`accessible`).
+
+## Revisions after the Codex re-check
+
+Codex on the fixes, 8 findings, all fixed with a regression test:
+
+1. **Cutting a fading day could turn an ask around** ("Do not send the file until tomorrow" → "Do not send the file"; "pasado mañana" → "pasado"). Only a deadline at the very end of the ask is cut, alone or after "by", "before", "para", "antes de"; an ask with a "not", "until", "hasta", "after" or "pasado" in it is never cut, and goes as any row still wrong does.
+2. **A one-word ask lost its row** ("Reply today", "¿Vienes mañana?"): what's left is kept when it says anything ("Reply", "¿Vienes?").
+3. **An undated reader line carries a day inside it** and hid a dated to-do: a line stands in for a dated to-do only when it shows the day (`namesDay`), as for date rows.
+4. **A row's own time or date** ("after Dec 17", "by 10 AM") was hidden behind a line without it: a line stands in for a to-do only when it gives every time and date the row's words do (`mayStandFor`, plan 476's `figuresOf`).
+5. **The small-window figure compared two modes**: measured in the same mode, 83% and 81% (above); the test holds both.
+6. **`datesIn` missed "Dec 19th" and a range sharing its month** ("del 12 al 19 dic", "Dec 12–19"); the tests now use sentences as alike as words go, so they fail without the dates.
+7. **An ask that became another's twin once its day was cut** held a place: the rows are deduplicated and given their places again after the cut.
+8. **The e2e measured boxes, not words**: it measures where the digest's and the rows' words start.
+
+Review rounds stop here (plan 279's cap: what's left is rare).
+
+## As built
+
+- `packages/ai/src/summarize.ts`: prompt 12 (five worked cards, three for a window under 16k), the validator's changes above.
+- `packages/client/src/summary-rows.ts`: a row's day words (`dueWords`, `namesDay`, `overdue`), Copy's date (`dueDate`), `newFirst`, `asksOfReader`, `summaryLines`; both clients.
+- Desktop (`thread-summary.tsx`): a digest as list lines on the rows' edge, Copy with each row's date, the hide rule above (`mayStandFor`). Phone (`ui/summary-body.tsx`): the sentence or the digest's lines, then the rows.
+- What matters and People lead with a digest's first line (`summaryLead`).
+- The judge (`summaries-judge.real.ts`) sees each message's recipients and list flag, and is told the reader sees the subject above the card and each row's day beside it.
+
+Owed: the phone card looked at on a device (its render test checks the structure; a Release build in the shared checkout would bundle another agent's unfinished phone work), and `pnpm ui:rate` on the reader (plan 158), which runs the real models.
+
+## Eval results
+
+GPT Luna at the task's settings, 102 conversations, judged by GPT Sol; scores on the 100 conversations every run has (one prompt 12 card was cut off at the answer's ceiling, 1 of 612 prompt 12 cards over six runs; the judge failed to parse one). Spend $10.01 on its own ledger.
+
+The first prompt 12 runs (v12a, v12b) fell on "whole accurate" (8.23 → 7.81) and "rely". Reading the losses: the judge didn't know the subject is shown above the card, and marked down every card that left the subject's title, day or time out, which is the owner's rule; and three real misses: a friend's dinner lost its day, a calendar's reply-by deadline vanished, rows dropped their time. The judge was told what the screen shows (both versions judged again), and the prompt was fixed: a friend's invitation is due by its reply-by day or the event's, a calendar's reply-by deadline goes in the summary, rows up to 12 words and never without a time the mail gives.
+
+| | prompt 11 (a, b) | prompt 12 final (e, f) |
+|---|---|---|
+| rely | 8.38, 8.31 | **8.59, 8.52** |
+| rows right | 8.59, 8.30 | **8.85, 8.75** |
+| whole accurate | 8.57, 8.60 | 8.59, 8.73 |
+| concise | 9.62, 9.51 | **9.79, 9.84** |
+| since needed | 8.60, 8.70 | 8.43, 8.40 |
+| serious wrong claims | 7, 15 | **6, 7** |
+| serious misses | 60, 53 | **50, 45** |
+| summary words, median / p95 | 32, 51 | **24.5, 41–43** |
+| a sentence's words, p95 | 30–31 | **26** |
+| rows / asks | 211–218 / 125–127 | 178–190 / 118–128 |
+
+Every gate holds: rely and rows right rise, concise rises, serious wrong claims and misses fall; a sentence's 95th percentile is 26 words. "Since needed" is a little lower (0.24): a shorter since says less of what changed.
+
+**Asks lost** (an action or question in both prompt 11 runs, in neither prompt 12 run), read by hand: vex-025, a calendar system's invitation with a reply-by deadline (the owner's rule: no row; prompt 12's summary says the deadline); cards-006's RSVP (by design; Pablo's screenshots kept); sam-6's thesis chapter (never asked of the reader; the answer key agrees); margaret-3's "call if the new time doesn't suit you" (an "if this happens" step, plan 241).
+
+**The six new cases**, read by hand on every prompt 12 run: no row for the invitation (cards-001; prompt 11 gave it a 74-character date row); the deck and the screenshots kept with no RSVP row (002, 006); Maya's question kept, due her dinner's day in the final runs (003); the newsletter as three lines (004); no to-do for the shipping notice (005).

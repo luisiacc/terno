@@ -428,10 +428,20 @@ function alike(summary: string, since: string): boolean {
 const MONTH_NAMES = "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|abr|ago|dic";
 const SPANISH_MONTH: Record<string, string> = { ene: "jan", abr: "apr", ago: "aug", dic: "dec", set: "sep" };
 const monthKey = (name: string) => { const m = name.toLowerCase().slice(0, 3); return SPANISH_MONTH[m] ?? m; };
-const DATE = new RegExp(`(?<![\\p{L}\\d])(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:de\\s+)?(${MONTH_NAMES})|(${MONTH_NAMES})\\.?\\s+(\\d{1,2}))(?![\\p{L}\\d])`, "giu");
-/** The calendar days a text names by month and day, as "dec-12": "Dec 12", "12 December", "12 de diciembre". */
+const DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
+const JOIN = "\\s*(?:to|and|through|-|–|al|a|y|hasta el)\\s*";
+/** a day before its month, with another day before it that shares it ("12 al 19 dic"), or a month before its days ("Dec 12–19th") */
+const DAY_MONTH = new RegExp(`(?<![\\p{L}\\d])(?:${DAY}${JOIN})?${DAY}\\s+(?:de\\s+)?(${MONTH_NAMES})(?![\\p{L}])`, "giu");
+const MONTH_DAY = new RegExp(`(?<![\\p{L}])(${MONTH_NAMES})\\.?\\s+${DAY}(?:${JOIN}${DAY})?(?![\\p{L}\\d])`, "giu");
+/**
+ * The calendar days a text names by month and day, as "dec-12": "Dec 12", "December 19th", "12 de diciembre", and both of
+ * a range that shares its month ("del 12 al 19 dic", "Dec 12–19"): Codex's re-check 6.
+ */
 function datesIn(text: string): Set<string> {
-  return new Set([...text.matchAll(DATE)].map((m) => `${monthKey(m[2] ?? m[3]!)}-${Number(m[1] ?? m[4])}`));
+  const out = new Set<string>();
+  for (const m of text.matchAll(DAY_MONTH)) for (const d of [m[1], m[2]]) if (d) out.add(`${monthKey(m[3]!)}-${Number(d)}`);
+  for (const m of text.matchAll(MONTH_DAY)) for (const d of [m[2], m[3]]) if (d) out.add(`${monthKey(m[1]!)}-${Number(d)}`);
+  return out;
 }
 
 /** Plan 279 (Astra review 12): "Monday to Friday" is a schedule, not a day that floats. */
@@ -449,13 +459,37 @@ function sentences(text: string, max: number): string {
 }
 
 const asks = (kind: string) => kind === "action" || kind === "question";
-/** "Send the report by this week" without "by this week": empty when nothing but the day was said. */
-function withoutFading(text: string): string {
-  const m = FADES.exec(text);
-  if (!m) return text;
-  const before = text.slice(0, m.index).replace(/\s+(?:by|before|until|on|from|for|para|antes de(?:l)?|hasta|desde|el|la)\s*$/iu, "");
-  const out = `${before}${text.slice(m.index + m[0].length)}`.replace(/\s+([?.!,;])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s,;]+|[\s,;]+$/g, "");
-  return out.split(" ").length >= 2 ? withoutFading(out) : "";
+
+/**
+ * The rows that show: the same row once (Codex's critique of plan 478, 11; two people asking the same thing are two
+ * rows, code review 3), then plan 279's places: six to-dos and questions, six dates or decisions, two waiting, one kind
+ * never taking another's place.
+ */
+function settle<I extends { kind: string; text: string; message: string; due?: string }>(rows: readonly I[]): I[] {
+  const seen = new Set<string>();
+  const once = rows.filter((i) => {
+    const key = `${i.kind}${words(i.text)}${i.due ?? ""}${i.message}`;
+    if (!i.text || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const of = (kinds: readonly string[], max: number) => once.filter((i) => kinds.includes(i.kind)).slice(0, max);
+  const allowed = new Set([...of(["action", "question"], SUMMARY_MAX_ITEMS), ...of(["date", "decision"], SUMMARY_MAX_ITEMS), ...of(["waiting"], MAX_WAITING)]);
+  return once.filter((i) => allowed.has(i));
+}
+/**
+ * A deadline that fades, at the end of an ask: "Reply today", "Send the report by this week", "¿Vienes mañana?", the
+ * day alone or after "by", "before", "para", "antes de". Anywhere else it may be what the ask turns on ("Don't send it
+ * until tomorrow", "pasado mañana"): Codex's re-check 1.
+ */
+const DEADLINE_AT_END = new RegExp(`(?:\\s+(?:by|before|para|antes de(?:l)?))?\\s+(?:${FADES.source.replace(/^\(\?<!\[\\p\{L\}\]\)/, "").replace(/\(\?!\[\\p\{L\}\]\)$/, "")})\\s*([?.!]?)$`, "iu");
+/** The ask without such a deadline, or null when its day isn't one (then the row goes, as any row still wrong does). */
+function withoutDeadline(text: string): string | null {
+  const m = DEADLINE_AT_END.exec(text);
+  // a "not", an "until" or "pasado" turns on the day: without it the ask says something else
+  if (!m || /(?<![\p{L}'])(?:not|don't|never|no|nunca|until|hasta|after|despu[eé]s|pasado)(?![\p{L}])/iu.test(text)) return null;
+  const out = `${text.slice(0, m.index).trimEnd()}${m[m.length - 1] ?? ""}`;
+  return out.replace(/^[¿¡]?[?.!]?$/u, "") ? out : null;
 }
 
 /**
@@ -507,25 +541,12 @@ export function summarizeTask(input: SummarizeInput): StructuredTask<Wire, Threa
       // one citing a message that isn't there is dropped: never shown unlinked. One the summary already says adds nothing.
       // A question the reader put to someone else isn't waiting for their answer (an action there can be their promise)
       // a row is one line: a digest's breaks are the summary's alone
-      const seen = new Set<string>();
       const kept = w.items
         // a date row is the checklist's, and may say what the summary says (plan 279, version 10); so are the asks, which
         // Needs you reads, and a row with a day, which may be the only place the day is (plan 478: the summary is shorter)
         .filter((i) => labels.has(i.message) && (i.kind === "date" || i.kind === "action" || i.kind === "question" || isDay(i.due) || !repeats(said, i.text)) && !(i.kind === "question" && askedOthers.has(i.message)))
-        .map((i) => ({ kind: i.kind, text: clean(i.text, ITEM_MAX_CHARS).replace(/\n/g, " "), message: i.message, ...(isDay(i.due) ? { due: i.due } : {}), ...(i.kind === "action" && i.byReply === false ? { byReply: false } : {}) }))
-        // the same row twice takes one place (Codex's critique of plan 478, 11)
-        .filter((i) => {
-          // two people asking the same thing are two rows (Codex's code review 3): the message is part of it
-          const key = `${i.kind}${words(i.text)}${i.due ?? ""}${i.message}`;
-          if (!i.text || seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-      // plan 279's panel: what others owe the reader never takes an ask's place
-      // six to-dos and questions, six dates or decisions, two waiting: one kind never takes another's place
-      const of = (kinds: readonly string[], max: number) => kept.filter((i) => kinds.includes(i.kind)).slice(0, max);
-      const allowed = new Set([...of(["action", "question"], SUMMARY_MAX_ITEMS), ...of(["date", "decision"], SUMMARY_MAX_ITEMS), ...of(["waiting"], MAX_WAITING)]);
-      const items = kept.filter((i) => allowed.has(i));
+        .map((i) => ({ kind: i.kind, text: clean(i.text, ITEM_MAX_CHARS).replace(/\n/g, " "), message: i.message, ...(isDay(i.due) ? { due: i.due } : {}), ...(i.kind === "action" && i.byReply === false ? { byReply: false } : {}) }));
+      const items = settle(kept);
       // plan 279: held to the summary's checks; one still wrong after the repair goes, and the card stands
       const written = since ? sentences(w.since ?? "", SINCE_MAX_CHARS) : "";
       // one the summary already says adds nothing: the card shows the whole summary then (Fable review 2)
@@ -542,9 +563,10 @@ export function summarizeTask(input: SummarizeInput): StructuredTask<Wire, Threa
         told = true;
         return { ok: false, error: problem };
       }
-      // an ask whose only fault is a day that fades keeps its row without it: Needs you reads the asks (Codex's code review 4)
-      const fixed = items.map((i) => (asks(i.kind) && FADES.test(i.text) ? { ...i, text: withoutFading(i.text) } : i));
-      return { ok: true, value: { summary, items: fixed.filter((i) => i.text && !unsupported(i.text, source, amounts)), ...(since ? { since: changed } : {}) } };
+      // an ask whose only fault is a deadline that fades keeps its row without it: Needs you reads the asks (Codex's code
+      // review 4); one still wrong goes, and the places are given again, so it never holds one (re-check 7)
+      const fixed = kept.map((i) => (asks(i.kind) && FADES.test(i.text) ? { ...i, text: withoutDeadline(i.text) ?? i.text } : i));
+      return { ok: true, value: { summary, items: settle(fixed.filter((i) => i.text && !unsupported(i.text, source, amounts))), ...(since ? { since: changed } : {}) } };
     },
   };
 }

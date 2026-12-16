@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { routeOf } from "~/lib/ai";
 import { calendarDay, messageDate } from "~/lib/format";
 import { repeatsItem, type SaidLine } from "~/lib/reader-items";
-import { replyPlace, shownElsewhere } from "~/lib/summary-rows";
+import { mayStandFor, replyPlace, shownElsewhere } from "~/lib/summary-rows";
 import { bodyArrivedForSummary, dismissSummary, loadSummary, revealSummaryMessage, setSummaryOpen, stopSummary, summarizable, summarize, useSummaries } from "~/lib/summaries";
 import { replyFromItem } from "~/lib/summary-reply";
 import { useApp } from "~/state/app";
@@ -137,8 +137,8 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
   const lines = summaryLines(text);
   // in this view only: the summary itself (and Copy) keeps every item. Plan 476: nor a date row the screen already
   // shows, by the lines above or by every text the card can show (so both views keep the same rows)
-  // a dated to-do is said by a line of its own day only: its day may be nowhere else (plan 478, Codex's code review 2)
-  const saidAlready = (i: AiSummaryItem) => repeatsItem(i.text, said.filter((s) => !i.due || s.day === i.due).map((s) => s.text));
+  // a to-do is said by a line that shows its day and its times too: they may be nowhere else (plan 478)
+  const saidAlready = (i: AiSummaryItem) => repeatsItem(i.text, said.filter((s) => mayStandFor(i, s)).map((s) => s.text));
   const items = all.filter((i) => (!ASKED.has(i.kind) || !saidAlready(i)) && !shownElsewhere(i, said));
   const place = replyPlace(items.filter(offersReply).length);
   // plan 476: two rows listed get a marker each, hung in the inset so every row's words keep the paragraph's edge
