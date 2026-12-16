@@ -138,8 +138,9 @@ function tagOf(notice: MailNotice): string {
 function show(notice: MailNotice): void {
   const s = getApp().settings;
   if (!s?.notifications || !pageNotificationsSupported() || Notification.permission !== "granted") return;
-  // a visible tab already shows the mail (a reminder is asked for: it shows anyway)
-  if (document.visibilityState !== "hidden" && notice.kind !== "reminder" && notice.kind !== "followup" && notice.kind !== "brief") return;
+  // a visible tab already shows the mail (a reminder is asked for: it shows anyway, and so does an event's alert, which
+  // nothing in the page says: Astra round 2 #9)
+  if (document.visibilityState !== "hidden" && notice.kind !== "reminder" && notice.kind !== "followup" && notice.kind !== "brief" && notice.kind !== "event") return;
   // plan 335: a code no longer offered isn't worth a notification
   if (notice.kind === "code" && (notice.expiresAt ?? 0) <= Date.now()) return;
   const { title, subtitle, body } = noticeText(notice);

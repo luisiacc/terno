@@ -7,7 +7,7 @@ import { openFromNotice } from "~/lib/notify";
 import { snack } from "~/lib/snack";
 import { getApp } from "~/state/app";
 import { loadThread, useThreads } from "~/state/threads";
-import { newEvent, setSurface, useEditing } from "./state";
+import { newEvent, setSurface } from "./state";
 
 /** The open conversation in Mail can become an event (Calendar on, a conversation open). */
 export const canMakeEventFromMail = (): boolean => getApp().settings?.calendarEnabled === true && getApp().selectedId !== null;
@@ -20,8 +20,7 @@ export async function newEventFromMail(): Promise<void> {
   if (!detail) return void snack.error(t("calendar.fromMail.gone"));
   const last = detail.messages.at(-1);
   setSurface("calendar");
-  await newEvent();
-  useEditing.setState((s) => (s.editing ? { editing: { ...s.editing, draft: { ...s.editing.draft, title: detail.thread.subject, sourceMessageId: last?.id ?? null } } } : s));
+  await newEvent(undefined, { title: detail.thread.subject, sourceMessageId: last?.id ?? null });
 }
 
 /** An event's email, opened in Mail. */

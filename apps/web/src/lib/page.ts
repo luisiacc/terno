@@ -4,7 +4,7 @@
  * never has pages. Plan 473: Back and Forward also go through places, in
  * both layouts (lib/nav-history).
  */
-import { dwellOn } from "~/lib/open-dwell";
+import { dwellOn, resumeDwell } from "~/lib/open-dwell";
 import { returnFromMailReaderView } from "~/components/mail-reader-back";
 import { focusSearch } from "~/components/thread-list";
 import { flushSync } from "react-dom";
@@ -46,8 +46,10 @@ export function usePage(): Page {
 export const listCovered = (): boolean => currentPage() !== "list";
 /** The conversation is on screen: always in Split, on its page in List. */
 export const readerShown = (): boolean => !listLayout() || currentPage() === "thread";
-// (plan 475: and Mail is seen, not under Calendar)
+// (plan 475: and Mail is seen, not under Calendar; one that ends there waits for Mail to show again)
 dwellOn.shown = () => readerShown() && !mailHidden();
+dwellOn.hidden = mailHidden;
+useApp.subscribe((s, p) => (shownSurface(p) === "calendar" && shownSurface(s) === "mail" ? resumeDwell() : undefined));
 
 /**
  * Opens a conversation. In List it becomes the page, and a multi-selection
