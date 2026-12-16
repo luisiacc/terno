@@ -2,6 +2,9 @@ import { dayStart } from "@terno/client/calendar/view";
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { agendaRows, calendarRunning, nowMinutes, phoneCalendar, readBusy, readonlyReason, swiped, swipeStep, SWIPE_DISTANCE } from "./calendar";
 
@@ -105,6 +108,15 @@ describe("the phone's Calendar (plan 475 stage 5)", () => {
     expect(swipeStep(-SWIPE_DISTANCE / 3, -800)).toBe(1);
     expect(swipeStep(-SWIPE_DISTANCE / 3 + 1, -800)).toBe(0);
     expect(swipeStep(-SWIPE_DISTANCE / 3, -100)).toBe(0);
+  });
+
+  it("a swipe's step is a worklet, so the gesture can ask it on the UI thread (Astra's review of stage 5's phone tab, #2)", () => {
+    // (the worklets Babel plugin, as the app's build runs it: a worklet's own code is kept for the UI thread)
+    const mobile = fileURLToPath(new URL("../..", import.meta.url));
+    const fromExpo = createRequire(createRequire(join(mobile, "package.json")).resolve("expo/package.json"));
+    const babel = createRequire(fromExpo.resolve("babel-preset-expo"))("@babel/core") as typeof import("@babel/core");
+    const out = babel.transformFileSync(join(mobile, "src/lib/calendar.ts"), { babelrc: false, configFile: false, parserOpts: { plugins: ["typescript"] }, plugins: [createRequire(join(mobile, "package.json")).resolve("react-native-worklets/plugin")] });
+    expect(out?.code).toMatch(/code: "\(function swipeStep_\w+\(/);
   });
 
   it("an event that can't be changed here says why, in the desktop's words", () => {

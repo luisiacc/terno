@@ -117,8 +117,12 @@ export function readonlyReason(event: Pick<CalendarEventView, "writable" | "cale
 export const SWIPE_DISTANCE = 60;
 const FLICK_SPEED = 500;
 
-/** A sideways swipe let go: the next stretch (finger to the left), the one before (to the right), or none */
+/**
+ * A sideways swipe let go: the next stretch (finger to the left), the one before (to the right), or none. A worklet: the
+ * gesture asks it on the UI thread (Astra's review of stage 5's phone tab, #2).
+ */
 export function swipeStep(translationX: number, velocityX: number): 1 | -1 | 0 {
+  "worklet";
   const far = Math.abs(translationX) >= SWIPE_DISTANCE || (Math.abs(translationX) >= SWIPE_DISTANCE / 3 && Math.abs(velocityX) >= FLICK_SPEED);
   return !far ? 0 : translationX < 0 ? 1 : -1;
 }
