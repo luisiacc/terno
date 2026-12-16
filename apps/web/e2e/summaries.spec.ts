@@ -158,6 +158,23 @@ test.describe("summaries (plan 132)", () => {
     await page.getByTestId("summary-toggle").click();
     await expect(page.getByTestId("summary-text")).toBeVisible();
 
+    // plan 478 (Codex's code review 12): a digest's lines, drawn, keep the edge the rows' words keep, a disc hung outside it
+    const threadId = Number(await page.getByTestId("thread-row").filter({ hasText: "The contract, new date" }).first().getAttribute("data-thread-id"));
+    const { store } = server.backend;
+    const sources = (await store.aiSummaries.sources(threadId))!;
+    const messageId = sources.messages.at(-1)!.id;
+    await store.aiSummaries.clear();
+    const digest = { summary: "The ferry adds a crossing.\nThe library reopens.\nThe market moves.", items: [{ kind: "action", text: "Send the signed contract", messageId }, { kind: "question", text: "Can you confirm the 19th?", messageId }] };
+    await store.aiSummaries.finish({ threadId, stamp: sources.stamp, expectThrough: null, now: Date.now(), clearGeneration: store.aiSummaries.clearGeneration(), contentHash: "digest", promptVersion: 12, language: "en", model: "demo", provider: "fake", endpoint: null, bodyJson: JSON.stringify(digest) });
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await openSubject(page, "The contract, new date");
+    const lines = page.getByTestId("summary-text").locator("li");
+    await expect(lines).toHaveCount(3);
+    expect(await page.getByTestId("summary-text").evaluate((el) => getComputedStyle(el).listStyleType)).toBe("disc");
+    const rowX = (await page.getByTestId("summary-item-text").first().boundingBox())!.x;
+    for (const line of await lines.all()) expect(Math.abs((await line.boundingBox())!.x - rowX)).toBeLessThanOrEqual(1);
+
     // plan 161, pass 3: three AI marks, three names, each with its key where it has one
     await expect(page.getByTestId("action-summarize")).toHaveAccessibleName("Summarize this conversation");
     await expect(page.getByTestId("quick-ai")).toHaveAccessibleName("Reply with AI");

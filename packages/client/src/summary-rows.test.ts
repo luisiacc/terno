@@ -90,6 +90,8 @@ describe("plan 478: what leaves the card, and a digest's lines", () => {
     expect(dueDate({ due: "2026-12-17", text: "Bring the Q4 deck" }, now)).toMatch(/^Dec 17$/);
     expect(dueDate({ due: "2026-12-17", text: "Send the screenshots before Dec 17" }, now)).toBeNull();
     expect(dueDate({ text: "Send it" }, now)).toBeNull();
+    // a weekday the words give isn't a date: pasted next week it means another day (code review 9)
+    expect(dueDate({ due: "2026-12-17", text: "Send it by Thursday" }, now)).toMatch(/^Dec 17$/);
   });
   it("two or more lines are a digest; one paragraph, or a break with nothing after it, stays one", () => {
     expect(summaryLines("The ferry adds a crossing.\nThe library reopens.\r\nThe market moves.")).toEqual(["The ferry adds a crossing.", "The library reopens.", "The market moves."]);

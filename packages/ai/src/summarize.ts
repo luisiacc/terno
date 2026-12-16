@@ -19,6 +19,11 @@ const CHARS_PER_TOKEN = 4;
 const MIN_PROMPT_TOKENS = 200;
 /** Below this much room for the mail, the prompt is the shorter one (plan 202). */
 const MIN_MAIL_TOKENS = 500;
+/**
+ * Plan 478 (Codex's code review 6): a window under this sends the three worked cards that teach the most, not all five,
+ * so prompt 12's longer rules don't take a small local model's room for the mail.
+ */
+const LEAN_BELOW_TOKENS = 16_384;
 const SUMMARY_MAX_CHARS = 800;
 const SUMMARY_MAX_ITEMS = 6;
 /** plan 279's panel: rows for what others owe the reader, beside the six */
@@ -91,6 +96,8 @@ export interface SummarizeInput {
   outputTokens?: number;
   /** from `summaryBudget`: a window too small for plan 202's who-has-to-act words */
   compact?: boolean;
+  /** from `summaryBudget`: a small window, sent three worked cards instead of five (plan 478) */
+  lean?: boolean;
 }
 
 export interface ThreadSummaryResult {
@@ -140,7 +147,7 @@ const ONLY_ASKED =
  * short lines, a row names the thing and leaves its day to `due` (the app prints it), dates are short, and a calendar
  * invitation's own buttons and links make no row; no new decision rows.
  */
-const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[]; since: string }; note: string }[] = [
+const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[]; since: string }; note: string; /** sent to a small window too */ core?: true }[] = [
   {
     mail: `<message id="m1" from="Ana Ruiz (ana@ruiz-studio.example)" to="Luis Ortega" reader-on="to" date="2026-03-02">Can we sign the lease at the notary on Thursday 12 March at 9? Please bring the deposit of 2,000 MXN.</message>
 <message id="m2" from="Luis Ortega" to="Ana Ruiz" author="the reader" date="2026-03-02">Works for me, I'll bring the deposit.</message>
@@ -155,6 +162,7 @@ const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[
       since: "Ana moved the signing from Mar 12 at 9 to Mar 19 at 10, same office, and asks you to confirm.",
     },
     note: "The rows leave their day to due. Tomás booking the room is his, not the reader's: no item.",
+    core: true,
   },
   {
     mail: `<message id="m1" from="Laura Méndez (laura@contaplus.example)" to="Luis Ortega" reader-on="to" date="2026-10-05">Could you send me October's invoice before Friday 9 October? I close the month then.</message>
@@ -167,10 +175,11 @@ const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[
     mail: `<message id="m1" from="Priya Nair (calendar-notification@google.com)" to="Luis Ortega, Dan Cho" reader-on="to" date="2026-04-06">Invitation: Hiring sync @ Wed Apr 15, 2026 3pm – 3:30pm (CET). Priya Nair has invited you. Note from Priya: please read the two shortlisted CVs before we meet. Join with Google Meet. Reply for luis@ortega.example: Yes · No · Maybe · More options</message>`,
     card: {
       summary: "Priya invited you and Dan to the half-hour sync on Google Meet.",
-      items: [{ kind: "action", text: "Read the two shortlisted CVs before the sync", message: "m1", due: "2026-04-15", byReply: false }],
+      items: [{ kind: "action", text: "Read the two shortlisted CVs before the sync", message: "m1", due: null, byReply: false }],
       since: "",
     },
     note: "The subject already says what and when. The calendar's Yes / No / Maybe and its links ask nothing: no row for them or for the event; Priya's own request is the reader's.",
+    core: true,
   },
   {
     mail: `<message id="m1" from="Harbor Notes (news@harbornotes.example)" reader-on="none" list="yes" date="2026-09-14">This week: the ferry timetable changes on 21 September, adding a 7:10 crossing. The library reopens after its roof repair. And the market moves to the old station square for the winter.</message>`,
@@ -192,12 +201,13 @@ const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[
       since: "A message from billing@vidal-legal-pay.example asking for 900 EUR at new bank details looks like a scam. Marta accepted May 18 at 12 for the signing and asks you to bring your ID.",
     },
     note: "The scam comes first; its request is never an item, but the check Marta gave is; the accepted date is a change.",
+    core: true,
   },
 ];
 
-/** The worked examples, with "since" and new="yes" only when the request asks for a since. */
-const examples = (since: boolean) =>
-  EXAMPLES.map((e) => {
+/** The worked examples, with "since" and new="yes" only when the request asks for a since; a small window gets the core three. */
+const examples = (since: boolean, lean: boolean) =>
+  EXAMPLES.filter((e) => !lean || e.core).map((e) => {
     // the rows first, as the schema asks (plan 279, version 11)
     const card = { items: e.card.items, summary: e.card.summary };
     const changed = e.card.since;
@@ -209,7 +219,7 @@ Card: ${JSON.stringify(since ? { ...card, since: changed } : card)}
 </example>`;
   }).join("\n\n");
 
-const FULL = (language: string, today: string, since: boolean) => `<role>
+const FULL = (language: string, today: string, since: boolean, lean: boolean) => `<role>
 You write the summary card of one email conversation for the person reading it (the reader), so they know where things stand and what is asked of them without opening the mail.
 </role>
 
@@ -224,7 +234,7 @@ You write the summary card of one email conversation for the person reading it (
 - A digest (a newsletter or notice of three or more unrelated topics) is two or three lines instead, each a sentence of 12 words at most, the most important first, separated by a line break. An agenda, or an order's amount and arrival, are one topic: one sentence.
 - "items": the reader's checklist: their to-dos and questions, what others owe them, and every deadline, payment, appointment or meeting they have to keep, as a row of its own even when the summary names it (the summary says where things stand; the rows are what to do and when). Only what is the reader's; none when nothing is. At most six actions and questions, six dates, and two "waiting". Each has:
   - "kind": "action" (something the reader has to do, starting with a verb: "Send the signed contract"), "question" (a question waiting for the reader's answer, as asked, ending in "?"), "waiting" (what someone owes the reader, who first: "Kit: two mornings for the door repair"), or "date" (an appointment, meeting or deadline the reader keeps).
-  - "text": under 10 words: the thing, with its amount, its time ("at 10", "by noon", "3–3:30pm") and its condition; never drop a time the mail gives. The app shows "due" beside it, so leave the day out of the words, unless the mail puts the deadline as before or after a day ("Send the screenshots before Dec 17"). With no day, keep how the mail puts it ("before the meeting").
+  - "text": under 12 words: the thing, with its amount, its time ("at 10", "by noon", "3–3:30pm") and its condition; never drop a time the mail gives. The app shows "due" beside it, so leave the day out of the words, unless the mail puts the deadline as before a day ("Send the screenshots before Dec 17"). A day it can only start after ("after Dec 17") stays in the words, with "due" null. With no day, keep a condition as the mail puts it ("before the meeting"), but never a day that fades ("this week"): leave that out.
   - "message": the id of the message that says it.
   - "due": the day it's due or happens, as YYYY-MM-DD, only when the mail names a day (a relative one, "Friday", counts from its message's date); null for "this week", "soon", "before the meeting" or none.
   - "byReply": false for an action done outside this conversation (a call, a payment, a form, a visit); true otherwise.
@@ -242,7 +252,7 @@ Decide each request by who it's put to:
 - A row's due is the deadline someone set, not the day the reader said they'd do it. A deadline given in an earlier message still holds unless a later one changes it.
 - In mail between the reader and one or two people, what they ask or tell the reader to do, or wait on the reader for, is the reader's, even without a name or a question mark ("merge after the build", "the key needs to be in Nell's pigeonhole by 9").
 - A choice put to the reader (a slot, an option, a yes or no) is a question, due when the answer is needed.
-- A calendar invitation is answered by the calendar, and this comes before every other rule: its own Yes / No / Maybe, its join link and its reschedule link ask nothing, so no question, action or date row for the invitation or the event it books; when it sets a deadline to answer, the summary says so ("the calendar wants an answer by Apr 30, 18:00 UTC"). A request its sender wrote in its message ("please bring the deck") is still the reader's. A person's own mail asking "can you come?" is a question, due the event's day, with the event's time in the question or the summary.
+- A calendar invitation is answered by the calendar, and this comes before every other rule: its own Yes / No / Maybe, its join link and its reschedule link ask nothing, so no question, action or date row for the invitation or the event it books; when it sets a deadline to answer, the summary says so ("the calendar wants an answer by Apr 30, 18:00 UTC"). A request its sender wrote in its message ("please bring the deck") is still the reader's. A person's own mail asking "can you come?" is a question, due the day they want the answer by, else the event's day, with the event's day and time in the question or the summary.
 - When you can't tell the reader is the one asked, it isn't an item.
 </whose_is_it>
 
@@ -265,9 +275,9 @@ ${since ? `
 </since>
 ` : ""}
 <examples>
-Five cards done well. Mail is shortened here.
+${lean ? "Three" : "Five"} cards done well. Mail is shortened here.
 
-${examples(since)}
+${examples(since, lean)}
 </examples>
 
 <style>
@@ -275,7 +285,7 @@ Write in ${LANGUAGE_NAME[language] ?? language}. Today is ${today}. Write dates 
 </style>`;
 
 /** The compact prompt keeps version 7's words (its window is at its floor); the full one is version 12's. */
-const SYSTEM = (language: string, today: string, full = true, since = false): string => (full ? FULL(language, today, since) : COMPACT(language, today));
+const SYSTEM = (language: string, today: string, full = true, since = false, lean = false): string => (full ? FULL(language, today, since, lean) : COMPACT(language, today));
 
 const COMPACT = (language: string, today: string) =>
   `You summarize one email conversation for the person reading it, so they know what it says and what it asks of them without opening it.
@@ -317,15 +327,16 @@ const attribute = (text: string) => dataText(text).replace(/["\r\n]/g, " ");
  * serialized `summaryPrompt`. A window too small for the full allowance gives the answer 30%, which holds the longest
  * answer `validate` keeps (800 characters and six rows of 200) in rough tokens; a window this small has no hidden reasoning. Unknown: nothing to fit.
  */
-export function summaryBudget(contextTokens: number | null, since = false): { outputTokens: number; promptChars: number; compact: boolean } {
-  if (contextTokens === null) return { outputTokens: SUMMARY_MAX_TOKENS, promptChars: Infinity, compact: false };
+export function summaryBudget(contextTokens: number | null, since = false): { outputTokens: number; promptChars: number; compact: boolean; lean: boolean } {
+  if (contextTokens === null) return { outputTokens: SUMMARY_MAX_TOKENS, promptChars: Infinity, compact: false, lean: false };
   const outputTokens = Math.min(SUMMARY_MAX_TOKENS, Math.ceil(contextTokens * ANSWER_SHARE));
+  const lean = contextTokens < LEAN_BELOW_TOKENS;
   // the closing line is part of `summaryPrompt`, so it comes out of `promptChars`, not out of this
   // plan 279: the since words count when they'll be sent; the compact prompt never has them
-  const fixed = (full: boolean) => Math.ceil((SYSTEM("en", "2026-01-01", full, full && since).length + LADDER_OVERHEAD_CHARS) / CHARS_PER_TOKEN);
+  const fixed = (full: boolean) => Math.ceil((SYSTEM("en", "2026-01-01", full, full && since, lean).length + LADDER_OVERHEAD_CHARS) / CHARS_PER_TOKEN);
   // the mail comes first: a window that would leave it less than this drops plan 202's extra words
   const compact = contextTokens - outputTokens - fixed(true) - Math.ceil(CLOSING.length / CHARS_PER_TOKEN) < MIN_MAIL_TOKENS;
-  return { outputTokens, promptChars: Math.max(MIN_PROMPT_TOKENS, contextTokens - outputTokens - fixed(!compact)) * CHARS_PER_TOKEN, compact };
+  return { outputTokens, promptChars: Math.max(MIN_PROMPT_TOKENS, contextTokens - outputTokens - fixed(!compact)) * CHARS_PER_TOKEN, compact, lean };
 }
 
 const listed = (name: string, list: readonly string[] | undefined) => (list?.length ? ` ${name}="${attribute(list.join(", "))}"` : "");
@@ -405,12 +416,22 @@ const FLOATING = new RegExp(`(?<![\\p{L}])(?<!every |each |cada |los )(${WEEKDAY
  * the card shows the summary alone.
  */
 function alike(summary: string, since: string): boolean {
-  // a figure the summary lacks ("from Dec 12") is news of its own, however many words they share (Codex's critique of plan 478, 8)
-  const figures = amountsIn(summary);
-  if ([...amountsIn(since)].some((n) => !figures.has(n))) return false;
+  // a figure or a date the summary lacks ("from Dec 12") is news of its own, however many words they share (Codex's
+  // critique of plan 478, 8; code review 8: "Dec 12" beside a summary's "at 12" is still a date it lacks)
+  const figures = amountsIn(summary), dates = datesIn(summary);
+  if ([...amountsIn(since)].some((n) => !figures.has(n)) || [...datesIn(since)].some((d) => !dates.has(d))) return false;
   const a = new Set(words(summary).trim().split(" ")), b = new Set(words(since).trim().split(" "));
   const shared = [...b].filter((w) => a.has(w)).length;
   return shared >= 0.85 * b.size && shared >= 0.75 * a.size;
+}
+
+const MONTH_NAMES = "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|abr|ago|dic";
+const SPANISH_MONTH: Record<string, string> = { ene: "jan", abr: "apr", ago: "aug", dic: "dec", set: "sep" };
+const monthKey = (name: string) => { const m = name.toLowerCase().slice(0, 3); return SPANISH_MONTH[m] ?? m; };
+const DATE = new RegExp(`(?<![\\p{L}\\d])(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:de\\s+)?(${MONTH_NAMES})|(${MONTH_NAMES})\\.?\\s+(\\d{1,2}))(?![\\p{L}\\d])`, "giu");
+/** The calendar days a text names by month and day, as "dec-12": "Dec 12", "12 December", "12 de diciembre". */
+function datesIn(text: string): Set<string> {
+  return new Set([...text.matchAll(DATE)].map((m) => `${monthKey(m[2] ?? m[3]!)}-${Number(m[1] ?? m[4])}`));
 }
 
 /** Plan 279 (Astra review 12): "Monday to Friday" is a schedule, not a day that floats. */
@@ -425,6 +446,16 @@ function sentences(text: string, max: number): string {
   if (flat.length <= max) return flat;
   const fits = flat.slice(0, max).match(/^[\s\S]*[.!?](?=\s|$)/)?.[0];
   return fits && fits.length > max * 0.4 ? fits.trim() : clean(flat, max);
+}
+
+const asks = (kind: string) => kind === "action" || kind === "question";
+/** "Send the report by this week" without "by this week": empty when nothing but the day was said. */
+function withoutFading(text: string): string {
+  const m = FADES.exec(text);
+  if (!m) return text;
+  const before = text.slice(0, m.index).replace(/\s+(?:by|before|until|on|from|for|para|antes de(?:l)?|hasta|desde|el|la)\s*$/iu, "");
+  const out = `${before}${text.slice(m.index + m[0].length)}`.replace(/\s+([?.!,;])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s,;]+|[\s,;]+$/g, "");
+  return out.split(" ").length >= 2 ? withoutFading(out) : "";
 }
 
 /**
@@ -458,7 +489,7 @@ export function summarizeTask(input: SummarizeInput): StructuredTask<Wire, Threa
   // plan 279: what changed is asked only with messages marked new, and never of the compact prompt
   const since = !input.compact && input.thread.some((m) => m.isNew);
   return {
-    system: SYSTEM(input.language, input.today, !input.compact, since),
+    system: SYSTEM(input.language, input.today, !input.compact, since, input.lean === true),
     // plan 291: the same all day for one language (today's date is at its end), and the worker drains back to back
     cache: true,
     prompt: summaryPrompt(input),
@@ -484,7 +515,8 @@ export function summarizeTask(input: SummarizeInput): StructuredTask<Wire, Threa
         .map((i) => ({ kind: i.kind, text: clean(i.text, ITEM_MAX_CHARS).replace(/\n/g, " "), message: i.message, ...(isDay(i.due) ? { due: i.due } : {}), ...(i.kind === "action" && i.byReply === false ? { byReply: false } : {}) }))
         // the same row twice takes one place (Codex's critique of plan 478, 11)
         .filter((i) => {
-          const key = `${i.kind}${words(i.text)}${i.due ?? ""}`;
+          // two people asking the same thing are two rows (Codex's code review 3): the message is part of it
+          const key = `${i.kind}${words(i.text)}${i.due ?? ""}${i.message}`;
           if (!i.text || seen.has(key)) return false;
           seen.add(key);
           return true;
@@ -510,7 +542,9 @@ export function summarizeTask(input: SummarizeInput): StructuredTask<Wire, Threa
         told = true;
         return { ok: false, error: problem };
       }
-      return { ok: true, value: { summary, items: items.filter((i) => !unsupported(i.text, source, amounts)), ...(since ? { since: changed } : {}) } };
+      // an ask whose only fault is a day that fades keeps its row without it: Needs you reads the asks (Codex's code review 4)
+      const fixed = items.map((i) => (asks(i.kind) && FADES.test(i.text) ? { ...i, text: withoutFading(i.text) } : i));
+      return { ok: true, value: { summary, items: fixed.filter((i) => i.text && !unsupported(i.text, source, amounts)), ...(since ? { since: changed } : {}) } };
     },
   };
 }

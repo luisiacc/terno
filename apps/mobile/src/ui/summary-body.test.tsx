@@ -11,11 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * test id and what VoiceOver reads (`accessibilityLabel`), a text its style's weight.
  */
 vi.mock("react-native", () => {
-  type P = { children?: ReactNode; testID?: string; accessibilityLabel?: string; style?: unknown; "aria-hidden"?: boolean };
+  type P = { children?: ReactNode; testID?: string; accessible?: boolean; accessibilityLabel?: string; style?: unknown; "aria-hidden"?: boolean };
   const flat = (s: unknown): Record<string, unknown> => (Array.isArray(s) ? Object.assign({}, ...s.map(flat)) : ((s as Record<string, unknown>) ?? {}));
   return {
     StyleSheet: { create: <T,>(s: T) => s },
-    View: (p: P) => createElement("div", { "data-testid": p.testID, "aria-label": p.accessibilityLabel }, p.children),
+    // VoiceOver reads a label only on a view that groups what's in it (`accessible`): a label without it is never heard
+    View: (p: P) => createElement("div", { "data-testid": p.testID, "aria-label": p.accessible ? p.accessibilityLabel : undefined }, p.children),
     Text: (p: P) => createElement("span", { "data-weight": flat(p.style).fontWeight, "aria-hidden": p["aria-hidden"] }, p.children),
   };
 });

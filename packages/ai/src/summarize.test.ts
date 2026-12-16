@@ -143,7 +143,11 @@ describe("the prompt", () => {
     expect(system).toMatch(/don't repeat its title, day or time unless a later message changed them\. One plain sentence of 25 words at most/);
     expect(system).toMatch(/A second sentence only for four or more messages, a disagreement, or a scam \(the scam first\)/);
     expect(system).toMatch(/A digest \(a newsletter or notice of three or more unrelated topics\) is two or three lines instead, each a sentence of 12 words at most, the most important first/);
-    expect(system).toMatch(/"text": under 10 words.*leave the day out of the words, unless the mail puts the deadline as before or after a day/);
+    expect(system).toMatch(/"text": under 12 words.*never drop a time the mail gives.*leave the day out of the words, unless the mail puts the deadline as before a day/);
+    // a lower bound isn't a deadline (code review 7): it stays in the words, and no day goes to due
+    expect(system).toMatch(/A day it can only start after \("after Dec 17"\) stays in the words, with "due" null/);
+    // a person's own invitation: the day they want the answer by comes first (code review 1)
+    expect(system).toMatch(/is a question, due the day they want the answer by, else the event's day/);
     expect(system).toMatch(/the month's short name and the day \("Dec 17"; in Spanish "17 dic"\)/);
     // the exception comes before the choice rule and the closing line's "every appointment" (Codex's critique 5)
     expect(system).toMatch(/A calendar invitation is answered by the calendar, and this comes before every other rule: its own Yes \/ No \/ Maybe, its join link and its reschedule link ask nothing/);
@@ -167,7 +171,8 @@ describe("the prompt", () => {
     }
     expect(cards.find((c) => c.summary.includes("ferry"))!.summary.split("\n")).toHaveLength(3);
     // the invitation: no row for its buttons or its event, the sender's own request kept
-    expect(cards.find((c) => c.summary.includes("Priya"))!.items).toEqual([{ kind: "action", text: "Read the two shortlisted CVs before the sync", message: "m1", due: "2026-04-15", byReply: false }]);
+    // ("before the sync" has no day of its own: null, as the rule says, code review 7)
+    expect(cards.find((c) => c.summary.includes("Priya"))!.items).toEqual([{ kind: "action", text: "Read the two shortlisted CVs before the sync", message: "m1", due: null, byReply: false }]);
   });
 
   it("plan 202: a window too small for who has to act gets version 6's one rule, and its budget counts the shorter prompt", () => {
@@ -182,9 +187,23 @@ describe("the prompt", () => {
     expect(prompt).not.toMatch(/who wrote that message/);
   });
 
+  it("plan 478 (Codex's code review 6): a window under 16k tokens gets the three core worked cards, so the mail keeps its room", () => {
+    expect(summaryBudget(8192).lean).toBe(true);
+    expect(summaryBudget(16_384).lean).toBe(false);
+    expect(summaryBudget(null).lean).toBe(false);
+    const lean = summarizeTask(input(undefined, { lean: true })).system;
+    expect(lean.match(/Card: \{"items":/g)).toHaveLength(3);
+    expect(lean).toMatch(/Three cards done well/);
+    expect(lean).toContain("Priya invited you");
+    expect(lean).toContain("billing@vidal-legal-pay.example");
+    // the room it leaves at 8,192: no less than version 11's full prompt left, less 10%
+    expect(summaryBudget(8192).promptChars).toBeGreaterThan(10_872 * 0.9);
+  });
+
   it("plan 202: the closing line comes out of what the serialized prompt may use, counted once", () => {
     // the system prompt and the ladder's overhead are fixed; `promptChars` is all the rest, closing line included
-    const system = summarizeTask(input()).system.length;
+    // (an 8,192 window is a small one: the three core worked cards, plan 478)
+    const system = summarizeTask(input(undefined, { lean: true })).system.length;
     // a window the full prompt fits in (version 11's is too long for 4,096, which now gets the compact one)
     expect(summaryBudget(8192).compact).toBe(false);
     expect(summaryBudget(8192).promptChars).toBe((8192 - Math.ceil(8192 * 0.3) - Math.ceil((system + 1000) / 4)) * 4);
@@ -277,6 +296,14 @@ describe("the prompt", () => {
     it("plan 478 (Codex's critique 8): a figure the summary lacks is news of its own, however many words they share", async () => {
       const summary = "Ana moved the board review to Dec 19 at 10 in London.";
       const since = "Ana moved the board review from Dec 12 to Dec 19 at 10 in London.";
+      await expect(ask([{ summary, items: [], since }]).run).resolves.toMatchObject({ since });
+    });
+
+    it.each([
+      ["Ana moved the project kickoff in London to Dec 19 at 12.", "Ana moved the project kickoff in London from Dec 12 to Dec 19 at 12."],
+      ["Ana moved the project kickoff in London to Jan 19.", "Ana moved the project kickoff in London from Dec 19 to Jan 19."],
+      ["Ana movió la reunión al 19 de enero.", "Ana movió la reunión del 19 de diciembre al 19 de enero."],
+    ])("plan 478 (Codex's code review 8): a date the summary lacks keeps the since, even when its numbers are there: %s", async (summary, since) => {
       await expect(ask([{ summary, items: [], since }]).run).resolves.toMatchObject({ since });
     });
 
@@ -477,13 +504,30 @@ describe("what comes back", () => {
     });
 
     it("told once: a row that still fails goes and the rest stands, so a card is never lost to a check", async () => {
-      const bad = wire({ summary: "The second invoice is due 6 March.", items: [{ kind: "action", text: "Pay it today", message: "m1" }, { kind: "date", text: "The total is 1,250", message: "m1" }] });
+      const bad = wire({ summary: "The second invoice is due 6 March.", items: [{ kind: "date", text: "Due today", message: "m1" }, { kind: "date", text: "The total is 1,250", message: "m1" }] });
       const { run, t } = ask([bad, bad]);
       const r = await run;
       expect(t.requests).toHaveLength(2);
       expect(r.summary).toBe("The second invoice is due 6 March.");
       expect(r.items.map((i) => i.text)).toEqual(["The total is 1,250"]);
     });
+  });
+
+  it.each([
+    ["Send the report this week", "Send the report"],
+    ["Pay it by tomorrow", "Pay it"],
+    ["¿Te parece si lo cerramos esta semana?", "¿Te parece si lo cerramos?"],
+    ["Enviar el informe para mañana", "Enviar el informe"],
+  ])("plan 478 (Codex's code review 4): an ask still saying a day that fades after the repair keeps its row without it: %s", async (text, kept) => {
+    const bad = wire({ summary: "Ana wrote.", items: [{ kind: "action", text, message: "m1" }] });
+    const t = scripted(() => bad);
+    expect((await createAi(config(), { transport: t }).summarize(input())).items.map((i) => i.text)).toEqual([kept]);
+  });
+
+  it("plan 478 (Codex's code review 3): two people asking the same thing are two rows", async () => {
+    const thread = [{ label: "m1", from: "Ana", date: "2026-11-01", own: false, text: "Can you review my draft?" }, { label: "m2", from: "Bob", date: "2026-11-02", own: false, text: "Can you review my draft?" }];
+    const t = scripted(() => wire({ items: [{ kind: "question", text: "Can you review my draft?", message: "m1" }, { kind: "question", text: "Can you review my draft?", message: "m2" }] }));
+    expect((await createAi(config(), { transport: t }).summarize(input("x", { thread }))).items.map((i) => i.message)).toEqual(["m1", "m2"]);
   });
 
   it("an empty summary goes to the repair turn, and an unknown kind too", async () => {

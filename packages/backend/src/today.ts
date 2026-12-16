@@ -131,7 +131,15 @@ const dayBefore = (day: string, days: number): string => {
   return todayKey(new Date(y!, m! - 1, d! - days).getTime());
 };
 
-const firstSentence = (text: string): string => (/^.*?[.!?](?:\s|$)/su.exec(text)?.[0] ?? text).trim().slice(0, SUMMARY_LINE_CHARS);
+/**
+ * What a summary leads with, for What matters' and People's one line: its first sentence; a digest's first line, whole
+ * (plan 478: its lines are its sentences, the most important first, and "U.S. banks cut fees." isn't "U.S.").
+ */
+export function summaryLead(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lead = lines.length >= 2 ? lines[0]! : (/^.*?[.!?](?:\s|$)/su.exec(text)?.[0] ?? text);
+  return lead.trim().slice(0, SUMMARY_LINE_CHARS);
+}
 
 /** Plan 161: the page in time order, newest first, as its dates read: not the order the model's batches came back in. */
 const newestFirst = (items: readonly DigestItem[]): DigestItem[] => [...items].sort((a, b) => b.lastDate - a.lastDate || b.threadId - a.threadId);
@@ -1072,7 +1080,7 @@ export class TodayService {
     // plan 211: a summary isn't shown for an account with AI off
     if (!sources || sources.stamp !== row.sourceStamp || !this.b.gate.ai(sources.accountId)) return {};
     const body = JSON.parse(row.bodyJson) as { summary?: string };
-    return body.summary ? { summary: firstSentence(body.summary) } : {};
+    return body.summary ? { summary: summaryLead(body.summary) } : {};
   }
 
   /** What the row and the page show. Without the digest: what's automated, kept fresh behind the list, which never waits for it. */

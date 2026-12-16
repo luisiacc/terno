@@ -137,8 +137,9 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
   const lines = summaryLines(text);
   // in this view only: the summary itself (and Copy) keeps every item. Plan 476: nor a date row the screen already
   // shows, by the lines above or by every text the card can show (so both views keep the same rows)
-  const tasks = said.map((s) => s.text);
-  const items = all.filter((i) => (!ASKED.has(i.kind) || !repeatsItem(i.text, tasks)) && !shownElsewhere(i, said));
+  // a dated to-do is said by a line of its own day only: its day may be nowhere else (plan 478, Codex's code review 2)
+  const saidAlready = (i: AiSummaryItem) => repeatsItem(i.text, said.filter((s) => !i.due || s.day === i.due).map((s) => s.text));
+  const items = all.filter((i) => (!ASKED.has(i.kind) || !saidAlready(i)) && !shownElsewhere(i, said));
   const place = replyPlace(items.filter(offersReply).length);
   // plan 476: two rows listed get a marker each, hung in the inset so every row's words keep the paragraph's edge
   const listed = items.length >= 2;
@@ -147,7 +148,7 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
   // the page. Only while it's really here: a click away blurs with the control still in place
   const block = useRef<HTMLDivElement>(null);
   const hadFocus = useRef(false);
-  const rows = `${place}|${items.map((i) => `${i.messageId}:${i.kind}:${i.text}`).join("|")}`;
+  const rows = `${place}|${items.map((i) => `${i.messageId}:${i.kind}:${i.text}:${i.due ?? ""}`).join("|")}`;
   useLayoutEffect(() => {
     if (!hadFocus.current || document.activeElement !== document.body) return;
     const card = block.current?.closest<HTMLElement>("[data-testid=summary-block]");
@@ -196,7 +197,7 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
           )}
           {items.length > 0 && (
             <ul className={cn("mt-2 max-w-(--read-max)", listed ? "list-disc space-y-1.5 marker:text-muted-foreground" : "list-none")} data-testid="summary-items" data-listed={listed || undefined}>
-              {items.map((item) => <Item key={`${item.messageId}:${item.kind}:${item.text}`} item={item} from={messages.find((m) => m.id === item.messageId)} source={messageSource(messages, item.messageId, mine)} reply={place === "row" && offersReply(item)} />)}
+              {items.map((item) => <Item key={`${item.messageId}:${item.kind}:${item.text}:${item.due ?? ""}`} item={item} from={messages.find((m) => m.id === item.messageId)} source={messageSource(messages, item.messageId, mine)} reply={place === "row" && offersReply(item)} />)}
             </ul>
           )}
           {place === "list" && <div className="mt-1.5"><SummaryReply testId="summary-reply" /></div>}

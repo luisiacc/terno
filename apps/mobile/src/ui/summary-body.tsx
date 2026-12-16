@@ -39,7 +39,7 @@ export function SummaryBody({ summary, messages = [], still = false }: { summary
       {rows.length > 0 && (
         <View style={styles.rows}>
           {rows.map((item) => (
-            <Row key={`${item.messageId}:${item.kind}:${item.text}`} item={item} marked={marked} />
+            <Row key={`${item.messageId}:${item.kind}:${item.text}:${item.due ?? ""}`} item={item} marked={marked} />
           ))}
         </View>
       )}

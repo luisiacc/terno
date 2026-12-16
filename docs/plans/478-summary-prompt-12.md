@@ -90,3 +90,20 @@ Codex (`codex exec -s read-only`) on the plan, 12 points, all taken:
 10. **The phone's rows follow the desktop's order**: `newFirst` moved to `@terno/client/summary-rows` with the day words, and the reader passes its messages. The render test checks VoiceOver's label, the markers, the lines, a since's order and a stored decision row.
 11. **The repeat exemption:** asks and dated rows are exempt in both prompts' answers (the compact prompt still asks for no repeats; keeping an ask it repeats costs nothing). The same row twice now takes one place, so a seventh distinct ask isn't pushed out; a question from the reader's own message still goes. The two tests that expected a repeated ask to go now test a repeated waiting row, and the fake's summary leaves its asks to their rows, as the prompt asks.
 12. **The eval:** the prompt 11 runs were made before any code changed (their own validator); prompt 12's with its own. The judge now sees each message's recipients and list flag (it judges whose an ask is); both versions are judged by the same judge, on the ids both have. Asks lost or gained in either run are read by hand.
+
+## Revisions after the Codex code review
+
+Codex on the two commits, 12 findings; 11 fixed, each with a regression test that fails without it, and one declined:
+
+1. **A friend's invitation with its own reply-by day** ("Can you come Dec 19? Let me know by Dec 12") was due the event's day: the question is due the day they want the answer by, else the event's day.
+2. **The desktop hid a dated to-do behind a reader's line of another day** (plan 210's match compares words only): with prompt 12 its day was then nowhere. A dated to-do is hidden only by a line of its own day.
+3. **Two people asking the same thing** were deduplicated into one row: the cited message is part of the key.
+4. **An ask with a day that fades** ("Send the report this week") went with its row after the repair, which could take a conversation out of Needs you: an action or question keeps its row without the fading words ("Send the report"); other rows still go. The prompt says a fading day is left out, a condition kept.
+5. **Rows of one message differing only by day** shared a React key on both clients (and the desktop's focus signature): the day is part of it.
+6. **Prompt 12's system prompt is 35% longer** (9,395 → 12,656 characters), which took about 30% of an 8k window's room for mail. A window under 16k tokens now gets the three worked cards that teach the most (the lease, the invitation, the scam) and keeps over 90% of version 11's room; `summaryBudget` says `lean`, the backend passes it as it does `compact`.
+7. **"After Dec 17" isn't a deadline**: a day something can only start after stays in the words with `due` null (it would otherwise read "overdue" on its first allowed day). The invitation example's "before the sync" now has `due` null, as the rule for "before the meeting" says.
+8. **A since lost to a date the summary lacked** when its numbers appeared there as other things ("from Dec 12" beside "at 12"): `alike` compares calendar dates ("Dec 12", "12 de diciembre") as well as figures.
+9. **Copy kept "by Thursday" as it was**: only a date in the words ("Dec 17") stands in for Copy's date; a weekday doesn't.
+10. **What matters' and People's line cut a digest at its first period** ("U.S."): a digest's line is its first line, whole (`summaryLead`).
+11. *Declined:* **the phone's digest lines are three selectable texts**, not one run. Each is one fact, selected alone; one run can't hang a marker beside each wrapped line.
+12. **Tests that didn't test their claim**: the e2e now measures a digest's lines against real rows' words in the page, and the phone test's view only exposes a label VoiceOver would read (`accessible`).

@@ -100,7 +100,7 @@ function readerOf(sources: SummarySources, own: ReadonlySet<string>): SummaryRea
 }
 
 /** What goes to the model, and which message each label stands for. */
-async function assemble(store: MailStore, sources: SummarySources, contextTokens: number | null, since: number | null): Promise<{ subject: string; thread: ThreadText[]; reader: SummaryReader; labels: Map<string, number>; compact: boolean; since: number | null }> {
+async function assemble(store: MailStore, sources: SummarySources, contextTokens: number | null, since: number | null): Promise<{ subject: string; thread: ThreadText[]; reader: SummaryReader; labels: Map<string, number>; compact: boolean; lean: boolean; since: number | null }> {
   const messages = sources.messages.filter((m) => !m.trash && !m.spam);
   // an alias shows up as the address their own mail came from
   const own = new Set([...sources.ownEmails, ...sources.messages.filter((m) => m.own).map((m) => m.fromEmail.trim().toLowerCase())]);
@@ -113,7 +113,7 @@ async function assemble(store: MailStore, sources: SummarySources, contextTokens
   const plain = summaryBudget(contextTokens);
   const withSince = since === null ? plain : summaryBudget(contextTokens, true);
   if (withSince.compact && !plain.compact) since = null;
-  const { promptChars: room, compact } = since === null ? plain : withSince;
+  const { promptChars: room, compact, lean } = since === null ? plain : withSince;
   const newestLimit = Math.min(NEWEST_TOKENS * CHARS_PER_TOKEN, Math.floor(room * 0.6));
   const otherLimit = Math.min(OTHER_TOKENS * CHARS_PER_TOKEN, Math.floor((room * 0.3) / Math.max(1, others.length)));
   const last = messages[messages.length - 1]!;
@@ -145,7 +145,7 @@ async function assemble(store: MailStore, sources: SummarySources, contextTokens
     labels.set(label, Number(t.label.slice(1)));
     return { ...t, label };
   });
-  return { subject, thread, reader, labels, compact, since: asked ? since : null };
+  return { subject, thread, reader, labels, compact, lean, since: asked ? since : null };
 }
 
 async function sha256(text: string): Promise<string> {
@@ -473,11 +473,11 @@ export class SummaryWorker {
     const signal = AbortSignal.any([o.signal, this.cleared.signal]);
     const ai = o.ai ?? (await this.host.forTask({ foreground: o.foreground }));
     const identity = await (this.host.promptIdentity?.() ?? localIdentity(store));
-    const { subject, thread, reader, labels, compact, since } = await assemble(store, withIdentity(sources, identity), ai.contextTokens, o.since);
+    const { subject, thread, reader, labels, compact, lean, since } = await assemble(store, withIdentity(sources, identity), ai.contextTokens, o.since);
     // the shorter prompt is another prompt: a window that grows asks again (plan 202). Plan 279 (Codex review 5): which
     // messages were sent, by id, and where what's new starts: relabelled m1, m2, the same words from other messages
     // would reuse rows and a since naming messages that aren't there
-    const contentHash = await sha256(JSON.stringify({ subject, thread, reader, compact, ids: [...labels.values()], since }));
+    const contentHash = await sha256(JSON.stringify({ subject, thread, reader, compact, lean, ids: [...labels.values()], since }));
     const language = await this.readerLanguage();
     const base = { threadId: sources.threadId, stamp: sources.stamp, expectThrough: row?.throughMessageId ?? null, now: this.host.now(), clearGeneration };
     if (!o.again && reusable(row, { contentHash, language, ai })) {
@@ -487,7 +487,7 @@ export class SummaryWorker {
     }
     // plan 211: the last look before anything leaves (the limiter may have held it)
     if (signal.aborted || !this.host.allowed(sources.accountId)) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-    const result = await ai.summarize({ subject, thread, reader, language, today: day(this.host.now()), outputTokens: summaryBudget(ai.contextTokens).outputTokens, compact }, signal, o.priority);
+    const result = await ai.summarize({ subject, thread, reader, language, today: day(this.host.now()), outputTokens: summaryBudget(ai.contextTokens).outputTokens, compact, lean }, signal, o.priority);
     // the provider answered (plan 362), by hand too: one that ends an outage lets what waited go
     if (this.retry.answered(sources.threadId)) this.wake();
     // a late answer after a cancel, a clear, or the setting going off: nothing is written

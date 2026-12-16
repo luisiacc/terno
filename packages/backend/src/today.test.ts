@@ -13,6 +13,7 @@ import type { IncomingMessage } from "@terno/store";
 import { msg, threadOf } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { summaryLead } from "./today";
 
 const NOW = new Date(2026, 10, 5, 9).getTime();
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -1264,5 +1265,13 @@ describe("a space (plan 326)", () => {
     const asked = t.model.reqs.length;
     await t.client.call("today.digest", { accounts: [t.account.id] });
     expect(t.model.reqs.length).toBe(asked);
+  });
+});
+
+describe("plan 478: what a summary leads with on What matters' and People's line", () => {
+  it("its first sentence; a digest's first line whole, whatever its periods; a break with nothing after it isn't a digest", () => {
+    expect(summaryLead("Ana moved the signing to Mar 19. You said you'd bring the deposit.")).toBe("Ana moved the signing to Mar 19.");
+    expect(summaryLead("U.S. banks cut fees for small accounts\nThe library reopens.\nThe market moves.")).toBe("U.S. banks cut fees for small accounts");
+    expect(summaryLead("Ana moved the signing.\n")).toBe("Ana moved the signing.");
   });
 });

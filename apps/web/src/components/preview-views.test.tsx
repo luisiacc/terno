@@ -147,6 +147,15 @@ describe("the summary card", () => {
     expect(host.querySelector("[data-testid=summary-text]")!.tagName).toBe("P");
   });
 
+  it("plan 478 (Codex's code review 2): a dated to-do is hidden only by a line of its own day; another day's line leaves it", async () => {
+    const d = day(5), other = day(9);
+    const summary = card([{ kind: "action", text: "Send Jess the script", due: d.key }]);
+    await draw(<SummaryCardView summary={summary} messages={one} said={[{ text: "Send Jess the script", shown: `Due ${other.words} · Send Jess the script`, day: other.key }]} open mine={[]} />);
+    expect(host.querySelectorAll("[data-testid=summary-item]").length).toBe(1);
+    await draw(<SummaryCardView summary={summary} messages={one} said={[{ text: "Send Jess the script", shown: `Due ${d.words} · Send Jess the script`, day: d.key }]} open mine={[]} />);
+    expect(host.querySelector("[data-testid=summary-items]")).toBeNull();
+  });
+
   it("a date row the line above already shows is hidden, and comes back when the line isn't shown", async () => {
     const d = day(20);
     const summary = card([{ kind: "date", text: "Discovery meeting with Tristin Spruill", due: d.key }]);

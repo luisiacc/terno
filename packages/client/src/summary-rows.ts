@@ -98,6 +98,12 @@ export function namesDay(text: string, due: string, now = Date.now()): boolean {
   return away >= 1 && away < 7 && words.some((w) => calendarNames().weekdays[at.getDay()]!.includes(w));
 }
 
+/** The text gives this day as a date ("Dec 17", "17 de diciembre"), which stays true on any day it's read. */
+function namesDate(text: string, due: string): boolean {
+  const at = new Date(`${due}T12:00:00`);
+  return !Number.isNaN(at.getTime()) && datePairs(wordsOf(text)).some((d) => d.day === at.getDate() && d.month === at.getMonth());
+}
+
 /** Plan 279's panel: a day (YYYY-MM-DD) before today's, in the reader's own calendar. */
 export function overdue(due: string | undefined, now = Date.now()): boolean {
   if (!due) return false;
@@ -142,13 +148,13 @@ export function newFirst<I extends Pick<AiSummaryItem, "messageId">>(items: read
 
 /**
  * Plan 478 (Codex's critique 3): a row's day for text that leaves the card, as a date that stays true ("Dec 17"), never
- * "by Friday"; none when the row's words already name it. The day lives in `due` alone once prompt 12 leaves it out of
- * the words.
+ * "by Friday"; none when the row's words already give it as a date ("by Thursday" doesn't: pasted next week it means
+ * another day, Codex's code review 9). The day lives in `due` alone once prompt 12 leaves it out of the words.
  */
 export function dueDate(item: Pick<AiSummaryItem, "due" | "text">, now = Date.now()): string | null {
   if (!item.due) return null;
   const at = new Date(`${item.due}T12:00:00`);
-  if (Number.isNaN(at.getTime()) || namesDay(item.text, item.due, now)) return null;
+  if (Number.isNaN(at.getTime()) || namesDate(item.text, item.due)) return null;
   return dayDate(at.getTime(), now);
 }
 
