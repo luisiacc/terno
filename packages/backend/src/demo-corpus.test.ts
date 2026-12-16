@@ -9,14 +9,15 @@ import { DEMO_CORPUS_DIR, readCorpusSources } from "@terno/mock-data/corpus-node
 import { afterAll, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { corpusRevisionProblem, DEMO_CORPUS_REVISION_KEY, demoEditionOf, seedDemo } from "./demo";
+import { seedDemoCalendar } from "./demo-calendar";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterAll(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
-function backend() {
+function backend(now = Date.now) {
   const dir = mkdtempSync(join(tmpdir(), "terno-demo-corpus-"));
-  const b = new Backend({ dbPath: join(dir, "u.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false });
+  const b = new Backend({ dbPath: join(dir, "u.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, now });
   cleanups.push(async () => {
     await b.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -34,9 +35,10 @@ it("keeps every message its own row and every written thread one thread (no id r
 });
 
 it("seeds as the demo does: its rule, its record and revision (plan 329), and his mail in Sent on the accounts he wrote from", async () => {
-  const b = backend();
+  const b = backend(() => Date.UTC(2026, 9, 22, 16)); // demoai
   expect(await seedDemo(b.store, { mailbox: () => ({ dataset, rule: manifest!.rule, learningSender: manifest!.learningSender, revision }) })).toBe(true);
   expect(await demoEditionOf(b.store)).toBe("corpus");
+  await seedDemoCalendar(b);
   expect(await b.store.settings.get<string | null>(DEMO_CORPUS_REVISION_KEY, null)).toBe(revision);
   // the window hears it from its own backend (the site's pictures check it there), an agent never does
   const heard = async (origin: "renderer" | "mcp") => {
@@ -44,6 +46,15 @@ it("seeds as the demo does: its rule, its record and revision (plan 329), and hi
     b.connect(server, { clientId: origin, origin });
     const client = new RpcClient(c);
     try {
+      if (origin === "renderer") {
+        const { calendars } = await client.call("calendar.state", {});
+        const week = await client.call("calendar.range", { fromMs: Date.UTC(2026, 9, 19), toMs: Date.UTC(2026, 9, 26) });
+        expect(calendars.map((c) => c.name).sort()).toEqual(["Freelance", "iCloud"]);
+        for (const c of calendars) {
+          expect(c).toMatchObject({ visible: true, writable: true, source: "local" });
+          expect(week.some((e) => e.calendarId === c.id)).toBe(true);
+        }
+      }
       return (await client.call("app.bootstrap", {})).demoCorpus;
     } finally {
       client.close();

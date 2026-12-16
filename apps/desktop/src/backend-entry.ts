@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Backend, chooseCloud, cloudConfig, DemoContactPhotos, startStandIn, type StandIn, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCode, seedDemoFiles, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
+import { Backend, chooseCloud, cloudConfig, DemoContactPhotos, startStandIn, type StandIn, demoEditionOf, demoSeedProblem, openNodeMailbox, nodeStore, parseGoogleClients, parseOAuthClients, seedDemo, seedDemoCalendar, seedDemoCode, seedDemoFiles, seedDemoSince, type LegacySecretReader, type SecretCipher } from "@terno/backend";
 import { devAiKeys } from "@terno/core";
 import { GATE_OPEN } from "@terno/core/mailbox";
 import { classifyOpenError, diskFree, mailboxBytes, mailboxSchema, migrateHeadroom, nodePlatform, removeOldBackups, SCHEMA_VERSION, SqlMailStore } from "@terno/db";
@@ -279,6 +279,9 @@ async function initialize(msg: Extract<MainToBackend, { type: "init" }>, signal:
       console.error(`[demo] ${partial}`);
       throw new Error(partial);
     }
+    // Plan 476: both dev demos, including profiles whose mailbox was prepared before Calendar.
+    if (msg.dev && msg.demo) await seedDemoCalendar(backend);
+    if (signal.aborted) return;
     // `pnpm dev:demo`: a fresh verification code every launch, to try the list's code chip (plan 72); not in smokes
     if (demoCodeWanted(msg)) await seedDemoCode(backend.store, Date.now());
     if (signal.aborted) return;
