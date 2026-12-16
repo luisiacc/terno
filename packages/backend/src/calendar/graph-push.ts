@@ -93,13 +93,39 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
     return api.update(remoteId, bodyOf(row, cal, false), signal);
   };
 
+  /** an event made before under this transaction id, found in the calendar around the row's time */
+  const madeBefore = async (cal: CalendarRecord, row: EventRecord, tx: string): Promise<GraphEvent | null> => {
+    const from = instantOf(row.start), to = instantOf(row.end);
+    if (from === null || to === null) return null;
+    let link: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const r = await api.view(cal.remoteId!, link ? { link, signal } : { window: { start: new Date(from - DAY_MS).toISOString(), end: new Date(to + DAY_MS).toISOString() }, signal });
+      // an occurrence of a series made so carries its series' id: the series is what was made
+      const hit = r.items.find((g) => g.transactionId === tx && typeof g.id === "string");
+      if (hit) return hit.type === "occurrence" || hit.type === "exception" ? (typeof hit.seriesMasterId === "string" ? read(hit.seriesMasterId) : null) : hit;
+      if (!r.next) return null;
+      link = r.next;
+    }
+    return null;
+  };
+
   const send = async (cal: CalendarRecord, row: EventRecord, c: SendContext): Promise<GraphEvent> => {
     if (row.remoteId && row.etag !== null) return update(row, cal, row.remoteId, row.etag, c);
     if (row.recurrenceId === "") {
-      const made = await api.create(cal.remoteId!, { ...bodyOf(row, cal, true), transactionId: transactionOf(row) }, signal);
-      // a retry of one whose answer was lost, changed here since: the row as it is now goes over what was made
-      if (c.again && !c.retried && typeof made.id === "string") return update(row, cal, made.id, null, { ...c, forced: true });
-      return made;
+      const tx = transactionOf(row);
+      // a retry of one whose answer was lost: looked for first by its transactionId (an event's own property), since
+      // what Graph answers a repeated one isn't documented. Unchanged here since, Outlook's copy is the answer; changed,
+      // the row as it is now goes over it
+      const found = c.again ? await madeBefore(cal, row, tx) : null;
+      if (found) return c.retried ? found : update(row, cal, found.id!, null, { ...c, forced: true });
+      try {
+        return await api.create(cal.remoteId!, { ...bodyOf(row, cal, true), transactionId: tx }, signal);
+      } catch (error) {
+        // refused as a repeat after all (made between the look and the create): what was made is read back
+        const again = failure(error) === "conflict" ? await madeBefore(cal, row, tx) : null;
+        if (!again) throw error;
+        return update(row, cal, again.id!, null, { ...c, forced: true });
+      }
     }
     // an occurrence of a series made here, changed on its own before its occurrences were read: found among the
     // series' instances by its original start
