@@ -59,6 +59,54 @@ describe("the shared editing logic (plan 475)", () => {
     expect(f.calls.find(([m]) => m === "calendar.delete")?.[1]).toEqual({ id: 7, occurrenceKey: "20270301T090000Z", scope: "this" });
   });
 
+  describe("an occurrence found for a series reached with none (Astra's verification of the phone tab's fixes, #1)", () => {
+    const at = (day: number) => `2027-03-${String(day).padStart(2, "0")}T09:00`;
+    const keyOf = (day: number) => `202703${String(day).padStart(2, "0")}T090000Z`;
+    /** E7, weekly from March 1 (as another device made it): each occurrence read in its own times, as the backend does */
+    function weekly() {
+      const series = view(7, { rrule: "FREQ=WEEKLY", repeat: { freq: "weekly", interval: 1 }, start: { kind: "zoned", local: at(1), zone: "UTC" }, end: { kind: "zoned", local: at(1).replace("T09", "T10"), zone: "UTC" } });
+      const occurrence = (key: string | undefined) => {
+        const day = key ? Number(key.slice(6, 8)) : 1;
+        return { ...series, start: { kind: "zoned" as const, local: at(day), zone: "UTC" }, end: { kind: "zoned" as const, local: at(day).replace("T09", "T10"), zone: "UTC" } };
+      };
+      const range = (p: { fromMs: number; toMs: number }) =>
+        [1, 8, 15, 22].map((d): CalendarInstance => ({ eventId: 7, occurrenceKey: keyOf(d), calendarId: 1, startMs: Date.UTC(2027, 2, d, 9), endMs: Date.UTC(2027, 2, d, 10), allDay: false, title: "E7", location: null, status: "confirmed", myAnswer: null, busy: true, recurring: true })).filter((i) => i.startMs >= p.fromMs && i.startMs < p.toMs);
+      return { series, occurrence, range };
+    }
+
+    it("made weekly from an earlier day while one day's is open: the fields are that day's, and Only this one renames it there, never moves it onto the first", async () => {
+      const w = weekly();
+      let made = false;
+      const f = fixture({
+        "calendar.event": (p: { occurrenceKey?: string }) => (made ? w.occurrence(p.occurrenceKey) : view(7, { start: { kind: "zoned", local: at(8), zone: "UTC" }, end: { kind: "zoned", local: at(8).replace("T09", "T10"), zone: "UTC" } })),
+        "calendar.range": w.range,
+        "calendar.save": (p: { draft: { title: string } }) => ({ event: { ...w.occurrence(keyOf(8)), title: p.draft.title }, undo: "s", occurrenceKey: keyOf(8) }),
+      });
+      await f.edit.openInstance({ eventId: 7, occurrenceKey: "", recurring: false, startMs: Date.UTC(2027, 2, 8, 9) });
+      made = true;
+      await f.edit.rereadOpen();
+      expect(f.editing.get().editing).toMatchObject({ recurring: true, occurrenceKey: keyOf(8), draft: { start: { local: at(8) } } });
+      f.edit.edit({ title: "Renamed" });
+      await f.edit.saveEditing();
+      await f.edit.answerScope("this");
+      expect(f.calls.find(([m]) => m === "calendar.save")?.[1]).toMatchObject({ id: 7, occurrenceKey: keyOf(8), scope: "this", draft: { title: "Renamed", start: { local: at(8) }, end: { local: at(8).replace("T09", "T10") } } });
+    });
+
+    it("opened, or moved, from a list read before it was made repeating: the occurrence shown there, so Only this one can be done", async () => {
+      const w = weekly();
+      const f = fixture({ "calendar.event": (p: { occurrenceKey?: string }) => w.occurrence(p.occurrenceKey), "calendar.range": w.range, "calendar.save": () => ({ event: w.occurrence(keyOf(15)), undo: "s", occurrenceKey: keyOf(15) }) });
+      // (the list still has it as one event, on the 15th)
+      const stale: CalendarInstance = { eventId: 7, occurrenceKey: "", calendarId: 1, startMs: Date.UTC(2027, 2, 15, 9), endMs: Date.UTC(2027, 2, 15, 10), allDay: false, title: "E7", location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false };
+      await f.edit.openInstance(stale);
+      expect(f.editing.get().editing).toMatchObject({ recurring: true, occurrenceKey: keyOf(15), draft: { start: { local: at(15) } } });
+      f.edit.closeEditing();
+      await f.edit.retime(stale, Date.UTC(2027, 2, 15, 11), Date.UTC(2027, 2, 15, 12));
+      expect(f.editing.get().scopeAsk).toEqual({ action: "save" });
+      await f.edit.answerScope("this");
+      expect(f.calls.find(([m]) => m === "calendar.save")?.[1]).toMatchObject({ id: 7, occurrenceKey: keyOf(15), scope: "this", draft: { start: { local: "2027-03-15T11:00" } } });
+    });
+  });
+
   it("one that stopped repeating elsewhere no longer asks", async () => {
     let event = view(7, { rrule: "FREQ=WEEKLY" });
     const f = fixture({ "calendar.event": () => event });

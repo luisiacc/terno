@@ -30,6 +30,9 @@ export interface Editing {
   session: number;
 }
 
+/** An opened event, where it sits: its occurrence (in its own times) and whether it's one of a series here. */
+type Placed = Pick<Editing, "recurring" | "occurrenceKey"> & { event: CalendarEventView };
+
 /** A repeating event's change or delete waits on which occurrences it reaches (asked where the event shows). */
 export type ScopeAsk = { action: "save" | "delete" } | { action: "tell"; scope?: CalendarScope };
 
@@ -62,7 +65,8 @@ export interface EditingHost {
 
 export interface CalendarEditing {
   defaultCalendarId(): number | null;
-  openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring">): Promise<void>;
+  /** (`startMs`: where it was shown, so one a stale list had as no occurrence opens as the occurrence there) */
+  openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring"> & { startMs?: number }): Promise<void>;
   newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId">): Promise<boolean>;
   /** the draft changed (a field typed): nothing saved yet */
   edit(patch: Partial<CalendarEventDraft>): void;
@@ -116,6 +120,16 @@ const trimmed = (d: CalendarEventDraft): CalendarEventDraft => ({ ...d, title: d
  * or a file, isn't a change: Astra's review of stage 5's phone tab, #6).
  */
 const savedDraftOf = (e: CalendarEventView): CalendarEventDraft => trimmed(draftOf(e));
+
+/**
+ * The draft after the event was read again: a field the user left as it was (`now` as `was`) follows the event (`next`);
+ * one they changed stays theirs (round 3 #4: a title typed never keeps a guest list another window changed).
+ */
+function merged(was: CalendarEventDraft, next: CalendarEventDraft, now: CalendarEventDraft): CalendarEventDraft {
+  const base = was as unknown as Record<string, unknown>, after = next as unknown as Record<string, unknown>, typed = now as unknown as Record<string, unknown>;
+  const keys = new Set([...Object.keys(base), ...Object.keys(after), ...Object.keys(typed)]);
+  return Object.fromEntries([...keys].map((k) => [k, JSON.stringify(typed[k] ?? null) === JSON.stringify(base[k] ?? null) ? after[k] : typed[k]]).filter(([, v]) => v !== undefined)) as unknown as CalendarEventDraft;
+}
 
 /**
  * What an opening holds that isn't saved yet (a new event: only once it has a title). An event Terno can't change holds
@@ -280,38 +294,44 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   const rereadNow = async (session: number): Promise<void> => {
     const editing = get().editing;
     if (!editing?.event || editing.session !== session) return;
-    const fresh = await host.rpc.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
-    const place = fresh && (await placeOf(editing, fresh));
+    const read = await host.rpc.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
+    // (the occurrence that was open, by its time: the fields it brings are its own, never the series' first's)
+    const place = read && (await placed(read, editing.occurrenceKey, instantOfTime(editing.event.start, host.zone())));
     set((s) => {
-      if (!fresh || s.editing?.session !== session || s.editing.event !== editing.event) return {};
-      const base = draftOf(editing.event!) as unknown as Record<string, unknown>;
-      const next = draftOf(fresh) as unknown as Record<string, unknown>;
-      const now = s.editing.draft as unknown as Record<string, unknown>;
-      const keys = new Set([...Object.keys(base), ...Object.keys(next), ...Object.keys(now)]);
-      const merged = Object.fromEntries([...keys].map((k) => [k, JSON.stringify(now[k] ?? null) === JSON.stringify(base[k] ?? null) ? next[k] : now[k]]).filter(([, v]) => v !== undefined));
-      return { editing: { ...s.editing, ...place, event: fresh, draft: merged as unknown as CalendarEventDraft } };
+      if (!place || s.editing?.session !== session || s.editing.event !== editing.event) return {};
+      return { editing: { ...s.editing, ...place, draft: merged(draftOf(editing.event!), draftOf(place.event), s.editing.draft) } };
     });
   };
 
   /**
-   * The open event's place in a series, as it is now (Astra's review of stage 5's phone tab, #1): one made repeating
-   * elsewhere since it was opened asks which occurrences a change reaches (on the occurrence that was open, found by its
-   * time), and one that stopped repeating no longer asks. A whole series is never changed or deleted unasked.
+   * An event as an opening shows it, and its place in a series (Astra's review of stage 5's phone tab, #1, and the
+   * verification of it): a series reached with no occurrence (made repeating elsewhere since it was opened, or opened from
+   * a list read before that) is shown as its occurrence nearest `near` (the time that was shown), read in that occurrence's
+   * own times, so "Only this one" changes the one that was open, never moves it onto the series' first. One that isn't
+   * in a series asks nothing. None found: the question still comes, and "this one" is refused rather than reach them all.
    */
-  const placeOf = async (was: Editing, fresh: CalendarEventView): Promise<Pick<Editing, "recurring" | "occurrenceKey">> => {
-    const recurring = inSeries(fresh);
-    if (recurring === was.recurring) return { recurring, occurrenceKey: was.occurrenceKey };
-    if (!recurring) return { recurring, occurrenceKey: fresh.recurrenceId === "" ? null : was.occurrenceKey };
-    if (was.occurrenceKey !== null || !fresh.rrule || !was.event) return { recurring, occurrenceKey: was.occurrenceKey };
-    const at = instantOfTime(was.event.start, host.zone());
+  const placed = async (read: CalendarEventView, key: string | null, near: number | null): Promise<Placed> => {
+    const recurring = inSeries(read);
+    if (!recurring) return { event: read, recurring, occurrenceKey: read.recurrenceId === "" ? null : key };
+    if (key !== null || !read.rrule || near === null) return { event: read, recurring, occurrenceKey: key };
     try {
-      const near = await host.rpc.call("calendar.range", { fromMs: at - DAY_MS, toMs: at + DAY_MS, calendarIds: [fresh.calendarId] });
-      const nearest = near.filter((i) => i.eventId === fresh.id).sort((a, b) => Math.abs(a.startMs - at) - Math.abs(b.startMs - at))[0];
-      return { recurring, occurrenceKey: nearest?.occurrenceKey ?? null };
+      const around = await host.rpc.call("calendar.range", { fromMs: near - DAY_MS, toMs: near + DAY_MS, calendarIds: [read.calendarId] });
+      const nearest = around.filter((i) => i.eventId === read.id).sort((a, b) => Math.abs(a.startMs - near) - Math.abs(b.startMs - near))[0];
+      const one = nearest && (await host.rpc.call("calendar.event", { id: read.id, occurrenceKey: nearest.occurrenceKey }));
+      return one ? { event: one, recurring: inSeries(one), occurrenceKey: nearest.occurrenceKey } : { event: read, recurring, occurrenceKey: null };
     } catch {
-      // (not found: the question still comes, and "this one" is refused by the backend rather than reach them all)
-      return { recurring, occurrenceKey: null };
+      return { event: read, recurring, occurrenceKey: null };
     }
+  };
+
+  /**
+   * An instance shown (in a list read before the event changed, perhaps) as its opening shows it: a series' occurrence by
+   * its key, or, when the list had it as no occurrence, the one at the time it was shown.
+   */
+  const placedInstance = async (i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring"> & { startMs?: number }) => {
+    const key = i.recurring ? i.occurrenceKey : null;
+    const read = await host.rpc.call("calendar.event", { id: i.eventId, occurrenceKey: key ?? undefined });
+    return read ? placed(read, key, i.startMs ?? instantOfTime(read.start, host.zone())) : null;
   };
 
   const deleteEditing = async (scope?: CalendarScope, tell?: boolean): Promise<void> => {
@@ -356,12 +376,13 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
     async openInstance(i) {
       host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
-      const event = await host.rpc.call("calendar.event", { id: i.eventId, occurrenceKey: i.recurring ? i.occurrenceKey : undefined });
-      if (!event) return;
+      const place = await placedInstance(i);
+      if (!place) return;
       // another was opened meanwhile
       const sel = host.shown.get().selected;
       if (sel?.eventId !== i.eventId || sel.occurrenceKey !== i.occurrenceKey) return;
-      set({ editing: { event, occurrenceKey: i.recurring ? i.occurrenceKey : null, recurring: inSeries(event), draft: draftOf(event), fresh: false, session: ++sessions }, scopeAsk: null });
+      if (place.occurrenceKey !== null && place.occurrenceKey !== i.occurrenceKey) host.engine.select({ eventId: i.eventId, occurrenceKey: place.occurrenceKey });
+      set({ editing: { ...place, draft: draftOf(place.event), fresh: false, session: ++sessions }, scopeAsk: null });
     },
 
     async newEvent(span, fields = {}) {
@@ -396,15 +417,15 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     },
 
     async retime(i, startMs, endMs) {
-      const event = await host.rpc.call("calendar.event", { id: i.eventId, occurrenceKey: i.recurring ? i.occurrenceKey : undefined });
-      if (!event || !event.writable) return;
+      const place = await placedInstance(i);
+      if (!place?.event.writable) return;
+      const { event, occurrenceKey, recurring } = place;
       const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
       const draft: CalendarEventDraft = event.allDay
         ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
         : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, zone), zone } };
-      const recurring = inSeries(event);
-      host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
-      set({ editing: { event, occurrenceKey: i.recurring ? i.occurrenceKey : null, recurring, draft, fresh: false, session: ++sessions }, scopeAsk: null });
+      host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
+      set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session: ++sessions }, scopeAsk: null });
       await saveEditing();
     },
 
