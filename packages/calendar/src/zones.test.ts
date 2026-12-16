@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WINDOWS_ZONES, ianaFromWindows, isValidZone, resolveZone } from "./zones";
+import { WINDOWS_ZONES, ianaFromWindows, isValidZone, resolveZone, windowsFromIana } from "./zones";
 
 describe("Windows zones → IANA", () => {
   it("every zone in the table is one the runtime knows", () => {
@@ -23,5 +23,11 @@ describe("Windows zones → IANA", () => {
     expect(resolveZone("EST")).toBeNull();
     expect(resolveZone("")).toBeNull();
     expect(isValidZone("Europe/Barcelona")).toBe(false);
+  });
+
+  it("windowsFromIana gives back each golden mapping, and nothing for a zone that isn't one (plan 475 stage 3)", () => {
+    for (const w of WINDOWS_ZONES) expect(ianaFromWindows(windowsFromIana(ianaFromWindows(w)!)!), w).toBe(ianaFromWindows(w));
+    expect(windowsFromIana("Europe/Paris")).toBe("Romance Standard Time");
+    expect(windowsFromIana("Europe/Madrid")).toBeNull();
   });
 });

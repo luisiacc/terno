@@ -148,12 +148,24 @@ const WINDOWS_TO_IANA: Readonly<Record<string, string>> = {
 
 const BY_LOWER = new Map(Object.entries(WINDOWS_TO_IANA).map(([k, v]) => [k.toLowerCase(), v]));
 
+const FROM_IANA = new Map<string, string>();
+for (const [windows, iana] of Object.entries(WINDOWS_TO_IANA)) if (!FROM_IANA.has(iana)) FROM_IANA.set(iana, windows);
+FROM_IANA.set("UTC", "UTC");
+
 /** Every Windows id the table knows (for tests and a provider's settings). */
 export const WINDOWS_ZONES: readonly string[] = Object.keys(WINDOWS_TO_IANA);
 
 /** A Windows zone id's IANA zone (ignoring case and outer spaces); null when the table doesn't have it. */
 export function ianaFromWindows(id: string): string | null {
   return BY_LOWER.get(id.trim().toLowerCase()) ?? null;
+}
+
+/**
+ * The Windows id of an IANA zone that is its golden mapping (Graph's writes name zones this way); null for a zone the
+ * table doesn't hold as one, which a writer sends as UTC instead.
+ */
+export function windowsFromIana(zone: string): string | null {
+  return FROM_IANA.get(zone) ?? null;
 }
 
 /** Whether the runtime knows `zone` as a region (an IANA name or UTC; never an abbreviation like "EST"). */
