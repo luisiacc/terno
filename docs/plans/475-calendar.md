@@ -644,3 +644,44 @@ Astra reviewed Outlook's writes and the shared push (12 findings; four reproduce
 10. **A lost create is looked for where each version was sent**, so one moved since is still found. A repeat Graph refuses that can't be found is kept as a Terno event, never left as a conflict with no Outlook copy.
 11. **A recurring Outlook invitation answered here shows its answer:** the series it was answered in is remembered (bounded, by account and UID), and the card reads the answer from its occurrences.
 12. **A delete in a long series reads its family once**, not once per occurrence.
+
+
+## Stage 5 as built: the phone Calendar tab (2026-12-16)
+
+The phone runs the backend engine itself, so `CalendarService` and the `calendar.*` RPCs were already there. This stage adds the tab, its event sheet, Settings → Calendar and alerts as local notifications. Terno-calendar device sync (Pro) is not built yet.
+
+- **Shared with the desktop, not copied.** The inspector's editing logic, its field rules and the Calendar's words moved to `@terno/client` (`calendar/editing`, `calendar/draft`, `calendar/format`). The desktop's inspector runs on them unchanged, and its tests pass as they were. The phone's model (`apps/mobile/src/lib/calendar.ts`) is one engine and one editing per connection, so another mailbox's events are never shown.
+- **The tab** shows only while Settings → Calendar is on, on this device (`calendarEnabled`), between Mail and Ask. If Calendar is turned off while the tab is in front, the app goes back to What matters.
+  - While the tab is in front (its event sheet included), the engine reads and listens, and `calendar.showing` keeps connected calendars current. Leaving undoes both; nothing runs on the other tabs.
+  - The bar's title is the month, with the day shown under it, and opens Month (as Mail's title opens its menu). The bar's buttons are New event and the settings avatar only: with a third, iOS folds them into a ⋯ beside a wide title. Under the bar is the week strip holding the day shown: a day tapped shows it, and a swipe moves a week. A Today pill appears beside List and Day when another day is shown.
+  - **List** comes first: the desktop's List, from the day shown on, each day with events under its heading. Declined and cancelled events are struck through. **Day** shows the day's hours, with an all-day band, events side by side where they overlap, and a now line on today. A swipe on Day moves a day, and an empty hour tapped starts an event on the half hour.
+  - **Month** is a menu sheet from the bar's title, with the previous and next month beside its name: six weeks with a dot under each busy day, read for those weeks alone. A day tapped there is shown.
+  - The now line ticks once a minute, and the strip's Today moves at midnight, both only while the tab is in front.
+  - A space's accounts limit which calendars are read, as on the desktop.
+- **The event sheet** is a page sheet over the tab, in the phone's grouped look. Title and Location; All day, Starts and Ends (iOS's compact pickers; Android's dialogs); Repeat, Calendar and Alert, each opening its choices inline under it (one open at a time), because iOS presents one modal at a time and the app's menu sheet can't rise over this page sheet; guests' answers, read only; Notes; Delete event.
+  - Fields are saved as they're left, a switch or a choice at once, and a time once its wheel has rested (700 ms). Each save says so with the exact Undo (`said`, felt as `haptic.act`).
+  - A repeating event asks Only this one or All, and the whole of an invited event asks whether to tell its guests. Both questions come at the top of the sheet, scrolled into sight. While a question waits, or something typed isn't saved, the sheet can't be pulled away: pulling saves first, as the X does.
+  - An event Terno can't change says why, in the desktop's words (`calendar.providerReadonly` or `calendar.refused.readonly`), and its fields are read only. One changed in its provider after an edit here shows Keep mine or Use Google's (`calendar.resolve`).
+  - Guests and invitations are not edited on the phone; the desktop does that.
+- **Settings → Calendar** has Use Calendar, this device's own, and while it's on, each calendar with its colour, its provider or Read only under its name, and a switch to show it (`calendar.updateCalendar`). Connecting accounts, naming and importing stay on the desktop.
+- **Alerts as local notifications** (iOS):
+  - As the app goes behind other apps, `calendar.handOff` gives the next alerts: at most 48 of iOS's 64, never splitting one moment, as their notifications would say them now (the notifications switch and preview hiding apply). The lifecycle module posts each at its time, replacing any earlier hand-off and nothing else. Once all are posted, `calendar.handed` stops the backend's timer and a relaunch from saying them again.
+  - As the app returns, what's still waiting is taken back and `calendar.takeBack` counts what iOS showed as said.
+  - A phone suspended mid-hand-off says one alert twice at worst, never loses one. Nothing polls.
+  - A tap opens the Calendar on the alert's day while Calendar is on here, else the app.
+- **Tests:**
+  - backend `service.test.ts` (hand-off, relaunch, a late timer, take-back, the cap's tie, notifications off and preview);
+  - `host/calendar-alerts.test.ts`, `notice-target.test.ts`, `notice-open.test.ts`, `notices.test.ts`;
+  - `lib/calendar.test.ts` (running and stopping, scope, List's rows, swipes, Month's dots, the now line, the read-only reason);
+  - `client/calendar/draft.test.ts` and `format.test.ts`.
+  - Each behaviour was mutation-checked. The screens themselves are glue over these, checked by eye in a Release simulator build.
+- **Hermes has no `Intl.DateTimeFormat.formatRange`.** The week's title, an event's times and a free stretch crashed the tab on the phone. `formatSpan` in `client/calendar/format.ts` uses the runtime's range where there is one (the desktop's words are unchanged) and otherwise joins the two ends with a dash, or gives one when both read the same.
+- **Seen in the Release simulator build** (sample mailbox), light and dark: the Settings row (Off) and Settings → Calendar with two calendars; no tab while off, the tab once on; an empty List, then List with an event under Today; Day with the event, the hours and the now line; New event (title focused, saved, the title becomes Event); the inline Alert choices; the saved snack with Undo; Delete event; the X; Month with a dot under the busy day, and a day tapped there moving the strip and showing Today.
+- **Open:**
+  - Terno-calendar device sync (Pro).
+  - Not seen on the device: an alert delivered as a notification while the app is away, the swipes, the read-only line and the conflict question (the sample mailbox has no provider calendars).
+  - Android posts no alerts yet: its lifecycle module has no scheduled notifications.
+  - The hand-off holds no background-task assertion; a phone suspended mid-way says one alert twice at worst.
+  - "Open the email" for an event made from mail isn't on the phone; the reader isn't in the Calendar's stack.
+  - Settings' own menu sheets may meet the same one-modal limit under the settings page sheet; worth checking separately.
+  - No Codex review or UI rating yet for this stage.
