@@ -17,10 +17,11 @@ function fakes(o: { pending?: string[]; refuse?: string } = {}) {
   const posted: PostedNotice[] = [];
   let pending = [...(o.pending ?? [])];
   const port = {
+    // (as iOS: one posted under an id still waiting replaces it)
     post: vi.fn(async (n: PostedNotice) => {
       if (n.id === o.refuse) throw new Error("refused");
       posted.push(n);
-      pending.push(n.id);
+      pending = [...pending.filter((id) => id !== n.id), n.id];
     }),
     pending: vi.fn(async () => pending),
     removePending: vi.fn((ids: string[]) => void (pending = pending.filter((id) => !ids.includes(id)))),
@@ -139,5 +140,46 @@ describe("the Calendar's alerts behind other apps (plan 475 stage 5)", () => {
     await Promise.all([left, back]);
     expect(f.calls.map(([m]) => m)).toEqual(["calendar.handOff", "calendar.handed", "calendar.takeBack"]);
     expect(f.pending()).toEqual([]);
+  });
+
+  it("a change heard while the first hand-off is still posting brings another after it, never lost (Astra's verification of the phone tab's fixes, #5)", async () => {
+    const f = fakes();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const post = f.port.post.getMockImplementation()!;
+    f.port.post.mockImplementationOnce(async (n: PostedNotice) => (await held, post(n)));
+    const alerts = calendarAlerts(f.port, { open: () => f.rpc as never, opened: async () => f.rpc as never });
+    const left = alerts.left();
+    await vi.waitFor(() => expect(f.port.post).toHaveBeenCalled());
+    f.changed();
+    release();
+    await left;
+    await alerts.left().then(() => alerts.back());
+    // the first, the one the change brought, and the second leave's
+    expect(f.calls.filter(([m]) => m === "calendar.handOff")).toHaveLength(3);
+  });
+
+  it("a hand-off replacing another keeps in iOS what's still to come: suspended before it posts, nothing still to come is missing (Astra's verification of the phone tab's fixes, #6)", async () => {
+    const f = fakes({ pending: ["calendar-1-a-10", "calendar-gone", "other-1"] });
+    // (suspended: iOS never answers the first post)
+    f.port.post.mockImplementation(() => new Promise<void>(() => {}));
+    const alerts = calendarAlerts(f.port, { open: () => f.rpc as never, opened: async () => f.rpc as never });
+    void alerts.left();
+    await vi.waitFor(() => expect(f.port.post).toHaveBeenCalled());
+    expect(f.pending()).toEqual(["calendar-1-a-10", "other-1"]);
+  });
+
+  it("a check behind other apps ending, on a launch that never went behind others: the alerts are handed, and a change after that hands them again; a hand-off that doesn't end in time lets the check end", async () => {
+    const f = fakes();
+    const alerts = calendarAlerts(f.port, { open: () => f.rpc as never, opened: async () => f.rpc as never });
+    expect(await alerts.checked(5000)).toBe(true);
+    expect(f.calls.map(([m]) => m)).toEqual(["calendar.handOff", "calendar.handed"]);
+    expect(f.listening()).toBe(1);
+    f.changed();
+    await alerts.back();
+    expect(f.calls.filter(([m]) => m === "calendar.handOff")).toHaveLength(2);
+    // (iOS slow to take them: the check's time runs out first)
+    f.port.post.mockImplementation(() => new Promise<void>(() => {}));
+    expect(await alerts.checked(10)).toBe(false);
   });
 });

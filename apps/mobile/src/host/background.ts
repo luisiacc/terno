@@ -27,6 +27,11 @@ export interface BackgroundDeps {
   opened(): Promise<{ which: Which; mailbox: CheckedMailbox } | null>;
   /** what the check said is with iOS (its notifications posted, the badge written), waited for up to `withinMs` */
   posted(withinMs: number): Promise<boolean>;
+  /**
+   * Plan 475 stage 5: the Calendar's alerts handed to iOS as the check left the calendar, waited for up to `withinMs` (a
+   * cold launch for a refresh never went behind other apps, where they're handed otherwise)
+   */
+  alerts(withinMs: number): Promise<boolean>;
   /** the monotonic clock (performance.now) */
   now(): number;
   /** the wall clock (Date.now): how long ago iOS granted the refresh */
@@ -125,6 +130,9 @@ export function backgroundChecks(port: Pick<LifecyclePort, "schedule" | "cancel"
         if (deps.active()) return done(id, true);
         if (deps.now() >= until) return done(id, false);
         const { finished } = await open.mailbox.check(until, stop.signal);
+        // an event the check brought or moved alerts from iOS too, before iOS hears the check is over (Astra's verification
+        // of the phone tab's fixes, #6); not once iOS has ended the task
+        if (!stop.signal.aborted) await deps.alerts(Math.max(POST_MS, until - deps.now())).catch(failed("alerts not handed"));
         if (stop.signal.aborted) return;
         const posted = await deps.posted(Math.max(POST_MS, until - deps.now()));
         done(id, finished && posted);

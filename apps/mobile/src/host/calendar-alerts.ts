@@ -9,9 +9,11 @@ import type { NoticeData } from "./notices";
  * is polled. As the app leaves, the backend hands over the alerts coming due (`calendar.handOff`), each is given to iOS
  * for its moment, and the backend hears which iOS has (`calendar.handed`: suspended before that, it says them itself, so
  * one is said twice at worst, never lost). While it's away, a change to the calendar (a check behind other apps brought or
- * moved an event) hands them over again. As it comes back, once the backend is ready, those still waiting are taken away
- * and the backend says them itself (`calendar.takeBack`), counting what iOS showed meanwhile as said. Plain TS over the
- * module's port, tested under Node.
+ * moved an event) hands them over again, and so does a check behind other apps as it ends (a cold launch for one never
+ * went behind others: it starts listening there). A hand-off replaces the last one in place: what's still to come stays
+ * with iOS throughout. As it comes back, once the backend is ready, those still waiting are taken away and the backend
+ * says them itself (`calendar.takeBack`), counting what iOS showed meanwhile as said. Plain TS over the module's port,
+ * tested under Node.
  */
 
 /** iOS keeps 64 waiting notifications for an app: the rest is room for anything else that waits */
@@ -30,8 +32,13 @@ export interface CalendarAlertsDeps {
 }
 
 export interface CalendarAlerts {
-  /** the app went behind other apps: what's coming due is iOS's to show */
+  /** the app went behind other apps: what's coming due is iOS's to show, and stays so as the calendar changes */
   left(): Promise<void>;
+  /**
+   * A check behind other apps is ending (iOS's refresh, warm or cold): what it brought or moved is iOS's too, within
+   * `withinMs` of the refresh's time. True when handed in time.
+   */
+  checked(withinMs: number): Promise<boolean>;
   /** the app is in front again: the alerts are the backend's again */
   back(): Promise<void>;
 }
@@ -55,8 +62,12 @@ export function calendarAlerts(port: Pick<LifecyclePort, "post" | "pending" | "r
 
   const handOff = async (rpc: RpcLike) => {
     const { alerts } = await rpc.call("calendar.handOff", { max: ALERTS_HANDED });
-    // a hand-off before this one (a relaunch, a change while away) is replaced, never added to
-    await takeAway();
+    // a hand-off before this one (a relaunch, a change while away) is replaced, never added to: what it had that this one
+    // leaves out goes; the rest is posted again under the same ids, which iOS replaces in place, so a phone suspended
+    // mid-way never leaves an alert still to come with no one to show it (Astra's verification of the phone tab's fixes, #6)
+    const kept = new Set(alerts.map((a) => a.id));
+    const gone = (await port.pending()).filter((id) => id.startsWith(PREFIX) && !kept.has(id));
+    if (gone.length) port.removePending(gone);
     let posted = 0;
     for (const a of alerts) {
       const text = noticeText(a.notice);
@@ -67,23 +78,39 @@ export function calendarAlerts(port: Pick<LifecyclePort, "post" | "pending" | "r
     if (posted && posted === alerts.length) await rpc.call("calendar.handed", { alerts: alerts.map(({ id, at }) => ({ id, at })) });
   };
 
+  /**
+   * Behind other apps: the calendar's changes are heard first, then the alerts are handed off, so one made while that
+   * hand-off reads or posts brings another after it (Astra's verification of the phone tab's fixes, #5). Changes that
+   * arrive together bring one.
+   */
+  const behind = async () => {
+    const rpc = deps.open();
+    if (!rpc) return;
+    away?.();
+    const off = rpc.on("calendar", () => {
+      if (again) return;
+      again = true;
+      void inTurn(async () => {
+        again = false;
+        if (away === off) await handOff(rpc);
+      });
+    });
+    away = off;
+    await handOff(rpc);
+  };
+
   return {
-    left: () =>
-      inTurn(async () => {
-        const rpc = deps.open();
-        if (!rpc) return;
-        await handOff(rpc);
-        // an event a check behind other apps brought or moved is iOS's too (Astra's review of stage 5's phone tab, #8)
-        away?.();
-        away = rpc.on("calendar", () => {
-          if (again) return;
-          again = true;
-          void inTurn(async () => {
-            again = false;
-            if (away) await handOff(rpc);
-          });
-        });
-      }),
+    left: () => inTurn(behind),
+    checked: (withinMs) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), withinMs)));
+      let handed = false;
+      const work = inTurn(async () => {
+        await behind();
+        handed = true;
+      }).then(() => handed);
+      return Promise.race([work, late]).finally(() => clearTimeout(timer));
+    },
     back: () =>
       inTurn(async () => {
         away?.();
