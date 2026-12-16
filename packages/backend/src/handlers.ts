@@ -1195,6 +1195,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.undo": ({ token }) => b.calendar.undo(token),
     "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
+    "calendar.importFile": ({ accountId, assetId }) => b.calendar.importFile(accountId, assetId),
     "calendar.export": ({ id }) => b.calendar.exportIcs(id),
     /** Plan 96: what Unsubscribe would do here, read when the menu opens (no network). */
     "unsubscribe.find": ({ threadId }) => findUnsubscribe(store, threadId),

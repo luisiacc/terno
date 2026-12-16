@@ -1312,6 +1312,8 @@ export const contract = {
   "calendar.updateCalendar": m<import("../calendar").CalendarInfo>()(z.object({ id, name: z.string().trim().min(1).max(200).optional(), color: z.string().max(32).nullable().optional(), visible: z.boolean().optional() })),
   /** plan 475: an .ics file's events added to a calendar (bounded); what was added and skipped */
   "calendar.import": m<{ added: number; skipped: number }>()(z.object({ calendarId: id, ics: z.string().max(5 * 1024 * 1024) }), { timeoutMs: 60_000 }),
+  /** plan 475: a message's calendar file added to the account's own calendar (else the first that takes events) */
+  "calendar.importFile": m<{ added: number; skipped: number; calendar: string }>()(assetRequest, { timeoutMs: 60_000 }),
   /** plan 475: an event as an .ics file */
   "calendar.export": m<{ filename: string; ics: string }>()(z.object({ id })),
 

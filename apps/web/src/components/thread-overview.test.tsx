@@ -4,8 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ retry: vi.fn(async (_args: unknown) => {}), download: vi.fn(async (_accountId: number, _ref: unknown) => {}), open: vi.fn(async (_accountId: number, _ref: unknown) => "opened" as const) }));
-vi.mock("~/rpc/connection", () => ({ client: { call: (method: string, args: unknown) => (method === "attachments.retry" ? calls.retry(args) : Promise.reject(new Error(method))) } }));
+const calls = vi.hoisted(() => ({ retry: vi.fn(async (_args: unknown) => {}), download: vi.fn(async (_accountId: number, _ref: unknown) => {}), open: vi.fn(async (_accountId: number, _ref: unknown) => "opened" as const), importFile: vi.fn(async (_args: unknown) => ({ added: 1, skipped: 0, calendar: "Mine" })) }));
+vi.mock("~/rpc/connection", () => ({ client: { call: (method: string, args: unknown) => (method === "attachments.retry" ? calls.retry(args) : method === "calendar.importFile" ? calls.importFile(args) : Promise.reject(new Error(method))) } }));
 vi.mock("~/lib/attachments", async (original) => ({ ...(await original<typeof import("~/lib/attachments")>()), downloadAttachment: calls.download, openAttachment: calls.open }));
 vi.mock("~/lib/snack", () => ({ snack: Object.assign(vi.fn(), { error: vi.fn() }) }));
 // what each avatar is asked for (icons, a person's), not the icon machinery: that's sender-avatar's own
@@ -233,6 +233,34 @@ describe("ThreadAttachments (plan 177)", () => {
     expect(items().map((i) => i.getAttribute("aria-disabled"))).toEqual(["true", "true"]);
     await close();
     await act(async () => finish());
+  });
+
+  it("plan 475: a calendar file's menu adds it to Calendar while Calendar is on; off, or another file, no such item", async () => {
+    const { setApp } = await import("~/state/app");
+    const ics = { ...file(9, "asset-9", "offsite.ics"), mime: "text/calendar" };
+    const host = await render(<ThreadAttachments messages={[msg({ attachments: [ics] }), msg({ attachments: [file(2, "asset-2")] })]} />);
+    const [cal, pdf] = [...host.querySelectorAll<HTMLButtonElement>("[data-testid=thread-attachment] > button")];
+    const items = () => [...document.querySelectorAll<HTMLElement>("[data-testid=attachment-menu] [role=menuitem]")];
+    const menuOn = async (el: HTMLElement) => {
+      await act(async () => { el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5, button: 2 })); });
+      await vi.waitFor(() => expect(items().length).toBeGreaterThan(0));
+    };
+    const close = async () => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await vi.waitFor(() => expect(items()).toHaveLength(0)); };
+    try {
+      await menuOn(cal!);
+      expect(items().map((i) => i.textContent)).toEqual(["Download"]);
+      await close();
+      act(() => setApp({ settings: { calendarEnabled: true } as never }));
+      await menuOn(pdf!);
+      expect(items().map((i) => i.textContent)).toEqual(["Open", "Download"]);
+      await close();
+      await menuOn(cal!);
+      expect(items().map((i) => i.textContent)).toEqual(["Download", "Add to Calendar"]);
+      await act(async () => items()[1]!.click());
+      expect(calls.importFile).toHaveBeenCalledWith({ accountId: 4, assetId: "asset-9" });
+    } finally {
+      act(() => setApp({ settings: null as never }));
+    }
   });
 
   it("plan 212: a long press picks the file under the finger, not the one a right-click picked before", async () => {
