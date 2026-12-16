@@ -283,6 +283,25 @@ A third Astra pass, over the invitation and Add to Calendar work, returned 12 fi
 
 Known limit, unchanged: a file imported from Settings (up to 5 MiB) is still parsed in one step on the backend. It's a deliberate, rare act the user waits for, but a large file can hold the event loop past the slicer's budget. Moving the parse onto the slicer belongs with stage 2's sync work, which parses provider feeds the same way.
 
+## Revisions after the Astra review, round 4 (2026-12-16)
+
+A fourth Astra pass, over round 3's fixes, returned 12 findings. It found no regression in invitation cards, answering or attachment menus with Calendar off. All 12 are fixed, each with a test that fails without it.
+
+The background work was rebuilt rather than patched (#2, #3, #10, #11). The calendar now follows a **conversation**, not a read. A conversation waits once however often it's read (at most 64 wait; past that the longest waiting is let go, and its next read puts it right). When its turn comes, its invitations are read again, so the calendar gets the answer standing at that moment, never a snapshot a later answer replaced. Nothing waits while Calendar is off. Gmail and Outlook conversations are never queued.
+
+1. **A cancellation with no organizer, or addressed only to other people, cancelled the event.** From the mail, a cancellation counts only from the stored event's own organizer, and never one whose attendees leave you out. A cancellation remembered before its event arrived holds only against that same organizer's request, so nobody can cancel another sender's invitation in advance by reusing its UID. That last case was found while writing this round's tests.
+2. **A read that overlapped a change of answer could put the old answer back.** Fixed by the re-read above.
+3. **A full queue lost an answer.** Fixed by the queue above.
+4. **A file import and the mail compared revisions differently.** Both now use SEQUENCE then DTSTAMP, against the revision the row last applied, and an import that wins records its revision.
+5. **An occurrence's cancellation depended on reading order.** Read before its series, it is remembered and leaves that occurrence out when the series comes. Read after a newer series, it changes nothing.
+6. **A deleted moved occurrence came back when its mail was read again.** Deletions are remembered per component (by RECURRENCE-ID).
+7. **Declining a series left its changed occurrences accepted.** An occurrence follows the series' answer until it is answered on its own card.
+8. **A cancellation tied with its request left the event showing.** Ties go to the cancellation, as the card already has it. A newer cancellation of an event that is already cancelled moves its revision on.
+9. **A deleted series with a high-SEQUENCE change never came back.** Each component's deletion is compared with that component alone. A deleted occurrence doesn't hide its slot from a newer series either: only an organizer's cancellation does.
+10. **A write under way when Calendar went off still happened.** A generation, bumped when Calendar goes off and when the backend stops, is checked before each write.
+11. **Stopping the backend closed the database under the queue.** Stopping lets go of what waits and finishes the conversation under way before the store closes.
+12. **The same file imported again counted as added and broke Undo.** The comparison is made after the user's own fields are merged in, with key order ignored.
+
 ## Stage 1 as built (2026-12-16)
 
 - **Accepted invitations on plain IMAP accounts** (`Invitations.followInCalendar` → `CalendarService.fromInvitation`). Accepted or maybe puts the event in the account's Terno calendar, linked to its email. A later revision moves it and sets it back to "needs an answer" unless that revision is answered too. A cancellation cancels it, and a decline marks it. An answer whose send failed leaves it unanswered and never makes one. Trash, Spam, your own copies and accounts that answer through Google's or Microsoft's calendars write nothing. Two changes from revision 9:
