@@ -133,6 +133,35 @@ test.describe("calendar", () => {
       });
     });
 
+    await scenario("notes typed in an event that turns read only meanwhile are kept and said, with Discard what I typed; closing never drops them (Astra's verification of the phone tab's fixes, #3)", async () => {
+      const service = (server.backend as { calendar: { event: (...a: unknown[]) => Promise<Record<string, unknown> | null>; syncChanged: () => Promise<void> } }).calendar;
+      const event = service.event;
+      await events.filter({ hasText: "Design review" }).click();
+      await page.getByTestId("calendar-notes").fill("Bring the slides");
+      // its calendar became one Terno can't change, elsewhere (the event as the backend now reads it), and the calendars changed
+      service.event = async (...a: unknown[]) => {
+        const e = await event.apply(service, a);
+        return e && { ...e, writable: false };
+      };
+      try {
+        await service.syncChanged();
+        const stranded = page.getByTestId("calendar-stranded");
+        await expect(stranded).toContainText("This event can’t be changed here any more");
+        await expect(page.getByTestId("calendar-notes")).toHaveValue("Bring the slides");
+        await page.getByTestId("calendar-inspector-close").click();
+        await expect(stranded).toBeVisible();
+        await shot(page, "calendar-stranded");
+        await axeBothModes(page, "[data-testid=calendar-inspector]");
+        await page.getByTestId("calendar-stranded-discard").click();
+        await expect(stranded).toHaveCount(0);
+        await expect(page.getByTestId("calendar-notes")).toHaveValue("");
+        await page.getByTestId("calendar-inspector-close").click();
+        await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+      } finally {
+        service.event = event;
+      }
+    });
+
     await scenario("guests are saved without being told; Send invitations; a change asks for an update; deleting asks whether to tell them (stage 6)", async () => {
       await events.filter({ hasText: "Design review" }).click();
       await page.getByTestId("calendar-guests-input").click();
