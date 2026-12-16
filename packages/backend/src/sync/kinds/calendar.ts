@@ -1,7 +1,8 @@
+import { parseHlc } from "@terno/cloud-protocol";
 import type { CalendarDeviceConflict, CalendarSyncInfo } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import type { CalendarRecord, CalendarStore, EventInput, EventRecord, MailStore, SyncRecord } from "@terno/store";
+import type { CalendarRecord, CalendarStore, EventInput, EventRecord, MailStore, SyncMirrorWrite, SyncRecord } from "@terno/store";
 import { canonicalJson, normalizeAddress } from "@terno/sync";
 import { ternoCalendarEmail, writeSeries } from "../../calendar/family";
 import type { DevicesCalendar } from "../devices";
@@ -111,11 +112,16 @@ function readRow(v: unknown): Row | null {
   return ok ? (v as unknown as Row) : null;
 }
 
-/** what a revision says, as compared: two tips saying the same are one */
+/**
+ * What a revision says, as compared: two tips saying the same are one. A row's own id (`syncId`) is each device's (one
+ * file imported on two devices makes two), so it never tells two versions apart (Astra's review, 11).
+ */
 type Content = { deleted: true } | { rows: Row[] } | { props: CalProps };
-const contentKey = (c: Content): string => ("deleted" in c ? "-" : "rows" in c ? canonicalJson([...c.rows].sort((a, b) => (a.recurrenceId < b.recurrenceId ? -1 : a.recurrenceId > b.recurrenceId ? 1 : 0))) : canonicalJson(c.props));
+const byRecurrence = (a: Row, b: Row) => (a.recurrenceId < b.recurrenceId ? -1 : a.recurrenceId > b.recurrenceId ? 1 : 0);
+const contentKey = (c: Content): string => ("deleted" in c ? "-" : "rows" in c ? canonicalJson([...c.rows].sort(byRecurrence).map((r) => ({ ...r, syncId: undefined }))) : canonicalJson(c.props));
 
 interface Rev {
+  /** the record's key (its family's prefix and `id`) */
   key: string;
   id: string;
   hlc: string;
@@ -157,21 +163,51 @@ function tipsOf(revs: Iterable<Rev>): Rev[] {
 }
 /** the newest of these (by clock, then id): the same pick on every device */
 const newest = (revs: readonly Rev[]): Rev => revs.reduce((a, b) => (b.hlc > a.hlc || (b.hlc === a.hlc && b.id > a.id) ? b : a));
+/** a record key's family prefix (what's before its revision's id) */
+const prefixOf = (key: string): string => key.slice(0, key.lastIndexOf("|") + 1);
 
 /** a family's tips told apart: two showing (an event's), kept until the person picks */
 interface Conflict {
   mine: string;
   theirs: string;
 }
+/** Keep mine or use theirs, kept until it's done (Astra's review, 4): the revision it writes, made from `from`, saying `pick` */
+interface Resolution {
+  rev: string;
+  from: string[];
+  pick: string;
+}
+
+/** a page's records of a family: as revisions, and as the mirror keeps them */
+interface Incoming {
+  revs: Map<string, Rev>;
+  rows: SyncMirrorWrite[];
+}
 
 const K = {
   seeded: "seeded",
   ack: "ack",
+  /** a family changed here and not recorded yet: `1`; `j` a calendar's own at a first start (the account's wins) */
   dirty: (fam: string) => `d:${fam}`,
   conflict: (fam: string) => `c:${fam}`,
-  /** a superseded revision, and the seq by which every device that acknowledges it has the newer one */
+  /** a pick between two versions, until it's written and shown (Astra's review, 4) */
+  resolving: (fam: string) => `r:${fam}`,
+  /** an event family whose calendar isn't here yet: settled when it comes (Astra's review, 2) */
+  waiting: (fam: string) => `w:${fam}`,
+  /** a superseded revision: the device that made the newer one, and the seq by which every device that acknowledges has it */
   candidate: (kind: string, key: string) => `k:${kind}|${key}`,
 };
+/** a first start's mark of a Terno calendar's own name, colour and zone: recorded only if the account has none (Astra's review, 10) */
+const JOIN = "j";
+
+/** the engine stopped while a change waited its turn: nothing of it was applied or kept (a page comes again; a mark stays) */
+class Stopped extends Error {
+  constructor() {
+    // i18n-ignore: never shown (the pull that stopped is told by the engine's halt)
+    super("calendar sync stopped");
+    this.name = "Stopped";
+  }
+}
 
 export interface CalendarSyncHost {
   /** the store as written underneath any tracking (another device's changes are applied here) */
@@ -182,6 +218,8 @@ export interface CalendarSyncHost {
   members(): string[] | null;
   /** a change to the calendar in turn with the calendar's own */
   write<T>(fn: () => Promise<T>): Promise<T>;
+  /** events another device deleted: an invitation's stay gone here when its mail is read again, as one deleted here does */
+  dismiss(rows: readonly EventRecord[]): Promise<void>;
   /** another device's change was applied, or what's held or conflicting changed: the windows hear it */
   changed(): void;
   now(): number;
@@ -197,9 +235,11 @@ export class CalendarSync implements DevicesCalendar {
   private meta: { acct: string; map: Map<string, string> } | null = null;
   private loading: Promise<void> | null = null;
   /** a pulled slice's revisions, by family, until its flush */
-  private readonly pending = new Map<string, { fam: Fam; revs: Map<string, Rev> }>();
-  /** superseded revisions noted during a pull (each to the device that made the newer one), bounded at its end */
-  private readonly noted = new Map<string, string>();
+  private readonly pending = new Map<string, { fam: Fam } & Incoming>();
+  /** candidates noted since the last pull ended (their seq is that pull's, given when it ends) */
+  private readonly noted = new Set<string>();
+  /** this engine's first pull has ended (a calendar's own, marked at a first start, waits for it) */
+  private pulledOnce = false;
   private brought = false;
   private heldNow: readonly HeldRecord[] = [];
 
@@ -234,15 +274,16 @@ export class CalendarSync implements DevicesCalendar {
     this.engine = engine;
     // read again at each start: a sign-out cleared what was kept, whatever was read before
     this.meta = null;
-    if (!engine) {
-      this.pending.clear();
-      this.noted.clear();
-      this.host.changed();
-      return;
-    }
+    this.pending.clear();
+    this.noted.clear();
+    this.pulledOnce = false;
+    // what an engine held is its own: the next one holds again what it can't send (Astra's review, 8)
+    this.heldNow = [];
+    this.host.changed();
+    if (!engine) return;
     await this.load();
     if (!this.has(K.seeded)) await this.host.write(() => this.seed());
-    void this.host.write(() => this.catchUp()).catch((error: unknown) => this.host.log("warn", "calendar sync: local changes couldn't be recorded", error instanceof Error ? error.name : error));
+    void this.host.write(() => this.catchUp()).catch((error: unknown) => this.failed("calendar sync: local changes couldn't be recorded", error));
   }
 
   held(records: readonly HeldRecord[]): void {
@@ -252,7 +293,13 @@ export class CalendarSync implements DevicesCalendar {
 
   /** a pull finished: this device acknowledges what it brought; superseded revisions every device has are marked gone */
   pulled(): void {
-    void this.afterPull().catch((error: unknown) => this.host.log("warn", "calendar sync: after a pull", error instanceof Error ? error.name : error));
+    const engine = this.engine;
+    if (!engine) return;
+    // what this pull noted is superseded by the seq it ended at (taken now: the next pull's notes aren't this one's)
+    const seq = engine.seq;
+    const settled = [...this.noted];
+    this.noted.clear();
+    void this.afterPull(engine, seq, settled).catch((error: unknown) => this.failed("calendar sync: after a pull", error));
   }
 
   // ───────────────────────────── what the calendar asks ─────────────────────────────
@@ -271,7 +318,7 @@ export class CalendarSync implements DevicesCalendar {
     const touched = async (fams: Fam[], write: () => Promise<unknown>) => {
       if (fams.length) await this.mark(fams);
       const out = await write();
-      if (fams.length && this.engine) void this.host.write(() => this.settle(fams)).catch((error: unknown) => this.host.log("warn", "calendar sync: a change couldn't be recorded", error instanceof Error ? error.name : error));
+      if (fams.length && this.engine) void this.host.write(() => this.settle(fams)).catch((error: unknown) => this.failed("calendar sync: a change couldn't be recorded", error));
       return out;
     };
     const locals = async (): Promise<Map<number, CalendarRecord>> => new Map((await inner.calendars()).filter((c) => c.source === "local").map((c) => [c.id, c]));
@@ -319,35 +366,36 @@ export class CalendarSync implements DevicesCalendar {
     const fam: Fam = { kind: CAL_EVENT_KIND, cal: calendar.syncId, uid };
     const c = this.conflict(fam);
     if (!c) return null;
-    const revs = await this.revisions(fam);
-    const mine = revs.get(c.mine);
-    const theirs = revs.get(c.theirs);
-    if (!mine || !theirs || mine.gone || theirs.gone) return null;
+    const tips = new Map(tipsOf((await this.revisions(fam)).values()).map((t) => [t.id, t]));
+    const mine = tips.get(c.mine);
+    const theirs = tips.get(c.theirs);
+    if (!mine || !theirs) return null;
     return "deleted" in theirs.content ? "deleted" : "deleted" in mine.content ? "deletedHere" : "changed";
   }
 
   /**
-   * Keep mine or use theirs: a revision naming every tip, saying the one picked (in turn with the calendar's writes: the
-   * caller's). Needs syncing to run: the revision is the account's.
+   * Keep mine or use theirs: a revision naming the two shown (and any tip saying the same as either), saying the one
+   * picked, in turn with the calendar's writes (the caller's). A third device's version stays a tip, and is asked about
+   * next (Astra's review, 3). The pick is kept first, so one cut off is finished at the next start (Astra's review, 4).
+   * Needs syncing to run: the revision is the account's.
    */
   async resolve(calendar: CalendarRecord, uid: string, keep: "mine" | "theirs"): Promise<void> {
     const engine = this.engine;
     if (!engine || calendar.source !== "local") throw new RpcError("BAD_REQUEST", L("calendar.deviceConflict.paused"));
     await this.load();
     const fam: Fam = { kind: CAL_EVENT_KIND, cal: calendar.syncId, uid };
-    const c = this.conflict(fam);
-    if (!c) return;
+    if (!this.conflict(fam)) return;
     // what was changed here since is recorded first (it's "mine")
-    if (this.mark$(fam)) await this.record(fam, engine);
+    if (this.dirty(fam)) await this.record(fam, engine);
+    const c = this.conflict(fam);
     const revs = await this.revisions(fam);
-    const tips = tipsOf(revs.values());
-    const now = this.conflict(fam) ?? c;
-    const picked = revs.get(keep === "mine" ? now.mine : now.theirs);
-    if (!picked || picked.gone) return;
-    await engine.writeLocal(CAL_EVENT_KIND, famPrefix(fam) + this.newId(), { value: valueOf(tips.map((t) => t.id), engine.installId, picked.content) });
-    await this.writeMeta([{ k: K.conflict(famId(fam)), v: null }]);
-    // a deletion kept here (the other side was showing), or the other device's version
-    if ((await this.localText(fam)) !== picked.text) await this.apply(fam, picked.content);
+    const mine = c && revs.get(c.mine);
+    const theirs = c && revs.get(c.theirs);
+    if (!mine || !theirs || mine.gone || theirs.gone) return;
+    const from = tipsOf(revs.values()).filter((t) => t.text === mine.text || t.text === theirs.text);
+    const r: Resolution = { rev: this.newId(), from: from.map((t) => t.id), pick: (keep === "mine" ? mine : theirs).id };
+    await this.writeMeta([{ k: K.resolving(famId(fam)), v: JSON.stringify(r) }]);
+    await this.finishResolving(fam, engine, r);
     this.host.changed();
   }
 
@@ -372,48 +420,109 @@ export class CalendarSync implements DevicesCalendar {
     if (rev === null) throw new InvalidRecord();
     this.brought = true;
     const id = famId(parsed.fam);
-    const p = this.pending.get(id) ?? { fam: parsed.fam, revs: new Map<string, Rev>() };
+    const p = this.pending.get(id) ?? { fam: parsed.fam, revs: new Map<string, Rev>(), rows: [] };
     p.revs.set(parsed.rev, rev);
+    p.rows.push({ kind: c.kind, key: c.key, hlc: c.hlc, deleted: false, value: c.value, holds: c.holds });
     this.pending.set(id, p);
-    if (rev.gone) this.noted.delete(K.candidate(c.kind, c.key));
-    // the revisions it was made from are superseded: once every device has this one, they can go
-    else for (const parent of rev.parents) this.noted.set(K.candidate(c.kind, famPrefix(parsed.fam) + parent), rev.by);
   }
 
-  /** a slice's revisions: each family settled (calendars first: an event's calendar is made before it) */
+  /**
+   * A slice's revisions: each family settled and kept in the mirror in one turn of the calendar's writes (calendars first:
+   * an event's calendar is made before it), so a change made here never sees one applied and not kept, and a stop while
+   * the slice waited applies and keeps nothing of it: the engine keeps none of its page either (Astra's review, 1).
+   */
   private async flush(): Promise<void> {
     if (!this.pending.size) return;
+    const engine = this.engine;
     const batch = [...this.pending.values()].sort((a, b) => (a.fam.kind === b.fam.kind ? 0 : a.fam.kind === CAL_KIND ? -1 : 1));
     this.pending.clear();
+    if (!engine) throw new Stopped();
     await this.load();
     await this.host.write(async () => {
-      for (const p of batch) await this.settle([p.fam], p.revs);
+      const settled: (typeof batch)[number][] = [];
+      try {
+        for (const p of batch) {
+          if (engine.stopped || this.engine !== engine) throw new Stopped();
+          await this.settleOne(p.fam, engine, p);
+          settled.push(p);
+        }
+      } finally {
+        // what was settled is kept, also when a stop cut the slice short (a change made here next is made from it)
+        if (settled.length) await this.keep(engine, settled);
+      }
     });
     this.host.changed();
+  }
+
+  /** families brought up to date from the mirror (a change made here, a start, a first pull's end) */
+  private async settle(fams: readonly Fam[]): Promise<void> {
+    for (const fam of fams) {
+      const engine = this.engine;
+      if (!engine) throw new Stopped();
+      await this.settleOne(fam, engine);
+    }
   }
 
   /**
    * A family brought up to date: a change made here and not yet recorded goes first (made from what was showing), then
    * the tips (the mirror's and a slice's own) decide what shows: one, applied; an event's two, told apart (this device's
-   * kept showing); a calendar's two, the newest.
+   * kept showing); a calendar's two, the newest. One that can't be applied is logged and left as it is.
    */
-  private async settle(fams: readonly Fam[], incoming?: ReadonlyMap<string, Rev>): Promise<void> {
-    for (const fam of fams) {
-      const engine = this.engine;
-      if (!engine) return;
-      try {
-        if (this.mark$(fam)) await this.record(fam, engine);
-        const revs = await this.revisions(fam, incoming);
-        await this.decide(fam, tipsOf(revs.values()));
-      } catch (error) {
-        if (!(error instanceof InvalidRecord || (error instanceof RpcError && (error.code === "BAD_REQUEST" || error.code === "NOT_FOUND")))) throw error;
-        this.host.log("warn", `calendar sync: a ${fam.kind} family couldn't be applied`, error.message);
-      }
+  private async settleOne(fam: Fam, engine: RecordsEngine, incoming?: Incoming): Promise<void> {
+    try {
+      await this.bring(fam, engine, incoming);
+    } catch (error) {
+      if (!(error instanceof InvalidRecord || (error instanceof RpcError && (error.code === "BAD_REQUEST" || error.code === "NOT_FOUND")))) throw error;
+      this.host.log("warn", `calendar sync: a ${fam.kind} family couldn't be applied`, error.message);
     }
   }
 
-  private async decide(fam: Fam, tips: readonly Rev[]): Promise<void> {
+  private async bring(fam: Fam, engine: RecordsEngine, incoming?: Incoming): Promise<void> {
     const id = famId(fam);
+    const mark = this.dirty(fam);
+    if (mark === JOIN) {
+      // a calendar's own as this device made it at its first start: the account's wins, if it has one (Astra's review, 10)
+      if (tipsOf((await this.revisions(fam, incoming?.revs)).values()).length) await this.writeMeta([{ k: K.dirty(id), v: null }]);
+      else if (this.pulledOnce) await this.record(fam, engine);
+    } else if (mark) await this.record(fam, engine);
+    const revs = await this.prune(fam, engine, await this.revisions(fam, incoming?.revs));
+    await this.decide(fam, revs);
+    if (fam.kind === CAL_KIND) {
+      // a calendar here now: the events that came before it are shown (Astra's review, 2)
+      if (await this.calendarOf(fam.cal)) for (const waiting of this.waitingOf(fam.cal)) await this.settleOne(waiting, engine);
+    } else {
+      const waits = revs.size > 0 && !(await this.calendarOf(fam.cal));
+      if (waits !== this.has(K.waiting(id))) await this.writeMeta([{ k: K.waiting(id), v: waits ? "1" : null }]);
+    }
+  }
+
+  /**
+   * A slice's records of settled families, kept in the mirror; the revisions they supersede are noted, kept with them so
+   * a quit before the pull ends never loses one (Astra's review, 5); their seq is given when the pull ends (`pulled`)
+   */
+  private async keep(engine: RecordsEngine, settled: readonly ({ fam: Fam } & Incoming)[]): Promise<void> {
+    const writes = new Map<string, string | null>();
+    for (const { fam: { kind }, revs } of settled) for (const r of revs.values()) {
+      if (r.gone) {
+        const k = K.candidate(kind, r.key);
+        this.noted.delete(k);
+        if (this.has(k) || writes.has(k)) writes.set(k, null);
+        continue;
+      }
+      for (const parent of r.parents) {
+        const k = K.candidate(kind, prefixOf(r.key) + parent);
+        if (this.has(k) || writes.has(k)) continue;
+        this.noted.add(k);
+        writes.set(k, JSON.stringify({ by: r.by }));
+      }
+    }
+    await this.writeMeta([...writes].map(([k, v]) => ({ k, v })));
+    await this.host.store.syncRecords.put(engine.acct, settled.flatMap((p) => p.rows), this.host.now());
+  }
+
+  private async decide(fam: Fam, revs: ReadonlyMap<string, Rev>): Promise<void> {
+    const id = famId(fam);
+    const tips = tipsOf(revs.values());
     const had = this.conflict(fam);
     const distinct = new Map<string, Rev[]>();
     for (const t of tips) distinct.set(t.text, [...(distinct.get(t.text) ?? []), t]);
@@ -424,20 +533,30 @@ export class CalendarSync implements DevicesCalendar {
       if ((await this.localText(fam)) !== win.text) await this.apply(fam, win.content);
       return;
     }
-    // two versions: one told apart already keeps its sides while both are still tips
-    const ids = new Set(tips.map((t) => t.id));
-    if (had && ids.has(had.mine) && ids.has(had.theirs)) return;
     const local = await this.localText(fam);
-    const byText = (text: string | null) => (text === null ? [] : (distinct.get(text) ?? []));
-    // mine: what shows here (if it's a tip), else what was mine, else the newest that isn't a deletion
-    const live = tips.filter((t) => !("deleted" in t.content));
-    const mine = newest(byText(local).length ? byText(local) : had && ids.has(had.mine) ? [tips.find((t) => t.id === had.mine)!] : live.length ? live : [...tips]);
-    const others = tips.filter((t) => t.text !== mine.text);
-    const theirs = newest(others.filter((t) => !("deleted" in t.content)).length ? others.filter((t) => !("deleted" in t.content)) : others);
-    // a deletion here against a change elsewhere: the change shows (a deleted event can't show its banner)
+    const ids = new Set(tips.map((t) => t.id));
+    let mine: Rev;
+    let theirs: Rev;
+    const keptMine = had && ids.has(had.mine) ? revs.get(had.mine)! : null;
+    const keptTheirs = had && ids.has(had.theirs) ? revs.get(had.theirs)! : null;
+    if (keptMine && keptTheirs && keptMine.text !== keptTheirs.text) {
+      // told apart already: the same two, whatever changed of what shows
+      mine = keptMine;
+      theirs = keptTheirs;
+    } else {
+      const byText = (text: string | null) => (text === null ? [] : (distinct.get(text) ?? []));
+      // mine: what shows here (if it's a tip), else what was mine, else the newest that isn't a deletion
+      const live = tips.filter((t) => !("deleted" in t.content));
+      mine = newest(byText(local).length ? byText(local) : keptMine ? [keptMine] : live.length ? live : [...tips]);
+      const others = tips.filter((t) => t.text !== mine.text);
+      const othersLive = others.filter((t) => !("deleted" in t.content));
+      theirs = newest(othersLive.length ? othersLive : others);
+    }
+    // a deletion here against a change elsewhere: the change shows (a deleted event can't show its banner), also when it
+    // was deleted here after the two were told apart (Astra's review, 7)
     const showing = "deleted" in mine.content ? theirs : mine;
     if (local !== showing.text) await this.apply(fam, showing.content);
-    await this.writeMeta([{ k: K.conflict(id), v: JSON.stringify({ mine: mine.id, theirs: theirs.id } satisfies Conflict) }]);
+    if (!had || had.mine !== mine.id || had.theirs !== theirs.id) await this.writeMeta([{ k: K.conflict(id), v: JSON.stringify({ mine: mine.id, theirs: theirs.id } satisfies Conflict) }]);
   }
 
   /** a family's revisions: the mirror's, a slice's own over them */
@@ -461,25 +580,58 @@ export class CalendarSync implements DevicesCalendar {
     return out;
   }
 
-  // ───────────────────────────── this device's changes ─────────────────────────────
-
-  /** every Terno family here marked as never synced (an account's first start), before its first pull */
-  private async seed(): Promise<void> {
-    if (this.has(K.seeded)) return;
-    const fams: Fam[] = [];
-    for (const cal of await this.host.store.calendar.calendars()) {
-      if (cal.source !== "local") continue;
-      fams.push({ kind: CAL_KIND, cal: cal.syncId });
-      const uids = new Set((await this.host.store.calendar.eventKeys(cal.id)).map((k) => k.uid));
-      for (const uid of uids) fams.push({ kind: CAL_EVENT_KIND, cal: cal.syncId, uid });
-      await this.host.yieldTurn();
-    }
-    await this.writeMeta([...fams.map((f) => ({ k: K.dirty(famId(f)), v: "1" })), { k: K.seeded, v: "1" }]);
+  /**
+   * A family's history kept bounded here (Astra's review, 12): a superseded revision's marker past its lifetime (the
+   * server has let it go) is forgotten, unless it still names a revision that isn't superseded (it keeps that one from
+   * showing as a tip) or it's still queued to go.
+   */
+  private async prune(fam: Fam, engine: RecordsEngine, revs: Map<string, Rev>): Promise<Map<string, Rev>> {
+    const now = engine.serverNow();
+    const old = [...revs.values()].filter((r) => r.gone && (parseHlc(r.hlc)?.wall ?? now) + GONE_TTL_MS <= now && r.parents.every((p) => revs.get(p)?.gone !== false));
+    if (!old.length) return revs;
+    const queued = new Set((await this.host.store.syncRecords.outbox.queued(engine.acct, old.map((r) => ({ kind: fam.kind, key: r.key })))).map((q) => q.key));
+    const going = old.filter((r) => !queued.has(r.key));
+    if (!going.length) return revs;
+    await this.host.store.syncRecords.forget(engine.acct, going.map((r) => ({ kind: fam.kind, key: r.key })));
+    for (const r of going) revs.delete(r.id);
+    return revs;
   }
 
-  /** what was changed while syncing didn't run (and a first start's families), recorded a slice at a time */
+  // ───────────────────────────── this device's changes ─────────────────────────────
+
+  /**
+   * Every Terno family here marked as never synced (an account's first start), before its first pull. A calendar's own
+   * name, colour and zone are marked to go only if the account has none of it (Astra's review, 10): a device joining
+   * never puts the defaults it made over a calendar named elsewhere.
+   */
+  private async seed(): Promise<void> {
+    if (this.has(K.seeded)) return;
+    const writes: { k: string; v: string }[] = [];
+    for (const cal of await this.host.store.calendar.calendars()) {
+      if (cal.source !== "local") continue;
+      writes.push({ k: K.dirty(famId({ kind: CAL_KIND, cal: cal.syncId })), v: JOIN });
+      const uids = new Set((await this.host.store.calendar.eventKeys(cal.id)).map((k) => k.uid));
+      for (const uid of uids) writes.push({ k: K.dirty(famId({ kind: CAL_EVENT_KIND, cal: cal.syncId, uid })), v: "1" });
+      await this.host.yieldTurn();
+    }
+    await this.writeMeta([...writes, { k: K.seeded, v: "1" }]);
+  }
+
+  /**
+   * At a start: a pick cut off is finished, then what was changed while syncing didn't run (and a first start's
+   * families) is recorded, a slice at a time. A calendar's own marked at a first start waits for the first pull.
+   */
   private async catchUp(): Promise<void> {
-    const marked = [...(this.meta?.map.keys() ?? [])].filter((k) => k.startsWith("d:")).flatMap((k) => famOfId(k.slice(2)) ?? []);
+    const keys = [...(this.meta?.map.entries() ?? [])];
+    for (const [k, v] of keys.filter(([k]) => k.startsWith("r:"))) {
+      const engine = this.engine;
+      const fam = famOfId(k.slice(2));
+      const r = parseResolution(v);
+      if (!engine) return;
+      if (fam && r) await this.finishResolving(fam, engine, r);
+      else await this.writeMeta([{ k, v: null }]);
+    }
+    const marked = keys.filter(([k, v]) => k.startsWith("d:") && v !== JOIN).flatMap(([k]) => famOfId(k.slice(2)) ?? []);
     marked.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === CAL_KIND ? -1 : 1));
     for (const fam of marked) {
       if (!this.engine) return;
@@ -493,12 +645,13 @@ export class CalendarSync implements DevicesCalendar {
     await this.load();
     // nothing is tracked before the account's first start: its seed marks every family then
     if (!this.meta || !this.has(K.seeded)) return;
-    const writes = fams.filter((f) => !this.mark$(f)).map((f) => ({ k: K.dirty(famId(f)), v: "1" }));
+    // a change made here outranks a first start's mark (the person's own name for a calendar goes)
+    const writes = fams.filter((f) => this.dirty(f) !== "1").map((f) => ({ k: K.dirty(famId(f)), v: "1" }));
     if (writes.length) await this.writeMeta(writes);
   }
 
-  private mark$(fam: Fam): boolean {
-    return this.meta?.map.has(K.dirty(famId(fam))) ?? false;
+  private dirty(fam: Fam): string | null {
+    return this.meta?.map.get(K.dirty(famId(fam))) ?? null;
   }
 
   /**
@@ -517,10 +670,44 @@ export class CalendarSync implements DevicesCalendar {
       const c = this.conflict(fam);
       const kept = c && tips.some((t) => t.id === c.mine);
       const rev = this.newId();
-      await engine.writeLocal(fam.kind, famPrefix(fam) + rev, { value: valueOf(kept ? [c.mine] : tips.map((t) => t.id), engine.installId, local) });
+      await this.revise(fam, engine, rev, kept ? [c.mine] : tips.map((t) => t.id), revs, local);
       if (kept) writes.push({ k: K.conflict(famId(fam)), v: JSON.stringify({ ...c, mine: rev }) });
     }
     await this.writeMeta(writes);
+  }
+
+  /**
+   * A revision written, made from `from`. One of them this device made that hasn't left it (queued, or held: too large,
+   * refused) is folded in: the new one names what it was made from too, so no other device sees the two as apart, and
+   * it's taken out of the queue (Astra's review, 8 and 12). What's held is tried again with the change.
+   */
+  private async revise(fam: Fam, engine: RecordsEngine, rev: string, from: readonly string[], revs: ReadonlyMap<string, Rev>, content: Content): Promise<void> {
+    const own = from.flatMap((id) => revs.get(id) ?? []).filter((r) => !r.gone && r.by === engine.installId);
+    const queued = own.length ? await this.host.store.syncRecords.outbox.queued(engine.acct, own.map((r) => ({ kind: fam.kind, key: r.key }))) : [];
+    const unsent = own.filter((r) => queued.some((q) => q.key === r.key));
+    const parents = [...new Set([...from, ...unsent.flatMap((r) => r.parents)])];
+    await engine.writeLocal(fam.kind, famPrefix(fam) + rev, { value: valueOf(parents, engine.installId, content) });
+    // a stopped engine writes nothing: what asked keeps its mark
+    if (engine.stopped) throw new Stopped();
+    if (unsent.length) {
+      await this.host.store.syncRecords.outbox.ack(engine.acct, queued);
+      await this.host.store.syncRecords.forget(engine.acct, unsent.map((r) => ({ kind: fam.kind, key: r.key })));
+    }
+    engine.changed();
+  }
+
+  /** a pick written (unless it was before a stop) and shown; the family decided again (a third version asks next) */
+  private async finishResolving(fam: Fam, engine: RecordsEngine, r: Resolution): Promise<void> {
+    let revs = await this.revisions(fam);
+    const picked = revs.get(r.pick);
+    if (!revs.has(r.rev) && picked && !picked.gone) {
+      await this.revise(fam, engine, r.rev, r.from, revs, picked.content);
+      revs = await this.revisions(fam);
+    }
+    const made = revs.get(r.rev);
+    if (made && !made.gone && (await this.localText(fam)) !== made.text) await this.apply(fam, made.content);
+    await this.decide(fam, revs);
+    await this.writeMeta([{ k: K.resolving(famId(fam)), v: null }]);
   }
 
   /** what's here of a family (null: its calendar isn't a Terno one here) */
@@ -541,7 +728,16 @@ export class CalendarSync implements DevicesCalendar {
     return (await this.host.store.calendar.calendars()).find((c) => c.source === "local" && c.syncId === syncId) ?? null;
   }
 
-  /** a revision's content written here, untracked (it's the account's already) */
+  /** the event families of a calendar that came before it */
+  private waitingOf(cal: string): Fam[] {
+    const prefix = K.waiting(`e|${enc(cal)}|`);
+    return [...(this.meta?.map.keys() ?? [])].filter((k) => k.startsWith(prefix)).flatMap((k) => famOfId(k.slice(2)) ?? []);
+  }
+
+  /**
+   * A revision's content written here, untracked (it's the account's already). Events deleted, or occurrences taken off,
+   * are dismissed as the calendar's own deletions are, so an invitation's never comes back from its mail (Astra's review, 6).
+   */
   private async apply(fam: Fam, content: Content): Promise<void> {
     const store = this.host.store.calendar;
     const now = this.host.now();
@@ -552,11 +748,13 @@ export class CalendarSync implements DevicesCalendar {
       else await this.makeCalendar(fam.cal, content.props);
       return;
     }
-    // an event of a calendar this device doesn't have: its calendar's record makes it (calendars settle first)
+    // an event of a calendar this device doesn't have: it waits for it (`settleOne`)
     if (!cal) return;
     const stored = await store.eventsByUid(cal.id, fam.uid);
     if ("deleted" in content) {
-      if (stored.length) await store.writeEvents([], stored.map((e) => e.id));
+      if (!stored.length) return;
+      await store.writeEvents([], stored.map((e) => e.id));
+      await this.host.dismiss(stored);
       return;
     }
     if (!("rows" in content)) return;
@@ -564,6 +762,7 @@ export class CalendarSync implements DevicesCalendar {
     const dropped = stored.filter((e) => !keep.has(e.recurrenceId));
     const inputs = content.rows.map((r) => inputOfRow(r, cal.id, fam.uid, now));
     await writeSeries(store, inputs.find((i) => i.recurrenceId === "") ?? null, inputs.filter((i) => i.recurrenceId !== ""), stored.filter((e) => !dropped.includes(e)), now, dropped.map((e) => e.id));
+    if (dropped.length) await this.host.dismiss(dropped);
   }
 
   /** a Terno calendar another device made: bound to this device's IMAP account of the same address, if it has one free */
@@ -578,32 +777,46 @@ export class CalendarSync implements DevicesCalendar {
 
   // ───────────────────────────── acknowledging, compacting ─────────────────────────────
 
-  private async afterPull(): Promise<void> {
-    const engine = this.engine;
-    if (!engine) return;
+  /**
+   * After a pull: what it noted takes the seq it ended at (and any a quit left without one, a later seq: Astra's
+   * review, 5); a calendar's own marked at a first start goes if the account had none; this device acknowledges what
+   * it brought; superseded revisions every device has are marked gone.
+   */
+  private async afterPull(engine: RecordsEngine, seq: number, settled: readonly string[]): Promise<void> {
     await this.load();
-    const noted = [...this.noted];
-    this.noted.clear();
-    if (noted.length) await this.writeMeta(noted.map(([k, by]) => ({ k, v: JSON.stringify({ seq: engine.seq, by }) })));
+    const given = new Set(settled);
+    const writes: { k: string; v: string }[] = [];
+    for (const [k, v] of this.meta?.map ?? []) {
+      if (!k.startsWith("k:") || (!given.has(k) && this.noted.has(k))) continue;
+      const noted = parseJson(v);
+      if (isObject(noted) && typeof noted.seq !== "number") writes.push({ k, v: JSON.stringify({ ...noted, seq }) });
+    }
+    await this.writeMeta(writes);
+    this.pulledOnce = true;
+    const joins = [...(this.meta?.map.entries() ?? [])].filter(([k, v]) => k.startsWith("d:") && v === JOIN).flatMap(([k]) => famOfId(k.slice(2)) ?? []);
+    if (joins.length) await this.host.write(() => this.settle(joins));
     // acknowledged only after a pull that brought revisions: an acknowledgement pulled never asks for another
     const brought = this.brought;
     this.brought = false;
-    if (brought && engine.seq > Number(this.meta?.map.get(K.ack) ?? -1)) {
-      await engine.writeLocal(CAL_ACK_KIND, engine.installId, { value: { seq: engine.seq } });
-      await this.writeMeta([{ k: K.ack, v: String(engine.seq) }]);
+    if (brought && seq > Number(this.meta?.map.get(K.ack) ?? -1)) {
+      await engine.writeLocal(CAL_ACK_KIND, engine.installId, { value: { seq } });
+      if (engine.stopped) return;
+      await this.writeMeta([{ k: K.ack, v: String(seq) }]);
     }
     await this.host.write(() => this.compact(engine));
   }
 
   /**
    * Superseded revisions every other device has acknowledged past (the device that made the newer one has it) are marked
-   * gone, a bounded number a pull. A device that hasn't acknowledged (Calendar off there, an older build) holds them.
+   * gone, a bounded number a pull. A device that hasn't acknowledged (Calendar off there, an older build) holds them. A
+   * revision goes only after what it names (Astra's review, 5): a marker that outlives the one it names would let that
+   * one show again as a tip once the marker's time is up.
    */
   private async compact(engine: RecordsEngine): Promise<void> {
     const acct = this.host.account();
     const members = this.host.members();
-    const waiting = [...(this.meta?.map.entries() ?? [])].filter(([k]) => k.startsWith("k:"));
-    if (!acct || !members || !waiting.length) return;
+    const queue = [...(this.meta?.map.entries() ?? [])].filter(([k]) => k.startsWith("k:"));
+    if (!acct || !members || !queue.length) return;
     const acks = new Map<string, number>();
     for (let after: string | null = null; ; ) {
       const page = await this.host.store.syncRecords.listByKind(calendarScope(acct), CAL_ACK_KIND, after, PAGE);
@@ -614,26 +827,56 @@ export class CalendarSync implements DevicesCalendar {
       if (page.length < PAGE) break;
       after = page.at(-1)!.key;
     }
-    const done: { k: string; v: null }[] = [];
-    for (const [k, v] of waiting.slice(0, COMPACT_MAX)) {
-      if (engine.stopped) return;
-      const noted = parseJson(v);
-      if (!isObject(noted) || typeof noted.seq !== "number") {
-        done.push({ k, v: null });
-        continue;
+    let wrote = false;
+    const retried = new Set<string>();
+    const writes = new Map<string, string | null>();
+    try {
+      for (let steps = 0; queue.length && steps < COMPACT_MAX && !engine.stopped; steps++) {
+        if (await this.compactOne(engine, acct, members, acks, queue, retried, writes)) wrote = true;
       }
-      // every device but this one and the one that made the newer revision (both have it) has pulled past it
-      const bound = noted.seq;
-      if (!members.every((m) => m === engine.installId || m === noted.by || (acks.get(m) ?? -1) >= bound)) continue;
-      const [kind, ...rest] = k.slice(2).split("|");
-      const key = rest.join("|");
-      const row = await this.host.store.syncRecords.get(calendarScope(acct), kind!, key);
-      const value = row && !row.deleted ? parseJson(row.value) : null;
-      // its parents stay named: an older revision superseded later never shows as a tip again
-      if (isObject(value) && value.gone !== true) await engine.writeLocal(kind!, key, { value: { gone: true, p: Array.isArray(value.p) ? value.p : [] } });
-      done.push({ k, v: null });
+    } finally {
+      await this.writeMeta([...writes].map(([k, v]) => ({ k, v })));
     }
-    if (done.length) await this.writeMeta(done);
+    if (wrote) engine.changed();
+  }
+
+  /** one noted revision marked gone if it can go (what it names first); true: a marker was written */
+  private async compactOne(engine: RecordsEngine, acct: string, members: readonly string[], acks: ReadonlyMap<string, number>, queue: [string, string][], retried: Set<string>, writes: Map<string, string | null>): Promise<boolean> {
+    const [k, v] = queue.shift()!;
+    const noted = parseJson(v);
+    if (!isObject(noted)) {
+      writes.set(k, null);
+      return false;
+    }
+    // its seq is given when the pull that noted it ends
+    if (typeof noted.seq !== "number") return false;
+    // every device but this one and the one that made the newer revision (both have it) has pulled past it
+    const bound = noted.seq;
+    if (!members.every((m) => m === engine.installId || m === noted.by || (acks.get(m) ?? -1) >= bound)) return false;
+    const [kind, ...rest] = k.slice(2).split("|");
+    const key = rest.join("|");
+    const row = await this.host.store.syncRecords.get(calendarScope(acct), kind!, key);
+    const value = row && !row.deleted ? parseJson(row.value) : null;
+    if (!isObject(value) || value.gone === true) {
+      writes.set(k, null);
+      return false;
+    }
+    const parents = Array.isArray(value.p) ? value.p.filter(str) : [];
+    // what it names that isn't superseded yet goes first (it's superseded too: by this one), then this one again
+    const live = (await this.host.store.syncRecords.getMany(calendarScope(acct), parents.map((p) => ({ kind: kind!, key: prefixOf(key) + p })))).filter((r) => !r.deleted && (parseJson(r.value) as { gone?: unknown } | null)?.gone !== true);
+    if (live.length) {
+      const first = live.map((r) => K.candidate(kind!, r.key)).filter((c) => !this.has(c) && !writes.has(c));
+      for (const c of first) writes.set(c, v);
+      queue.unshift(...first.map((c): [string, string] => [c, v]));
+      if (!retried.has(k)) queue.push([k, v]);
+      retried.add(k);
+      return false;
+    }
+    // its parents stay named: an older revision superseded later never shows as a tip again
+    await engine.writeLocal(kind!, key, { value: { gone: true, p: parents } });
+    if (engine.stopped) return false;
+    writes.set(k, null);
+    return true;
   }
 
   // ───────────────────────────── what this sync keeps ─────────────────────────────
@@ -674,6 +917,16 @@ export class CalendarSync implements DevicesCalendar {
   private newId(): string {
     return this.host.uuid().replace(/-/g, "");
   }
+
+  /** a step that failed: a stop says nothing (what it would have done is kept for the next start) */
+  private failed(message: string, error: unknown): void {
+    if (!(error instanceof Stopped)) this.host.log("warn", message, error instanceof Error ? error.name : error);
+  }
+}
+
+function parseResolution(v: string): Resolution | null {
+  const r = parseJson(v);
+  return isObject(r) && str(r.rev) && str(r.pick) && Array.isArray(r.from) && r.from.every(str) ? { rev: r.rev, from: r.from, pick: r.pick } : null;
 }
 
 function inputOfRow(r: Row, calendarId: number, uid: string, now: number): EventInput {

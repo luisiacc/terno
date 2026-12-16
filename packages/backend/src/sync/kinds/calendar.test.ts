@@ -9,9 +9,11 @@ import { join } from "node:path";
 import type { CalendarEventDraft } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { IdbMailStore } from "@terno/idb";
+import { msg } from "@terno/store/conformance";
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../../backend";
+import { inputOf, withInstances } from "../../calendar/family";
 import { calendarMetaScope, calendarScope } from "../devices";
 import { RecordsEngine } from "../engine";
 import { FakeShare } from "../testing/fake-share";
@@ -142,10 +144,10 @@ const revisions = (share: FakeShare, kind = CAL_EVENT_KIND) => share.ofKind(kind
 describe("plan 475 stage 5: the Terno calendar between a SQLite device and an IndexedDB one", () => {
   it("the Terno calendar of one address is one on both (its id is the address); an event made, changed and deleted on one follows on the other", async () => {
     const { share, A, B } = await two();
-    // one calendar each, the same one: both seeded the same name, so neither shows two versions
+    // one calendar each, the same one; B joined after A, so the name it made isn't recorded over the account's (Astra's review, 10)
     expect((await A.client.call("calendar.state", {})).calendars.filter((c) => c.source === "local")).toHaveLength(1);
     expect((await B.client.call("calendar.state", {})).calendars.filter((c) => c.source === "local").map((c) => c.name)).toEqual([ANA]);
-    expect(revisions(share, CAL_KIND)).toBe(2);
+    expect(revisions(share, CAL_KIND)).toBe(1);
     const made = (await A.client.call("calendar.save", { draft: await A.draft({ notes: "Agenda", alerts: [10] }) })).event;
     await A.send();
     await B.pull();
@@ -294,7 +296,7 @@ describe("plan 475 stage 5: the Terno calendar between a SQLite device and an In
     const google = await tracked.createCalendar({ syncId: "g-1", accountId: null, source: "google", remoteId: "ana@example.com", name: "Google", now: Date.now() });
     await tracked.saveEvent({ syncId: "ge-1", calendarId: google.id, uid: "g-uid", start: { kind: "date", date: day }, end: { kind: "date", date: day }, allDay: true, firstMs: Date.parse(day), title: "Provider's", now: Date.now() }, [], null);
     await A.send();
-    expect(revisions(share, CAL_KIND)).toBe(2);
+    expect(revisions(share, CAL_KIND)).toBe(1);
     expect(revisions(share)).toBe(0);
   });
 
@@ -327,7 +329,7 @@ describe("plan 475 stage 5: the Terno calendar between a SQLite device and an In
     // …nor kept as told apart: a superseded revision is never a tip again
     for (const d of [A, B]) expect([...(await d.store.syncRecords.state.all(calendarMetaScope(ACCOUNT))).keys()].filter((k) => k.startsWith("c:"))).toEqual([]);
     // each device acknowledged what it pulled
-    expect((await B.store.syncRecords.listByKind(SCOPE, CAL_ACK_KIND, null, 10)).map((r) => r.key).sort()).toEqual(["inst_aaaaaaaa", "inst_bbbbbbbb"]);
+    expect((await A.store.syncRecords.listByKind(SCOPE, CAL_ACK_KIND, null, 10)).map((r) => r.key).sort()).toEqual(["inst_aaaaaaaa", "inst_bbbbbbbb"]);
   });
 
   it("the calendar's room full: the change is held and said in Settings, never dropped; Try again sends it once there's room", async () => {
@@ -353,7 +355,278 @@ describe("plan 475 stage 5: the Terno calendar between a SQLite device and an In
   });
 });
 
+/** what a device's calendar sync keeps, by prefix */
+const metaKeys = async (d: { store: Backend["store"] }, prefix: string) => [...(await d.store.syncRecords.state.all(calendarMetaScope(ACCOUNT))).keys()].filter((k) => k.startsWith(prefix));
+/** the event revisions a device's mirror holds: superseded ones (`gone`) and the rest */
+const mirrored = async (d: { store: Backend["store"] }) => {
+  const rows = await d.store.syncRecords.listByKind(SCOPE, CAL_EVENT_KIND, null, 100);
+  return { gone: rows.filter((r) => (JSON.parse(r.value) as { gone?: boolean }).gone === true), live: rows.filter((r) => (JSON.parse(r.value) as { gone?: boolean }).gone !== true) };
+};
+
+/** an event changed on both while apart (B's Calendar off): A shows "Review with Lee", B "Review with Sam", each asking */
+async function changedApart() {
+  const t = await two();
+  const { A, B } = t;
+  const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+  await A.send();
+  await B.pull();
+  const onB = await B.eventId("Design review");
+  await B.off();
+  await B.client.call("calendar.save", { id: onB, draft: { ...(await B.draft()), title: "Review with Sam" } });
+  await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Review with Lee" } });
+  await A.send();
+  await B.on();
+  await B.send();
+  await B.pull();
+  await A.pull();
+  expect((await B.client.call("calendar.event", { id: onB }))!.deviceConflict).toBe("changed");
+  return { ...t, made, onB };
+}
+
 describe("plan 475 stage 5, Astra's review of the device sync", () => {
+  it("1: Calendar stopped while a pulled slice waits for the calendar's turn: nothing of it is kept, so it's applied when syncing runs again", async () => {
+    const { A, B } = await two();
+    await A.client.call("calendar.save", { draft: await A.draft({ title: "Waited" }) });
+    await A.send();
+    // the calendar busy with a write of its own while B's pull brings A's event
+    let release!: () => void;
+    const busy = B.backend.calendar.serial(() => new Promise<void>((r) => (release = r)));
+    const serial = vi.spyOn(B.backend.calendar, "serial");
+    const pulling = B.engine().pull();
+    await vi.waitFor(() => expect(serial).toHaveBeenCalled());
+    await B.off();
+    release();
+    await busy;
+    await pulling;
+    await B.backend.calendar.serial(async () => {});
+    expect(await B.titles()).toEqual([]);
+    await B.on();
+    await B.pull();
+    expect(await B.titles()).toEqual(["Waited"]);
+  });
+
+  it("1: a change made here just after another device's was applied is made from it (both are kept in one turn): nothing to ask", async () => {
+    const { A, B } = await two();
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await B.pull();
+    await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Moved on A" } });
+    await A.send();
+    // before B's engine writes the page's mirror rows, the person edits the event there
+    const applyPage = B.store.syncRecords.applyPage.bind(B.store.syncRecords);
+    let edited = false;
+    vi.spyOn(B.store.syncRecords, "applyPage").mockImplementation(async (acct, page, now) => {
+      if (!edited && acct === SCOPE && page.mirror.some((w) => w.kind === CAL_EVENT_KIND)) {
+        edited = true;
+        await B.client.call("calendar.save", { id: await B.eventId("Moved on A"), draft: { ...(await B.draft()), title: "Then on B" } });
+        await vi.waitFor(async () => expect(await metaKeys(B, "d:")).toEqual([]));
+      }
+      return applyPage(acct, page, now);
+    });
+    await B.pull();
+    expect(edited).toBe(true);
+    const onB = await B.eventId("Then on B");
+    expect((await B.client.call("calendar.event", { id: onB }))!.deviceConflict).toBeNull();
+    await B.send();
+    await A.pull();
+    expect(await A.titles()).toEqual(["Then on B"]);
+    expect((await A.client.call("calendar.event", { id: made.id }))!.deviceConflict).toBeNull();
+  });
+
+  it("2: an event that comes before its calendar waits for it (kept across a restart), and shows once the calendar comes", async () => {
+    const { A, B } = await two();
+    // B's Terno calendar went (its account was removed there): A's event of it comes before the calendar does again
+    await B.store.calendar.removeCalendar(await B.calendarId());
+    await A.client.call("calendar.save", { draft: await A.draft({ title: "Early" }) });
+    await A.send();
+    await B.pull();
+    expect(await B.titles()).toEqual([]);
+    expect(await metaKeys(B, "w:")).toHaveLength(1);
+    await B.off();
+    await B.on();
+    await A.client.call("calendar.updateCalendar", { id: await A.calendarId(), name: "Ana's" });
+    await A.send();
+    await B.pull();
+    expect(await B.titles()).toEqual(["Early"]);
+    expect(await metaKeys(B, "w:")).toEqual([]);
+  });
+
+  it("3: picking between two versions keeps a third device's: it's asked about next, never dropped", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const members = { list: ["inst_aaaaaaaa", "inst_bbbbbbbb", "inst_cccccccc"] };
+    const A = await device(share, keys, "inst_aaaaaaaa", "SQL", { members });
+    const B = await device(share, keys, "inst_bbbbbbbb", "IndexedDB", { members });
+    const C = await device(share, keys, "inst_cccccccc", "SQL", { members });
+    for (const d of [A, B, C]) {
+      await d.on();
+      await d.send();
+    }
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await B.pull();
+    await C.pull();
+    await B.off();
+    await C.off();
+    await B.client.call("calendar.save", { id: await B.eventId("Design review"), draft: { ...(await B.draft()), title: "From B" } });
+    await C.client.call("calendar.save", { id: await C.eventId("Design review"), draft: { ...(await C.draft()), title: "From C" } });
+    await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "From A" } });
+    await A.send();
+    await B.on();
+    await B.send();
+    await A.pull();
+    await C.on();
+    await C.send();
+    await A.pull();
+    // A asks about B's (C's came after): Use the other device's takes B's, and C's is asked about next
+    expect((await A.client.call("calendar.event", { id: made.id }))!.deviceConflict).toBe("changed");
+    await A.client.call("calendar.resolve", { id: made.id, keep: "theirs" });
+    expect(await A.titles()).toEqual(["From B"]);
+    expect((await A.client.call("calendar.event", { id: made.id }))!.deviceConflict).toBe("changed");
+    await A.send();
+    await C.pull();
+    expect(await C.titles()).toEqual(["From C"]);
+    expect((await C.client.call("calendar.event", { id: await C.eventId("From C") }))!.deviceConflict).toBe("changed");
+  });
+
+  it("4: a pick cut off before it showed (the write failed, or a quit) is finished at the next start", async () => {
+    const { A, B, made, onB } = await changedApart();
+    vi.spyOn(B.store.calendar, "writeEvents").mockRejectedValueOnce(new Error("disk full"));
+    await expect(B.client.call("calendar.resolve", { id: onB, keep: "theirs" })).rejects.toThrow();
+    await B.off();
+    await B.on();
+    await vi.waitFor(async () => expect(await B.titles()).toEqual(["Review with Lee"]));
+    expect((await B.client.call("calendar.event", { id: onB }))!.deviceConflict).toBeNull();
+    expect(await metaKeys(B, "r:")).toEqual([]);
+    await B.send();
+    await A.pull();
+    expect(await A.titles()).toEqual(["Review with Lee"]);
+    expect((await A.client.call("calendar.event", { id: made.id }))!.deviceConflict).toBeNull();
+  });
+
+  it("5: what a pull supersedes is kept noted with its records: a quit before the pull ends loses none, and it goes at a later pull's end", async () => {
+    const { A, B } = await two();
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await B.pull();
+    await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Second" } });
+    await A.send();
+    // B quits before its pull's end is heard
+    vi.spyOn(B.sync, "pulled").mockImplementationOnce(() => {});
+    await B.pull();
+    const noted = await metaKeys(B, `k:${CAL_EVENT_KIND}|`);
+    expect(noted).toHaveLength(1);
+    expect((await mirrored(B)).gone).toEqual([]);
+    // the next start's pull gives it that pull's seq, and every device has the newer one: it goes
+    await B.off();
+    await B.on();
+    await vi.waitFor(async () => expect((await mirrored(B)).gone).toHaveLength(1));
+    expect(await metaKeys(B, "k:")).toEqual([]);
+  });
+
+  it("5: a superseded revision goes only after the one it names: its marker never outlives a revision that would show again", async () => {
+    const { A, B } = await two();
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await B.pull();
+    await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Second" } });
+    await A.send();
+    await B.pull();
+    // the first revision's note lost (an older build, a store cut short): only the second's comes
+    for (const k of await metaKeys(B, `k:${CAL_EVENT_KIND}|`)) await B.store.syncRecords.state.set(calendarMetaScope(ACCOUNT), [{ k, v: null }]);
+    await B.off();
+    await B.on();
+    await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Third" } });
+    await A.send();
+    await B.pull();
+    // the second is superseded and every device has the third: the first goes before it
+    await vi.waitFor(async () => expect((await mirrored(B)).gone).toHaveLength(2));
+    expect((await mirrored(B)).live).toHaveLength(1);
+    expect(await B.titles()).toEqual(["Third"]);
+  });
+
+  it("6: an invitation deleted on another device stays deleted when its mail is read again here", async () => {
+    const { A, B } = await two();
+    const uid = "standup-2027@example.com";
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//t//EN", "METHOD:REQUEST", "BEGIN:VEVENT", `UID:${uid}`, "DTSTAMP:20270101T000000Z", "SEQUENCE:0", `DTSTART:${day.replace(/-/g, "")}T090000Z`, `DTEND:${day.replace(/-/g, "")}T100000Z`, "SUMMARY:Standup", "ORGANIZER:mailto:sam@example.com", `ATTENDEE:mailto:${ANA}`, "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+    const invite = async (d: typeof A) => {
+      const accountId = (await d.store.accounts.list()).find((a) => a.email === ANA)!.id;
+      const now = Date.now();
+      await d.store.sync.ingest([msg({ accountId, providerMsgId: "inv", rfcMessageId: "inv@x", subject: "Standup", date: now - 60_000 })], { applyFilters: false, now, classifier: null });
+      const messageId = (await d.store.debug.snapshot()).messages.find((m) => m.providerMsgId === "inv")!.id as number;
+      await d.backend.calendar.fromInvitation({ accountId, ics, method: "REQUEST", answer: "accepted", answeredInstance: false, organizer: "sam@example.com", messageId });
+    };
+    await invite(A);
+    expect(await A.titles()).toEqual(["Standup"]);
+    await A.send();
+    await B.pull();
+    expect(await B.titles()).toEqual(["Standup"]);
+    await A.client.call("calendar.delete", { id: await A.eventId("Standup") });
+    await A.send();
+    await B.pull();
+    expect(await B.titles()).toEqual([]);
+    // the same invitation's mail read again on B
+    await invite(B);
+    expect(await B.titles()).toEqual([]);
+  });
+
+  it("7: an event deleted here while it's told apart shows the other device's again, saying it was deleted here", async () => {
+    const { A, made } = await changedApart();
+    expect((await A.client.call("calendar.event", { id: made.id }))!.deviceConflict).toBe("changed");
+    await A.client.call("calendar.delete", { id: made.id });
+    await A.send();
+    expect(await A.titles()).toEqual(["Review with Sam"]);
+    expect((await A.client.call("calendar.event", { id: await A.eventId("Review with Sam") }))!.deviceConflict).toBe("deletedHere");
+  });
+
+  it("8: a version too large to send, changed again, is folded into the next: the other device sees one version, and nothing stays held", async () => {
+    const { A, B } = await two();
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await B.pull();
+    const tracked = A.sync.track(() => A.store.calendar);
+    const row = (await A.store.calendar.event(made.id))!;
+    const now = Date.now();
+    await tracked.writeEvents([withInstances({ ...inputOf(row, now), title: "Huge", detail: { ...row.detail, filler: "€".repeat(60_000) } }, [], now)]);
+    await vi.waitFor(async () => expect(await metaKeys(A, "d:")).toEqual([]));
+    await A.engine().push();
+    await vi.waitFor(async () => expect((await A.client.call("calendar.state", {})).sync).toEqual({ held: 1, full: false }));
+    await tracked.writeEvents([withInstances({ ...inputOf(row, now), title: "Small again" }, [], now)]);
+    await A.send();
+    expect((await A.client.call("calendar.state", {})).sync).toBeUndefined();
+    await B.pull();
+    expect(await B.titles()).toEqual(["Small again"]);
+    expect((await B.client.call("calendar.event", { id: await B.eventId("Small again") }))!.deviceConflict).toBeNull();
+  });
+
+  it("8: what the calendar's full room held goes with the next change, without Try again", async () => {
+    const { share, A, B } = await two();
+    share.calendarBytes = 1;
+    await A.client.call("calendar.save", { draft: await A.draft({ title: "Held" }) });
+    await vi.waitFor(async () => expect(await metaKeys(A, "d:")).toEqual([]));
+    await A.engine().push();
+    await vi.waitFor(async () => expect((await A.client.call("calendar.state", {})).sync?.full).toBe(true));
+    share.calendarBytes = 16 * 1024 * 1024;
+    await A.client.call("calendar.save", { draft: await A.draft({ title: "Next" }) });
+    await vi.waitFor(async () => expect(await A.store.syncRecords.outbox.count(SCOPE)).toBe(0), { timeout: 3000 });
+    await B.pull();
+    expect(await B.titles()).toEqual(["Held", "Next"]);
+  });
+
+  it("8: a restart says nothing held once what was held went", async () => {
+    const { share, A } = await two();
+    share.calendarBytes = 1;
+    await A.client.call("calendar.save", { draft: await A.draft({ title: "Held" }) });
+    await vi.waitFor(async () => expect(await metaKeys(A, "d:")).toEqual([]));
+    await A.engine().push();
+    await vi.waitFor(async () => expect((await A.client.call("calendar.state", {})).sync?.full).toBe(true));
+    share.calendarBytes = 16 * 1024 * 1024;
+    await A.off();
+    await A.on();
+    await vi.waitFor(async () => expect(await A.store.syncRecords.outbox.count(SCOPE)).toBe(0), { timeout: 3000 });
+    expect((await A.client.call("calendar.state", {})).sync).toBeUndefined();
+  });
+
   it("9: renaming a calendar waits its turn with another device's change being applied", async () => {
     const { A } = await two();
     const id = await A.calendarId();
@@ -368,6 +641,21 @@ describe("plan 475 stage 5, Astra's review of the device sync", () => {
     expect((await A.store.calendar.calendar(id))!.name).toBe("Later");
   });
 
+  it("10: a device joining later never puts the calendar's name it made over one given on another device", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await device(share, keys, "inst_aaaaaaaa", "SQL");
+    await A.on();
+    await A.send();
+    await A.client.call("calendar.updateCalendar", { id: await A.calendarId(), name: "Ana's work", color: "blue" });
+    await A.send();
+    const B = await device(share, keys, "inst_bbbbbbbb", "IndexedDB");
+    await B.on();
+    await B.send();
+    await A.pull();
+    await B.pull();
+    for (const d of [A, B]) expect((await d.client.call("calendar.state", {})).calendars.filter((c) => c.source === "local").map((c) => [c.name, c.color])).toEqual([["Ana's work", "blue"]]);
+  });
 
   it("10: the calendar made to keep a provider's events, with no Terno calendar here, is the calendar of no account every device shares", async () => {
     const { A } = await two();
@@ -377,4 +665,50 @@ describe("plan 475 stage 5, Astra's review of the device sync", () => {
     await A.backend.calendar.serial(() => A.backend.calendar.keepCopies([[kept]], null));
     expect((await A.store.calendar.calendars()).filter((c) => c.source === "local").map((c) => c.syncId)).toEqual(["terno:"]);
   });
+
+  it("11: the same event imported on both before either synced is one: nothing to ask", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await device(share, keys, "inst_aaaaaaaa", "SQL");
+    const B = await device(share, keys, "inst_bbbbbbbb", "IndexedDB");
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//t//t//EN", "BEGIN:VEVENT", "UID:offsite-2027@example.com", "DTSTAMP:20270101T000000Z", `DTSTART:${day.replace(/-/g, "")}T090000Z`, `DTEND:${day.replace(/-/g, "")}T100000Z`, "SUMMARY:Offsite", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+    await A.client.call("calendar.import", { calendarId: await A.calendarId(), ics });
+    await B.client.call("calendar.import", { calendarId: await B.calendarId(), ics });
+    await A.on();
+    await A.send();
+    await B.on();
+    await B.send();
+    await A.pull();
+    for (const d of [A, B]) expect((await d.client.call("calendar.event", { id: await d.eventId("Offsite") }))!.deviceConflict).toBeNull();
+  });
+
+  it("12: a superseded revision's marker past its time is forgotten here once nothing it names would show again; one naming a live revision stays", async () => {
+    const { A, B } = await two();
+    const made = (await A.client.call("calendar.save", { draft: await A.draft() })).event;
+    await A.send();
+    await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Second" } });
+    await A.send();
+    await A.client.call("calendar.save", { id: made.id, draft: { ...(await A.draft()), title: "Third" } });
+    await A.send();
+    await B.pull();
+    // the first two superseded 31 days ago on B (their markers' time is up); the first marker names nothing, the second the first
+    const rows = (await B.store.syncRecords.listByKind(SCOPE, CAL_EVENT_KIND, null, 10)).sort((a, b) => (a.hlc < b.hlc ? -1 : 1));
+    expect(rows).toHaveLength(3);
+    const old = (n: number) => `${String(Date.now() - 31 * DAY + n).padStart(15, "0")}:000000:inst_aaaaaaaa`;
+    const marker = (r: (typeof rows)[number], n: number) => ({ kind: r.kind, key: r.key, hlc: old(n), deleted: false, value: JSON.stringify({ gone: true, p: (JSON.parse(r.value) as { p: string[] }).p }), holds: "", replace: true });
+    await B.store.syncRecords.put(SCOPE, [marker(rows[0]!, 0), marker(rows[1]!, 1)], Date.now());
+    await B.client.call("calendar.save", { id: await B.eventId("Third"), draft: { ...(await B.draft()), title: "Fourth" } });
+    await vi.waitFor(async () => expect(await metaKeys(B, "d:")).toEqual([]));
+    expect((await mirrored(B)).gone).toEqual([]);
+    expect((await mirrored(B)).live).toHaveLength(2);
+    expect(await B.titles()).toEqual(["Fourth"]);
+    // a marker whose time is up but that names a revision not superseded (an older build's) stays
+    const live = (await mirrored(B)).live.sort((a, b) => (a.hlc < b.hlc ? -1 : 1));
+    const keepsLive = { kind: CAL_EVENT_KIND, key: live[1]!.key, hlc: old(2), deleted: false, value: JSON.stringify({ gone: true, p: [live[0]!.key.split("|")[2]] }), holds: "", replace: true };
+    await B.store.syncRecords.put(SCOPE, [keepsLive], Date.now());
+    await B.client.call("calendar.save", { id: await B.eventId("Fourth"), draft: { ...(await B.draft()), title: "Fifth" } });
+    await vi.waitFor(async () => expect(await metaKeys(B, "d:")).toEqual([]));
+    expect((await mirrored(B)).gone.map((r) => r.key)).toEqual([live[1]!.key]);
+  });
 });
+

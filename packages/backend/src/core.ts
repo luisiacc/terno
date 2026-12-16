@@ -620,6 +620,7 @@ export class BackendCore {
         members: () => this.devices.memberIds(),
         // another device's change is applied in turn with the calendar's own writes
         write: (fn) => this.calendar.serial(fn),
+        dismiss: (rows) => this.calendar.dismiss(rows),
         changed: () => void this.calendar.syncChanged().catch(() => {}),
         now: () => this.now(),
         uuid: () => globalThis.crypto.randomUUID(),

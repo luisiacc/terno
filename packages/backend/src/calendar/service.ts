@@ -1330,9 +1330,9 @@ export class CalendarService {
   /**
    * Rows the user deleted, each component remembered at the revision it had (the series apart from its changes: Astra
    * round 4 #9), so reading their mail again doesn't bring them back (Astra round 3 #1). Only what an invitation or a
-   * file wrote has a revision to remember.
+   * file wrote has a revision to remember. Stage 5: also what another device deleted (Astra's review of stage 5, 6).
    */
-  private async dismiss(rows: readonly EventRecord[]): Promise<void> {
+  async dismiss(rows: readonly EventRecord[]): Promise<void> {
     await this.rememberGone(rows.filter((e) => e.detail.invitation !== undefined).map((e) => ({ calendarId: e.calendarId, uid: e.uid, recurrenceId: e.recurrenceId, revision: appliedRevision(e) })));
   }
 
