@@ -1332,7 +1332,10 @@ export const contract = {
   "calendar.disconnect": m<{ state: import("../calendar").CalendarState; kept: number }>()(z.object({ accountId: id })),
   /** plan 475: this window shows Calendar now (or stopped): its connected calendars are kept up to date while it does */
   "calendar.showing": m<{ ok: true }>()(z.object({ showing: z.boolean() })),
-  /** plan 475: an event changed both here and in its provider's calendar: the user's edit sent over theirs, or theirs kept */
+  /**
+   * plan 475: an event changed both here and in its provider's calendar: the user's edit sent over theirs, or theirs kept;
+   * stage 5: a Terno event changed here and on another device: this device's version or the other's, everywhere
+   */
   "calendar.resolve": m<{ ok: true }>()(z.object({ id, keep: z.enum(["mine", "theirs"]) })),
   /** plan 475: the connected calendars read now (the user asked) */
   "calendar.refresh": m<{ ok: true }>()(z.object({})),
@@ -1342,6 +1345,8 @@ export const contract = {
   "calendar.handed": m<{ ok: true }>()(z.object({ upTo: z.number().int() })),
   /** Stage 5: the phone is back, its system's pending alerts taken away: alerts are the backend's again */
   "calendar.takeBack": m<{ ok: true }>()(z.object({})),
+  /** plan 475 stage 5: the Terno calendar's changes the server didn't take go again (Settings → Calendar's Try again) */
+  "calendar.retrySync": m<{ ok: true }>()(z.object({})),
 
   /** plan 464: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),

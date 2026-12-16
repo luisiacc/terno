@@ -1228,6 +1228,10 @@ export function createHandlers(b: Backend): Handlers {
       await b.calendar.takeBack();
       return { ok: true as const };
     },
+    "calendar.retrySync": async () => {
+      await b.calendar.retrySync();
+      return { ok: true as const };
+    },
     /** Plan 96: what Unsubscribe would do here, read when the menu opens (no network). */
     "unsubscribe.find": ({ threadId }) => findUnsubscribe(store, threadId),
     "unsubscribe.run": ({ threadId, messageId, method, target }) =>

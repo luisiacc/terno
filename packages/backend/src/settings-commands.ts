@@ -128,7 +128,11 @@ export class SettingsCommands {
     // plan 41: the badge follows at once; notifications turned off drop what was pending; plan 207: so does its number
     if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.attention.refresh();
     // plan 475: Calendar on makes the Terno calendars; either way the windows hear of it
-    if (next.calendarEnabled !== was.calendarEnabled) await b.calendar.settingsChanged();
+    if (next.calendarEnabled !== was.calendarEnabled) {
+      await b.calendar.settingsChanged();
+      // stage 5: the Terno calendar's records start or stop syncing with it (off: suspended, never dropped)
+      void b.devices.calendarChanged().catch(() => {});
+    }
     // plan 183: the socket opens or closes with the switch (off cuts every agent)
     if (next.agents.enabled !== was.agents.enabled) await b.agentConnector?.sync();
     // plan 101: a wider General window: the accounts that follow it download their older mail

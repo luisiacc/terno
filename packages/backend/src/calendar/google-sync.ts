@@ -235,7 +235,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
     const overrides = occurrenceInputs(e.uid, own, stored);
     // a series that stopped repeating, or a single event that started to: what's stored of the old shape goes
     const dropped = stored.filter((s) => s.recurrenceId !== "" && !e.recurrence).map((s) => s.id);
-    await writeSeries(host.store, master, e.recurrence ? overrides : [], stored.filter((s) => !dropped.includes(s.id)), host.now(), dropped);
+    await writeSeries(host.store.calendar, master, e.recurrence ? overrides : [], stored.filter((s) => !dropped.includes(s.id)), host.now(), dropped);
     return 1 + (e.recurrence ? overrides.length : 0) + dropped.length;
   };
 
@@ -254,7 +254,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
     if (await held(stored, null)) return 0;
     const overrides = occurrenceInputs(uid, own, stored);
     if (!overrides.length) return 0;
-    await writeSeries(host.store, null, overrides, stored, host.now());
+    await writeSeries(host.store.calendar, null, overrides, stored, host.now());
     return overrides.length;
   };
 
@@ -298,7 +298,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
         const input = inputOf(e, o, cal, zone, stored, host);
         if (!input) return 0;
         seen?.add(o.id!);
-        await writeSeries(host.store, null, [input], stored, host.now());
+        await writeSeries(host.store.calendar, null, [input], stored, host.now());
         return 1;
       });
     }
@@ -383,6 +383,6 @@ export async function adoptGoogleEvent(host: GoogleSyncHost, cal: CalendarRecord
   const stored = await host.store.calendar.eventsByUid(cal.id, e.uid);
   const input = g.status === "cancelled" && e.recurrenceId ? cancelledInput(e, e.uid, cal, zone, stored, host) : inputOf(e, g, cal, zone, stored, host);
   if (!input) return;
-  if (e.recurrenceId) await writeSeries(host.store, null, [input], stored, host.now());
-  else await writeSeries(host.store, input, [], stored, host.now());
+  if (e.recurrenceId) await writeSeries(host.store.calendar, null, [input], stored, host.now());
+  else await writeSeries(host.store.calendar, input, [], stored, host.now());
 }

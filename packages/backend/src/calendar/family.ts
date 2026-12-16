@@ -1,7 +1,8 @@
 // Plan 475: a family's rows (a series' master and its changed occurrences, or one event) written with their instances,
 // as every writer of the calendar does it: the user's edits, files, invitations and a provider's sync.
 
-import type { EventInput, EventRecord, EventSave, MailStore } from "@terno/store";
+import type { CalendarStore, EventInput, EventRecord, EventSave } from "@terno/store";
+import { normalizeAddress } from "@terno/sync";
 import { EXPANDED_ALL, expand, firstHorizon } from "./expand";
 import { instantOf } from "./times";
 
@@ -82,12 +83,17 @@ export function withInstances(input: EventInput, overrides: readonly EventRecord
  * RECURRENCE-ID): the master expanded around the slots of every change it has, stored ones as well as read ones (a stored
  * one stays); a lone change re-expands the stored master.
  */
-export async function writeSeries(store: MailStore, master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number, dropped: readonly number[] = []): Promise<void> {
+export async function writeSeries(store: CalendarStore, master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number, dropped: readonly number[] = []): Promise<void> {
   const storedMaster = stored.find((e) => e.recurrenceId === "") ?? null;
   const read = new Set(overrides.map((o) => o.recurrenceId));
   const slots = [...overrides.map((o, i) => asRecord(o, -1 - i)), ...stored.filter((e) => e.recurrenceId !== "" && !read.has(e.recurrenceId))];
   const series = master ?? (storedMaster?.rrule ? inputOf(storedMaster, now) : null);
   const saves = series ? [withInstances(series, slots, now)] : [];
   saves.push(...overrides.map((o) => withInstances(o, [], now, true)));
-  await store.calendar.writeEvents(saves, dropped);
+  await store.writeEvents(saves, dropped);
 }
+
+/** Stage 5: a Terno calendar's id, the same on every device: one per IMAP account address, and the one of no account. */
+export const ternoCalendarId = (email: string | null): string => `terno:${email === null ? "" : normalizeAddress(email)}`;
+/** the address a Terno calendar's id is for (null: the one of no account, or an id from before stage 5) */
+export const ternoCalendarEmail = (syncId: string): string | null => (syncId.startsWith("terno:") && syncId.length > 6 ? syncId.slice(6) : null);

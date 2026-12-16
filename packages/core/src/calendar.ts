@@ -121,6 +121,22 @@ export interface CalendarEventView {
   meeting?: boolean;
   /** stages 2–3: changed in its provider's calendar since this edit was made here: Keep mine or Use theirs */
   conflict: boolean;
+  /** stage 5: a Terno event changed here and on another device while apart (both kept): Keep mine or Use the other device's */
+  deviceConflict: CalendarDeviceConflict | null;
+}
+
+/**
+ * Plan 475 stage 5: how an event's two versions differ: `changed` on both, `deleted` on the other device (changed here), or
+ * `deletedHere` (changed on the other device: that version shows)
+ */
+export type CalendarDeviceConflict = "changed" | "deleted" | "deletedHere";
+
+/** Plan 475 stage 5: the Terno calendar's syncing, when there's something to say */
+export interface CalendarSyncInfo {
+  /** changes the server hasn't taken: kept here and tried again */
+  held: number;
+  /** some because Terno's room for the calendar is full (else too large to send) */
+  full: boolean;
 }
 
 /** What the editor saves. */
@@ -165,6 +181,8 @@ export interface CalendarState {
   connections: CalendarConnection[];
   /** bumps on every change: a view reads its range again */
   revision: number;
+  /** stage 5: what Settings → Calendar says of syncing between devices (absent: nothing) */
+  sync?: CalendarSyncInfo;
 }
 
 /** Limits the editor and the backend share. */
