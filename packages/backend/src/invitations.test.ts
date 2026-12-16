@@ -300,3 +300,20 @@ describe("plan 475: a plain IMAP account's Terno calendar follows its invitation
     expect(await events(t)).toEqual([]);
   });
 });
+
+describe("plan 475: Add to Calendar on a message's calendar file", () => {
+  it("adds the file's events to the account's own calendar, once however often; refused while Calendar is off", async () => {
+    const t = await setup();
+    const { threadId } = await t.deliver("f", [part(invite({ uid: "file", method: "PUBLISH", summary: "Offsite" }), "offsite.ics")]);
+    const file = (await t.backend.store.threads.get(threadId, { bodyFormat: "parts" }))!.messages[0]!.attachments[0]!;
+    const call = () => t.client.call("calendar.importFile", { accountId: t.account, assetId: file.assetId! });
+    await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await t.client.call("settings.update", { calendarEnabled: true });
+    expect(await call()).toEqual({ added: 1, skipped: 0, calendar: "sam@example.com" });
+    expect(await call()).toEqual({ added: 0, skipped: 0, calendar: "sam@example.com" });
+    const hits = await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 2, 1), toMs: Date.UTC(2027, 2, 2) });
+    expect(hits.map((h) => h.title)).toEqual(["Offsite"]);
+    // an agent can't
+    await expect(t.pair("mcp").call("calendar.importFile", { accountId: t.account, assetId: file.assetId! })).rejects.toBeTruthy();
+  });
+});

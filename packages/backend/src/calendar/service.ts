@@ -5,7 +5,7 @@
 import { eventNotice, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
-import type { CalendarRecord, EventAnswer, EventInput, EventRecord, EventSave, EventTimeValue, MailStore } from "@terno/store";
+import { attachmentData, type CalendarRecord, type EventAnswer, type EventInput, type EventRecord, type EventSave, type EventTimeValue, type MailStore } from "@terno/store";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand, firstHorizon } from "./expand";
 import { mailLocale } from "../mail-locale";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
@@ -115,6 +115,9 @@ function asRecord(input: EventInput, id: number): EventRecord {
 
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
 const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
+
+/** The largest calendar file a message's tile adds (what Settings' import takes). */
+const CALENDAR_FILE_MAX = 5 * 1024 * 1024;
 
 /** Changes kept for Undo (each a family's rows as they were). */
 const UNDO_MAX = 50;
@@ -698,6 +701,23 @@ export class CalendarService {
       return changed;
     });
     if (changed) await this.changed();
+  }
+
+  /**
+   * A message's calendar file ("Add to Calendar" on its tile): read here from the stored bytes, added to the account's
+   * Terno calendar, else the first calendar shown that takes events (by UID, as any import: twice changes nothing).
+   */
+  async importFile(accountId: number, assetId: string): Promise<{ added: number; skipped: number; calendar: string }> {
+    await this.on();
+    const store = this.host.store;
+    const info = await store.attachments.info(accountId, assetId);
+    if (info.size > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.import.unreadable"));
+    const b64 = await attachmentData(store, accountId, { assetId, filename: info.filename, mime: info.mime, size: info.size, contentId: info.contentId ?? null }, () => this.host.yieldTurn());
+    const calendars = (await store.calendar.calendars()).filter(writable);
+    const target = calendars.find((c) => c.source === "local" && c.accountId === accountId) ?? calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0];
+    if (!target) throw new RpcError("NOT_FOUND", L("calendar.noCalendar"));
+    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    return { ...(await this.importIcs(target.id, new TextDecoder("utf-8", { fatal: false }).decode(bytes))), calendar: target.name };
   }
 
   /** An event (with its series and changed occurrences) as an .ics file. */

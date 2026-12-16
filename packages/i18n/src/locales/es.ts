@@ -42,6 +42,7 @@ const es = {
   "attachments.download": "Descargar {name}",
   "attachments.open": "Abrir {name}",
   "attachments.downloadItem": "Descargar",
+  "attachments.addToCalendar": "Añadir a Calendario",
   "attachments.openFailed": "No se pudo abrir {name}.",
   "attachments.notCached": "No disponible sin conexión",
   "attachments.busy": "Un adjunto está ocupado. Inténtalo de nuevo en un momento.",

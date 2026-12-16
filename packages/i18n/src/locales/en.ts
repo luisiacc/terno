@@ -48,6 +48,7 @@ const en = {
   "attachments.download": "Download {name}",
   "attachments.open": "Open {name}",
   "attachments.downloadItem": "Download",
+  "attachments.addToCalendar": "Add to Calendar",
   "attachments.openFailed": "Couldn’t open {name}.",
   "attachments.notCached": "Unavailable offline",
   "attachments.busy": "An attachment is busy. Try again in a moment.",

@@ -1,7 +1,7 @@
 import { client } from "~/rpc/connection";
 import { useEffect, useMemo, useRef, useState, type ReactElement, type SyntheticEvent } from "react";
-import { Download, ExternalLink, Paperclip } from "@terno/ui/icons";
-import type { AttachmentInfo, MessageDetail } from "@terno/core";
+import { CalendarDays, Download, ExternalLink, Paperclip } from "@terno/ui/icons";
+import { isCalendarPart, type AttachmentInfo, type MessageDetail } from "@terno/core";
 import { formatList, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -18,7 +18,7 @@ import { retryForwardFiles, useForwardFiles, type ForwardFiles } from "~/lib/for
 import { snack } from "~/lib/snack";
 import { threadFiles } from "~/lib/thread-overview";
 import { announce } from "~/lib/announce";
-import { setApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
 
 export function AttachButton({ d }: { d: LocalDraft }) {
   const input = useRef<HTMLInputElement>(null);
@@ -165,6 +165,16 @@ const fileKey = (f: FileTarget) => `${f.messageId}:${f.a.id}`;
 /** A file's accessible name: what choosing it does, its name and size, and that it isn't on this device yet. */
 const fileLabel = (a: AttachmentInfo, how: FileAction) => t(how === "open" ? "attachments.open" : "attachments.download", { name: `${a.filename} ${formatBytes(a.size)}${!a.assetId ? ` · ${t("attachments.notCached")}` : ""}` });
 
+/** A message's calendar file added to Calendar (the account's own calendar, else the first that takes events). */
+async function addToCalendar(accountId: number, assetId: string): Promise<void> {
+  try {
+    const { added, skipped, calendar } = await client.call("calendar.importFile", { accountId, assetId });
+    snack(skipped ? t("settings.calendar.importedSome", { added, skipped }) : t("settings.calendar.imported", { count: added, name: calendar }));
+  } catch (error) {
+    snack.error(error instanceof Error ? error.message : t("calendar.import.unreadable"));
+  }
+}
+
 /**
  * Plan 212: a list of files' right-click menu, one for the whole list: Open (when the file opens here) and Download. A
  * right-click (or ⇧F10, `data-context-menu`) on a file opens it there and not the conversation's; one between files is
@@ -172,6 +182,7 @@ const fileLabel = (a: AttachmentInfo, how: FileAction) => t(how === "open" ? "at
  */
 function FilesMenu({ files, busy, act, children }: { files: readonly FileTarget[]; busy: boolean; act: (f: FileTarget, how: FileAction) => void; children: ReactElement }) {
   const [target, setTarget] = useState<FileTarget | null>(null);
+  const calendarOn = useApp((s) => s.settings?.calendarEnabled === true);
   const button = useRef<HTMLElement | null>(null);
   // shortcuts wait while a menu is open; a list that goes while its menu is open never leaves them waiting
   const shown = useRef(false);
@@ -227,6 +238,13 @@ function FilesMenu({ files, busy, act, children }: { files: readonly FileTarget[
           <Download />
           <span className="flex-1">{t("attachments.downloadItem")}</span>
         </ContextMenuItem>
+        {/* plan 475: a calendar file (an invitation's, an event sent along) goes into Calendar, while Calendar is on */}
+        {target?.a.assetId && calendarOn && isCalendarPart(target.a) && (
+          <ContextMenuItem data-testid="attachment-menu-calendar" onClick={() => void addToCalendar(target.accountId, target.a.assetId!)}>
+            <CalendarDays />
+            <span className="flex-1">{t("attachments.addToCalendar")}</span>
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   );
