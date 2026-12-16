@@ -2237,6 +2237,75 @@ CREATE TABLE invitation_events (
   PRIMARY KEY (account_id, uid, recurrence_id)
 ) WITHOUT ROWID;
 ` },
+  // plan 475: the calendar's own tables, empty until Calendar is turned on. Calendars (the Terno calendar of an account,
+  // later a provider's), their events (a single event, a series' master, an override by RECURRENCE-ID; times as written,
+  // JSON the store checks), and the instances a range reads: derived, rebuilt from the events. A short instance (24 hours
+  // or less) is found by its start, a long one by its end, so a week's read is two bounded index scans. New tables: shape
+  // only; `source`, `status`, `answer` and `access` are descriptive (plan 267: no CHECK lists), booleans are checked.
+  { version: 102, name: "The calendar (plan 475)", sql: `
+CREATE TABLE cal_calendars (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sync_id TEXT NOT NULL UNIQUE,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  remote_id TEXT,
+  name TEXT NOT NULL,
+  color TEXT,
+  zone TEXT,
+  access TEXT NOT NULL DEFAULT 'owner',
+  is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+  visible INTEGER NOT NULL DEFAULT 1 CHECK (visible IN (0, 1)),
+  position INTEGER NOT NULL DEFAULT 0,
+  sync_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX cal_calendars_account ON cal_calendars(account_id);
+CREATE UNIQUE INDEX cal_calendars_remote ON cal_calendars(account_id, source, remote_id) WHERE remote_id IS NOT NULL;
+CREATE TABLE cal_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sync_id TEXT NOT NULL UNIQUE,
+  calendar_id INTEGER NOT NULL REFERENCES cal_calendars(id) ON DELETE CASCADE,
+  remote_id TEXT,
+  uid TEXT NOT NULL,
+  recurrence_id TEXT NOT NULL DEFAULT '',
+  start_json TEXT NOT NULL,
+  end_json TEXT NOT NULL,
+  all_day INTEGER NOT NULL DEFAULT 0 CHECK (all_day IN (0, 1)),
+  first_ms INTEGER NOT NULL,
+  rrule TEXT,
+  until_ms INTEGER,
+  expanded_to INTEGER,
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  my_answer TEXT,
+  busy INTEGER NOT NULL DEFAULT 1 CHECK (busy IN (0, 1)),
+  title TEXT NOT NULL DEFAULT '',
+  location TEXT,
+  organizer TEXT,
+  etag TEXT,
+  sequence INTEGER NOT NULL DEFAULT 0,
+  source_message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX cal_events_uid ON cal_events(calendar_id, uid, recurrence_id);
+CREATE UNIQUE INDEX cal_events_remote ON cal_events(calendar_id, remote_id) WHERE remote_id IS NOT NULL;
+CREATE INDEX cal_events_series ON cal_events(expanded_to) WHERE rrule IS NOT NULL;
+CREATE INDEX cal_events_message ON cal_events(source_message_id) WHERE source_message_id IS NOT NULL;
+CREATE TABLE cal_instances (
+  event_id INTEGER NOT NULL REFERENCES cal_events(id) ON DELETE CASCADE,
+  occurrence_key TEXT NOT NULL,
+  calendar_id INTEGER NOT NULL,
+  start_ms INTEGER NOT NULL,
+  end_ms INTEGER NOT NULL,
+  all_day INTEGER NOT NULL DEFAULT 0 CHECK (all_day IN (0, 1)),
+  long INTEGER NOT NULL DEFAULT 0 CHECK (long IN (0, 1)),
+  PRIMARY KEY (event_id, occurrence_key)
+) WITHOUT ROWID;
+CREATE INDEX cal_instances_short ON cal_instances(start_ms, end_ms) WHERE long = 0;
+CREATE INDEX cal_instances_long ON cal_instances(end_ms, start_ms) WHERE long = 1;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

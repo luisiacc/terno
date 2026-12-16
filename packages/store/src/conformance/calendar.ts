@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import type { MailStore } from "../mail-store";
+import type { EventInput, InstanceInput } from "../calendar";
+import { withAccounts } from "./fixtures";
+
+const NOW = 1_800_000_000_000;
+const H = 3_600_000;
+const DAY = 24 * H;
+const T0 = Date.UTC(2027, 2, 1, 9);
+
+const event = (calendarId: number, e: Partial<EventInput> = {}): EventInput => ({
+  syncId: `ev-${Math.random()}`,
+  calendarId,
+  uid: e.uid ?? `uid-${Math.random()}`,
+  start: { kind: "zoned", local: "2027-03-01T09:00:00", zone: "Europe/Madrid" },
+  end: { kind: "zoned", local: "2027-03-01T10:00:00", zone: "Europe/Madrid" },
+  allDay: false,
+  firstMs: T0,
+  title: "Planning",
+  now: NOW,
+  ...e,
+});
+const one = (startMs: number, endMs: number, key = String(startMs), allDay = false): InstanceInput => ({ occurrenceKey: key, startMs, endMs, allDay });
+
+/** Plan 475: the calendar's tables, the same in both stores. */
+export function defineCalendarConformance(fresh: () => Promise<MailStore>, reopen: (store: MailStore) => Promise<MailStore>): void {
+  describe("calendar (plan 475)", () => {
+    it("keeps calendars and events across a reopen, and reads a range half-open, in start order, from visible calendars", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: a!, source: "local", name: "  Work  ", now: NOW });
+      const hidden = await s.calendar.createCalendar({ syncId: "c2", accountId: a!, source: "local", name: "Hidden", visible: false, now: NOW });
+      expect(cal).toMatchObject({ name: "Work", source: "local", visible: true, primary: false, access: "owner" });
+      const e1 = await s.calendar.saveEvent(event(cal.id, { title: "Second" }), [one(T0 + 2 * H, T0 + 3 * H)], null);
+      await s.calendar.saveEvent(event(cal.id, { title: "First" }), [one(T0, T0 + H)], null);
+      await s.calendar.saveEvent(event(hidden.id, { title: "Hidden" }), [one(T0, T0 + H)], null);
+      // ends exactly where the range starts: not in it
+      await s.calendar.saveEvent(event(cal.id, { title: "Before" }), [one(T0 - H, T0)], null);
+      const store = await reopen(s);
+      expect((await store.calendar.range(T0, T0 + DAY)).map((h) => h.title)).toEqual(["First", "Second"]);
+      expect((await store.calendar.range(T0, T0 + DAY, [hidden.id])).map((h) => h.title)).toEqual(["Hidden"]);
+      expect(await store.calendar.event(e1.id)).toMatchObject({ title: "Second", start: { kind: "zoned", zone: "Europe/Madrid" }, status: "confirmed", busy: true });
+      expect((await store.calendar.calendars()).map((c) => c.name)).toEqual(["Work", "Hidden"]);
+    });
+
+    it("finds a long instance by its end and a short one by its start, at the edges of the range", async () => {
+      const s = await fresh();
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });
+      // a trip that started two weeks before and goes on past the range; a night that started the evening before
+      await s.calendar.saveEvent(event(cal.id, { title: "Trip", allDay: true }), [one(T0 - 14 * DAY, T0 + 30 * DAY, "t", true)], null);
+      await s.calendar.saveEvent(event(cal.id, { title: "Night" }), [one(T0 - 3 * H, T0 + 2 * H)], null);
+      await s.calendar.saveEvent(event(cal.id, { title: "Old trip" }), [one(T0 - 40 * DAY, T0 - 20 * DAY, "o", true)], null);
+      expect((await s.calendar.range(T0, T0 + DAY)).map((h) => h.title)).toEqual(["Trip", "Night"]);
+    });
+
+    it("replaces an event's instances when its times change, keeps them otherwise, and drops them with the event or its calendar", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: a!, source: "local", name: "Mine", now: NOW });
+      const e = await s.calendar.saveEvent(event(cal.id, { uid: "u1" }), [one(T0, T0 + H)], null);
+      await s.calendar.saveEvent(event(cal.id, { id: e.id, uid: "u1", title: "Moved" }), [one(T0 + DAY, T0 + DAY + H)], null);
+      expect((await s.calendar.range(T0, T0 + 2 * DAY)).map((h) => [h.title, h.startMs])).toEqual([["Moved", T0 + DAY]]);
+      await s.calendar.saveEvent(event(cal.id, { id: e.id, uid: "u1", title: "Renamed" }), "keep", null);
+      expect((await s.calendar.range(T0, T0 + 2 * DAY)).map((h) => h.title)).toEqual(["Renamed"]);
+      // the same UID saved again without an id is the same event, never a second one
+      await s.calendar.saveEvent(event(cal.id, { uid: "u1", title: "Again" }), "keep", null);
+      expect(await s.calendar.eventsByUid(cal.id, "u1")).toHaveLength(1);
+      await s.calendar.removeEvent(e.id);
+      expect(await s.calendar.range(T0, T0 + 2 * DAY)).toEqual([]);
+      const f = await s.calendar.saveEvent(event(cal.id), [one(T0, T0 + H)], null);
+      await s.calendar.removeCalendar(cal.id);
+      expect(await s.calendar.event(f.id)).toBeNull();
+      expect(await s.calendar.range(T0, T0 + DAY, [cal.id])).toEqual([]);
+    });
+
+    it("a series' horizon grows by slices, and it's offered for extension until it reaches the bound or its end", async () => {
+      const s = await fresh();
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });
+      const series = await s.calendar.saveEvent(event(cal.id, { rrule: "RRULE:FREQ=DAILY" }), [one(T0, T0 + H), one(T0 + DAY, T0 + DAY + H)], T0 + 2 * DAY);
+      await s.calendar.saveEvent(event(cal.id, { rrule: "RRULE:FREQ=DAILY;COUNT=1", untilMs: T0 + H }), [one(T0, T0 + H)], T0 + 2 * DAY);
+      expect((await s.calendar.seriesToExtend(T0 + 10 * DAY, 10)).map((e) => e.id)).toEqual([series.id]);
+      await s.calendar.extendInstances(series.id, [one(T0 + 2 * DAY, T0 + 2 * DAY + H), one(T0 + DAY, T0 + DAY + H)], T0 + 10 * DAY);
+      expect(await s.calendar.seriesToExtend(T0 + 10 * DAY, 10)).toEqual([]);
+      const hits = (await s.calendar.range(T0, T0 + 3 * DAY)).filter((h) => h.eventId === series.id);
+      // an instance added twice (a slice that overlaps the last) is kept once
+      expect(hits.map((h) => h.startMs)).toEqual([T0, T0 + DAY, T0 + 2 * DAY]);
+      expect(hits.every((h) => h.recurring)).toBe(true);
+    });
+
+    it("refuses what isn't an event, and reads a value it doesn't know as unknown", async () => {
+      const s = await fresh();
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });
+      await expect(s.calendar.saveEvent(event(cal.id, { start: { kind: "zoned", local: "tomorrow", zone: "UTC" } }), [], null)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(s.calendar.saveEvent(event(cal.id), [one(T0 + H, T0)], null)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(s.calendar.saveEvent(event(999_999), [], null)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(s.calendar.createCalendar({ syncId: "c2", accountId: null, source: "local", name: "   ", now: NOW })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(s.calendar.range(T0, T0 - 1)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      const e = await s.calendar.saveEvent(event(cal.id, { status: "tentative", myAnswer: "accepted" }), [one(T0, T0 + H)], null);
+      expect(e).toMatchObject({ status: "tentative", myAnswer: "accepted" });
+    });
+
+    it("an account removed takes its calendars and their events", async () => {
+      const s = await fresh();
+      const [a, b] = await withAccounts(s, 2);
+      const mine = await s.calendar.createCalendar({ syncId: "c1", accountId: a!, source: "local", name: "A", now: NOW });
+      const theirs = await s.calendar.createCalendar({ syncId: "c2", accountId: b!, source: "local", name: "B", now: NOW });
+      await s.calendar.saveEvent(event(mine.id), [one(T0, T0 + H)], null);
+      await s.calendar.saveEvent(event(theirs.id), [one(T0, T0 + H)], null);
+      await s.accounts.remove(a!);
+      expect((await s.calendar.calendars()).map((c) => c.name)).toEqual(["B"]);
+      expect((await s.calendar.range(T0, T0 + DAY)).map((h) => h.calendarId)).toEqual([theirs.id]);
+    });
+  });
+}

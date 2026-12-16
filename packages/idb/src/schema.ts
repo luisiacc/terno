@@ -196,6 +196,11 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "person_rules", early: true, key: ["key"], indexes: {} },
   // plan 464: what an account has read of each invitation's event, and the answer sent (a few rows per invitation opened)
   { name: "invitation_events", key: ["account_id", "uid", "recurrence_id"], indexes: fk("account_id") },
+  // plan 475: the calendar, empty until Calendar is turned on (then a calendar's events and their instances; a short
+  // instance by its start's UTC day, `day`, a long one apart: the memory indexes are equality maps)
+  { name: "cal_calendars", key: ["id"], autoId: true, indexes: fk("account_id") },
+  { name: "cal_events", key: ["id"], autoId: true, indexes: { ...fk("calendar_id"), ...fk("source_message_id"), key: ["calendar_id", "uid", "recurrence_id"], uid: ["calendar_id", "uid"], series: { columns: [], where: (r) => r.rrule != null } } },
+  { name: "cal_instances", key: ["event_id", "occurrence_key"], indexes: { ...fk("event_id"), day: { columns: ["day"], where: (r) => r.long === 0 }, long: { columns: ["long"], where: (r) => r.long === 1 } } },
   // plan 282: one row per put-away conversation (a week's worth); the kept senders by category
   { name: "placements", early: true, key: ["thread_id"], indexes: { ...fk("thread_id") } },
   { name: "cls_kept_senders", early: true, key: ["category_id", "sender"], indexes: { ...fk("category_id") } },
@@ -277,6 +282,10 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("reminders", "thread_id", "threads"),
   c("pins", "thread_id", "threads"),
   c("invitation_events", "account_id", "accounts"),
+  c("cal_calendars", "account_id", "accounts"),
+  c("cal_events", "calendar_id", "cal_calendars"),
+  c("cal_instances", "event_id", "cal_events"),
+  { table: "cal_events", column: "source_message_id", parent: "messages", onDelete: "setNull" },
   c("thread_categories", "category_id", "categories"),
   c("filter_applications", "filter_id", "filters"),
   c("filter_applications", "message_id", "messages"),
@@ -540,6 +549,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion >= 1 && event.oldVersion < 49 && !db.objectStoreNames.contains("send_cancels")) db.createObjectStore("send_cancels");
       // plan 464 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 50 && !db.objectStoreNames.contains("invitation_events")) db.createObjectStore("invitation_events");
+      // plan 475 (likewise)
+      if (event.oldVersion >= 1 && event.oldVersion < 51) for (const name of ["cal_calendars", "cal_events", "cal_instances"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)

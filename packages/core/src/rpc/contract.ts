@@ -330,6 +330,11 @@ export interface AppSettings {
   contactPhotos: boolean;
   /** plan 41: the sidebar's one number on the Dock icon (the web: the installed app's icon); plan 207: the first screen's */
   dockBadge: boolean;
+  /**
+   * Plan 475 §11: Calendar is opt-in, per device: off, Terno is the mail client alone (no switch, no calendar reads, no
+   * calendar sync or agent tools); on, the Mail · Calendar switch and the Terno calendar. Never synced to other devices.
+   */
+  calendarEnabled: boolean;
   /** plan 207: the screen the app opens on, and so the one number the sidebar and the Dock show; null: not asked yet (the Inbox) */
   firstScreen: FirstScreen | null;
   /** plan 207 (the owner): with What matters first, the Inbox's unread count still shows in the sidebar (off: hidden) */
@@ -721,6 +726,7 @@ const settingsPatch = z.object({
   /** plan 328: only ever off here; on is `contactPhotos.enable`, which asks macOS first */
   contactPhotos: z.literal(false).optional(),
   dockBadge: z.boolean().optional(),
+  calendarEnabled: z.boolean().optional(),
   // null only puts the question back (tests; nothing in the app asks for it)
   firstScreen: z.enum(["inbox", "whatMatters"]).nullable().optional(),
   keepInboxCount: z.boolean().optional(),

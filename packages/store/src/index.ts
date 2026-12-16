@@ -8,6 +8,7 @@ export * from "./threading";
 export * from "./mail-store";
 export * from "./put-away";
 export * from "./invitations";
+export * from "./calendar";
 export * from "./registry";
 export * from "./autocomplete-source";
 

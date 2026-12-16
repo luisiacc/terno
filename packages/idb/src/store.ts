@@ -1,6 +1,8 @@
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { idbInvitationRows, invitationRecords } from "./invitations";
+import { idbCalendarRows } from "./calendar";
+import { calendarStore } from "@terno/store";
 import { decidedByPerson, mergedOutcome, ruleCanPlace, ruleNote, withoutJoinMessages, type SyncChange } from "@terno/store";
 import { ASK_MATCH_MESSAGES, ASK_MATCH_PARTS, CORPUS_TEXTS_MAX, finishBodyClose, rankSentFiles, rankSentRefs, readPassages, readThreadContext, SENT_FILES_MAX, SENT_FILES_SCAN, SentHeadersTally, type SentRef } from "@terno/store";
 import { sentFileIds, sentFilesAsker, sentFilesInSlice, sentFilesParts, sentFileThreadIds, type SentFilesFound } from "./sent-files";
@@ -3121,6 +3123,12 @@ export class IdbMailStore implements MailStore {
     get: (accountId, keys) => this.read(() => invitationRecords(this.c, accountId, keys)),
     noteSeen: (accountId, revisions) => this.command(() => noteSeenRows(idbInvitationRows(this.c), accountId, revisions)),
   };
+
+  // plan 475
+  readonly calendar: MailStore["calendar"] = calendarStore(
+    (fn) => this.read(() => fn(idbCalendarRows(this.c))),
+    (fn) => this.command(() => fn(idbCalendarRows(this.c))),
+  );
 
   // plan 282: Put away
   readonly putAway: MailStore["putAway"] = {

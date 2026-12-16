@@ -5365,6 +5365,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.spaces.hint": "Agrupa cuentas, como Trabajo y Personal, y cambia entre ellas arriba en Buzones. Cada espacio muestra solo el correo de sus cuentas. Todas las cuentas siguen avisando.",
   "mobile.spaces.order": "{position} de {total} en el selector de espacios de Buzones.",
   "mobile.spaces.accounts": "Cuentas que incluye",
+  "calendar.refused.invalid": "Terno no pudo guardar este evento. Revisa sus horas e inténtalo de nuevo.",
+  "calendar.refused.gone": "Este calendario o evento ya no está.",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;

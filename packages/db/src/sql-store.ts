@@ -1,8 +1,10 @@
 import { bodyPrefix, bodyTestKey, bodyPartRange, CORPUS_TEXTS_MAX, finishBodyClose, readPassages, readThreadContext } from "@terno/store";
 import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange } from "@terno/store";
 import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno/store";
+import { calendarStore } from "@terno/store";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { invitationRecords, sqlInvitationRows } from "./invitations";
+import { sqlCalendarRows } from "./calendar";
 import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
@@ -2075,6 +2077,12 @@ export class SqlMailStore implements MailStore {
     get: async (accountId, keys) => invitationRecords(this.db, accountId, keys),
     noteSeen: async (accountId, revisions) => this.db.tx(() => noteSeenRows(sqlInvitationRows(this.db), accountId, revisions)),
   };
+
+  // plan 475
+  readonly calendar: MailStore["calendar"] = calendarStore(
+    async (fn) => fn(sqlCalendarRows(this.db)),
+    async (fn) => this.db.tx(() => fn(sqlCalendarRows(this.db))),
+  );
 
   // plan 282: Put away
   readonly putAway: MailStore["putAway"] = {
