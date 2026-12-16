@@ -1589,6 +1589,12 @@ export const contract = {
       unified: z.boolean().optional(),
     }),
   ),
+  /** plan 484: the addresses learned to reach this account (a forward, an alias), newest first; removed ones aren't listed */
+  "accounts.routes": m<string[]>()(z.object({ id }).strict()),
+  /** plan 484: one of them stops counting, and is never learned again */
+  "accounts.removeRoute": m<{ ok: true }>()(z.object({ id, address: z.string().trim().min(3).max(320) }).strict()),
+  /** the remove's Undo */
+  "accounts.restoreRoute": m<{ ok: true }>()(z.object({ id, address: z.string().trim().min(3).max(320) }).strict()),
   /** plan 169: the sidebar's order (dragged); accounts left out keep theirs after the given ones */
   "accounts.reorder": m<Account[]>()(z.object({ ids: z.array(id).min(1).max(1000) })),
   /**

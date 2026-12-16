@@ -109,6 +109,9 @@ export const CODES = {
   "facts.backfilled": c("count", "durationMs"),
   "tabs.backfill_failed": c("errorClass"),
   "tabs.backfilled": c("durationMs"),
+  // plan 484: the addresses that reach you, read from mail stored before them
+  "routes.backfill_failed": c("errorClass"),
+  "routes.backfilled": c("durationMs"),
   "import.restore_failed": c("errorClass"),
   // plan 293 (CASA 6.7.1, 4.1.4): every access to a stored secret, and a failure as its category only
   "secret.access": local("secretOp", "secretKind", "component", "accountId", "secretOutcome", "errorCategory", "count"),

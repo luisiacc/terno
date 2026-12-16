@@ -50,7 +50,7 @@ import { Categorizer } from "./categorizer";
 import { FactsBackfill } from "./facts";
 import { Reminders } from "./reminders";
 import { Pins } from "./pins";
-import { TabsBackfill } from "./tabs";
+import { RoutesBackfill, TabsBackfill } from "./tabs";
 import { ScheduledSends, type ComposeSendParams } from "./scheduled";
 import { ScheduledSync } from "./sync/scheduled-sync";
 import { Forwarding } from "./forwarding";
@@ -519,6 +519,8 @@ export class BackendCore {
   readonly facts: FactsBackfill;
   /** plan 86 */
   readonly tabs: TabsBackfill;
+  /** plan 484 */
+  readonly routes: RoutesBackfill;
   /** plan 20: retries, offline and network changes */
   readonly connectivity: Connectivity;
   /** plan 176: the minute after a window gains focus, accounts without push are checked every 5 s */
@@ -875,6 +877,7 @@ export class BackendCore {
     });
     for (const k of [...this.categorySync.adapters(), ...this.filings.adapters()]) this.syncKinds.register(k);
     this.tabs = new TabsBackfill(this);
+    this.routes = new RoutesBackfill(this, () => this.now(), () => this.dated.wake());
     this.scheduled = new ScheduledSends({
       store: this.store,
       now: () => this.now(),
@@ -1394,6 +1397,8 @@ export class BackendCore {
     });
     // plan 86: the Gmail tabs of mail stored before them, once (and again whenever what's yours changes)
     this.tabs.start();
+    // plan 484: the addresses that reach you, from the mail stored before them, once
+    this.routes.start();
     // plan 94: what came due while Terno was closed goes now
     this.scheduled.poke();
     // plan 298: the stored entitlement verified; Terno's server asked only for a linked account's due refresh
@@ -2186,6 +2191,7 @@ export class BackendCore {
     await this.writing.learner.stop();
     await this.facts.stop();
     await this.tabs.stop();
+    await this.routes.stop();
     if (this.workerTimer) clearTimeout(this.workerTimer);
     if (this.cooldownTimer) clearTimeout(this.cooldownTimer);
     for (const off of this.unwatch.values()) off();
@@ -2674,6 +2680,8 @@ export class BackendCore {
       if (!(before.ai && before.feed) && after.ai && after.feed) {
         void this.followups.checkAccounts([accountId]);
         void this.dated.checkAccounts([accountId]);
+        // plan 484 (the Codex code review, 10): a route's repair it kept while off runs now, new mail or not
+        this.dated.wake();
       }
     }
     // either way: what's built across accounts is built again from those allowed now, and What matters (its digest too)

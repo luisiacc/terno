@@ -1883,6 +1883,19 @@ export function createHandlers(b: Backend): Handlers {
       return (await b.accountViews([result]))[0]!;
     },
 
+    "accounts.routes": async ({ id }) => (await store.routes.list()).filter((r) => r.accountId === id && r.removedAt === null).map((r) => r.address),
+
+    "accounts.removeRoute": async ({ id, address }) => {
+      await store.routes.remove(id, address, b.now());
+      return { ok: true as const };
+    },
+
+    "accounts.restoreRoute": async ({ id, address }) => {
+      // its repair is queued again: the reader takes it on its next pass
+      if (await store.routes.restore(id, address)) b.dated.wake();
+      return { ok: true as const };
+    },
+
     "accounts.reorder": async ({ ids }) => {
       await store.accounts.reorder(ids);
       await b.emitAccounts();

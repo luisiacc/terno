@@ -3,7 +3,7 @@ import { addressKey, automatedSender, findCode, namesCode, mutedOf, canLapse, na
 import { captureError } from "@terno/core/diag";
 import type { AppSettings, I18nRef } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
-import { markOrder, readNothingAsked, type DatedMark, type DatedSource, type DatedWrite, type MailStore, type RawMark, type RawMarkKey } from "@terno/store";
+import { markOrder, readNothingAsked, ROUTE_REPAIR_MS, type DatedMark, type DatedSource, type DatedWrite, type MailStore, type RawMark, type RawMarkKey } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { ReaderRetry } from "./ai-retry";
 import { silenced, silenceOf, withoutMuted } from "./dated-mutes";
@@ -659,6 +659,11 @@ const partTiming = (kind: string, quote: string, timing: DatedTiming | null, arr
   return day ? { ...day, partOfDay: part } : timing;
 };
 
+/** Plan 484: whether a stored request is shown early as its mail is addressed now: `shownEarly`'s rule for a `respond`. */
+export function requestShownEarly(quote: string, input: { text: string; subject: string; sender: { person: boolean }; reader: { name: string; addressed: "to" | "cc" | "none" }; others: readonly string[]; relay: Relay | null }): boolean {
+  return askAllowed(quote, `${norm(input.subject)}\n${norm(input.text)}`, input.text, input);
+}
+
 /**
  * Plan 210 (iteration 2, the panel's A5 and A6), decided once as an item is read, never on a count: a person's request to the
  * reader (`askAllowed`) shows from its arrival, in Today's people with its day ("by Nov 30"); a delivery that needs someone
@@ -1102,6 +1107,15 @@ export function checkDates(result: { items: readonly (Omit<DatedResult["items"][
   return { rows, settled, moved: moved.map(({ kind: _kind, ...m }) => m), movedPromises, replaced: replacements, asked };
 }
 
+/**
+ * Plan 484 (the Codex review, point 5): what a repair's reading keeps: the requests of the reader (`ask`, `respond`) the
+ * route let in, but an ask that confirms one of this message's events (that event isn't kept). Nothing settled, moved or
+ * replaced: the mail is old, and today's items may have moved on since.
+ */
+export function repairOnly<T extends { rows: DatedWrite[]; settled: unknown[]; moved: unknown[]; movedPromises: unknown[]; replaced: unknown[] }>(checked: T): T {
+  return { ...checked, rows: checked.rows.filter((r) => (r.kind === "ask" || r.kind === "respond") && r.confirmsItem === undefined), settled: [], moved: [], movedPromises: [], replaced: [] };
+}
+
 /** A second look's failure that leaves the message to be read again whole: anything but an answer that can't be used (plan 362). */
 const readAgainLater = (error: unknown): boolean => error instanceof AiError && error.kind !== "invalid_output" && error.kind !== "refused" && error.kind !== "unsupported";
 
@@ -1285,6 +1299,7 @@ export class DatedWorker {
         this.again = false;
         this.woken = false;
         await this.bounds();
+        await this.repairRoutes();
         await this.pass(this.generation);
         // a wake during a failing call waits out the provider like any other (plan 362, Codex review 6)
       } while (this.again && this.isActive && !this.paused && !this.limited && !this.retry.holding);
@@ -1292,6 +1307,56 @@ export class DatedWorker {
       this.running = false;
       this.host.caughtUp();
     }
+  }
+
+  /**
+   * Plan 484 (the Codex review, points 8 and 9): each route learned since, one at a time. The account's last 14 days of mail
+   * to it that was read "nothing asked" is marked to be read again as a repair; the open requests read from such mail and
+   * not shown early are, when their reading's own rule says so now. An account whose AI or What matters is off keeps its
+   * repair for when it reads again. Nothing to do is one read of an empty table.
+   */
+  private async repairRoutes(): Promise<void> {
+    const { store } = this.host;
+    const pending = await store.routes.repairs.pending();
+    if (!pending.length) return;
+    const settings = await this.host.settings();
+    if (!settings.dated.enabled || !(await this.host.allowed(settings))) return;
+    const now = this.host.now();
+    let early = 0;
+    // one walk of an account's mail for all its routes to repair (the Codex code review, 6)
+    const byAccount = new Map<number, string[]>();
+    for (const { accountId, address } of pending) byAccount.set(accountId, [...(byAccount.get(accountId) ?? []), address]);
+    for (const [accountId, addresses] of byAccount) {
+      if (!this.host.gate.reads(accountId)) continue;
+      const found = await store.routes.repairs.candidates({ accountId, addresses, since: now - ROUTE_REPAIR_MS, walk: SCAN_WALK, limit: DATED_SCAN_MAX });
+      if (found.reread.length) await store.routes.repairs.queue(found.reread, now);
+      const shown = await this.shownEarlyNow(found.early);
+      if (shown.length) early += await store.dated.markEarly(shown);
+      for (const address of addresses) await store.routes.repairs.done(accountId, address);
+    }
+    if (early) this.host.changed();
+  }
+
+  /** Plan 484: of these open requests, those their reading's rule shows early as their mail is addressed now (a missing source or body is skipped). */
+  private async shownEarlyNow(ids: readonly number[]): Promise<number[]> {
+    if (!ids.length) return [];
+    const { store } = this.host;
+    const accounts = await store.accounts.list();
+    const identity = await (this.host.promptIdentity?.() ?? localIdentity(store));
+    const out: number[] = [];
+    for (const id of ids) {
+      const row = await store.dated.get(id);
+      const src = row && (await store.dated.source(row.messageId));
+      if (!row || !src || src.spam || src.trash || src.bodyState !== "full") continue;
+      const { text } = await this.text(src);
+      const readerName = accounts.find((a) => a.id === src.accountId)?.displayName ?? "";
+      const person = src.person || personAtRole(src, text, readerName);
+      const relay = person ? null : relayedAsk(src.subject, text, src.fromName || src.fromEmail.split("@")[0]!, readerName);
+      const nameOf = (p: { name: string; email: string }) => p.name || p.email.split("@")[0]!;
+      const others = [...src.to, ...src.cc].filter((p) => !identity.has(addressKey(p.email)) && !src.readerKeys.includes(addressKey(p.email))).map(nameOf);
+      if (requestShownEarly(row.quote, { text, subject: src.subject, sender: { person }, reader: { name: readerName, addressed: readerAddressed(src, identity) }, others, relay })) out.push(id);
+    }
+    return out;
   }
 
   private async bounds(): Promise<void> {
@@ -1403,13 +1468,19 @@ export class DatedWorker {
     const settings = await this.host.settings();
     if (!settings.dated.enabled || !(await this.host.allowed(settings))) return "stop";
     const src = await store.dated.source(mark.messageId);
+    // plan 484: a repair's reading (a route learned since this message was read "nothing asked")
+    const repair = mark.source === "scan" && (await store.routes.repairs.rereading(mark.messageId));
     const drop = async () => {
       await store.dated.marks.consume(mark.messageId);
+      if (repair) await store.routes.repairs.reread(mark.messageId);
       this.retry.forget(mark.messageId);
       return "next" as const;
     };
     // the owner's rule: mail in Spam reaches no AI, the whole thread's
     if (!src || src.draft || src.sent || src.own || src.spam || src.trash || src.threadSpam) return drop();
+    // plan 484 (the Codex code review, 4 and 5): a repair only while its route still reaches the reader (not removed since)
+    // and the message still wants one (nothing your words made from it, no item, its verdict still there)
+    if (repair && (src.readerIn === "none" || !(await store.routes.repairs.eligible(src.id)))) return drop();
     // plan 211: nor an account with AI or What matters off (turned back on, its new mail is read)
     if (!this.host.gate.reads(src.accountId)) return drop();
     // plan 210 (iteration 4, revision 2): a muted sender's mail isn't read for What matters at all, before its body or a
@@ -1462,7 +1533,8 @@ export class DatedWorker {
       const nameOf = (p: { name: string; email: string }) => p.name || p.email.split("@")[0]!;
       const reader = { name: readerName, addressed: readerAddressed(src, identity) };
       // the seventh panel round: the mail's other recipients, by name, for an ask addressed to one of them ("Oren, could you…")
-      const others = [...src.to, ...src.cc].filter((p) => !identity.has(addressKey(p.email))).map(nameOf);
+      // plan 484 (the Codex review, point 3): nor an address that reaches the reader (a forward, an alias)
+      const others = [...src.to, ...src.cc].filter((p) => !identity.has(addressKey(p.email)) && !src.readerKeys.includes(addressKey(p.email))).map(nameOf);
       // the third panel round: "a person" as the ask's local check reads it (a role address you never wrote to isn't one)
       const input = fitDates({ text, subject: src.subject, from: { name: src.fromName || src.fromEmail.split("@")[0]!, automated: src.automated || !person }, reader, to: src.to.map(nameOf), cc: src.cc.map(nameOf), receivedAt: inWords(src.date, language), zone: readerZone(), open: [...[...labels].map(([label, r]) => ({ label, kind: r.kind as DatedKind | "promise", text: r.text, due: r.dated ? r.dueDay : null, time: r.timed ? clockOf(r.dueAt) : null })), ...[...promises].map(([label, p]) => ({ label, kind: "promise" as const, text: p.text, due: p.dated ? dayKeyOf(p.dueAt) : null }))], language, outputTokens: budget.outputTokens }, budget.promptChars);
       // a change of provider or key, the setting, Spam meanwhile: each stops it, at the provider too
@@ -1507,14 +1579,27 @@ export class DatedWorker {
       // plan 210 (iteration 3, revision 5): a receipt's one bill is counted in the store, never among the labels sent; read
       // only when the model settled something
       const paysInThread = result.settled.length ? (await store.dated.ofThread(src.threadId)).filter((r) => r.kind === "pay").length : 0;
-      const checked = checkDates(result, { text, subject: src.subject, arrivedAt: src.date, open: new Map([...labels].filter(([l]) => sent.has(l))), promises: new Map([...promises].filter(([l]) => sent.has(l))), fromScan, now, sender: { person }, reader, others, threadId: src.threadId, senderKey: src.senderKey, from: input.from.name, paysInThread, relay, listed: src.automated });
+      // plan 484 (the Codex code review, 2): a repair settles, moves and replaces nothing, so no move of an open ask may
+      // turn into a new request beside it
+      const found = checkDates(repair ? { ...result, settled: [], moved: [], replaced: [] } : result, { text, subject: src.subject, arrivedAt: src.date, open: new Map([...labels].filter(([l]) => sent.has(l))), promises: new Map([...promises].filter(([l]) => sent.has(l))), fromScan, now, sender: { person }, reader, others, threadId: src.threadId, senderKey: src.senderKey, from: input.from.name, paysInThread, relay, listed: src.automated });
+      // plan 484 (the Codex review, points 4 and 5): a repair's reading adds the requests the route lets in and nothing else
+      // (old mail never settles, moves or replaces today's items), and leaves the verdict it had when it finds none
+      const checked = repair ? repairOnly(found) : found;
+      if (repair && !checked.rows.length) {
+        await store.dated.marks.consume(src.id);
+        await store.routes.repairs.reread(src.id);
+        this.retry.forget(src.id);
+        return looked.error === undefined ? "next" : await this.failed(null, looked.error, src.senderKey);
+      }
       // plan 210 (iteration 2, the Codex code review): "nothing asked" only of a message the model saw all of (never one cut
       // to the window or the reader's limit, nor a subject past what's sent), and in which the checks found no request at all;
       // iteration 5 (revision 3): nor while a second look it needed is incomplete (claimed before, or failed)
       const readWhole = whole && text.length <= DATED_TEXT_CHARS && input.text === text && src.subject.length <= DATED_SUBJECT_CHARS && looked.complete;
       const replies = this.host.replies();
-      const write = { messageId: src.id, threadId: src.threadId, fromScan, rows: checked.rows, settled: checked.settled, moved: checked.moved, movedPromises: checked.movedPromises, replaced: checked.replaced, now, model: ai.model, provider: ai.providerId, promptVersion: DATED_PROMPT_VERSION, nothingAsked: readWhole && !checked.asked, ...(replies ? { replies } : {}), clearGeneration };
+      const write = { messageId: src.id, threadId: src.threadId, fromScan, rows: checked.rows, settled: checked.settled, moved: checked.moved, movedPromises: checked.movedPromises, replaced: checked.replaced, now, model: ai.model, provider: ai.providerId, promptVersion: DATED_PROMPT_VERSION, nothingAsked: !repair && readWhole && !checked.asked, ...(replies ? { replies } : {}), clearGeneration };
       const outcome = await store.dated.finish(write);
+      // a merge keeps the mark (read again on its new thread): it's still the repair's (the Codex code review, 1)
+      if (repair && outcome !== "moved") await store.routes.repairs.reread(src.id);
       this.retry.forget(src.id);
       if (outcome === "written" && checked.rows.length) this.host.extracted?.([src.id]);
       // a merge moved it under the request: read again on its new thread (revision 6)
