@@ -99,6 +99,24 @@ export const SECTIONS: { title: Label; rows: [Command, Label][]; keys?: [keys: s
     ],
     keys: [["mod+shift+enter", "shortcuts.sendLater"]],
   },
+  {
+    // plan 475: shown while Calendar is on (the dialog hides the section otherwise)
+    title: "shortcuts.section.calendar",
+    rows: [
+      ["surface.mail", "shortcuts.goMail"],
+      ["surface.calendar", "shortcuts.goCalendar"],
+      ["calendar.today", "shortcuts.calendarToday"],
+      ["calendar.next", "shortcuts.calendarNext"],
+      ["calendar.prev", "shortcuts.calendarPrev"],
+      ["calendar.day", "shortcuts.calendarDay"],
+      ["calendar.week", "shortcuts.calendarWeek"],
+      ["calendar.month", "shortcuts.calendarMonth"],
+      ["calendar.list", "shortcuts.calendarList"],
+      ["calendar.new", "calendar.new"],
+      ["calendar.delete", "calendar.delete"],
+      ["calendar.close", "shortcuts.calendarClose"],
+    ],
+  },
 ];
 
 /** The editor's own keys while writing (plan 16): not app commands, so listed by their keys. */

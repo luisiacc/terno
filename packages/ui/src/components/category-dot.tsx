@@ -79,4 +79,8 @@ function CategoryPill({ color, children, className, ...props }: { color: Categor
   )
 }
 
-export { AccountMark, CategoryDot, CategoryBadge, CategoryPill }
+/** Plan 475: a calendar event's soft fill and ink, and its edge, in its calendar's color (the categories' pairs). */
+const categorySoft = (color: CategoryColor) => SOFT[color] ?? SOFT.slate
+const categoryEdge = (color: CategoryColor) => EDGE[color] ?? EDGE.slate
+
+export { AccountMark, CategoryDot, CategoryBadge, CategoryPill, categorySoft, categoryEdge }

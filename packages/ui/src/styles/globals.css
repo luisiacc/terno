@@ -703,6 +703,15 @@
   --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 19vw))), 100vw - var(--shell-chrome) - var(--reader-min) - 300px);
   grid-template-columns: var(--pane-sidebar-eff) minmax(0, 1fr);
 }
+/* plan 475, the Calendar surface: the same sidebar (its width, its clamp), the calendar, and an open event's inspector */
+@utility app-panes-calendar {
+  --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 19vw))), 100vw - var(--shell-chrome) - var(--reader-min) - 300px);
+  grid-template-columns: var(--pane-sidebar-eff) minmax(0, 1fr);
+}
+@utility app-panes-calendar-open {
+  --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 19vw))), 100vw - var(--shell-chrome) - var(--reader-min) - 300px);
+  grid-template-columns: var(--pane-sidebar-eff) minmax(0, 1fr) clamp(280px, 26vw, 360px);
+}
 /*
  * The carded shell: the window's ground is the sidebar's, and the list and the reader sit on it as cards,
  * --pane-gap apart and from the window's edges (plan 250). The ground is --shell: the sidebar's, a touch deeper in the dark.

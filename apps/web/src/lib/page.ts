@@ -12,7 +12,8 @@ import { useAppearance } from "~/lib/appearance";
 import { leaveNewDraft, supersedeCompose } from "~/lib/compose";
 import { createNavHistory, entryOf, renameInList, type NavHistory, type Page } from "~/lib/nav-history";
 import { PLACE_KEYS, placeOf, placeValid, samePlace, type Place } from "~/lib/place";
-import { getApp, markSelectionIntent, setApp, takeVisit, useApp, type AppState } from "~/state/app";
+import { getApp, markSelectionIntent, setApp, shownSurface, takeVisit, useApp, type AppState } from "~/state/app";
+import { setSurface } from "~/lib/surface";
 import { flushDeferredRefresh, followedRename, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
 import { noteOpen } from "~/lib/reminders";
 import { closePreviewRow } from "~/state/action-preview";
@@ -154,6 +155,8 @@ const searching = (s: Pick<AppState, "query" | "actionPreview"> = getApp()) => s
 
 /** ⌘[ / the menu's Back / the mouse's back button / a swipe. */
 export function goBack(): void {
+  // plan 475: Back from Calendar is Mail, where it was (Mail's own history is untouched)
+  if (shownSurface(getApp()) === "calendar") return setSurface("mail");
   if (returnFromMailReaderView()) return;
   if (listLayout() && currentPage() !== "list") {
     // plan 251: List's Back from a newsletter the digest opened is the digest's page (the button above it went); only from
@@ -168,6 +171,7 @@ export function goBack(): void {
 
 /** ⌘] / the menu's Forward / the mouse's forward button / a swipe: the browser's own Forward (a page or a place). */
 export function goForward(): void {
+  if (shownSurface(getApp()) === "calendar") return;
   if (!searching()) history?.forward();
 }
 

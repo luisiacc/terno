@@ -11,7 +11,9 @@ import { focusReader, movePane } from "~/lib/pane-focus";
 import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
-import { chooseOpenThread, getApp, markSelectionIntent, navigate, noteTravel, setApp } from "~/state/app";
+import { chooseOpenThread, getApp, markSelectionIntent, navigate, noteTravel, setApp, shownSurface } from "~/state/app";
+import { calendarCommands } from "~/calendar/state";
+import { setSurface } from "~/lib/surface";
 import { previewSetup, useSetup } from "~/lib/first-run";
 
 const setupShown = () => {
@@ -319,6 +321,19 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "list.filterAll": () => filterList(undefined),
   "reader.close": escape,
   "nav.back": goBack,
+  // plan 475: the surfaces, and Calendar's own keys
+  "surface.mail": () => setSurface("mail"),
+  "surface.calendar": () => setSurface("calendar"),
+  "calendar.today": calendarCommands.today,
+  "calendar.next": calendarCommands.next,
+  "calendar.prev": calendarCommands.prev,
+  "calendar.day": () => calendarCommands.view("day"),
+  "calendar.week": () => calendarCommands.view("week"),
+  "calendar.month": () => calendarCommands.view("month"),
+  "calendar.list": () => calendarCommands.view("list"),
+  "calendar.new": calendarCommands.new,
+  "calendar.delete": calendarCommands.delete,
+  "calendar.close": calendarCommands.close,
   "nav.forward": goForward,
   // plan 457: on Automated mail (or the digest), e takes the ticked rows, else the page's row; beside, the open newsletter
   "thread.archive": () => void (digestHasKeys() && digestKeys.current!.archive() ? undefined : act("archive")),
@@ -469,6 +484,8 @@ export function installKeyboard(): () => void {
         snackbar: s.snackbar,
         onControl: onControl(document.activeElement),
         characterKeys: s.settings?.characterKeys !== false,
+        // plan 475: Mail's keys never reach Calendar, nor Calendar's Mail
+        surface: shownSurface(s),
       },
       s.pendingKeys,
       undefined,

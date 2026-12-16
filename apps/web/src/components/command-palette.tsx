@@ -9,7 +9,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Chip } from "@terno/ui/components/chip";
 import { Command, CommandDescription, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@terno/ui/components/command";
-import { Archive, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Route, Search, Send, Settings2, AiMark, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
+import { Archive, CalendarDays, MessageSquareText, AtSign, Info, Ban, AlarmClock, AlarmClockOff, ListChecks, BookmarkPlus, CalendarClock, CheckCheck, CircleCheck, Clock, Copy, FileDown, Focus, FolderInput, Forward, Keyboard, Link, Mail, MailOpen, Moon, OctagonAlert, Palette, Paperclip, Pin, PinOff, PinTop, Inbox, Layers, ListFilter, Mails, PenLine, Plus, Printer, RefreshCw, Reply, ReplyAll, RotateCw, Route, Search, Send, Settings2, AiMark, Star, Sun, Tag, NotepadText, Trash2, Undo2, Users } from "@terno/ui/icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { fitWholeRows, markMore } from "@terno/ui/lib/whole-rows";
 import { act, openCompose, targetRows, toggleStar, undoLast } from "~/lib/actions";
@@ -33,7 +33,10 @@ import { openAiDraft } from "~/lib/ai-draft";
 import { checkForUpdates, installUpdate, useHasUpdates, useUpdates } from "~/lib/updates";
 import { englishWords as english } from "~/lib/palette-words";
 import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
-import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
+import { getApp, navigate, setApp, useApp, ownList, shownSurface } from "~/state/app";
+import { calendarCommands } from "~/calendar/state";
+import { canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
+import { setSurface } from "~/lib/surface";
 import { openSettings } from "~/lib/settings-place";
 import { openFeedback } from "~/state/feedback";
 import { openRemind, presetLabel, presetWhen, setReminder, clearReminder, useReminders } from "~/lib/reminders";
@@ -50,7 +53,7 @@ import { askChosen } from "~/lib/ask";
 import { loadSnippets, newSnippetId, useSnippets } from "~/lib/snippets";
 import { insertSnippetInto, newMessageFromSnippet, saveDraftAsSnippet } from "~/lib/snippet-insert";
 import { openSnippetEditor } from "~/lib/snippet-editor-state";
-import { arrange, itemValue, namesCommand, words, type PaletteCommand, type PaletteGroup, type PalettePage } from "~/lib/palette-commands";
+import { arrange, itemValue, namesCommand, overCalendar, words, type PaletteCommand, type PaletteGroup, type PalettePage } from "~/lib/palette-commands";
 import { noteUse, readUsage, type Usage } from "~/lib/palette-usage";
 import { focusSearchField, reply } from "~/lib/keyboard";
 import { listDate } from "~/lib/format";
@@ -327,23 +330,27 @@ export function CommandPalette() {
   const spaces = useApp((s) => (open ? switchableSpaces(s) : NO_SPACES));
   const spaceId = useApp((s) => (open ? s.spaceId : null));
   const soloName = useApp((s) => (open && s.soloAccountId !== null ? (s.accounts.find((a) => a.id === s.soloAccountId)?.displayName ?? null) : null));
+  // plan 475: Calendar shown (Mail kept under it): its commands, and none on the hidden mail's selection
+  const calendarOn = useApp((s) => open && s.settings?.calendarEnabled === true);
+  const inCalendar = useApp((s) => open && shownSurface(s) === "calendar");
+  const mailOpen = open && !inCalendar;
   // what the actions and "Add to" apply to: all N of a view, the checked threads, else the selected one
-  const targets = useApp((s) => (open ? (s.scope ? s.scope.count : s.checked.size ? s.checked.size : s.selectedId !== null ? 1 : 0) : 0));
+  const targets = useApp((s) => (mailOpen ? (s.scope ? s.scope.count : s.checked.size ? s.checked.size : s.selectedId !== null ? 1 : 0) : 0));
   // printing takes the conversation the reader shows (one, with no new message in the pane)
-  const printable = useApp((s) => open && s.selectedId !== null && !s.scope && s.checked.size < 2 && s.compose === null);
+  const printable = useApp((s) => mailOpen && s.selectedId !== null && !s.scope && s.checked.size < 2 && s.compose === null);
   const onDigest = useApp((s) => s.selectedId === DIGEST_ROW_ID);
   // plan 458: a conversation on screen (in List, only on its page: a row still selected under the list isn't one)
   const mailPage = usePage();
   const split = useAppearance((s) => s.layout !== "list");
   const conversationShown = split || mailPage === "thread";
   // Reply, Reply all and Forward: the selected conversation, when it's the one target
-  const replyable = useApp((s) => open && s.selectedId !== null && !s.scope && (s.checked.size === 0 || (s.checked.size === 1 && s.checked.has(s.selectedId))));
+  const replyable = useApp((s) => mailOpen && s.selectedId !== null && !s.scope && (s.checked.size === 0 || (s.checked.size === 1 && s.checked.has(s.selectedId))));
   const openThread = useThread(useApp((s) => (replyable ? s.selectedId : null)));
   // plan 87: reminders need ids ("select all N" has none)
   const scoped = useApp((s) => s.scope !== null);
-  const openId = useApp((s) => (open ? s.selectedId : null));
-  const checkedOne = useApp((s) => (open && s.checked.size === 1 ? [...s.checked][0]! : null));
-  const single = useApp((s) => (open && !s.scope && s.checked.size === 0 ? s.selectedId : null));
+  const openId = useApp((s) => (mailOpen ? s.selectedId : null));
+  const checkedOne = useApp((s) => (mailOpen && s.checked.size === 1 ? [...s.checked][0]! : null));
+  const single = useApp((s) => (mailOpen && !s.scope && s.checked.size === 0 ? s.selectedId : null));
   const reminder = useReminders((s) => (single !== null ? s.byThread.get(single) : undefined));
   // plan 204: the Today row's task, what its Done and Remove act on (its menu's, here for the keyboard)
   const todayTask = useTodayTask(open ? single : null);
@@ -562,6 +569,26 @@ export function CommandPalette() {
       }
     }
 
+    // ── plan 475: Calendar (while it's on)
+    if (calendarOn) {
+      if (inCalendar) {
+        add({ id: "surface.mail", group: "goTo", label: t("calendar.surface.mail"), icon: <Mail />, shortcut: keysOf("surface.mail"), testId: "palette-go-mail", keywords: [t("shortcuts.goMail"), ...english("shortcuts.goMail")], run: () => setSurface("mail") });
+        add({ id: "calendar.today", group: "actions", label: t("shortcuts.calendarToday"), icon: <CalendarDays />, shortcut: keysOf("calendar.today"), testId: "palette-calendar-today", keywords: english("shortcuts.calendarToday"), run: calendarCommands.today });
+        for (const view of ["day", "week", "month", "list"] as const) {
+          const key = view === "day" ? "shortcuts.calendarDay" : view === "week" ? "shortcuts.calendarWeek" : view === "month" ? "shortcuts.calendarMonth" : "shortcuts.calendarList";
+          add({ id: `calendar.${view}`, group: "actions", label: t(key), icon: <CalendarDays />, shortcut: keysOf(`calendar.${view}`), testId: `palette-calendar-${view}`, keywords: english(key), run: () => calendarCommands.view(view) });
+        }
+      } else {
+        add({ id: "surface.calendar", group: "goTo", label: t("calendar.surface.calendar"), icon: <CalendarDays />, shortcut: keysOf("surface.calendar"), testId: "palette-go-calendar", keywords: [t("shortcuts.goCalendar"), ...english("shortcuts.goCalendar")], run: () => setSurface("calendar") });
+        // the conversation in hand, as its subject's event
+        if (replyable && canMakeEventFromMail()) add({ id: "calendar.fromMail", group: "actions", label: t("calendar.fromMail.new"), icon: <CalendarDays />, testId: "palette-event-from-mail", keywords: english("calendar.fromMail.new"), run: () => void newEventFromMail() });
+      }
+      add({ id: "calendar.new", group: "start", label: t("calendar.new"), icon: <CalendarDays />, shortcut: inCalendar ? keysOf("calendar.new") : undefined, testId: "palette-calendar-new", keywords: english("calendar.new"), run: () => {
+        setSurface("calendar");
+        calendarCommands.new();
+      } });
+    }
+
     // ── actions
     add({ id: "compose.new", group: "start", label: t("palette.compose"), icon: <PenLine />, shortcut: keysOf("compose.new"), testId: "palette-compose", ...synonyms("palette.alias.compose"), keywords: [...english("palette.compose"), ...english("palette.alias.compose").flatMap(words)], run: () => void openCompose("new") });
     // once the closing palette has given focus back (it would take it from the field)
@@ -761,7 +788,7 @@ export function CommandPalette() {
   }
 
   const query = value.trim();
-  const groups = open ? arrange(commands, page, value, usage, now) : [];
+  const groups = open ? arrange(inCalendar ? overCalendar(commands, () => setSurface("mail")) : commands, page, value, usage, now) : [];
   // plan 158: one conversation in hand is named over its actions (the reader may show another, or the row be out of view)
   // (only when it's also the one the reader's actions there act on: a checked row beside another open one isn't named)
   const named = open && targets === 1 && !scoped && (checkedOne === null || checkedOne === openId) ? (targetRows()[0] ?? null) : null;
@@ -778,13 +805,15 @@ export function CommandPalette() {
   const openFound = (id: number, query: string) => {
     close();
     // as a click on a row: a new message in the pane steps aside (it stays in the drafts), and it's a search, not Review
+    // plan 475: found from over Calendar, it opens in Mail
+    if (inCalendar) setSurface("mail");
     setApp({ query, checked: new Set(), scope: null, compose: null, reviewCategoryId: null });
     openConversation(id);
   };
   const mailRows = page === "root" && query && (
     <>
       <CommandGroup value="search" forceMount>
-        <CommandItem forceMount value={`search\u0000${value}`} data-testid="palette-search-row" onSelect={() => { close(); setApp({ query: value }); }}>
+        <CommandItem forceMount value={`search\u0000${value}`} data-testid="palette-search-row" onSelect={() => { close(); if (inCalendar) setSurface("mail"); setApp({ query: value }); }}>
           {/* plan 108: focused, a search looks only in that account (Codex code review #4) */}
           <Search /> <span className="truncate">{soloName === null ? t("palette.searchAll", { query: value }) : t("palette.searchIn", { query: value, account: soloName })}</span>
         </CommandItem>

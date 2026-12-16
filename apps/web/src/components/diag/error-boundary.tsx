@@ -10,7 +10,7 @@ import { exportDiagnostics } from "~/state/diag";
 import { registerReaderPaneFailure } from "~/lib/compose";
 import { RecoveryWorkspace } from "./recovery-workspace";
 
-type Area = "app" | "reader" | "settings";
+type Area = "app" | "reader" | "settings" | "calendar";
 
 interface Props {
   area: Area;
@@ -100,7 +100,7 @@ export function AppBoundary({ children }: { children: ReactNode }) {
   );
 }
 
-const PANE_TITLE = { reader: "app.boundary.reader", settings: "app.boundary.settings" } as const;
+const PANE_TITLE = { reader: "app.boundary.reader", settings: "app.boundary.settings", calendar: "app.boundary.calendar" } as const;
 
 function ReaderFailure({ threadId, resetKey, children }: { threadId: unknown; resetKey: unknown; children: ReactNode }) {
   const token = useRef({}).current;

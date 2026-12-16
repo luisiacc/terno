@@ -375,5 +375,6 @@ export function shortcutFor(command: Command, bindings: readonly Binding[] = DEF
 /** Every binding of a command, in table order ("#", "backspace", …): the help dialog lists them all. */
 export function shortcutsFor(command: Command, bindings: readonly Binding[] = DEFAULT_BINDINGS, isMac = true): string[] {
   // Apple-only chords (⌃⌘) don't exist elsewhere: off Mac "mod" is Ctrl, so "mod+ctrl" can't be typed
-  return bindings.filter((b) => b.command === command && b.context === undefined && (isMac || (!b.keys.includes("mod+ctrl") && !b.macOnly))).map((b) => b.keys);
+  // a chord bound once per surface (⌘[ for nav.back in Mail and in Calendar) is one key
+  return [...new Set(bindings.filter((b) => b.command === command && b.context === undefined && (isMac || (!b.keys.includes("mod+ctrl") && !b.macOnly))).map((b) => b.keys))];
 }

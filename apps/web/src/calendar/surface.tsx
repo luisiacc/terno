@@ -1,0 +1,132 @@
+// Plan 475: the Calendar surface, the window's second (Mail stays laid out under it). Its sidebar has the switch on the
+// title bar's line where Mail's has it, the month to pick a day from, and the calendars with their checks; then the
+// stretch shown (Day, Week, Month or List) under its toolbar, and an open event's inspector beside it.
+
+import { CALENDAR_VIEWS, viewRange, type CalendarView } from "@terno/client/calendar/view";
+import type { CalendarInfo } from "@terno/core";
+import { getLocale, t } from "@terno/i18n";
+import { Button } from "@terno/ui/components/button";
+import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
+import { Checkbox } from "@terno/ui/components/checkbox";
+import { IconButton } from "@terno/ui/components/icon-button";
+import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
+import { SurfaceSwitch } from "./surface-switch";
+import { cn } from "@terno/ui/lib/utils";
+import { ChevronLeft, ChevronRight, Plus } from "@terno/ui/icons";
+import { useMemo } from "react";
+import { client } from "~/rpc/connection";
+import { useApp } from "~/state/app";
+import { Agenda } from "./agenda";
+import { calendarColor, rangeTitle } from "./format";
+import { Inspector } from "./inspector";
+import { MonthGrid } from "./month-grid";
+import { calendar, newEvent, useCalendar, useCalendarRunning, useEditing, weekStart } from "./state";
+import { TimeGrid } from "./time-grid";
+
+export function CalendarSurface() {
+  useCalendarRunning();
+  const open = useEditing((s) => s.editing !== null);
+  return (
+    <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", open ? "app-panes-calendar-open" : "app-panes-calendar")} data-testid="calendar-surface">
+      <div aria-hidden className="shell-drag" />
+      <CalendarSidebar />
+      <CalendarMain />
+      {open && <Inspector />}
+    </div>
+  );
+}
+
+function CalendarSidebar() {
+  const anchor = useCalendar((s) => s.anchor);
+  const calendars = useCalendar((s) => s.state.calendars);
+  const accounts = useApp((s) => s.accounts);
+  const day = new Date(anchor);
+  return (
+    <aside className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none" data-testid="calendar-sidebar" aria-label={t("calendar.sidebar")}>
+      <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 pr-(--sidebar-pad) pl-21">
+        <SurfaceSwitch />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
+        <Calendar
+          mode="single"
+          required
+          selected={day}
+          month={day}
+          onMonthChange={(m) => calendar.goTo(m.getTime())}
+          weekStartsOn={weekStart() as 0 | 1}
+          locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
+          onSelect={(d) => calendar.goTo(d.getTime())}
+          className="mx-auto"
+        />
+        <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
+          <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
+          {calendars.map((c) => <CalendarRow key={c.id} calendar={c} color={calendarColor(c, accounts)} />)}
+        </section>
+      </div>
+    </aside>
+  );
+}
+
+function CalendarRow({ calendar: c, color }: { calendar: CalendarInfo; color: ReturnType<typeof calendarColor> }) {
+  return (
+    <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-sidebar-accent" data-testid={`calendar-row-${c.id}`}>
+      <Checkbox
+        checked={c.visible}
+        onCheckedChange={(on) => void client.call("calendar.updateCalendar", { id: c.id, visible: on === true })}
+        className={cn("data-checked:border-transparent", COLOR_CHECK[color])}
+      />
+      <span className="min-w-0 truncate">{c.name}</span>
+    </label>
+  );
+}
+
+/** a calendar's check in its color (the categories' fills) */
+const COLOR_CHECK: Record<ReturnType<typeof calendarColor>, string> = {
+  rose: "data-checked:bg-cat-rose",
+  amber: "data-checked:bg-cat-amber",
+  lime: "data-checked:bg-cat-lime",
+  emerald: "data-checked:bg-cat-emerald",
+  cyan: "data-checked:bg-cat-cyan",
+  brown: "data-checked:bg-cat-brown",
+  violet: "data-checked:bg-cat-violet",
+  slate: "data-checked:bg-cat-slate",
+};
+
+function CalendarMain() {
+  const view = useCalendar((s) => s.view);
+  const anchor = useCalendar((s) => s.anchor);
+  const instances = useCalendar((s) => s.instances);
+  const calendars = useCalendar((s) => s.state.calendars);
+  const accounts = useApp((s) => s.accounts);
+  const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
+  const title = rangeTitle(view, range.days, anchor);
+  return (
+    <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
+      <div className="pane-card-clip flex h-full min-h-0 flex-col">
+        <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3">
+          <div className="no-drag flex items-center gap-1">
+            <Button size="sm" variant="outline" onClick={calendar.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
+            <IconButton label={t("calendar.previous")} shortcut="k" onClick={() => calendar.step(-1)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
+            <IconButton label={t("calendar.next")} shortcut="j" onClick={() => calendar.step(1)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
+          </div>
+          <h1 className="min-w-0 flex-1 truncate text-base font-medium" aria-live="polite" data-testid="calendar-title">{title}</h1>
+          <div className="no-drag flex items-center gap-2">
+            <ToggleGroup aria-label={t("calendar.view")} value={[view]} onValueChange={(v: string[]) => v[0] && calendar.setView(v[0] as CalendarView)} data-testid="calendar-views">
+              {CALENDAR_VIEWS.map((v) => (
+                <ToggleGroupItem key={v} value={v} size="sm" data-testid={`calendar-view-${v}`}>{t(`calendar.view.${v}`)}</ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <IconButton label={t("calendar.new")} shortcut="c" onClick={() => newEvent()} data-testid="calendar-new"><Plus aria-hidden /></IconButton>
+          </div>
+        </div>
+        {view === "month" ? (
+          <MonthGrid days={range.days} anchor={anchor} instances={instances} calendars={calendars} accounts={accounts} />
+        ) : view === "list" ? (
+          <Agenda days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+        ) : (
+          <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+        )}
+      </div>
+    </main>
+  );
+}

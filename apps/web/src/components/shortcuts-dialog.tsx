@@ -17,7 +17,9 @@ export function ShortcutsDialog() {
   const setupOpen = useSetup((st) => st.open);
   const canAsk = useApp((s) => askReachable(s, setupOpen));
   const spaces = useApp((s) => s.settings?.useSpaces === true);
-  const hidden = (command: Command) => (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk) || (command.startsWith("space.") && !spaces);
+  const calendar = useApp((s) => s.settings?.calendarEnabled === true);
+  const hidden = (command: Command) =>
+    (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk) || (command.startsWith("space.") && !spaces) || ((command.startsWith("calendar.") || command.startsWith("surface.")) && !calendar);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && setApp({ dialog: null })}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl" data-testid="shortcuts-dialog">
@@ -25,7 +27,7 @@ export function ShortcutsDialog() {
           <DialogTitle>{t("shortcuts.title")}</DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-x-10 gap-y-5">
-          {SECTIONS.map((section) => (
+          {SECTIONS.filter((section) => section.rows.some(([command]) => !hidden(command))).map((section) => (
             <section key={section.title}>
               <h3 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">{t(section.title)}</h3>
               <div className="space-y-1.5">
