@@ -5738,6 +5738,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.invites.tellNo": "Delete only here",
   "calendar.invites.cancelled": "Deleted “{title}”. Telling its guests.",
   "calendar.refused.guestsOfAll": "Guests are the same for every event in a series. Change them for all events.",
+  "calendar.refused.whichOccurrences": "This event repeats now, after a change somewhere else. Try again to choose only this event or all of them.",
   "calendar.invites.changedElsewhere": "This event changed since you opened it. Look it over, then send again.",
   "calendar.invites.state.sending": "Sending…",
   "calendar.invites.state.failed": "The invitations weren’t sent. Send them again.",

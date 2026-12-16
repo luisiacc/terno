@@ -27,7 +27,7 @@ const { deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendIn
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
 const view = (id: number, title: string): CalendarEventView =>
-  ({ id, calendarId: 1, title, location: null, notes: null, start: { kind: "zoned", local: "2027-03-01T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-03-01T10:00", zone: "UTC" }, allDay: false, rrule: null, repeat: null, recurrenceId: "", seriesId: null, alerts: [], busy: true }) as unknown as CalendarEventView;
+  ({ id, calendarId: 1, title, location: null, notes: null, start: { kind: "zoned", local: "2027-03-01T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-03-01T10:00", zone: "UTC" }, allDay: false, rrule: null, repeat: null, recurrenceId: "", seriesId: null, alerts: [], busy: true, writable: true }) as unknown as CalendarEventView;
 const typed = (title: string) => useEditing.setState((s) => ({ editing: { ...s.editing!, draft: { ...s.editing!.draft, title } } }));
 
 /** calendar.save answered by hand: each call waits until `answer()` lets the oldest go */

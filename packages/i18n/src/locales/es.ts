@@ -5665,6 +5665,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.invites.tellNo": "Eliminar solo aquí",
   "calendar.invites.cancelled": "Se eliminó «{title}». Avisando a sus invitados.",
   "calendar.refused.guestsOfAll": "Los invitados son los mismos en todos los eventos de una serie. Cámbialos para todos los eventos.",
+  "calendar.refused.whichOccurrences": "Este evento ahora se repite, por un cambio hecho en otro lugar. Inténtalo de nuevo para elegir solo este evento o todos.",
   "calendar.invites.changedElsewhere": "Este evento cambió desde que lo abriste. Revísalo y vuelve a enviarlo.",
   "calendar.invites.state.sending": "Enviando…",
   "calendar.invites.state.failed": "Las invitaciones no se enviaron. Vuelve a enviarlas.",

@@ -166,6 +166,23 @@ describe("repeating events (plan 475)", () => {
     expect(await t.client.call("calendar.event", { id: o.id })).toBeNull();
   });
 
+  it("a series changed or deleted with no word of which occurrences (an editor that took it for one event) is refused, and nothing changes (Astra's review of stage 5's phone tab, #1)", async () => {
+    const t = await setup();
+    const one = await t.save({ draft: await t.draft() });
+    // made repeating on another device (or window) while this one shows it as one event
+    await t.save({ id: one.id, draft: await t.draft({ repeat: weekly }) });
+    const before = await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"));
+    expect(before).toHaveLength(3);
+    await expect(t.client.call("calendar.delete", { id: one.id })).rejects.toMatchObject({ code: "STALE", message: "This event repeats now, after a change somewhere else. Try again to choose only this event or all of them." });
+    await expect(t.client.call("calendar.save", { id: one.id, draft: await t.draft({ title: "Renamed" }) })).rejects.toMatchObject({ code: "STALE" });
+    const [, second] = before;
+    await expect(t.client.call("calendar.save", { id: one.id, occurrenceKey: second!.occurrenceKey, draft: await t.draft({ title: "Renamed" }) })).rejects.toMatchObject({ code: "STALE" });
+    expect(await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"))).toEqual(before);
+    // asked: as ever
+    await t.client.call("calendar.delete", { id: one.id, occurrenceKey: second!.occurrenceKey, scope: "this" });
+    expect(await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"))).toHaveLength(2);
+  });
+
   it("a changed occurrence renamed for all keeps the series repeating, and its other changes (Astra review #4)", async () => {
     const t = await setup();
     const s = await t.save({ draft: await t.draft({ repeat: weekly }) });
