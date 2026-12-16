@@ -48,6 +48,16 @@ export function defineInvitationsConformance(fresh: () => Promise<MailStore>, re
       expect(JSON.parse((await store.ops.get(plain.opId))!.payload_json).calendar).toBeUndefined();
     });
 
+    it("plan 475 stage 6: an organizer's REQUEST or CANCEL rides as the calendar alternative, with no answer written", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      for (const method of ["REQUEST", "CANCEL"] as const) {
+        const q = await s.compose.queueSend({ ...send(a!, answer()), invitation: undefined, calendar: { method, ics: ICS } });
+        expect(JSON.parse((await s.ops.get(q.opId))!.payload_json).calendar).toEqual({ method, ics: ICS });
+      }
+      expect(await s.invitations.get(a!, [{ uid: "ev1", recurrenceId: "" }])).toEqual([]);
+    });
+
     it("refuses a second click and an answer another overtook, and queues nothing for them", async () => {
       const s = await fresh();
       const [a] = await withAccounts(s, 1);

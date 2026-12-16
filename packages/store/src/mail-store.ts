@@ -243,6 +243,11 @@ export interface SendCommand {
    * with the send in this transaction (`checkAnswer`: STALE when another answer overtook it, or it's a second click)
    */
   invitation?: { ics: string; answer: import("./invitations").InvitationAnswerWrite };
+  /**
+   * plan 475 stage 6: an organizer's invitation, update or cancellation, the calendar alternative beside the text (built by
+   * the backend from its stored event, never from what a renderer sends); never with `invitation`
+   */
+  calendar?: { method: "REQUEST" | "CANCEL"; ics: string };
   now: number;
 }
 

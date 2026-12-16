@@ -1233,7 +1233,7 @@ export class SqlMailStore implements MailStore {
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.db.uuid()}@${from.email.split("@")[1] || "terno.local"}`;
         const recovery = p.sendAs && draft ? aliasDraft(this.db.get<import("@terno/store").DraftRow>("SELECT * FROM drafts WHERE id = ?", p.draftId!)!, p.bodyText, p.bodyHtml) : undefined;
-        const payload = { ...route, aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...route, aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation ? { calendar: { method: "REPLY" as const, ics: p.invitation.ics } } : p.calendar ? { calendar: { method: p.calendar.method, ics: p.calendar.ics } } : {}), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.db,
           [
