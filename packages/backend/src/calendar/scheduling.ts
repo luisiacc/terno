@@ -24,6 +24,17 @@ export function appliedRevision(row: EventRecord): Revision {
   return { sequence: row.sequence, stampMs: -Infinity };
 }
 
+/** A component remembered gone: deleted by the user at its revision, or cancelled by the organizer before it came. */
+export interface Gone extends Revision {
+  /** the organizer's cancellation (`organizer`: theirs, lowercased; it holds against no one else's request) */
+  cancelled?: true;
+  organizer?: string | null;
+}
+
+const bare = (address: string | null | undefined) => address?.replace(/^mailto:/i, "").toLowerCase() ?? null;
+/** What's remembered gone holds against this component: the user's deletion always, a cancellation only from its organizer. */
+const holds = (gone: Gone, input: EventInput) => !gone.cancelled || gone.organizer === bare(input.organizer);
+
 /** A component read from the mail: the input it makes, and its revision. */
 export interface Incoming {
   input: EventInput;
@@ -57,60 +68,96 @@ export interface Plan {
   overrides: EventInput[];
   /** rows whose fields change but not their times (an answer, a cancellation): their instances kept */
   patches: EventInput[];
+  /** occurrences the written master leaves out (a cancellation read before the series: Astra round 4 #5) */
+  exclude: string[];
+  /** components to remember at a revision, nothing stored to hold it (a cancellation of what isn't here yet) */
+  remember: { recurrenceId: string; revision: Gone }[];
 }
 
-const NOTHING: Plan = { master: null, overrides: [], patches: [] };
+const nothing = (): Plan => ({ master: null, overrides: [], patches: [], exclude: [], remember: [] });
+
+/** An occurrence's answer is its own once answered on its own card; until then it follows the series' (Astra round 4 #7). */
+const ownAnswer = (row: EventRecord | undefined): boolean => row?.detail.ownAnswer === true;
 
 /**
  * A request (`answered`: the component the answer is for, "" the series or a single event, null none known). With
- * nothing stored, only an accepted or maybe answer makes the event, and never one the user deleted at that revision or
- * after (`dismissed`). Stored, each component on its own: older, left out; the same revision, only its answer may change
- * (the user's edits stay); newer, the organizer's fields replace the stored ones (the user's stay), and an answer asked
- * again unless this one is answered. `inputOf`: a stored row as a save's input (for a patch).
+ * nothing stored, only an accepted or maybe answer makes the event. Each component on its own: one with no row is never
+ * made by a revision it was deleted or cancelled at, or before (`dismissed`, by RECURRENCE-ID); stored and older, it's
+ * left out; the same revision, only its answer may change (the user's edits stay); newer, the organizer's fields replace
+ * the stored ones (the user's stay), the answer asked again unless this one is answered. An occurrence follows the
+ * series' answer until answered on its own. `inputOf`: a stored row as a save's input (for a patch).
  */
-export function planRequest(o: { stored: readonly EventRecord[]; incoming: readonly Incoming[]; answered: string | null; answer: Answer | null; messageId: number; dismissed: Revision | null; inputOf: (row: EventRecord) => EventInput }): Plan {
+export function planRequest(o: { stored: readonly EventRecord[]; incoming: readonly Incoming[]; answered: string | null; answer: Answer | null; messageId: number; dismissed: ReadonlyMap<string, Gone>; inputOf: (row: EventRecord) => EventInput }): Plan {
+  if (!o.stored.length && o.answer !== "accepted" && o.answer !== "tentative") return nothing();
   const byKey = new Map(o.stored.map((e) => [e.recurrenceId, e]));
-  const masterIn = o.incoming.find((i) => (i.input.recurrenceId ?? "") === "");
-  if (!o.stored.length) {
-    if (o.answer !== "accepted" && o.answer !== "tentative") return NOTHING;
-    const first = masterIn ?? o.incoming[0];
-    if (!first || (o.dismissed && compareRevision(first.revision, o.dismissed) <= 0)) return NOTHING;
-  }
-  const plan: Plan = { master: null, overrides: [], patches: [] };
+  const plan = nothing();
+  const planned = new Set<string>();
+  const series = o.answered === "" ? o.answer : null;
   for (const i of o.incoming) {
     const key = i.input.recurrenceId ?? "";
     const row = byKey.get(key);
-    const mine = o.answered === key;
+    const mine = o.answered === key && o.answer !== null;
+    if (!row) {
+      const gone = o.dismissed.get(key);
+      if (gone && holds(gone, i.input) && compareRevision(i.revision, gone) <= 0) continue;
+    }
     const order = row ? compareRevision(i.revision, appliedRevision(row)) : 1;
     if (order < 0) continue;
     if (order === 0) {
       // read again: the user's copy stays as it is; only the answer to this very component may have changed
-      if (mine && o.answer && row && row.myAnswer !== o.answer) plan.patches.push({ ...o.inputOf(row), myAnswer: o.answer });
+      if (mine && row && (row.myAnswer !== o.answer || (key !== "" && !ownAnswer(row)))) {
+        plan.patches.push({ ...o.inputOf(row), myAnswer: o.answer, detail: key === "" ? row.detail : { ...row.detail, ownAnswer: true } });
+        planned.add(key);
+      }
       continue;
     }
-    // new to the calendar, or a newer revision of it: its own answer, the answer asked again, or (a change new with the
-    // series it came with) the series' answer
-    const answer: Answer = mine && o.answer ? o.answer : row ? "needsAction" : (o.answered === "" && o.answer) || "needsAction";
-    const input = keepPersonal({ ...i.input, myAnswer: answer, sourceMessageId: o.messageId, detail: { ...i.input.detail, invitation: i.revision } }, row);
+    // new to the calendar, or a newer revision of it: its own answer; else (an occurrence not answered on its own) the
+    // series' answered here; else asked again (new with the series' answer, it takes that)
+    const answer: Answer = mine ? o.answer! : key !== "" && series && !ownAnswer(row) ? series : row ? "needsAction" : series || "needsAction";
+    const detail = { ...i.input.detail, invitation: i.revision, ...(key !== "" && mine && { ownAnswer: true }) };
+    const input = keepPersonal({ ...i.input, myAnswer: answer, sourceMessageId: o.messageId, detail }, row);
     if (key === "") plan.master = input;
     else plan.overrides.push(input);
+    planned.add(key);
+  }
+  // the series answered: its stored occurrences not answered on their own follow it
+  if (series) {
+    for (const row of o.stored) {
+      if (row.recurrenceId === "" || planned.has(row.recurrenceId) || ownAnswer(row) || row.myAnswer === series) continue;
+      plan.patches.push({ ...o.inputOf(row), myAnswer: series });
+    }
+  }
+  // a master written while an occurrence's cancellation (newer than it) waits for it: that occurrence left out (one
+  // the user deleted comes back with a newer series, as the series itself would)
+  if (plan.master) {
+    const at = o.incoming.find((i) => (i.input.recurrenceId ?? "") === "")!.revision;
+    for (const [key, gone] of o.dismissed) {
+      if (gone.cancelled && holds(gone, plan.master) && key !== "" && !byKey.has(key) && !planned.has(key) && compareRevision(gone, at) > 0) plan.exclude.push(key);
+    }
   }
   return plan;
 }
 
 /**
  * A cancellation: the whole event (`whole`, its revision) or some of its occurrences (`occurrences`, each read from the
- * mail with its RECURRENCE-ID). Only what's stored is cancelled, and only by a newer revision: a whole one cancels the
- * series and every changed occurrence of it; an occurrence with a row of its own is cancelled there, else a cancelled
- * change takes its slot (the master expanded around it). Nothing is made from a cancellation.
+ * mail with its RECURRENCE-ID). Nothing is made from a cancellation: what isn't stored is remembered, so the request it
+ * cancels, read after it, doesn't make it. A stored row is cancelled by a revision not older than its own (a tie goes to
+ * the cancellation, as the invitation's card has it: Astra round 4 #8); a whole one cancels the series and every changed
+ * occurrence of it; an occurrence with no row of its own takes a cancelled change in its slot, if newer than the series.
  */
-export function planCancel(o: { stored: readonly EventRecord[]; whole: Revision | null; occurrences: readonly Incoming[]; messageId: number; inputOf: (row: EventRecord) => EventInput }): Plan {
-  if (!o.stored.length) return NOTHING;
-  const plan: Plan = { master: null, overrides: [], patches: [] };
-  const cancel = (row: EventRecord, revision: Revision) =>
-    plan.patches.push({ ...o.inputOf(row), status: "cancelled", sourceMessageId: o.messageId, detail: { ...row.detail, invitation: revision } });
+export function planCancel(o: { stored: readonly EventRecord[]; whole: Revision | null; occurrences: readonly Incoming[]; organizer: string | null; messageId: number; inputOf: (row: EventRecord) => EventInput }): Plan {
+  const organizer = bare(o.organizer);
+  const plan = nothing();
+  const cancel = (row: EventRecord, revision: Revision) => {
+    const order = compareRevision(revision, appliedRevision(row));
+    // (one already cancelled: a newer cancellation moves its revision on, so a request between them stays out)
+    if (order > 0 || (order === 0 && row.status !== "cancelled")) {
+      plan.patches.push({ ...o.inputOf(row), status: "cancelled", sourceMessageId: o.messageId, detail: { ...row.detail, invitation: revision } });
+    }
+  };
   if (o.whole) {
-    for (const row of o.stored) if (row.status !== "cancelled" && compareRevision(o.whole, appliedRevision(row)) > 0) cancel(row, o.whole);
+    if (!o.stored.length) plan.remember.push({ recurrenceId: "", revision: { ...o.whole, cancelled: true, organizer } });
+    for (const row of o.stored) cancel(row, o.whole);
     return plan;
   }
   const byKey = new Map(o.stored.map((e) => [e.recurrenceId, e]));
@@ -119,11 +166,10 @@ export function planCancel(o: { stored: readonly EventRecord[]; whole: Revision 
     const key = i.input.recurrenceId ?? "";
     if (key === "") continue;
     const row = byKey.get(key);
-    if (row) {
-      if (row.status !== "cancelled" && compareRevision(i.revision, appliedRevision(row)) > 0) cancel(row, i.revision);
-    } else if (master?.rrule) {
+    if (row) cancel(row, i.revision);
+    else if (master?.rrule && compareRevision(i.revision, appliedRevision(master)) > 0) {
       plan.overrides.push({ ...i.input, status: "cancelled", sourceMessageId: o.messageId, detail: { ...i.input.detail, invitation: i.revision } });
-    }
+    } else if (!master) plan.remember.push({ recurrenceId: key, revision: { ...i.revision, cancelled: true, organizer } });
   }
   return plan;
 }
@@ -140,5 +186,5 @@ export function withOccurrenceStarts(ics: string): string {
   });
 }
 
-/** How many deleted invitation events are remembered (so reading their mail again doesn't bring them back). */
+/** How many deleted or cancelled-before-seen components are remembered (so reading their mail again doesn't bring them back). */
 export const DISMISSED_MAX = 500;

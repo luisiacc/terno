@@ -8,7 +8,7 @@ import { L, tIn } from "@terno/i18n";
 import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore } from "@terno/store";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand, firstHorizon } from "./expand";
 import { mailLocale } from "../mail-locale";
-import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Plan, type Revision } from "./scheduling";
+import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Gone, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 
@@ -121,7 +121,8 @@ const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n i
 const CALENDAR_FILE_MAX = 1024 * 1024;
 /** where the invitation events the user deleted are remembered (`scheduling.ts`'s DISMISSED_MAX of them) */
 const DISMISSED_KEY = "calendar.dismissedInvitations";
-const dismissKey = (calendarId: number, uid: string) => `${calendarId}\n${uid}`;
+/** a component remembered gone: by calendar, UID and RECURRENCE-ID ("" the series or a single event) */
+const dismissKey = (calendarId: number, uid: string, recurrenceId: string) => `${calendarId}\n${uid}\n${recurrenceId}`;
 
 /** Changes kept for Undo (each a family's rows as they were). */
 const UNDO_MAX = 50;
@@ -130,13 +131,23 @@ const UNDO_MAX = 50;
 function sameEvent(i: EventInput, e: EventRecord | undefined): boolean {
   if (!e) return false;
   const pick = (x: { start: unknown; end: unknown; allDay: unknown; rrule?: unknown; status?: unknown; busy?: unknown; title?: unknown; location?: unknown; organizer?: unknown; sequence?: unknown; detail?: unknown }) =>
-    JSON.stringify([x.start, x.end, x.allDay, x.rrule ?? null, x.status ?? "confirmed", x.busy ?? true, x.title ?? "", x.location ?? null, x.organizer ?? null, x.sequence ?? 0, x.detail ?? {}]);
+    JSON.stringify(canonical([x.start, x.end, x.allDay, x.rrule ?? null, x.status ?? "confirmed", x.busy ?? true, x.title ?? "", x.location ?? null, x.organizer ?? null, x.sequence ?? 0, x.detail ?? {}]));
   return pick(i) === pick(e);
 }
-/** Each component of a series read against its own stored copy (by RECURRENCE-ID): an older one is left out, the rest go in (Astra round 2 #6). */
-function newerParts(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[]): { master: EventInput | null; overrides: EventInput[] } {
-  const sequence = new Map(stored.map((e) => [e.recurrenceId, e.sequence]));
-  const newer = (i: EventInput) => (i.sequence ?? 0) >= (sequence.get(i.recurrenceId ?? "") ?? -Infinity);
+/** JSON with every object's keys in order: two details that differ only in key order are the same (Astra round 4 #12). */
+const canonical = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canonical(x)])) : v;
+/**
+ * Each component of a series read against its own stored copy (by RECURRENCE-ID, Astra round 2 #6), by the revision
+ * either last applied, a file's or an invitation's (one order for both: Astra round 4 #4): an older one is left out.
+ * `revision`: the incoming one's.
+ */
+function newerParts(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], revision: (i: EventInput) => Revision): { master: EventInput | null; overrides: EventInput[] } {
+  const rows = new Map(stored.map((e) => [e.recurrenceId, e]));
+  const newer = (i: EventInput) => {
+    const row = rows.get(i.recurrenceId ?? "");
+    return !row || compareRevision(revision(i), appliedRevision(row)) >= 0;
+  };
   return { master: master && newer(master) ? master : null, overrides: overrides.filter(newer) };
 }
 const repeatText = (r: CalendarRepeat) => JSON.stringify(Object.entries(r).filter(([, v]) => v !== undefined && v !== null).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -189,8 +200,11 @@ export class CalendarService {
   private alertTimer: ReturnType<typeof setTimeout> | null = null;
   private alertedUpTo: number | null = null;
   private stopped = false;
-  /** a look still reading when Calendar goes off or the backend stops says nothing and arms nothing (Astra round 2 #10) */
-  private alertGeneration = 0;
+  /**
+   * Bumped when Calendar goes off and when the backend stops: an alert look still reading then says nothing and arms
+   * nothing (Astra round 2 #10), and an invitation's write still reading writes nothing (Astra round 4 #10).
+   */
+  private generation = 0;
 
   /**
    * The alerts that came due since the last look (and not long ago), in one notice; then one timer, for the next (or a
@@ -208,8 +222,8 @@ export class CalendarService {
   private async alertsNow(): Promise<void> {
     if (this.alertTimer) clearTimeout(this.alertTimer);
     this.alertTimer = null;
-    const generation = this.alertGeneration;
-    const current = () => !this.stopped && generation === this.alertGeneration;
+    const generation = this.generation;
+    const current = () => !this.stopped && generation === this.generation;
     if (!current() || !(await this.host.enabled())) return;
     const store = this.host.store;
     const now = this.host.now();
@@ -257,7 +271,7 @@ export class CalendarService {
 
   stop(): void {
     this.stopped = true;
-    this.alertGeneration++;
+    this.generation++;
     if (this.alertTimer) clearTimeout(this.alertTimer);
     this.alertTimer = null;
   }
@@ -265,7 +279,7 @@ export class CalendarService {
   /** Calendar turned on or off on this device (or the backend started with it on): the Terno calendars, then the windows. */
   async settingsChanged(): Promise<void> {
     if (await this.host.enabled()) await this.serial(() => this.ensureTernoCalendars());
-    else this.alertGeneration++;
+    else this.generation++;
     await this.changed();
   }
 
@@ -593,6 +607,8 @@ export class CalendarService {
         const others = family.filter((e) => e.recurrenceId !== "" && e.recurrenceId !== key);
         const input = { ...inputOf(master, now), detail: { ...master.detail, exdates } };
         await store.writeEvents([this.withInstances(input, others, now)], removed);
+        // a changed occurrence an invitation made stays gone when its mail is read again (Astra round 4 #6)
+        await this.dismiss(family.filter((e) => e.recurrenceId === key));
         return this.remember(family, []);
       }
       await store.writeEvents([], family.map((e) => e.id));
@@ -603,18 +619,35 @@ export class CalendarService {
     return { undo };
   }
 
-  /** An invitation's event the user deleted is remembered at the revision it had, so reading its mail again doesn't bring it back (Astra round 3 #1). */
-  private async dismiss(family: readonly EventRecord[]): Promise<void> {
-    const from = family.filter((e) => e.detail.invitation !== undefined);
-    if (!from.length) return;
-    const newest = from.map(appliedRevision).reduce((a, b) => (compareRevision(a, b) >= 0 ? a : b));
+  /**
+   * Rows the user deleted, each component remembered at the revision it had (the series apart from its changes: Astra
+   * round 4 #9), so reading their mail again doesn't bring them back (Astra round 3 #1). Only what an invitation or a
+   * file wrote has a revision to remember.
+   */
+  private async dismiss(rows: readonly EventRecord[]): Promise<void> {
+    await this.rememberGone(rows.filter((e) => e.detail.invitation !== undefined).map((e) => ({ calendarId: e.calendarId, uid: e.uid, recurrenceId: e.recurrenceId, revision: appliedRevision(e) })));
+  }
+
+  private async rememberGone(gone: readonly { calendarId: number; uid: string; recurrenceId: string; revision: Gone }[]): Promise<void> {
+    if (!gone.length) return;
     const all = await this.dismissed();
-    const key = dismissKey(from[0]!.calendarId, from[0]!.uid);
-    delete all[key];
-    all[key] = newest;
+    for (const g of gone) {
+      const key = dismissKey(g.calendarId, g.uid, g.recurrenceId);
+      const was = all[key];
+      delete all[key];
+      all[key] = was && compareRevision(was, g.revision) > 0 ? was : g.revision;
+    }
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - DISMISSED_MAX))) delete all[k];
     await this.host.store.settings.set(DISMISSED_KEY, all);
+  }
+
+  /** What's remembered gone of one event, by RECURRENCE-ID. */
+  private static goneOf(all: Readonly<Record<string, Gone>>, calendarId: number, uid: string): Map<string, Gone> {
+    const prefix = dismissKey(calendarId, uid, "");
+    const out = new Map<string, Gone>();
+    for (const [k, v] of Object.entries(all)) if (k.startsWith(prefix) && typeof v?.sequence === "number" && typeof v.stampMs === "number") out.set(k.slice(prefix.length), v);
+    return out;
   }
 
   // ───────────────────────────── files ─────────────────────────────
@@ -626,7 +659,7 @@ export class CalendarService {
       const cal = await this.writableCalendar(calendarId);
       // a cancellation's file (METHOD:CANCEL) cancels what it names here, never adds it (Astra round 3 #9)
       if (/^METHOD:CANCEL\s*$/im.test(ics)) {
-        const changed = await this.applyCancel(cal, ics, null, null);
+        const changed = await this.applyCancel(cal, ics, null, null, () => true);
         return { added: changed, skipped: 0 };
       }
       const read = readIcal(ics, { calendarId: String(calendarId) });
@@ -636,22 +669,28 @@ export class CalendarService {
       let added = 0, skipped = read.skipped;
       for (const series of read.series) {
         const parts = [series.master, ...series.overrides].filter((e) => e !== null);
-        const inputs = parts.map((e) => importInput(e, cal.id, zone, this.host.uuid(), now));
+        // each with the revision it brings (SEQUENCE, DTSTAMP), as an invitation's rows keep theirs
+        const inputs = parts.map((e) => {
+          const input = importInput(e, cal.id, zone, this.host.uuid(), now);
+          return input && { ...input, detail: { ...input.detail, invitation: { sequence: input.sequence ?? 0, stampMs: e.stampMs ?? -Infinity } } };
+        });
         const read = series.master ? (inputs[0] ?? null) : null;
         if (inputs.some((i) => !i) || (series.master && !read)) { skipped += parts.length; continue; }
         try {
           // a series already here (by UID): its rows are updated in place (the store matches calendar, UID and RECURRENCE-ID),
           // each never by an older copy of itself (Astra round 2 #6), and not at all by the same one (Astra review #9)
           const stored = await this.host.store.calendar.eventsByUid(cal.id, inputs[0]!.uid);
-          const { master, overrides } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored);
+          const { master, overrides } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored, (i) => i.detail!.invitation as Revision);
           const taken = (master ? 1 : 0) + overrides.length;
           skipped += parts.length - taken;
           if (!taken) continue;
           const byKey = new Map(stored.map((e) => [e.recurrenceId, e]));
-          if (stored.length && [master, ...overrides].every((i) => !i || sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
-          // the user's own fields on what's here stay: their answer, notes and alerts (Astra round 3 #9)
+          // the user's own fields on what's here stay: their answer, notes and alerts (Astra round 3 #9); what that leaves
+          // as it's stored is no change (Astra round 4 #12)
           const mine = (i: EventInput) => keepPersonal(i, byKey.get(i.recurrenceId ?? ""));
-          await this.writeSeries(master && mine(master), overrides.map(mine), stored, now);
+          const write = { master: master && mine(master), overrides: overrides.map(mine) };
+          if (stored.length && [write.master, ...write.overrides].every((i) => !i || sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
+          await this.writeSeries(write.master, write.overrides, stored, now);
           added += taken;
         } catch {
           skipped += parts.length;
@@ -690,27 +729,30 @@ export class CalendarService {
    * queue, so a call that waited there does nothing once Calendar is off (Astra round 3 #7).
    */
   async fromInvitation(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<void> {
+    const generation = this.generation;
+    // (checked again before each write: Calendar turned off, or the backend stopping, while this reads writes nothing)
+    const live = () => !this.stopped && generation === this.generation;
     const changed = await this.serial(async () => {
-      if (!(await this.host.enabled())) return 0;
+      if (!live() || !(await this.host.enabled())) return 0;
       const cal = (await this.host.store.calendar.calendars()).find((c) => c.source === "local" && c.accountId === p.accountId);
       if (!cal) return 0;
-      return p.method === "CANCEL" ? this.applyCancel(cal, p.ics, p.organizer, p.messageId) : this.applyRequest(cal, p);
+      return p.method === "CANCEL" ? this.applyCancel(cal, p.ics, p.organizer, p.messageId, live) : this.applyRequest(cal, p, live);
     });
     if (changed) await this.changed();
   }
 
-  /** A stored family another organizer's mail mustn't touch (Astra round 3 #2). */
-  private static otherOrganizer(stored: readonly EventRecord[], organizer: string | null): boolean {
-    const own = stored.find((e) => e.organizer)?.organizer?.toLowerCase() ?? null;
-    return own !== null && organizer !== null && own !== organizer.toLowerCase();
+  /** The organizer a stored family has (an invitation's), lowercased; null when none says. */
+  private static organizerOf(stored: readonly EventRecord[]): string | null {
+    return stored.find((e) => e.organizer)?.organizer?.replace(/^mailto:/i, "").toLowerCase() ?? null;
   }
 
-  private async applyRequest(cal: CalendarRecord, p: { ics: string; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<number> {
+  private async applyRequest(cal: CalendarRecord, p: { ics: string; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }, live: () => boolean): Promise<number> {
     const store = this.host.store.calendar;
     const read = readIcal(p.ics, { calendarId: String(cal.id) });
     if (read.kind === "unreadable") return 0;
     const now = this.host.now();
     const dismissed = await this.dismissed();
+    const organizer = p.organizer?.replace(/^mailto:/i, "").toLowerCase() ?? null;
     let changed = 0;
     for (const series of read.series) {
       const parts = [series.master, ...series.overrides].filter((e) => e !== null);
@@ -719,26 +761,30 @@ export class CalendarService {
       const incoming: Incoming[] = inputs.map((input, i) => ({ input: input!, revision: { sequence: input!.sequence ?? 0, stampMs: parts[i]!.stampMs ?? -Infinity } }));
       const uid = incoming[0]!.input.uid;
       const stored = await store.eventsByUid(cal.id, uid);
-      if (CalendarService.otherOrganizer(stored, p.organizer)) continue;
+      // a stored family another organizer's mail mustn't touch (Astra round 3 #2)
+      const own = CalendarService.organizerOf(stored);
+      if (own !== null && own !== organizer) continue;
       // the component answered: the series (or the single event), or the one occurrence an instance's card is about
       const overrides = incoming.filter((i) => (i.input.recurrenceId ?? "") !== "");
       const answered = !p.answeredInstance ? "" : overrides.length === 1 ? overrides[0]!.input.recurrenceId! : null;
-      const plan = planRequest({ stored, incoming, answered, answer: p.answer, messageId: p.messageId, dismissed: dismissed[dismissKey(cal.id, uid)] ?? null, inputOf: (row) => inputOf(row, now) });
-      changed += await this.applyPlan(plan, stored, now);
+      const plan = planRequest({ stored, incoming, answered, answer: p.answer, messageId: p.messageId, dismissed: CalendarService.goneOf(dismissed, cal.id, uid), inputOf: (row) => inputOf(row, now) });
+      changed += await this.applyPlan(cal.id, uid, plan, stored, now, live);
     }
     return changed;
   }
 
   /**
-   * A cancellation, from the mail (checked against the organizer) or a file: a whole one by its UID alone, an occurrence
-   * by its RECURRENCE-ID (its DTSTART is optional: Astra round 3 #4). What changed (rows).
+   * A cancellation, from the mail (`organizer`: the stored event's own, or nothing changes: Astra round 4 #1) or a file
+   * (null: the user's own pick): a whole one by its UID alone, an occurrence by its RECURRENCE-ID (its DTSTART is
+   * optional: Astra round 3 #4). What changed (rows).
    */
-  private async applyCancel(cal: CalendarRecord, ics: string, organizer: string | null, messageId: number | null): Promise<number> {
+  private async applyCancel(cal: CalendarRecord, ics: string, organizer: string | null, messageId: number | null, live: () => boolean): Promise<number> {
     const store = this.host.store.calendar;
     const parsed = parseInvitation(ics);
     if (!parsed) return 0;
     const stored = await store.eventsByUid(cal.id, parsed.uid);
-    if (!stored.length || CalendarService.otherOrganizer(stored, organizer)) return 0;
+    if (messageId !== null && (organizer === null || (stored.length > 0 && CalendarService.organizerOf(stored) !== organizer.replace(/^mailto:/i, "").toLowerCase()))) return 0;
+    if (messageId === null && !stored.length) return 0;
     const now = this.host.now();
     const whole = parsed.events.find((e) => e.recurrenceId === null);
     let occurrences: Incoming[] = [];
@@ -750,25 +796,35 @@ export class CalendarService {
         return input && input.uid === parsed.uid ? [{ input, revision: { sequence: e.sequence, stampMs: e.stampMs ?? -Infinity } }] : [];
       }));
     }
-    const plan = planCancel({ stored, whole: whole ? { sequence: whole.sequence, stampMs: stampMs(whole.stamp) ?? -Infinity } : null, occurrences, messageId: messageId ?? stored[0]!.sourceMessageId ?? 0, inputOf: (row) => inputOf(row, now) });
+    const plan = planCancel({ stored, whole: whole ? { sequence: whole.sequence, stampMs: stampMs(whole.stamp) ?? -Infinity } : null, occurrences, organizer, messageId: messageId ?? stored[0]?.sourceMessageId ?? 0, inputOf: (row) => inputOf(row, now) });
     // (a file's cancellation names no message: the link stays as it was)
     if (messageId === null) for (const x of [...plan.patches, ...plan.overrides]) x.sourceMessageId = stored.find((e) => e.recurrenceId === (x.recurrenceId ?? ""))?.sourceMessageId ?? null;
-    return this.applyPlan(plan, stored, now);
+    return this.applyPlan(cal.id, parsed.uid, plan, stored, now, live);
   }
 
-  /** A plan written: the master and changed occurrences (expanded), then the patches (their instances kept). Rows written. */
-  private async applyPlan(plan: Plan, stored: readonly EventRecord[], now: number): Promise<number> {
+  /**
+   * A plan written: the master (leaving out what it's told to) and changed occurrences, expanded; then the patches (their
+   * instances kept); then what it remembers gone. Nothing once `live` says no. Rows written.
+   */
+  private async applyPlan(calendarId: number, uid: string, plan: Plan, stored: readonly EventRecord[], now: number, live: () => boolean): Promise<number> {
     const store = this.host.store.calendar;
-    if (plan.master || plan.overrides.length) await this.writeSeries(plan.master, plan.overrides, stored, now);
-    if (plan.patches.length) await store.writeEvents(plan.patches.map((input) => ({ input, instances: "keep" as const, expandedTo: stored.find((e) => e.id === input.id)?.expandedTo ?? null })));
-    const n = (plan.master ? 1 : 0) + plan.overrides.length + plan.patches.length;
+    if (!live()) return 0;
+    let master = plan.master;
+    if (master && plan.exclude.length) {
+      const times = plan.exclude.map(timeOfKey).filter((t) => t !== null);
+      master = { ...master, detail: { ...master.detail, exdates: [...(Array.isArray(master.detail?.exdates) ? (master.detail.exdates as EventTimeValue[]) : []), ...times] } };
+    }
+    if (master || plan.overrides.length) await this.writeSeries(master, plan.overrides, stored, now);
+    if (plan.patches.length && live()) await store.writeEvents(plan.patches.map((input) => ({ input, instances: "keep" as const, expandedTo: stored.find((e) => e.id === input.id)?.expandedTo ?? null })));
+    if (plan.remember.length && live()) await this.rememberGone(plan.remember.map((r) => ({ calendarId, uid, ...r })));
+    const n = (master ? 1 : 0) + plan.overrides.length + plan.patches.length;
     if (n) await this.host.yieldTurn();
     return n;
   }
 
-  /** The invitation events the user deleted, by calendar and UID, with the revision they had. */
-  private async dismissed(): Promise<Record<string, Revision>> {
-    return (await this.host.store.settings.get<Record<string, Revision>>(DISMISSED_KEY, {})) ?? {};
+  /** The invitation components the user deleted (or a cancellation named before its event came), with their revisions. */
+  private async dismissed(): Promise<Record<string, Gone>> {
+    return (await this.host.store.settings.get<Record<string, Gone>>(DISMISSED_KEY, {})) ?? {};
   }
 
   /**

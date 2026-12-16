@@ -28,8 +28,8 @@ import type { ImapAccountConfig } from "@terno/mail";
 import { attachmentData, type MailStore, type ModelDelta } from "@terno/store";
 import { mailLocale } from "./mail-locale";
 
-/** Reads whose calendar work may wait at once (plan 475): past it a read adds none, the next one does it. */
-const FOLLOW_PENDING_MAX = 8;
+/** Conversations whose calendar work may wait at once (plan 475): past it the longest waiting is let go (its next read puts it right). */
+export const FOLLOW_WAITING_MAX = 64;
 
 /** Calendar parts read per conversation at most, whatever they hold (the newest messages first). */
 export const INVITATION_PARTS_MAX = 20;
@@ -42,7 +42,11 @@ export interface InvitationsHost {
   /** after a send is queued: what any send does next (filing, the windows told, the worker woken) */
   queued(deltas: ModelDelta[], threadId: number): void;
   /** plan 475: a plain IMAP account's invitation, for its Terno calendar to follow (nothing while Calendar is off) */
-  calendar?(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<void>;
+  calendar?: {
+    /** Calendar is on (off, nothing is read for it) */
+    enabled(): Promise<boolean>;
+    follow(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; answeredInstance: boolean; organizer: string | null; messageId: number }): Promise<void>;
+  };
   log?(level: "warn", message: string, detail?: unknown): void;
 }
 
@@ -141,10 +145,19 @@ export class Invitations {
     this.host.queued(queued.deltas, queued.threadId);
   }
 
+  /** A conversation's cards; a plain IMAP account's queued for its calendar to follow. */
   private async load(threadId: number): Promise<Loaded[]> {
+    const { out } = await this.readCards(threadId);
+    // (only plain IMAP accounts answer by email: no other conversation is ever queued)
+    if (out.some((l) => l.view.route === "email")) this.follow(threadId);
+    return out;
+  }
+
+  /** A conversation's cards, and the text of each one's calendar part. */
+  private async readCards(threadId: number): Promise<{ out: Loaded[]; texts: ReadonlyMap<IcsInvitation, string> }> {
     const store = this.host.store;
     const thread = await store.threads.get(threadId, { bodyFormat: "parts" });
-    if (!thread) return [];
+    if (!thread) return { out: [], texts: new Map() };
     // never Spam's (the owner's rule: nothing in Spam is offered anything); the newest first, within the cap
     const candidates = thread.messages
       .filter((m) => !m.isSpam && m.attachments.some(isCalendarPart))
@@ -173,7 +186,7 @@ export class Invitations {
       // parts that differ (two events, two instances, two revisions) leave which one an answer means unclear: none
       if (whole && found.length && found.every((f) => schedulingKey(f.invitation) === schedulingKey(found[0]!.invitation))) parsed.push({ message, ...found[0]! });
     }
-    if (!seen.length) return [];
+    if (!seen.length) return { out: [], texts: new Map() };
 
     const byAccount = new Map<number, typeof parsed>(seen.map((x) => [x.accountId, []]));
     for (const p of parsed) byAccount.get(p.message.accountId)!.push(p);
@@ -225,48 +238,68 @@ export class Invitations {
     }
     // the conversation's order: oldest first
     out.sort((a, b) => a.message.date - b.message.date || a.message.id - b.message.id);
-    this.followInCalendar(out, texts);
-    return out;
+    return { out, texts };
   }
-
-  /** the calendar's work for the reads so far, in order (`followed` waits for it: tests, shutdown) */
-  private following: Promise<void> = Promise.resolve();
-  private pending = 0;
 
   /**
    * Plan 475 stage 1: on a plain IMAP account (where the answer is an email), its Terno calendar follows each invitation
-   * read, oldest first, in the background: the cards never wait for the calendar (Astra round 3 #6). Only a card that is
-   * this event's newest known word and is to you counts (open, or the cancellation itself: never an older revision, one
-   * you aren't invited to, your own copy, Trash or Spam); an answer whose send failed counts as the answer standing
-   * before it, else none. Every read queues it again (answering reads again), so what a crash or a full queue skipped
-   * is put right by the next read: past `FOLLOW_PENDING_MAX` reads waiting, a read adds nothing.
+   * read, in the background: the cards never wait for it (Astra round 3 #6). What waits is the conversation, once
+   * however often it's read (Astra round 4 #3), and its invitations are read again when its turn comes, so the calendar
+   * gets the answer standing then, never one a later answer replaced (Astra round 4 #2). A read during that turn queues
+   * it again. Stopping lets go of what waits and finishes the turn under way (Astra round 4 #11).
    */
-  private followInCalendar(out: readonly Loaded[], texts: ReadonlyMap<IcsInvitation, string>): void {
-    const calendar = this.host.calendar?.bind(this.host);
-    if (!calendar) return;
-    const work = out.flatMap((l) => {
-      const ics = texts.get(l.invitation);
-      const v = l.view;
-      if (!ics || v.route !== "email" || (v.status !== "open" && v.status !== "cancelled") || l.message.isTrash === true || l.message.isSent || l.message.isDraft === true) return [];
-      const answer = v.answer ?? (v.delivery === "failed" ? ("needsAction" as const) : null);
-      return [{ accountId: l.message.accountId, ics, method: v.method, answer, answeredInstance: v.recurrenceId !== null, organizer: v.organizer?.email ?? null, messageId: l.message.id }];
-    });
-    if (!work.length || this.pending >= FOLLOW_PENDING_MAX) return;
-    this.pending++;
-    this.following = this.following.then(async () => {
-      for (const w of work) {
-        try {
-          await calendar(w);
-        } catch (error) {
-          this.host.log?.("warn", "an invitation couldn't reach the calendar", error instanceof Error ? error.message : error);
-        }
-      }
-    }).finally(() => void this.pending--);
+  private readonly waiting = new Set<number>();
+  private draining: Promise<void> | null = null;
+  private closed = false;
+
+  private follow(threadId: number): void {
+    if (!this.host.calendar || this.closed) return;
+    this.waiting.delete(threadId);
+    this.waiting.add(threadId);
+    if (this.waiting.size > FOLLOW_WAITING_MAX) this.waiting.delete(this.waiting.values().next().value!);
+    this.drain();
   }
 
-  /** The calendar's work for the invitations read so far, done. */
-  followed(): Promise<void> {
-    return this.following;
+  private drain(): void {
+    if (this.draining || this.closed || !this.waiting.size) return;
+    this.draining = this.drainNow().finally(() => {
+      this.draining = null;
+      this.drain();
+    });
+  }
+
+  private async drainNow(): Promise<void> {
+    const calendar = this.host.calendar!;
+    while (!this.closed && this.waiting.size) {
+      const threadId = this.waiting.values().next().value!;
+      this.waiting.delete(threadId);
+      try {
+        // off: nothing waits (turning it on reads nothing back; the next read of each conversation does)
+        if (!(await calendar.enabled())) {
+          this.waiting.clear();
+          return;
+        }
+        const { out, texts } = await this.readCards(threadId);
+        for (const w of calendarWork(out, texts)) {
+          if (this.closed) return;
+          await calendar.follow(w);
+        }
+      } catch (error) {
+        if (!this.closed) this.host.log?.("warn", "an invitation couldn't reach the calendar", error instanceof Error ? error.message : error);
+      }
+    }
+  }
+
+  /** The calendar's work for the invitations read so far, done (tests). */
+  async followed(): Promise<void> {
+    while (this.draining) await this.draining;
+  }
+
+  /** The backend is stopping: nothing more is queued, and the conversation under way finishes before the store closes. */
+  async close(): Promise<void> {
+    this.closed = true;
+    this.waiting.clear();
+    await this.followed();
   }
 
   /** A stored calendar part's invitation and its text; null when it isn't stored yet, is over the cap, or doesn't parse. */
@@ -281,6 +314,23 @@ export class Invitations {
       return null;
     }
   }
+}
+
+/**
+ * What a conversation's cards ask of the calendar: only a card that is this event's newest known word and is to you
+ * (open, or the cancellation itself: never an older revision, one you aren't invited to, your own copy, Trash or Spam);
+ * a cancellation only from a named organizer, and never one addressed to others alone (Astra round 4 #1). An answer
+ * whose send failed counts as the answer standing before it, else none.
+ */
+function calendarWork(loaded: readonly Loaded[], texts: ReadonlyMap<IcsInvitation, string>) {
+  return loaded.flatMap((l) => {
+    const ics = texts.get(l.invitation);
+    const v = l.view;
+    if (!ics || v.route !== "email" || (v.status !== "open" && v.status !== "cancelled") || l.message.isTrash === true || l.message.isSent || l.message.isDraft === true) return [];
+    if (v.method === "CANCEL" && (!v.organizer || (v.you === null && l.invitation.events.some((e) => e.attendees.length > 0)))) return [];
+    const answer = v.answer ?? (v.delivery === "failed" ? ("needsAction" as const) : null);
+    return [{ accountId: l.message.accountId, ics, method: v.method, answer, answeredInstance: v.recurrenceId !== null, organizer: v.organizer?.email ?? null, messageId: l.message.id }];
+  });
 }
 
 /** Why a card has no answers, as a refusal says it. */
