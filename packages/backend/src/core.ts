@@ -978,6 +978,8 @@ export class BackendCore {
       yieldTurn: () => this.yieldTurn(),
       log: (level, message, extra) => this.log(level, message, extra),
       language: async () => (await readPolicy(this.store)).language,
+      // plan 475: an event's alert, as a reminder's notice is said
+      notify: (notice) => this.attention.remind(notice),
     });
     this.forwards = new Forwarding({
       store: this.store,
@@ -2299,6 +2301,7 @@ export class BackendCore {
     this.attention.stop();
     this.front.set(false);
     this.reminders.stop();
+    this.calendar.stop();
     this.pins.stop();
     this.threadSync.stop();
     this.aiActs.stop();
@@ -2407,6 +2410,8 @@ export class BackendCore {
       captureError(error, { code: "reminders.failed" });
       this.log("warn", "reminders couldn't be read", error instanceof Error ? error.message : error);
     });
+    // plan 475: and the calendar's alerts (nothing while Calendar is off)
+    this.calendar.alerts().catch((error: unknown) => this.log("warn", "calendar alerts couldn't be read", error instanceof Error ? error.message : error));
   }
 
   /**

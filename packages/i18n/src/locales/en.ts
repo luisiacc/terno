@@ -5464,6 +5464,10 @@ It contains none of your mail, contacts, settings or keys.
 
   // ── system notifications (plan 41)
   "notify.count": { one: "# new message", other: "# new messages" },
+  "notify.event": "Event",
+  "notify.events": { one: "# event", other: "# events" },
+  "notify.eventAt": "Starts at {time}",
+  "notify.eventAllDay": "Today, all day",
   "notify.reminder": "Reminder",
   "notify.reminders": { one: "# reminder", other: "# reminders" },
   "notify.new": "New mail",

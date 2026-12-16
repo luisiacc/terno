@@ -5,7 +5,7 @@ import type { CalendarEventDraft, CalendarState } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../backend";
 import { deviceZone } from "./times";
 
@@ -17,9 +17,9 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-async function setup(o: { kinds?: ("imap" | "gmail")[]; on?: boolean } = {}) {
+async function setup(o: { kinds?: ("imap" | "gmail")[]; on?: boolean; clock?: { now: number } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-calendar-"));
-  const backend = new Backend({ dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers: demoRegistry, now: () => NOW, autoSync: false, iconTransport: null });
+  const backend = new Backend({ dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers: demoRegistry, now: () => o.clock?.now ?? NOW, autoSync: false, iconTransport: null });
   await backend.store.ready;
   const pair = (origin: "renderer" | "mcp") => {
     const [c, s] = createMemoryTransportPair();
@@ -136,7 +136,8 @@ describe("repeating events (plan 475)", () => {
     const [, second, third] = await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"));
     // the second, an hour later on its own: an override in its slot, never twice
     const o = await t.save({ id: s.id, occurrenceKey: second!.occurrenceKey, scope: "this", draft: await t.draft({ title: "Moved", start: { kind: "zoned", local: "2027-01-12T10:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T11:00", zone: "Europe/Madrid" } }) });
-    expect(o).toMatchObject({ recurrenceId: second!.occurrenceKey, title: "Moved", repeat: null });
+    // (it repeats as its series does: what its editor shows, and what "All" keeps)
+    expect(o).toMatchObject({ recurrenceId: second!.occurrenceKey, title: "Moved", repeat: { freq: "weekly" } });
     // the third, deleted on its own
     await t.client.call("calendar.delete", { id: s.id, occurrenceKey: third!.occurrenceKey, scope: "this" });
     expect(await weeks()).toEqual([
@@ -157,6 +158,33 @@ describe("repeating events (plan 475)", () => {
       ["Review", "2027-01-19T10:00:00.000Z"],
     ]);
     expect(await t.client.call("calendar.event", { id: o.id })).toBeNull();
+  });
+
+  it("a changed occurrence renamed for all keeps the series repeating, and its other changes (Astra review #4)", async () => {
+    const t = await setup();
+    const s = await t.save({ draft: await t.draft({ repeat: weekly }) });
+    const [, second, third] = await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"));
+    const o = await t.save({ id: s.id, occurrenceKey: second!.occurrenceKey, scope: "this", draft: await t.draft({ title: "Moved", start: { kind: "zoned", local: "2027-01-12T10:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T11:00", zone: "Europe/Madrid" } }) });
+    // reopened (as the editor has it: the view's repeat sent back) and renamed for all
+    const { id: _id, uid: _uid, recurrenceId: _r, rrule: _rr, status: _s, myAnswer: _m, organizer: _o, attendees: _a, sourceThreadId: _t, writable: _w, ...view } = o;
+    await t.save({ id: o.id, scope: "all", draft: { ...view, title: "Review", repeat: o.repeat } as CalendarEventDraft });
+    expect(await t.client.call("calendar.event", { id: s.id })).toMatchObject({ title: "Review", rrule: "FREQ=WEEKLY;BYDAY=TU" });
+    expect((await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"))).map((i) => i.occurrenceKey)).toContain(third!.occurrenceKey);
+  });
+
+  it("saved for all from a later occurrence, the editor stays on that occurrence in its new times; “this” needs an occurrence (Astra review #6)", async () => {
+    const t = await setup();
+    const s = await t.save({ draft: await t.draft({ repeat: weekly }) });
+    const made = await t.client.call("calendar.save", { id: s.id, scope: "all", draft: await t.draft({ repeat: weekly, title: "Renamed" }) });
+    expect(made.occurrenceKey).not.toBeNull();
+    const [, second] = await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"));
+    const r = await t.client.call("calendar.save", { id: s.id, occurrenceKey: second!.occurrenceKey, scope: "all", draft: await t.draft({ repeat: weekly, start: { kind: "zoned", local: "2027-01-12T11:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T12:00", zone: "Europe/Madrid" } }) });
+    expect(r.event.start).toMatchObject({ local: "2027-01-12T11:00:00" });
+    const now = await t.range(madrid("2027-01-12T00:00"), madrid("2027-01-13T00:00"));
+    expect(r.occurrenceKey).toBe(now[0]!.occurrenceKey);
+    await expect(t.client.call("calendar.delete", { id: s.id, scope: "this" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(t.client.call("calendar.save", { id: s.id, scope: "this", draft: await t.draft({ repeat: weekly }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"))).toHaveLength(3);
   });
 
   it("a change to all from a later occurrence moves the series by as much as that occurrence moved", async () => {
@@ -244,6 +272,55 @@ describe("Undo (plan 475)", () => {
   });
 });
 
+describe("Undo after another change (plan 475)", () => {
+  it("refuses rather than take back a change made since (another window's), and keeps a token a failed write didn't use (Astra review #7)", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft() });
+    const mine = await t.client.call("calendar.save", { id: e.id, draft: await t.draft({ title: "Mine" }) });
+    await t.pair("renderer").call("calendar.save", { id: e.id, draft: await t.draft({ title: "Theirs" }) });
+    expect(await t.client.call("calendar.undo", { token: mine.undo })).toBe(false);
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ title: "Theirs" });
+    // a read that writes a series further changes nothing a change made: its Undo still works
+    const s = await t.save({ draft: await t.draft({ repeat: { freq: "weekly", interval: 1, weekdays: [2] } }) });
+    const renamed = await t.client.call("calendar.save", { id: s.id, scope: "all", draft: await t.draft({ title: "Series", repeat: { freq: "weekly", interval: 1, weekdays: [2] } }) });
+    await t.range(NOW + 900 * DAY, NOW + 930 * DAY);
+    expect(await t.client.call("calendar.undo", { token: renamed.undo })).toBe(true);
+  });
+});
+
+describe("alerts (plan 475)", () => {
+  it("an event's alert is said once when it comes due (by its own timer), never while Calendar is off, never for a declined or past one (Astra review #12)", async () => {
+    const clock = { now: madrid("2027-01-05T08:00") };
+    const t = await setup({ clock });
+    const notices: { kind?: string; subject: string; count: number }[] = [];
+    vi.spyOn(t.backend.attention, "remind").mockImplementation((n) => void notices.push(n));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await t.save({ draft: await t.draft({ title: "Design review", alerts: [10] }) }); // 09:00, said at 08:50
+      await t.save({ draft: await t.draft({ title: "No alert" }) });
+      await t.backend.calendar.alerts();
+      expect(notices).toEqual([]);
+      clock.now = madrid("2027-01-05T08:50");
+      await vi.advanceTimersByTimeAsync(50 * 60_000);
+      await t.backend.calendar.alerts();
+      expect(notices).toEqual([expect.objectContaining({ kind: "event", subject: "Design review", count: 1 })]);
+      // looked at again: said once
+      await t.backend.calendar.alerts();
+      expect(notices).toHaveLength(1);
+      // off: nothing read, no timer
+      await t.save({ draft: await t.draft({ title: "Later", alerts: [0], start: { kind: "zoned", local: "2027-01-05T10:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-05T11:00", zone: "Europe/Madrid" } }) });
+      await t.client.call("settings.update", { calendarEnabled: false });
+      clock.now = madrid("2027-01-05T10:00");
+      await vi.advanceTimersByTimeAsync(80 * 60_000);
+      await t.backend.calendar.alerts();
+      expect(notices).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe(".ics files (plan 475)", () => {
   const ICS = [
     "BEGIN:VCALENDAR",
@@ -284,6 +361,16 @@ describe(".ics files (plan 475)", () => {
     expect(await read()).toEqual(["Standup", "Lunch", "Standup (late)", "Standup"]);
     await t.client.call("calendar.import", { calendarId, ics: ICS });
     expect(await read()).toEqual(["Standup", "Lunch", "Standup (late)", "Standup"]);
+    // the same file again: nothing new (Astra review #9)
+    expect(await t.client.call("calendar.import", { calendarId, ics: ICS })).toEqual({ added: 0, skipped: 0 });
+    // the master alone (an older copy, or a copy without the change): the stored change keeps its slot, never twice
+    const masterOnly = ICS.split("BEGIN:VEVENT").filter((part, i) => i !== 2).join("BEGIN:VEVENT");
+    await t.client.call("calendar.import", { calendarId, ics: masterOnly.replace("SUMMARY:Standup\r\n", "SUMMARY:Standup\r\nSEQUENCE:1\r\n") });
+    expect((await read()).filter((x) => x.startsWith("Standup"))).toEqual(["Standup", "Standup (late)", "Standup"]);
+    // an older copy than what's here changes nothing
+    const older = await t.client.call("calendar.import", { calendarId, ics: ICS.replace("SUMMARY:Standup\r\n", "SUMMARY:Old standup\r\n") });
+    expect(older.added).toBe(0);
+    expect(await read()).not.toContain("Old standup");
     await expect(t.client.call("calendar.import", { calendarId, ics: "not a calendar" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     const standup = (await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-06T00:00")))[0]!;
     const out = await t.client.call("calendar.export", { id: standup.eventId });
