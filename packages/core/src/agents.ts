@@ -70,6 +70,14 @@ export const AGENT_METHODS: Partial<Record<MethodName, AgentAccess>> = {
   "threads.undo": "organize",
   "categorize.undo": "organize",
   "filters.apply": "organize",
+  // plan 475 stage 4: the calendar, read and changed as the user's windows do (no change notifies anyone yet: an
+  // organizer's invitation, stage 6, will need send); importing files and the calendars' own settings stay the user's
+  "calendar.state": "read",
+  "calendar.range": "read",
+  "calendar.event": "read",
+  "calendar.save": "organize",
+  "calendar.delete": "organize",
+  "calendar.undo": "organize",
   "compose.send": "send",
 };
 

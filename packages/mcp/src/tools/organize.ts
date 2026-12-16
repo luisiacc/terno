@@ -74,13 +74,19 @@ export function registerOrganizeTools(server: McpServer, session: Session): void
     "undo",
     {
       title: "Undo",
-      description: "Takes back what update_threads (its undoId) or categorize's addition (its batchId) did in this session. Only your own actions: the user's are theirs to undo." + needs("organize"),
-      inputSchema: { undoId: z.number().int().positive().optional(), batchId: z.number().int().positive().optional() },
+      description: "Takes back what update_threads (its undoId), categorize's addition (its batchId) or a calendar change (create_event, update_event, delete_event: its calendarUndoId) did in this session. Only your own actions: the user's are theirs to undo." + needs("organize"),
+      inputSchema: { undoId: z.number().int().positive().optional(), batchId: z.number().int().positive().optional(), calendarUndoId: z.string().min(1).max(64).optional() },
       annotations: { destructiveHint: true },
     },
-    async ({ undoId, batchId }) => {
+    async ({ undoId, batchId, calendarUndoId }) => {
       try {
-        if ((undoId === undefined) === (batchId === undefined)) throw new AgentMistake("Pass one of undoId (from update_threads) or batchId (from categorize).");
+        if ([undoId, batchId, calendarUndoId].filter((x) => x !== undefined).length !== 1) throw new AgentMistake("Pass one of undoId (from update_threads), batchId (from categorize) or calendarUndoId (from a calendar change).");
+        if (calendarUndoId !== undefined) {
+          if (!session.calendarUndos.has(calendarUndoId)) throw new AgentMistake("That calendarUndoId isn't one a calendar change gave in this session: only your own changes can be undone.");
+          const undone = await app.call("calendar.undo", { token: calendarUndoId });
+          session.calendarUndos.delete(calendarUndoId);
+          return answer(undone ? { undone: true } : { undone: false, note: "It can't be taken back: the event changed since (or Terno restarted)." });
+        }
         if (undoId !== undefined) {
           if (!session.undoIds.has(undoId)) throw new AgentMistake("That undoId isn't one update_threads gave in this session: only your own actions can be undone.");
           const r = await app.call("threads.undo", { undoId });

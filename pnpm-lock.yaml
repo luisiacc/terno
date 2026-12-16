@@ -1055,6 +1055,9 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.1
         version: 1.32.1(supports-color@7.2.0)(zod@4.6.7)
+      '@terno/calendar':
+        specifier: workspace:*
+        version: link:../calendar
       '@terno/core':
         specifier: workspace:*
         version: link:../core

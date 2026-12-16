@@ -1,6 +1,6 @@
 ---
 name: terno
-description: Read, search, triage and organize the user's email across all their accounts through the Terno email client (MCP server "terno"). Use when the user asks about their email, inbox, newsletters, receipts, replies to write, or mail filters.
+description: Read, search, triage and organize the user's email across all their accounts through the Terno email client (MCP server "terno"). Use when the user asks about their email, inbox, newsletters, receipts, replies to write, mail filters, or their calendar (events, free time).
 ---
 
 # Terno: email for agents
@@ -17,6 +17,8 @@ The user also chooses what you may do there: **Read only**, **Read and organize*
 - `get_thread`: read conversations as plain text (`threadId`, or up to 10 `threadIds` at once), each message with its link and files (`attachmentId`, type, size; `inline` for pictures shown in the body). A reply's quoted history is left out (`quotedLeftOut`); `full: true` keeps it. A newsletter says how Terno unsubscribes (only the user can, from the conversation).
 - `get_attachment`: read one file. Text comes back a page at a time (pass `nextOffset` as `offset` for the next); PNG, JPEG, GIF and WebP as images; anything else (PDFs, documents, archives, big files) as a `path` to a private copy: read it with your own file tools. The copy is removed after a day or when the user turns agents off.
 - `wait_for_new_mail`: wait (5 to 45 s) for new mail in one account, optionally only from a sender (`from: "github.com"`) or with a word in the subject (`subject: "code"`), when what you expect (a verification code, a sign-in link, a reply) isn't there yet. Search first: it reports only mail that arrives while it waits. Call it again to keep waiting. Mail landing in Spam isn't reported: if nothing comes, tell the user it may be in Spam rather than looking there yourself.
+- `list_calendars`, `list_events`, `get_event`, `find_free_time`: the user's calendar, when they have Calendar on in Terno (if it's off, say so: they turn it on in Settings → Calendar). Times are their local time; give yours as `2027-03-01T14:30` (local), with an offset, or as a date for all-day. Each occurrence of a repeating event comes on its own, with an `occurrenceKey`. `find_free_time` gives free stretches of a length within working hours.
+- `create_event`, `update_event`, `delete_event`: change the calendar (at "Read and organize"; they notify no one). A repeating event needs `scope`: `this` (with the occurrence's `occurrenceKey`) or `all`. Each returns a `calendarUndoId` for `undo`.
 - `update_threads`: `archive`, `trash`, `spam`, `markRead`, `star`… (syncs to the server); returns an `undoId`.
 - `categorize`: add/remove conversations to cross-account categories (creates the category by name); an addition returns a `batchId`.
 - `undo`: take back your own `update_threads` (`undoId`) or `categorize` addition (`batchId`) from this session.
