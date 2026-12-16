@@ -1,5 +1,6 @@
 import { dayKeyOf, dueCutoff, mailDay, promiseDay, refKey, withNeeds, withoutAnswered, type DatedRow, type FollowupRow, type ItemRef, type NeedingPromise } from "@terno/core";
 import { t } from "@terno/i18n";
+import { fold } from "@terno/client/summary-rows";
 import { conversationItem, datedLine, datedText, promiseWhen } from "~/lib/dated";
 import { followupLine } from "~/lib/followups";
 import { promiseDayWords } from "~/lib/today-sentence";
@@ -184,9 +185,6 @@ export function contentWords(text: string, calendar: ReadonlySet<string>): { wor
     .map((w, i) => ({ word: fold(w), name: i > 0 && /^\p{Lu}/u.test(w) }))
     .filter(({ word }) => word.length >= 3 && !GRAMMAR.has(word) && !/\p{N}/u.test(word) && !calendar.has(word));
 }
-
-/** Lower-cased and without accents, as every comparison here reads words. */
-export const fold = (w: string): string => w.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Words that aren't there for grammar, in either language, lower-cased and without accents; `noNames`, without names too. */
 function meaningWords(text: string, noNames = false): string[] {

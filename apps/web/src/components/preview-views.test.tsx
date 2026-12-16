@@ -136,6 +136,17 @@ describe("the summary card", () => {
     expect(host.querySelectorAll("[data-testid=summary-item-kind]")[2]!.textContent).toBe("Waiting on ");
   });
 
+  it("plan 478: a digest's lines are drawn as the rows are, a marker each on one edge; one sentence stays a paragraph", async () => {
+    const digest = { ...card([]), summary: "The ferry adds a 7:10 crossing.\nThe library reopens.\nThe market moves." };
+    await draw(<SummaryCardView summary={digest} messages={one} open mine={[]} />);
+    const text = host.querySelector("[data-testid=summary-text]")!;
+    expect(text.tagName).toBe("UL");
+    expect(text.className).toMatch(/list-disc/);
+    expect([...text.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["The ferry adds a 7:10 crossing.", "The library reopens.", "The market moves."]);
+    await draw(<SummaryCardView summary={card([])} messages={one} open mine={[]} />);
+    expect(host.querySelector("[data-testid=summary-text]")!.tagName).toBe("P");
+  });
+
   it("a date row the line above already shows is hidden, and comes back when the line isn't shown", async () => {
     const d = day(20);
     const summary = card([{ kind: "date", text: "Discovery meeting with Tristin Spruill", due: d.key }]);

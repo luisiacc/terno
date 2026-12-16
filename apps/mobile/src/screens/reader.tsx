@@ -316,7 +316,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
         onScrollToTop={anchor.release}
       >
         <ReaderTop subject={thread.subject} lead={lead} article={news} placed={lead?.id === at ? reached : undefined} personTab={personTab} mine={mine} inert={inert} icon={lead !== null && icon(lead)} />
-        <AiCardView summary={readerAi.summary} onRetry={readerAi.retry} />
+        <AiCardView summary={readerAi.summary} onRetry={readerAi.retry} messages={messages} />
         {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
         <ThreadFollowups thread={thread} messages={messages} />
         {messages.map((m, i) => (

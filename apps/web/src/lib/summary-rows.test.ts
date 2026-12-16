@@ -1,42 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { figuresOf, namesDay, replyPlace, shownElsewhere } from "./summary-rows";
+import { figuresOf, replyPlace, shownElsewhere } from "./summary-rows";
 
 // Tuesday 15 December 2026, 9:00
 const now = new Date(2026, 11, 15, 9).getTime();
-
-describe("plan 476: a text names a day only as a date", () => {
-  it("its number beside its month, in either order and language, or an ordinal", () => {
-    expect(namesDay("Discovery meeting, Thursday 17 December, 3–3:30pm CST", "2026-12-17", now)).toBe(true);
-    expect(namesDay("Firma el 17 de diciembre", "2026-12-17", now)).toBe(true);
-    expect(namesDay("Hearing on Dec 17", "2026-12-17", now)).toBe(true);
-    expect(namesDay("Hearing on December 17th", "2026-12-17", now)).toBe(true);
-    expect(namesDay("Entrega 17 dic.", "2026-12-17", now)).toBe(true);
-  });
-  it("never a number elsewhere (Codex's critique 4)", () => {
-    expect(namesDay("Pay the $17 December invoice", "2026-12-17", now)).toBe(false);
-    expect(namesDay("Pay $17", "2026-12-17", now)).toBe(false);
-    expect(namesDay("Between December 3 and January 17", "2026-12-17", now)).toBe(false);
-    expect(namesDay("Hearing on 17 November", "2026-12-17", now)).toBe(false);
-    // the time after a date isn't another day of that month
-    expect(namesDay("Meeting, Thursday 17 December, 3–3:30pm", "2026-12-03", now)).toBe(false);
-  });
-  it("a near day by its word, a day ahead within six by its weekday, never a far or a past one by it", () => {
-    expect(namesDay("Due today · Pay the bill", "2026-12-15", now)).toBe(true);
-    expect(namesDay("Due tomorrow · Pay the bill", "2026-12-16", now)).toBe(true);
-    expect(namesDay("Vence mañana · Pagar", "2026-12-16", now)).toBe(true);
-    expect(namesDay("Thursday 3:00 PM · Invited: Discovery Meeting", "2026-12-17", now)).toBe(true);
-    expect(namesDay("Send it by Friday", "2026-12-18", now)).toBe(true);
-    expect(namesDay("Send it by Friday", "2027-01-08", now)).toBe(false);
-    expect(namesDay("Send it by Friday", "2026-12-17", now)).toBe(false);
-    // code review 1: last Thursday's weekday isn't this one's
-    expect(namesDay("Was due Thursday · Credit card payment", "2026-12-10", now)).toBe(false);
-  });
-  it("another date given instead isn't this day (code review 1); the morning isn't tomorrow (code review 6)", () => {
-    expect(namesDay("Board meeting on Thursday 24 December", "2026-12-17", now)).toBe(false);
-    expect(namesDay("Vence esta mañana · Entrega de informe", "2026-12-16", now)).toBe(false);
-    expect(namesDay("Enviar el informe por la mañana", "2026-12-16", now)).toBe(false);
-  });
-});
 
 describe("plan 476: what a text says in figures beside its date", () => {
   it("times with their half of the day, a range by its start, amounts whole, other days and numbers as written", () => {

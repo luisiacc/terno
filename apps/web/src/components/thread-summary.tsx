@@ -1,4 +1,5 @@
 import type { AiSummary, AiSummaryItem, MessageDetail, ThreadDetail } from "@terno/core";
+import { asksOfReader, dueDate, dueWords, newFirst, summaryLines } from "@terno/client/summary-rows";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
@@ -12,8 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { routeOf } from "~/lib/ai";
 import { calendarDay, messageDate } from "~/lib/format";
 import { repeatsItem, type SaidLine } from "~/lib/reader-items";
-import { namesDay, replyPlace, shownElsewhere } from "~/lib/summary-rows";
-import { datedDay } from "~/lib/when";
+import { replyPlace, shownElsewhere } from "~/lib/summary-rows";
 import { bodyArrivedForSummary, dismissSummary, loadSummary, revealSummaryMessage, setSummaryOpen, stopSummary, summarizable, summarize, useSummaries } from "~/lib/summaries";
 import { replyFromItem } from "~/lib/summary-reply";
 import { useApp } from "~/state/app";
@@ -24,41 +24,8 @@ import { AI_CARD, AI_GLYPH, AI_HEADER, AI_INSET, AI_PAD, AI_TITLE, AiCopyButton,
 /** Pass 3: what an item asks of the user, answered with the conversation's ordinary reply. */
 const ANSWERED = new Set<AiSummaryItem["kind"]>(["action", "question"]);
 
-/** Plan 279's panel: a day (YYYY-MM-DD) before today's, in the reader's own calendar. */
-export function overdue(due: string | undefined, now = Date.now()): boolean {
-  if (!due) return false;
-  const d = new Date(now);
-  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  return due < today;
-}
-
-/**
- * Plan 279's panel, round 2; plan 476: a row's day in the reader's line's words (`datedDay`): "by today", "by tomorrow",
- * "by Friday" within six days, further "by Dec 17"; a date's day alone ("Thursday"); a to-do past its day "overdue,
- * Tuesday". Nothing when the row's own words already name the day as a date ("Thursday 17 December"), except that an
- * overdue to-do still says it is ("overdue"): the only word that does (Codex's critique 5).
- */
-export function dueWords(item: Pick<AiSummaryItem, "kind" | "due" | "text">, now = Date.now()): string | null {
-  if (!item.due) return null;
-  const at = new Date(`${item.due}T12:00:00`);
-  if (Number.isNaN(at.getTime())) return null;
-  const late = item.kind === "action" && overdue(item.due, now);
-  if (namesDay(item.text, item.due, now)) return late ? t("summary.row.overdueBare") : null;
-  const day = datedDay(at.getTime(), now);
-  // a past day beyond yesterday by its date: its weekday reads as the next one ("by Friday" for last Friday: code review 8)
-  const past = calendarDay(at.getTime(), now);
-  const words = day.near ? t(`summary.row.${day.near}`) : overdue(item.due, now) && "date" in past ? past.date : day.text;
-  if (late) return t("summary.row.overdue", { date: words });
-  if (item.kind !== "action" && item.kind !== "question") return words;
-  // Spanish: "para hoy", "para mañana", but "para el jueves", "para el 17 dic" (critique 6)
-  return t(day.near ? "summary.row.byNear" : "summary.row.by", { date: words });
-}
-
 /** Plan 279's panel: Reply on a question, and on a to-do done by replying ("Call the surgery" offers none). */
 export const offersReply = (item: Pick<AiSummaryItem, "kind" | "byReply">): boolean => ANSWERED.has(item.kind) && !(item.kind === "action" && item.byReply === false);
-
-/** Plan 476: the reader's asks are the card's second read, in medium; a day to keep, what's owed and what's settled aren't. */
-const asks = (kind: AiSummaryItem["kind"]): boolean => kind === "action" || kind === "question";
 
 /**
  * A row: its words on the paragraph's edge (plan 162), its day after them, muted, and what can be done with it at its end
@@ -87,7 +54,7 @@ function Item({ item, from, source, reply }: { item: AiSummaryItem; from: Messag
           ) : (
             <span className="sr-only" data-testid="summary-item-kind">{`${t(`summary.kind.${item.kind}`)}: `}</span>
           )}
-          <span className={cn("text-foreground", asks(item.kind) && "font-medium")}>{item.text}</span>
+          <span className={cn("text-foreground", asksOfReader(item.kind) && "font-medium")}>{item.text}</span>
           {/* plan 279's panel, round 2 (all seven): the row's day, unless its words already give it */}
           {due && <span className="text-muted-foreground" data-testid="summary-item-due">{` · ${due}`}</span>}
         </p>
@@ -126,23 +93,17 @@ const CARD = `${AI_CARD} mb-5`;
 const GLYPH = AI_GLYPH;
 
 /** The summary as one text, its items under it, for Copy. */
-export function summaryText(summary: Pick<AiSummary, "summary" | "items">): string {
-  return [summary.summary.trim(), ...summary.items.map((i) => `${t(`summary.kind.${i.kind}`)}: ${i.text}`)].join("\n");
+export function summaryText(summary: Pick<AiSummary, "summary" | "items">, now = Date.now()): string {
+  // a row's day as a date that stays true where it's pasted (plan 478: prompt 12 leaves it out of the words)
+  const row = (i: AiSummaryItem) => {
+    const day = dueDate(i, now);
+    return `${t(`summary.kind.${i.kind}`)}: ${i.text}${day ? ` (${day})` : ""}`;
+  };
+  return [summary.summary.trim(), ...summary.items.map(row)].join("\n");
 }
 
 /** Plan 210 (iteration 3, Codex revision 10): what it asks of you that the reader's line already says isn't said twice. */
 const ASKED = new Set<AiSummaryItem["kind"]>(["action"]);
-
-/**
- * Plan 279 (the owner: "list first only"): with a since, the rows citing a message from where it starts come first, each
- * group in its own order; no word or mark says so. The rows are the whole conversation's in both views, and don't move.
- */
-export function newFirst<I extends Pick<AiSummaryItem, "messageId">>(items: readonly I[], messages: readonly Pick<MessageDetail, "id">[], from: number | null): I[] {
-  const start = from === null ? -1 : messages.findIndex((m) => m.id === from);
-  if (start < 0) return [...items];
-  const isNew = (i: I) => messages.findIndex((m) => m.id === i.messageId) >= start;
-  return [...items.filter(isNew), ...items.filter((i) => !isNew(i))];
-}
 
 /** Plan 279: the since's control, worded by its first message's calendar day ("Since Nov 3", "Since yesterday"). */
 function sinceLabel(at: number): string {
@@ -173,6 +134,7 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
   const chosen: View = since ? (view.at === summary.generatedAt ? view.view : "since") : "whole";
   const text = chosen === "since" && since ? since.text : summary.summary;
   const all = newFirst(summary.items, messages, start ? start.id : null);
+  const lines = summaryLines(text);
   // in this view only: the summary itself (and Copy) keeps every item. Plan 476: nor a date row the screen already
   // shows, by the lines above or by every text the card can show (so both views keep the same rows)
   const tasks = said.map((s) => s.text);
@@ -222,9 +184,16 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
             </ToggleGroup>
           )}
           {/* plain text, never HTML: a model's markup has no way in. Plan 162: the card's width (the measure left a dead column) */}
-          <p data-testid="summary-text" data-view={chosen} className="max-w-(--read-max) text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-pretty">
-            {text}
-          </p>
+          {/* plan 478: a digest's lines as the rows are drawn, a marker hung outside the words' edge */}
+          {lines.length > 1 ? (
+            <ul data-testid="summary-text" data-view={chosen} data-lines className="max-w-(--read-max) list-disc space-y-1 text-sm leading-relaxed wrap-anywhere text-pretty marker:text-muted-foreground">
+              {lines.map((line, i) => <li key={i}>{line}</li>)}
+            </ul>
+          ) : (
+            <p data-testid="summary-text" data-view={chosen} className="max-w-(--read-max) text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-pretty">
+              {text}
+            </p>
+          )}
           {items.length > 0 && (
             <ul className={cn("mt-2 max-w-(--read-max)", listed ? "list-disc space-y-1.5 marker:text-muted-foreground" : "list-none")} data-testid="summary-items" data-listed={listed || undefined}>
               {items.map((item) => <Item key={`${item.messageId}:${item.kind}:${item.text}`} item={item} from={messages.find((m) => m.id === item.messageId)} source={messageSource(messages, item.messageId, mine)} reply={place === "row" && offersReply(item)} />)}

@@ -11,6 +11,7 @@
     "./ai-write": "./src/ai-write.ts",
     "./one-button": "./src/one-button.ts",
     "./stream-pace": "./src/stream-pace.ts",
+    "./summary-rows": "./src/summary-rows.ts",
     "./ask-citations": "./src/ask-citations.ts",
     "./ask-session": "./src/ask-session.ts",
     "./ask-task-words": "./src/ask-task-words.ts",

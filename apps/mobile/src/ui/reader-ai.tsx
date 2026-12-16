@@ -14,10 +14,10 @@ import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { landReply } from "../lib/reply-land";
 import { usePalette } from "../theme";
-import { FadeWords } from "./fade-words";
 import { AiCard } from "./ai-card";
 import { Pill } from "./kit";
 import { snack } from "./snack-store";
+import { SummaryBody } from "./summary-body";
 import { type } from "./type";
 
 /** What the reader's toolbar tells the card: Reply opened by hand */
@@ -126,8 +126,11 @@ function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void }
 
 const readyOnly = (s: ReplyShown): ReplyShown => (s?.phase === "ready" ? s : null);
 
-/** The summary's card, from what it shows alone; `still` (plan 386's preview): words already there */
-export function AiCardView({ summary, onRetry, still = false }: { summary: SummaryShown; onRetry: () => void; still?: boolean }) {
+/**
+ * The summary's card, from what it shows alone; `still` (plan 386's preview): words already there; `messages`: the
+ * conversation's, in order, for its rows' (plan 478)
+ */
+export function AiCardView({ summary, onRetry, still = false, messages }: { summary: SummaryShown; onRetry: () => void; still?: boolean; messages?: readonly { id: number }[] }) {
   const p = usePalette();
   if (summary.kind === "nothing") return null;
   return (
@@ -139,11 +142,7 @@ export function AiCardView({ summary, onRetry, still = false }: { summary: Summa
           </Text>
         </View>
         {summary.kind === "ready" ? (
-          still ? (
-            <Text style={[styles.text, { color: p.ink }]}>{summary.summary.summary}</Text>
-          ) : (
-            <FadeWords selectable text={summary.summary.summary} color={p.ink} style={styles.text} />
-          )
+          <SummaryBody summary={summary.summary} messages={messages} still={still} />
         ) : summary.kind === "writing" ? (
           <View accessibilityLiveRegion="polite" style={styles.line}>
             <Text style={[type.subhead, { color: p.ink2 }]}>{t("summary.running")}</Text>
@@ -166,7 +165,6 @@ const styles = StyleSheet.create({
   wrap: { paddingBottom: 8 },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
   title: { fontWeight: "600" },
-  text: { fontSize: 15.5, lineHeight: 21.5, letterSpacing: -0.28 },
   line: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 22 },
   failed: { gap: 10, alignItems: "flex-start" },
 });
