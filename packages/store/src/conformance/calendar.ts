@@ -141,5 +141,20 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       expect((await store.calendar.calendars()).map((c) => [c.name, c.accountId])).toEqual([["A", null], ["B", b!]]);
       expect((await store.calendar.range(T0, T0 + DAY)).map((h) => h.calendarId).sort()).toEqual([mine.id, theirs.id].sort());
     });
+
+    it("a Terno calendar is bound to an account and unbound again, its events kept (plan 475 stage 5)", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      const cal = await s.calendar.createCalendar({ syncId: "terno:ana@example.com", accountId: null, source: "local", name: "Ana", now: NOW });
+      await s.calendar.saveEvent(event(cal.id), [one(T0, T0 + H)], null);
+      expect((await s.calendar.updateCalendar(cal.id, { accountId: a!, now: NOW + 1 })).accountId).toBe(a!);
+      // a patch without it leaves it as it is
+      expect((await s.calendar.updateCalendar(cal.id, { name: "Ana's", now: NOW + 2 })).accountId).toBe(a!);
+      const store = await reopen(s);
+      expect((await store.calendar.calendars()).map((c) => [c.name, c.accountId])).toEqual([["Ana's", a!]]);
+      await store.calendar.updateCalendar(cal.id, { accountId: null, now: NOW + 3 });
+      expect((await store.calendar.calendar(cal.id))?.accountId).toBeNull();
+      expect(await store.calendar.range(T0, T0 + DAY)).toHaveLength(1);
+    });
   });
 }

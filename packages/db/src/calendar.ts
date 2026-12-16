@@ -18,7 +18,7 @@ export function sqlCalendarRows(db: Db): CalendarRows {
       r.sync_id, r.account_id, r.source, r.remote_id, r.name, r.color, r.zone, r.access, r.is_primary, r.visible, r.position, r.sync_json, r.created_at, r.updated_at,
     ).lastInsertRowid),
     putCalendar: (r) => {
-      db.run("UPDATE cal_calendars SET name = ?, color = ?, zone = ?, access = ?, is_primary = ?, visible = ?, position = ?, sync_json = ?, remote_id = ?, updated_at = ? WHERE id = ?", r.name, r.color, r.zone, r.access, r.is_primary, r.visible, r.position, r.sync_json, r.remote_id, r.updated_at, r.id);
+      db.run("UPDATE cal_calendars SET account_id = ?, name = ?, color = ?, zone = ?, access = ?, is_primary = ?, visible = ?, position = ?, sync_json = ?, remote_id = ?, updated_at = ? WHERE id = ?", r.account_id, r.name, r.color, r.zone, r.access, r.is_primary, r.visible, r.position, r.sync_json, r.remote_id, r.updated_at, r.id);
     },
     deleteCalendar: (id) => { db.run("DELETE FROM cal_calendars WHERE id = ?", id); },
     event: (id) => db.get<EventRow>(`SELECT ${EV} FROM cal_events WHERE id = ?`, id),
