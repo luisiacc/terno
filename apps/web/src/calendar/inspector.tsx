@@ -4,7 +4,7 @@
 // which is named when it isn't this device's.
 
 import { addDays, dayDate } from "@terno/client/calendar/view";
-import type { CalendarEventDraft, CalendarRepeat, CalendarTime } from "@terno/core";
+import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarRepeat, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
@@ -19,10 +19,11 @@ import { Time, TimeField } from "@terno/ui/components/time-field";
 import { cn } from "@terno/ui/lib/utils";
 import { CalendarDays, Mail, Trash2 } from "@terno/ui/icons";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor } from "./format";
-import { answerScope, cancelScope, deleteEditing, leaveEditing, saveEditing, useEditing, useScopedCalendars } from "./state";
+import { answerScope, answerTell, cancelScope, deleteEditing, leaveEditing, saveEditing, sendInvites, useEditing, useScopedCalendars } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -94,6 +95,13 @@ export function Inspector() {
   const repeatValue = draft.repeat ? draft.repeat.freq : event?.rrule && draft.repeat === undefined ? "custom" : "never";
   const writableCalendars = calendars.filter((c) => c.writable);
   const alert = draft.alerts?.[0] ?? -1;
+  // stage 6: guests on an event of the user's own in a plain IMAP account's calendar (a new one: by its calendar's account)
+  const imapCalendar = (id: number) => {
+    const cal = calendars.find((c) => c.id === id);
+    return cal?.source === "local" && accounts.some((a) => a.id === cal.accountId && a.kind === "imap");
+  };
+  const guestsShown = writable && (event ? event.canInvite : imapCalendar(draft.calendarId));
+  const sender = calendars.find((c) => c.id === draft.calendarId)?.accountId ?? null;
 
   return (
     <aside aria-labelledby={headingId} className="pane-card relative flex min-h-0 flex-col" data-testid="calendar-inspector"
@@ -111,7 +119,17 @@ export function Inspector() {
         <CloseButton label={t("common.close")} onClick={() => void leaveEditing()} data-testid="calendar-inspector-close" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-        {scopeAsk && (
+        {scopeAsk?.action === "tell" && (
+          <div role="group" aria-label={t("calendar.invites.tellQuestion")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-tell">
+            <span>{t("calendar.invites.tellQuestion")}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" data-testid="calendar-tell-yes" onClick={() => void answerTell(true)}>{t("calendar.invites.tellYes")}</Button>
+              <Button size="sm" variant="outline" data-testid="calendar-tell-no" onClick={() => void answerTell(false)}>{t("calendar.invites.tellNo")}</Button>
+              <Button size="sm" variant="ghost" onClick={cancelScope}>{t("common.cancel")}</Button>
+            </div>
+          </div>
+        )}
+        {scopeAsk && scopeAsk.action !== "tell" && (
           <div role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
             <span>{t("calendar.scope.question")}</span>
             <div className="flex flex-wrap gap-2">
@@ -161,7 +179,7 @@ export function Inspector() {
         </Field>
         <Field label={t("calendar.field.calendar")}>
           {(id) => (
-            <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
+            <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !imapCalendar(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
               <SelectTrigger id={id} size="sm" className="w-40" data-testid="calendar-calendar"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {writableCalendars.map((c) => (
@@ -184,6 +202,7 @@ export function Inspector() {
           )}
         </Field>
         <Input aria-label={t("calendar.field.location")} placeholder={t("calendar.field.location")} disabled={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} data-testid="calendar-location" />
+        {guestsShown && sender !== null && <Guests key={editing.session} draft={draft} event={event} accountId={sender} onChange={(guests) => set({ guests }, false)} />}
         <Textarea aria-label={t("calendar.field.notes")} placeholder={t("calendar.field.notes")} disabled={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />
         {event?.sourceThreadId != null && (
           <button type="button" className="flex items-center gap-2 self-start rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => openThreadFromCalendar(event.sourceThreadId!)} data-testid="calendar-source">
@@ -201,6 +220,76 @@ export function Inspector() {
         </div>
       )}
     </aside>
+  );
+}
+
+/** a guest list as the backend keeps it: addresses in lower case, a name or none */
+const guestsOf = (text: string): CalendarGuest[] =>
+  parseAddressList(text)
+    .filter((a) => isValidEmail(a.email))
+    .map((a) => ({ email: a.email.trim().toLowerCase(), name: a.name.trim() || null }));
+
+/**
+ * Stage 6: an event's guests (the composer's recipient field), each one's answer once they were told, and whether they
+ * have been: saving tells nobody, Send invitations (or Send update, after a change they'd see) does.
+ */
+function Guests({ draft, event, accountId, onChange }: { draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[]) => void }) {
+  const id = useId();
+  const [text, setText] = useState(() => formatAddressList((draft.guests ?? []).map((g) => ({ name: g.name ?? "", email: g.email }))));
+  // the guests as saved come back (in lower case, the organizer left out): the field shows them, unless it says the same
+  const kept = JSON.stringify(draft.guests ?? []);
+  useEffect(() => {
+    setText((was) => (JSON.stringify(guestsOf(was)) === kept ? was : formatAddressList((JSON.parse(kept) as CalendarGuest[]).map((g) => ({ name: g.name ?? "", email: g.email })))));
+  }, [kept]);
+  const state = event?.invites?.state ?? null;
+  const told = state === "sent" || state === "changed";
+  return (
+    <div className="flex flex-col gap-2" data-testid="calendar-guests">
+      <div
+        // the filled field its neighbours are (Input's look), the chips and the caret inside it
+        className="flex min-w-0 items-start gap-2 rounded-lg border border-transparent bg-field px-2.5 shadow-(--depth-field) transition-colors hover:border-input focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
+        // the guests are saved when the field is left (each chip isn't a save of its own)
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void saveEditing();
+        }}
+      >
+        <label htmlFor={id} className="flex h-9 shrink-0 items-center text-sm text-muted-foreground">{t("calendar.field.guests")}</label>
+        <RecipientInput
+          id={id}
+          testId="calendar-guests-input"
+          label={t("calendar.field.guests")}
+          value={text}
+          onChange={(v) => {
+            setText(v);
+            onChange(guestsOf(v));
+          }}
+          accountId={accountId}
+          others={[]}
+          placeholder={t("calendar.field.guestsPlaceholder")}
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
+        />
+      </div>
+      {told && event && event.attendees.length > 0 && (
+        <ul className="flex flex-col gap-1 text-sm" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
+          {event.attendees.map((g) => (
+            <li key={g.email} className="flex min-w-0 items-baseline justify-between gap-3">
+              <span className="truncate">{g.name || g.email}</span>
+              <span className="shrink-0 text-muted-foreground">{t(`calendar.invites.answer.${g.answer === "unknown" ? "needsAction" : g.answer}`)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {state && event?.invites && (
+        <div className="flex min-h-8 items-center justify-between gap-3 text-sm" data-testid="calendar-invites" data-state={state}>
+          <span className="min-w-0 text-muted-foreground">{state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}</span>
+          {state !== "sent" && (
+            <Button size="sm" variant="outline" className="shrink-0" data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
+              {t(state === "changed" ? "calendar.invites.sendUpdate" : "calendar.invites.send")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
