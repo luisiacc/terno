@@ -1,4 +1,5 @@
 import { SentCopies } from "./sent-copies";
+import { AccountRoutes } from "./account-routes";
 import { RecipientReceipts } from "./recipient-receipts";
 import { allInboxOffered, inAllInbox, separatesTabs, signInMethod, unhandled, type Account, type SignInMethod } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
@@ -253,6 +254,8 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
             {(a) => <Switch {...a} data-testid="account-separate-other" checked={separatesTabs(account)} onCheckedChange={(on) => void setSeparateTabs(account.id, on)} />}
           </SettingsRow>
         )}
+        {/* plan 484: the forwards and aliases learned to reach it */}
+        <AccountRoutes key={`routes:${account.id}`} accountId={account.id} />
       </AccountPart>
       {(switchOffered || aiOn) && (
         <AccountPart title={t("account.part.ai")} nameId={nameId} testId="account-part-ai">
