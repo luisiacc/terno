@@ -36,10 +36,21 @@ export function Inspector() {
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const titleRef = useRef<HTMLInputElement>(null);
+  const askRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   useEffect(() => {
     if (editing?.fresh) titleRef.current?.focus();
   }, [editing?.fresh, editing?.draft.start]);
+  // opened from the keyboard (Enter on an event): the caret goes into it, to its title (its × when it can't be changed)
+  useEffect(() => {
+    if (!editing?.keyboard) return;
+    (titleRef.current && !titleRef.current.disabled ? titleRef.current : closeRef.current)?.focus();
+  }, [editing?.session]);
+  // a question asked here (which occurrences, tell the guests) takes the focus to its first answer
+  useEffect(() => {
+    if (scopeAsk) askRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [scopeAsk]);
   if (!editing) return null;
   const { draft, event } = editing;
   const writable = event ? event.writable : true;
@@ -69,25 +80,34 @@ export function Inspector() {
   const home = calendars.find((c) => c.id === (event?.calendarId ?? draft.calendarId));
   const provider = home?.source === "google" ? t("calendar.provider.google") : home?.source === "graph" ? t("calendar.provider.outlook") : null;
   const sender = calendars.find((c) => c.id === draft.calendarId)?.accountId ?? null;
+  // stage 6: Send invitations (or Send update) while there's something its guests haven't been sent
+  const inviteState = event?.invites?.state ?? null;
+  const sendable = guestsShown && sender !== null && !!event?.invites && (inviteState === "unsent" || inviteState === "changed" || event.invites.again);
 
   return (
     <aside aria-labelledby={headingId} className="pane-card relative flex min-h-0 flex-col" data-testid="calendar-inspector"
       data-own-keys
       onKeyDown={(e) => {
-        // a text field keeps Esc from the keys' table (it types there): here it leaves, saved. A menu portaled out of the
-        // inspector (a picker, a select) handles its own Esc, so only what's inside the aside counts
-        if (e.key !== "Escape" || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+        // a text field keeps Esc from the keys' table (it types there): here it leaves, saved; with a question asked it's
+        // "not now". A menu portaled out of the inspector (a picker, a select) handles its own Esc, so only what's inside
+        // the aside counts
+        if (e.key !== "Escape" || e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+        if (scopeAsk) {
+          e.preventDefault();
+          return cancelScope();
+        }
+        if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
         e.preventDefault();
         void leaveEditing();
       }}
     >
       <div className="flex h-(--pane-bar) shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
         <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2>
-        <CloseButton label={t("common.close")} onClick={() => void leaveEditing()} data-testid="calendar-inspector-close" />
+        <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         {scopeAsk?.action === "tell" && (
-          <div role="group" aria-label={t("calendar.invites.tellQuestion")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-tell">
+          <div ref={askRef} role="group" aria-label={t("calendar.invites.tellQuestion")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-tell">
             <span>{t("calendar.invites.tellQuestion")}</span>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" data-testid="calendar-tell-yes" onClick={() => void answerTell(true)}>{t("calendar.invites.tellYes")}</Button>
@@ -124,7 +144,7 @@ export function Inspector() {
         )}
         {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
         {scopeAsk && scopeAsk.action !== "tell" && (
-          <div role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
+          <div ref={askRef} role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
             <span>{t("calendar.scope.question")}</span>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>
@@ -148,56 +168,69 @@ export function Inspector() {
               void saveEditing();
             }
           }}
-          className="h-9 text-base font-medium"
+          className="h-10 text-lg font-semibold"
         />
-        <Field label={t("calendar.field.allDay")}>
-          {(id) => <Switch id={id} checked={draft.allDay} disabled={!writable} onCheckedChange={toggleAllDay} data-testid="calendar-all-day" />}
-        </Field>
-        <Field label={t("calendar.field.starts")} block>
-          {() => <When time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" onChange={setStart} />}
-        </Field>
-        <Field label={t("calendar.field.ends")} block>
-          {() => <When time={draft.allDay ? lastDayOf(draft.end) : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" invalid={invalid} onChange={(next) => setEnd(endAfterDay(next))} />}
-        </Field>
-        {invalid && <p role="alert" className="-mt-2 text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
-        {zone && <p className="-mt-2 text-xs text-muted-foreground">{t("calendar.field.zone", { zone })}</p>}
-        <Field label={t("calendar.field.repeat")}>
-          {(id) => (
-            <Select value={repeatValue} disabled={!writable || (editing.recurring && editing.occurrenceKey !== null && draft.repeat === undefined && repeatValue === "custom")} onValueChange={(v) => set({ repeat: repeatOfChoice(v as RepeatChoice) })} items={repeatChoices(repeatValue === "custom")}>
-              <SelectTrigger id={id} size="sm" className="w-52 max-w-[66%]" data-testid="calendar-repeat"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {repeatChoices(repeatValue === "custom").map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
+        {/* every field on one line: its name in a column of names, its value beside it */}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5" data-testid="calendar-fields">
+          <Field label={t("calendar.field.allDay")}>
+            {(id) => <Switch id={id} checked={draft.allDay} disabled={!writable} onCheckedChange={toggleAllDay} data-testid="calendar-all-day" />}
+          </Field>
+          <Field label={t("calendar.field.starts")} top>
+            {(id) => <When id={id} time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" onChange={setStart} />}
+          </Field>
+          <Field label={t("calendar.field.ends")} top>
+            {(id) => <When id={id} time={draft.allDay ? lastDayOf(draft.end) : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" invalid={invalid} onChange={(next) => setEnd(endAfterDay(next))} />}
+          </Field>
+          {invalid && <p role="alert" className="col-start-2 -mt-1 text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
+          {zone && <p className="col-start-2 -mt-1 text-xs text-muted-foreground">{t("calendar.field.zone", { zone })}</p>}
+          <Field label={t("calendar.field.repeat")}>
+            {(id) => (
+              <Select value={repeatValue} disabled={!writable || (editing.recurring && editing.occurrenceKey !== null && draft.repeat === undefined && repeatValue === "custom")} onValueChange={(v) => set({ repeat: repeatOfChoice(v as RepeatChoice) })} items={repeatChoices(repeatValue === "custom")}>
+                <SelectTrigger id={id} size="sm" className="w-full" data-testid="calendar-repeat"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {repeatChoices(repeatValue === "custom").map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label={t("calendar.field.calendar")}>
+            {(id) => (
+              <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !imapCalendar(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
+                <SelectTrigger id={id} size="sm" className="w-full" data-testid="calendar-calendar">
+                  <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(calendars.find((c) => c.id === draft.calendarId), accounts)} /><SelectValue /></span>
+                </SelectTrigger>
+                <SelectContent>
+                  {writableCalendars.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(c, accounts)} /><span className="truncate">{c.name}</span></span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label={t("calendar.field.alert")}>
+            {(id) => (
+              <Select value={alert} disabled={!writable} onValueChange={(v) => set({ alerts: alertsOfChoice(Number(v)) })} items={alertChoices()}>
+                <SelectTrigger id={id} size="sm" className="w-full" data-testid="calendar-alert"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {alertChoices().map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label={t("calendar.field.location")}>
+            {(id) => <Input id={id} disabled={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void saveEditing())} className="h-8" data-testid="calendar-location" />}
+          </Field>
+          {guestsShown && sender !== null && (
+            <Field label={t("calendar.field.guests")} top>
+              {(id) => <Guests key={editing.session} id={id} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
+            </Field>
           )}
-        </Field>
-        <Field label={t("calendar.field.calendar")}>
-          {(id) => (
-            <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !imapCalendar(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
-              <SelectTrigger id={id} size="sm" className="w-52 max-w-[66%]" data-testid="calendar-calendar"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {writableCalendars.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(c, accounts)} /><span className="truncate">{c.name}</span></span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field label={t("calendar.field.alert")}>
-          {(id) => (
-            <Select value={alert} disabled={!writable} onValueChange={(v) => set({ alerts: alertsOfChoice(Number(v)) })} items={alertChoices()}>
-              <SelectTrigger id={id} size="sm" className="w-52 max-w-[66%]" data-testid="calendar-alert"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {alertChoices().map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Input aria-label={t("calendar.field.location")} placeholder={t("calendar.field.location")} disabled={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} data-testid="calendar-location" />
-        {guestsShown && sender !== null && <Guests key={editing.session} draft={draft} event={event} accountId={sender} onChange={(guests) => set({ guests }, false)} />}
-        <Textarea aria-label={t("calendar.field.notes")} placeholder={t("calendar.field.notes")} disabled={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />
+          <Field label={t("calendar.field.notes")} top>
+            {(id) => <Textarea id={id} disabled={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
+          </Field>
+        </div>
         {event?.sourceThreadId != null && (
           <button type="button" className="flex items-center gap-2 self-start rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => openThreadFromCalendar(event.sourceThreadId!)} data-testid="calendar-source">
             <Mail aria-hidden className="size-[1.15em]" />
@@ -205,12 +238,20 @@ export function Inspector() {
           </button>
         )}
       </div>
-      {event && writable && (
-        <div className="flex shrink-0 justify-end border-t border-hairline px-4 py-2.5">
-          <Button size="sm" variant="ghost" className={GHOST_DANGER_PRESS} onClick={() => void deleteEditing()} data-testid="calendar-delete">
-            <Trash2 aria-hidden />
-            {t("calendar.delete")}
-          </Button>
+      {((event && writable) || sendable) && (
+        // what ends an edit stays in view below the fields: Delete, and Send when there's something to tell the guests
+        <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-4 py-2.5">
+          {event && writable && (
+            <Button size="sm" variant="ghost" className={GHOST_DANGER_PRESS} onClick={() => void deleteEditing()} data-testid="calendar-delete">
+              <Trash2 aria-hidden />
+              {t("calendar.delete")}
+            </Button>
+          )}
+          {sendable && (
+            <Button size="sm" className="ml-auto" data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
+              {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
+            </Button>
+          )}
         </div>
       )}
     </aside>
@@ -224,33 +265,50 @@ const guestsOf = (text: string): CalendarGuest[] =>
     .map((a) => ({ email: a.email.trim().toLowerCase(), name: a.name.trim() || null }));
 
 /**
- * Stage 6: an event's guests (the composer's recipient field), each one's answer once they were told, and whether they
- * have been: saving tells nobody, Send invitations (or Send update, after a change they'd see) does.
+ * Stage 6: an event's guests. Before they're told, the composer's recipient field holds them all; once invitations went,
+ * each one told is a line with their answer (and a × to take them off), and the field under them holds who's added since.
+ * Saving tells nobody: Send invitations (or Send update, after a change they'd see), in the inspector's foot, does.
  */
-function Guests({ draft, event, accountId, onChange }: { draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[]) => void }) {
-  const id = useId();
-  const [text, setText] = useState(() => formatAddressList((draft.guests ?? []).map((g) => ({ name: g.name ?? "", email: g.email }))));
+function Guests({ id, draft, event, accountId, onChange }: { id: string; draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[], commit: boolean) => void }) {
+  const state = event?.invites?.state ?? null;
+  const told = state !== null && state !== "unsent";
+  const answers = new Map((told && event ? event.attendees : []).map((a) => [a.email.toLowerCase(), a]));
+  const all = draft.guests ?? [];
+  const listed = all.filter((g) => answers.has(g.email.toLowerCase()));
+  const added = all.filter((g) => !answers.has(g.email.toLowerCase()));
+  const [text, setText] = useState(() => formatAddressList(added.map((g) => ({ name: g.name ?? "", email: g.email }))));
   // the guests as saved come back (in lower case, the organizer left out): the field shows them, unless it says the same
-  const kept = JSON.stringify(draft.guests ?? []);
+  const kept = JSON.stringify(added);
   useEffect(() => {
     setText((was) => (JSON.stringify(guestsOf(was)) === kept ? was : formatAddressList((JSON.parse(kept) as CalendarGuest[]).map((g) => ({ name: g.name ?? "", email: g.email })))));
   }, [kept]);
-  const state = event?.invites?.state ?? null;
-  const told = state !== null && state !== "unsent";
   // a send in the outbox: shown as it goes or fails, no polling (the outbox says when)
   const ops = event?.invites?.ops.join(" ") ?? "";
   useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
   return (
-    <div className="flex flex-col gap-2" data-testid="calendar-guests">
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5" data-testid="calendar-guests">
+      {listed.length > 0 && (
+        <ul className="flex flex-col" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
+          {listed.map((g) => {
+            const answer = answers.get(g.email.toLowerCase())!.answer;
+            return (
+              <li key={g.email} className="flex h-8 min-w-0 items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate" title={g.email}>{g.name || g.email}</span>
+                <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
+                <CloseButton label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <div
         // the filled field its neighbours are (Input's look), the chips and the caret inside it
-        className="flex min-w-0 items-start gap-2 rounded-lg border border-transparent bg-field px-2.5 shadow-(--depth-field) transition-colors hover:border-input focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
+        className="flex min-h-8 min-w-0 items-center rounded-lg border border-transparent bg-field px-2.5 shadow-(--depth-field) transition-colors hover:border-input focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
         // the guests are saved when the field is left (each chip isn't a save of its own)
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void saveEditing();
         }}
       >
-        <label htmlFor={id} className="flex h-9 shrink-0 items-center text-sm text-muted-foreground">{t("calendar.field.guests")}</label>
         <RecipientInput
           id={id}
           testId="calendar-guests-input"
@@ -258,62 +316,47 @@ function Guests({ draft, event, accountId, onChange }: { draft: CalendarEventDra
           value={text}
           onChange={(v) => {
             setText(v);
-            onChange(guestsOf(v));
+            onChange([...listed, ...guestsOf(v)], false);
           }}
           accountId={accountId}
-          others={[]}
-          placeholder={t("calendar.field.guestsPlaceholder")}
+          others={listed.map((g) => g.email)}
+          placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
           className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
         />
       </div>
-      {told && event && event.attendees.length > 0 && (
-        <ul className="flex flex-col gap-1 text-sm" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
-          {event.attendees.map((g) => (
-            <li key={g.email} className="flex min-w-0 items-baseline justify-between gap-3">
-              <span className="truncate">{g.name || g.email}</span>
-              <span className="shrink-0 text-muted-foreground">{t(`calendar.invites.answer.${g.answer === "unknown" ? "needsAction" : g.answer}`)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
       {state && event?.invites && (
-        <div className="flex min-h-8 items-center justify-between gap-3 text-sm" data-testid="calendar-invites" data-state={state}>
-          <span className="min-w-0 text-muted-foreground" role={state === "failed" || state === "uncertain" || state === "partial" ? "alert" : undefined}>{state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}</span>
-          {(state === "unsent" || state === "changed" || event.invites.again) && (
-            <Button size="sm" variant="outline" className="shrink-0" data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
-              {t(state === "changed" ? "calendar.invites.sendUpdate" : state === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
-            </Button>
-          )}
-        </div>
+        <p className="text-xs text-muted-foreground" data-testid="calendar-invites" data-state={state} role={state === "failed" || state === "uncertain" || state === "partial" ? "alert" : undefined}>
+          {state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}
+        </p>
       )}
     </div>
   );
 }
 
-function Field({ label, block, children }: { label: string; block?: boolean; children: (id: string) => ReactNode }) {
+function Field({ label, top, children }: { label: string; top?: boolean; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
-    <div className={cn("flex gap-3 text-sm", block ? "flex-col gap-1.5" : "items-center justify-between")}>
-      <label htmlFor={id} className="text-muted-foreground">{label}</label>
-      {children(id)}
-    </div>
+    <>
+      <label htmlFor={id} className={cn("text-sm text-muted-foreground", top && "self-start pt-1.5")}>{label}</label>
+      <div className="flex min-w-0 items-center">{children(id)}</div>
+    </>
   );
 }
 
 /** A day (BoardUI's date picker) and, for a timed event, a time of day (its Time Field). */
-function When({ time, label, testId, disabled, invalid, onChange }: { time: CalendarTime; label: string; testId: string; disabled: boolean; invalid?: boolean; onChange: (next: CalendarTime) => void }) {
+function When({ id, time, label, testId, disabled, invalid, onChange }: { id: string; time: CalendarTime; label: string; testId: string; disabled: boolean; invalid?: boolean; onChange: (next: CalendarTime) => void }) {
   const [open, setOpen] = useState(false);
   const { date, minutes } = partsOf(time);
   const [typed, setTyped] = useState<number | null>(minutes);
   useEffect(() => setTyped(minutes), [minutes]);
   const day = dayOf(date);
   return (
-    <div className="flex gap-1.5">
+    <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           disabled={disabled}
           render={
-            <Button type="button" variant="outline" data-testid={`${testId}-date`} aria-label={`${label}: ${dayText(day)}`} aria-invalid={invalid || undefined} className="h-8 min-w-0 flex-1 justify-start gap-2 rounded-md px-2 text-sm font-normal text-foreground [&_svg]:text-muted-foreground">
+            <Button type="button" id={id} variant="outline" data-testid={`${testId}-date`} aria-label={`${label}: ${dayText(day)}`} aria-invalid={invalid || undefined} className="h-8 min-w-32 flex-1 justify-start gap-2 rounded-md px-2 text-sm font-normal text-foreground [&_svg]:text-muted-foreground">
               <CalendarDays className="size-[1.15em]" aria-hidden />
               <span className="truncate">{dayText(day)}</span>
             </Button>
