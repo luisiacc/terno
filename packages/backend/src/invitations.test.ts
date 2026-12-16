@@ -710,8 +710,8 @@ describe("plan 475: Add to Calendar on a message's calendar file", () => {
     const call = () => t.client.call("calendar.importFile", { accountId: t.account, assetId: file.assetId! });
     await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
     await t.client.call("settings.update", { calendarEnabled: true });
-    expect(await call()).toEqual({ added: 1, skipped: 0, calendar: "sam@example.com" });
-    expect(await call()).toEqual({ added: 0, skipped: 0, calendar: "sam@example.com" });
+    expect(await call()).toEqual({ added: 1, skipped: 0, calendar: "Sam" });
+    expect(await call()).toEqual({ added: 0, skipped: 0, calendar: "Sam" });
     const hits = await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 2, 1), toMs: Date.UTC(2027, 2, 2) });
     expect(hits.map((h) => h.title)).toEqual(["Offsite"]);
     // an agent can't

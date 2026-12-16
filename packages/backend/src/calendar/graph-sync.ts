@@ -367,7 +367,7 @@ export async function graphSeriesOf(store: Pick<CalendarSyncHost["store"], "sett
 }
 
 /** Outlook's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
-export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): RemoteAdapter {
+export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapter {
   return {
     provider: "outlook",
     accountKind: "outlook",
@@ -376,7 +376,7 @@ export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): Rem
     async sync(host, accountId, tokens, signal) {
       const account = await host.store.accounts.get(accountId);
       if (!account) return { changed: false, more: false };
-      const api = graphCalendarApi({ fetch, tokens, root, now: () => host.now() });
+      const api = graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
       let changed = await syncGraphCalendars(host, accountId, account.email, api, signal);
       let more = false;
       const shown = (await host.store.calendar.calendars()).filter((c) => c.source === "graph" && c.accountId === accountId && c.visible);
@@ -398,12 +398,12 @@ export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): Rem
     async push(host, accountId, tokens, outbox, signal) {
       const account = await host.store.accounts.get(accountId);
       if (!account) return false;
-      return pushGraph(host, accountId, account.email, graphCalendarApi({ fetch, tokens, root, now: () => host.now() }), outbox, signal);
+      return pushGraph(host, accountId, account.email, graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() }), outbox, signal);
     },
     async answer(host, accountId, tokens, a, signal) {
       // Outlook finds the event through the meeting message it came in
       if (!a.messageId) throw new GraphCalendarError("notFound", 404, "invitation");
-      const api = graphCalendarApi({ fetch, tokens, root, now: () => host.now() });
+      const api = graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
       const { copy: g, series } = await answerOnGraph(host, api, { messageId: a.messageId, occurrenceMs: a.occurrenceMs, answer: a.answer }, signal);
       // Outlook's answer shown at once where its copy is mirrored (the read that follows brings the rest)
       await host.write(async () => {
