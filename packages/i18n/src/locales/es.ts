@@ -5532,6 +5532,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.inspector.title": "Evento",
   "calendar.inspector.new": "Nuevo evento",
   "calendar.field.title": "Título",
+  "calendar.field.createTitle": "Escribe un título y pulsa Intro",
   "calendar.field.titlePlaceholder": "Título",
   "calendar.field.allDay": "Todo el día",
   "calendar.field.starts": "Empieza",

@@ -271,9 +271,9 @@ export function App() {
           {list && pinnedAsk && <PinnedAsk />}
           {list && pinned && <PinnedDraft key={pinned} overList={page === "list"} beside={pinnedAsk} />}
           {/* plan 158: toasts sit over the pane that isn't being worked in: List's one pane keeps room under its rows for it */}
-          {list && <SnackDock over={page === "list" ? "list" : "reader"} />}
+          {list && !calendarShown && <SnackDock over={page === "list" ? "list" : "reader"} />}
           {/* the feed alone (plan 204's experiment): the toasts sit over it, there being no reader */}
-          {feedWide && <SnackDock over="list" />}
+          {feedWide && !calendarShown && <SnackDock over="list" />}
         </section>
         {!list && !feedWide && (
           <main className="pane-card relative min-h-0" data-window-controls={windows || undefined} style={composeInset ? { paddingBottom: composeInset } : undefined}>
@@ -287,7 +287,7 @@ export function App() {
             {pinnedAsk && <PinnedAsk />}
             {pinned && <PinnedDraft key={pinned} overList={false} beside={pinnedAsk} />}
             {/* Split: over the reader's foot, never over the rows being triaged (the reader's end scrolls clear of it) */}
-            <SnackDock over="reader" />
+            {!calendarShown && <SnackDock over="reader" />}
           </main>
         )}
         {/* plan 21: the panes' edges, over the hairlines; List has no list|reader edge (its width is Split's, kept for it).

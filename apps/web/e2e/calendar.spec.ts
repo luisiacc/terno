@@ -87,12 +87,18 @@ test.describe("calendar", () => {
       await expect(title).toBeFocused();
       await title.fill("Design review");
       await title.press("Enter");
-      await expect(page.getByTestId("snack-message")).toHaveText("Added “Design review”");
+      await expect(surface.getByTestId("snack-message")).toHaveText("Added “Design review”");
+      await expect(surface.getByTestId("snack-action")).toBeVisible();
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
       await shot(page, "week-inspector");
       await axeBothModes(page, "[data-testid=calendar-surface]");
-      await page.keyboard.press("Escape");
+      await page.getByTestId("calendar-day-column").first().click({ position: { x: 8, y: 760 } });
       await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+      const block = events.filter({ hasText: "Design review" });
+      await block.press("Enter");
+      await expect(title).toBeFocused();
+      await title.press("Escape");
+      await expect(block).toBeFocused();
     });
 
     await scenario("Day, Month and List show it too", async () => {
