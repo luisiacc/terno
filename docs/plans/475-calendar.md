@@ -830,3 +830,58 @@ Astra reviewed the phone Calendar tab and the editing logic it shares with the d
 - Not run: the desktop's e2e (`calendar.spec.ts`), a Codex review of this series, and the UI rating.
 - Switching to the sample mail cancels every pending notification (`port.cancel()`, plan 381). The backend still counts the alerts it handed as iOS's, so an alert that comes due while the sample mail is open goes unsaid. This was the case before this series.
 - A handed alert whose event moved still shows at its old moment on iOS until the next hand-off, which follows the change while the app is away. The backend says the new one.
+
+
+## Revisions after the Astra review of stage 5's device sync (2026-12-16)
+
+Astra found twelve problems in the device sync. Each was checked against the code first, and all twelve held. Each fix has a test in `sync/kinds/calendar.test.ts` ("Astra's review of the device sync", 17 tests). Each test was mutation-checked on the final code: with its fix reverted, it fails.
+
+1. **Stopping during a pull skipped events, and a local edit between applying and the mirror commit made a one-sided conflict.**
+   - `flush` now settles a slice inside the calendar's write queue (`host.write`). Before each family it checks that this is still the running engine. If not, it throws `Stopped`, so `applyPulled` never commits the cursor past what was applied.
+   - The mirror rows of the families that settled, and their compaction candidates, are written in the same turn (`keep`). A family not written is pulled again.
+   - A local edit now always lands before or after a whole family, never between applying it and recording it.
+   - Tests: a stop halfway through a page, then a restart, and nothing is lost; an edit made while a page is applied gives no conflict.
+2. **Events that arrived before their calendar disappeared.** An event family with revisions but no calendar here is marked `w:<fam>` and kept in the mirror. When its calendar's family settles, the waiting families settle with it. Test: the events of a calendar that arrives in a later page show up.
+3. **Resolving discarded a third device's edit.** A resolution names only the tips whose content equals one of the two sides shown. A third device's tip that differs stays a tip, so the conflict is asked again with it. Test: three devices.
+4. **An interrupted resolution left devices apart.** The answer is written first as `r:<fam>` (`{rev, from, pick}`). After that, the revision is written and applied, and the conflict is cleared. A start replays any `r:` before anything else, so a stop anywhere ends in the same state as an uninterrupted answer. Test: a resolution stopped after the answer is stored and before it's recorded.
+5. **Interrupted compaction bookkeeping and expiry broke ancestry.**
+   - A superseded revision's parents are noted as candidates in the same turn as the mirror rows, and a candidate gets its seq from the pull that brought it.
+   - Compaction works parent-first. A revision whose parent is still live waits for that parent. A revision becomes `{gone, p}` only once nothing live depends on it being readable.
+   - Tests: a stop between applying and noting, after which the candidate is still compacted after a restart; an expired marker never makes an old revision a tip again.
+6. **A synced deletion of an invitation was undone by re-reading the mail.** Applying another device's deletion, or a dropped override, now dismisses the invitation rows through the service's `dismiss`. That is the same path a local deletion takes, and `dismiss` is now public and wired in `core.ts`. Test: an invitation deleted on one device stays deleted on the other after the mail is read again.
+7. **Deleting an already conflicted event made the conflict unreachable.** If both sides are still tips with different content, `decide` keeps the sides it has. When this device's side is a deletion, the event shown is always theirs, so the banner stays reachable. Test.
+8. **A held intermediate revision broke ancestry, edits didn't release holds, and the count of held changes went stale after a restart.**
+   - The next revision of a family takes over any of this device's revisions that are still queued (the store's new `outbox.queued`). It names their parents, and the unsent ones are dropped (acked and forgotten).
+   - Recording calls `engine.changed()`, which releases holds.
+   - `running()` clears the held list before the engine reports it again.
+   - Three tests.
+9. **`updateCalendar` was not serialized.** It now runs in the service's write queue, like every other write. Test: renaming while another device's change is applied.
+10. **The first sync duplicated calendars or reset customized names.**
+    - At a first start, a calendar's own properties are marked JOIN. They are recorded only if, after the first pull, neither the mirror nor the pull has a revision for that calendar. Otherwise the shared ones are adopted.
+    - The calendar made to keep a provider's events, when no Terno calendar exists here, is now `terno:` (the calendar of no account), never a device's own UUID.
+    - The first test's record counts changed to match: the second device no longer publishes its default calendar.
+    - Two tests.
+11. **Identical imports falsely conflicted because of `syncId`.** Content equality ignores `syncId`, so two devices importing the same event agree. Test.
+12. **Local revision history grew forever.** A gone marker past its 30-day expiry (by the server's clock) is forgotten from the mirror if three things hold: it isn't queued, its parents are absent or gone too, and it isn't needed for ancestry. The store's new `forget` drops a mirror row whatever its clock. Test.
+
+**Store contract.** `SyncRecordsStore` gained two methods, each with a conformance case in both stores:
+
+- `outbox.queued(acct, refs)`: which records are still queued, at which version.
+- `forget(acct, refs)`: drops mirror rows and a waiting record's anchors.
+
+There's no migration.
+
+**Tests run.**
+
+- Backend `tsc`, and `tsc` for store, db and idb.
+- oxlint on the changed files.
+- `calendar.test.ts`: 26 of 26, three runs.
+- `packages/backend/src/sync` and `packages/backend/src/calendar`: 30 files, 529 tests.
+- The db and idb conformance suites, `db/src/sync-records.test.ts` and `idb/src/sync-queue.test.ts`: 2,129 passed, 1 skipped.
+
+**Still open.**
+
+- Calendars with device UUIDs, made before this fix, aren't migrated to `terno:`. Stage 5 hasn't shipped, and there are no users yet.
+- A `w:` mark for a calendar that never arrives stays. It is one key per event family.
+- Open item 1 above (a silent member blocks compaction) is unchanged.
+- The Codex review of stage 5 is still owed.
