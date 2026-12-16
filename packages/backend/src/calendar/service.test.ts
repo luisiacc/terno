@@ -371,6 +371,108 @@ describe("alerts (plan 475)", () => {
   });
 });
 
+describe("alerts handed to the phone's system (plan 475 stage 5)", () => {
+  const at = (local: string) => ({ start: { kind: "zoned" as const, local, zone: "Europe/Madrid" }, end: { kind: "zoned" as const, local: local.replace(/T(\d\d)/, (_, h: string) => `T${String(Number(h) + 1).padStart(2, "0")}`), zone: "Europe/Madrid" } });
+
+  async function handing() {
+    const clock = { now: madrid("2027-01-05T08:00") };
+    const t = await setup({ clock });
+    const notices: { kind?: string; subject: string }[] = [];
+    vi.spyOn(t.backend.attention, "remind").mockImplementation((n) => void notices.push(n));
+    return { t, clock, notices };
+  }
+
+  it("hands the alerts coming due, each as its notification says it, and never says one the system showed (a late timer, a relaunch)", async () => {
+    const { t, clock, notices } = await handing();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await t.save({ draft: await t.draft({ title: "Standup", alerts: [10], ...at("2027-01-05T09:00") }) });
+      await t.save({ draft: await t.draft({ title: "Lunch", alerts: [0, 30], ...at("2027-01-05T13:00") }) });
+      await t.save({ draft: await t.draft({ title: "No alert", ...at("2027-01-05T11:00") }) });
+      // (a minute on, so how far alerts were looked at is kept, as it is on any phone that's been running)
+      clock.now = madrid("2027-01-05T08:01");
+      const { alerts: handed, upTo } = await t.client.call("calendar.handOff", { max: 10 });
+      // until the system has them, they're still said here (a phone suspended mid-way never loses one)
+      expect(await t.backend.store.settings.get("calendar.handedUpTo", 0)).toBe(0);
+      await t.client.call("calendar.handed", { upTo });
+      expect(handed.map((h) => [h.at, h.notice.subject, h.notice.kind])).toEqual([
+        [madrid("2027-01-05T08:50"), "Standup", "event"],
+        [madrid("2027-01-05T12:30"), "Lunch", "event"],
+        [madrid("2027-01-05T13:00"), "Lunch", "event"],
+      ]);
+      expect(new Set(handed.map((h) => h.id)).size).toBe(3);
+      // asleep past 08:50, and relaunched (nothing in memory): the system said Standup, and it's never said here
+      clock.now = madrid("2027-01-05T08:55");
+      (t.backend.calendar as unknown as { handedUpTo: number | undefined }).handedUpTo = undefined;
+      (t.backend.calendar as unknown as { alertedUpTo: number | null }).alertedUpTo = null;
+      await t.backend.calendar.alerts();
+      expect(notices).toEqual([]);
+      // nor by the timer firing late on waking
+      await vi.advanceTimersByTimeAsync(55 * 60_000);
+      await t.backend.calendar.alerts();
+      expect(notices).toEqual([]);
+      // back: the rest are this backend's again, said once at their time
+      await t.client.call("calendar.takeBack", {});
+      expect(notices).toEqual([]);
+      clock.now = madrid("2027-01-05T12:30");
+      await vi.advanceTimersByTimeAsync(4 * 60 * 60_000);
+      await t.backend.calendar.alerts();
+      expect(notices.map((n) => n.subject)).toEqual(["Lunch"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("taken back on waking before any look: what the system showed meanwhile counts as said", async () => {
+    const { t, clock, notices } = await handing();
+    await t.save({ draft: await t.draft({ title: "Standup", alerts: [10], ...at("2027-01-05T09:00") }) });
+    await t.client.call("calendar.handed", { upTo: (await t.client.call("calendar.handOff", { max: 5 })).upTo });
+    clock.now = madrid("2027-01-05T08:55");
+    await t.client.call("calendar.takeBack", {});
+    await t.backend.calendar.alerts();
+    expect(notices).toEqual([]);
+  });
+
+  it("at most `max`: the system's last is before the first left out, and those from it on are said here", async () => {
+    const { t, clock, notices } = await handing();
+    await t.save({ draft: await t.draft({ title: "A", alerts: [0], ...at("2027-01-05T09:00") }) });
+    await t.save({ draft: await t.draft({ title: "B", alerts: [0], ...at("2027-01-05T10:00") }) });
+    await t.save({ draft: await t.draft({ title: "C", alerts: [0], ...at("2027-01-05T10:00") }) });
+    // B and C come due together: handing only one of them would leave the other unsaid
+    const { alerts: handed, upTo } = await t.client.call("calendar.handOff", { max: 2 });
+    expect(handed.map((h) => h.notice.subject)).toEqual(["A"]);
+    await t.client.call("calendar.handed", { upTo });
+    clock.now = madrid("2027-01-05T10:00");
+    await t.backend.calendar.alerts();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ kind: "event", count: 2 });
+  });
+
+  it("follows the notifications' settings: off hands nothing (and keeps nothing back), preview off names no event; Calendar off hands nothing", async () => {
+    const { t, clock, notices } = await handing();
+    await t.save({ draft: await t.draft({ title: "Standup", alerts: [10], ...at("2027-01-05T09:00") }) });
+    await t.client.call("settings.update", { notificationPreview: false });
+    await t.backend.attention.refresh();
+    const { alerts: redacted } = await t.client.call("calendar.handOff", { max: 5 });
+    expect(redacted.map((h) => [h.notice.kind, h.notice.subject])).toEqual([["event", ""]]);
+    await t.client.call("calendar.takeBack", {});
+    await t.client.call("settings.update", { notifications: false });
+    await t.backend.attention.refresh();
+    const off = await t.client.call("calendar.handOff", { max: 5 });
+    expect(off.alerts).toEqual([]);
+    // (what it reaches says nothing is kept back)
+    await t.client.call("calendar.handed", { upTo: off.upTo });
+    await t.client.call("settings.update", { notifications: true });
+    await t.backend.attention.refresh();
+    clock.now = madrid("2027-01-05T08:50");
+    await t.backend.calendar.alerts();
+    // (nothing was kept back while they were off: said here, `remind` applying the settings as ever)
+    expect(notices.map((n) => n.subject)).toEqual(["Standup"]);
+    await t.client.call("settings.update", { calendarEnabled: false });
+    expect((await t.client.call("calendar.handOff", { max: 5 })).alerts).toEqual([]);
+  });
+});
+
 describe(".ics files (plan 475)", () => {
   const ICS = [
     "BEGIN:VCALENDAR",

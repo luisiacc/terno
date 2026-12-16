@@ -1196,6 +1196,15 @@ export function createHandlers(b: Backend): Handlers {
       b.calendar.remote.refresh(true);
       return { ok: true as const };
     },
+    "calendar.handOff": ({ max }) => b.calendar.handOff(max),
+    "calendar.handed": async ({ upTo }) => {
+      await b.calendar.handed(upTo);
+      return { ok: true as const };
+    },
+    "calendar.takeBack": async () => {
+      await b.calendar.takeBack();
+      return { ok: true as const };
+    },
     /** Plan 96: what Unsubscribe would do here, read when the menu opens (no network). */
     "unsubscribe.find": ({ threadId }) => findUnsubscribe(store, threadId),
     "unsubscribe.run": ({ threadId, messageId, method, target }) =>
