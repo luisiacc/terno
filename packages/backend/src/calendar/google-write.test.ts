@@ -33,6 +33,8 @@ async function fakeGoogle() {
   let loseNextInsert = false;
   /** inserts refused (a 503) while the rest works */
   let refuseInserts = false;
+  /** the next patch refused as invalid (a 400) */
+  let badNextPatch = false;
   /** the calendar deleted in Google: gone from the list, its events not found */
   let calendarGone = false;
   /** writes of this method wait for the gate to open */
@@ -69,6 +71,7 @@ async function fakeGoogle() {
     if (!was) return send(404, { error: { errors: [{ reason: "notFound" }] } });
     if (call.ifMatch && call.ifMatch !== was.etag) return send(412, { error: { errors: [{ reason: "conditionNotMet" }] } });
     if (req.method === "GET") return send(200, was);
+    if (req.method === "PATCH" && badNextPatch) { badNextPatch = false; return send(400, { error: { errors: [{ reason: "invalid" }] } }); }
     if (req.method === "PATCH") { const next = { ...was, ...call.body, id: was.id, iCalUID: was.iCalUID, etag: stamp() } as Ev; events.set(was.id, next); return send(200, next); }
     if (req.method === "DELETE") { events.delete(was.id); res.statusCode = 204; return res.end(); }
     send(405, {});
@@ -85,6 +88,7 @@ async function fakeGoogle() {
     down: (d: boolean) => (down = d),
     loseNextInsert: () => (loseNextInsert = true),
     refuseInserts: (r: boolean) => (refuseInserts = r),
+    badNextPatch: () => (badNextPatch = true),
     removeCalendar: () => (calendarGone = true),
     /** writes of this method wait until the returned function is called */
     hold: (method: string) => {
@@ -122,7 +126,11 @@ async function setup() {
     for (let i = 0; i < 50 && running.size; i++) await Promise.all(running.values()).then(() => new Promise((r) => setTimeout(r, 5)));
     await backend.calendar.remote.sync(account.id, true);
   };
-  return { backend, client, google, account, calendarId, draft, titles, sync };
+  const settled = async () => {
+    for (let i = 0; i < 50 && running.size; i++) await Promise.all(running.values()).then(() => new Promise((r) => setTimeout(r, 5)));
+  };
+  const range = () => client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) });
+  return { backend, client, google, account, calendarId, draft, titles, sync, settled, range };
 }
 
 const until = async (check: () => Promise<boolean>) => {
@@ -164,6 +172,35 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
     expect(await t.backend.calendar.outbox.read()).toMatchObject({ saves: [], tried: [] });
     await t.sync();
     expect(t.google.writes()).toHaveLength(2);
+  });
+
+  it("an event deleted here while its lost insert may have gone is looked for under its id and deleted in Google (Astra's Outlook review #6)", async () => {
+    const t = await setup();
+    t.google.loseNextInsert();
+    const { event } = await t.client.call("calendar.save", { draft: t.draft() });
+    await until(async () => t.google.writes().length === 1);
+    await t.settled();
+    expect(t.google.events.size).toBe(1);
+    await t.client.call("calendar.delete", { id: event.id });
+    await t.settled();
+    await t.sync();
+    expect(t.google.events.size).toBe(0);
+    expect(await t.titles()).toEqual([]);
+  });
+
+  it("a change Google refuses as it is (a 400) is kept as a Terno event, and the account syncs on (Astra's Outlook review #9)", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    await t.sync();
+    const id = (await t.range()).find((h) => h.title === "Standup")!.eventId;
+    t.google.badNextPatch();
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Mine" }) });
+    await t.settled();
+    await t.sync();
+    expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
+    const kept = (await t.range()).find((h) => h.title === "Mine")!;
+    expect((await t.backend.store.calendar.calendar(kept.calendarId))!.source).toBe("local");
+    expect((await t.titles()).sort()).toEqual(["Mine", "Standup"]);
   });
 
   it("an edit made after an insert whose answer was lost is what Google ends with, never the older copy (Astra's stage 2 review #2)", async () => {
@@ -305,7 +342,7 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
     expect(kept).toBe(1);
     expect(state.calendars.map((c) => c.source)).toEqual(["local"]);
     expect(await t.titles()).toEqual(["Offline edit"]);
-    expect(await t.backend.calendar.outbox.read()).toEqual({ saves: [], deletes: [], conflicts: [], forced: [], theirs: [], tried: [] });
+    expect(await t.backend.calendar.outbox.read()).toEqual({ saves: [], deletes: [], conflicts: [], forced: [], theirs: [], tried: [], unmade: [] });
   });
 
   it("Use Google's for one occurrence leaves another occurrence's waiting change to go (Astra's stage 2 review #9)", async () => {

@@ -75,6 +75,16 @@ export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleC
         return f === "conflict";
       }
     },
+    // a new event made here is inserted under Terno's own id: it's found by that id
+    madeKey: (row) => insertIdOf(row),
+    findMade: async (cal, key) => {
+      try {
+        return await api.event(cal.remoteId!, key, signal);
+      } catch (error) {
+        if (["notFound", "gone"].includes(failure(error) ?? "")) return null;
+        throw error;
+      }
+    },
     adopt: (cal, g, uid) => adoptGoogleEvent(host, cal, g, uid),
     relist: async () => {
       await syncCalendarList(host, accountId, api, signal);
@@ -85,6 +95,9 @@ export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleC
     again: (detail) => ({ ...detail, googleInsertId: googleEventId(host.uuid()) }),
     classify: (error) => {
       const f = failure(error);
+      // Google refusing this event's change as it is (a 400): kept as a Terno event, the account's sync going on
+      // (Astra's Outlook review #9)
+      if (f === "bad" && error instanceof GoogleCalendarError && error.status === 400) return "kept";
       return f === "conflict" ? "conflict" : f === "notFound" || f === "gone" ? "gone" : null;
     },
   };

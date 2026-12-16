@@ -15,6 +15,7 @@ import type { MicrosoftConnectResult, ProviderRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "../backend";
+import { inputOf } from "./family";
 
 const TEST_MICROSOFT = { preferred: "synthetic-client", clients: [{ clientId: "synthetic-client", clientSecret: "" }] };
 const SCOPES = ["openid", "profile", "email", "https://graph.microsoft.com/Mail.ReadWrite", "https://graph.microsoft.com/Mail.Send", "https://graph.microsoft.com/User.Read", "https://graph.microsoft.com/Calendars.ReadWrite"];
@@ -39,6 +40,10 @@ async function fakeGraph() {
   let version = 0;
   let down = false;
   let loseNextCreate = false;
+  /** requests answered with an error once ("METHOD path" → status and code) */
+  const failOnce = new Map<string, { status: number; code: string }>();
+  /** requests held until released ("METHOD path") */
+  const holds = new Map<string, { reached: () => void; release: Promise<void> }>();
   const stamp = () => `ck${++version}`;
   const read = (req: IncomingMessage) => new Promise<string>((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
   const server: Server = createServer(async (req, res) => {
@@ -48,6 +53,18 @@ async function fakeGraph() {
     calls.push(call);
     res.setHeader("content-type", "application/json");
     const send = (status: number, body?: unknown) => { res.statusCode = status; res.end(body === undefined ? "" : JSON.stringify(body)); };
+    const key = `${req.method} ${call.path}`;
+    const held = holds.get(key);
+    if (held) {
+      holds.delete(key);
+      held.reached();
+      await held.release;
+    }
+    const fail = failOnce.get(key);
+    if (fail) {
+      failOnce.delete(key);
+      return send(fail.status, { error: { code: fail.code } });
+    }
     if (down && req.method !== "GET") return send(503, { error: { code: "ServiceUnavailable" } });
     const p = call.path;
     if (p === "/me/calendars") return send(200, { value: [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, owner: { address: ME } }] });
@@ -65,14 +82,21 @@ async function fakeGraph() {
       if (loseNextCreate) { loseNextCreate = false; return send(500, {}); }
       return send(201, e);
     }
-    if (p === "/me/calendars/def/calendarView") return send(200, { value: [...events.values()].filter((e) => e.type !== "seriesMaster" && e.isCancelled !== true) });
+    if (p === "/me/calendars/def/calendarView") {
+      // only what overlaps the window asked for
+      const from = Date.parse(url.searchParams.get("startDateTime") ?? ""), to = Date.parse(url.searchParams.get("endDateTime") ?? "");
+      const ms = (t: unknown) => Date.parse(`${(t as { dateTime: string }).dateTime.slice(0, 19)}Z`);
+      const inside = (e: Ev) => !Number.isFinite(from) || (ms(e.start) < to && ms(e.end) > from);
+      return send(200, { value: [...events.values()].filter((e) => e.type !== "seriesMaster" && e.isCancelled !== true && inside(e)) });
+    }
     const instances = /^\/me\/events\/([^/]+)\/instances$/.exec(p);
     if (instances) return send(200, { value: [...events.values()].filter((e) => e.seriesMasterId === instances[1]) });
     const respond = /^\/me\/events\/([^/]+)\/(accept|decline|tentativelyAccept)$/.exec(p);
     if (respond) {
       const e = events.get(respond[1]!);
       if (!e) return send(404, { error: { code: "ErrorItemNotFound" } });
-      events.set(e.id, { ...e, responseStatus: { response: { accept: "accepted", decline: "declined", tentativelyAccept: "tentativelyAccepted" }[respond[2]!] }, changeKey: stamp() });
+      // a series' answer is its occurrences' too
+      for (const x of [e, ...[...events.values()].filter((o) => o.seriesMasterId === e.id)]) events.set(x.id, { ...x, responseStatus: { response: { accept: "accepted", decline: "declined", tentativelyAccept: "tentativelyAccepted" }[respond[2]!] }, changeKey: stamp() });
       return send(202);
     }
     const message = /^\/me\/messages\/([^/]+)$/.exec(p);
@@ -98,6 +122,14 @@ async function fakeGraph() {
     /** an edit made in Outlook itself */
     edit: (id: string, patch: Record<string, unknown>) => events.set(id, { ...events.get(id)!, ...patch, changeKey: stamp() }),
     down: (d: boolean) => (down = d),
+    failOnce: (method: string, path: string, status: number, code: string) => failOnce.set(`${method} ${path}`, { status, code }),
+    /** the next such request waits until `release` is called; `reached` resolves once it's there */
+    hold: (method: string, path: string) => {
+      let reached!: () => void, release!: () => void;
+      const there = new Promise<void>((r) => (reached = r));
+      holds.set(`${method} ${path}`, { reached, release: new Promise<void>((r) => (release = r)) });
+      return { reached: there, release: () => release() };
+    },
     loseNextCreate: () => (loseNextCreate = true),
   };
 }
@@ -365,5 +397,222 @@ describe("changing a connected Outlook calendar (plan 475 stage 3)", () => {
     const v = (await t.client.call("invitations.read", { threadId }))[0]!;
     await expect(t.client.call("invitations.answer", { threadId, messageId: v.messageId, attachmentId: v.attachmentId, uid: v.uid, recurrenceId: v.recurrenceId, sequence: v.sequence, stamp: v.stamp, answer: "accepted" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(t.graph.writes()).toEqual([]);
+  });
+});
+
+describe("Astra's review of Outlook writes (plan 475 stage 3)", () => {
+  const nine = { start: { kind: "zoned" as const, local: "2027-02-01T09:00", zone: "UTC" }, end: { kind: "zoned" as const, local: "2027-02-01T10:00", zone: "UTC" }, allDay: false, firstMs: Date.UTC(2027, 1, 1, 9), now: NOW };
+  const otherCalendar = (t: Awaited<ReturnType<typeof setup>>) => t.backend.store.calendar.createCalendar({ syncId: "google-cal", accountId: t.account.id, source: "google", remoteId: "other@example.com", name: "Google", now: NOW });
+  const series = (t: Awaited<ReturnType<typeof setup>>, days: string[], extra: Record<string, unknown> = {}) => {
+    for (const day of days) t.graph.add({ id: `o${day}`, type: "occurrence", seriesMasterId: "m1", originalStart: `2027-02-${day}T09:00:00Z`, subject: "Daily", start: at(`2027-02-${day}T09:00:00Z`), end: at(`2027-02-${day}T09:15:00Z`), ...extra });
+  };
+
+  it("#1: an Outlook push leaves another provider's waiting changes alone", async () => {
+    const t = await setup();
+    const other = await otherCalendar(t);
+    const row = await t.backend.store.calendar.saveEvent({ syncId: "s", calendarId: other.id, uid: "u@google", title: "Google's", ...nine }, [], null);
+    const outbox = t.backend.calendar.outbox;
+    await outbox.update((o) => ({ ...o, saves: [row.id], deletes: [{ calendarId: other.id, remoteId: "g1", etag: "e1" }] }));
+    await t.sync();
+    expect(await outbox.read()).toMatchObject({ saves: [row.id], deletes: [{ calendarId: other.id, remoteId: "g1" }] });
+    expect(t.graph.writes()).toEqual([]);
+  });
+
+  it("#2: a move's old copy is deleted only once its new copy is made", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const store = t.backend.store.calendar;
+    const was = (await store.event(await t.idOf("Standup")))!;
+    const other = await otherCalendar(t);
+    // as a move writes it: the new copy in the other calendar, the old one gone, in one change
+    const moved = await store.saveEvent({ syncId: "s2", calendarId: other.id, uid: "u@google", title: "Standup", ...nine }, [], null);
+    await store.writeEvents([], [was.id]);
+    await t.backend.calendar.outbox.track([was], [moved], (id) => id === t.calendarId || id === other.id);
+    await t.sync();
+    expect(t.graph.events.has("e1")).toBe(true);
+    expect(t.graph.writes()).toEqual([]);
+    // made at its provider: the old copy goes
+    await store.saveEvent({ ...inputOf(moved, NOW), remoteId: "made", etag: "v1" }, "keep", moved.expandedTo);
+    await t.sync();
+    expect(t.graph.events.has("e1")).toBe(false);
+  });
+
+  it("#3: a lost create changed here, its retry cut off before it went: the change still goes over what was made", async () => {
+    const t = await setup();
+    t.graph.loseNextCreate();
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ title: "A" }) });
+    await until(async () => t.graph.writes().length === 1);
+    await t.settled();
+    t.graph.failOnce("GET", "/me/calendars/def/calendarView", 503, "ServiceUnavailable");
+    await t.client.call("calendar.save", { id: event.id, draft: t.draft({ title: "B" }) });
+    await until(async () => t.graph.calls.some((c) => c.path === "/me/calendars/def/calendarView"));
+    await t.settled();
+    await t.sync();
+    expect(t.graph.events.size).toBe(1);
+    expect(t.graph.events.get("ev1")!.subject).toBe("B");
+    expect(await t.titles()).toEqual(["B"]);
+  });
+
+  it("#4: a delete undone while Outlook's copy is read first never goes", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const read = t.graph.hold("GET", "/me/events/e1");
+    const { undo } = await t.client.call("calendar.delete", { id: await t.idOf("Standup") });
+    await read.reached;
+    expect(await t.client.call("calendar.undo", { token: undo! })).toBe(true);
+    read.release();
+    await t.settled();
+    await t.sync();
+    expect(t.graph.writes()).toEqual([]);
+    expect(t.graph.events.has("e1")).toBe(true);
+    expect(await t.titles()).toEqual(["Standup"]);
+  });
+
+  it("#5: deleted here while a change went: the delete goes under Outlook's new version", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const id = await t.idOf("Standup");
+    const patch = t.graph.hold("PATCH", "/me/events/e1");
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Renamed", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await patch.reached;
+    await t.client.call("calendar.delete", { id });
+    patch.release();
+    await t.settled();
+    await t.sync();
+    await t.sync();
+    expect(t.graph.events.has("e1")).toBe(false);
+    expect((await t.backend.calendar.outbox.read()).deletes).toEqual([]);
+  });
+
+  it("#6: a new event deleted here while its lost create may have gone is looked for and deleted in Outlook", async () => {
+    const t = await setup();
+    t.graph.loseNextCreate();
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ title: "A" }) });
+    await until(async () => t.graph.writes().length === 1);
+    await t.settled();
+    expect(t.graph.events.size).toBe(1);
+    await t.client.call("calendar.delete", { id: event.id });
+    await t.settled();
+    await t.sync();
+    expect(t.graph.events.size).toBe(0);
+    await t.sync();
+    expect(await t.titles()).toEqual([]);
+    expect((await t.backend.calendar.outbox.read()).unmade).toEqual([]);
+  });
+
+  it("#7: occurrences without their series conflict, settle and are kept each on their own", async () => {
+    const t = await setup();
+    series(t, ["01", "02", "03"]);
+    await t.sync();
+    const [one, two, three] = await t.range();
+    t.graph.edit("o01", { subject: "Theirs 1" });
+    t.graph.edit("o02", { subject: "Theirs 2" });
+    for (const [h, title] of [[one!, "Mine 1"], [two!, "Mine 2"]] as const) {
+      const day = h === one ? "01" : "02";
+      await t.client.call("calendar.save", { id: h.eventId, draft: t.draft({ title, start: { kind: "zoned", local: `2027-02-${day}T09:00`, zone: "UTC" }, end: { kind: "zoned", local: `2027-02-${day}T09:15`, zone: "UTC" } }) });
+    }
+    await t.settled();
+    await t.sync();
+    expect((await t.client.call("calendar.event", { id: one!.eventId }))!.conflict).toBe(true);
+    expect((await t.client.call("calendar.event", { id: three!.eventId }))!.conflict).toBe(false);
+    await t.client.call("calendar.resolve", { id: one!.eventId, keep: "theirs" });
+    await t.settled();
+    await t.sync();
+    expect((await t.client.call("calendar.event", { id: two!.eventId }))!.conflict).toBe(true);
+    expect((await t.titles()).sort()).toEqual(["Daily", "Mine 2", "Theirs 1"]);
+    // disconnected with that one waiting: only it is kept, never every occurrence
+    expect(await t.client.call("calendar.disconnect", { accountId: t.account.id })).toMatchObject({ kept: 1 });
+    expect(await t.titles()).toEqual(["Mine 2"]);
+  });
+
+  it("#8: a title changed sends only the title: oof, a second place and the reminder stay as Outlook has them", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Offsite", showAs: "oof", location: { displayName: "Lisbon" }, locations: [{ displayName: "Lisbon" }, { displayName: "Porto" }], start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T17:00:00Z") });
+    await t.sync();
+    const id = await t.idOf("Offsite");
+    const was = (await t.client.call("calendar.event", { id }))!;
+    await t.client.call("calendar.save", { id, draft: { calendarId: t.calendarId, title: "Offsite, day one", start: was.start, end: was.end, allDay: false, location: was.location ?? undefined, busy: was.busy, notes: was.notes ?? undefined, alerts: was.alerts } });
+    await until(async () => t.graph.events.get("e1")!.subject === "Offsite, day one");
+    expect(Object.keys(t.graph.writes().find((c) => c.method === "PATCH")!.body!)).toEqual(["subject"]);
+    expect(t.graph.events.get("e1")).toMatchObject({ showAs: "oof", locations: [{ displayName: "Lisbon" }, { displayName: "Porto" }] });
+  });
+
+  it("#8: an online meeting is Outlook's to change (its joining details are in its notes)", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Teams sync", isOnlineMeeting: true, start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const id = await t.idOf("Teams sync");
+    expect(await t.client.call("calendar.event", { id })).toMatchObject({ writable: false, meeting: true });
+    await expect(t.client.call("calendar.save", { id, draft: t.draft({ title: "Mine" }) })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("#9: a change Outlook refuses as it is (an occurrence moved past the next) is kept as a Terno event, and the account syncs on", async () => {
+    const t = await setup();
+    series(t, ["01", "02"]);
+    await t.sync();
+    const [one] = await t.range();
+    t.graph.failOnce("PATCH", "/me/events/o01", 400, "ErrorOccurrenceCrossingBoundary");
+    await t.client.call("calendar.save", { id: one!.eventId, draft: t.draft({ title: "Daily (moved)", start: { kind: "zoned", local: "2027-02-02T11:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-02T11:15", zone: "UTC" } }) });
+    await t.settled();
+    await t.sync();
+    expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
+    const kept = (await t.range()).find((h) => h.title === "Daily (moved)")!;
+    expect((await t.backend.store.calendar.calendar(kept.calendarId))!.source).toBe("local");
+    // the account's reads go on
+    t.graph.edit("o02", { subject: "Daily, renamed in Outlook" });
+    await t.sync();
+    expect((await t.titles()).sort()).toEqual(["Daily", "Daily (moved)", "Daily, renamed in Outlook"]);
+  });
+
+  it("#10: a lost create moved here since is found where it was sent, never made twice", async () => {
+    const t = await setup();
+    t.graph.loseNextCreate();
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ title: "A" }) });
+    await until(async () => t.graph.writes().length === 1);
+    await t.settled();
+    await t.client.call("calendar.save", { id: event.id, draft: t.draft({ title: "A", start: { kind: "zoned", local: "2027-02-03T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-03T10:00", zone: "UTC" } }) });
+    await t.settled();
+    await t.sync();
+    expect(t.graph.events.size).toBe(1);
+    expect(t.graph.events.get("ev1")!.start).toMatchObject({ dateTime: "2027-02-03T09:00:00" });
+    expect(await t.backend.calendar.outbox.read()).toMatchObject({ saves: [], conflicts: [] });
+  });
+
+  it("#11: a recurring Outlook invitation answered here shows the answer on its card", async () => {
+    const t = await setup();
+    const guest = { isOrganizer: false, organizer: { emailAddress: { address: "ana.ruiz@example.org" } }, responseStatus: { response: "notResponded" }, attendees: [{ emailAddress: { address: ME }, type: "required", status: { response: "notResponded" } }] };
+    t.graph.add({ id: "m1", type: "seriesMaster", iCalUId: "weekly-1@example.org", subject: "Planning", ...guest, start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    series(t, ["01", "08"], { ...guest, subject: "Planning", iCalUId: "occurrence-uid" });
+    t.graph.messages.set("graph-m1", "m1");
+    await t.sync();
+    const bytes = new TextEncoder().encode(invite({ uid: "weekly-1@example.org", start: ":20270201T090000Z", end: ":20270201T091500Z", rrule: "FREQ=WEEKLY;COUNT=2", attendees: [`ATTENDEE;CN=Sam;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${ME}`] }));
+    await t.backend.store.sync.ingest([msg({ accountId: t.account.id, providerMsgId: "graph-m1", rfcMessageId: "m1@x", subject: "Invitation: Planning", from: { name: "Ana Ruiz", email: "ana.ruiz@example.org" }, to: [{ name: "Sam", email: ME }], date: NOW - 3_600_000, hasAttachments: true, attachments: [{ filename: "invite.ics", mime: "text/calendar", size: bytes.length, bytes }] })], { applyFilters: false, now: NOW, classifier: null });
+    const threadId = (await t.backend.store.debug.snapshot()).messages.find((x) => x.providerMsgId === "graph-m1")!.threadId as number;
+    const v = (await t.client.call("invitations.read", { threadId }))[0]!;
+    await t.client.call("invitations.answer", { threadId, messageId: v.messageId, attachmentId: v.attachmentId, uid: v.uid, recurrenceId: v.recurrenceId, sequence: v.sequence, stamp: v.stamp, answer: "accepted" });
+    await t.settled();
+    await t.sync();
+    await until(async () => (await t.client.call("invitations.read", { threadId }))[0]!.answer === "accepted");
+  });
+
+  it("#12: deleting one occurrence of a long Outlook series reads its family a bounded number of times", async () => {
+    const t = await setup();
+    const days = Array.from({ length: 28 }, (_, i) => String(i + 1).padStart(2, "0"));
+    series(t, days);
+    await t.sync();
+    const store = t.backend.store.calendar;
+    const real = store.eventsByUid.bind(store);
+    let reads = 0;
+    store.eventsByUid = (calendarId, uid) => { reads++; return real(calendarId, uid); };
+    try {
+      const [one] = await t.range();
+      await t.client.call("calendar.delete", { id: one!.eventId });
+    } finally {
+      store.eventsByUid = real;
+    }
+    expect(reads).toBeLessThan(8);
   });
 });
