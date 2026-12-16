@@ -885,7 +885,6 @@ There's no migration.
 - A `w:` mark for a calendar that never arrives stays. It is one key per event family.
 - Open item 1 above (a silent member blocks compaction) is unchanged.
 - The Codex review of stage 5 is still owed.
-||||||| parent of 0f0a95da1 (docs(plans): plan 475, revisions after Astra's verification of the phone tab's fixes (and port.cancel() corrected: it cancels only the background refresh request))
 
 
 ## Revisions after Astra's verification of the phone tab's fixes (2026-12-16)
@@ -951,3 +950,57 @@ What does happen: while the sample mail is open, yours' engine is stopped and no
 - An event made repeating elsewhere with no occurrence near the time that was shown (moved far away at the same time) still has no key. Its "Only this one" is refused by the backend, as before; "All" works.
 - The discard notice offers no copy of what was typed. The fields show it, but disabled fields on the desktop can't be selected.
 
+
+## UI rating (plan 158)
+
+Calendar has its own rating set (`calendar`, five screens: `calendar_week`, `event_inspector`, `calendar_day_month`,
+`calendar_list`, `calendar_settings`; shots k01–k07, the week also at 1100×700). It's seeded by
+`apps/backend-dev/src/calendar-seed.ts` (the demo mailbox, Calendar on, a month of events around the rating's instant
+through `CalendarService`), and the clock is fixed at Thu 22 Oct 2026, 4 PM. [`docs/ui-rating.md`](../ui-rating.md) has
+the set. The gate needs all five styles (Relief too), from Claude and from Codex.
+
+**Before round 1: the harness rated Atelier as Lumen.** A fresh profile opens in Atelier (plan 358), and the harness
+skipped setting the style for Lumen, so every "Lumen" capture and hands-on launch since plan 358 rated Atelier, in every
+set. It showed up as byte-identical Lumen and Atelier captures. `FRESH_DESIGN` in `harness.mjs` now names the fresh
+style, and a test holds it equal to `DEFAULT_DESIGN`. The first round-1 attempt was stopped and set aside
+(`calendar-r01-aborted`). Earlier sets' Lumen scores since plan 358 were really Atelier's and are worth a fresh Lumen
+round.
+
+| Round | Commit | Lumen C / X | Atelier C / X | macOS C / X | Graphite C / X | Relief C / X | Gate |
+|---|---|---|---|---|---|---|---|
+| calendar-r01 | a95c0d909 | 6 / 7 | 6.5 / 7 | 6 / 7 | 5.5 / 6.5 | 6.5 / 6.5 | fails (screens 4–8.5) |
+
+(C is Claude and X is Codex; each cell is that rater's overall score.)
+
+**What round 1 said, and what changed (7e367da33, 99f338ee3, e08631d28, 12560b8fa):**
+
+- **Calendar names.** The sidebar and inspector named a Terno calendar by its address, and Settings by its account.
+  - A Terno calendar is now named as its account is in the sidebar.
+  - Settings shows that name with the address and where the calendar is kept under it, has a Rename button, and puts
+    Import in its own group with a choice of calendar.
+- **Month.**
+  - At 1100×700 the current week showed only "N more", because every cell kept the week's bar lanes. Lines now start
+    under each day's own bars.
+  - "N more" switched to Day. It now opens the day in a popover where it is.
+  - Titles beat times when a cell is narrow, and other months' days are dimmed.
+- **Week.**
+  - Overlapping events halved the column ("N…", "P…"). Events that start half an hour or more apart now stack with
+    Apple's indent, and the one underneath keeps to one line.
+  - The now line runs under events, not through their words.
+  - Events show a hover state.
+- **Day** was sparse. Its blocks now say when each event ends, and the day's events are listed beside the hours.
+- **List.**
+  - Rows are 34 px instead of 48, and the list is left-aligned.
+  - Headings name Today and Tomorrow.
+  - A multi-day event shows once, and finished events are faded.
+  - With every calendar hidden, it says so and offers Show all.
+- **Inspector.**
+  - One column of labels covers every field, and the title is 18 px.
+  - Each guest is listed once, with their answer.
+  - Send invitations or Send update is the primary button in the footer.
+  - Enter on an event moves focus into the inspector, and closing returns focus to the event.
+  - ⌘Z keeps the inspector open.
+  - A calendar change that's refused goes back in the menu.
+  - Esc or × cancels a pending which-occurrences question.
+  - Dragging another event saves what's open first.
+- The sidebar's mini-month moves today's dot clear of the number.

@@ -276,7 +276,12 @@ export async function launch({ design = "lumen", dark = false, width = 1440, hei
     });
     const page = await app.firstWindow();
     // the window reads the same instant as the backend (e2e does the same): a line like "hasn't replied in 1 day" can't drift between rounds
-    if (mode || clock) await page.clock.setFixedTime(AI_NOW);
+    if (mode || clock) {
+      await page.clock.setFixedTime(AI_NOW);
+      // read again under the fixed clock: a window still loading as it went in could start its modules at the fake's
+      // first instant (0: a fresh profile's Calendar opened on January 1970), before the time was set
+      await page.reload();
+    }
     await app.evaluate(({ nativeTheme }, source) => { nativeTheme.themeSource = source; }, dark ? "dark" : "light");
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
     await (await page.context().newCDPSession(page)).send("Emulation.setFocusEmulationEnabled", { enabled: true });
