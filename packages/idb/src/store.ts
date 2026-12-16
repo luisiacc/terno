@@ -508,6 +508,8 @@ export class IdbMailStore implements MailStore {
       () => this.bodyCleanup,
       () => this.bodyGarbage,
       () => this.loaded,
+      // First-use calendar commands wait for these tables before joining the queue.
+      () => this.calendarLoad,
       () => this.queue,
       () => { if (!this.unusable) return this.cleanupBodies(); },
       () => this.queue,
@@ -3352,9 +3354,9 @@ export class IdbMailStore implements MailStore {
     }),
     verify: async () => {
       await this.settled();
-      await this.calendarLoaded();
       // memory and IndexedDB hold the same rows, and every index agrees with its table
       await this.exclusive(async () => {
+        await this.calendarLoaded();
         const stored = await readAll(this.idb, this.o.platform);
         for (const [name, rows] of stored) {
           const t = this.db.table<R>(name);

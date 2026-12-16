@@ -10,6 +10,19 @@ const open = (name: string) => IdbMailStore.open({ name, factory: indexedDB, pla
 const NOW = 1_800_000_000_000;
 
 describe("plan 475: the calendar's tables on IndexedDB", () => {
+  it("finishes the first calendar write before closing, even while the tables load", async () => {
+    const name = `cal-close-${Math.random()}`;
+    const first = await open(name);
+    const write = first.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });
+    await Promise.all([write, first.close()]);
+    const reopened = await open(name);
+    try {
+      expect((await reopened.calendar.calendars()).map((c) => c.name)).toEqual(["Mine"]);
+    } finally {
+      await reopened.close();
+    }
+  });
+
   it("stay on disk through a reopen until the calendar is used (nothing read while Calendar is off: Astra review #10)", async () => {
     const name = `cal-on-demand-${Math.random()}`;
     const first = await open(name);
