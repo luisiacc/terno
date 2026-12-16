@@ -32,4 +32,13 @@ describe("the reader's anchor (plan 400, Astra's review, 13)", () => {
     expect(a.placed(1500, 100)).toBeNull();
     expect(a.resized(100)).toBeNull();
   });
+
+  it("holds once it has placed a message, until it's released (plan 477 §3)", () => {
+    const a = readerAnchor();
+    expect(a.holds()).toBe(false);
+    a.placed(600, 100);
+    expect(a.holds()).toBe(true);
+    a.release();
+    expect(a.holds()).toBe(false);
+  });
 });

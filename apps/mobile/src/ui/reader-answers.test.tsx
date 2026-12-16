@@ -15,6 +15,17 @@ vi.mock("react-native", () => ({
   View: "View",
 }));
 vi.mock("../theme", () => ({ usePalette: () => ({ hair: "hair", fill: "fill", ink2: "ink2", ink3: "ink3" }) }));
+// plan 477 §4: each entering animation as what it was built from
+vi.mock("react-native-reanimated", () => {
+  const build = (made: Record<string, unknown>) => ({
+    made,
+    duration: (ms: number) => build({ ...made, duration: ms }),
+    delay: (ms: number) => build({ ...made, delay: ms }),
+    easing: () => build(made),
+    withInitialValues: (v: unknown) => build({ ...made, from: v }),
+  });
+  return { default: { View: "Animated.View" }, Easing: { bezier: () => () => 0 }, FadeInDown: build({}) };
+});
 vi.mock("./icon", () => ({ Icon: "Icon" }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: (p: boolean) => p }));
 
@@ -64,5 +75,14 @@ describe("ReaderAnswers", () => {
     h.focused = [];
     chips();
     expect(h.focused).toEqual([]);
+  });
+
+  it("plan 477: prepared while the reader was open, each chip comes in a beat after the one before; otherwise they're there", () => {
+    const slots = (props: Partial<Parameters<typeof ReaderAnswers>[0]> = {}) => [...elements(ReaderAnswers({ reply, onAnswer: () => {}, ...props }))].filter((e) => e.type === "Animated.View").map((e) => (e.props.entering as { made?: unknown } | undefined)?.made);
+    expect(slots({ arrives: true })).toEqual([
+      { duration: 180, delay: 0, from: { opacity: 0, transform: [{ translateY: 4 }] } },
+      { duration: 180, delay: 40, from: { opacity: 0, transform: [{ translateY: 4 }] } },
+    ]);
+    expect(slots()).toEqual([undefined, undefined]);
   });
 });

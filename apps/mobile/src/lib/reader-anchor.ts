@@ -11,6 +11,8 @@ export interface ReaderAnchor {
   resized(inset: number): number | null;
   /** the user dragged or touched the scroll view: no more corrections */
   release(): void;
+  /** it's placed a message and still keeps it there: what grows above it is corrected for, never glided (plan 477 §3) */
+  holds(): boolean;
 }
 
 /**
@@ -41,6 +43,9 @@ export function readerAnchor(): ReaderAnchor {
     },
     release() {
       released = true;
+    },
+    holds() {
+      return !released && at !== null;
     },
   };
 }

@@ -3,7 +3,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fakeEngine, settle } from "../test/fake-engine";
-import { answersShown, prepares, ReplyCard, type ReplyContext } from "./ai-replies";
+import { answersShown, prepares, ReplyCard, replyArrival, type ReplyArrival, type ReplyContext, type ReplyShown } from "./ai-replies";
 import { composer } from "./composer";
 import { landReply } from "./reply-land";
 
@@ -51,7 +51,8 @@ describe("the reader's reply answers (plan 380 §4)", () => {
     c.emit("aiReply", { threadId: 7, phase: "writing", text: "Sí," });
     expect(c.card.state).toEqual({ phase: "writing", text: "Sí," });
     c.emit("aiReply", { threadId: 7, phase: "ready", row: row({ body: null, answers: [{ kind: "yes", label: "Signed" }, { kind: "no", label: "Not yet" }] }) });
-    expect(c.card.state).toMatchObject({ phase: "ready", row: { answers: [{ label: "Signed" }, { label: "Not yet" }] } });
+    // prepared while the reader was open: its answers arrive (plan 477 §4); one there as it opened doesn't (below)
+    expect(c.card.state).toMatchObject({ phase: "ready", row: { answers: [{ label: "Signed" }, { label: "Not yet" }] }, arrived: true });
     c.emit("aiReply", { threadId: 0, phase: "cleared" });
     expect(c.card.state).toBeNull();
   });
@@ -238,5 +239,26 @@ describe("the answers under the last message (plan 462 §5)", () => {
     expect(answersShown(ready, { ...free, closing: true })).toBeNull();
     expect(answersShown(ready, { ...free, drafted: null })).toBeNull();
     expect(answersShown(ready, { ...free, drafted: true })).toBeNull();
+  });
+});
+
+describe("the answers come in once (plan 477 §4)", () => {
+  const row = { phase: "ready", row: {} as never, arrived: true } as const;
+  const steps = (...shows: [ReplyShown, boolean][]) => {
+    let was: ReplyArrival = null;
+    return shows.map(([shown, inFront]) => {
+      was = replyArrival(was, shown, inFront);
+      return !!was?.arrives && was.reply === shown;
+    });
+  };
+  it("an arrived reply's, while it stays shown", () => {
+    expect(steps([null, true], [row, true], [row, true])).toEqual([false, true, true]);
+  });
+  it("not again after Reply hid them and an empty composer gave them back (Codex's code review, 3)", () => {
+    expect(steps([row, true], [null, true], [row, true])).toEqual([true, false, false]);
+  });
+  it("not for one that came while the app was away (Codex's code review, 7), or one there as it opened", () => {
+    expect(steps([row, false], [row, true])).toEqual([false, false]);
+    expect(steps([{ phase: "ready", row: {} as never }, true])).toEqual([false]);
   });
 });

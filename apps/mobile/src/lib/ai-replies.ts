@@ -14,7 +14,11 @@ import type { PreparedReply, ThreadDetail } from "@terno/core";
  * Use and a pill (`take`) mark the row used (`ai.replyAct use`, once at a time) and the card goes; `giveBack` (the
  * draft it landed in taken back to nothing, or deleted) brings it back while it still answers the newest message.
  */
-export type ReplyShown = { phase: "writing"; text: string } | { phase: "ready"; row: PreparedReply } | null;
+/**
+ * `arrived` (plan 477 §4): the ready row came while the reader was open (the backend's `aiReply` after an ask it started),
+ * not one that was there as it opened (the ask's own answer) or given back: its answers come in one after another.
+ */
+export type ReplyShown = { phase: "writing"; text: string } | { phase: "ready"; row: PreparedReply; arrived?: true } | null;
 
 export interface ReplyContext {
   /** `repliesOffered` for the conversation's account */
@@ -35,6 +39,19 @@ export interface ReplyContext {
 export function answersShown(reply: ReplyShown, c: { composing: boolean; closing: boolean; drafted: boolean | null }): ReplyShown {
   if (reply?.phase !== "ready" || c.composing || c.closing || c.drafted !== false) return null;
   return reply;
+}
+
+/**
+ * Plan 477 §4: whether the answers showing come in one after another. Only an `arrived` reply's, and only the first time it
+ * shows, in front: hidden while composing and shown again as an empty composer closes, it's just there (Codex's code
+ * review, 3), and one that came while the app was away is there as it comes back (7).
+ */
+export type ReplyArrival = { reply: ReplyShown; arrives: boolean } | null;
+
+export function replyArrival(was: ReplyArrival, shown: ReplyShown, inFront: boolean): ReplyArrival {
+  if (shown?.phase !== "ready" || shown.arrived !== true) return was?.arrives ? { ...was, arrives: false } : was;
+  if (was?.reply === shown) return was;
+  return { reply: shown, arrives: inFront };
 }
 
 /** Whether a reply is prepared for this conversation as the reader shows it (the web's rules, plan 144 and 215). */
@@ -183,7 +200,7 @@ export class ReplyCard {
       if (event.phase === "cleared") return this.show(null);
       if (event.threadId !== this.threadId || !this.reading) return;
       if (event.phase === "writing") this.show({ phase: "writing", text: event.text });
-      else if (event.phase === "ready") this.show(event.row.state === "ready" ? { phase: "ready", row: event.row } : null);
+      else if (event.phase === "ready") this.show(event.row.state === "ready" ? { phase: "ready", row: event.row, arrived: true } : null);
       else this.show(null);
     });
   }

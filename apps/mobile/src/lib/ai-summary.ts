@@ -19,6 +19,9 @@ import { t } from "@terno/i18n";
  */
 export type SummaryShown = { kind: "nothing" } | { kind: "writing" } | { kind: "ready"; summary: AiSummary } | { kind: "failed"; message: string };
 
+/** Plan 477 §3: a summary written while the reader showed it, its words now here (the card grows into them) */
+export const summaryArrives = (was: SummaryShown, next: SummaryShown): boolean => was.kind === "writing" && next.kind === "ready";
+
 const NOTHING: SummaryShown = { kind: "nothing" };
 
 export class SummaryCard {

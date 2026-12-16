@@ -32,7 +32,7 @@ import { FailedLine } from "../ui/failed-line";
 import { Icon } from "../ui/icon";
 import { Pill, ripple, showsPressed } from "../ui/kit";
 import { MailFrame, openWebLink } from "../ui/mail-frame";
-import { AiCardView, useReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
+import { AiCardView, GROW, useReaderAi, type ReaderAiHandle } from "../ui/reader-ai";
 import { ReaderAnswers } from "../ui/reader-answers";
 import { InvitationLines } from "../ui/invitation-line";
 import { backBelow, ReaderToolbar } from "../ui/reader-toolbar";
@@ -257,8 +257,6 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
   // yours, however it's spelled, and any alias the conversation shows you sending as (Reply's rule: Astra's review of plan 422, 3)
   const mine = useMemo(() => identitiesIn(data, (boot?.accounts ?? []).map((a) => a.email)), [data, boot]);
   const last = messages[messages.length - 1];
-  // plan 380 §4 and 462 §5: the summary under the subject, the reply answers under the last message (null `ai`: a preview)
-  const readerAi = useReaderAi(data, draftsRead ? drafts : null, ai, draftsFailed);
   // plan 467: its invitations read when it's really opened and in front, again as it comes back into view (Codex's critique 3, 4)
   const inFront = useShown();
   useInvitationsRead(client, thread.id, conversationInvitationKey(messages), !inert && inFront);
@@ -277,6 +275,11 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
   // the message asked for, under the bar (iOS lays the content under it, inset by its height), held there
   const scroll = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const [anchor] = useState(readerAnchor);
+  // plan 380 §4 and 462 §5: the summary under the subject, the reply answers under the last message (null `ai`: a preview);
+  // plan 477 §3, §4: the page glides as the summary's words come and the answers come in, only in front, and the page
+  // not while the anchor still holds a message in place
+  const readerAi = useReaderAi(data, draftsRead ? drafts : null, ai, draftsFailed, { inFront, holds: anchor.holds });
+  const moves = readerAi.growing ? GROW : undefined;
   const header = useHeaderHeight();
   const insets = useSafeAreaInsets();
   // the page runs under what covers its top: the header, or with none the status bar (plan 436, Codex's critique, 4); on
@@ -316,14 +319,18 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
         onScrollToTop={anchor.release}
       >
         <ReaderTop subject={thread.subject} lead={lead} article={news} placed={lead?.id === at ? reached : undefined} personTab={personTab} mine={mine} inert={inert} icon={lead !== null && icon(lead)} />
-        <AiCardView summary={readerAi.summary} onRetry={readerAi.retry} messages={messages} />
+        <AiCardView summary={readerAi.summary} onRetry={readerAi.retry} growing={readerAi.growing} messages={messages} />
         {/* plan 380 §7: the conversation's follow-ups, under where its summary card sits */}
-        <ThreadFollowups thread={thread} messages={messages} />
+        <Animated.View layout={moves}>
+          <ThreadFollowups thread={thread} messages={messages} />
+        </Animated.View>
         {messages.map((m, i) => (
-          <Message key={m.id} message={m} first={i === 0} lead={lead !== null} inert={inert} onPlaced={m.id === at && !lead ? reached : undefined} open={lead !== null || isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} icon={icon(m)} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} />
+          <Message key={m.id} message={m} first={i === 0} lead={lead !== null} inert={inert} onPlaced={m.id === at && !lead ? reached : undefined} open={lead !== null || isOpen(m)} fades={!reduced && toggled.get(m.id) === true} toggle={() => setToggled(new Map(toggled).set(m.id, !isOpen(m)))} spam={spam || m.isSpam === true} icon={icon(m)} remoteImages={remoteImages} appearance={appearance} personTab={personTab} mine={mine} moves={moves} />
         ))}
-        {/* plan 462 §5: what a reply could say, under the last message; never while drafting */}
-        <ReaderAnswers reply={readerAi.reply} onAnswer={readerAi.answer} />
+        {/* plan 462 §5: what a reply could say, under the last message; never while drafting. Plan 477 §4: answers
+            prepared while it was open come in one after another */}
+        <Animated.View layout={moves}>
+          <ReaderAnswers reply={readerAi.reply} onAnswer={readerAi.answer} arrives={!reduced && readerAi.answersArrive} />
         {drafts.map((d) => (
           <Pressable
             {...ripple(p)}
@@ -344,6 +351,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
         ))}
         {/* what's scheduled here couldn't be read: a reply scheduled would show in neither place (Codex review 10) */}
         {scheduledFailed ? <FailedLine text={scheduledFailed.text} onRetry={scheduledFailed.retry} /> : null}
+        </Animated.View>
       </ScrollView>
     </PersonMenuOwner.Provider>
   );
@@ -371,13 +379,13 @@ function ScheduledLine({ send }: { send: ScheduledInfo }) {
   );
 }
 
-/** `fades`: its body was opened by a tap, and fades in as it shows (never under Reduce Motion) */
+/** `fades`: its body was opened by a tap, and fades in as it shows (never under Reduce Motion); `moves`: it glides as the summary above it grows (plan 477 §3) */
 /**
  * One message: who and when, the sender's address under their name while it's open (the owner, 2026-12-12), its body.
  * A long press on who sent it opens their page (what's open between you, your conversations), as the desktop's card does;
  * never for one of your own addresses (there's no page of you).
  */
-function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, spam, icon, remoteImages, appearance, personTab, mine }: { message: MessageDetail; first: boolean; lead: boolean; inert: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; icon: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null; mine: (email: string) => boolean }) {
+function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, spam, icon, remoteImages, appearance, personTab, mine, moves }: { message: MessageDetail; first: boolean; lead: boolean; inert: boolean; onPlaced: ((y: number) => void) | undefined; open: boolean; fades: boolean; toggle: () => void; spam: boolean; icon: boolean; remoteImages: "ask" | "always"; appearance: "auto" | "paper"; personTab: ListTab | null; mine: (email: string) => boolean; moves: typeof GROW | undefined }) {
   const p = usePalette();
   const files = useMemo(() => messageParts(message.bodyHtml, message.attachments).files, [message.bodyHtml, message.attachments]);
   const client = useClient();
@@ -392,7 +400,7 @@ function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, s
     [client, boot, message.accountId, ids],
   );
   return (
-    <View onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, lead && styles.leadMessage, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
+    <Animated.View layout={moves} onLayout={onPlaced && ((e) => onPlaced(e.nativeEvent.layout.y))} style={[styles.message, lead && styles.leadMessage, !first && { borderTopColor: p.hair, borderTopWidth: StyleSheet.hairlineWidth }]}>
       {/* the one message's header leads the page, over the subject (plan 436) */}
       {!lead && <MessageHeader message={message} open={open} toggle={toggle} personTab={personTab} mine={mine} inert={inert} icon={icon} />}
       {open && (
@@ -403,7 +411,7 @@ function Message({ message, first, lead, inert, onPlaced, open, fades, toggle, s
           {files.length > 0 && <Files message={message} files={files} />}
         </Animated.View>
       )}
-    </View>
+    </Animated.View>
   );
 }
 

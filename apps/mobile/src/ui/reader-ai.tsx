@@ -7,15 +7,17 @@ import { t } from "@terno/i18n";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { Easing, LinearTransition } from "react-native-reanimated";
 import { useClient } from "../client-context";
-import { answersShown, ReplyCard, type ReplyShown } from "../lib/ai-replies";
-import { SummaryCard, type SummaryShown } from "../lib/ai-summary";
+import { answersShown, replyArrival, ReplyCard, type ReplyArrival, type ReplyShown } from "../lib/ai-replies";
+import { SummaryCard, summaryArrives, type SummaryShown } from "../lib/ai-summary";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { landReply } from "../lib/reply-land";
 import { usePalette } from "../theme";
 import { AiCard } from "./ai-card";
 import { Pill } from "./kit";
+import { reducedNow } from "./reduce-motion";
 import { snack } from "./snack-store";
 import { SummaryBody } from "./summary-body";
 import { type } from "./type";
@@ -26,12 +28,20 @@ export interface ReaderAiHandle {
 }
 
 const NOTHING: SummaryShown = { kind: "nothing" };
+/** how long the card takes to grow into its words, the page under it moving with it (plan 399's in-and-out curve) */
+export const GROW_MS = 240;
+/** plan 477 §3: the reader's parts move with the summary card as it grows, only while it does (`growing`) */
+export const GROW = LinearTransition.duration(GROW_MS).easing(Easing.bezier(0.77, 0, 0.175, 1));
 const uuid = () => globalThis.crypto.randomUUID();
 
 /** what the reader draws of its AI: the summary under the subject, the answers at the thread's foot (plan 462 §5) */
 export interface ReaderAiShown {
   summary: SummaryShown;
+  /** the summary's words just came while it showed: the card and what's under it glide (`GROW`) */
+  growing: boolean;
   reply: ReplyShown;
+  /** the reply's answers just came in front: they come in one after another (plan 477 §4) */
+  answersArrive: boolean;
   retry: () => void;
   answer: (answer: ReplyAnswerOffer | null) => void;
 }
@@ -44,7 +54,11 @@ export interface ReaderAiShown {
  * and closes: plan 462, Codex 11) or a draft of it is there.
  */
 /** `draftsFailed`: the drafts couldn't be read: whether one is there isn't known, so the answers wait (Codex's round 2, 6) */
-export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | null, handle: { current: ReaderAiHandle | null } | null, draftsFailed = false): ReaderAiShown {
+/**
+ * `motion` (plan 477 §3, §4): whether the reader is in front (nothing comes in while it isn't: Codex's code review, 7),
+ * and whether its anchor still holds a message in place (the page doesn't glide then)
+ */
+export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | null, handle: { current: ReaderAiHandle | null } | null, draftsFailed = false, motion: ReaderMotion = STILL): ReaderAiShown {
   const client = useClient();
   const boot = useBoot();
   const thread = detail.thread;
@@ -90,7 +104,7 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
   useEffect(() => {
     cards?.reply?.shows(detail, { offered: replies, preview: false, drafted, composing, mine });
   });
-  const summary = useCard(cards?.summary ?? null, NOTHING);
+  const { summary, growing } = useSummaryShown(cards?.summary ?? null, () => motion.inFront && !motion.holds());
   // only a ready reply shows (the chips): one being written, every ~30 ms, draws nothing here (Codex's code review, 12)
   const reply = useCard(cards?.reply ?? null, null, readyOnly);
   // plan 188: a summary that was being written and is ready says so, once (never its words as they come)
@@ -114,7 +128,71 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
     });
   };
 
-  return { summary, reply: answersShown(reply, { composing, closing, drafted: draftsFailed ? null : drafted }), retry: () => cards?.summary?.retry(), answer };
+  const shown = answersShown(reply, { composing, closing, drafted: draftsFailed ? null : drafted });
+  const answersArrive = useReplyArrival(shown, motion.inFront);
+  return { summary, growing, reply: shown, answersArrive, retry: () => cards?.summary?.retry(), answer };
+}
+
+export interface ReaderMotion {
+  inFront: boolean;
+  holds: () => boolean;
+}
+const STILL: ReaderMotion = { inFront: false, holds: () => true };
+
+/** `replyArrival`, kept from render to render (derived from what it was, as `useClearing`) */
+function useReplyArrival(shown: ReplyShown, inFront: boolean): boolean {
+  const [held, setHeld] = useState<ReplyArrival>(null);
+  const next = replyArrival(held, shown, inFront);
+  if (next !== held) setHeld(next);
+  return !!next?.arrives && next.reply === shown;
+}
+
+/**
+ * Plan 477 §3: the summary card's state, and whether it's growing. A summary whose words come while it shows (writing,
+ * then ready) and may glide (`grows`, no Reduce Motion) turns `growing` on a frame before the words land, so the parts
+ * that move with it have their transition before their layout changes, and off once the glide is done.
+ */
+export function useSummaryShown(card: SummaryCard | null, grows: () => boolean): { summary: SummaryShown; growing: boolean } {
+  const [held, setHeld] = useState<{ card: SummaryCard | null; summary: SummaryShown; growing: boolean }>(() => ({ card, summary: card?.state ?? NOTHING, growing: false }));
+  const allowed = useRef(grows);
+  useEffect(() => {
+    allowed.current = grows;
+  }, [grows]);
+  useEffect(() => {
+    if (!card) return;
+    let last = card.state;
+    let frame: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    setHeld({ card, summary: last, growing: false });
+    const off = card.subscribe(() => {
+      const next = card.state;
+      const was = last;
+      last = next;
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      // anything else lands as it is, and stops a glide still running (a retry's writing, a failure: Codex's code review, 6)
+      if (!summaryArrives(was, next) || reducedNow() || !allowed.current()) {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        return setHeld((h) => ({ ...h, summary: next, growing: false }));
+      }
+      setHeld((h) => ({ ...h, growing: true }));
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        setHeld((h) => ({ ...h, summary: next }));
+      });
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setHeld((h) => ({ ...h, growing: false })), GROW_MS + 160);
+    });
+    return () => {
+      off();
+      if (frame !== null) cancelAnimationFrame(frame);
+      if (timer) clearTimeout(timer);
+    };
+  }, [card]);
+  // another card (or none) than the one held: what it shows now, nothing growing
+  if (held.card !== card) return { summary: card?.state ?? NOTHING, growing: false };
+  return { summary: held.summary, growing: held.growing };
 }
 
 function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void } | null, none: S, pick: (s: S) => S = (s) => s): S {
@@ -127,15 +205,15 @@ function useCard<S>(card: { state: S; subscribe: (l: () => void) => () => void }
 const readyOnly = (s: ReplyShown): ReplyShown => (s?.phase === "ready" ? s : null);
 
 /**
- * The summary's card, from what it shows alone; `still` (plan 386's preview): words already there; `messages`: the
- * conversation's, in order, for its rows' (plan 478)
+ * The summary's card, from what it shows alone; `still` (plan 386's preview): words already there; `growing`: it grows
+ * into them (plan 477 §3); `messages`: the conversation's, in order, for its rows' (plan 478)
  */
-export function AiCardView({ summary, onRetry, still = false, messages }: { summary: SummaryShown; onRetry: () => void; still?: boolean; messages?: readonly { id: number }[] }) {
+export function AiCardView({ summary, onRetry, still = false, growing = false, messages }: { summary: SummaryShown; onRetry: () => void; still?: boolean; growing?: boolean; messages?: readonly { id: number }[] }) {
   const p = usePalette();
   if (summary.kind === "nothing") return null;
   return (
     <View style={styles.wrap}>
-      <AiCard>
+      <AiCard layout={growing ? GROW : undefined}>
         <View style={styles.head}>
           <Text accessibilityRole="header" style={[type.footnote, styles.title, { color: p.ink2 }]}>
             {t("summary.label")}
