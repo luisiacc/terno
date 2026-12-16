@@ -60,8 +60,10 @@ describe("the phone's Calendar (plan 475 stage 5)", () => {
     await settle();
     expect(f.calls).toContainEqual(["calendar.showing", { showing: true }]);
     expect(c.shown.get().instances).toHaveLength(1);
-    f.emit("calendar", STATE);
+    // (once as it starts: it may have changed while the tab wasn't shown)
     expect(reread).toHaveBeenCalledTimes(1);
+    f.emit("calendar", STATE);
+    expect(reread).toHaveBeenCalledTimes(2);
     stop();
     expect(f.calls.at(-1)).toEqual(["calendar.showing", { showing: false }]);
     expect(f.listening("calendar")).toBe(0);
@@ -69,6 +71,34 @@ describe("the phone's Calendar (plan 475 stage 5)", () => {
     c.engine.goTo(next(DAY));
     await settle();
     expect(f.calls.length).toBe(asked);
+  });
+
+  it("back in front with the event sheet open: a change made elsewhere meanwhile is read at once, so a rename then never saves what it replaced; what was typed stays (Astra's verification of the phone tab's fixes, #2)", async () => {
+    const f = fakeRpc(STATE, [instance(1, at(9), at(10))]);
+    let location = "Room 1";
+    const saved: unknown[] = [];
+    const call = f.rpc.call.getMockImplementation()!;
+    const event = () => ({ id: 1, calendarId: 1, uid: "u1", recurrenceId: "", seriesId: null, title: "E1", location, notes: null, start: { kind: "zoned", local: "2027-03-04T09:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-03-04T10:00", zone: "Europe/Madrid" }, allDay: false, repeat: null, rrule: null, alerts: [], busy: true, canInvite: false, attendees: [], invites: null, writable: true });
+    f.rpc.call.mockImplementation(async (method: string, params: unknown) => {
+      if (method === "calendar.event") return event();
+      if (method === "calendar.save") return (saved.push(params), { event: { ...event(), ...(params as { draft: object }).draft }, undo: "u", occurrenceKey: null });
+      return call(method, params);
+    });
+    const c = phoneCalendar(f.rpc as never, deps);
+    const stop = calendarRunning(f.rpc as never, c);
+    await c.edit.openInstance(instance(1, at(9), at(10)));
+    c.edit.edit({ notes: "typed before leaving" });
+    // behind other apps: nothing listens; the location changes on another device
+    stop();
+    location = "Room 2";
+    const again = calendarRunning(f.rpc as never, c);
+    await settle();
+    await settle();
+    expect(c.editing.get().editing?.draft).toMatchObject({ location: "Room 2", notes: "typed before leaving" });
+    c.edit.edit({ title: "Renamed" });
+    await c.edit.saveEditing();
+    expect(saved.at(-1)).toMatchObject({ draft: { title: "Renamed", location: "Room 2", notes: "typed before leaving" } });
+    again();
   });
 
   it("a space's accounts: only their visible calendars are read, and the same space again reads nothing more", async () => {

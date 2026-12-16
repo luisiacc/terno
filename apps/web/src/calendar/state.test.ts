@@ -309,4 +309,17 @@ describe("plan 475 stage 2: the open event follows the calendars", () => {
     expect(listeners.has("calendar")).toBe(false);
     fake.on = null;
   });
+
+  it("the surface shown again with the inspector open (Mail, then Calendar): what changed meanwhile is read at once, before any change is heard (Astra's verification of the phone tab's fixes, #2)", async () => {
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    fake.on = () => () => {};
+    fake.handlers["calendar.event"] = async () => ({ ...view(7, "A"), location: "Room 2" }) as CalendarEventView;
+    useEditing.setState({ editing: { event: view(7, "A"), occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(view(7, "A"))), title: "typed" }, fresh: false, session: 1 }, scopeAsk: null });
+    const root = createRoot(document.createElement("div"));
+    const Probe = () => (useCalendarRunning(), null);
+    await act(async () => root.render(createElement(Probe)));
+    await vi.waitFor(() => expect(useEditing.getState().editing!.draft).toMatchObject({ title: "typed", location: "Room 2" }));
+    await act(async () => root.unmount());
+    fake.on = null;
+  });
 });
