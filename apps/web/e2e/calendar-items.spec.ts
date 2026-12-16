@@ -32,6 +32,8 @@ const FEED = '[data-testid="wm-feed"]';
 test("Add to calendar on a dated item: Calendar on its day, a new event with its words and time, linked to its email", async ({ app: page, server }) => {
   await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true }, followups: { enabled: true }, today: { finished: true }, calendarEnabled: true }, dev);
   await seed(server);
+  // written past the backend: What matters reads it again (Calendar turned on above has read it once already)
+  server.backend.today.changed();
   await fresh(page);
   await page.getByTestId("nav-today").click();
   const item = page.locator(`${FEED} [data-testid=wm-item]:not([data-history])`).filter({ hasText: "Sign the field trip form" });
