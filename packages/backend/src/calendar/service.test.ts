@@ -1,0 +1,254 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CalendarEventDraft, CalendarState } from "@terno/core";
+import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { createAccount, sqlDb } from "@terno/db";
+import { demoRegistry } from "@terno/mail";
+import { afterEach, describe, expect, it } from "vitest";
+import { Backend, plaintextCipher } from "../backend";
+import { deviceZone } from "./times";
+
+const NOW = Date.UTC(2027, 0, 4, 12); // a Monday
+const H = 3_600_000;
+const DAY = 24 * H;
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
+
+async function setup(o: { kinds?: ("imap" | "gmail")[]; on?: boolean } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "terno-calendar-"));
+  const backend = new Backend({ dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers: demoRegistry, now: () => NOW, autoSync: false, iconTransport: null });
+  await backend.store.ready;
+  const pair = (origin: "renderer" | "mcp") => {
+    const [c, s] = createMemoryTransportPair();
+    backend.connect(s, { clientId: `${origin}-${Math.random()}`, origin });
+    return new RpcClient(c);
+  };
+  const client = pair("renderer");
+  cleanups.push(async () => {
+    await backend.stop().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const accounts = (o.kinds ?? ["imap"]).map((kind, i) => createAccount(sqlDb(backend.store), { kind, email: `sam${i}@example.com`, displayName: "Sam", color: "brown", providerConfig: {} }).id);
+  const states: CalendarState[] = [];
+  client.on("calendar", (s) => states.push(s));
+  if (o.on !== false) await client.call("settings.update", { calendarEnabled: true });
+  const calendarId = async () => (await client.call("calendar.state", {})).calendars[0]!.id;
+  const draft = async (d: Partial<CalendarEventDraft> = {}): Promise<CalendarEventDraft> => ({
+    calendarId: await calendarId(),
+    title: "Design review",
+    start: { kind: "zoned", local: "2027-01-05T09:00", zone: "Europe/Madrid" },
+    end: { kind: "zoned", local: "2027-01-05T10:00", zone: "Europe/Madrid" },
+    allDay: false,
+    ...d,
+  });
+  const range = (fromMs: number, toMs: number) => client.call("calendar.range", { fromMs, toMs });
+  return { backend, client, pair, accounts, states, calendarId, draft, range };
+}
+
+const madrid = (local: string) => Date.parse(`${local}:00+01:00`); // winter: UTC+1
+
+describe("Calendar on and off (plan 475)", () => {
+  it("is off until turned on: nothing to read, nothing made, and an agent can't reach it", async () => {
+    const t = await setup({ on: false });
+    expect(await t.client.call("calendar.state", {})).toMatchObject({ enabled: false, calendars: [] });
+    await expect(t.range(NOW, NOW + DAY)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await t.backend.store.calendar.calendars()).toEqual([]);
+    await t.client.call("settings.update", { agents: { enabled: true, access: "send" } });
+    await expect(t.pair("mcp").call("calendar.state", {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("turned on, each IMAP account gets its Terno calendar and the windows hear of it; off and on again loses nothing", async () => {
+    const t = await setup({ kinds: ["imap", "gmail", "imap"] });
+    const state = await t.client.call("calendar.state", {});
+    expect(state.calendars.map((c) => [c.name, c.accountId, c.source, c.writable])).toEqual([
+      ["sam0@example.com", t.accounts[0], "local", true],
+      ["sam2@example.com", t.accounts[2], "local", true],
+    ]);
+    expect(t.states.at(-1)).toMatchObject({ enabled: true, calendars: state.calendars });
+    const e = await t.client.call("calendar.save", { draft: await t.draft() });
+    await t.client.call("settings.update", { calendarEnabled: false });
+    expect(t.states.at(-1)).toMatchObject({ enabled: false, calendars: [] });
+    await t.client.call("settings.update", { calendarEnabled: true });
+    expect((await t.client.call("calendar.state", {})).calendars).toHaveLength(2);
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ title: "Design review" });
+  });
+
+  it("with no IMAP account, one calendar of its own", async () => {
+    const t = await setup({ kinds: ["gmail"] });
+    expect((await t.client.call("calendar.state", {})).calendars.map((c) => [c.name, c.accountId])).toEqual([["Calendar", null]]);
+  });
+});
+
+describe("events (plan 475)", () => {
+  it("an event keeps its time as written and is found by the instant it names; a floating time is pinned to the calendar's zone", async () => {
+    const t = await setup();
+    const e = await t.client.call("calendar.save", { draft: await t.draft({ location: " Room 4 ", notes: "Agenda", alerts: [10] }) });
+    expect(e).toMatchObject({ title: "Design review", location: "Room 4", notes: "Agenda", alerts: [10], start: { kind: "zoned", local: "2027-01-05T09:00:00", zone: "Europe/Madrid" }, repeat: null, writable: true });
+    expect(await t.range(madrid("2027-01-05T00:00"), madrid("2027-01-06T00:00"))).toEqual([expect.objectContaining({ eventId: e.id, startMs: madrid("2027-01-05T09:00"), endMs: madrid("2027-01-05T10:00"), recurring: false })]);
+    const f = await t.client.call("calendar.save", { draft: await t.draft({ start: { kind: "floating", local: "2027-01-06T09:00" }, end: { kind: "floating", local: "2027-01-06T09:30" } }) });
+    expect(f.start).toEqual({ kind: "zoned", local: "2027-01-06T09:00:00", zone: deviceZone() });
+  });
+
+  it("an all-day event is its dates, read at UTC midnight, its end the day after", async () => {
+    const t = await setup();
+    await t.client.call("calendar.save", { draft: await t.draft({ allDay: true, start: { kind: "date", date: "2027-01-05" }, end: { kind: "date", date: "2027-01-07" } }) });
+    expect(await t.range(Date.UTC(2027, 0, 4), Date.UTC(2027, 0, 11))).toEqual([expect.objectContaining({ allDay: true, startMs: Date.UTC(2027, 0, 5), endMs: Date.UTC(2027, 0, 7) })]);
+  });
+
+  it("refuses what isn't an event: an end before its start, a timed end on an all-day start", async () => {
+    const t = await setup();
+    await expect(t.client.call("calendar.save", { draft: await t.draft({ end: { kind: "zoned", local: "2027-01-05T08:00", zone: "Europe/Madrid" } }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(t.client.call("calendar.save", { draft: await t.draft({ allDay: true, start: { kind: "date", date: "2027-01-05" } }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(t.client.call("calendar.save", { draft: await t.draft({ start: { kind: "zoned", local: "2027-01-05T09:00", zone: "Mars/Olympus" } }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(await t.range(NOW - DAY, NOW + 7 * DAY)).toEqual([]);
+  });
+
+  it("moves to another calendar, and is deleted", async () => {
+    const t = await setup({ kinds: ["imap", "imap"] });
+    const [a, b] = (await t.client.call("calendar.state", {})).calendars;
+    const e = await t.client.call("calendar.save", { draft: await t.draft({ calendarId: a!.id }) });
+    const moved = await t.client.call("calendar.save", { id: e.id, draft: await t.draft({ calendarId: b!.id }) });
+    expect(moved).toMatchObject({ calendarId: b!.id, uid: e.uid });
+    const week = await t.range(NOW, NOW + 7 * DAY);
+    expect(week.map((i) => i.calendarId)).toEqual([b!.id]);
+    await t.client.call("calendar.delete", { id: moved.id });
+    expect(await t.range(NOW, NOW + 7 * DAY)).toEqual([]);
+  });
+});
+
+describe("repeating events (plan 475)", () => {
+  const weekly = { freq: "weekly" as const, interval: 1, weekdays: [2] };
+
+  it("a weekly series shows each week; one occurrence moved or deleted on its own leaves the rest; a change to all keeps those", async () => {
+    const t = await setup();
+    const s = await t.client.call("calendar.save", { draft: await t.draft({ repeat: weekly }) });
+    expect(s).toMatchObject({ repeat: { freq: "weekly", interval: 1, weekdays: [2] }, rrule: "FREQ=WEEKLY;BYDAY=TU" });
+    const weeks = async () => (await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"))).map((i) => [i.title, new Date(i.startMs).toISOString()]);
+    expect(await weeks()).toEqual([
+      ["Design review", "2027-01-05T08:00:00.000Z"],
+      ["Design review", "2027-01-12T08:00:00.000Z"],
+      ["Design review", "2027-01-19T08:00:00.000Z"],
+    ]);
+    const [, second, third] = await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"));
+    // the second, an hour later on its own: an override in its slot, never twice
+    const o = await t.client.call("calendar.save", { id: s.id, occurrenceKey: second!.occurrenceKey, scope: "this", draft: await t.draft({ title: "Moved", start: { kind: "zoned", local: "2027-01-12T10:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T11:00", zone: "Europe/Madrid" } }) });
+    expect(o).toMatchObject({ recurrenceId: second!.occurrenceKey, title: "Moved", repeat: null });
+    // the third, deleted on its own
+    await t.client.call("calendar.delete", { id: s.id, occurrenceKey: third!.occurrenceKey, scope: "this" });
+    expect(await weeks()).toEqual([
+      ["Design review", "2027-01-05T08:00:00.000Z"],
+      ["Moved", "2027-01-12T09:00:00.000Z"],
+    ]);
+    // a new title for all: the moved one stays moved, the deleted one stays deleted
+    await t.client.call("calendar.save", { id: s.id, scope: "all", draft: await t.draft({ title: "Review", repeat: weekly }) });
+    expect(await weeks()).toEqual([
+      ["Review", "2027-01-05T08:00:00.000Z"],
+      ["Moved", "2027-01-12T09:00:00.000Z"],
+    ]);
+    // all moved an hour, from the first occurrence: the old occurrences' changes no longer name anything
+    await t.client.call("calendar.save", { id: s.id, scope: "all", draft: await t.draft({ title: "Review", repeat: weekly, start: { kind: "zoned", local: "2027-01-05T11:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-05T12:00", zone: "Europe/Madrid" } }) });
+    expect(await weeks()).toEqual([
+      ["Review", "2027-01-05T10:00:00.000Z"],
+      ["Review", "2027-01-12T10:00:00.000Z"],
+      ["Review", "2027-01-19T10:00:00.000Z"],
+    ]);
+    expect(await t.client.call("calendar.event", { id: o.id })).toBeNull();
+  });
+
+  it("a change to all from a later occurrence moves the series by as much as that occurrence moved", async () => {
+    const t = await setup();
+    const s = await t.client.call("calendar.save", { draft: await t.draft({ repeat: weekly }) });
+    const [, second] = await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"));
+    const view = await t.client.call("calendar.event", { id: s.id, occurrenceKey: second!.occurrenceKey });
+    expect(view!.start).toEqual({ kind: "zoned", local: "2027-01-12T09:00:00", zone: "Europe/Madrid" });
+    await t.client.call("calendar.save", { id: s.id, occurrenceKey: second!.occurrenceKey, scope: "all", draft: await t.draft({ repeat: weekly, start: { kind: "zoned", local: "2027-01-12T09:30", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T10:30", zone: "Europe/Madrid" } }) });
+    expect((await t.client.call("calendar.event", { id: s.id }))!.start).toEqual({ kind: "zoned", local: "2027-01-05T09:30:00", zone: "Europe/Madrid" });
+  });
+
+  it("moved to another calendar, a series takes its changed occurrences along, each once", async () => {
+    const t = await setup({ kinds: ["imap", "imap"] });
+    const [a, b] = (await t.client.call("calendar.state", {})).calendars;
+    const s = await t.client.call("calendar.save", { draft: await t.draft({ calendarId: a!.id, repeat: weekly }) });
+    const [, second] = await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"));
+    await t.client.call("calendar.save", { id: s.id, occurrenceKey: second!.occurrenceKey, scope: "this", draft: await t.draft({ calendarId: a!.id, title: "Moved", start: { kind: "zoned", local: "2027-01-12T10:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T11:00", zone: "Europe/Madrid" } }) });
+    await t.client.call("calendar.save", { id: s.id, scope: "all", draft: await t.draft({ calendarId: b!.id, repeat: weekly }) });
+    expect((await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-25T00:00"))).map((i) => [i.title, i.calendarId, new Date(i.startMs).toISOString()])).toEqual([
+      ["Design review", b!.id, "2027-01-05T08:00:00.000Z"],
+      ["Moved", b!.id, "2027-01-12T09:00:00.000Z"],
+      ["Design review", b!.id, "2027-01-19T08:00:00.000Z"],
+    ]);
+  });
+
+  it("keeps the wall time across a daylight change, and a view years ahead extends the series", async () => {
+    const t = await setup();
+    await t.client.call("calendar.save", { draft: await t.draft({ repeat: { freq: "daily", interval: 1 } }) });
+    // Madrid goes to summer time on 28 March 2027: 09:00 is 08:00 UTC before, 07:00 UTC after
+    const [before, after] = await t.range(Date.UTC(2027, 2, 27), Date.UTC(2027, 2, 29));
+    expect([new Date(before!.startMs).toISOString(), new Date(after!.startMs).toISOString()]).toEqual(["2027-03-27T08:00:00.000Z", "2027-03-28T07:00:00.000Z"]);
+    // past the two years written at save
+    const far = await t.range(Date.UTC(2031, 5, 1), Date.UTC(2031, 5, 8));
+    expect(far).toHaveLength(7);
+  });
+
+  it("a series that ends: after a count, or on a day", async () => {
+    const t = await setup();
+    await t.client.call("calendar.save", { draft: await t.draft({ title: "Count", repeat: { freq: "daily", interval: 1, count: 3 } }) });
+    await t.client.call("calendar.save", { draft: await t.draft({ title: "Until", repeat: { freq: "daily", interval: 2, until: "2027-01-09" } }) });
+    const titles = (await t.range(madrid("2027-01-01T00:00"), madrid("2027-02-01T00:00"))).map((i) => `${i.title} ${new Date(i.startMs).getUTCDate()}`);
+    expect(titles.filter((x) => x.startsWith("Count"))).toEqual(["Count 5", "Count 6", "Count 7"]);
+    expect(titles.filter((x) => x.startsWith("Until"))).toEqual(["Until 5", "Until 7", "Until 9"]);
+  });
+});
+
+describe(".ics files (plan 475)", () => {
+  const ICS = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Example//EN",
+    "BEGIN:VEVENT",
+    "UID:standup@example.org",
+    "DTSTAMP:20270101T000000Z",
+    "DTSTART;TZID=Europe/Madrid:20270105T093000",
+    "DTEND;TZID=Europe/Madrid:20270105T094500",
+    "RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=3",
+    "SUMMARY:Standup",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:standup@example.org",
+    "DTSTAMP:20270101T000000Z",
+    "RECURRENCE-ID;TZID=Europe/Madrid:20270112T093000",
+    "DTSTART;TZID=Europe/Madrid:20270112T120000",
+    "DTEND;TZID=Europe/Madrid:20270112T121500",
+    "SUMMARY:Standup (late)",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:lunch@example.org",
+    "DTSTAMP:20270101T000000Z",
+    "DTSTART:20270106T130000",
+    "DTEND:20270106T140000",
+    "SUMMARY:Lunch",
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+
+  it("imports a file's events (a series with a changed occurrence, a floating time), the same file twice changing nothing; exports one back", async () => {
+    const t = await setup();
+    const calendarId = await t.calendarId();
+    expect(await t.client.call("calendar.import", { calendarId, ics: ICS })).toEqual({ added: 3, skipped: 0 });
+    const read = async () => (await t.range(madrid("2027-01-04T00:00"), madrid("2027-02-01T00:00"))).map((i) => i.title);
+    expect(await read()).toEqual(["Standup", "Lunch", "Standup (late)", "Standup"]);
+    await t.client.call("calendar.import", { calendarId, ics: ICS });
+    expect(await read()).toEqual(["Standup", "Lunch", "Standup (late)", "Standup"]);
+    await expect(t.client.call("calendar.import", { calendarId, ics: "not a calendar" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const standup = (await t.range(madrid("2027-01-04T00:00"), madrid("2027-01-06T00:00")))[0]!;
+    const out = await t.client.call("calendar.export", { id: standup.eventId });
+    expect(out.filename).toBe("Standup.ics");
+    expect(out.ics).toContain("UID:standup@example.org");
+    expect(out.ics).toContain("RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=3");
+    expect(out.ics).toContain("RECURRENCE-ID");
+  });
+});

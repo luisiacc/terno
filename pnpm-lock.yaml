@@ -796,6 +796,9 @@ importers:
       '@terno/ai':
         specifier: workspace:*
         version: link:../ai
+      '@terno/calendar':
+        specifier: workspace:*
+        version: link:../calendar
       '@terno/cloud-protocol':
         specifier: workspace:*
         version: link:../cloud-protocol

@@ -5367,6 +5367,10 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.spaces.accounts": "Cuentas que incluye",
   "calendar.refused.invalid": "Terno no pudo guardar este evento. Revisa sus horas e inténtalo de nuevo.",
   "calendar.refused.gone": "Este calendario o evento ya no está.",
+  "calendar.refused.off": "El calendario está desactivado. Actívalo en Ajustes → Calendario.",
+  "calendar.refused.readonly": "Este calendario no se puede cambiar desde Terno.",
+  "calendar.defaultName": "Calendario",
+  "calendar.import.unreadable": "Terno no pudo leer este archivo como calendario. Comprueba que sea un archivo .ics e inténtalo de nuevo.",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;

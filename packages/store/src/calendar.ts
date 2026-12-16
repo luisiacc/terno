@@ -216,6 +216,12 @@ export interface InstanceInput {
   allDay: boolean;
 }
 
+export interface EventSave {
+  input: EventInput;
+  instances: readonly InstanceInput[] | "keep";
+  expandedTo: number | null;
+}
+
 /** What the backend asks of the store (`MailStore.calendar`). */
 export interface CalendarStore {
   calendars(): Promise<CalendarRecord[]>;
@@ -234,6 +240,11 @@ export interface CalendarStore {
   /** Adds instances past a series' horizon (a slice of expansion), moving its `expandedTo` on. */
   extendInstances(eventId: number, instances: readonly InstanceInput[], expandedTo: number): Promise<void>;
   removeEvent(id: number): Promise<void>;
+  /**
+   * A series' change in one transaction: events removed first (an override dropped), then each saved in order (an
+   * override, then its master's instances without its slot), so a crash never leaves an occurrence twice or not at all.
+   */
+  writeEvents(saves: readonly EventSave[], remove?: readonly number[]): Promise<EventRecord[]>;
   /** the instances overlapping `[fromMs, toMs)` (half-open), in start order, from visible calendars or those given */
   range(fromMs: number, toMs: number, calendarIds?: readonly number[]): Promise<RangeHit[]>;
   /** series whose instances stop before `beforeMs` (a horizon to extend), oldest horizon first */
@@ -485,6 +496,10 @@ export function calendarStore(read: <V>(fn: (rows: CalendarRows) => V) => Promis
     saveEvent: (input, instances, expandedTo) => write((r) => saveEventRows(r, input, instances, expandedTo)),
     extendInstances: (eventId, instances, expandedTo) => write((r) => extendInstanceRows(r, eventId, instances, expandedTo)),
     removeEvent: (id) => write((r) => { r.deleteEvent(id); }),
+    writeEvents: (saves, remove = []) => write((r) => {
+      for (const id of remove) r.deleteEvent(id);
+      return saves.map((s) => saveEventRows(r, s.input, s.instances, s.expandedTo));
+    }),
     range: (fromMs, toMs, calendarIds) => read((r) => rangeRows(r, fromMs, toMs, calendarIds)),
     seriesToExtend: (beforeMs, limit) => read((r) => r.seriesBefore(beforeMs, limit).flatMap((row) => toEventRecord(row) ?? [])),
   };

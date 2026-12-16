@@ -147,6 +147,8 @@ export const CODES = {
   "scheduled.send_failed": c("errorClass"),
   // plan 116: forwards (reading them, sending one); only the error's class, never an address or a subject
   "forward.failed": c("errorClass"),
+  // plan 475: the Terno calendars couldn't be made for an account change
+  "calendar.accounts_failed": c("errorClass"),
   "forward.send_failed": c("errorClass"),
   "scheduled.given_back": c("errorClass"),
   // sender icons (plan 22): counts, sizes and durations only, never a domain, an address or a URL

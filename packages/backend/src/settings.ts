@@ -385,6 +385,11 @@ export async function readAttention(store: SettingsStore): Promise<Pick<AppSetti
   };
 }
 
+/** Plan 475: Calendar's switch on this device, read by every calendar call (light: no secrets). */
+export async function readCalendarEnabled(store: SettingsStore): Promise<boolean> {
+  return (await stored(store)).calendarEnabled ?? DEFAULT_SETTINGS.calendarEnabled;
+}
+
 /** Local mode alone: read on every outbound request, so it skips everything else. */
 export async function readLocalMode(store: SettingsStore): Promise<boolean> {
   return (await stored(store)).localMode ?? DEFAULT_SETTINGS.localMode;
