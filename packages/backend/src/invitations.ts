@@ -6,6 +6,7 @@ import {
   buildReply,
   ICS_MAX_BYTES,
   icsStamp,
+  invitationRevision,
   invitationRevisions,
   invitationView,
   isCalendarPart,
@@ -20,9 +21,11 @@ import {
   type IcsInvitation,
   type InvitationAnswer,
   type InvitationRecord,
+  type InvitationResult,
   type InvitationView,
   type MessageDetail,
 } from "@terno/core";
+import type { RemoteAnswer } from "./calendar/remote";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn, type Localized } from "@terno/i18n";
 import type { ImapAccountConfig } from "@terno/mail";
@@ -56,7 +59,7 @@ export interface InvitationsHost {
     /** and what its copy there says was answered (null: no copy yet, or no answer) */
     answerOf?(accountId: number, uid: string, occurrenceMs: number | null): Promise<InvitationAnswer | null>;
     /** answers there (the calendar tells the organizer); throws what went wrong in plain words */
-    answer?(accountId: number, a: { uid: string; occurrenceMs: number | null; you: string; answer: InvitationAnswer; messageId: string | null }): Promise<void>;
+    answer?(accountId: number, a: RemoteAnswer): Promise<void>;
   };
   log?(level: "warn", message: string, detail?: unknown): void;
 }
@@ -69,6 +72,7 @@ export interface InvitationAnswerParams {
   recurrenceId: string | null;
   sequence: number;
   stamp: string;
+  expectedRevision?: string;
   answer: InvitationAnswer;
 }
 
@@ -81,6 +85,7 @@ interface GuestReply {
 }
 
 interface Loaded {
+  record: InvitationRecord | null;
   view: InvitationView;
   message: MessageDetail;
   invitation: IcsInvitation;
@@ -106,19 +111,27 @@ export class Invitations {
     return (await this.load(threadId)).map((l) => l.view);
   }
 
-  async answer(p: InvitationAnswerParams): Promise<InvitationView> {
+  /** Reading for an agent never marks a revision seen, syncs an account or follows a cancellation. */
+  async preview(threadId: number): Promise<InvitationView[]> {
+    return (await this.readCards(threadId, true)).out.map((l) => l.view);
+  }
+
+  async answer(p: InvitationAnswerParams, authorize?: () => Promise<void>): Promise<InvitationResult> {
     // twice at most: a second pass only when another answer landed between this one's read and its send
     for (let attempt = 0; ; attempt++) {
       const loaded = (await this.load(p.threadId)).find((l) => l.view.messageId === p.messageId);
       if (!loaded) throw new RpcError("NOT_FOUND", L("invitation.refused.unreadable"));
       const { view, message, invitation } = loaded;
       // what the user saw is what is answered: a changed part or revision is looked at again first
-      if (view.attachmentId !== p.attachmentId || view.uid !== p.uid || view.recurrenceId !== p.recurrenceId || view.sequence !== p.sequence || view.stamp !== p.stamp) {
+      if ((p.expectedRevision !== undefined && invitationRevision(p.threadId, view) !== p.expectedRevision) ||
+          view.attachmentId !== p.attachmentId || view.uid !== p.uid || view.recurrenceId !== p.recurrenceId || view.sequence !== p.sequence || view.stamp !== p.stamp) {
         throw new RpcError("STALE", L("invitation.refused.changed"), { reason: "changed" });
       }
       if (!view.canAnswer) throw new RpcError("BAD_REQUEST", refusal(view));
       // picking the answer already sent (and on its way or gone) does nothing
-      if (view.answer === p.answer && view.delivery !== null && view.delivery !== "failed") return view;
+      if (view.answer === p.answer && view.delivery !== null && view.delivery !== "failed") {
+        return { ...view, outcome: view.delivery === "uncertain" ? "unconfirmed" : "unchanged" };
+      }
       const event = shownEvent(invitation)!;
       const attendee = event.attendees.find((a) => a.email === view.you?.toLowerCase())!;
       if (view.route !== "email") {
@@ -128,24 +141,36 @@ export class Invitations {
         const occurrenceMs = event.recurrenceId === null ? null : recurrenceInstant(event, invitation.zones);
         if (event.recurrenceId !== null && occurrenceMs === null) throw new RpcError("BAD_REQUEST", L("invitation.refused.cantAnswer"));
         const messageId = (await this.host.store.providerStore(message.accountId).providerIds([message.id])).get(message.id) ?? null;
-        await calendar.answer(message.accountId, { uid: invitation.uid, occurrenceMs, you: view.you!, answer: p.answer, messageId });
-        const after = (await this.load(p.threadId)).find((l) => l.view.messageId === p.messageId);
-        return after?.view ?? view;
+        await calendar.answer(message.accountId, { uid: invitation.uid, occurrenceMs, you: view.you!, answer: p.answer, messageId,
+          ...(authorize && { beforeSend: async (current) => {
+            await authorize();
+            if ((current === "needs-action" ? null : current) !== view.answer) throw new RpcError("STALE", L("invitation.refused.changed"));
+          } }),
+        });
+        return this.afterAnswer(p, view, "submitted");
       }
-      const record = (await this.host.store.invitations.get(message.accountId, [{ uid: invitation.uid, recurrenceId: event.recurrenceId ?? "" }]))[0] ?? null;
       try {
-        await this.send(message, invitation, event, attendee, p.answer, view, record);
+        await this.send(message, invitation, event, attendee, p.answer, view, loaded.record, authorize);
       } catch (error) {
         const reason = error instanceof RpcError && error.code === "STALE" ? (error.details as { reason?: string } | undefined)?.reason : undefined;
-        if (reason === "answerRaced" && attempt === 0) continue;
+        if (reason === "answerRaced" && !p.expectedRevision && attempt === 0) continue;
         if (reason !== "answerSent") throw error;
+        return this.afterAnswer(p, view, "unchanged");
       }
-      const after = (await this.load(p.threadId)).find((l) => l.view.messageId === p.messageId);
-      return after?.view ?? view;
+      return this.afterAnswer(p, view, "queued");
     }
   }
 
-  private async send(message: MessageDetail, invitation: IcsInvitation, event: IcsEvent, attendee: IcsAttendee, answer: InvitationAnswer, view: InvitationView, record: InvitationRecord | null): Promise<void> {
+  private async afterAnswer(p: InvitationAnswerParams, view: InvitationView, outcome: InvitationResult["outcome"]): Promise<InvitationResult> {
+    // A failed readback cannot undo an accepted request. Keep its outcome distinct from the local card.
+    const cards = await this.load(p.threadId).catch(() => []);
+    const after = cards.find((l) => l.view.messageId === p.messageId)?.view;
+    if (after?.delivery === "failed") outcome = "failed";
+    if (after?.delivery === "uncertain") outcome = "unconfirmed";
+    return { ...(after ?? view), outcome };
+  }
+
+  private async send(message: MessageDetail, invitation: IcsInvitation, event: IcsEvent, attendee: IcsAttendee, answer: InvitationAnswer, view: InvitationView, record: InvitationRecord | null, authorize?: () => Promise<void>): Promise<void> {
     const store = this.host.store;
     const now = this.host.now();
     // each REPLY's DTSTAMP after the last one (it counts seconds), so the organizer keeps the newest (RFC 5546 §2.1.5)
@@ -157,6 +182,7 @@ export class Invitations {
     const { locale, catalog } = await mailLocale(this.host);
     const title = view.title ?? tIn(locale, catalog, "invitation.untitled");
     const name = account.senderName || account.displayName || account.email;
+    if (authorize) await authorize();
     const queued = await store.compose.queueSend({
       accountId: message.accountId,
       to: [{ name: view.organizer!.name ?? "", email: view.organizer!.email }],
@@ -193,7 +219,7 @@ export class Invitations {
   }
 
   /** A conversation's cards, and the text of each one's calendar part. */
-  private async readCards(threadId: number): Promise<{ out: Loaded[]; texts: ReadonlyMap<IcsInvitation, string>; replies: GuestReply[] }> {
+  private async readCards(threadId: number, preview = false): Promise<{ out: Loaded[]; texts: ReadonlyMap<IcsInvitation, string>; replies: GuestReply[] }> {
     const store = this.host.store;
     const thread = await store.threads.get(threadId, { bodyFormat: "parts" });
     if (!thread) return { out: [], texts: new Map(), replies: [] };
@@ -233,6 +259,7 @@ export class Invitations {
     const byAccount = new Map<number, typeof parsed>(seen.map((x) => [x.accountId, []]));
     for (const p of parsed) byAccount.get(p.message.accountId)!.push(p);
     const records = new Map<string, InvitationRecord>();
+    const previews = new Map<number, ReturnType<typeof invitationRevisions>>();
     const routes = new Map<number, { email: string; route: ReturnType<typeof answerRoute>; viaCalendar: boolean }>();
     for (const [accountId, items] of byAccount) {
       const account = await store.accounts.get(accountId);
@@ -243,7 +270,9 @@ export class Invitations {
       const viaCalendar = route !== "email" && (await this.host.calendar?.answering?.(accountId)) === true;
       routes.set(accountId, { email: account.email, route, viaCalendar });
       // what this read shows is seen: an older invitation opened after it knows it's older
-      await store.invitations.noteSeen(accountId, seen.filter((x) => x.accountId === accountId).flatMap((x) => invitationRevisions(x.invitation)));
+      const revisions = seen.filter((x) => x.accountId === accountId).flatMap((x) => invitationRevisions(x.invitation));
+      if (preview) previews.set(accountId, revisions);
+      else await store.invitations.noteSeen(accountId, revisions);
       const keys = items.flatMap((p) => {
         const e = shownEvent(p.invitation) ?? p.invitation.events[0]!;
         return [{ uid: p.invitation.uid, recurrenceId: e.recurrenceId ?? "" }, { uid: p.invitation.uid, recurrenceId: "" }];
@@ -278,12 +307,13 @@ export class Invitations {
         ownCopy: p.message.isSent || p.message.isDraft === true,
         record,
         seriesRecord,
+        preview: previews.get(p.message.accountId),
         calendar,
         answerOp,
         prevAnswerOp,
         now,
       });
-      if (view) out.push({ view, message: p.message, invitation: p.invitation });
+      if (view) out.push({ view, record, message: p.message, invitation: p.invitation });
     }
     // the conversation's order: oldest first
     out.sort((a, b) => a.message.date - b.message.date || a.message.id - b.message.id);

@@ -2,7 +2,7 @@ import { captureError, log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
-import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftChecks, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentRefusal, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftChecks, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -28,7 +28,7 @@ import { FolderExports } from "./folder-export";
 import { deleteSnippet, listSnippets, saveSnippet } from "./snippets";
 import { fetchSignature } from "./signature-import";
 import { linksOf, resolveLink } from "./links";
-import { editStoredSpaces, followFavoriteFolders, readAgents, readAutoCategorize, readSettings, setContactPhotos } from "./settings";
+import { editStoredSpaces, followFavoriteFolders, readAgents, readAutoCategorize, readCalendarEnabled, readSettings, setContactPhotos } from "./settings";
 import { updateAccountSettings } from "./settings-commands";
 import { NoContactsSource } from "./icons/contact-photos";
 import { countFolder, createFolder, deleteFolder, favoriteFolder, renameFolder } from "./folders";
@@ -108,6 +108,13 @@ const PUT_AWAY_SEEN = "putAway.seen";
 
 export function createHandlers(b: Backend): Handlers {
   const store = b.store;
+
+  // Mail's cards work with Calendar off. Agent access also requires the device's Calendar switch.
+  async function requireInvitationAccess(ctx: CallContext) {
+    if (ctx.origin === "renderer") return;
+    if (ctx.origin !== "mcp") throw new RpcError("FORBIDDEN", L("invitation.refused.cantAnswer"));
+    if (!(await readCalendarEnabled(store))) throw new RpcError("FORBIDDEN", L("calendar.refused.off"));
+  }
   /** plan 393: the domains of the user's own addresses (a learned domain rule never reaches one) */
   const ownDomains = async () => new Set((await store.accounts.list()).map((a) => emailDomain(a.email)));
   /** One search, its query read with the quick filter, stopped by `abort` on the slow paths that honour it. */
@@ -1177,14 +1184,17 @@ export function createHandlers(b: Backend): Handlers {
       );
       return { senderName, offers, automated };
     },
-    // plan 464: the renderer's alone (an agent neither reads invitations this way nor answers for the user)
-    "invitations.read": ({ threadId }, ctx) => {
-      if (ctx.origin !== "renderer") throw new RpcError("FORBIDDEN", L("invitation.refused.cantAnswer"));
-      return b.invitations.read(threadId);
+    "invitations.read": async ({ threadId }, ctx) => {
+      await requireInvitationAccess(ctx);
+      return ctx.origin === "mcp" ? b.invitations.preview(threadId) : b.invitations.read(threadId);
     },
-    "invitations.answer": (p, ctx) => {
-      if (ctx.origin !== "renderer") throw new RpcError("FORBIDDEN", L("invitation.refused.cantAnswer"));
-      return b.invitations.answer(p);
+    "invitations.answer": async (p, ctx) => {
+      await requireInvitationAccess(ctx);
+      if (ctx.origin === "mcp" && !p.expectedRevision) throw new RpcError("STALE", L("invitation.refused.changed"));
+      return b.invitations.answer(p, ctx.origin === "mcp" ? async () => {
+        await requireInvitationAccess(ctx);
+        if (!agentsMaySend(await readAgents(store))) throw new RpcError("FORBIDDEN", agentRefusal("send", "invitations.answer"));
+      } : undefined);
     },
     // plan 475: the calendar (agents read and change it through AGENT_METHODS, stage 4; files and calendar settings are the user's)
     "calendar.state": () => b.calendar.state(),

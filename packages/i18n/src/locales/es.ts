@@ -612,7 +612,7 @@ const es = {
   "settings.agents.access.organize": "Leer y organizar",
   "settings.agents.access.organize.hint": "También archivar, marcar, categorizar, crear filtros y borradores, y cambiar los eventos de tu calendario. No se envía nada.",
   "settings.agents.access.send": "Leer, organizar y enviar",
-  "settings.agents.access.send.hint": "También enviar correos y añadir correos a categorías que reenvían.",
+  "settings.agents.access.send.hint": "También enviar correos, enviar y responder invitaciones y añadir correos a categorías que reenvían.",
   "settings.agents.apps.looking": "Buscando apps de agentes…",
   "settings.agents.byHand": "Configurar a mano",
   "settings.agents.noCommand": "Windows no indicó dónde está el comando de agentes de Terno. Sal de Terno desde la bandeja, vuelve a abrirlo y regresa aquí.",

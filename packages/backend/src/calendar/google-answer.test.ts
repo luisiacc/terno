@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
-import type { InvitationView } from "@terno/core";
+import { invitationRevision, type InvitationView } from "@terno/core";
 import { invite } from "@terno/core/ics-fixtures";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import type { GmailConnectResult, ProviderRegistry } from "@terno/mail";
@@ -203,6 +203,36 @@ describe("answering a Gmail invitation in its connected Google calendar (plan 47
     const threadId = await t.deliver("m1", invite({ uid: "weekly@example.org", recurrenceId: ":20270322T100000Z", start: ":20270322T100000Z", end: ":20270322T110000Z", attendees: ATTENDEE }));
     await expect(t.answer(await t.read(threadId), threadId, "accepted")).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(t.google.patches()).toEqual([]);
+  });
+
+  it("reports submission even when the calendar is hidden and readback has no answer", async () => {
+    const t = await setup();
+    t.google.add({ id: "g1", iCalUID: "plan-1@example.org" });
+    await t.connect();
+    const calendar = (await t.backend.store.calendar.calendars()).find((c) => c.source === "google")!;
+    await t.backend.store.calendar.updateCalendar(calendar.id, { visible: false, now: NOW });
+    const threadId = await t.deliver("m1", invite({ uid: "plan-1@example.org", attendees: ATTENDEE }));
+    expect(await t.answer(await t.read(threadId), threadId, "accepted")).toMatchObject({ outcome: "submitted" });
+    expect(t.google.patches()).toHaveLength(1);
+  });
+
+  it.each(["revoked", "conflict", "answered"] as const)("an agent's response stops at a changed permission or version (%s)", async (what) => {
+    const t = await setup();
+    t.google.add({ id: "g1", iCalUID: "plan-1@example.org" });
+    await t.connect();
+    await t.client.call("settings.update", { agents: { enabled: true, access: "send" } });
+    const threadId = await t.deliver("m1", invite({ uid: "plan-1@example.org", attendees: ATTENDEE }));
+    const v = await t.read(threadId);
+    const { messageId, attachmentId, uid, recurrenceId, sequence, stamp } = v;
+    const release = t.google.holdLookup();
+    const answering = t.backend.server.invoke("invitations.answer", { threadId, messageId, attachmentId, uid, recurrenceId, sequence, stamp, answer: "accepted", expectedRevision: invitationRevision(threadId, v) }, { clientId: "agent", origin: "mcp" });
+    await until(async () => t.google.calls.some((c) => c.query.get("iCalUID") !== null));
+    if (what === "revoked") await t.client.call("settings.update", { agents: { access: "read" } });
+    else if (what === "answered") t.google.add({ id: "g1", iCalUID: "plan-1@example.org", attendees: [{ email: ME, self: true, responseStatus: "declined" }] });
+    else t.google.raceNextPatch();
+    release();
+    await expect(answering).rejects.toMatchObject({ code: what === "revoked" ? "FORBIDDEN" : "STALE" });
+    expect(t.google.patches()).toHaveLength(what === "conflict" ? 1 : 0);
   });
 
   it("disconnected while the invitation is looked up: nothing is sent, and the disconnect stands (Astra's stage 2 review #7)", async () => {

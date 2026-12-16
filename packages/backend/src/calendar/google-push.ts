@@ -8,8 +8,11 @@
 // Google's answer to a write is written back as a sync would write it, unless the row changed again meanwhile: then only
 // its Google id and etag are kept, and it's sent again.
 
+import type { RemoteAnswer } from "./remote";
 import type { Attendee, CalendarEvent } from "@terno/calendar/model";
-import { eventToGoogle, googleEventId, timeFromGoogle, type GoogleEvent } from "@terno/calendar/google";
+import { RpcError } from "@terno/core/rpc";
+import { L } from "@terno/i18n";
+import { selfAnswer, eventToGoogle, googleEventId, timeFromGoogle, type GoogleEvent } from "@terno/calendar/google";
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import { engineEvent } from "./expand";
 import { GoogleCalendarError, type GoogleCalendarApi } from "./google-api";
@@ -175,6 +178,7 @@ async function send(api: GoogleCalendarApi, cal: CalendarRecord, row: EventRecor
 
 /** An invitation's answer, as the guest's own response in Google's copy of the event (plan 475 §6.1). */
 export interface GoogleAnswer {
+  beforeSend?: RemoteAnswer["beforeSend"];
   /** the invitation's UID (Google keeps it as the event's iCalUID) */
   uid: string;
   /** the occurrence answered, as an instant (null: the series, or a single event) */
@@ -222,6 +226,7 @@ export async function answerOnGoogle(host: GoogleSyncHost, cal: CalendarRecord, 
     const you = a.you.toLowerCase();
     const guest = Array.isArray(event.attendees) && event.attendees.some((x) => isObject(x) && (x.self === true || (typeof x.email === "string" && x.email.toLowerCase() === you)));
     if (!event.id || !event.etag || !guest || !organizedByOthers(event, cal)) throw new GoogleCalendarError("notFound", 404, "invitation");
+    if (a.beforeSend) await a.beforeSend(selfAnswer(event));
     // disconnected (or Calendar turned off) while it was found: nothing is sent (review #7)
     if (!host.live()) throw new GoogleCalendarError("refused", 0, "disconnected");
     try {
@@ -229,6 +234,7 @@ export async function answerOnGoogle(host: GoogleSyncHost, cal: CalendarRecord, 
       return await api.patch(calendarId, event.id, body, event.etag ?? null, "all", signal);
     } catch (error) {
       // changed in Google between the read and the answer: read again, once
+      if (failure(error) === "conflict" && a.beforeSend) throw new RpcError("STALE", L("invitation.refused.changed"));
       if (failure(error) === "conflict" && attempt === 0) continue;
       throw error;
     }

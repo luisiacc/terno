@@ -1351,10 +1351,10 @@ export const contract = {
   /** plan 475 stage 5: the Terno calendar's changes the server didn't take go again (Settings → Calendar's Try again) */
   "calendar.retrySync": m<{ ok: true }>()(z.object({})),
 
-  /** plan 464: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
+  /** plan 464: a conversation's invitation cards (agents only with Calendar on) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),
-  /** plan 464: answers one by iTIP email, only as the card showed it (STALE when it changed); the card as it is now */
-  "invitations.answer": m<import("../invitations").InvitationView>()(
+  /** plan 464: answers one by email or through the provider, only as the card showed it (STALE when it changed); the card as it is now */
+  "invitations.answer": m<import("../invitations").InvitationResult>()(
     z.object({
       threadId: id,
       messageId: id,
@@ -1363,6 +1363,7 @@ export const contract = {
       recurrenceId: z.string().max(1024).nullable(),
       sequence: z.number().int().min(0).max(999_999_999),
       stamp: z.string().max(32),
+      expectedRevision: z.string().length(16).optional(),
       answer: z.enum(["accepted", "tentative", "declined"]),
     }),
     { timeoutMs: 30_000 },

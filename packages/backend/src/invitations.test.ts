@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseInvitation, type InvitationView } from "@terno/core";
+import { invitationRevision, parseInvitation, type InvitationView } from "@terno/core";
 import { GOOGLE_INVITE, ICLOUD_INVITE, invite } from "@terno/core/ics-fixtures";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb } from "@terno/db";
@@ -113,10 +113,45 @@ describe("reading a conversation's invitations", () => {
     expect(await t.read(threadId)).toEqual([]);
   });
 
-  it("is the renderer's alone", async () => {
+  it("stays in Mail while agent access to Calendar is off", async () => {
     const t = await setup();
     const { threadId } = await t.deliver("g", [part(GOOGLE_INVITE)]);
     await expect(t.pair("mcp").call("invitations.read", { threadId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("plan 475: agents answering invitations", () => {
+  it("previews a cancellation without recording it or scheduling a calendar change", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true, agents: { enabled: true, access: "read" } });
+    const { threadId } = await t.deliver("start", [part(invite())]);
+    await t.deliver("cancel", [part(invite({ method: "CANCEL" }))], { inReplyTo: "start@x", references: ["start@x"] });
+    const seen = vi.spyOn(t.backend.store.invitations, "noteSeen");
+    const follow = vi.spyOn(t.backend.calendar, "fromInvitation");
+    expect(await t.pair("mcp").call("invitations.read", { threadId })).toMatchObject([{ status: "wasCancelled" }, { status: "cancelled" }]);
+    await t.backend.invitations.followed();
+    expect(seen).not.toHaveBeenCalled();
+    expect(follow).not.toHaveBeenCalled();
+  });
+
+  it.each(["answered", "off"] as const)("refuses an agent's answer after a concurrent change (%s)", async (what) => {
+    const t = await setup();
+    await t.client.call("settings.update", { calendarEnabled: true, agents: { enabled: true, access: "send" } });
+    const { threadId } = await t.deliver("g", [part(GOOGLE_INVITE)]);
+    const [v] = await t.read(threadId);
+    const { messageId, attachmentId, uid, recurrenceId, sequence, stamp } = v!;
+    await t.backend.invitations.followed();
+    const records = t.backend.store.invitations;
+    const get = records.get.bind(records);
+    vi.spyOn(records, "get").mockImplementationOnce(async (...args) => {
+      const before = await get(...args);
+      if (what === "answered") await t.answer(v!, threadId, "accepted");
+      else await t.client.call("settings.update", { calendarEnabled: false });
+      return before;
+    });
+    const attempt = t.pair("mcp").call("invitations.answer", { threadId, messageId, attachmentId, uid, recurrenceId, sequence, stamp, answer: "declined", expectedRevision: invitationRevision(threadId, v!) });
+    await expect(attempt).rejects.toMatchObject({ code: what === "off" ? "FORBIDDEN" : "STALE" });
+    expect(await t.sends()).toHaveLength(what === "off" ? 0 : 1);
   });
 });
 

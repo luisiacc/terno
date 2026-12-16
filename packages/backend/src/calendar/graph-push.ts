@@ -11,7 +11,8 @@
 //   again as its occurrences on the next read (graph-sync.ts).
 // Outlook's answer to a write is written back as a read would write it.
 
-import { eventToGraph, recurrenceToGraph, type GraphEvent } from "@terno/calendar/graph";
+import type { RemoteAnswer } from "./remote";
+import { graphMyAnswer, eventToGraph, recurrenceToGraph, type GraphEvent } from "@terno/calendar/graph";
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import { engineEvent } from "./expand";
 import { GraphCalendarError, type GraphCalendarApi } from "./graph-api";
@@ -251,6 +252,7 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
 
 /** An invitation's answer in the account's Outlook calendar, found through the meeting message it came in. */
 export interface GraphAnswer {
+  beforeSend?: RemoteAnswer["beforeSend"];
   /** the meeting message's Graph id */
   messageId: string;
   /** the occurrence answered, as an instant (null: the series, or a single event) */
@@ -281,6 +283,7 @@ export async function answerOnGraph(host: GoogleSyncHost, api: GraphCalendarApi,
   } else if (event.type === "occurrence" || event.type === "exception") {
     throw new GraphCalendarError("notFound", 404, "invitation");
   }
+  if (a.beforeSend) await a.beforeSend(graphMyAnswer(target));
   // disconnected (or Calendar turned off) while it was found: nothing is sent
   if (!host.live()) throw new GraphCalendarError("refused", 0, "disconnected");
   await api.respond(target.id!, a.answer, signal);
