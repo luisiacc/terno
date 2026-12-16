@@ -6,7 +6,6 @@ import askIcon from "../../../assets/icons/ask.png";
 import { askSlot } from "../../lib/ask-slot";
 import { aiHidden } from "@terno/client/ai-offer";
 import { useBoot } from "../../lib/boot";
-import { useBoot } from "../../lib/boot";
 import { tabPressed } from "../../lib/tab-feedback";
 import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
