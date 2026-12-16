@@ -19,3 +19,9 @@ Test both clocks, existing profiles, demo-only boundaries, restart and settings 
 ## Revisions after the Codex review
 
 Gate on both dev and demo, check every account's demo flag and initialize the local calendars even when Calendar was already on. Resolve each by its IMAP account ID and local source. Use civil dates, exclusive all-day ends, floating times, fixed UIDs and revision stamps, and no alarms. Check skipped rows before marking completion, allowing an unchanged import on retry.
+
+## Code review and verification
+
+The review found three data cases, all reproduced in failing tests before the fixes. Skip sample UIDs already present so even a newer import survives and startup succeeds. Save the initial civil day and device zone until the seed finishes so a retry across midnight keeps overlapping events together. Write timed samples in that zone explicitly because an existing calendar can default to a different zone. Document the direct pnpm commands for generated mailboxes because run.sh does not forward flags.
+
+Verified the written and generated editions, a mixed profile, a reopen after deletion and disabling Calendar, partial imports, and the renderer's calendar range. The temporary desktop profiles showed the real and AI demo weeks with Calendar enabled, including the overlapping appointments. Checked light and dark. The packaged startup smoke passed. No paid AI preparation or live provider connection was used.
