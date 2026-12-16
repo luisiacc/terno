@@ -1,4 +1,4 @@
-import { unsavedIn, type EditingState } from "@terno/client/calendar/editing";
+import { strandedIn, unsavedIn, type EditingState } from "@terno/client/calendar/editing";
 import { alertChoices, alertsOfChoice, allDayToggled, endAfterDay, endBeforeStart, lastDayOf, movedStart, otherZone, repeatChoiceOf, repeatChoices, repeatOfChoice, timeAtWall, wallMs } from "@terno/client/calendar/draft";
 import { timeText } from "@terno/client/calendar/format";
 import type { CalendarEventDraft, CalendarTime } from "@terno/core";
@@ -92,7 +92,7 @@ function EventForm({ calendar, state }: { calendar: PhoneCalendar; state: Editin
   const [choosing, setChoosing] = useState<"repeat" | "calendar" | "alert" | null>(null);
   // a question comes at the top: brought into sight (Delete, at the foot, asks one)
   const page = useRef<ScrollViewInstance>(null);
-  const asking = state.scopeAsk?.action ?? null;
+  const asking = state.scopeAsk?.action ?? (strandedIn(editing) ? "stranded" : null);
   useEffect(() => {
     if (asking) page.current?.scrollTo({ y: 0, animated: false });
   }, [asking]);
@@ -129,6 +129,11 @@ function EventForm({ calendar, state }: { calendar: PhoneCalendar; state: Editin
           <Question text={t(`calendar.deviceConflict.${event.deviceConflict}`)}>
             <Pill label={t("calendar.deviceConflict.mine")} onPress={() => void edit.resolveConflict(event.id, "mine")} />
             <Pill label={t("calendar.deviceConflict.theirs")} onPress={() => void edit.resolveConflict(event.id, "theirs")} />
+          </Question>
+        )}
+        {strandedIn(editing) && (
+          <Question text={t("calendar.stranded.text")}>
+            <Pill label={t("calendar.stranded.discard")} onPress={edit.discardTyped} />
           </Question>
         )}
         {reason && <Text style={[type.footnote, styles.reason, { color: p.ink2 }]}>{reason}</Text>}

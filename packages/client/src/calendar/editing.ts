@@ -86,6 +86,8 @@ export interface CalendarEditing {
   resolveConflict(id: number, keep: "mine" | "theirs"): Promise<void>;
   /** what's open holds what isn't saved yet */
   unsaved(): boolean;
+  /** what was typed in the open event let go: its fields show the event as it is */
+  discardTyped(): void;
 }
 
 /** What the editor saves, from an event as it's stored. */
@@ -131,11 +133,22 @@ function merged(was: CalendarEventDraft, next: CalendarEventDraft, now: Calendar
   return Object.fromEntries([...keys].map((k) => [k, JSON.stringify(typed[k] ?? null) === JSON.stringify(base[k] ?? null) ? after[k] : typed[k]]).filter(([, v]) => v !== undefined)) as unknown as CalendarEventDraft;
 }
 
+/** A draft as the user sees it: a title as a save writes it, and an emptied location or note as none. */
+const asSeen = (d: CalendarEventDraft): CalendarEventDraft => ({ ...trimmed(d), location: d.location || null, notes: d.notes || null });
+
 /**
- * What an opening holds that isn't saved yet (a new event: only once it has a title). An event Terno can't change holds
- * nothing to save: it closes as it is, never trying a save it would refuse.
+ * What an opening holds that isn't saved yet (a new event: only once it has a title). One whose stored title ends in a
+ * space, untouched, holds nothing (Astra's review of stage 5's phone tab, #6), and an event Terno can't change that
+ * nobody typed in closes as it is, never trying a save it would refuse.
  */
-export const unsavedIn = (e: Editing): boolean => (e.event ? e.event.writable && !sameDraft(trimmed(e.draft), savedDraftOf(e.event)) : e.draft.title.trim() !== "");
+export const unsavedIn = (e: Editing): boolean => (e.event ? !sameDraft(asSeen(e.draft), asSeen(draftOf(e.event))) : e.draft.title.trim() !== "");
+
+/**
+ * What was typed in an event that can't be changed any more (read again as read only: its calendar or its guests
+ * changed elsewhere): it can't be saved, and it's kept, said, until the user discards it (Astra's verification of the
+ * phone tab's fixes, #3: closing had let it go unsaid).
+ */
+export const strandedIn = (e: Editing): boolean => e.event !== null && !e.event.writable && unsavedIn(e);
 
 /** Stage 6: whether its guests were sent anything (a delete of the whole then asks whether to tell them). */
 const invited = (e: CalendarEventView) => e.invites !== null && e.invites.state !== "unsent";
@@ -276,6 +289,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       if (editing?.session !== at.session || scopeAsk) return;
       if (!saved && (editing.event || editing.draft.title.trim())) return;
       if (!unsavedIn(editing)) return closeEditing();
+      // (what was typed in an event that can't be changed any more stays, said, until it's discarded)
+      if (strandedIn(editing)) return;
     }
   };
 
@@ -439,6 +454,10 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const ask = get().scopeAsk;
       if (ask?.action !== "tell") return Promise.resolve();
       return deleteEditing(ask.scope, tell);
+    },
+
+    discardTyped() {
+      set((s) => (s.editing?.event ? { editing: { ...s.editing, draft: draftOf(s.editing.event) } } : {}));
     },
 
     /** Not now: the question goes, and the fields show the event as saved. */

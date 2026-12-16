@@ -5687,6 +5687,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.conflict.text": "Este evento cambió en {provider} después de tu edición.",
   "calendar.conflict.mine": "Mantener el mío",
   "calendar.conflict.theirs": "Usar el de {provider}",
+  "calendar.stranded.text": "Este evento ya no se puede cambiar aquí, así que lo que escribiste no se puede guardar. Descártalo para ver el evento tal como está ahora.",
+  "calendar.stranded.discard": "Descartar lo escrito",
   "calendar.deviceConflict.changed": "Este evento también cambió en otro de tus dispositivos.",
   "calendar.deviceConflict.deleted": "Este evento se eliminó en otro de tus dispositivos.",
   "calendar.deviceConflict.deletedHere": "Eliminaste este evento aquí, y cambió en otro de tus dispositivos.",

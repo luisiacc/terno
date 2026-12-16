@@ -5760,6 +5760,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.conflict.text": "This event changed in {provider} after your edit.",
   "calendar.conflict.mine": "Keep mine",
   "calendar.conflict.theirs": "Use {provider}’s",
+  "calendar.stranded.text": "This event can’t be changed here any more, so what you typed can’t be saved. Discard it to see the event as it is now.",
+  "calendar.stranded.discard": "Discard what I typed",
   "calendar.deviceConflict.changed": "This event also changed on another of your devices.",
   "calendar.deviceConflict.deleted": "This event was deleted on another of your devices.",
   "calendar.deviceConflict.deletedHere": "You deleted this event here, and it changed on another of your devices.",

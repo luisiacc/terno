@@ -3,6 +3,7 @@
 // event asks, here, which occurrences a change reaches. Times are edited as written: on the event's own zone's clock,
 // which is named when it isn't this device's.
 
+import { strandedIn } from "@terno/client/calendar/editing";
 import { allDayToggled, alertChoices, alertsOfChoice, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, otherZone, partsOf, repeatChoiceOf, repeatChoices, repeatOfChoice, wallMs, withParts, type RepeatChoice } from "@terno/client/calendar/draft";
 import { dayDate } from "@terno/client/calendar/view";
 import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
@@ -24,7 +25,7 @@ import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor } from "@terno/client/calendar/format";
-import { answerScope, answerTell, cancelScope, deleteEditing, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
+import { answerScope, answerTell, cancelScope, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -110,6 +111,14 @@ export function Inspector() {
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" data-testid="calendar-device-conflict-mine" onClick={() => void resolveConflict(event.id, "mine")}>{t("calendar.deviceConflict.mine")}</Button>
               <Button size="sm" variant="outline" data-testid="calendar-device-conflict-theirs" onClick={() => void resolveConflict(event.id, "theirs")}>{t("calendar.deviceConflict.theirs")}</Button>
+            </div>
+          </div>
+        )}
+        {strandedIn(editing) && (
+          <div role="group" aria-label={t("calendar.stranded.text")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-stranded">
+            <span>{t("calendar.stranded.text")}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" data-testid="calendar-stranded-discard" onClick={discardTyped}>{t("calendar.stranded.discard")}</Button>
             </div>
           </div>
         )}
