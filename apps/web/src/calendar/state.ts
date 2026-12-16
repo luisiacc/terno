@@ -117,16 +117,41 @@ const editing = calendarEditing({
 
 export const { defaultCalendarId, openInstance, newEvent, edit, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
 
-// the window's accounts changed (another space, or an account taken out of this one), shown or not (Astra's verification
-// of the phone tab's fixes, #7): another's events go at once (a surface shown again never paints them) and the range is
-// read again while it shows; a space that doesn't show the open event's calendar: what was typed is saved and the
-// inspector goes (Astra round 2 #5)
+// Keep a question or unsaved draft for its own space. Other spaces can open their own events meanwhile.
+const suspended: EditingState[] = [];
+function outsideSpace({ editing: e }: EditingState): boolean {
+  if (!e) return false;
+  const scope = windowAccounts();
+  return useCalendar.getState().state.calendars.some((c) =>
+    (c.id === e.draft.calendarId || c.id === e.event?.calendarId) && !inScope(c, scope));
+}
+
+function resumeEditing() {
+  if (useEditing.getState().editing) return;
+  const i = suspended.findIndex((s) => !outsideSpace(s));
+  if (i >= 0) {
+    useEditing.setState(suspended.splice(i, 1)[0]!, true);
+    void editing.rereadOpen().catch(() => {});
+  }
+}
+
+async function rescopeEditor() {
+  const current = useEditing.getState();
+  if (outsideSpace(current)) {
+    if (!current.scopeAsk) await leaveEditing();
+    const left = useEditing.getState();
+    if (left.editing?.session === current.editing?.session && outsideSpace(left)) {
+      suspended.push(left);
+      useEditing.setState(NOT_EDITING, true);
+    }
+  }
+  resumeEditing();
+}
+
 useApp.subscribe((s, prev) => {
   if (spaceKey(s) === spaceKey(prev)) return;
   void calendar.rescoped();
-  const e = useEditing.getState().editing;
-  const cal = e && useCalendar.getState().state.calendars.find((c) => c.id === e.draft.calendarId);
-  if (cal && !inScope(cal, windowAccounts())) void leaveEditing();
+  void rescopeEditor();
 });
 
 // ———————————————————— the keys' and palette's commands ————————————————————
@@ -137,8 +162,9 @@ export const calendarCommands = {
   prev: () => calendar.step(-1),
   view: (view: CalendarView) => calendar.setView(view),
   new: () => void newEvent(),
-  delete: () => void deleteEditing(),
+  delete: () => { if (!outsideSpace(useEditing.getState())) void deleteEditing(); },
   close: () => {
+    if (outsideSpace(useEditing.getState())) return;
     if (useEditing.getState().scopeAsk) return cancelScope();
     if (useEditing.getState().editing) return void leaveEditing();
   },

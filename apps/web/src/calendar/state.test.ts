@@ -326,6 +326,20 @@ describe("plan 475 stage 2: the open event follows the calendars", () => {
 });
 
 describe("the window's accounts (Astra's verification of the phone tab's fixes, #7)", () => {
+  it.each([true, false])("suspends unfinished work outside its space and restores it on return (weekly %s)", async (recurring) => {
+    const spaces = [{ id: "s", name: "S", accounts: [5] }, { id: "other", name: "Other", accounts: [6] }];
+    useApp.setState({ settings: { ...useApp.getState().settings, useSpaces: true } as never, accounts: [{ id: 5 }, { id: 6 }] as never, spaces, spaceId: "s" });
+    useCalendar.setState({ state: { ...state(), calendars: [{ ...state().calendars[0]!, accountId: 5 }] } });
+    const event = { ...view(1, "Private"), writable: recurring };
+    const original = { editing: { event, occurrenceKey: null, recurring, draft: { ...(await draftOfView(event)), notes: "Keep" }, fresh: false, session: 42 }, scopeAsk: recurring ? { action: "save" as const } : null };
+    useEditing.setState(original);
+    useApp.setState({ spaceId: "other" });
+    await vi.waitFor(() => expect(useEditing.getState().editing).toBeNull(), { timeout: 300 });
+    useApp.setState({ spaceId: "s" });
+    expect(useEditing.getState()).toEqual(original);
+    useApp.setState({ spaceId: null, spaces: [] });
+  });
+
   it("an account taken out of the space (its id unchanged), with Calendar not shown: its events go at once, and an event of its calendar open is closed", async () => {
     const cal = (id: number, accountId: number) => ({ id, accountId, source: "local" as const, name: `c${id}`, color: null, visible: true, primary: false, writable: true });
     const inst = (eventId: number, calendarId: number) => ({ eventId, occurrenceKey: "", calendarId, startMs: 1, endMs: 2, allDay: false, title: `e${eventId}`, location: null, status: "confirmed" as const, myAnswer: null, busy: true, recurring: false });

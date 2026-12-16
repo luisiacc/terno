@@ -26,12 +26,13 @@ import { TimeGrid } from "./time-grid";
 
 export function CalendarSurface() {
   useCalendarRunning();
-  const open = useEditing((s) => s.editing !== null);
+  const calendars = useScopedCalendars();
+  const open = useEditing(({ editing: e }) => !!e && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
   return (
     <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", open ? "app-panes-calendar-open" : "app-panes-calendar")} data-testid="calendar-surface">
       <div aria-hidden className="shell-drag" />
       <CalendarSidebar />
-      <CalendarMain />
+      <CalendarMain open={open} />
       {open && <Inspector />}
     </div>
   );
@@ -97,14 +98,13 @@ const COLOR_CHECK: Record<ReturnType<typeof calendarColor>, string> = {
   slate: "data-checked:bg-cat-slate dark:data-checked:bg-cat-slate",
 };
 
-function CalendarMain() {
+function CalendarMain({ open }: { open: boolean }) {
   const view = useCalendar((s) => s.view);
   const anchor = useCalendar((s) => s.anchor);
   const instances = useCalendar((s) => s.instances);
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
-  const open = useEditing((s) => s.editing !== null);
   const title = rangeTitle(view, range.days, anchor);
   return (
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">

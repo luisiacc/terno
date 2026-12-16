@@ -74,6 +74,38 @@ describe("the shared editing logic (plan 475)", () => {
       return { series, occurrence, range };
     }
 
+    it("undoing a series move restores the original occurrence for the next single edit", async () => {
+      const w = weekly();
+      const nine = keyOf(8);
+      const ten = nine.replace("T09", "T10");
+      const moved = { ...w.occurrence(nine), start: w.occurrence(nine).end };
+      const f = fixture({
+        "calendar.event": (p: { occurrenceKey: string }) => p.occurrenceKey === ten ? moved : w.occurrence(p.occurrenceKey),
+        "calendar.save": () => ({ event: moved, undo: "u", occurrenceKey: ten }),
+        "calendar.undo": () => true,
+      });
+      await f.edit.openInstance({ eventId: 7, occurrenceKey: nine, recurring: true });
+      f.edit.edit({ start: moved.start });
+      await f.edit.saveEditing("all");
+      expect(f.editing.get().editing?.occurrenceKey).toBe(ten);
+      await f.said.at(-1)!.undo!();
+      expect(f.editing.get().editing?.draft.start).toMatchObject({ local: at(8) });
+      f.edit.edit({ title: "Only Monday" });
+      await f.edit.saveEditing("this");
+      expect(f.calls.at(-1)?.[1]).toMatchObject({ occurrenceKey: nine, scope: "this" });
+    });
+
+    it.each([true, false])("switching never replaces a pending question or a failed save (weekly %s)", async (recurring) => {
+      const f = fixture({
+        "calendar.event": () => recurring ? weekly().series : view(7),
+        "calendar.save": () => { throw new Error("offline"); },
+      });
+      await f.edit.openInstance({ eventId: 7, occurrenceKey: keyOf(1), recurring });
+      f.edit.edit({ notes: "Unfinished" });
+      await f.edit.openInstance({ eventId: 8, occurrenceKey: "", recurring: false });
+      expect(f.editing.get()).toMatchObject({ editing: { draft: { notes: "Unfinished" } }, scopeAsk: recurring ? { action: "save" } : null });
+    });
+
     it("made weekly from an earlier day while one day's is open: the fields are that day's, and Only this one renames it there, never moves it onto the first", async () => {
       const w = weekly();
       let made = false;
@@ -165,6 +197,8 @@ describe("the shared editing logic (plan 475)", () => {
     await f.edit.leaveEditing();
     expect(f.editing.get().editing).toMatchObject({ draft: { notes: "Bring the slides" } });
     expect(f.calls.some(([m]) => m === "calendar.save")).toBe(false);
+    await f.edit.openInstance({ eventId: 9, occurrenceKey: "", recurring: false });
+    expect(f.editing.get().editing).toMatchObject({ event: { id: 4 }, draft: { notes: "Bring the slides" } });
     f.edit.discardTyped();
     expect(f.edit.unsaved()).toBe(false);
     await f.edit.leaveEditing();

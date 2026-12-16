@@ -195,12 +195,14 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
 
   // Refresh only the opening this Undo belongs to, preserving fields typed since the save.
-  const undoOf = (token: string | null, session: number) =>
+  type Restored = { id: number; occurrenceKey: string | null };
+  const undoOf = (token: string | null, session: number, restored?: Restored) =>
     token
       ? async () => {
-          if (!(await host.rpc.call("calendar.undo", { token }))) host.error(t("calendar.undoGone"));
+          const undone = await host.rpc.call("calendar.undo", { token });
+          if (!undone) host.error(t("calendar.undoGone"));
           const open = get().editing;
-          if (open?.session === session && open.event) await rereadOpen(open, true);
+          if (open?.session === session && open.event) await rereadOpen(open, undone ? restored ?? { id: open.event.id, occurrenceKey: open.occurrenceKey } : undefined);
           await host.engine.refresh();
         }
       : null;
@@ -261,7 +263,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         const typed = s.editing.draft !== editing.draft;
         return { scopeAsk: null, editing: { ...s.editing, ...after, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
       });
-      host.said(t(before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session));
+      host.said(t(before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
       await host.engine.refresh();
       return true;
     } catch (e) {
@@ -302,18 +304,19 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
    * overtook is dropped.
    */
   let rereads: Promise<unknown> = Promise.resolve();
-  const rereadOpen = (editing: Editing, afterUndo = false): Promise<void> => {
+  const rereadOpen = (editing: Editing, afterUndo?: Restored): Promise<void> => {
     const run = rereads.then(() => rereadNow(editing.session, afterUndo));
     rereads = run.catch(() => {});
     return run;
   };
-  const rereadNow = async (session: number, afterUndo: boolean): Promise<void> => {
+  const rereadNow = async (session: number, afterUndo?: Restored): Promise<void> => {
     const editing = get().editing;
     if (!editing?.event || editing.session !== session) return;
-    const read = await host.rpc.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
+    const key = afterUndo ? afterUndo.occurrenceKey : editing.occurrenceKey;
+    const read = await host.rpc.call("calendar.event", { id: afterUndo?.id ?? editing.event.id, occurrenceKey: key ?? undefined });
     if (!read && afterUndo && get().editing === editing && !unsavedIn(editing)) return closeEditing();
     // (the occurrence that was open, by its time: the fields it brings are its own, never the series' first's)
-    const place = read && (await placed(read, editing.occurrenceKey, instantOfTime(editing.event.start, host.zone())));
+    const place = read && (await placed(read, key, instantOfTime(editing.event.start, host.zone())));
     set((s) => {
       if (!place || s.editing?.session !== session || s.editing.event !== editing.event) return {};
       return { editing: { ...s.editing, ...place, draft: merged(draftOf(editing.event!), draftOf(place.event), s.editing.draft) } };
@@ -392,6 +395,10 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     deleteEditing,
 
     async openInstance(i, how) {
+      if (get().editing) {
+        await leaveEditing();
+        if (get().editing) return;
+      }
       host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
       const place = await placedInstance(i);
       if (!place) return;
