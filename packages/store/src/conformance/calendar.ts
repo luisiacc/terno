@@ -73,6 +73,22 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       expect(await s.calendar.range(T0, T0 + DAY, [cal.id])).toEqual([]);
     });
 
+    it("a provider's event is found by its id there, and a calendar's events listed by their keys (plan 475 stage 2)", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      const cal = await s.calendar.createCalendar({ syncId: "g1", accountId: a!, source: "google", remoteId: "me@example.com", name: "Me", now: NOW });
+      const other = await s.calendar.createCalendar({ syncId: "g2", accountId: a!, source: "google", remoteId: "team@example.com", name: "Team", now: NOW });
+      const master = await s.calendar.saveEvent(event(cal.id, { uid: "s@google.com", remoteId: "abc", rrule: "RRULE:FREQ=DAILY;COUNT=2" }), [one(T0, T0 + H)], null);
+      const moved = await s.calendar.saveEvent(event(cal.id, { uid: "s@google.com", remoteId: "abc_20270302T080000Z", recurrenceId: "20270302T080000Z" }), [one(T0 + DAY, T0 + DAY + H)], null);
+      await s.calendar.saveEvent(event(cal.id, { uid: "local" }), [one(T0, T0 + H)], null);
+      await s.calendar.saveEvent(event(other.id, { uid: "s@google.com", remoteId: "abc" }), [one(T0, T0 + H)], null);
+      const store = await reopen(s);
+      expect(await store.calendar.eventByRemote(cal.id, "abc")).toMatchObject({ id: master.id, uid: "s@google.com", recurrenceId: "" });
+      expect((await store.calendar.eventByRemote(cal.id, "abc_20270302T080000Z"))?.id).toBe(moved.id);
+      expect(await store.calendar.eventByRemote(cal.id, "nope")).toBeNull();
+      expect((await store.calendar.eventKeys(cal.id)).map((k) => [k.uid, k.recurrenceId, k.remoteId])).toEqual([["s@google.com", "", "abc"], ["s@google.com", "20270302T080000Z", "abc_20270302T080000Z"], ["local", "", null]]);
+    });
+
     it("a series' horizon grows by slices, and it's offered for extension until it reaches the bound or its end", async () => {
       const s = await fresh();
       const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });

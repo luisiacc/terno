@@ -222,6 +222,14 @@ export interface EventSave {
   expandedTo: number | null;
 }
 
+/** An event's keys: its row, its series (UID) and occurrence, and its id at its provider. */
+export interface EventKey {
+  id: number;
+  uid: string;
+  recurrenceId: string;
+  remoteId: string | null;
+}
+
 /** What the backend asks of the store (`MailStore.calendar`). */
 export interface CalendarStore {
   calendars(): Promise<CalendarRecord[]>;
@@ -232,6 +240,10 @@ export interface CalendarStore {
   event(id: number): Promise<EventRecord | null>;
   /** a series' master and its overrides (or one event), by UID */
   eventsByUid(calendarId: number, uid: string): Promise<EventRecord[]>;
+  /** a provider's event by its id there (a deletion a sync reads may name nothing else) */
+  eventByRemote(calendarId: number, remoteId: string): Promise<EventRecord | null>;
+  /** every event of a calendar, by its keys alone (a full sync's sweep of what the provider no longer has) */
+  eventKeys(calendarId: number): Promise<EventKey[]>;
   /**
    * Saves an event and, in the same transaction, its instances (`instances`: replaces them all, up to `expandedTo`;
    * "keep": the times didn't change). An override's instances are its own; its master's slot is the expander's to skip.
@@ -261,6 +273,8 @@ export interface CalendarRows {
   event(id: number): EventRow | undefined;
   eventByKey(calendarId: number, uid: string, recurrenceId: string): EventRow | undefined;
   eventsByUid(calendarId: number, uid: string): EventRow[];
+  eventByRemote(calendarId: number, remoteId: string): EventRow | undefined;
+  eventKeys(calendarId: number): Pick<EventRow, "id" | "uid" | "recurrence_id" | "remote_id">[];
   insertEvent(row: Omit<EventRow, "id">): number;
   putEvent(row: EventRow): void;
   deleteEvent(id: number): void;
@@ -493,6 +507,8 @@ export function calendarStore(read: <V>(fn: (rows: CalendarRows) => V) => Promis
     removeCalendar: (id) => write((r) => { r.deleteCalendar(id); }),
     event: (id) => read((r) => { const row = r.event(id); return row ? toEventRecord(row) : null; }),
     eventsByUid: (calendarId, uid) => read((r) => r.eventsByUid(calendarId, uid).flatMap((row) => toEventRecord(row) ?? [])),
+    eventByRemote: (calendarId, remoteId) => read((r) => { const row = r.eventByRemote(calendarId, remoteId); return row ? toEventRecord(row) : null; }),
+    eventKeys: (calendarId) => read((r) => r.eventKeys(calendarId).map((k) => ({ id: k.id, uid: k.uid, recurrenceId: k.recurrence_id, remoteId: k.remote_id }))),
     saveEvent: (input, instances, expandedTo) => write((r) => saveEventRows(r, input, instances, expandedTo)),
     extendInstances: (eventId, instances, expandedTo) => write((r) => extendInstanceRows(r, eventId, instances, expandedTo)),
     removeEvent: (id) => write((r) => { r.deleteEvent(id); }),
