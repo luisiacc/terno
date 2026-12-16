@@ -5663,6 +5663,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.spaces.hint": "Group accounts, like Work and Personal, and switch between them at the top of Mailboxes. Each space shows only its accounts' mail. Every account still notifies.",
   "mobile.spaces.order": "{position} of {total} in the space switcher on Mailboxes.",
   "mobile.spaces.accounts": "Accounts in it",
+  "calendar.refused.invalid": "Terno couldn’t save this event. Check its times and try again.",
+  "calendar.refused.gone": "This calendar or event isn’t here any more.",
 } as const;
 
 export default en;

@@ -206,6 +206,11 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "routes", key: ["account_id", "address"], indexes: fk("account_id") },
   { name: "route_repairs", key: ["account_id", "address"], indexes: fk("account_id") },
   { name: "route_rereads", key: ["message_id"] },
+  // plan 475: the calendar, empty until Calendar is turned on (then a calendar's events and their instances; a short
+  // instance by its start's UTC day, `day`, a long one apart: the memory indexes are equality maps)
+  { name: "cal_calendars", key: ["id"], autoId: true, indexes: fk("account_id") },
+  { name: "cal_events", key: ["id"], autoId: true, indexes: { ...fk("calendar_id"), ...fk("source_message_id"), key: ["calendar_id", "uid", "recurrence_id"], uid: ["calendar_id", "uid"], series: { columns: [], where: (r) => r.rrule != null } } },
+  { name: "cal_instances", key: ["event_id", "occurrence_key"], indexes: { ...fk("event_id"), day: { columns: ["day"], where: (r) => r.long === 0 }, long: { columns: ["long"], where: (r) => r.long === 1 } } },
   // plan 282: one row per put-away conversation (a week's worth); the kept senders by category
   { name: "placements", early: true, key: ["thread_id"], indexes: { ...fk("thread_id") } },
   { name: "cls_kept_senders", early: true, key: ["category_id", "sender"], indexes: { ...fk("category_id") } },
@@ -291,6 +296,10 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("routes", "account_id", "accounts"),
   c("route_repairs", "account_id", "accounts"),
   c("route_rereads", "message_id", "messages"),
+  c("cal_calendars", "account_id", "accounts"),
+  c("cal_events", "calendar_id", "cal_calendars"),
+  c("cal_instances", "event_id", "cal_events"),
+  { table: "cal_events", column: "source_message_id", parent: "messages", onDelete: "setNull" },
   c("thread_categories", "category_id", "categories"),
   c("filter_applications", "filter_id", "filters"),
   c("filter_applications", "message_id", "messages"),
@@ -556,6 +565,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion >= 1 && event.oldVersion < 50 && !db.objectStoreNames.contains("invitation_events")) db.createObjectStore("invitation_events");
       // plan 484 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 51) for (const name of ["route_evidence", "routes", "route_repairs", "route_rereads"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+      // plan 475 (likewise)
+      if (event.oldVersion >= 1 && event.oldVersion < 54) for (const name of ["cal_calendars", "cal_events", "cal_instances"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)

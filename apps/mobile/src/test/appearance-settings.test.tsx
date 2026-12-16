@@ -82,7 +82,7 @@ function previewRows(lines: 0 | 1 | 2, sender: "above" | "below" = "above") {
 
 function page(lines: 0 | 1 | 2, sender: "above" | "below", cards = false, html: "auto" | "paper" = "auto") {
   // the desktop's own is never the phone's here, so a page reading it would tick the wrong row (Codex's code review, 2)
-  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, phoneListCards: cards, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: html, firstScreen: null, notifications: true, notificationPreview: true, phoneMailPush: false, dockBadge: true, senderIcons: true }, accounts: [], devAi: null, host: { kind: "mobile", capabilities: { siteIcons: h.siteIcons } } };
+  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, phoneListCards: cards, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: html, firstScreen: null, notifications: true, notificationPreview: true, phoneMailPush: false, dockBadge: true, calendarEnabled: false, senderIcons: true }, accounts: [], devAi: null, host: { kind: "mobile", capabilities: { siteIcons: h.siteIcons } } };
 }
 
 /** Sender's two rows, and the live preview's rows as drawn, with the phone's settings at `sender` and `lines` */

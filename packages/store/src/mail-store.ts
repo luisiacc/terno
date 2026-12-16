@@ -1204,6 +1204,9 @@ export interface MailStore {
   /** plan 464 */
   invitations: import("./invitations").InvitationStore;
 
+  /** plan 475: the calendar (empty until Calendar is turned on) */
+  calendar: import("./calendar").CalendarStore;
+
   settings: {
     get<T>(key: string, fallback: T): Promise<T>;
     set(key: string, value: unknown): Promise<void>;

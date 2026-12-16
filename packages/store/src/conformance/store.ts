@@ -48,6 +48,7 @@ import { defineWhatMattersConformance } from "./what-matters";
 import { defineWritingConformance } from "./writing";
 import { defineUnsubscribeConformance } from "./unsubscribe";
 import { defineInvitationsConformance } from "./invitations";
+import { defineCalendarConformance } from "./calendar";
 import { defineHiddenInboxConformance } from "./hidden-inbox";
 import { defineAccountOutOfInboxConformance } from "./account-out-of-inbox";
 import { defineSpacesConformance } from "./spaces";
@@ -147,6 +148,11 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
       return next;
     });
     defineInvitationsConformance(fresh, async (s) => {
+      const next = await harness.reopen(s);
+      open.push(next);
+      return next;
+    });
+    defineCalendarConformance(fresh, async (s) => {
       const next = await harness.reopen(s);
       open.push(next);
       return next;

@@ -271,6 +271,8 @@ export const DEFAULT_SETTINGS: General = {
   spaces: [],
   // plan 41: like Mail, the count and the notifications are on until turned off
   dockBadge: true,
+  // plan 475 §11: off until turned on (Settings → Calendar), on each device
+  calendarEnabled: false,
   // plan 207: asked once What matters is offered; until then the Inbox
   firstScreen: null,
   // with What matters first, the Inbox's number goes until this is turned on

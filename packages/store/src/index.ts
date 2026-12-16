@@ -10,6 +10,7 @@ export * from "./sender";
 export * from "./draft-contents";
 export * from "./put-away";
 export * from "./invitations";
+export * from "./calendar";
 export * from "./registry";
 export * from "./autocomplete-source";
 
