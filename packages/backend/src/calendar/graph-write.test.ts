@@ -56,16 +56,16 @@ async function fakeGraph() {
     if (p === "/me/calendars/def/events" && req.method === "POST") {
       const body = call.body as Record<string, unknown>;
       const tx = body.transactionId as string;
-      // the same transaction again: the one already made
-      if (made.has(tx)) return send(201, events.get(made.get(tx)!));
+      // the same transaction again: refused (what Graph answers isn't documented; Terno looks first, never relies on it)
+      if (made.has(tx)) return send(409, { error: { code: "ErrorDuplicateTransactionId" } });
       const id = `ev${version + 1}`;
       const e: Ev = { ...body, id, iCalUId: `uid-${id}`, changeKey: stamp(), type: body.recurrence ? "seriesMaster" : "singleInstance", isOrganizer: true, organizer: { emailAddress: { address: ME } } };
-      delete e.transactionId;
       events.set(id, e);
       made.set(tx, id);
       if (loseNextCreate) { loseNextCreate = false; return send(500, {}); }
       return send(201, e);
     }
+    if (p === "/me/calendars/def/calendarView") return send(200, { value: [...events.values()].filter((e) => e.type !== "seriesMaster" && e.isCancelled !== true) });
     const instances = /^\/me\/events\/([^/]+)\/instances$/.exec(p);
     if (instances) return send(200, { value: [...events.values()].filter((e) => e.seriesMasterId === instances[1]) });
     const respond = /^\/me\/events\/([^/]+)\/(accept|decline|tentativelyAccept)$/.exec(p);
@@ -158,18 +158,30 @@ describe("changing a connected Outlook calendar (plan 475 stage 3)", () => {
     expect(t.graph.writes()).toHaveLength(1);
   });
 
-  it("a create whose answer was lost goes again under the same transaction id, never made twice", async () => {
+  it("a create whose answer was lost is found by its transaction id on the retry, never made twice; an edit made in Outlook since stays", async () => {
     const t = await setup();
     t.graph.loseNextCreate();
     await t.client.call("calendar.save", { draft: t.draft() });
     await until(async () => t.graph.writes().length === 1);
+    t.graph.edit("ev1", { subject: "Design review, room 4" });
     await t.sync();
-    const creates = t.graph.writes().filter((c) => c.method === "POST");
-    expect(creates).toHaveLength(2);
-    expect(creates[1]!.body!.transactionId).toBe(creates[0]!.body!.transactionId);
+    expect(t.graph.writes().filter((c) => c.method === "POST")).toHaveLength(1);
+    expect(t.graph.calls.some((c) => c.path === "/me/calendars/def/calendarView")).toBe(true);
     expect(t.graph.events.size).toBe(1);
-    expect(await t.titles()).toEqual(["Design review"]);
+    expect(await t.titles()).toEqual(["Design review, room 4"]);
     expect(await t.backend.calendar.outbox.read()).toMatchObject({ saves: [], tried: [] });
+  });
+
+  it("a create whose answer was lost, changed here since, goes over what was made", async () => {
+    const t = await setup();
+    t.graph.loseNextCreate();
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ title: "A" }) });
+    await until(async () => t.graph.writes().length === 1);
+    await t.client.call("calendar.save", { id: event.id, draft: t.draft({ title: "B" }) });
+    await t.sync();
+    expect(t.graph.events.size).toBe(1);
+    expect(t.graph.events.get("ev1")!.subject).toBe("B");
+    expect(await t.titles()).toEqual(["B"]);
   });
 
   it("a change is read first and sends only what changed: no guests, notes or reminder left as Outlook has them", async () => {
