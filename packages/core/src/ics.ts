@@ -80,15 +80,23 @@ export interface IcsInvitation {
 
 const decoder = new TextDecoder("utf-8", { fatal: false });
 
+/** How much a parse reads: an invitation's caps by default; a calendar file's import (plan 475) asks for more. */
+export interface IcsLimits {
+  maxBytes: number;
+  maxLines: number;
+}
+
+const INVITATION_LIMITS: IcsLimits = { maxBytes: ICS_MAX_BYTES, maxLines: ICS_MAX_LINES };
+
 /** Unfolded content lines, or null past the caps. */
-function contentLines(text: string): string[] | null {
-  if (text.length > ICS_MAX_BYTES) return null;
+function contentLines(text: string, limits: IcsLimits): string[] | null {
+  if (text.length > limits.maxBytes) return null;
   const raw = text.split(/\r\n|\n|\r/);
   const lines: string[] = [];
   for (const line of raw) {
     if ((line.startsWith(" ") || line.startsWith("\t")) && lines.length) lines[lines.length - 1] += line.slice(1);
     else if (line.length) lines.push(line);
-    if (lines.length > ICS_MAX_LINES) return null;
+    if (lines.length > limits.maxLines) return null;
   }
   return lines;
 }
@@ -133,9 +141,9 @@ export function parseProp(line: string): IcsProp | null {
   return { name, params, value: line.slice(i + 1) };
 }
 
-/** The component tree; null when BEGIN/END don't pair or it nests too deep. */
-export function parseComponents(text: string): IcsComponent[] | null {
-  const lines = contentLines(text);
+/** The component tree; null when BEGIN/END don't pair, it nests too deep or it's past `limits` (an invitation's by default). */
+export function parseComponents(text: string, limits: IcsLimits = INVITATION_LIMITS): IcsComponent[] | null {
+  const lines = contentLines(text, limits);
   if (!lines) return null;
   const root: IcsComponent = { name: "", props: [], children: [] };
   const stack: IcsComponent[] = [root];
@@ -180,7 +188,8 @@ function mailtoAddress(v: string): string | null {
   return email && !/[\s,;<>"\u0000-\u001f]/.test(email) ? email : null;
 }
 
-function person(p: IcsProp): IcsPerson {
+/** An ORGANIZER's or ATTENDEE's address (one `mailto:` address, decoded, lower case) and CN. */
+export function icsPerson(p: IcsProp): IcsPerson {
   const cn = param(p, "CN")?.trim();
   return { email: mailtoAddress(p.value.trim()), name: cn ? cn : null };
 }
@@ -402,9 +411,9 @@ function eventOf(c: IcsComponent, zones: ReadonlyMap<string, IcsComponent>, time
     location: text("LOCATION"),
     status: text("STATUS")?.toUpperCase() ?? null,
     repeats: rule && FREQS.has(rule.FREQ ?? "") ? { freq: rule.FREQ as "DAILY", interval: Number.isInteger(interval) && interval > 0 ? interval : 1 } : null,
-    organizer: organizers[0] ? person(organizers[0]) : null,
+    organizer: organizers[0] ? icsPerson(organizers[0]) : null,
     organizers: organizers.length,
-    attendees: c.props.filter((p) => p.name === "ATTENDEE").map((p) => ({ ...person(p), partstat: (param(p, "PARTSTAT") ?? "NEEDS-ACTION").toUpperCase(), prop: p })),
+    attendees: c.props.filter((p) => p.name === "ATTENDEE").map((p) => ({ ...icsPerson(p), partstat: (param(p, "PARTSTAT") ?? "NEEDS-ACTION").toUpperCase(), prop: p })),
     component: c,
   };
 }

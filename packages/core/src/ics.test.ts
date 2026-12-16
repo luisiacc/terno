@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { durationMs, ICS_MAX_BYTES, ICS_MAX_LINES, parseInvitation, parseProp, unescapeText, vtimezoneOffset } from "./ics";
+import { durationMs, ICS_MAX_BYTES, ICS_MAX_LINES, icsPerson, parseComponents, parseInvitation, parseProp, unescapeText, vtimezoneOffset } from "./ics";
 import { GOOGLE_INVITE, ICLOUD_INVITE, invite, OUTLOOK_INVITE } from "./ics-fixtures";
 
 describe("content lines", () => {
@@ -23,6 +23,19 @@ describe("content lines", () => {
   });
 
   it("takes LF-only text", () => expect(parseInvitation(ICLOUD_INVITE.replace(/\r\n/g, "\n"))?.uid).toBe("9F1C2B3A-1111-4C3D-9E8F-0A1B2C3D4E5F"));
+
+  it("plan 475: a calendar file's import reads past an invitation's caps only when it asks to", () => {
+    const events = Array.from({ length: ICS_MAX_LINES }, (_, i) => `BEGIN:VEVENT\r\nUID:${i}\r\nEND:VEVENT`).join("\r\n");
+    const file = `BEGIN:VCALENDAR\r\n${events}\r\nEND:VCALENDAR\r\n`;
+    expect(parseComponents(file)).toBeNull();
+    expect(parseComponents(file, { maxBytes: 4 * ICS_MAX_BYTES, maxLines: 4 * ICS_MAX_LINES })?.[0]?.children).toHaveLength(ICS_MAX_LINES);
+    expect(parseComponents(file, { maxBytes: 1024, maxLines: 4 * ICS_MAX_LINES })).toBeNull();
+  });
+
+  it("plan 475: icsPerson reads an ORGANIZER or ATTENDEE as the invitation does", () => {
+    expect(icsPerson(parseProp('ATTENDEE;CN="Ruiz, Ana":mailto:Team%2BPlanning@X.org')!)).toEqual({ email: "team+planning@x.org", name: "Ruiz, Ana" });
+    expect(icsPerson(parseProp("ORGANIZER:urn:uuid:1")!)).toEqual({ email: null, name: null });
+  });
 });
 
 describe("an invitation", () => {
