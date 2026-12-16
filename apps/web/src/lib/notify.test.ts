@@ -176,6 +176,27 @@ describe("plan 335: a code's notice in the page", () => {
       setApp({ settings: null as never });
     }
   });
+
+  it("an event's alert shows in a visible tab too (nothing in the page says it); new mail there doesn't (Astra round 2 #9)", () => {
+    const g = globalThis as Record<string, unknown>;
+    const before = g.Notification;
+    g.Notification = FakeNotification;
+    FakeNotification.made = [];
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    setApp({ settings: { notifications: true } as never });
+    try {
+      startAttention();
+      const notify = fake.events.notify!;
+      notify({ id: "mail-1", kind: "mail", count: 1, threadId: 5, senders: ["Ana"], senderCount: 1, subject: "Hi", snippet: "" });
+      expect(FakeNotification.made).toEqual([]);
+      notify({ id: "event-1", kind: "event", count: 1, threadId: -3, senders: [], senderCount: 0, subject: "Design review", snippet: "", startsAt: Date.now() + 600_000, allDay: false });
+      expect(FakeNotification.made.map((n) => n.title)).toEqual(["Design review"]);
+    } finally {
+      g.Notification = before;
+      delete (document as { visibilityState?: unknown }).visibilityState;
+      setApp({ settings: null as never });
+    }
+  });
 });
 
 describe("plan 343: the page after paying for Pro brings Terno forward (terno://pro)", () => {

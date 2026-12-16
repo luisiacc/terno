@@ -135,10 +135,10 @@ async function calendarsRead(): Promise<void> {
 }
 
 /** A new event in the inspector: from a span dragged on the grid, a day clicked in Month, or `c` (the next hour today). */
-export async function newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }): Promise<void> {
+export async function newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId"> = {}): Promise<boolean> {
   await calendarsRead();
   const calendarId = defaultCalendarId();
-  if (calendarId === null) return void snack.error(t("calendar.noCalendar"));
+  if (calendarId === null) return (snack.error(t("calendar.noCalendar")), false);
   const now = Date.now();
   const anchor = useCalendar.getState().anchor;
   const base = dayStart(now) === dayStart(anchor) || !span ? now : anchor;
@@ -150,8 +150,18 @@ export async function newEvent(span?: { startMs: number; endMs: number; allDay?:
     ? { calendarId, title: "", start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) }, allDay: true }
     : { calendarId, title: "", start: { kind: "zoned", local: wallOf(startMs), zone }, end: { kind: "zoned", local: wallOf(endMs), zone }, allDay: false };
   calendar.select(null);
-  useEditing.setState({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, session: ++sessions }, scopeAsk: null });
+  // (a new event from an email is made with its title and link at once: Astra round 2 #5)
+  useEditing.setState({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, session: ++sessions }, scopeAsk: null });
+  return true;
 }
+
+// a space that doesn't show the open event's calendar: what was typed is saved and the inspector goes (Astra round 2 #5)
+useApp.subscribe((s, prev) => {
+  if (s.spaceId === prev.spaceId) return;
+  const e = useEditing.getState().editing;
+  const cal = e && useCalendar.getState().state.calendars.find((c) => c.id === e.draft.calendarId);
+  if (cal && !inScope(cal, windowAccounts())) void leaveEditing();
+});
 
 export function closeEditing(): void {
   useEditing.setState({ editing: null, scopeAsk: null });
@@ -165,10 +175,14 @@ export function closeEditing(): void {
 export async function leaveEditing(): Promise<void> {
   const at = useEditing.getState().editing;
   if (!at) return;
-  const saved = await saveEditing();
-  const { editing, scopeAsk } = useEditing.getState();
-  if (editing?.session !== at.session || scopeAsk) return;
-  if (saved || (!editing.event && !editing.draft.title.trim())) closeEditing();
+  // what's typed while a save is out is saved too before it closes (Astra round 2 #4); each round saves what was there
+  for (let round = 0; round < 5; round++) {
+    const saved = await saveEditing();
+    const { editing, scopeAsk } = useEditing.getState();
+    if (editing?.session !== at.session || scopeAsk) return;
+    if (!saved && (editing.event || editing.draft.title.trim())) return;
+    if (!unsaved(editing)) return closeEditing();
+  }
 }
 
 /** An Undo that takes a change back as the backend kept it (the event and its occurrences exactly as they were). */
@@ -188,37 +202,53 @@ function undoToken(token: string | null) {
  */
 let saving: Promise<unknown> = Promise.resolve();
 
+/** What each opening last saved (its event and occurrence): a save queued behind it goes on from there. */
+const savedIn = new Map<number, Pick<Editing, "event" | "occurrenceKey" | "recurring">>();
+
 /**
  * Saves one after another (Astra review #5): Enter then a blur before the answer would otherwise both save a new event
- * without an id, and make it twice. Each reads the inspector as it is when its turn comes (the id the one before made).
+ * without an id, and make it twice. Each is the opening and the draft as they were when it was asked for (Astra round 2
+ * #3: another event opened meanwhile is never the one saved), on the id an earlier save of that opening made.
  */
 export function saveEditing(scope?: CalendarScope): Promise<boolean> {
-  const run = saving.then(() => saveNow(scope));
+  const asked = useEditing.getState().editing;
+  if (!asked) return Promise.resolve(false);
+  const run = saving.then(() => saveNow(asked, scope));
   saving = run.catch(() => {});
   return run;
 }
 
 const sameDraft = (a: CalendarEventDraft, b: CalendarEventDraft) => JSON.stringify(a) === JSON.stringify(b);
+const trimmed = (d: CalendarEventDraft): CalendarEventDraft => ({ ...d, title: d.title.trim() });
 
-async function saveNow(scope?: CalendarScope): Promise<boolean> {
-  const { editing } = useEditing.getState();
-  if (!editing) return false;
-  const draft = { ...editing.draft, title: editing.draft.title.trim() };
+/** What the inspector holds that isn't saved yet (a new event: only once it has a title). */
+const unsaved = (e: Editing) => (e.event ? !sameDraft(trimmed(e.draft), draftOf(e.event)) : e.draft.title.trim() !== "");
+
+async function saveNow(asked: Editing, scope?: CalendarScope): Promise<boolean> {
+  const live = useEditing.getState().editing;
+  const here = live?.session === asked.session;
+  // the opening as its last save left it (the id it made), with the draft this save was asked for
+  const editing: Editing = { ...asked, ...(here ? { event: live.event, occurrenceKey: live.occurrenceKey, recurring: live.recurring } : savedIn.get(asked.session)), draft: asked.draft };
+  const draft = trimmed(editing.draft);
   if (!editing.event && !draft.title) return false;
   // nothing changed (a blur, Enter again): nothing to save, nothing to ask
   if (editing.event && sameDraft(draft, draftOf(editing.event))) return true;
   if (editing.recurring && editing.event && !scope) {
-    useEditing.setState({ scopeAsk: { action: "save" } });
+    // which occurrences can only be asked of the opening that shows
+    if (here) useEditing.setState({ scopeAsk: { action: "save" } });
     return false;
   }
   try {
     const before = editing.event;
     const { event: saved, undo: token, occurrenceKey } = await client.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
     // the same opening: what was saved is the event now (its id, its occurrence in its new times); what was typed meanwhile stays
+    const after = { event: saved, occurrenceKey: saved.recurrenceId !== "" ? null : occurrenceKey, recurring: saved.rrule !== null || saved.recurrenceId !== "" };
+    savedIn.set(editing.session, after);
+    if (savedIn.size > 20) savedIn.delete(savedIn.keys().next().value!);
     useEditing.setState((s) => {
-      if (s.editing?.session !== editing.session) return { scopeAsk: null };
+      if (s.editing?.session !== editing.session) return {};
       const typed = s.editing.draft !== editing.draft;
-      return { scopeAsk: null, editing: { ...s.editing, event: saved, occurrenceKey: saved.recurrenceId !== "" ? null : occurrenceKey, recurring: saved.rrule !== null || saved.recurrenceId !== "", draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
+      return { scopeAsk: null, editing: { ...s.editing, ...after, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
     });
     const undo = undoToken(token);
     snack(t(before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), { action: { label: t("common.undo"), undo } });
