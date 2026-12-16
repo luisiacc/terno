@@ -2241,12 +2241,13 @@ CREATE TABLE invitation_events (
   // later a provider's), their events (a single event, a series' master, an override by RECURRENCE-ID; times as written,
   // JSON the store checks), and the instances a range reads: derived, rebuilt from the events. A short instance (24 hours
   // or less) is found by its start, a long one by its end, so a week's read is two bounded index scans. New tables: shape
-  // only; `source`, `status`, `answer` and `access` are descriptive (plan 267: no CHECK lists), booleans are checked.
+  // only; `source`, `status`, `answer` and `access` are descriptive (plan 267: no CHECK lists), booleans are checked. A
+  // removed account leaves its Terno calendar, unbound, with every event (they exist nowhere else: Astra review #1).
   { version: 102, name: "The calendar (plan 475)", sql: `
 CREATE TABLE cal_calendars (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   sync_id TEXT NOT NULL UNIQUE,
-  account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
   source TEXT NOT NULL,
   remote_id TEXT,
   name TEXT NOT NULL,

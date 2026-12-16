@@ -198,9 +198,10 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "invitation_events", key: ["account_id", "uid", "recurrence_id"], indexes: fk("account_id") },
   // plan 475: the calendar, empty until Calendar is turned on (then a calendar's events and their instances; a short
   // instance by its start's UTC day, `day`, a long one apart: the memory indexes are equality maps)
-  { name: "cal_calendars", key: ["id"], autoId: true, indexes: fk("account_id") },
-  { name: "cal_events", key: ["id"], autoId: true, indexes: { ...fk("calendar_id"), ...fk("source_message_id"), key: ["calendar_id", "uid", "recurrence_id"], uid: ["calendar_id", "uid"], series: { columns: [], where: (r) => r.rrule != null } } },
-  { name: "cal_instances", key: ["event_id", "occurrence_key"], indexes: { ...fk("event_id"), day: { columns: ["day"], where: (r) => r.long === 0 }, long: { columns: ["long"], where: (r) => r.long === 1 } } },
+  // (on demand: loaded the first time the calendar is used, never while Calendar is off)
+  { name: "cal_calendars", key: ["id"], autoId: true, onDemand: true, indexes: fk("account_id") },
+  { name: "cal_events", key: ["id"], autoId: true, onDemand: true, indexes: { ...fk("calendar_id"), ...fk("source_message_id"), key: ["calendar_id", "uid", "recurrence_id"], uid: ["calendar_id", "uid"], series: { columns: [], where: (r) => r.rrule != null } } },
+  { name: "cal_instances", key: ["event_id", "occurrence_key"], onDemand: true, indexes: { ...fk("event_id"), day: { columns: ["day"], where: (r) => r.long === 0 }, long: { columns: ["long"], where: (r) => r.long === 1 } } },
   // plan 282: one row per put-away conversation (a week's worth); the kept senders by category
   { name: "placements", early: true, key: ["thread_id"], indexes: { ...fk("thread_id") } },
   { name: "cls_kept_senders", early: true, key: ["category_id", "sender"], indexes: { ...fk("category_id") } },
@@ -282,7 +283,8 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("reminders", "thread_id", "threads"),
   c("pins", "thread_id", "threads"),
   c("invitation_events", "account_id", "accounts"),
-  c("cal_calendars", "account_id", "accounts"),
+  // a removed account leaves its Terno calendar, unbound, with its events (plan 475, Astra review #1)
+  { table: "cal_calendars", column: "account_id", parent: "accounts", onDelete: "setNull" },
   c("cal_events", "calendar_id", "cal_calendars"),
   c("cal_instances", "event_id", "cal_events"),
   { table: "cal_events", column: "source_message_id", parent: "messages", onDelete: "setNull" },
@@ -698,7 +700,9 @@ export async function idbExists(factory: IDBFactory, name: string): Promise<bool
 const idbKey = (t: Table, key: Key): IDBValidKey => (t.spec.key.length === 1 ? (key as IDBValidKey) : (JSON.parse(key as string) as IDBValidKey));
 
 export const EARLY_TABLES = PERSISTED.filter((t) => !t.lazy && t.early).map((t) => t.name);
-export const LATE_TABLES = PERSISTED.filter((t) => !t.lazy && !t.early).map((t) => t.name);
+export const LATE_TABLES = PERSISTED.filter((t) => !t.lazy && !t.early && !t.onDemand).map((t) => t.name);
+/** plan 475: loaded whole on first use (`IdbMailStore.calendarLoaded`) */
+export const ON_DEMAND_TABLES = PERSISTED.filter((t) => t.onDemand).map((t) => t.name);
 
 type Snapshot = {
   tables: Map<string, Row[]>;

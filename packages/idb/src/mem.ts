@@ -20,6 +20,11 @@ export interface TableSpec {
   autoId?: boolean;
   /** not loaded on open: rows enter memory when read for a command or written by one (message bodies) */
   lazy?: boolean;
+  /**
+   * plan 475: not loaded on open, but whole (indexes and all) the first time its feature is used: the calendar's, which
+   * nothing reads while Calendar is off (Astra review #10)
+   */
+  onDemand?: boolean;
   /** columns whose highest value is kept (sequence numbers) */
   track?: readonly string[];
   /**
