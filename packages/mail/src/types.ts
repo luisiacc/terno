@@ -600,7 +600,7 @@ export interface ProviderRegistry {
   readonly gmailTokens?: GmailTokenBroker;
   create(ctx: ProviderContext): MailProvider;
   verifyImap(config: ImapAccountConfig, password: string): Promise<void>;
-  connectGmail(options: { clientId: string; clientSecret: string | null; openExternal: (url: string) => Promise<void>; signal?: AbortSignal; fetch: typeof fetch; google?: Pick<AccountRequests, "request">; loginHint?: string; scopes?: string[]; allowOmittedRefreshToken?: boolean }): Promise<GmailConnectResult>;
+  connectGmail(options: { clientId: string; clientSecret: string | null; openExternal: (url: string) => Promise<void>; signal?: AbortSignal; fetch: typeof fetch; google?: Pick<AccountRequests, "request">; loginHint?: string; calendar?: boolean; allowOmittedRefreshToken?: boolean }): Promise<GmailConnectResult>;
   /** Cold proof is optional: custom registries without it must refuse omitted renewal credentials. */
   beginGmailRenewal?(options: GmailRenewalOptions): Promise<GmailRenewalProof>;
   /** plan 125: withdraw a removed account's Google grant (desktop only: the endpoint has no CORS; absent in test and

@@ -3,13 +3,15 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { connectGmail } from "./gmail";
-import { GMAIL_SCOPES } from "./gmail-api";
+import { GMAIL_SCOPES, GOOGLE_CALENDAR_SCOPES } from "./gmail-api";
 
 /**
  * Plan 258: Terno asks Google for exactly these, in every build. Google's verification rejected the contacts scopes,
  * so a new permission is a decision (and a new verification), never a side effect of a feature.
  */
 const EXPECTED = ["openid", "email", "profile", "https://www.googleapis.com/auth/gmail.modify"];
+/** Plan 475: what connecting a calendar adds, asked only then, never by a mail sign-in. */
+const CALENDAR = ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 function sources(dir: string, out: string[] = []): string[] {
@@ -27,20 +29,30 @@ describe("the Google scopes Terno asks for (plan 258)", () => {
     expect(GMAIL_SCOPES).toEqual(EXPECTED);
   });
 
-  it("are what the desktop consent asks for", async () => {
+  async function consentAsks(calendar?: boolean): Promise<string | null> {
     let asked: string | null = null;
     const result = connectGmail({
       clientId: "synthetic-client",
       clientSecret: null,
       fetch: () => Promise.reject(new Error("no network in this test")),
       timeoutMs: 2000,
+      calendar,
       openExternal: async (url) => {
         asked = new URL(url).searchParams.get("scope");
         throw new Error("stop at the consent screen");
       },
     });
     await expect(result).rejects.toThrow();
-    expect(asked).toBe(EXPECTED.join(" "));
+    return asked;
+  }
+
+  it("are what the desktop consent asks for", async () => {
+    expect(await consentAsks()).toBe(EXPECTED.join(" "));
+  });
+
+  it("connecting a calendar adds exactly calendar.events and the calendar list, read-only (plan 475)", async () => {
+    expect(GOOGLE_CALENDAR_SCOPES).toEqual(CALENDAR);
+    expect(await consentAsks(true)).toBe([...EXPECTED, ...CALENDAR].join(" "));
   });
 
   it("no shipped source names another Google API permission", () => {
@@ -57,7 +69,10 @@ describe("the Google scopes Terno asks for (plan 258)", () => {
       }
     }
     // each other one, with the files naming it
-    expect([...found].filter(([scope]) => scope !== EXPECTED[3])).toEqual([]);
+    const allowed = new Set([EXPECTED[3]!, ...CALENDAR]);
+    expect([...found].filter(([scope]) => !allowed.has(scope))).toEqual([]);
     expect(found.has(EXPECTED[3]!)).toBe(true);
+    // the calendar's are named once, beside mail's, so no feature asks for them on its own
+    for (const scope of CALENDAR) expect(found.get(scope)).toEqual(["packages/mail/src/gmail-api.ts"]);
   });
 });

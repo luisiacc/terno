@@ -5,7 +5,7 @@ import { signInLog } from "./login-log";
 import { idTokenOf, validTokenResponse } from "./oauth-flow";
 import { openWithin, pkce, type OpenCodeReceiver } from "./oauth-receiver";
 import { readGoogleIdentity, withGoogleSignIn } from "./gmail-web";
-import { GMAIL_SCOPES as SCOPES, GOOGLE_ENDPOINTS, type GmailEndpoints } from "./gmail-api";
+import { GMAIL_SCOPES as SCOPES, GOOGLE_CALENDAR_SCOPES, GOOGLE_ENDPOINTS, type GmailEndpoints } from "./gmail-api";
 import { ProviderError, type GmailConnectResult, type AccountRequests } from "./types";
 
 export interface GmailSignInOptions {
@@ -21,6 +21,8 @@ export interface GmailSignInOptions {
   loginHint?: string;
   /** Only an existing-account caller that will prove the stored grant may accept true wire omission. */
   allowOmittedRefreshToken?: boolean;
+  /** plan 475: ask for the calendar too (GOOGLE_CALENDAR_SCOPES); what was granted is the caller's to check */
+  calendar?: boolean;
   /** plan 320: Terno's one-time value for this sign-in, so its ID token proves this install's own sign-in to Terno */
   nonce?: string;
 }
@@ -32,8 +34,8 @@ export interface GmailSignInOptions {
 export async function connectGmailWith(options: GmailSignInOptions, open: OpenCodeReceiver): Promise<GmailConnectResult> {
   return withGoogleSignIn({ fetch: options.fetch, google: options.google, signal: options.signal, timeoutMs: options.timeoutMs ?? 300_000 }, async (flow) => {
     const ep = { ...GOOGLE_ENDPOINTS, ...options.endpoints };
-    // plan 258: always exactly these, in every build
-    const requestedScopes = [...SCOPES];
+    // plan 258: always exactly these, in every build (plan 475: with the calendar's when connecting one)
+    const requestedScopes = options.calendar ? [...SCOPES, ...GOOGLE_CALENDAR_SCOPES] : [...SCOPES];
     const { verifier, challenge, state } = await flow.wait(pkce());
     const invalid = () => new ProviderError(L("errors.google.invalidResponse"), false);
     const receiver = await openWithin(open, {

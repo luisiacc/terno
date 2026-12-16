@@ -32,6 +32,11 @@ export const GOOGLE_ENDPOINTS: GmailEndpoints = {
 };
 
 export const GMAIL_SCOPES = ["openid", "email", "profile", "https://www.googleapis.com/auth/gmail.modify"];
+/**
+ * Plan 475: what connecting a calendar adds to GMAIL_SCOPES (installed apps have no incremental consent, so it's one
+ * consent for both). `calendar.events` can't list calendars; the list's read-only scope is narrower than `calendar`.
+ */
+export const GOOGLE_CALENDAR_SCOPES = ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
 
 /** base64url without Buffer (the Gmail API's raw messages) */
 export function toBase64url(bytes: Uint8Array): string {
