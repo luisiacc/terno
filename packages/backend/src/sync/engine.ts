@@ -1889,6 +1889,8 @@ export class RecordsEngine implements SendsLink {
         const res = await t.call("records/push", { epoch: this.host.epoch, records: wire }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
         if (res.ok) {
           for (const done of finish) await done(res.value.seq);
+          // Calendar may have stopped before it could record supersession. Replay the same version.
+          if (finish.length && this.halted) return;
           await this.host.store.outbox.ack(this.host.acct, sent.map((e) => ({ kind: e.kind, key: e.key, version: e.version })));
           this.noteSeq(res.value.seq, writtenOf(res.value));
           this.retryMs = PUSH_RETRY_MS;

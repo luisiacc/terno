@@ -1060,6 +1060,17 @@ describe("plan 348's code review: Devices", () => {
 });
 
 describe("plan 475 stage 5: the Terno calendar's records on an engine of their own", () => {
+  it("recovery retries Calendar startup on refresh after a failed retirement", async () => {
+    const lane = memoryCalendar({ on: false });
+    const { n } = await paired({}, { n: lane.calendar });
+    lane.state.on = true;
+    vi.spyOn(lane.calendar, "running").mockImplementationOnce(async () => { throw new Error("disk full"); });
+    await expect(n.devices.calendarChanged()).rejects.toThrow("disk full");
+    expect(n.devices.calendarRecords()).toBeNull();
+    await n.devices.refresh();
+    await vi.waitFor(() => expect(lane.state.pulls).toBeGreaterThan(0));
+  });
+
   it("Codex revision 6: Calendar off here, an event changed on another device, on again with mail syncing all along: the change arrives", async () => {
     const oCal = memoryCalendar();
     const nCal = memoryCalendar({ on: false });

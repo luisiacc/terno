@@ -1539,7 +1539,10 @@ export class CalendarService {
 
   /** The invitation components the user deleted (or a cancellation named before its event came), with their revisions. */
   private async dismissed(): Promise<Record<string, Gone>> {
-    return (await this.host.store.settings.get<Record<string, Gone>>(DISMISSED_KEY, {})) ?? {};
+    const all = (await this.host.store.settings.get<Record<string, Gone>>(DISMISSED_KEY, {})) ?? {};
+    // JSON encodes the missing-DTSTAMP sentinel as null. Restore it before ordering or filtering revisions.
+    for (const g of Object.values(all)) if (g?.stampMs === null) g.stampMs = -Infinity;
+    return all;
   }
 
   /**
