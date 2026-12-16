@@ -71,8 +71,8 @@ describe("the Calendar tab, only while shown (Astra's review of stage 5's phone 
   it("Day's now line ticks once a minute on today while shown; past midnight, or behind other apps, nothing ticks", () => {
     vi.setSystemTime(new Date(2027, 2, 4, 23, 58, 30));
     const lines: (number | null)[] = [];
-    function Line({ day }: { day: number }) {
-      lines.push(useNowLine(day));
+    function Line({ day, today = DAY }: { day: number; today?: number }) {
+      lines.push(useNowLine(day, today));
       return null;
     }
     act(() => root.render(createElement(Line, { day: DAY })));
@@ -84,11 +84,29 @@ describe("the Calendar tab, only while shown (Astra's review of stage 5's phone 
     expect(lines.at(-1)).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
     // today again (the strip moved), then the app behind others: no timer
-    act(() => root.render(createElement(Line, { day: DAY + 86_400_000 })));
+    act(() => root.render(createElement(Line, { day: DAY + 86_400_000, today: DAY + 86_400_000 })));
     expect(vi.getTimerCount()).toBe(1);
     h.shown = false;
-    act(() => root.render(createElement(Line, { day: DAY + 86_400_000 })));
+    act(() => root.render(createElement(Line, { day: DAY + 86_400_000, today: DAY + 86_400_000 })));
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("Day showing tomorrow over midnight: once the strip's today moves to it, its line shows and ticks (Astra's verification of the phone tab's fixes, #8)", () => {
+    vi.setSystemTime(new Date(2027, 2, 4, 23, 59, 30));
+    const TOMORROW = DAY + 86_400_000;
+    const lines: (number | null)[] = [];
+    function Line({ today }: { today: number }) {
+      lines.push(useNowLine(TOMORROW, today));
+      return null;
+    }
+    act(() => root.render(createElement(Line, { today: DAY })));
+    expect(lines.at(-1)).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    // midnight: the strip's today (its own timer, not here) is the day shown
+    vi.setSystemTime(new Date(2027, 2, 5, 0, 0, 1));
+    act(() => root.render(createElement(Line, { today: TOMORROW })));
+    expect(lines.at(-1)).toBeCloseTo(1 / 60);
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it("the strip's Today waits for midnight only while shown", () => {

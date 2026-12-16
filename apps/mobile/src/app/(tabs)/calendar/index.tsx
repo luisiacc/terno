@@ -104,7 +104,7 @@ export default function CalendarScreen() {
         {view === "list" ? (
           <Agenda days={listDays(anchor)} instances={shown.instances} calendars={calendars} accounts={accounts} today={today} loaded={shown.fromMs !== null} onOpen={(i) => void opened(i)} />
         ) : (
-          <DayHours day={anchor} instances={shown.instances} calendars={calendars} accounts={accounts} onOpen={(i) => void opened(i)} onNew={(span) => void made(span)} onSwipe={(dir) => calendar.engine.goTo(swiped("day", anchor, dir))} />
+          <DayHours day={anchor} today={today} instances={shown.instances} calendars={calendars} accounts={accounts} onOpen={(i) => void opened(i)} onNew={(span) => void made(span)} onSwipe={(dir) => calendar.engine.goTo(swiped("day", anchor, dir))} />
         )}
       </View>
     </>
@@ -225,14 +225,14 @@ function AgendaItem({ row, today, calendars, accounts, onOpen }: { row: AgendaRo
   );
 }
 
-function DayHours({ day, instances, calendars, accounts, onOpen, onNew, onSwipe }: { day: number; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[]; onOpen: (i: CalendarInstance) => void; onNew: (span: { startMs: number; endMs: number }) => void; onSwipe: (direction: 1 | -1) => void }) {
+function DayHours({ day, today, instances, calendars, accounts, onOpen, onNew, onSwipe }: { day: number; today: number; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[]; onOpen: (i: CalendarInstance) => void; onNew: (span: { startMs: number; endMs: number }) => void; onSwipe: (direction: 1 | -1) => void }) {
   const p = usePalette();
   const pan = useSwipe(onSwipe);
   const [width, setWidth] = useState(0);
   const band = useMemo(() => onDay(instances, day).filter(inBand), [instances, day]);
   const items = useMemo(() => dayLayout(instances, day, 20), [instances, day]);
   // a minute's tick is enough for the now line, and only while Day shows today, shown
-  const line = useNowLine(day);
+  const line = useNowLine(day, today);
   // opens on the morning, or an hour before now today
   const scroll = useRef<ScrollViewInstance>(null);
   useEffect(() => {

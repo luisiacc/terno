@@ -39,8 +39,12 @@ export function nextTick(day: number, now: number): number | null {
   return Math.min(60_000 - (now % 60_000), addDays(day, 1) - now);
 }
 
-/** Day's now line on `day` (minutes into it; null on another day), moving once a minute while shown and only on today. */
-export function useNowLine(day: number): number | null {
+/**
+ * Day's now line on `day` (minutes into it; null on another day), moving once a minute while shown and only on today.
+ * `today` is the strip's (moved at midnight): a day shown that becomes today then gets its line (Astra's verification of
+ * the phone tab's fixes, #8).
+ */
+export function useNowLine(day: number, today: number): number | null {
   const shown = useShown();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -55,6 +59,6 @@ export function useNowLine(day: number): number | null {
     };
     tick();
     return () => clearTimeout(timer);
-  }, [day, shown]);
+  }, [day, today, shown]);
   return nowMinutes(day, now);
 }
