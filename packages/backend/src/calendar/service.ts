@@ -823,7 +823,8 @@ export class CalendarService {
     const sender = await this.senderOf(cal);
     const head = headOf(family) ?? e;
     const ours = sender !== null && (head.organizer === null || head.organizer.toLowerCase() === sender.email.toLowerCase());
-    const parts = ours ? (sentOf(head.detail)?.parts ?? []) : [];
+    const sent = ours ? sentOf(head.detail) : null;
+    const parts = sent?.parts ?? [];
     const delivered = await this.deliveries(parts);
     const delivery = overall(parts, delivered);
     const state = ours ? inviteState(family, delivery) : null;
@@ -846,7 +847,7 @@ export class CalendarService {
       busy: e.busy,
       organizer: e.organizer,
       attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer })) : [],
-      invites: state ? { state, from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
+      invites: state ? { state, sentTo: sent?.to ?? [], from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
       canInvite: ours && writable(cal),
       alerts: alertsOf(e.detail.alerts),
       sourceMessageId: source ? e.sourceMessageId : null,

@@ -709,7 +709,7 @@ describe("as organizer (plan 475 stage 6)", () => {
     const alerted = await t.save({ id: e.id, draft: await t.draft({ guests: guests.slice(0, 2), alerts: [10] }) });
     expect(alerted.invites).toMatchObject({ state: "sending" });
     const moved = await t.save({ id: e.id, draft: await t.draft({ guests: [guests[0]!, { email: "cleo@example.org", name: "Cleo" }], start: { kind: "zoned", local: "2027-01-05T11:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-05T12:00", zone: "Europe/Madrid" } }) });
-    expect(moved.invites).toMatchObject({ state: "changed" });
+    expect(moved.invites).toMatchObject({ state: "changed", sentTo: ["ana@example.org", "ben@example.org"] });
     expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 2 });
     const [, cancel, update] = await sends(t);
     expect(cancel).toMatchObject({ to: [{ email: "ben@example.org" }], subject: "Cancelled: Design review", calendar: { method: "CANCEL" } });

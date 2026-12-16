@@ -75,6 +75,8 @@ export type CalendarInviteState = "unsent" | "changed" | "sent" | "sending" | "f
 
 export interface CalendarInvites {
   state: CalendarInviteState;
+  /** Recipients of the last invitation, before any unsent changes. */
+  sentTo: string[];
   /** the address invitations go from (the calendar's account); null: no account sends them (nothing can be sent) */
   from: string | null;
   /** what the editor shows of the event and its guests: a send names it, and is refused when it changed since */

@@ -45,7 +45,7 @@ export function Inspector() {
   // opened from the keyboard (Enter on an event): the caret goes into it, to its title (its × when it can't be changed)
   useEffect(() => {
     if (!editing?.keyboard) return;
-    (titleRef.current && !titleRef.current.disabled ? titleRef.current : closeRef.current)?.focus();
+    (titleRef.current && !titleRef.current.readOnly ? titleRef.current : closeRef.current)?.focus();
   }, [editing?.session]);
   // a question asked here (which occurrences, tell the guests) takes the focus to its first answer
   useEffect(() => {
@@ -105,7 +105,7 @@ export function Inspector() {
         <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2>
         <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
         {scopeAsk?.action === "tell" && (
           <div ref={askRef} role="group" aria-label={t("calendar.invites.tellQuestion")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-tell">
             <span>{t("calendar.invites.tellQuestion")}</span>
@@ -158,7 +158,7 @@ export function Inspector() {
           aria-label={t("calendar.field.title")}
           placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
           data-testid="calendar-title"
-          disabled={!writable}
+          readOnly={!writable}
           value={draft.title}
           onChange={(e) => set({ title: e.target.value }, false)}
           onBlur={() => void saveEditing()}
@@ -171,7 +171,7 @@ export function Inspector() {
           className="h-10 text-lg font-semibold"
         />
         {/* every field on one line: its name in a column of names, its value beside it */}
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5" data-testid="calendar-fields">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="calendar-fields">
           <Field label={t("calendar.field.allDay")}>
             {(id) => <Switch id={id} checked={draft.allDay} disabled={!writable} onCheckedChange={toggleAllDay} data-testid="calendar-all-day" />}
           </Field>
@@ -220,7 +220,7 @@ export function Inspector() {
             )}
           </Field>
           <Field label={t("calendar.field.location")}>
-            {(id) => <Input id={id} disabled={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void saveEditing())} className="h-8" data-testid="calendar-location" />}
+            {(id) => <Input id={id} readOnly={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void saveEditing())} className="h-8" data-testid="calendar-location" />}
           </Field>
           {guestsShown && sender !== null && (
             <Field label={t("calendar.field.guests")} top>
@@ -228,7 +228,7 @@ export function Inspector() {
             </Field>
           )}
           <Field label={t("calendar.field.notes")} top>
-            {(id) => <Textarea id={id} disabled={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
+            {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
           </Field>
         </div>
         {event?.sourceThreadId != null && (
@@ -271,8 +271,8 @@ const guestsOf = (text: string): CalendarGuest[] =>
  */
 function Guests({ id, draft, event, accountId, onChange }: { id: string; draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[], commit: boolean) => void }) {
   const state = event?.invites?.state ?? null;
-  const told = state !== null && state !== "unsent";
-  const answers = new Map((told && event ? event.attendees : []).map((a) => [a.email.toLowerCase(), a]));
+  const told = new Set(event?.invites?.sentTo);
+  const answers = new Map((event?.attendees ?? []).filter((a) => told.has(a.email.toLowerCase())).map((a) => [a.email.toLowerCase(), a]));
   const all = draft.guests ?? [];
   const listed = all.filter((g) => answers.has(g.email.toLowerCase()));
   const added = all.filter((g) => !answers.has(g.email.toLowerCase()));
@@ -321,7 +321,7 @@ function Guests({ id, draft, event, accountId, onChange }: { id: string; draft: 
           accountId={accountId}
           others={listed.map((g) => g.email)}
           placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
       {state && event?.invites && (
