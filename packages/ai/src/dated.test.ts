@@ -138,7 +138,7 @@ describe("reading dates in mail you got (plan 204)", () => {
   });
 
   it("is frozen at its version: a change to the words is a new version", () => {
-    expect(DATED_PROMPT_VERSION).toBe(17);
+    expect(DATED_PROMPT_VERSION).toBe(18);
     const task = readDatesTask(input());
     // as the model reads it: the cached words, then the mail's arrival (plan 291)
     expect(`${task.system}\n\n${task.systemTail}`).toMatchSnapshot();
@@ -672,8 +672,8 @@ describe("reading dates in mail you got (plan 204)", () => {
   });
 
   it("a small window holds the whole conversation with the server: a bad answer and its repair still fit", async () => {
-    // v12's words (an ask, a Plan's window, an alert's words and deadline, a move's time and words, cold outreach, offers, a failed payment, the open items' days, a time in another zone, a newsletter's listing, a group's required act, "before" a day, soft days, a replaced promise, AutoPay, invitations, a meeting's start, a zone with the reader's clock; v13: a replaced promise, a statement's balance, the fix, the reader's choice, what asks, an RSVP's event, no identifiers; v14: the stake, the object, travel, a confirmation, an alert's step, a wish, a same-day move; v15: a scam no item, the reader's own unsubmitted draft; v16: renewals by themselves, the stake as a condition, a relayed ask, two asks, an event's last day, a hotel's check-in) need a little over 9,200 (v15 8,800, v14 8,400, v13 7,200, v12 6,100, v11 5,800, v10 4,700, v9 4,200, v8 3,700), past the 5,500 the app warns below for the filter: a window between them reads only the mail's first 200 tokens. A window that holds them with a bad answer and its repair
-    const window = 9300;
+    // v12's words (an ask, a Plan's window, an alert's words and deadline, a move's time and words, cold outreach, offers, a failed payment, the open items' days, a time in another zone, a newsletter's listing, a group's required act, "before" a day, soft days, a replaced promise, AutoPay, invitations, a meeting's start, a zone with the reader's clock; v13: a replaced promise, a statement's balance, the fix, the reader's choice, what asks, an RSVP's event, no identifiers; v14: the stake, the object, travel, a confirmation, an alert's step, a wish, a same-day move; v15: a scam no item, the reader's own unsubmitted draft; v16: renewals by themselves, the stake as a condition, a relayed ask, two asks, an event's last day, a hotel's check-in; v18: a problem report as an ask) need a little over 9,400 (v16 9,200, v15 8,800, v14 8,400, v13 7,200, v12 6,100, v11 5,800, v10 4,700, v9 4,200, v8 3,700), past the 5,500 the app warns below for the filter: a window between them reads only the mail's first 200 tokens. A window that holds them with a bad answer and its repair
+    const window = 9500;
     const budget = datedBudget(window);
     const fitted = fitDates(input({ text: "word ".repeat(1200), outputTokens: budget.outputTokens }), budget.promptChars);
     const sizes: number[] = [];
