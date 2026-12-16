@@ -456,3 +456,46 @@ The root cause of 1, 2, 6 and 7: a send was recorded as one thing when it's up t
 9. **The inspector's cancel and the agent's send skipped the revision check.** Both now name the revision they read. The revision now includes whom the event was last sent to, so a send from another window since changes it.
 
 Also fixed while building these: deliveries were looked up by object identity, so a reread part was never seen as failed. They're keyed by op id now.
+
+### Astra's third look at stage 6 (2026-12-16)
+
+The per-message redesign had eight gaps. Astra reproduced each one with a probe, and all eight are fixed with tests that fail without the fix (mutation-checked). It found no regression in received invitations or mail sending.
+
+1. **What each guest was told is now per address** (`Sent.told`). An entry is written only once that guest's REQUEST is queued. It also keeps what the guest had been shown before, in case that message fails. Cancellations are grouped by what each address was shown, so a removed guest is never told about a rename that didn't reach them.
+2. **The revision includes who is still owed a cancellation.** A cancellation that failed elsewhere changes it.
+3. **A change after a partial or failed delivery reads as "changed",** so Send update is offered. The update also sends whatever didn't go. Partial alone (nothing changed) is still left to Recipient outcomes.
+4. **A reread merges field by field.** A field the user left alone follows the event; one they changed stays theirs.
+5. **A cancellation still in the outbox stays tracked when a later update is sent.** A REQUEST that a newer one replaces is no longer tracked.
+6. **The whole-event cancellation is recorded message by message,** like a send:
+   - If it fails partway, the event stays and shows as failed.
+   - Send again, or deleting again, sends only what didn't go, with the same SEQUENCE.
+   - The event is deleted once every message is queued.
+   - The reported count is the number of messages queued.
+7. **Taking a guest back off before the save that added them answers is saved.** The baseline is the guest list the opening last asked to save.
+8. **Rereads run one at a time, in the order asked.** An older "sending" answer can no longer cover a newer "failed".
+
+Stage 6 has had three review rounds, so I stopped reviewing here (the bounded-rounds rule). Anything left would only show in rare interleavings.
+
+## Stage 2 so far (2026-12-16)
+
+What's built is additive and touches nothing in mail. None of it is wired up yet.
+
+- **`calendar/google.ts`:** Google's resources mapped to the model and back. Pure.
+- **`backend/calendar/google-api.ts`:** the API client. It takes the account's tokens (borrowed) and fetch (injected).
+  - Error reasons are classified: `refused` means only the calendar permission is missing, so mail is unaffected. Quota errors carry their wait.
+  - Bodies are bounded and redirects aren't followed.
+  - Writes use `If-Match` and Terno's own event ids.
+- **`backend/calendar/google-sync.ts`:** the read-only mirror.
+  - The calendar list is read whole.
+  - Each shown calendar is read whole, then by sync token.
+  - Occurrences can arrive before their series.
+  - A deletion that carries only its id is handled (`eventByRemote`).
+  - After a 410, everything is read again, and rows Google no longer has are swept (`eventKeys`).
+  - The token is saved only once the last page is written.
+- **Still to do:**
+  - Stage 0's per-service grant (`authScope: "calendar"`) and the scope request with `login_hint`.
+  - Calendar op dispatch and recovery, for writes.
+  - When syncs run: on open, focus and wake; with a mail calendar part; and every 15 minutes for calendars with alerts.
+  - The Settings → Calendar control to connect a Google account (Dev mode until Google approves).
+  - Showing Google events in the grid. They're read-only until writes land.
+- **Owed to the owner:** a check against a real Google account.
