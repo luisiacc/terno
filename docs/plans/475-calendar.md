@@ -281,7 +281,7 @@ A third Astra pass, over the invitation and Add to Calendar work, returned 12 fi
 11. **The user's stored detail could hide the organizer's new EXDATEs.** Only notes and alerts are kept from the stored row. Everything else is the organizer's.
 12. **A calendar file was decoded in one go, under a limit that didn't match the reader's.** It decodes in attachment-sized slices, yielding between them, and both limits are 1 MiB.
 
-Known limit, unchanged: a file imported from Settings is still parsed in one step. Its size cap keeps that within a frame or two, and moving the parse onto the slicer belongs with stage 2's sync work.
+Known limit, unchanged: a file imported from Settings (up to 5 MiB) is still parsed in one step on the backend. It's a deliberate, rare act the user waits for, but a large file can hold the event loop past the slicer's budget. Moving the parse onto the slicer belongs with stage 2's sync work, which parses provider feeds the same way.
 
 ## Stage 1 as built (2026-12-16)
 
