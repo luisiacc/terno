@@ -20,6 +20,8 @@ export const timeText = (ms: number) => fmt("time", { hour: "numeric", minute: "
 /** the grid's hour labels: "9 AM" / "9:00" */
 export const hourText = (hour: number) => fmt("hour", hour12() ? { hour: "numeric", hour12: true } : { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(2027, 0, 1, hour));
 export const weekdayShort = (day: number) => fmt("wd", { weekday: "short" }).format(day).replace(/\.$/, "");
+/** a week strip's letter: "M" / "L" */
+export const weekdayNarrow = (day: number) => fmt("wdn", { weekday: "narrow" }).format(day);
 export const weekdayLong = (day: number) => fmt("wdl", { weekday: "long" }).format(day);
 export const dayNumber = (day: number) => fmt("dn", { day: "numeric" }).format(day);
 /** "Tuesday, January 5" (another year: with it) */
