@@ -583,14 +583,19 @@ export function fakeSummary(system: string, prompt: string): Wire {
   const blocks = [...prompt.matchAll(message)].map((m) => ({ label: m[1]!, text: m[2]! }));
   const last = blocks[blocks.length - 1];
   if (!last) return { summary: spanish ? "Sin texto." : "No text.", items: [] };
-  const sentences = last.text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  // the message's own lines, each its own sentences: never across a line (a sign-off ran into the signature and the quote
+  // as one "to-do" in the phone's sample mail), and nothing from the quote on
+  const lines = last.text.split("\n");
+  const quote = lines.findIndex((l) => /^\s*>/.test(l) || /^\s*(On|El)\s.+(wrote|escribió):\s*$/.test(l) || /^--\s*$/.test(l));
+  const sentences = (quote < 0 ? lines : lines.slice(0, quote)).flatMap((l) => l.split(/(?<=[.!?])\s+/)).map((s) => s.trim()).filter(Boolean);
   const pick = (test: RegExp) => sentences.find((s) => test.test(s));
   const items: Wire["items"] = [];
   const action = pick(/\b(please|need|send|must|por favor|necesito|envía|enviar)\b/i);
   const date = pick(/\b(\d{1,2}\s+(of\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|tomorrow|mañana|friday|viernes)\b/i);
   const question = pick(/\?$/);
-  // the summary leaves the reader's asks to their rows, as the prompt says (plan 478: an ask is never dropped as a repeat)
-  const told = sentences.filter((s) => s !== action && s !== question);
+  // the summary leaves what the rows say to them, as the prompt says (plan 478: an ask or a dated row is never dropped as a
+  // repeat); a line with no stop of its own (a greeting, a sign-off, a signature) isn't news
+  const told = sentences.filter((s) => s !== action && s !== question && s !== date && /[.!?]$/.test(s));
   const first = (told.length ? told : sentences).slice(0, 2).join(" ") || (spanish ? "Sin texto." : "No text.");
   if (action) items.push({ kind: "action", text: action, message: last.label, due: null, byReply: true });
   if (date && date !== action) items.push({ kind: "date", text: date, message: last.label, due: null, byReply: true });
