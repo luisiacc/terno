@@ -353,3 +353,50 @@ The MCP tools of §6.7, in `packages/mcp/src/tools/calendar.ts`. Calendar's own 
 8. **One occurrence moved to another calendar, or given its own repeat, was ignored silently.** It's refused, with the way to do it (scope all).
 9. **Email links were bare Message-IDs, and a changed occurrence lost its email.** `get_event` gives the terno:// link, and a changed occurrence keeps its series' email (in the editor too).
 10. **A time with an offset in the hour the clocks go back saved the other instant.** A time whose wall clock comes twice is stored in UTC, so the instant given is the one kept.
+
+## Stage 4 as built: Email (2026-12-16)
+
+- **Insert free times… (§6.3).** A draft command in the palette. Its page lists the free stretches of the next seven days, counted from today, in the calendars shown: weekdays 9 to 6, half an hour or more, at most twelve. A pick goes in at the caret as text and is never sent by itself. The free-time rule is shared with the agents' `find_free_time` (`@terno/calendar/free`).
+- **Add to calendar on a dated What matters item (§6.2).** It's offered in the feed's right-click menu, in the reader line's ⋯ and in the palette, for an open item that has a day, while Calendar is on. Calendar shows that day with a new event: the item's words as its title, at its time (one hour) or on its day (all day), linked to its email.
+
+### Revisions after the Astra review of stage 4's UI (2026-12-16)
+
+8 findings: 7 fixed, each with a test that fails without its fix, and 1 skipped.
+
+1. **A new event replaced an edit still open, and the edit was lost.** The open edit is saved first. If it can't be saved (a question to answer, a save that failed), it stays, and nothing new opens.
+2. **The palette's Add to calendar acted on the feed row behind the reader.** It now acts on the reader's item in hand first.
+3. **A search on Insert free times… kept "All of these".** It goes away once something is typed, and Enter inserts only the stretch found.
+4. **The page was stale after the calendar or the space changed.** It reads again on either. It also checks that Calendar is on before inserting.
+5. **A new event in the hour the clocks go back took the other instant.** The time is stored with `zonedAt` (UTC in the fold), now in `@terno/calendar/zoned`.
+6. *Skipped:* the agents' range maximum (398 days against 400). Those tools are new on this branch, so this is not a regression and not worth a change.
+7. **"This week" meant a different span on different days.** It is now seven days from today, and the page says so.
+8. **A failed read looked like no free time.** It says: "Couldn't read your calendar. Close this and try again."
+
+## Stage 6 as built: organizer invitations on IMAP (2026-12-16)
+
+- **Guests** belong to an event of the user's own in a plain IMAP account's Terno calendar.
+  - They're kept on the series, or on the single event (`detail.guests`): each address once, in lower case, never the user's own, with each guest's answer.
+  - Saving tells nobody. Someone else's invitation keeps its own guest list.
+  - A calendar of no account, or a Gmail-only one, refuses guests. It says to move the event to an email account's calendar.
+- **Send invitations / Send update** (`calendar.tellGuests`; agents need Send).
+  - Sends the whole event as one REQUEST from the account, through its outbox as a reply would go, in the mail's language.
+  - The organizer is named as chair. Guests are asked to RSVP. The user's alerts are left out.
+  - What was sent is remembered (`detail.sent`: its SEQUENCE, a print of what guests see, and to whom).
+  - SEQUENCE moves on only when what guests see changes: times, the repeat rule, deleted occurrences, title, place, notes, status. A guest added alone gets the same revision the others have.
+  - A guest taken off the list gets a CANCEL. When everything is as sent, nothing is sent.
+  - The inspector shows the state ("Not sent yet…", "Changed since it was sent.", "Sent from …") and each guest's answer once they were told.
+- **Deleting an invited event.** Deleting the whole of an event that was sent asks: "Delete and tell guests" (a CANCEL, then the delete; no Undo, since the mail goes) or "Delete only here". Deleting one occurrence is a change, and the next Send update carries it.
+- **Guests' answers.** A guest's REPLY is applied when its conversation is read (the invitations follow queue, IMAP accounts only). It counts only when all of these hold:
+  - it comes from the guest it answers for;
+  - it names the user as organizer;
+  - it isn't older than what was sent.
+- **Moving between accounts.** An event whose invitations went out doesn't move to another account's calendar: the guests' copies name the first account as organizer.
+- **Agents.**
+  - `create_event` and `update_event` take `guests` (organize).
+  - `send_invitations` sends the invitations or an update, or with `cancel` the cancellation, and deletes the event (Send).
+  - `get_event` says `invitations`: unsent, changed or sent.
+  - Refused, the agent is told the user sends them from the event, not to write a draft.
+- **Left for later:**
+  - A REPLY is applied when its conversation is read, not when it arrives. Doing it at ingest belongs with stage 2's sync work, to keep risk away from mail sync.
+  - An answer to one occurrence alone isn't kept apart.
+  - Organizer invitations from Google and Outlook calendars belong to their own stages.
