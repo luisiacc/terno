@@ -56,6 +56,24 @@ export interface CalendarAttendee {
   answer: CalendarAnswer;
 }
 
+/** Plan 475 stage 6: a guest the user invites (the editor's list). */
+export interface CalendarGuest {
+  email: string;
+  name: string | null;
+}
+
+/**
+ * Plan 475 stage 6: an event the user organizes, as its guests stand: never told (`unsent`), told but changed since
+ * (`changed`: an update to send), or told as it is (`sent`).
+ */
+export type CalendarInviteState = "unsent" | "changed" | "sent";
+
+export interface CalendarInvites {
+  state: CalendarInviteState;
+  /** the address invitations go from (the calendar's account); null: no account sends them (nothing can be sent) */
+  from: string | null;
+}
+
 export interface CalendarEventView {
   id: number;
   calendarId: number;
@@ -78,6 +96,10 @@ export interface CalendarEventView {
   busy: boolean;
   organizer: string | null;
   attendees: CalendarAttendee[];
+  /** plan 475 stage 6: the guests' state of an event the user organizes (null: no guests and nothing sent) */
+  invites: CalendarInvites | null;
+  /** plan 475 stage 6: guests can be invited here (an event of the user's own, in a calendar of an account that sends them) */
+  canInvite: boolean;
   /** minutes before the start an alert shows */
   alerts: number[];
   /** the email it was made from, when it still exists */
@@ -99,6 +121,8 @@ export interface CalendarEventDraft {
   alerts?: number[];
   busy?: boolean;
   sourceMessageId?: number | null;
+  /** plan 475 stage 6: the guests (undefined: as they are); saving never tells them */
+  guests?: CalendarGuest[];
 }
 
 /** Which occurrences a change to a repeating event reaches. */
@@ -115,5 +139,7 @@ export interface CalendarState {
 export const CALENDAR_TITLE_MAX = 1000;
 export const CALENDAR_NOTES_MAX = 20_000;
 export const CALENDAR_ALERTS_MAX = 5;
+/** plan 475 stage 6: the most guests one event invites */
+export const CALENDAR_GUESTS_MAX = 100;
 /** the widest range one read takes (a month view with its edges is ~6 weeks; List reads ahead in pages) */
 export const CALENDAR_RANGE_MAX_MS = 400 * 86_400_000;

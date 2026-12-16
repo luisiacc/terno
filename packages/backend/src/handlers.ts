@@ -1170,6 +1170,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.save": (p) => b.calendar.save(p),
     "calendar.delete": (p) => b.calendar.delete(p),
     "calendar.undo": ({ token }) => b.calendar.undo(token),
+    "calendar.tellGuests": (p) => b.calendar.tellGuests(p),
     "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
     "calendar.importFile": ({ accountId, assetId }) => b.calendar.importFile(accountId, assetId),

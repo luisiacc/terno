@@ -13,7 +13,7 @@ import { INBOX_PARTS, type InboxPartsResult } from "../inbox-parts";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
 import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpaceMoved, type SpacesSnapshot } from "../spaces";
-import { CALENDAR_ALERTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX } from "../calendar";
+import { CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX } from "../calendar";
 
 /** plan 443: accounts kept in view while the sidebar's Accounts is collapsed (far more than anyone connects) */
 export const SIDEBAR_PINNED_MAX = 200;
@@ -113,6 +113,7 @@ const calendarDraftSchema = z.object({
   alerts: z.array(z.number().int().min(0).max(40_320)).max(CALENDAR_ALERTS_MAX).optional(),
   busy: z.boolean().optional(),
   sourceMessageId: id.nullable().optional(),
+  guests: z.array(z.object({ email: z.string().trim().min(3).max(320), name: z.string().max(200).nullable() })).max(CALENDAR_GUESTS_MAX).optional(),
 });
 /** plan 249: a dated item's id, or (negative) one the user's words brought */
 const datedId = z.number().int().refine((n) => n !== 0);
@@ -1337,6 +1338,11 @@ export const contract = {
   "calendar.save": m<{ event: import("../calendar").CalendarEventView; undo: string; /** a series: the occurrence saved from (or its first, made), in its new times */ occurrenceKey: string | null }>()(z.object({ id: id.optional(), occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional(), draft: calendarDraftSchema })),
   /** plan 475: deletes an event (a series: this occurrence or all of them); the token its Undo takes (null: nothing was there) */
   "calendar.delete": m<{ undo: string | null }>()(z.object({ id, occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional() })),
+  /**
+   * plan 475 stage 6: tells an event's guests: its invitations or an update (a CANCEL to anyone taken off), or with
+   * `cancel` its cancellation, and then deletes it. How many messages were queued.
+   */
+  "calendar.tellGuests": m<{ sent: number }>()(z.object({ id, cancel: z.boolean().optional() })),
   /** plan 475: a save or delete taken back exactly (the event and its occurrences as they were); false: too old to take back */
   "calendar.undo": m<boolean>()(z.object({ token: z.string().min(1).max(64) })),
   /** plan 475: a calendar's name, color or whether it shows */

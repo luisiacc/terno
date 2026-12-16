@@ -5,11 +5,13 @@
 import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
-import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore } from "@terno/store";
+import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
+import type { Account } from "@terno/core";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand, firstHorizon } from "./expand";
 import { mailLocale } from "../mail-locale";
 import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Gone, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
+import { applyReply, cancelSend, guestsOf, headOf, inviteSend, inviteState, normalGuests, sentOf, type Organizer } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 
 export interface CalendarHost {
@@ -26,6 +28,8 @@ export interface CalendarHost {
   language(): Promise<string>;
   /** an event's alert came due: Mail's notices say it (their own switch, and preview's redaction, apply) */
   notify(notice: MailNotice): void;
+  /** stage 6: a message queued (an invitation, update or cancellation): its conversation shows, and the worker sends it */
+  queued(deltas: ModelDelta[], threadId: number): void;
 }
 
 /** Alerts read this far ahead (one bounded range read): the next one's timer, or a look again before this runs out. */
@@ -159,6 +163,25 @@ const DAY_MS = 86_400_000;
 /** A family's rows as a change left them (not how far a series is written: a read extends that, and changes nothing). */
 const fingerprint = (rows: ReadonlyMap<number, EventRecord>): string =>
   JSON.stringify([...rows.values()].sort((a, b) => a.id - b.id).map((row) => ({ ...row, expandedTo: null })));
+
+/** A REPLY's PARTSTAT as an answer (what Terno keeps of a guest's) */
+const ANSWER_IN: Readonly<Record<string, "accepted" | "tentative" | "declined">> = { ACCEPTED: "accepted", TENTATIVE: "tentative", DECLINED: "declined" };
+
+/** When an event is, as an invitation's text says it: its own zone named, or its date for an all-day one. */
+function inviteWhen(e: EventRecord, locale: string): string {
+  const startMs = instantOf(e.start) ?? e.firstMs;
+  const endMs = instantOf(e.end) ?? startMs;
+  if (e.allDay) {
+    const f = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: "UTC" });
+    return endMs - startMs > DAY_MS ? f.formatRange(startMs, endMs - DAY_MS) : f.format(startMs);
+  }
+  const timeZone = e.start.kind === "zoned" ? e.start.zone : "UTC";
+  try {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone, timeZoneName: undefined }).formatRange(startMs, Math.max(startMs, endMs)) + ` (${timeZone})`;
+  } catch {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone: "UTC" }).formatRange(startMs, Math.max(startMs, endMs)) + " (UTC)";
+  }
+}
 
 export class CalendarService {
   private revision = 0;
@@ -366,8 +389,14 @@ export class CalendarService {
     }
     const source = e.sourceMessageId !== null ? await store.drafts.sourceContext(e.sourceMessageId) : null;
     // a changed occurrence repeats as its series does: what its editor shows, and what "All" keeps (Astra review #4)
-    const series = e.recurrenceId !== "" ? ((await store.calendar.eventsByUid(e.calendarId, e.uid)).find((m) => m.recurrenceId === "" && m.rrule) ?? null) : null;
+    const family = await store.calendar.eventsByUid(e.calendarId, e.uid);
+    const series = e.recurrenceId !== "" ? (family.find((m) => m.recurrenceId === "" && m.rrule) ?? null) : null;
     const rule = series ?? e;
+    // stage 6: an event of the user's own, in a calendar whose account sends invitations: its guests and their state
+    const sender = await this.senderOf(cal);
+    const head = headOf(family) ?? e;
+    const ours = sender !== null && (head.organizer === null || head.organizer.toLowerCase() === sender.email.toLowerCase());
+    const state = ours ? inviteState(family) : null;
     return {
       id: e.id,
       calendarId: e.calendarId,
@@ -386,12 +415,24 @@ export class CalendarService {
       myAnswer: e.myAnswer,
       busy: e.busy,
       organizer: e.organizer,
-      attendees: [],
+      attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer })) : [],
+      invites: state ? { state, from: sender!.email } : null,
+      canInvite: ours && writable(cal),
       alerts: alertsOf(e.detail.alerts),
       sourceMessageId: source ? e.sourceMessageId : null,
       sourceThreadId: source?.threadId ?? null,
       writable: writable(cal),
     };
+  }
+
+  /**
+   * Stage 6: the account a Terno calendar's invitations go from: a plain IMAP account's (Gmail's and Outlook's calendars
+   * are theirs to invite from, stages 2–3). Null for a calendar of no account.
+   */
+  private async senderOf(cal: CalendarRecord): Promise<Account | null> {
+    if (cal.source !== "local" || cal.accountId === null) return null;
+    const account = await this.host.store.accounts.get(cal.accountId);
+    return account?.kind === "imap" ? account : null;
   }
 
   /** The instant an occurrence of a series starts, from its key (the series' own clock for a key in UTC). */
@@ -518,10 +559,26 @@ export class CalendarService {
       busy: d.busy !== false,
     };
     const detailOf = (was: Record<string, unknown>) => ({ ...was, notes: d.notes?.trim() || undefined, alerts: d.alerts ?? alertsOf(was.alerts) });
+    // stage 6: the guests, kept on the series or single event; only of an event the user organizes, from a calendar whose
+    // account sends invitations (someone else's invitation keeps its own). Saving tells nobody: Send invitations does.
+    const sender = await this.senderOf(cal);
+    const withGuests = (head: Pick<EventRecord, "detail" | "organizer"> | null, detail: Record<string, unknown>): { detail: Record<string, unknown>; organizer: string | null } => {
+      const organizer = head?.organizer ?? null;
+      if (d.guests === undefined) return { detail, organizer };
+      if (organizer !== null && organizer.toLowerCase() !== sender?.email.toLowerCase()) return { detail, organizer };
+      if (!sender) {
+        if (d.guests.length) throw new RpcError("BAD_REQUEST", L("calendar.refused.noSender"));
+        return { detail, organizer };
+      }
+      const guests = normalGuests(d.guests, guestsOf(head?.detail ?? {}), sender.email);
+      const sent = sentOf(detail) !== null;
+      return { detail: { ...detail, guests: guests.length || sent ? guests : undefined }, organizer: guests.length || sent ? sender.email.toLowerCase() : null };
+    };
 
     if (p.id === undefined) {
       const rrule = d.repeat ? ruleOf(d.repeat, start) : null;
-      const input: EventInput = { syncId: this.host.uuid(), calendarId: cal.id, uid: `${this.host.uuid()}@terno`, start, end, allDay: d.allDay, firstMs: startMs, rrule, untilMs: rrule ? untilOf(rrule, start) : null, ...fields, sourceMessageId: d.sourceMessageId ?? null, detail: detailOf({}), now };
+      const invited = withGuests(null, detailOf({}));
+      const input: EventInput = { syncId: this.host.uuid(), calendarId: cal.id, uid: `${this.host.uuid()}@terno`, start, end, allDay: d.allDay, firstMs: startMs, rrule, untilMs: rrule ? untilOf(rrule, start) : null, ...fields, organizer: invited.organizer, sourceMessageId: d.sourceMessageId ?? null, detail: invited.detail, now };
       return (await store.writeEvents([this.withInstances(input, [], now)]))[0]!;
     }
 
@@ -543,7 +600,9 @@ export class CalendarService {
       if (!recurrenceTime) throw invalid();
       const input: EventInput = { ...(was ? inputOf(was, now) : { syncId: this.host.uuid(), calendarId: series.calendarId, uid: series.uid, recurrenceId: key, sourceMessageId: series.sourceMessageId, now }), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf({ ...(was?.detail ?? { notes: series.detail.notes, alerts: series.detail.alerts }), recurrenceTime }), now };
       const others = overrides.filter((o) => o.recurrenceId !== key);
-      const saves = [this.withInstances(input, [], now, true), this.withInstances(inputOf(series, now), [...others, asRecord(input, -1)], now)];
+      // (the guests are the series', whichever occurrence the editor was on)
+      const invited = withGuests(series, series.detail);
+      const saves = [this.withInstances(input, [], now, true), this.withInstances({ ...inputOf(series, now), detail: invited.detail, organizer: invited.organizer }, [...others, asRecord(input, -1)], now)];
       return (await store.writeEvents(saves))[0]!;
     }
 
@@ -566,8 +625,11 @@ export class CalendarService {
     const keep = moved ? [] : overrides;
     const detail: Record<string, unknown> = detailOf(base.detail);
     if (moved) delete detail.exdates;
-    const input: EventInput = { ...inputOf(base, now), calendarId: cal.id, start: bStart, end: bEnd, allDay: d.allDay, firstMs: instantOf(bStart)!, rrule, untilMs: rrule ? untilOf(rrule, bStart) : null, ...fields, detail, ...(d.sourceMessageId !== undefined && { sourceMessageId: d.sourceMessageId }), now };
+    const invited = withGuests(base, detail);
+    const input: EventInput = { ...inputOf(base, now), calendarId: cal.id, start: bStart, end: bEnd, allDay: d.allDay, firstMs: instantOf(bStart)!, rrule, untilMs: rrule ? untilOf(rrule, bStart) : null, ...fields, organizer: invited.organizer, detail: invited.detail, ...(d.sourceMessageId !== undefined && { sourceMessageId: d.sourceMessageId }), now };
     if (cal.id !== base.calendarId) {
+      // stage 6: invitations went from the old calendar's account; the guests' copies name it as organizer
+      if (sentOf(base.detail) && (await this.senderOf((await store.calendar(base.calendarId))!))?.id !== sender?.id) throw new RpcError("BAD_REQUEST", L("calendar.refused.invitedMove"));
       // never onto a copy of the same event there (by UID): that one's rows would be replaced, past Undo's reach (Astra's
       // stage 4 review #1)
       if ((await store.eventsByUid(cal.id, base.uid)).length) throw new RpcError("BAD_REQUEST", L("calendar.refused.alreadyThere"));
@@ -623,6 +685,117 @@ export class CalendarService {
     });
     await this.changed();
     return { undo };
+  }
+
+  // ───────────────────────────── as organizer (stage 6) ─────────────────────────────
+
+  /** Whether what starts now may still write: false once Calendar went off or the backend stopped (Astra round 4 #10). */
+  private live(): () => boolean {
+    const generation = this.generation;
+    return () => !this.stopped && generation === this.generation;
+  }
+
+  /**
+   * Tells an event's guests (Send invitations, Send update): the whole event as a REQUEST to every guest and a CANCEL to
+   * anyone taken off since, from the calendar's account; or with `cancel`, its cancellation to everyone it was sent to,
+   * and the event deleted. Each goes as its own message through the account's outbox, as a reply does. What was sent is
+   * remembered (`detail.sent`), and the SEQUENCE moves on when what guests see changed.
+   */
+  async tellGuests(p: { id: number; cancel?: boolean }): Promise<{ sent: number }> {
+    await this.on();
+    const live = this.live();
+    const sent = await this.serial(async () => {
+      const store = this.host.store.calendar;
+      const target = await store.event(p.id);
+      if (!target) throw gone();
+      const cal = await this.writableCalendar(target.calendarId);
+      const account = await this.senderOf(cal);
+      if (!account) throw new RpcError("BAD_REQUEST", L("calendar.refused.noSender"));
+      const family = await store.eventsByUid(cal.id, target.uid);
+      const head = headOf(family);
+      if (!head || (head.organizer !== null && head.organizer.toLowerCase() !== account.email.toLowerCase())) throw new RpcError("FORBIDDEN", L("calendar.refused.notOrganizer"));
+      const organizer: Organizer = { email: account.email, name: account.senderName || account.displayName || null };
+      const now = this.host.now();
+      if (!live()) return 0;
+      if (p.cancel) {
+        const c = cancelSend(family, organizer, now);
+        if (c) await this.queueInvite(account, c.to, "cancel", head, "CANCEL", c.ics, now);
+        await store.writeEvents([], family.map((e) => e.id));
+        return c ? 1 : 0;
+      }
+      const s = inviteSend(family, organizer, now);
+      if (!s) return 0;
+      let count = 0;
+      if (s.removed) count += await this.queueInvite(account, s.removed.to, "cancel", head, "CANCEL", s.removed.ics, now);
+      if (s.request) count += await this.queueInvite(account, s.request.to.map((g) => g.email), sentOf(head.detail) ? "update" : "invite", head, "REQUEST", s.request.ics, now);
+      // what was sent, kept on the rows (their SEQUENCE the one sent): Send update goes quiet until the next change
+      const saves = family.map((e) => {
+        const input = { ...inputOf(e, now), sequence: s.sequence, ...(e === head && { organizer: account.email.toLowerCase(), detail: { ...e.detail, sent: s.sent } }) };
+        if (e.recurrenceId !== "") return this.withInstances(input, [], now, true);
+        return this.withInstances(input, family.filter((o) => o.recurrenceId !== ""), now);
+      });
+      await store.writeEvents(saves);
+      return count;
+    });
+    await this.changed();
+    return { sent };
+  }
+
+  /** One invitation, update or cancellation, queued as a message from the account (its words in the mail's language). */
+  private async queueInvite(account: Account, to: readonly string[], kind: "invite" | "update" | "cancel", head: EventRecord, method: "REQUEST" | "CANCEL", ics: string, now: number): Promise<number> {
+    if (!to.length) return 0;
+    const { locale, catalog } = await mailLocale(this.host);
+    const title = head.title || tIn(locale, catalog, "calendar.untitled");
+    const name = account.senderName || account.displayName || account.email;
+    const when = inviteWhen(head, locale);
+    const lines = [tIn(locale, catalog, `calendar.invite.body.${kind}`, { name, title }), tIn(locale, catalog, "calendar.invite.when", { when })];
+    if (head.location && kind !== "cancel") lines.push(tIn(locale, catalog, "calendar.invite.where", { where: head.location }));
+    const notes = typeof head.detail.notes === "string" ? head.detail.notes : "";
+    const queued = await this.host.store.compose.queueSend({
+      accountId: account.id,
+      to: to.map((email) => ({ name: "", email })),
+      cc: [],
+      bcc: [],
+      subject: tIn(locale, catalog, `calendar.invite.subject.${kind}`, { title }),
+      bodyText: [lines.join("\n"), ...(notes && kind !== "cancel" ? [notes] : [])].join("\n\n"),
+      recordReply: false,
+      calendar: { method, ics },
+      now,
+    });
+    this.host.queued(queued.deltas, queued.threadId);
+    return 1;
+  }
+
+  /**
+   * A guest's REPLY (RFC 5546 §3.2.3) read in the organizer's mail: their answer on the event they were invited to, when
+   * it's theirs to give (from them, to an event of this account's that was sent to them, not older than what was sent).
+   * Only an answer to the whole event: one to an occurrence alone isn't kept apart yet.
+   */
+  async fromReply(p: { accountId: number; ics: string; from: string }): Promise<void> {
+    if (!(await this.host.enabled())) return;
+    const live = this.live();
+    const changed = await this.serial(async (): Promise<boolean> => {
+      const inv = parseInvitation(p.ics);
+      if (!inv || inv.method !== "REPLY") return false;
+      const account = await this.host.store.accounts.get(p.accountId);
+      if (!account || account.kind !== "imap") return false;
+      const cal = (await this.host.store.calendar.calendars()).find((c) => c.accountId === p.accountId && c.source === "local");
+      if (!cal) return false;
+      const family = await this.host.store.calendar.eventsByUid(cal.id, inv.uid);
+      const head = headOf(family);
+      if (!head || head.organizer?.toLowerCase() !== account.email.toLowerCase()) return false;
+      const whole = inv.events.find((e) => e.recurrenceId === null);
+      const attendee = whole?.attendees.length === 1 ? whole.attendees[0]! : null;
+      const answer = attendee ? ANSWER_IN[attendee.partstat] : undefined;
+      if (!whole || !attendee?.email || !answer) return false;
+      const guests = applyReply({ head, organizer: account.email, from: p.from, replyOrganizer: whole.organizer?.email ?? null, attendee: attendee.email, answer, sequence: whole.sequence });
+      if (!guests || !live()) return false;
+      const now = this.host.now();
+      const input = { ...inputOf(head, now), detail: { ...head.detail, guests } };
+      await this.host.store.calendar.writeEvents([this.withInstances(input, family.filter((o) => o.recurrenceId !== ""), now)]);
+      return true;
+    });
+    if (changed) await this.changed();
   }
 
   /**
