@@ -9,7 +9,9 @@ import { demoRegistry } from "@terno/mail";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMcpServer } from "./server";
-import { freeSlots, readWhen } from "./tools/calendar";
+import type { CalendarEventView } from "@terno/core";
+import { msg } from "@terno/store/conformance";
+import { changedSpan, createSpan, freeSlots, instantOfTime, readWhen, zonedAt } from "./tools/calendar";
 
 const MADRID = "Europe/Madrid";
 
@@ -34,11 +36,42 @@ describe("plan 475 stage 4: the times agents give", () => {
   });
 });
 
+describe("plan 475 stage 4: spans (Astra's stage 4 review)", () => {
+  const LA = "America/Los_Angeles";
+  const view = (v: Partial<CalendarEventView>): CalendarEventView => ({ id: 1, calendarId: 1, uid: "u", recurrenceId: "", seriesId: null, title: "t", location: null, notes: null, allDay: false, repeat: null, rrule: null, status: "confirmed", myAnswer: null, busy: true, organizer: null, attendees: [], alerts: [], sourceMessageId: null, sourceThreadId: null, writable: true, start: { kind: "date", date: "2027-01-01" }, end: { kind: "date", date: "2027-01-02" }, ...v });
+
+  it("a change of length alone keeps the stored start and its zone (#3)", () => {
+    const madrid = view({ start: { kind: "zoned", local: "2027-03-02T10:00", zone: MADRID }, end: { kind: "zoned", local: "2027-03-02T10:45", zone: MADRID } });
+    const span = changedSpan(madrid, madrid, { minutes: 30 }, LA);
+    expect(span).toEqual({ start: madrid.start, end: { kind: "zoned", local: "2027-03-02T10:30", zone: MADRID }, allDay: false });
+    // a new start, in the user's zone, keeps the length
+    const moved = changedSpan(madrid, madrid, { start: "2027-03-02T08:00" }, LA);
+    expect(instantOfTime(moved.end, LA) - instantOfTime(moved.start, LA)).toBe(45 * 60_000);
+    expect(moved.start).toEqual({ kind: "zoned", local: "2027-03-02T08:00", zone: LA });
+  });
+
+  it("an instant given with its offset in the hour the clocks go back is the one kept (#10)", () => {
+    const at = Date.parse("2027-11-07T01:30:00-08:00");
+    expect(zonedAt(at, LA)).toEqual({ kind: "zoned", local: "2027-11-07T09:30", zone: "UTC" });
+    const span = createSpan({ start: "2027-11-07T01:30-08:00", minutes: 60 }, LA);
+    expect([instantOfTime(span.start, LA), instantOfTime(span.end, LA)]).toEqual([at, at + 3_600_000]);
+    // the first 01:30 (summer time) keeps the zone
+    expect(zonedAt(Date.parse("2027-11-07T01:30:00-07:00"), LA)).toEqual({ kind: "zoned", local: "2027-11-07T01:30", zone: LA });
+  });
+
+  it("all-day ends are the last day, given and read (#7)", () => {
+    expect(createSpan({ start: "2027-05-03", end: "2027-05-04" }, LA)).toMatchObject({ start: { date: "2027-05-03" }, end: { date: "2027-05-05" } });
+    const twoDays = view({ start: { kind: "date", date: "2027-05-03" }, end: { kind: "date", date: "2027-05-05" }, allDay: true });
+    expect(changedSpan(twoDays, twoDays, { end: "2027-05-04" }, LA).end).toEqual({ kind: "date", date: "2027-05-05" });
+  });
+});
+
 describe("plan 475 stage 4: agents in the calendar", () => {
   let dir: string;
   let backend: Backend;
   let client: Client;
   let app: RpcClient;
+  let account: number;
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
     const raw = r.content[0]!.text;
@@ -56,7 +89,7 @@ describe("plan 475 stage 4: agents in the calendar", () => {
     dir = mkdtempSync(join(tmpdir(), "terno-mcp-cal-"));
     backend = new Backend({ dbPath: join(dir, "u.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, iconTransport: null });
     await backend.store.ready;
-    createAccount(sqlDb(backend.store), { kind: "imap", email: "sam@example.com", displayName: "Sam", color: "brown", providerConfig: { imap: { host: "imap.example.com", port: 993, secure: true, user: "sam@example.com" }, smtp: { host: "smtp.example.com", port: 465, secure: true, user: "sam@example.com" } } });
+    account = createAccount(sqlDb(backend.store), { kind: "imap", email: "sam@example.com", displayName: "Sam", color: "brown", providerConfig: { imap: { host: "imap.example.com", port: 993, secure: true, user: "sam@example.com" }, smtp: { host: "smtp.example.com", port: 465, secure: true, user: "sam@example.com" } } }).id;
     await settings({ agents: { enabled: true, access: "read" } });
     const [ours, theirs] = createMemoryTransportPair();
     backend.connect(theirs, { clientId: "mcp-cal", origin: "mcp" });
@@ -135,10 +168,49 @@ describe("plan 475 stage 4: agents in the calendar", () => {
 
   it("an all-day event, given as dates", async () => {
     const made = await call("create_event", { title: "Offsite", start: "2027-05-10", end: "2027-05-11" });
-    expect(made.json).toMatchObject({ start: "2027-05-10", end: "2027-05-12" });
+    expect(made.json).toMatchObject({ start: "2027-05-10", end: "2027-05-11", allDay: true });
     expect((await call("list_events", { from: "2027-05-10", to: "2027-05-12", query: "offsite" })).json.events).toEqual([expect.objectContaining({ allDay: true, start: "2027-05-10", end: "2027-05-11" })]);
     // moved: two days still
     await call("update_event", { eventId: made.json.eventId, start: "2027-05-17" });
-    expect((await call("get_event", { eventId: made.json.eventId })).json).toMatchObject({ start: "2027-05-17", end: "2027-05-19", allDay: true });
+    expect((await call("get_event", { eventId: made.json.eventId })).json).toMatchObject({ start: "2027-05-17", end: "2027-05-18", allDay: true });
+  });
+
+  it("Astra's stage 4 review: two changes at once both stand; all-day days are the user's; a series changed from one occurrence keeps its own fields; stale keys and one occurrence's calendar are refused; email links are links", async () => {
+    // #2
+    const made = await call("create_event", { title: "Sync", start: "2027-06-01T10:00", minutes: 30 });
+    await Promise.all([call("update_event", { eventId: made.json.eventId, title: "Sync (renamed)" }), call("update_event", { eventId: made.json.eventId, location: "Room 4" })]);
+    expect((await call("get_event", { eventId: made.json.eventId })).json).toMatchObject({ title: "Sync (renamed)", location: "Room 4" });
+    // #4: a June 8 holiday (a Tuesday) is June 8's, not June 7's, and keeps all of June 8 busy
+    await call("create_event", { title: "Holiday", start: "2027-06-08" });
+    const titles = async (from: string, to: string) => (await call("list_events", { from, to })).json.events.map((e: { title: string }) => e.title);
+    expect(await titles("2027-06-07", "2027-06-07")).not.toContain("Holiday");
+    expect(await titles("2027-06-08T17:00", "2027-06-08T18:00")).toContain("Holiday");
+    expect((await call("find_free_time", { minutes: 30, from: "2027-06-08", to: "2027-06-08" })).json.free).toEqual([]);
+    // #5: the second of three weekly ones moved to a room for 30 minutes; the series renamed from it
+    const weekly = await call("create_event", { title: "Review", start: "2027-07-05T09:00", minutes: 45, repeat: { freq: "weekly", count: 3 } });
+    const occ = (await call("list_events", { from: "2027-07-05", to: "2027-07-19", query: "review" })).json.events;
+    await call("update_event", { eventId: weekly.json.eventId, occurrenceKey: occ[1].occurrenceKey, scope: "this", location: "Room B", minutes: 30 });
+    const changed = (await call("list_events", { from: "2027-07-12", to: "2027-07-12", query: "review" })).json.events[0];
+    await call("update_event", { eventId: changed.eventId, scope: "all", title: "Weekly review" });
+    const after = (await call("list_events", { from: "2027-07-05", to: "2027-07-19", query: "review" })).json.events;
+    expect(after.map((e: { title: string; location?: string; start: string; end: string }) => [e.title, e.location ?? null, e.end.slice(11, 16)])).toEqual([["Weekly review", null, "09:45"], ["Review", "Room B", "09:30"], ["Weekly review", null, "09:45"]]);
+    // #6: an occurrence deleted, then named again
+    await call("delete_event", { eventId: weekly.json.eventId, occurrenceKey: occ[2].occurrenceKey, scope: "this" });
+    expect((await call("update_event", { eventId: weekly.json.eventId, occurrenceKey: occ[2].occurrenceKey, scope: "this", title: "Back?" })).raw).toMatch(/isn't in the series any more/);
+    expect((await call("delete_event", { eventId: weekly.json.eventId, occurrenceKey: occ[2].occurrenceKey, scope: "this" })).raw).toMatch(/isn't in the series any more/);
+    // #8
+    expect((await call("update_event", { eventId: weekly.json.eventId, occurrenceKey: occ[0].occurrenceKey, scope: "this", repeat: null })).raw).toMatch(/can't move to another calendar or repeat on its own/);
+    // #7: what get_event says, given back, changes nothing
+    const days = await call("create_event", { title: "Trip", start: "2027-08-03", end: "2027-08-04" });
+    const got = (await call("get_event", { eventId: days.json.eventId })).json;
+    expect([got.start, got.end]).toEqual(["2027-08-03", "2027-08-04"]);
+    await call("update_event", { eventId: days.json.eventId, start: got.start, end: got.end });
+    expect((await call("get_event", { eventId: days.json.eventId })).json.end).toBe("2027-08-04");
+    // #9: an event made from an email links to it as a terno:// link
+    await backend.store.sync.ingest([msg({ accountId: account, providerMsgId: "m1", rfcMessageId: "standup.1@example.com", subject: "Standup", date: Date.now() - 3_600_000 })], { applyFilters: false, now: Date.now(), classifier: null });
+    const messageId = (await backend.store.debug.snapshot()).messages.find((m) => m.providerMsgId === "m1")!.id as number;
+    const cal = (await call("list_calendars")).json.calendars[0].id;
+    const linked = await backend.server.invoke("calendar.save", { draft: { calendarId: cal, title: "From mail", start: { kind: "date", date: "2027-09-01" }, end: { kind: "date", date: "2027-09-02" }, allDay: true, sourceMessageId: messageId } }, { clientId: "w", origin: "renderer" });
+    expect((await call("get_event", { eventId: linked.event.id })).json.email).toMatch(/^terno:\/\//);
   });
 });

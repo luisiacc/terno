@@ -83,7 +83,7 @@ export function registerOrganizeTools(server: McpServer, session: Session): void
         if ([undoId, batchId, calendarUndoId].filter((x) => x !== undefined).length !== 1) throw new AgentMistake("Pass one of undoId (from update_threads), batchId (from categorize) or calendarUndoId (from a calendar change).");
         if (calendarUndoId !== undefined) {
           if (!session.calendarUndos.has(calendarUndoId)) throw new AgentMistake("That calendarUndoId isn't one a calendar change gave in this session: only your own changes can be undone.");
-          const undone = await app.call("calendar.undo", { token: calendarUndoId });
+          const undone = await session.calendarTurn(() => app.call("calendar.undo", { token: calendarUndoId }));
           session.calendarUndos.delete(calendarUndoId);
           return answer(undone ? { undone: true } : { undone: false, note: "It can't be taken back: the event changed since (or Terno restarted)." });
         }
