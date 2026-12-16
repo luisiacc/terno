@@ -750,7 +750,7 @@ export const en = {
     privacy: {
       title: "Privacy",
       intro: "Terno keeps your mail on your computer. No Terno server stores your mail, and you need no Terno account unless you subscribe to Terno Pro. This page says exactly what the app, Terno Pro and this website do with your data.",
-      updated: "Last updated: December 8, 2026",
+      updated: "Last updated: December 16, 2026",
       contents: "On this page",
       sections: [
         {
@@ -782,6 +782,7 @@ export const en = {
             "**Terno’s server** (cloud.terno.app), for Terno Pro. When setup or Settings → My Account shows Pro, Terno may ask it for Pro’s current plans and prices, sending only your language, whether or not you’ve bought anything; like any host, the server sees your IP address. When you connect a Google or Outlook account, Terno sends it that account’s sign-in as Google or Microsoft confirmed it, so Pro starts by itself where that address has it. Everything else Terno does there starts only when you buy, restore or confirm Pro. See [Terno Pro](#pro).",
             "**Error reports**, only if you agree. See [Error reports](#errors).",
             "**Unsubscribing.** When you click Unsubscribe, Terno contacts the address the sender gave for it.",
+            "**Calendar providers.** If you connect Google Calendar or Outlook Calendar, Terno syncs calendars and events directly with that provider. For Outlook, Terno asks Microsoft for `Calendars.ReadWrite` when you connect the calendar. Turning Calendar off pauses sync and keeps your events. Disconnecting removes the local copy of that provider’s calendars. Terno keeps unsynced edits in a Terno calendar.",
           ],
         },
         {
@@ -795,6 +796,7 @@ export const en = {
             "**Read, send, label and delete your Gmail mail** (the `gmail.modify` permission), so you can read, search, send, archive, label and delete your mail in Terno.",
           ],
           after: [
+            "If you choose Connect for Google Calendar, Google asks separately for permission to list your calendars (`calendar.calendarlist.readonly`) and read and change their events (`calendar.events`). Terno uses the list to show your calendars and their colors. It keeps a copy of events on your device, syncs changes with Google and sends your invitation answers to Google when you respond.",
             "Terno uses this data only to provide the features you see in the app. It is stored on your computer, never on our servers, except this account’s address if it has Terno Pro or you confirm Pro with it. With Terno Pro’s AI, the parts of it a feature needs pass through our server on their way to the AI provider, and our server keeps none of them. We don’t sell it, use it for advertising, use it to build profiles of you, or use it to develop, improve or train AI models, and no person at Luisiacc LLC reads it.",
             "Terno passes Google user data to someone else only in these cases, all your choice: to the AI provider you set up, or, once you turn on Terno AI with Pro, to the providers it uses (Anthropic, OpenAI and TypeSafe AI, through our server; see [Terno Pro](#pro)), for the AI features described [below](#ai) (some run on their own once AI is on, and you can turn each one off, or turn AI off for one account); to our server, when you connect this account, its address and Google’s confirmation of it, only to check whether it has Terno Pro (nothing is kept for an address without Pro); to Cloudflare’s email service, this account’s address, if you confirm Terno Pro with it, to send you the code; and to AI tools on your computer that you connect to Terno.",
             "Terno’s use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.",
