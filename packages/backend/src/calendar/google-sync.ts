@@ -34,6 +34,11 @@ export interface GoogleSyncHost {
   held?(rows: readonly Pick<EventRecord, "id">[], calendarId: number, remoteId: string | null): Promise<boolean>;
   /** Removes calendars gone at the provider, changes made here that hadn't reached it kept (service.ts `dropMirrors`); inside `write` */
   dropMirrors?(going: readonly CalendarRecord[], accountId: number): Promise<number>;
+  /**
+   * A change the provider can no longer take (its event deleted or shared there since, its calendar gone) kept as an event
+   * of a Terno calendar, never lost: these rows, a series with its occurrences or one occurrence alone; inside `write`
+   */
+  keepAside?(rows: readonly EventRecord[], accountId: number): Promise<void>;
 }
 
 /** Calendar list pages read at most (250 each): far beyond anyone's list, and never a loop. */
@@ -364,6 +369,13 @@ export function googleAdapter(fetch: typeof globalThis.fetch, root?: string): Re
  * would write it, a series' changed occurrences kept. `uid`: the family it belongs to here (an occurrence's series, or
  * an event made here whose UID Google renamed). The caller runs it inside `host.write`.
  */
+/** The reminders of Google's copy as a row keeps them (`googleAlerts`), the baseline a later change is compared with. */
+export function googleAlertsOf(cal: CalendarRecord, g: GoogleEvent): number[] {
+  const e = eventFromGoogle(g, { calendarId: String(cal.id), calendarZone: cal.zone ?? "UTC", defaultReminders: syncOf(cal).defaultReminders ?? [] });
+  const input = e ? importInput(e, cal.id, cal.zone ?? "UTC", "", 0) : null;
+  return (input?.detail?.alerts as number[] | undefined) ?? [];
+}
+
 export async function adoptGoogleEvent(host: GoogleSyncHost, cal: CalendarRecord, g: GoogleEvent, uid?: string): Promise<void> {
   const zone = cal.zone ?? "UTC";
   const e = eventFromGoogle(uid ? { ...g, iCalUID: uid } : g, { calendarId: String(cal.id), calendarZone: zone, defaultReminders: syncOf(cal).defaultReminders ?? [] });

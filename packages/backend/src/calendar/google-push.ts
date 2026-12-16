@@ -13,9 +13,9 @@ import { eventToGoogle, googleEventId, timeFromGoogle, type GoogleEvent } from "
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import { engineEvent } from "./expand";
 import { GoogleCalendarError, type GoogleCalendarApi } from "./google-api";
-import { adoptGoogleEvent, type GoogleSyncHost } from "./google-sync";
+import { adoptGoogleEvent, googleAlertsOf, syncCalendarList, type GoogleSyncHost } from "./google-sync";
 import type { CalendarOutbox } from "./outbox";
-import { NowShared, pushChanges, Waiting, type PushDriver } from "./push";
+import { NowShared, pushChanges, Waiting, type PushDriver, type SendContext } from "./push";
 import { instantOf } from "./times";
 
 const DAY_MS = 86_400_000;
@@ -44,12 +44,18 @@ function shared(g: GoogleEvent, cal: CalendarRecord): boolean {
   return isObject(org) && org.self !== true && typeof org.email === "string" && !me(org.email);
 }
 
+/** Whether someone other than the calendar's owner organizes Google's copy: an invitation of theirs (verification #7). */
+function organizedByOthers(g: GoogleEvent, cal: CalendarRecord): boolean {
+  const org = g.organizer;
+  return isObject(org) && org.self !== true && typeof org.email === "string" && org.email.toLowerCase() !== cal.remoteId?.toLowerCase();
+}
+
 /** What waits for this Google account is sent (push.ts has the order and the acknowledgements). */
 export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleCalendarApi, outbox: CalendarOutbox, signal?: AbortSignal): Promise<boolean> {
   const store = host.store.calendar;
   const driver: PushDriver<GoogleEvent> = {
     source: "google",
-    send: (cal, row, forced) => send(api, cal, row, store, forced, signal),
+    send: (cal, row, c) => send(api, cal, row, store, c, signal),
     read: async (cal, remoteId) => {
       try {
         return await api.event(cal.remoteId!, remoteId, signal);
@@ -70,8 +76,12 @@ export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleC
       }
     },
     adopt: (cal, g, uid) => adoptGoogleEvent(host, cal, g, uid),
+    relist: async () => {
+      await syncCalendarList(host, accountId, api, signal);
+    },
     identity: (g) => ({ remoteId: g.id ?? null, etag: g.etag ?? null, uid: typeof g.iCalUID === "string" && g.iCalUID ? g.iCalUID : null }),
     cancelled: (g) => g.status === "cancelled",
+    baseline: (cal, g) => ({ googleAlerts: googleAlertsOf(cal, g) }),
     again: (detail) => ({ ...detail, googleInsertId: googleEventId(host.uuid()) }),
     classify: (error) => {
       const f = failure(error);
@@ -86,10 +96,11 @@ export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleC
  * Google's), its reminders only once changed here (Google's own, its defaults or email ones, stay as they are), and a
  * rule taken off a series cleared (a patch keeps any field it isn't sent). Astra's stage 2 review #3 and #10.
  */
-function bodyOf(row: EventRecord, cal: CalendarRecord, patch: boolean): GoogleEvent {
+function bodyOf(row: EventRecord, cal: CalendarRecord, patch: boolean, series?: EventRecord): GoogleEvent {
   const body = eventToGoogle(modelOf(row), cal.zone);
   delete body.attendees;
-  const read = row.detail.googleAlerts;
+  // an occurrence changed on its own for the first time has its series' reminders (Astra's verification #6)
+  const read = row.detail.googleAlerts ?? series?.detail.googleAlerts;
   if (read !== undefined && JSON.stringify(row.detail.alerts ?? []) === JSON.stringify(read)) delete body.reminders;
   if (row.recurrenceId === "" && !body.recurrence) body.recurrence = [];
   if (patch) delete body.iCalUID;
@@ -97,27 +108,35 @@ function bodyOf(row: EventRecord, cal: CalendarRecord, patch: boolean): GoogleEv
 }
 
 /** One row sent: a new event inserted, a known one patched, an occurrence patched as its own instance. */
-async function send(api: GoogleCalendarApi, cal: CalendarRecord, row: EventRecord, store: GoogleSyncHost["store"]["calendar"], forced: boolean, signal?: AbortSignal): Promise<GoogleEvent> {
+async function send(api: GoogleCalendarApi, cal: CalendarRecord, row: EventRecord, store: GoogleSyncHost["store"]["calendar"], c: SendContext, signal?: AbortSignal): Promise<GoogleEvent> {
   const calendarId = cal.remoteId!;
-  /** Google's version of it now (kept over Google's copy, or found already made), refused if it has guests now */
+  /**
+   * Google's copy now (kept over Google's, or found already made): refused if it has guests now, gone if it was deleted
+   * (a cancelled copy, or one without a version, is never written over: Astra's verification #7)
+   */
   const current = async (remoteId: string) => {
     const there = await api.event(calendarId, remoteId, signal);
+    if (there.status === "cancelled" || !there.etag) throw new GoogleCalendarError("gone", 410, "cancelled");
     if (shared(there, cal)) throw new NowShared(there);
-    return there.etag ?? null;
+    return there;
   };
+  const patch = async (remoteId: string, etag: string | null) => api.patch(calendarId, remoteId, bodyOf(row, cal, true), c.forced ? (await current(remoteId)).etag! : etag, "none", signal);
   if (row.recurrenceId === "") {
-    if (row.etag !== null && row.remoteId) return api.patch(calendarId, row.remoteId, bodyOf(row, cal, true), forced ? await current(row.remoteId) : row.etag, "none", signal);
+    if (row.etag !== null && row.remoteId) return patch(row.remoteId, row.etag);
     const id = insertIdOf(row);
     try {
       return await api.insert(calendarId, { ...bodyOf(row, cal, false), id }, "none", signal);
     } catch (error) {
-      // a retry of one that went (its answer lost): it's there under Terno's id, as it was then; the row as it is now
-      // goes over it (an edit made since is never lost to that older copy, review #2)
-      if (failure(error) === "duplicate") return api.patch(calendarId, id, bodyOf(row, cal, true), await current(id), "none", signal);
-      throw error;
+      if (failure(error) !== "duplicate") throw error;
+      // a retry of one that went (its answer lost): it's there under Terno's id. Unchanged here since it went, Google's
+      // copy is the answer (an edit made there since stays, Astra's verification #3); changed here since, the row as it
+      // is now goes over it (that edit is never lost to the older copy, review #2)
+      const there = await current(id);
+      if (c.retried) return there;
+      return api.patch(calendarId, id, bodyOf(row, cal, true), there.etag!, "none", signal);
     }
   }
-  if (row.remoteId && row.etag !== null) return api.patch(calendarId, row.remoteId, bodyOf(row, cal, true), forced ? await current(row.remoteId) : row.etag, "none", signal);
+  if (row.remoteId && row.etag !== null) return patch(row.remoteId, row.etag);
   // an occurrence changed on its own for the first time: found among the series' instances by its original start
   const series = (await store.eventsByUid(row.calendarId, row.uid)).find((e) => e.recurrenceId === "") ?? null;
   if (!series?.remoteId || series.etag === null) throw new Waiting();
@@ -129,10 +148,11 @@ async function send(api: GoogleCalendarApi, cal: CalendarRecord, row: EventRecor
     const t = timeFromGoogle(i.originalStartTime, cal.zone);
     return i.status !== "cancelled" && !!i.etag && t !== null && instantOf(t) === at;
   });
-  // not among them (the series changed in Google since): the user chooses, as for any change made elsewhere
-  if (!inst?.id) throw new GoogleCalendarError("conflict", 412, "occurrence");
+  // not among them (the series changed in Google since): the user chooses, as for any change made elsewhere; kept over
+  // Google's, it's gone there (kept as a Terno event)
+  if (!inst?.id) throw new GoogleCalendarError(c.forced ? "gone" : "conflict", c.forced ? 410 : 412, "occurrence");
   if (shared(inst, cal)) throw new NowShared(inst);
-  return api.patch(calendarId, inst.id, bodyOf(row, cal, true), inst.etag ?? null, "none", signal);
+  return api.patch(calendarId, inst.id, bodyOf(row, cal, true, series), inst.etag ?? null, "none", signal);
 }
 
 /** An invitation's answer, as the guest's own response in Google's copy of the event (plan 475 §6.1). */
@@ -183,7 +203,7 @@ export async function answerOnGoogle(host: GoogleSyncHost, cal: CalendarRecord, 
     // the user's own invitation, as Google has it now: they're among its guests, someone else organizes it, and it has a version
     const you = a.you.toLowerCase();
     const guest = Array.isArray(event.attendees) && event.attendees.some((x) => isObject(x) && (x.self === true || (typeof x.email === "string" && x.email.toLowerCase() === you)));
-    if (!event.id || !event.etag || !guest || !shared(event, cal)) throw new GoogleCalendarError("notFound", 404, "invitation");
+    if (!event.id || !event.etag || !guest || !organizedByOthers(event, cal)) throw new GoogleCalendarError("notFound", 404, "invitation");
     // disconnected (or Calendar turned off) while it was found: nothing is sent (review #7)
     if (!host.live()) throw new GoogleCalendarError("refused", 0, "disconnected");
     try {
