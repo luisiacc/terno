@@ -121,3 +121,10 @@ in both rounds); aborted `.mp4` requests no longer count.
   to https; under `wrangler dev` the request carries terno.app's host and the redirect comes back to the local address):
   run here with `--local-upstream 127.0.0.1:<port>` added in a local copy of the config, not committed.
 - Looked at: Letter 1440, 1024, 800, 390; the dark preview; Lumen.
+
+## Deploying (2026-12-16)
+
+The deploy runs the site's unit tests first, and four had failed since plan 465: they counted every palette in core
+(26 with First Snow and Glass Bauble) against the site's 24 and its gallery. The site counts and shows the palettes as
+setup lists them (the owner, plan 465: a new user meets the Christmas palettes through the December card, never as a
+pick), so the tests now count core's palettes less `CHRISTMAS_THEMES`; the copy and gallery stay as they are.

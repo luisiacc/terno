@@ -6,7 +6,8 @@ import { cents, figure, PRO_PRICE, PRO_PRICE_SHORT, usd, YEARLY_MONTH, YEARLY_SA
 import { ASK_APPS } from "./parts/agents-ask";
 import { BLOG_POSTS, blogMarkdownPath, blogPath } from "./blog/posts";
 import { render, routes, staticTextFiles } from "./entry-server";
-import { BUILTIN_THEMES, DEFAULT_AGENTS, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
+import { BUILTIN_THEMES as ALL_THEMES, DEFAULT_AGENTS, DESIGN_IDS, PRO_MONTHLY, PRO_YEARLY } from "@terno/core";
+import { CHRISTMAS_THEMES } from "@terno/ui/themes/registry";
 import APP_EN from "../../../packages/i18n/src/locales/en";
 import APP_ES from "../../../packages/i18n/src/locales/es";
 import { DESIGNS, GITHUB, SITE_DESIGN, type Route } from "./site";
@@ -22,6 +23,12 @@ import { THEME_SLIDES } from "../shots/themes";
 import { previewFiles } from "../shots/previews";
 
 /** a month of the yearly price, to the cent, as the copy says it (plan 459: US$94.99 a year is US$7.92) */
+/**
+ * The palettes the site counts and shows: the app's but the seasonal ones, as setup lists them (plan 465, the owner: a new
+ * user meets the Christmas palettes through the sidebar's December card, never as a pick)
+ */
+const BUILTIN_THEMES = ALL_THEMES.filter((t) => !CHRISTMAS_THEMES.includes(t.id));
+
 const perMonth = (Math.round((PRO_YEARLY.amount / 12) * 100) / 100).toFixed(2);
 import { FILED_WINDOW, HERO_WINDOW, SHORTCUTS_WINDOW, VIEWPORT } from "../shots/windows";
 
