@@ -222,7 +222,10 @@ const savedIn = new Map<number, Pick<Editing, "event" | "occurrenceKey" | "recur
 export function saveEditing(scope?: CalendarScope): Promise<boolean> {
   const asked = useEditing.getState().editing;
   if (!asked) return Promise.resolve(false);
-  const run = saving.then(() => saveNow(asked, scope));
+  // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
+  // behind another never takes the list that one brought back for an edit: Astra's stage 6 verification #4)
+  const guestsEdited = !asked.event || JSON.stringify(asked.draft.guests ?? null) !== JSON.stringify(draftOf(asked.event).guests ?? null);
+  const run = saving.then(() => saveNow(asked, guestsEdited, scope));
   saving = run.catch(() => {});
   return run;
 }
@@ -233,8 +236,7 @@ const sameDraft = (a: CalendarEventDraft, b: CalendarEventDraft) => JSON.stringi
  * Stage 6: the guests go with a save only when the user changed them here, so a stale editor never puts back a list
  * another window or an agent changed since (Astra's stage 6 review #3).
  */
-function guestsIfChanged(d: CalendarEventDraft, e: CalendarEventView | null): CalendarEventDraft {
-  if (!e || JSON.stringify(d.guests ?? null) !== JSON.stringify(draftOf(e).guests ?? null)) return d;
+function withoutGuests(d: CalendarEventDraft): CalendarEventDraft {
   const { guests: _kept, ...rest } = d;
   return rest;
 }
@@ -243,15 +245,15 @@ const trimmed = (d: CalendarEventDraft): CalendarEventDraft => ({ ...d, title: d
 /** What the inspector holds that isn't saved yet (a new event: only once it has a title). */
 const unsaved = (e: Editing) => (e.event ? !sameDraft(trimmed(e.draft), draftOf(e.event)) : e.draft.title.trim() !== "");
 
-async function saveNow(asked: Editing, scope?: CalendarScope): Promise<boolean> {
+async function saveNow(asked: Editing, guestsEdited: boolean, scope?: CalendarScope): Promise<boolean> {
   const live = useEditing.getState().editing;
   const here = live?.session === asked.session;
   // the opening as its last save left it (the id it made), with the draft this save was asked for
   const editing: Editing = { ...asked, ...(here ? { event: live.event, occurrenceKey: live.occurrenceKey, recurring: live.recurring } : savedIn.get(asked.session)), draft: asked.draft };
-  const draft = trimmed(editing.draft);
+  const draft = guestsEdited ? trimmed(editing.draft) : withoutGuests(trimmed(editing.draft));
   if (!editing.event && !draft.title) return false;
   // nothing changed (a blur, Enter again): nothing to save, nothing to ask
-  if (editing.event && sameDraft(draft, draftOf(editing.event))) return true;
+  if (editing.event && sameDraft(draft, guestsEdited ? draftOf(editing.event) : withoutGuests(draftOf(editing.event)))) return true;
   if (editing.recurring && editing.event && !scope) {
     // which occurrences can only be asked of the opening that shows
     if (here) useEditing.setState({ scopeAsk: { action: "save" } });
@@ -259,7 +261,7 @@ async function saveNow(asked: Editing, scope?: CalendarScope): Promise<boolean> 
   }
   try {
     const before = editing.event;
-    const { event: saved, undo: token, occurrenceKey } = await client.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft: guestsIfChanged(draft, before) });
+    const { event: saved, undo: token, occurrenceKey } = await client.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
     // the same opening: what was saved is the event now (its id, its occurrence in its new times); what was typed meanwhile stays
     const after = { event: saved, occurrenceKey: saved.recurrenceId !== "" ? null : occurrenceKey, recurring: saved.rrule !== null || saved.recurrenceId !== "" };
     savedIn.set(editing.session, after);
@@ -311,7 +313,8 @@ export async function deleteEditing(scope?: CalendarScope, tell?: boolean): Prom
   if (whole && invited(event) && tell === undefined) return void useEditing.setState({ scopeAsk: { action: "tell", scope } });
   if (whole && tell) {
     try {
-      await client.call("calendar.tellGuests", { id: event.id, cancel: true });
+      // (as it was shown: a send or change elsewhere since is refused, and shown here again: verification #9)
+      await client.call("calendar.tellGuests", { id: event.id, cancel: true, revision: event.invites?.revision });
       closeEditing();
       snack(t("calendar.invites.cancelled", { title: event.title || t("calendar.untitled") }));
       await calendar.refresh();
@@ -360,6 +363,13 @@ export async function sendInvites(): Promise<void> {
   if (!editing || editing.session !== asked.session) return;
   const event = editing.event;
   if (!event?.invites) return;
+  // the guests as the user approved them when they pressed Send: a save that brought back one they never saw (added in
+  // another window meanwhile) sends nothing, and shows it here to look over (verification #3)
+  const approved = new Set((asked.draft.guests ?? []).map((g) => g.email.trim().toLowerCase()));
+  if (asked.event && (draftOf(event).guests ?? []).some((g) => !approved.has(g.email.toLowerCase()))) {
+    snack.error(t("calendar.invites.changedElsewhere"));
+    return;
+  }
   try {
     const update = event.invites.state === "changed";
     // the revision shown: one changed elsewhere since is refused, and shown again here to look over (Astra's #3)
@@ -392,7 +402,13 @@ export function watchInvites(ops: readonly string[]): () => void {
 async function rereadOpen(editing: Editing): Promise<void> {
   if (!editing.event) return;
   const fresh = await client.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
-  useEditing.setState((s) => (fresh && s.editing?.session === editing.session ? { editing: { ...s.editing, event: fresh, draft: s.editing.draft === editing.draft ? draftOf(fresh) : s.editing.draft } } : {}));
+  useEditing.setState((s) => {
+    // another opening, or a save since this read began (what it brought back is newer: verification #5)
+    if (!fresh || s.editing?.session !== editing.session || s.editing.event !== editing.event) return {};
+    // the fields follow the event only when nothing in them was unsaved, then or since (verification #5)
+    const clean = s.editing.draft === editing.draft && sameDraft(trimmed(editing.draft), draftOf(editing.event!));
+    return { editing: { ...s.editing, event: fresh, draft: clean ? draftOf(fresh) : s.editing.draft } };
+  });
 }
 
 /** Not now: the question goes, and the fields show the event as saved. */

@@ -7,6 +7,7 @@ import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { msg } from "@terno/store/conformance";
+import type { OpRow } from "@terno/store";
 import { Backend, plaintextCipher } from "../backend";
 import { deviceZone } from "./times";
 
@@ -621,12 +622,12 @@ describe("as organizer (plan 475 stage 6)", () => {
     expect(await t.client.call("calendar.tellGuests", { id: e.id, revision: now })).toEqual({ sent: 1 });
   });
 
-  it("Astra's review #4: mail that can't be queued leaves the event as it was, so sending again sends once", async () => {
+  it("Astra's review #4: mail that can't be queued is a send that failed, so sending again sends once", async () => {
     const t = await setup();
     const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 1) }) });
     const queue = vi.spyOn(t.backend.store.compose, "queueSend").mockRejectedValueOnce(new Error("disk full"));
     await expect(t.client.call("calendar.tellGuests", { id: e.id })).rejects.toBeTruthy();
-    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "unsent" } });
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "failed", again: true } });
     queue.mockRestore();
     expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 1 });
     expect(await sends(t)).toHaveLength(1);
@@ -685,7 +686,14 @@ describe("as organizer (plan 475 stage 6)", () => {
     expect(none.invites).toMatchObject({ state: "changed" });
     expect(await t.client.call("calendar.tellGuests", { id: moved.id })).toEqual({ sent: 1 });
     const retitled = await t.save({ id: moved.id, draft: await t.draft({ calendarId: other!, guests: [], title: "Solo" }) });
-    expect(retitled.invites).toBeNull();
+    // (the cancellation followed while it's in the outbox: verification #7), then nothing left to tell
+    expect(retitled.invites).toMatchObject({ state: "sending" });
+    const get = t.backend.store.ops.get.bind(t.backend.store.ops);
+    vi.spyOn(t.backend.store.ops, "get").mockImplementation(async (id) => {
+      const row = await get(id);
+      return row && { ...row, state: "succeeded" };
+    });
+    expect((await t.client.call("calendar.event", { id: moved.id }))!.invites).toBeNull();
   });
 
   it("mail claiming to be the organizer never rewrites an event the user organizes", async () => {
@@ -695,5 +703,95 @@ describe("as organizer (plan 475 stage 6)", () => {
     const uid = (await t.backend.store.calendar.event(e.id))!.uid;
     await t.backend.calendar.fromInvitation({ accountId: t.accounts[0]!, ics: `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20270104T130000Z\r\nSEQUENCE:9\r\nDTSTART:20270105T080000Z\r\nDTEND:20270105T090000Z\r\nSUMMARY:Hijacked\r\nORGANIZER:mailto:sam0@example.com\r\nATTENDEE:mailto:sam0@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`, method: "REQUEST", answer: "accepted", answeredInstance: false, organizer: "sam0@example.com", messageId: 1 });
     expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ title: "Design review" });
+  });
+});
+
+describe("Astra's verification of stage 6, in the service", () => {
+  const sends = async (t: Awaited<ReturnType<typeof setup>>) =>
+    Promise.all(
+      (await t.backend.store.debug.snapshot()).ops
+        .filter((x) => x.kind === "send")
+        .map(async (x) => JSON.parse((await t.backend.store.ops.get(x.id))!.payload_json) as { to: { email: string }[]; subject: string; text: string; calendar?: { method: string; ics: string } }),
+    );
+  const two = [{ email: "ana@example.org", name: "Ana" }, { email: "ben@example.org", name: "Ben" }];
+  /** the outbox's rows as given, through ops.get */
+  const opsAs = (t: Awaited<ReturnType<typeof setup>>, change: (row: OpRow) => Partial<OpRow>) => {
+    const get = t.backend.store.ops.get.bind(t.backend.store.ops);
+    return vi.spyOn(t.backend.store.ops, "get").mockImplementation(async (id) => {
+      const row = await get(id);
+      return row && { ...row, ...change(row) };
+    });
+  };
+
+  it("#1, #2: the second message failing to queue is a failed send; Send again sends only it, and Ben, told, never hears of the rename", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: two }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    await t.save({ id: e.id, draft: await t.draft({ guests: two.slice(0, 1), title: "Secret plan" }) });
+    const real = t.backend.store.compose.queueSend.bind(t.backend.store.compose);
+    let calls = 0;
+    const queue = vi.spyOn(t.backend.store.compose, "queueSend").mockImplementation(async (c) => {
+      if (++calls === 2) throw new Error("disk full");
+      return real(c);
+    });
+    await expect(t.client.call("calendar.tellGuests", { id: e.id })).rejects.toBeTruthy();
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "failed", again: true } });
+    queue.mockRestore();
+    expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 1 });
+    const all = await sends(t);
+    expect(all.map((m) => [m.calendar!.method, m.to.map((a) => a.email)])).toEqual([["REQUEST", ["ana@example.org", "ben@example.org"]], ["CANCEL", ["ben@example.org"]], ["REQUEST", ["ana@example.org"]]]);
+    expect(JSON.stringify(all.filter((m) => m.to.some((a) => a.email === "ben@example.org")))).not.toContain("Secret plan");
+    // as sent now: nothing more
+    expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 0 });
+  });
+
+  it("#2: a send cut off after its message was queued but before that was kept may have gone: it says so, never sent", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: two }) });
+    const real = t.backend.store.calendar.writeEvents.bind(t.backend.store.calendar);
+    let writes = 0;
+    vi.spyOn(t.backend.store.calendar, "writeEvents").mockImplementation(async (saves, remove) => {
+      if (++writes === 2) throw new Error("disk full");
+      return real(saves, remove);
+    });
+    await expect(t.client.call("calendar.tellGuests", { id: e.id })).rejects.toBeTruthy();
+    expect(await sends(t)).toHaveLength(1);
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "uncertain", again: true } });
+  });
+
+  it("#6: a send the server took for only some guests is partial (the Outbox resends to the rest, not Send again); recipients unknown is uncertain", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: two }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    const spy = opsAs(t, () => ({ state: "succeeded", send_partial: true }));
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "partial", again: false } });
+    expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 0 });
+    spy.mockRestore();
+    opsAs(t, () => ({ state: "succeeded", send_recipient_unknown: true }));
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "uncertain" } });
+  });
+
+  it("#8: a cancellation file naming another organizer never cancels an event the user organizes; one naming them does", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: two }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    const uid = (await t.backend.store.calendar.event(e.id))!.uid;
+    const file = (organizer: string) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:CANCEL\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20270104T130000Z\r\nSEQUENCE:5\r\nDTSTART:20270105T080000Z\r\nORGANIZER:mailto:${organizer}\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const calendarId = await t.calendarId();
+    expect(await t.client.call("calendar.import", { calendarId, ics: file("mallory@example.net") })).toMatchObject({ added: 0 });
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ status: "confirmed" });
+    expect(await t.client.call("calendar.import", { calendarId, ics: file("sam0@example.com") })).toMatchObject({ added: 1 });
+  });
+
+  it("#9: telling guests of a cancellation names the revision shown: a send elsewhere since (to whom it went) is refused", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: two }) });
+    const unsent = (await t.client.call("calendar.event", { id: e.id }))!.invites!.revision;
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    const sent = (await t.client.call("calendar.event", { id: e.id }))!.invites!.revision;
+    expect(sent).not.toBe(unsent);
+    await expect(t.client.call("calendar.tellGuests", { id: e.id, cancel: true, revision: unsent })).rejects.toMatchObject({ code: "STALE" });
+    expect(await t.client.call("calendar.event", { id: e.id })).not.toBeNull();
+    expect(await t.client.call("calendar.tellGuests", { id: e.id, cancel: true, revision: sent })).toEqual({ sent: 1 });
   });
 });

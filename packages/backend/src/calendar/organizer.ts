@@ -27,20 +27,47 @@ export interface Shown {
 }
 
 /**
+ * One message of a send: the REQUEST to the guests, or a CANCEL to those taken off. A CANCEL keeps what it says (what its
+ * guests were shown, and its SEQUENCE), so going again says the same, never what changed since (Astra's stage 6
+ * verification #1). `op`: its message in the outbox; null when it isn't queued: `failed` when queueing refused it (it
+ * never went), else the send was interrupted before its id was kept (it may have: verification #2).
+ */
+export interface Part {
+  kind: "request" | "cancel";
+  to: string[];
+  sequence: number;
+  shown: Shown | null;
+  op: string | null;
+  failed?: true;
+}
+
+/**
  * What was last sent: the SEQUENCE it carried, a fingerprint of what guests saw (`print`, bounded: Astra's #4), to whom,
- * who it told they were taken off, what it showed, and its messages in the outbox (their delivery: Astra's #10).
+ * what it showed them, and its messages, each with its own delivery (Astra's #10, verification #2).
  */
 export interface Sent {
   sequence: number;
   print: string;
   to: string[];
-  removed: string[];
   shown: Shown | null;
-  ops: string[];
+  parts: Part[];
 }
 
-/** How the last send's messages fared in the outbox. */
-export type Delivery = "sent" | "sending" | "failed" | "uncertain";
+/**
+ * How a message fared in the outbox: `partial`, the server took it for some guests and refused others (the Outbox says
+ * who, and sends to the rest: verification #6); `uncertain`, it may or may not have gone.
+ */
+export type Delivery = "sent" | "sending" | "failed" | "uncertain" | "partial";
+
+/** A message that can go again as it was: it never went, or may not have (the user's call, as the Outbox's Retry is). */
+export const retryable = (d: Delivery) => d === "failed" || d === "uncertain";
+
+/** The send's delivery: what most needs saying first (a message that may have gone before one that failed). */
+export function overall(parts: readonly Part[], delivery: (p: Part) => Delivery): Delivery {
+  const all = parts.map(delivery);
+  for (const d of ["uncertain", "partial", "failed", "sending"] as const) if (all.includes(d)) return d;
+  return "sent";
+}
 
 const EMAIL_RE = /^[^\s@<>(),;:"[\]]+@[^\s@<>(),;:"[\]]+\.[^\s@<>(),;:"[\]]+$/;
 const ANSWERS: readonly CalendarAnswer[] = ["accepted", "tentative", "declined", "needsAction", "unknown"];
@@ -68,10 +95,16 @@ function shownOf(v: unknown): Shown | null {
   return { title: v.title, start: v.start as unknown as EventTimeValue, end: v.end as unknown as EventTimeValue, allDay: v.allDay, firstMs: v.firstMs };
 }
 
+function partOf(v: unknown): Part | null {
+  if (!isObject(v) || (v.kind !== "request" && v.kind !== "cancel") || !Array.isArray(v.to) || typeof v.sequence !== "number") return null;
+  return { kind: v.kind, to: strings(v.to), sequence: v.sequence, shown: shownOf(v.shown), op: typeof v.op === "string" ? v.op : null, ...(v.failed === true && { failed: true as const }) };
+}
+
 export function sentOf(detail: Readonly<Record<string, unknown>>): Sent | null {
   const v = detail.sent;
   if (!isObject(v) || typeof v.sequence !== "number" || typeof v.print !== "string" || !Array.isArray(v.to)) return null;
-  return { sequence: v.sequence, print: v.print, to: strings(v.to), removed: strings(v.removed), shown: shownOf(v.shown), ops: strings(v.ops) };
+  const parts = Array.isArray(v.parts) ? v.parts.map(partOf).filter((p): p is Part => p !== null) : [];
+  return { sequence: v.sequence, print: v.print, to: strings(v.to), shown: shownOf(v.shown), parts };
 }
 
 /** A guest list as the editor sends it, made one: valid addresses, once each, never the organizer, answers kept. */
@@ -124,14 +157,15 @@ export function invitePrint(family: readonly EventRecord[]): string {
  */
 export function familyRevision(family: readonly EventRecord[]): string {
   const head = headOf(family);
-  return hash(invitePrint(family) + JSON.stringify(head ? guestsOf(head.detail).map((g) => [g.email, g.name]) : []));
+  // (and who it went to: a cancellation goes to them, so a send elsewhere since changes it: verification #9)
+  return hash(invitePrint(family) + JSON.stringify(head ? [guestsOf(head.detail).map((g) => [g.email, g.name]), [...(sentOf(head.detail)?.to ?? [])].sort()] : []));
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /**
  * The guests' state of an event the user organizes: nothing to send (no guest, and nobody told), never sent, changed
- * since, or as sent; a last send not delivered yet, or that failed, says so (`delivery`).
+ * since, or as sent; a last send not delivered yet, or that failed, says so (`delivery`, `overall`'s).
  */
 export function inviteState(family: readonly EventRecord[], delivery: Delivery = "sent"): CalendarInviteState | null {
   const head = headOf(family);
@@ -139,9 +173,10 @@ export function inviteState(family: readonly EventRecord[], delivery: Delivery =
   const guests = guestsOf(head.detail);
   const sent = sentOf(head.detail);
   if (!sent) return guests.length ? "unsent" : null;
-  // everyone taken off and told: nobody to tell anything more (Astra's #12), unless telling them didn't go
-  if (!guests.length && !sent.to.length) return delivery === "failed" || delivery === "uncertain" ? delivery : null;
-  if (delivery === "failed" || delivery === "uncertain") return delivery;
+  // everyone taken off and told: nothing more to tell once that's delivered (Astra's #12); until then, how it goes
+  // (verification #7: a cancellation still in the outbox is followed, and its failure shown)
+  if (!guests.length && !sent.to.length) return delivery === "sent" ? null : delivery;
+  if (delivery === "failed" || delivery === "uncertain" || delivery === "partial") return delivery;
   if (!sameSet(guests.map((g) => g.email), sent.to) || invitePrint(family) !== sent.print) return "changed";
   return delivery === "sending" ? "sending" : "sent";
 }
@@ -201,48 +236,67 @@ export function cancelIcs(o: { uid: string; sequence: number; organizer: Organiz
 export interface InviteSend {
   /** the SEQUENCE this send carries */
   sequence: number;
-  /** the REQUEST to every guest (null: no guest left) */
-  request: { to: Guest[]; ics: string } | null;
-  /** the CANCEL to guests taken off the list since the last send */
-  removed: { to: string[]; ics: string } | null;
-  /** what this send leaves remembered (its messages' ids added once queued) */
-  sent: Omit<Sent, "ops">;
+  /** its messages to queue, in order (each with its iCalendar text) */
+  queue: { part: Part; ics: string }[];
+  /** what this send leaves remembered: its messages' ids are added as each is queued */
+  sent: Sent;
 }
+
+/** A CANCEL message to those taken off, saying what they were shown. */
+const cancelPart = (uid: string, organizer: Organizer, part: Part, nowMs: number) => ({ part, ics: cancelIcs({ uid, sequence: part.sequence, organizer, to: part.to, shown: part.shown, whole: false, nowMs }) });
 
 /**
  * What Send invitations (or Send update) sends: the whole family as a REQUEST to the guests, and a CANCEL to whoever was
  * taken off since. The SEQUENCE moves on when what guests see changed, or someone is taken off (a CANCEL always does:
- * RFC 5546 §2.1.4); a guest added alone gets the revision the others have. Nothing when all is as sent, unless the last
- * send never went (`again`): then it goes again as it was, its cancellations too.
+ * RFC 5546 §2.1.4); a guest added alone gets the revision the others have. A message of the last send that never went
+ * (or may not have: `delivery`) goes again as it was, a CANCEL with what it said then (verification #1), and nothing that
+ * went is sent twice. Null: nothing to send.
  */
-export function inviteSend(family: readonly EventRecord[], organizer: Organizer, nowMs: number, o: { again?: boolean } = {}): InviteSend | null {
+export function inviteSend(family: readonly EventRecord[], organizer: Organizer, nowMs: number, delivery: (p: Part) => Delivery = () => "sent"): InviteSend | null {
   const head = headOf(family);
   if (!head) return null;
   const guests = guestsOf(head.detail);
+  const emails = guests.map((g) => g.email);
   const was = sentOf(head.detail);
   const print = invitePrint(family);
-  const sameAsSent = was !== null && was.print === print && sameSet(guests.map((g) => g.email), was.to);
-  if (sameAsSent && !o.again) return null;
-  const takenOff = (was?.to ?? []).filter((e) => !guests.some((g) => g.email === e));
-  const removedTo = [...new Set([...takenOff, ...(o.again ? (was?.removed ?? []) : [])])].filter((e) => !guests.some((g) => g.email === e));
-  if (!guests.length && !removedTo.length) return null;
+  const sameAsSent = was !== null && was.print === print && sameSet(emails, was.to);
+  // the last send's cancellations that didn't go, still to those not invited again
+  const owed = (was?.parts ?? []).filter((p) => p.kind === "cancel" && retryable(delivery(p))).map((p) => ({ ...p, to: p.to.filter((e) => !emails.includes(e)) })).filter((p) => p.to.length);
+  const again = (p: Part): Part => ({ kind: p.kind, to: p.to, sequence: p.sequence, shown: p.shown, op: null });
+  if (sameAsSent) {
+    // as sent: only what of it didn't go, as it was
+    const request = was.parts.find((p) => p.kind === "request" && retryable(delivery(p)));
+    const queue = [...owed.map((p) => cancelPart(head.uid, organizer, again(p), nowMs)), ...(request && guests.length ? [{ part: again({ ...request, to: emails }), ics: writeIcal(asSent(family, organizer, guests, request.sequence), { method: "REQUEST", nowMs }) }] : [])];
+    if (!queue.length) return null;
+    // (what went, or is going, stays followed; what didn't is replaced by its new message)
+    return { sequence: was.sequence, queue, sent: { ...was, parts: [...was.parts.filter((p) => !retryable(delivery(p))), ...queue.map((q) => q.part)] } };
+  }
+  const takenOff = (was?.to ?? []).filter((e) => !emails.includes(e));
+  if (!guests.length && !takenOff.length && !owed.length) return null;
   const base = Math.max(was?.sequence ?? 0, ...family.map((e) => e.sequence));
-  const sequence = was && !sameAsSent && (was.print !== print || takenOff.length) ? base + 1 : base;
-  const request = guests.length ? { to: guests, ics: writeIcal(asSent(family, organizer, guests, sequence), { method: "REQUEST", nowMs }) } : null;
-  const removed = removedTo.length ? { to: removedTo, ics: cancelIcs({ uid: head.uid, sequence, organizer, to: removedTo, shown: was?.shown ?? null, whole: false, nowMs }) } : null;
-  return { sequence, request, removed, sent: { sequence, print, to: guests.map((g) => g.email), removed: removedTo, shown: guests.length ? shownNow(head) : (was?.shown ?? null) } };
+  const sequence = was && (was.print !== print || takenOff.length) ? base + 1 : base;
+  const queue = [
+    ...owed.map((p) => cancelPart(head.uid, organizer, again(p), nowMs)),
+    ...(takenOff.length ? [cancelPart(head.uid, organizer, { kind: "cancel", to: takenOff, sequence, shown: was?.shown ?? null, op: null }, nowMs)] : []),
+    ...(guests.length ? [{ part: { kind: "request" as const, to: emails, sequence, shown: null, op: null }, ics: writeIcal(asSent(family, organizer, guests, sequence), { method: "REQUEST", nowMs }) }] : []),
+  ];
+  return { sequence, queue, sent: { sequence, print, to: emails, shown: guests.length ? shownNow(head) : (was?.shown ?? null), parts: queue.map((q) => q.part) } };
 }
 
 /**
  * The CANCEL of a whole event to everyone it was sent to (its deletion, told): what they were shown, never an edit not
- * sent yet (Astra's #1).
+ * sent yet (Astra's #1); and a cancellation of the last send's that didn't go, as it was (verification #1).
  */
-export function cancelSend(family: readonly EventRecord[], organizer: Organizer, nowMs: number): { to: string[]; ics: string } | null {
+export function cancelSend(family: readonly EventRecord[], organizer: Organizer, nowMs: number, delivery: (p: Part) => Delivery = () => "sent"): { part: Part; ics: string }[] {
   const head = headOf(family);
   const was = head ? sentOf(head.detail) : null;
-  if (!head || !was?.to.length) return null;
+  if (!head || !was) return [];
   const sequence = Math.max(was.sequence, ...family.map((e) => e.sequence)) + 1;
-  return { to: was.to, ics: cancelIcs({ uid: head.uid, sequence, organizer, to: was.to, shown: was.shown, whole: true, nowMs }) };
+  const owed = was.parts.filter((p) => p.kind === "cancel" && retryable(delivery(p))).map((p) => ({ ...p, to: p.to.filter((e) => !was.to.includes(e)) })).filter((p) => p.to.length);
+  return [
+    ...owed.map((p) => cancelPart(head.uid, organizer, { kind: "cancel", to: p.to, sequence: p.sequence, shown: p.shown, op: null }, nowMs)),
+    ...(was.to.length ? [{ part: { kind: "cancel" as const, to: was.to, sequence, shown: was.shown, op: null }, ics: cancelIcs({ uid: head.uid, sequence, organizer, to: was.to, shown: was.shown, whole: true, nowMs }) }] : []),
+  ];
 }
 
 /**

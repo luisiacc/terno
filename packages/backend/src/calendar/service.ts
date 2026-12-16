@@ -12,7 +12,7 @@ import { mailLocale } from "../mail-locale";
 import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Gone, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, inputOf, withInstances, writeSeries } from "./family";
-import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sent, type Shown } from "./organizer";
+import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Part, type Sent, type Shown } from "./organizer";
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 
 export interface CalendarHost {
@@ -334,7 +334,9 @@ export class CalendarService {
     const sender = await this.senderOf(cal);
     const head = headOf(family) ?? e;
     const ours = sender !== null && (head.organizer === null || head.organizer.toLowerCase() === sender.email.toLowerCase());
-    const delivery = ours ? await this.delivery(sentOf(head.detail)?.ops ?? []) : "sent";
+    const parts = ours ? (sentOf(head.detail)?.parts ?? []) : [];
+    const delivered = await this.deliveries(parts);
+    const delivery = overall(parts, delivered);
     const state = ours ? inviteState(family, delivery) : null;
     return {
       id: e.id,
@@ -355,7 +357,7 @@ export class CalendarService {
       busy: e.busy,
       organizer: e.organizer,
       attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer })) : [],
-      invites: state ? { state, from: sender!.email, revision: familyRevision(family), ops: sentOf(head.detail)?.ops ?? [] } : null,
+      invites: state ? { state, from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
       canInvite: ours && writable(cal),
       alerts: alertsOf(e.detail.alerts),
       sourceMessageId: source ? e.sourceMessageId : null,
@@ -378,15 +380,20 @@ export class CalendarService {
    * Stage 6: how the last send's messages fared in the outbox (Astra's #10): any that failed, any Terno can't tell
    * about, any still waiting; gone from the outbox, they went.
    */
-  private async delivery(ops: readonly string[]): Promise<Delivery> {
-    let out: Delivery = "sent";
-    for (const id of ops) {
-      const op = await this.host.store.ops.get(id);
-      if (op?.state === "failed") return "failed";
-      if (op?.state === "unknown") out = "uncertain";
-      else if ((op?.state === "queued" || op?.state === "running") && out === "sent") out = "sending";
+  /**
+   * How each message of a send fared, read from the outbox: one not queued failed (refused) or may have gone (its send
+   * interrupted); one the server took for only some guests is partial, one whose recipients aren't known uncertain
+   * (verification #6); one pruned from the outbox's history went.
+   */
+  private async deliveries(parts: readonly Part[]): Promise<(p: Part) => Delivery> {
+    // by the message's id: the parts are read again from the rows wherever they're asked about
+    const byOp = new Map<string, Delivery>();
+    for (const p of parts) {
+      if (!p.op || byOp.has(p.op)) continue;
+      const op = await this.host.store.ops.get(p.op);
+      byOp.set(p.op, !op ? "sent" : op.state === "failed" ? "failed" : op.state === "unknown" || op.send_recipient_unknown ? "uncertain" : op.state === "queued" || op.state === "running" ? "sending" : op.send_partial ? "partial" : "sent");
     }
-    return out;
+    return (p) => (p.op ? (byOp.get(p.op) ?? "sent") : p.failed ? "failed" : "uncertain");
   }
 
   /** The instant an occurrence of a series starts, from its key (the series' own clock for a key in UTC). */
@@ -660,7 +667,7 @@ export class CalendarService {
   async tellGuests(p: { id: number; cancel?: boolean; revision?: string }): Promise<{ sent: number }> {
     await this.on();
     const live = this.live();
-    const sent = await this.serial(async () => {
+    const outcome = await this.serial(async (): Promise<{ sent: number; error: unknown }> => {
       const store = this.host.store.calendar;
       const target = await store.event(p.id);
       if (!target) throw gone();
@@ -673,42 +680,49 @@ export class CalendarService {
       if (p.revision !== undefined && p.revision !== familyRevision(family)) throw new RpcError("STALE", L("calendar.invites.changedElsewhere"));
       const organizer: Organizer = { email: account.email, name: account.senderName || account.displayName || null };
       const now = this.host.now();
-      if (!live()) return 0;
+      if (!live()) return { sent: 0, error: null };
       const was = sentOf(head.detail);
+      const delivered = await this.deliveries(was?.parts ?? []);
       if (p.cancel) {
-        const c = cancelSend(family, organizer, now);
-        // (what they were shown, never an edit not sent: Astra's #1)
-        if (c) await this.queueInvite(account, c.to, "cancel", { ...(was?.shown ?? shownNow(head)), location: null, notes: "" }, "CANCEL", c.ics, now);
+        // (what they were shown, never an edit not sent: Astra's #1); the event goes once they're queued
+        for (const m of cancelSend(family, organizer, now, delivered)) await this.queueInvite(account, m.part.to, "cancel", { ...(m.part.shown ?? shownNow(head)), location: null, notes: "" }, "CANCEL", m.ics, now);
         await store.writeEvents([], family.map((e) => e.id));
-        return c ? 1 : 0;
+        return { sent: was?.to.length ? 1 : 0, error: null };
       }
-      // a last send that never went (or may not have) goes again as it was (Astra's #10)
-      const delivery = await this.delivery(was?.ops ?? []);
-      const s = inviteSend(family, organizer, now, { again: delivery === "failed" || delivery === "uncertain" });
-      if (!s) return 0;
-      // what's sent is kept on the rows first (their SEQUENCE the one sent), so a write that fails sends nothing; mail
-      // that can't be queued puts the rows back as they were (Astra's #4)
-      const record = (ops: string[]) =>
-        family.map((e) => {
-          const sentNow: Sent = { ...s.sent, ops };
-          const input = { ...inputOf(e, now), sequence: s.sequence, ...(e === head && { organizer: account.email.toLowerCase(), detail: { ...e.detail, sent: sentNow } }) };
-          if (e.recurrenceId !== "") return withInstances(input, [], now, true);
-          return withInstances(input, family.filter((o) => o.recurrenceId !== ""), now);
-        });
-      await store.writeEvents(record([]));
-      const ops: string[] = [];
-      try {
-        if (s.removed) ops.push(await this.queueInvite(account, s.removed.to, "cancel", { ...(was?.shown ?? shownNow(head)), location: null, notes: "" }, "CANCEL", s.removed.ics, now));
-        if (s.request) ops.push(await this.queueInvite(account, s.request.to.map((g) => g.email), was ? "update" : "invite", { ...shownNow(head), location: head.location, notes: typeof head.detail.notes === "string" ? head.detail.notes : "" }, "REQUEST", s.request.ics, now));
-      } catch (error) {
-        await store.writeEvents(ops.length ? record(ops) : family.map((e) => (e.recurrenceId !== "" ? withInstances(inputOf(e, now), [], now, true) : withInstances(inputOf(e, now), family.filter((o) => o.recurrenceId !== ""), now))));
-        throw error;
+      const s = inviteSend(family, organizer, now, delivered);
+      if (!s) return { sent: 0, error: null };
+      // each message is kept on the rows before it's queued (their SEQUENCE the one sent), its id once it is: a send cut
+      // off between the two reads as one that may have gone, never as sent (verification #2); one queueing refuses is
+      // failed, and so is every one after it, so Send again sends exactly those (never one that went)
+      const parts = s.sent.parts;
+      const record = () =>
+        store.writeEvents(
+          family.map((e) => {
+            const input = { ...inputOf(e, now), sequence: s.sequence, ...(e === head && { organizer: account.email.toLowerCase(), detail: { ...e.detail, sent: { ...s.sent, parts } satisfies Sent } }) };
+            if (e.recurrenceId !== "") return withInstances(input, [], now, true);
+            return withInstances(input, family.filter((o) => o.recurrenceId !== ""), now);
+          }),
+        );
+      await record();
+      let queued = 0;
+      for (const m of s.queue) {
+        const at = parts.indexOf(m.part);
+        try {
+          const shown = m.part.kind === "cancel" ? { ...(m.part.shown ?? shownNow(head)), location: null, notes: "" } : { ...shownNow(head), location: head.location, notes: typeof head.detail.notes === "string" ? head.detail.notes : "" };
+          parts[at] = { ...m.part, op: await this.queueInvite(account, m.part.to, m.part.kind === "cancel" ? "cancel" : was ? "update" : "invite", shown, m.part.kind === "cancel" ? "CANCEL" : "REQUEST", m.ics, now) };
+          queued++;
+        } catch (error) {
+          for (const q of s.queue.slice(s.queue.indexOf(m))) parts[parts.indexOf(q.part)] = { ...q.part, failed: true };
+          await record();
+          return { sent: queued, error };
+        }
+        await record();
       }
-      await store.writeEvents(record(ops));
-      return ops.length;
+      return { sent: queued, error: null };
     });
     await this.changed();
-    return { sent };
+    if (outcome.error) throw outcome.error;
+    return { sent: outcome.sent };
   }
 
   /**
@@ -930,7 +944,10 @@ export class CalendarService {
     const stored = await store.eventsByUid(cal.id, parsed.uid);
     if (messageId !== null && (organizer === null || (stored.length > 0 && CalendarService.organizerOf(stored) !== organizer.replace(/^mailto:/i, "").toLowerCase()))) return 0;
     if (messageId === null && !stored.length) return 0;
-    if (messageId !== null && stored.some((e) => e.detail.guests !== undefined || e.detail.sent !== undefined)) return 0;
+    const organized = stored.some((e) => e.detail.guests !== undefined || e.detail.sent !== undefined);
+    if (messageId !== null && organized) return 0;
+    // a file's cancellation of an event the user organizes: only one naming them, as its sole organizer (verification #8)
+    if (messageId === null && organized && !parsed.events.every((e) => e.organizers === 1 && (e.organizer?.email ?? null) === CalendarService.organizerOf(stored))) return 0;
     const now = this.host.now();
     const whole = parsed.events.find((e) => e.recurrenceId === null);
     let occurrences: Incoming[] = [];

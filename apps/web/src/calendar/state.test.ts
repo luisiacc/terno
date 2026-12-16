@@ -21,7 +21,7 @@ vi.mock("~/rpc/connection", () => ({
   },
 }));
 
-const { leaveEditing, newEvent, saveEditing, sendInvites, useCalendar, useEditing } = await import("./state");
+const { deleteEditing, leaveEditing, newEvent, saveEditing, sendInvites, useCalendar, useEditing, watchInvites } = await import("./state");
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
 const view = (id: number, title: string): CalendarEventView =>
@@ -149,6 +149,69 @@ describe("plan 475 stage 6: Astra's review, in the inspector", () => {
     expect(saved[1]).toMatchObject({ guests: [{ email: "ana@example.org" }, { email: "cy@example.org" }] });
     await sendInvites();
     expect(told).toEqual([{ id: 7, revision: "r7" }]);
+  });
+});
+
+describe("plan 475 stage 6: Astra's verification, in the inspector", () => {
+  const ana = { email: "ana@example.org", name: null };
+  const bo = { email: "bo@example.org", name: null };
+  const invited = (id: number, title: string, guests: { email: string; name: string | null }[], state = "unsent", revision = `r${id}`): CalendarEventView =>
+    ({ ...view(id, title), canInvite: true, attendees: guests.map((g) => ({ ...g, answer: "needsAction" })), invites: { state, from: "sam@example.com", revision, ops: ["op1"], again: false } }) as unknown as CalendarEventView;
+  const open = async (e: CalendarEventView, draft: Record<string, unknown>) =>
+    useEditing.setState({ editing: { event: e, occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(e)), guests: e.attendees.map((g) => ({ email: g.email, name: g.name })), ...draft }, fresh: false, session: Math.random() }, scopeAsk: null });
+
+  it("#3: Send never goes to a guest the user didn't see: one another window added comes back with the save, and is shown instead", async () => {
+    fake.handlers["calendar.save"] = async () => ({ event: invited(7, "A, renamed", [ana, bo], "unsent", "r2"), undo: "u", occurrenceKey: null });
+    const told: unknown[] = [];
+    fake.handlers["calendar.tellGuests"] = async (p) => (told.push(p), { sent: 1 });
+    await open(invited(7, "A", [ana]), { title: "A, renamed" });
+    await sendInvites();
+    expect(told).toEqual([]);
+    expect(useEditing.getState().editing!.draft.guests).toEqual([ana, bo]);
+  });
+
+  it("#4: a save queued behind another never puts back the guests that one brought back, when they weren't changed here", async () => {
+    const saved: Record<string, unknown>[] = [];
+    let n = 0;
+    fake.handlers["calendar.save"] = async (p) => {
+      const draft = (p as { draft: Record<string, unknown> }).draft;
+      saved.push(draft);
+      return { event: invited(7, String(draft.title), [ana, bo], "unsent", `r${++n}`), undo: "u", occurrenceKey: null };
+    };
+    await open(invited(7, "A", [ana]), { title: "A, renamed" });
+    // a blur and Send, both of the same draft
+    await Promise.all([saveEditing(), saveEditing()]);
+    expect(saved.length).toBeGreaterThan(0);
+    for (const d of saved) expect(d).not.toHaveProperty("guests");
+  });
+
+  it("#5: a read after the outbox moves keeps what's typed, and one a save overtook is dropped", async () => {
+    let answer!: (e: CalendarEventView) => void;
+    fake.handlers["calendar.event"] = () => new Promise((r) => (answer = r));
+    const e = invited(7, "A", [ana], "sending");
+    await open(e, { title: "typed, not saved" });
+    const off = watchInvites(["op1"]);
+    answer(invited(7, "A", [ana], "sent"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useEditing.getState().editing).toMatchObject({ event: { invites: { state: "sent" } }, draft: { title: "typed, not saved" } });
+    // a read in flight when a save lands: what it brings is older than the save's, and dropped
+    const saved = invited(7, "Saved", [ana], "sending");
+    useEditing.setState((s) => ({ editing: { ...s.editing!, event: saved, draft: { ...s.editing!.draft, title: "Saved" } } }));
+    off();
+    const again = watchInvites(["op1"]);
+    useEditing.setState((s) => ({ editing: { ...s.editing!, event: invited(7, "Saved later", [ana], "sending") } }));
+    answer(invited(7, "Stale", [ana], "sent"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useEditing.getState().editing!.event!.title).toBe("Saved later");
+    again();
+  });
+
+  it("#9: telling guests of a cancellation names the revision shown", async () => {
+    const told: unknown[] = [];
+    fake.handlers["calendar.tellGuests"] = async (p) => (told.push(p), { sent: 1 });
+    await open(invited(7, "A", [ana], "sent", "r-shown"), {});
+    await deleteEditing(undefined, true);
+    expect(told).toEqual([{ id: 7, cancel: true, revision: "r-shown" }]);
   });
 });
 

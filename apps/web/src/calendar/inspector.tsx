@@ -284,8 +284,8 @@ function Guests({ draft, event, accountId, onChange }: { draft: CalendarEventDra
       )}
       {state && event?.invites && (
         <div className="flex min-h-8 items-center justify-between gap-3 text-sm" data-testid="calendar-invites" data-state={state}>
-          <span className="min-w-0 text-muted-foreground" role={state === "failed" || state === "uncertain" ? "alert" : undefined}>{state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}</span>
-          {state !== "sent" && state !== "sending" && (
+          <span className="min-w-0 text-muted-foreground" role={state === "failed" || state === "uncertain" || state === "partial" ? "alert" : undefined}>{state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}</span>
+          {(state === "unsent" || state === "changed" || event.invites.again) && (
             <Button size="sm" variant="outline" className="shrink-0" data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
               {t(state === "changed" ? "calendar.invites.sendUpdate" : state === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
             </Button>

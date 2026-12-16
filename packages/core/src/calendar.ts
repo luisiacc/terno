@@ -68,9 +68,10 @@ export interface CalendarGuest {
  */
 /**
  * Plan 475 stage 6: an organizer's guests, told or not. `sending`: the last send is still in the outbox; `failed`: it
- * didn't go (Send again); `uncertain`: Terno can't tell whether it went (the user checks Sent first).
+ * didn't go (Send again); `uncertain`: Terno can't tell whether it went (the user checks Sent first); `partial`: the
+ * server took it for some guests and refused others (the Outbox says who, and sends to the rest).
  */
-export type CalendarInviteState = "unsent" | "changed" | "sent" | "sending" | "failed" | "uncertain";
+export type CalendarInviteState = "unsent" | "changed" | "sent" | "sending" | "failed" | "uncertain" | "partial";
 
 export interface CalendarInvites {
   state: CalendarInviteState;
@@ -80,6 +81,8 @@ export interface CalendarInvites {
   revision: string;
   /** the last send's messages in the outbox: the editor reads the event again when one leaves it */
   ops: string[];
+  /** a message of the last send never went, or may not have: Send again sends exactly those */
+  again: boolean;
 }
 
 export interface CalendarEventView {
