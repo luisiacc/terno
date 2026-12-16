@@ -750,6 +750,6 @@ The Terno calendar (`source === "local"`) and its events follow the user between
 1. **A device that never comes back blocks compaction**, as does one on a build without stage 5. Old revisions then stay until the epoch changes; they are bounded by the calendar's room. Dropping a member that has been silent for a long time from the ack set is a follow-up.
 2. **A calendar's name or colour changed apart settles on the newest**, without asking.
 3. **A Terno calendar removed by deleting its account comes back** if another device edits it. `removeCalendar` isn't recorded as a deletion, because removing an account here shouldn't delete the calendar everywhere.
-4. **A conflict can be answered only while syncing runs.** While Calendar sync is off, the banner says so.
+4. **A conflict can be answered only while syncing runs.** While it is off, the banner is hidden (the conflict is kept), and a direct resolve is refused with `calendar.deviceConflict.paused`.
 5. **An invitation sent from a Terno event shows its delivery state only on the sending device.** The outbox op ids in `detail.sent` are local.
 6. **Not done yet:** the UI rating (plan 158) for the banner and the held row, and the Codex review of stage 5.
