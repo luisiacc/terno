@@ -398,6 +398,11 @@ export const getApp = useApp.getState;
 
 /** Plan 475: the surface the window shows: Calendar only while it's on (turned off in another window, Mail comes back). */
 export const shownSurface = (s: Pick<AppState, "surface" | "settings">): Surface => (s.surface === "calendar" && s.settings?.calendarEnabled === true ? "calendar" : "mail");
+/**
+ * Plan 475: Calendar is over Mail (laid out under it, unseen and inert). What Mail does on its own while it's seen (reading
+ * by looking, a dwell, ⌘↩ on a preview, a menu's command on the conversation) waits while it's hidden.
+ */
+export const mailHidden = (): boolean => shownSurface(getApp()) === "calendar";
 
 /**
  * Plan 473: the user is going somewhere (a sidebar place, the palette's Go to, a shortcut, a notification, a space, an

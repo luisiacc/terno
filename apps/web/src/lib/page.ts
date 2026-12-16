@@ -12,7 +12,7 @@ import { useAppearance } from "~/lib/appearance";
 import { leaveNewDraft, supersedeCompose } from "~/lib/compose";
 import { createNavHistory, entryOf, renameInList, type NavHistory, type Page } from "~/lib/nav-history";
 import { PLACE_KEYS, placeOf, placeValid, samePlace, type Place } from "~/lib/place";
-import { getApp, markSelectionIntent, setApp, shownSurface, takeVisit, useApp, type AppState } from "~/state/app";
+import { getApp, mailHidden, markSelectionIntent, setApp, shownSurface, takeVisit, useApp, type AppState } from "~/state/app";
 import { setSurface } from "~/lib/surface";
 import { flushDeferredRefresh, followedRename, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
 import { noteOpen } from "~/lib/reminders";
@@ -46,7 +46,8 @@ export function usePage(): Page {
 export const listCovered = (): boolean => currentPage() !== "list";
 /** The conversation is on screen: always in Split, on its page in List. */
 export const readerShown = (): boolean => !listLayout() || currentPage() === "thread";
-dwellOn.shown = readerShown;
+// (plan 475: and Mail is seen, not under Calendar)
+dwellOn.shown = () => readerShown() && !mailHidden();
 
 /**
  * Opens a conversation. In List it becomes the page, and a multi-selection
@@ -261,7 +262,11 @@ export function installPage(): () => void {
   };
   const offApp = useApp.subscribe((s, p) => (s.compose !== p.compose || s.heldView !== p.heldView || s.readerOpen !== p.readerOpen || s.selectedId !== p.selectedId || s.query !== p.query || s.actionPreview !== p.actionPreview || PLACE_KEYS.some((k) => s[k] !== p[k]) ? onChange() : undefined));
   const offLayout = useAppearance.subscribe((s, p) => (s.layout !== p.layout ? onChange() : undefined));
-  const onPop = (e: PopStateEvent) => h.onPop(e.state);
+  // plan 475: the browser's own Back or Forward under Calendar moves Mail: Mail comes up to show it (Astra review #14)
+  const onPop = (e: PopStateEvent) => {
+    if (mailHidden()) setSurface("mail");
+    h.onPop(e.state);
+  };
   window.addEventListener("popstate", onPop);
   // the desktop's mouse side buttons (the web's browser handles them itself, with a popstate)
   const onMouse = (e: MouseEvent) => {

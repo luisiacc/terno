@@ -13,10 +13,15 @@ export function setSurface(surface: AppState["surface"]): void {
   const s = getApp();
   if (surface === "calendar" && s.settings?.calendarEnabled !== true) return;
   if (shownSurface(s) === surface) return;
-  if (surface === "calendar") mailFocus = document.activeElement;
-  setApp({ surface });
+  const from = document.activeElement;
+  if (surface === "calendar") mailFocus = from;
+  // a sequence begun on one surface (g) isn't finished on the other
+  setApp({ surface, pendingKeys: null });
   announce(t(surface === "calendar" ? "calendar.surface.shown" : "calendar.surface.mailShown"));
   requestAnimationFrame(() => {
+    // a key pressed before this frame may have put focus somewhere already (c: the new event's title): it stays there
+    const at = document.activeElement;
+    if (at !== null && at !== from && at !== document.body && at.isConnected && at.closest("[inert]") === null) return;
     if (surface === "calendar") document.querySelector<HTMLElement>("[data-calendar-focus]")?.focus({ preventScroll: true });
     else if (mailFocus instanceof HTMLElement && mailFocus.isConnected) mailFocus.focus({ preventScroll: true });
     if (surface === "mail") mailFocus = null;

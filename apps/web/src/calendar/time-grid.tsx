@@ -111,7 +111,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     if (!d) return;
     if (d.kind === "create") {
       const day = days[d.day]!;
-      return newEvent({ startMs: snapped(day, d.from), endMs: snapped(day, Math.min(d.to, 24 * 60)) });
+      return void newEvent({ startMs: snapped(day, d.from), endMs: snapped(day, Math.min(d.to, 24 * 60)) });
     }
     if (!d.moved) return void openInstance(d.instance);
     if (!writable(d.instance)) return;
@@ -140,12 +140,12 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 <button
                   key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
                   type="button"
-                  aria-label={instanceLabel(b.instance)}
                   onClick={() => void openInstance(b.instance)}
                   className={cn("absolute truncate rounded-sm border-l-2 px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border")}
                   style={{ left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
                 >
-                  {b.instance.title || t("calendar.untitled")}
+                  <span className="sr-only">{instanceLabel(b.instance)}</span>
+                  <span aria-hidden>{b.instance.title || t("calendar.untitled")}</span>
                 </button>
               ))}
             </div>
@@ -167,7 +167,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
               <div key={d} className="relative border-l border-hairline" data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
                 if (e.target !== e.currentTarget) return;
                 const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
-                newEvent({ startMs: from, endMs: from + 60 * MIN });
+                void newEvent({ startMs: from, endMs: from + 60 * MIN });
               }}>
                 {Array.from({ length: 23 }, (_, h) => <div key={h} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-hairline" style={{ top: (h + 1) * HOUR_PX }} />)}
                 {perDay[index]!.map((item) => (
@@ -212,7 +212,6 @@ function Block({ item, color, selected, dragging, ghost, writable, onDown }: { i
   return (
     <button
       type="button"
-      aria-label={instanceLabel(i)}
       tabIndex={ghost ? -1 : undefined}
       aria-hidden={ghost || undefined}
       data-testid={ghost ? "calendar-ghost" : "calendar-event"}
@@ -235,12 +234,14 @@ function Block({ item, color, selected, dragging, ghost, writable, onDown }: { i
       )}
       style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${(item.column / item.columns) * 100}% + 2px)`, width: `calc(${100 / item.columns}% - 4px)` }}
     >
-      <span className={cn("truncate font-medium", !tall && "leading-3.5")}>
+      {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
+      <span className="sr-only">{instanceLabel(i)}</span>
+      <span aria-hidden className={cn("truncate font-medium", !tall && "leading-3.5")}>
         {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px]" />}
         {i.title || t("calendar.untitled")}
         {!tall && <span className="ml-1 font-normal">{timeText(i.startMs)}</span>}
       </span>
-      {tall && <span className="truncate font-normal">{timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
+      {tall && <span aria-hidden className="truncate font-normal">{timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" onPointerDown={(e) => onDown(e, i, true)} />

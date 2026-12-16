@@ -2,7 +2,7 @@ import { DIGEST_ROW_ID } from "@terno/core";
 import { useEffect } from "react";
 import { act } from "~/lib/actions";
 import { onReadSetByHand } from "~/lib/read-by-hand";
-import { getApp } from "~/state/app";
+import { getApp, mailHidden, useApp } from "~/state/app";
 import { useList } from "~/state/list";
 import { useThreads } from "~/state/threads";
 
@@ -15,7 +15,8 @@ function rowOf(id: number) {
   return st.items[st.index.get(id) ?? -1] ?? useThreads.getState().details.get(id)?.thread;
 }
 
-const hidden = (): boolean => typeof document !== "undefined" && document.hidden;
+// (plan 475: Calendar over Mail hides the reader too: Astra review #8)
+const hidden = (): boolean => (typeof document !== "undefined" && document.hidden) || mailHidden();
 
 /**
  * Plan 225: the one rule for reading by looking. A conversation on screen in the reader for READ_DWELL is read, however
@@ -35,8 +36,13 @@ export function showThread(id: number): () => void {
   const end = () => {
     clearTimeout(timer);
     offHand();
+    offSurface();
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", arm);
   };
+  // Calendar shown over it, or gone again: as the window hidden and seen again
+  const offSurface = useApp.subscribe((s, prev) => {
+    if (s.surface !== prev.surface || s.settings?.calendarEnabled !== prev.settings?.calendarEnabled) arm();
+  });
   const offHand = onReadSetByHand((ids) => {
     if (ids.includes(id)) end();
   });

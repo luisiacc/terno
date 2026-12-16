@@ -5,11 +5,13 @@
  * installed app's icon where the browser has setAppBadge, and a notification
  * for the backend's `notify` event while this tab is hidden.
  */
-import { BRIEF_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD, inAllInbox } from "@terno/core";
+import { BRIEF_NOTICE_THREAD, EVENT_NOTICE_THREAD, FOLLOWUPS_NOTICE_THREAD, inAllInbox } from "@terno/core";
+import { calendarCommands } from "~/calendar/state";
 import { openFeedback } from "~/state/feedback";
 import { followupsOffered, todayOffered } from "~/lib/ai";
 import { badgeCount, noticeText, type MailNotice } from "@terno/core";
 import { client } from "~/rpc/connection";
+import { setSurface } from "~/lib/surface";
 import { reconcileSettings } from "~/lib/appearance";
 import { closePage, listCovered, openThread } from "~/lib/page";
 import { getApp, getSelectionWriteRevision, navigate, setApp, useApp, ownList } from "~/state/app";
@@ -40,6 +42,13 @@ export const pageNotificationsSupported = (): boolean => !desktop() && typeof No
  * of an account out of the all-accounts Inbox opens that account's Inbox instead.
  */
 export function openFromNotice(threadId: number | null, accountId?: number): void {
+  // plan 475: an event's alert opens Calendar on today (where the event is); mail opens in Mail, never under it (Astra review #8)
+  if (threadId === EVENT_NOTICE_THREAD) {
+    if (getApp().dialog) setApp({ dialog: null });
+    setSurface("calendar");
+    return calendarCommands.today();
+  }
+  setSurface("mail");
   // plan 326: a notice of one conversation that names no account (a reminder's, a follow-up's), in a space: its account
   // is read first, so it opens in the space that holds it (a newer open meanwhile wins)
   if (accountId === undefined && threadId !== null && threadId > 0 && getApp().spaceId !== null) {
