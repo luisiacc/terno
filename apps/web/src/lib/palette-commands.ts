@@ -223,3 +223,22 @@ export const words = (list: string): string[] =>
     .split(",")
     .map((w) => w.trim())
     .filter(Boolean);
+
+/** Plan 475: commands about neither surface (or Calendar's own), offered over Calendar as they are. */
+const SURFACE_FREE = /^(calendar\.|surface\.|settings|tips\.|design:|appearance\.|help\.|updates\.|ask\.|action\.undo$|filters\.open$|snippet\.new$)/;
+
+/**
+ * Plan 475: what the palette offers while Calendar is shown (Mail kept under it, unseen). Calendar's commands and those about
+ * neither surface run as they are; a place in Mail, new mail and search go back to Mail first, then run; the rest is about
+ * mail nobody can see (an action on its selection, a filter of its list), and isn't offered.
+ */
+export function overCalendar(commands: readonly PaletteCommand[], toMail: () => void): PaletteCommand[] {
+  return commands.flatMap((c): PaletteCommand[] => {
+    if (c.group === "settings" || c.group === "snippetsManage" || SURFACE_FREE.test(c.id)) return [c];
+    if (c.group === "goTo" || c.group === "start" || c.group === "snippets" || c.id === "snippet.newMessage") {
+      const run = c.run;
+      return [{ ...c, run: run && (() => (toMail(), run())) }];
+    }
+    return [];
+  });
+}

@@ -2,7 +2,7 @@ import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { defaultFilter } from "cmdk";
 import { describe, expect, it } from "vitest";
-import { arrange, CONVERSATION_LEAD, itemValue, words, match, ranked, RECENT, scoreOf, type PaletteCommand } from "./palette-commands";
+import { arrange, CONVERSATION_LEAD, itemValue, words, match, overCalendar, ranked, RECENT, scoreOf, type PaletteCommand } from "./palette-commands";
 import { recordUse, type Usage } from "./palette-usage";
 
 const cmd = (id: string, group: PaletteCommand["group"], extra: Partial<PaletteCommand> = {}): PaletteCommand => ({ id, group, label: id, icon: null, ...extra });
@@ -256,5 +256,32 @@ describe("palette groups", () => {
     expect(names(arrange(snippets, "snippets", "hi there", new Map(), 0))).toEqual([["snippets", ["snippet:s_a"]]]);
     expect(names(arrange(snippets, "root", "", new Map(), 0)).find(([g]) => g === "draft")).toEqual(["draft", ["draft.send", "draft.snippet"]]);
     expect(names(arrange(snippets, "root", "intro", new Map(), 0))[0]).toEqual(["draft", ["snippet:s_a"]]);
+  });
+});
+
+describe("plan 475: over Calendar", () => {
+  it("offers Calendar's own and what's about neither surface, sends a place in Mail back to Mail first, and drops actions on the unseen mail", () => {
+    const order: string[] = [];
+    const run = (id: string) => () => order.push(id);
+    const shown = overCalendar(
+      [
+        cmd("calendar.today", "actions", { run: run("today") }),
+        cmd("surface.mail", "goTo", { run: run("mail") }),
+        cmd("settings:open", "settings", { run: run("settings") }),
+        cmd("design:atelier", "actions"),
+        cmd("action.undo", "actions"),
+        cmd("go.inbox", "goTo", { run: run("inbox") }),
+        cmd("compose.new", "start", { run: run("compose") }),
+        archive,
+        cmd("filter.unread", "actions"),
+        cmd("thread.star", "conversation"),
+        cmd("list.selectAll", "actions"),
+      ],
+      () => order.push("toMail"),
+    );
+    expect(shown.map((c) => c.id)).toEqual(["calendar.today", "surface.mail", "settings:open", "design:atelier", "action.undo", "go.inbox", "compose.new"]);
+    for (const c of shown) c.run?.();
+    // Calendar's and neutral ones run as they are; Inbox and New message go back to Mail first
+    expect(order).toEqual(["today", "mail", "settings", "toMail", "inbox", "toMail", "compose"]);
   });
 });

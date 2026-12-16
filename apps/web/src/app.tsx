@@ -18,7 +18,8 @@ import { openedByKey } from "~/lib/input-way";
 import { installCategoryTips } from "~/lib/category-tips";
 import { installSnippetsTip } from "~/lib/snippets-tip";
 import { installShortcutNudges } from "~/lib/shortcut-nudge";
-import { useApp } from "~/state/app";
+import { shownSurface, useApp } from "~/state/app";
+import { CalendarSurface } from "~/calendar/surface";
 import { CategoryPicker } from "./components/category-picker";
 import { showCategorySnackbar } from "./components/category-snackbar";
 import { CommandPalette } from "./components/command-palette";
@@ -168,6 +169,8 @@ export function App() {
   const pinnedAsk = usePinnedAsk((s) => s.pinned !== null) && askShown;
   const page = usePage();
   const covered = page !== "list";
+  // plan 475: the window's surface (Calendar only while it's on)
+  const calendarShown = useApp(shownSurface) === "calendar";
   // plan 210: What matters is a feed (the owner made it the only view). In Split, with nothing open beside it, it takes
   // the reader's room too, and a conversation opened from it comes in on the right as the reader always does
   const feed = useApp((s) => s.today);
@@ -222,7 +225,8 @@ export function App() {
       {gate}
       {/* plan 24: Split is three panes; List is the sidebar and one content pane (the list, or a page over it). The tree keeps its
           shape across a switch, so the list (and its scroll) survives it. */}
-      <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", list ? "app-panes-list" : "app-panes")} data-ready={ready || undefined}>
+      {/* plan 475: under Calendar, Mail stays laid out (its place, scroll and drafts as they were) but isn't painted or reachable */}
+      <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", list ? "app-panes-list" : "app-panes", calendarShown && "invisible")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
         {/* plan 158: the first Tab stop, seen only then: past the sidebar, straight to the mail (while the list is what shows) */}
         {!covered && <button type="button" data-testid="skip-to-list" onClick={skipToList} className="absolute top-2 left-2 z-50 rounded-md bg-popover px-3 py-1.5 text-sm text-popover-foreground opacity-0 shadow-menu outline-none pointer-events-none focus-reveal:pointer-events-auto focus-reveal:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
           {t("list.skipTo")}
@@ -292,6 +296,13 @@ export function App() {
           {!list && !feedWide && <PaneHandle pane="list" column={feed ? "feed" : "list"} />}
         </div>
       </div>
+      {calendarShown && (
+        <div className="fixed inset-0">
+          <PaneBoundary area="calendar" resetKey={0}>
+            <CalendarSurface />
+          </PaneBoundary>
+        </div>
+      )}
       <CommandPalette />
       <CategoryPicker />
       {/* plan 333: a key's hint after the mouse (nothing rendered unless one is up) */}

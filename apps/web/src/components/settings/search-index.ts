@@ -103,6 +103,9 @@ export const SETTINGS_INDEX = [
   // plan 326: Spaces
   { id: "spaces.use", tab: "spaces", label: "settings.spaces.use", hint: "settings.spaces.hint", words: "settings.find.words.spaces" },
   { id: "spaces.list", tab: "spaces", label: "settings.spaces.title", words: "settings.find.words.spaces" },
+  // plan 475: Calendar
+  { id: "calendar.use", tab: "calendar", label: "settings.calendar.use", hint: "settings.calendar.hint", words: "settings.find.words.calendar" },
+  { id: "calendar.list", tab: "calendar", label: "settings.calendar.calendars", words: "settings.find.words.calendar" },
   { id: "account.name", tab: "accounts", label: "account.name", hint: "account.name.hint", scope: "account" },
   { id: "account.sender", tab: "accounts", label: "account.sender", hint: "account.sender.hint", scope: "account" },
   { id: "account.color", tab: "accounts", label: "settings.color", scope: "account" },

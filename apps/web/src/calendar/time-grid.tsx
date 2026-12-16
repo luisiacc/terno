@@ -1,0 +1,250 @@
+// Plan 475: Day and Week, the hours as hairlines with each day's events side by side where they overlap, the all-day band
+// above, and the now line. A span dragged on a day makes an event; an event dragged moves it (to another day too), its
+// foot dragged resizes it, all snapped to 15 minutes; a click opens it. Only the days shown are mounted.
+
+import { addDays, bandLayout, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
+import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
+import { t } from "@terno/i18n";
+import { categoryEdge, categorySoft } from "@terno/ui/components/category-dot";
+import { cn } from "@terno/ui/lib/utils";
+import { Repeat } from "@terno/ui/icons";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { calendarColor, dayNumber, hourText, instanceLabel, timeText, weekdayShort } from "./format";
+import { newEvent, openInstance, retime, useCalendar } from "./state";
+
+/** px an hour is tall */
+export const HOUR_PX = 48;
+const BAND_ROW_PX = 22;
+const GUTTER = "w-14";
+/** a press that moves less than this is a click */
+const CLICK_SLOP = 4;
+const MIN = 60_000;
+
+type Drag =
+  | { kind: "create"; day: number; from: number; to: number }
+  | { kind: "move"; instance: CalendarInstance; x: number; y: number; dayDelta: number; minutes: number; moved: boolean }
+  | { kind: "resize"; instance: CalendarInstance; y: number; minutes: number; moved: boolean };
+
+/** The clock, a minute at a time, while the grid shows (its one timer). */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setNow(Date.now());
+      timer = setTimeout(tick, MIN - (Date.now() % MIN) + 50);
+    };
+    timer = setTimeout(tick, MIN - (Date.now() % MIN) + 50);
+    return () => clearTimeout(timer);
+  }, []);
+  return now;
+}
+
+const minutesOf = (ms: number) => {
+  const d = new Date(ms);
+  return d.getHours() * 60 + d.getMinutes();
+};
+
+export function TimeGrid({ days, instances, calendars, accounts }: { days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
+  const now = useNow();
+  const selected = useCalendar((s) => s.selected);
+  const scroller = useRef<HTMLDivElement>(null);
+  const columns = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
+  const color = (i: CalendarInstance) => calendarColor(byId.get(i.calendarId), accounts);
+  const writable = (i: CalendarInstance) => byId.get(i.calendarId)?.writable === true;
+  const band = useMemo(() => bandLayout(instances, days), [instances, days]);
+  const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
+  const perDay = useMemo(() => days.map((d) => dayLayout(instances, d)), [instances, days]);
+  const today = dayStart(now);
+
+  // first shown: the hour before now on a stretch with today, else 8 in the morning
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const start = days.includes(today) ? Math.max(0, minutesOf(Date.now()) / 60 - 1.5) : 8;
+    el.scrollTop = start * HOUR_PX;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [days[0], days.length]);
+
+  /** the day column and minute of the day under a pointer */
+  const at = (e: { clientX: number; clientY: number }) => {
+    const rect = columns.current!.getBoundingClientRect();
+    const day = Math.max(0, Math.min(days.length - 1, Math.floor(((e.clientX - rect.left) / rect.width) * days.length)));
+    const minutes = Math.max(0, Math.min(24 * 60, ((e.clientY - rect.top) / HOUR_PX) * 60));
+    return { day, minutes };
+  };
+
+  const onColumnDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || e.target !== e.currentTarget) return;
+    const { day, minutes } = at(e);
+    const from = Math.floor(minutes / 15) * 15;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ kind: "create", day, from, to: from + 15 });
+  };
+  const onBlockDown = (e: ReactPointerEvent, instance: CalendarInstance, resize = false) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDrag(resize ? { kind: "resize", instance, y: e.clientY, minutes: 0, moved: false } : { kind: "move", instance, x: e.clientX, y: e.clientY, dayDelta: 0, minutes: 0, moved: false });
+  };
+  const onMove = (e: ReactPointerEvent) => {
+    if (!drag) return;
+    if (drag.kind === "create") {
+      const { minutes } = at(e);
+      setDrag({ ...drag, to: Math.max(drag.from + 15, Math.ceil(minutes / 15) * 15) });
+    } else {
+      const dy = e.clientY - drag.y;
+      const moved = drag.moved || Math.abs(dy) > CLICK_SLOP || (drag.kind === "move" && Math.abs(e.clientX - drag.x) > CLICK_SLOP);
+      const minutes = Math.round(((dy / HOUR_PX) * 60) / 15) * 15;
+      if (drag.kind === "move") {
+        const rect = columns.current!.getBoundingClientRect();
+        const dayDelta = Math.round(((e.clientX - drag.x) / rect.width) * days.length);
+        setDrag({ ...drag, moved, minutes, dayDelta });
+      } else setDrag({ ...drag, moved, minutes });
+    }
+  };
+  const onUp = () => {
+    const d = drag;
+    setDrag(null);
+    if (!d) return;
+    if (d.kind === "create") {
+      const day = days[d.day]!;
+      return newEvent({ startMs: snapped(day, d.from), endMs: snapped(day, Math.min(d.to, 24 * 60)) });
+    }
+    if (!d.moved) return void openInstance(d.instance);
+    if (!writable(d.instance)) return;
+    const span = previewSpan(d);
+    if (span.startMs !== d.instance.startMs || span.endMs !== d.instance.endMs) void retime(d.instance, span.startMs, span.endMs);
+  };
+
+  const ghost = drag && drag.kind !== "create" && drag.moved ? previewSpan(drag) : null;
+  const ghostOf = ghost && drag && drag.kind !== "create" ? { ...drag.instance, ...ghost } : null;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="calendar-time-grid">
+      {/* the days' heads, and the all-day band under them */}
+      <div className="flex shrink-0 border-b border-hairline">
+        <div className={cn(GUTTER, "shrink-0")} />
+        <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
+          {days.map((d) => (
+            <div key={d} className="flex items-baseline justify-center gap-1.5 py-2 text-sm" data-testid="calendar-day-head">
+              <span className="text-muted-foreground">{weekdayShort(d)}</span>
+              <span className={cn("inline-flex size-6 items-center justify-center rounded-full tabular-nums", d === today ? "bg-primary font-medium text-primary-foreground" : "text-foreground")}>{dayNumber(d)}</span>
+            </div>
+          ))}
+          {bandRows > 0 && (
+            <div className="relative col-span-full mb-1" style={{ height: bandRows * BAND_ROW_PX }} data-testid="calendar-band">
+              {band.map((b) => (
+                <button
+                  key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
+                  type="button"
+                  aria-label={instanceLabel(b.instance)}
+                  onClick={() => void openInstance(b.instance)}
+                  className={cn("absolute truncate rounded-sm border-l-2 px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border")}
+                  style={{ left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
+                >
+                  {b.instance.title || t("calendar.untitled")}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      {/* the hours */}
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto" data-testid="calendar-hours">
+        <div className="flex" style={{ height: 24 * HOUR_PX }}>
+          <div className={cn(GUTTER, "relative shrink-0")} aria-hidden>
+            {Array.from({ length: 23 }, (_, h) => (
+              <span key={h} className="absolute right-2 -translate-y-1/2 text-2xs text-muted-foreground tabular-nums" style={{ top: (h + 1) * HOUR_PX }}>
+                {hourText(h + 1)}
+              </span>
+            ))}
+          </div>
+          <div ref={columns} className="relative grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
+            {days.map((d, index) => (
+              <div key={d} className="relative border-l border-hairline" data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
+                if (e.target !== e.currentTarget) return;
+                const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
+                newEvent({ startMs: from, endMs: from + 60 * MIN });
+              }}>
+                {Array.from({ length: 23 }, (_, h) => <div key={h} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-hairline" style={{ top: (h + 1) * HOUR_PX }} />)}
+                {perDay[index]!.map((item) => (
+                  <Block
+                    key={`${item.instance.eventId}:${item.instance.occurrenceKey}`}
+                    item={item}
+                    color={color(item.instance)}
+                    selected={isSelected(selected, item.instance)}
+                    dragging={drag !== null && drag.kind !== "create" && drag.moved && drag.instance === item.instance}
+                    writable={writable(item.instance)}
+                    onDown={onBlockDown}
+                  />
+                ))}
+                {ghostOf && dayLayout([ghostOf], d).map((item) => <Block key="ghost" item={{ ...item, column: 0, columns: 1 }} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
+                {drag?.kind === "create" && drag.day === index && (
+                  <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
+                )}
+                {d === today && <div aria-hidden className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX }} data-testid="calendar-now" />}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  function previewSpan(d: Extract<Drag, { kind: "move" | "resize" }>) {
+    const i = d.instance;
+    if (d.kind === "resize") return { startMs: i.startMs, endMs: Math.max(i.startMs + 15 * MIN, snapped(dayStart(i.endMs - 1), minutesOf(i.endMs - 1) + 1 + d.minutes)) };
+    const day = addDays(dayStart(i.startMs), d.dayDelta);
+    const startMs = snapped(day, minutesOf(i.startMs) + d.minutes);
+    return { startMs, endMs: startMs + (i.endMs - i.startMs) };
+  }
+}
+
+const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
+
+function Block({ item, color, selected, dragging, ghost, writable, onDown }: { item: HourItem; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+  const i = item.instance;
+  const tall = item.height >= 40;
+  const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
+  return (
+    <button
+      type="button"
+      aria-label={instanceLabel(i)}
+      tabIndex={ghost ? -1 : undefined}
+      aria-hidden={ghost || undefined}
+      data-testid={ghost ? "calendar-ghost" : "calendar-event"}
+      data-selected={selected || undefined}
+      onPointerDown={(e) => onDown(e, i)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          void openInstance(i);
+        }
+      }}
+      className={cn(
+        "absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 py-0.5 text-left text-xs leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn(categorySoft(color), categoryEdge(color)),
+        selected && "border",
+        i.myAnswer === "declined" && "line-through",
+        dragging && "border border-dashed bg-transparent text-muted-foreground",
+        ghost && "pointer-events-none z-20 shadow-menu",
+        writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
+      )}
+      style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${(item.column / item.columns) * 100}% + 2px)`, width: `calc(${100 / item.columns}% - 4px)` }}
+    >
+      <span className={cn("truncate font-medium", !tall && "leading-3.5")}>
+        {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px]" />}
+        {i.title || t("calendar.untitled")}
+        {!tall && <span className="ml-1 font-normal">{timeText(i.startMs)}</span>}
+      </span>
+      {tall && <span className="truncate font-normal">{timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
+      {writable && !ghost && !item.continuedAfter && (
+        // the foot: drag to change when it ends
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" onPointerDown={(e) => onDown(e, i, true)} />
+      )}
+    </button>
+  );
+}

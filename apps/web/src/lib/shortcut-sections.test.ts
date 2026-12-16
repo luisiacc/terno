@@ -18,10 +18,10 @@ describe("shortcuts dialog", () => {
       expect(en).toHaveProperty([key]);
       expect(es).toHaveProperty([key]);
     }
-    expect(SECTIONS.map((s) => t(s.title))).toEqual(["Navigate", "Select", "Actions", "Compose"]);
+    expect(SECTIONS.map((s) => t(s.title))).toEqual(["Navigate", "Select", "Actions", "Compose", "Calendar"]);
     expect(t(SECTIONS[0]!.rows[0]![1])).toBe("Next conversation");
     setLocale("es", es);
-    expect(SECTIONS.map((s) => t(s.title))).toEqual(["Moverse", "Seleccionar", "Acciones", "Escribir"]);
+    expect(SECTIONS.map((s) => t(s.title))).toEqual(["Moverse", "Seleccionar", "Acciones", "Escribir", "Calendario"]);
     expect(t(SECTIONS[0]!.rows[0]![1])).toBe("Siguiente conversación");
   });
 });

@@ -1,5 +1,6 @@
 import { DEVICES_UNAVAILABLE, FREE_PLAN, inAllInbox, separatesTabs, type Space, type Account, type DevicesState, type PlanState, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
 import type { AppSettings, HostInfo, OwnerIdentity, ThreadScope } from "@terno/core/rpc";
+import type { Surface } from "@terno/core";
 import { inPlainInbox, inSeparateTab } from "@terno/client/thread-actions";
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
@@ -7,7 +8,7 @@ import { LEGACY_FILTERS, loadListFilters } from "~/lib/unread-filter";
 import { spaceAccounts } from "~/state/space-scope";
 
 export type DialogName = "settings" | "shortcuts" | "palette" | "categoryPicker" | "filters" | "addAccount" | "print" | "remind" | "todayLater" | "personLater" | "firstScreen" | "proOffer" | null;
-export type SettingsTab = "account" | "general" | "whatMatters" | "appearance" | "accounts" | "spaces" | "categories" | "filters" | "snippets" | "signatures" | "ai" | "agents" | "dev" | "storage" | "about";
+export type SettingsTab = "account" | "general" | "whatMatters" | "appearance" | "accounts" | "spaces" | "calendar" | "categories" | "filters" | "snippets" | "signatures" | "ai" | "agents" | "dev" | "storage" | "about";
 
 /** The draft being written (lib/drafts holds its content); seq changes each time it is (re)opened, for focus. */
 export interface ComposeState {
@@ -73,6 +74,11 @@ export interface AppState {
   today: boolean;
   /** plan 281: People, a list of its own (of people, not conversations) */
   people: boolean;
+  /**
+   * Plan 475: what the window shows. Mail stays laid out (hidden and inert) under Calendar, so its place, scroll and drafts
+   * are as they were when you come back; shown only while Calendar is on (`shownSurface`).
+   */
+  surface: Surface;
   /** plan 281: the person People has selected (`personKey`'s), whose page the reader shows while no conversation is open */
   person: string | null;
   /** plan 143: a sentence's preview is the list: its id with the backend */
@@ -182,6 +188,7 @@ export const useApp = create<AppState>(() => ({
   putAway: false,
   today: false,
   people: false,
+  surface: "mail",
   person: null,
   actionPreview: null,
   soloAccountId: null,
@@ -395,6 +402,9 @@ export function setListAutoSelection(selectedId: number | null): void {
   useApp.setState({ selectedId });
 }
 export const getApp = useApp.getState;
+
+/** Plan 475: the surface the window shows: Calendar only while it's on (turned off in another window, Mail comes back). */
+export const shownSurface = (s: Pick<AppState, "surface" | "settings">): Surface => (s.surface === "calendar" && s.settings?.calendarEnabled === true ? "calendar" : "mail");
 
 /**
  * Plan 473: the user is going somewhere (a sidebar place, the palette's Go to, a shortcut, a notification, a space, an

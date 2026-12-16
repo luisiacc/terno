@@ -14,6 +14,7 @@ import { CategoriesTab } from "./settings/categories-tab";
 import { AboutTab } from "./settings/about-tab";
 import { AccountTitle, AccountsTab } from "./settings/accounts-tab";
 import { SpacesTab } from "./settings/spaces-tab";
+import { CalendarTab } from "./settings/calendar-tab";
 import { MyAccountTab } from "./settings/my-account-tab";
 import { AgentsTab } from "./settings/agents-tab";
 import { FiltersTab } from "./settings/filters-tab";
@@ -281,6 +282,9 @@ export function SettingsDialog() {
 
               <TabsContent value="spaces">
                 <SpacesTab settings={settings} update={update} />
+              </TabsContent>
+              <TabsContent value="calendar">
+                <CalendarTab settings={settings} update={update} />
               </TabsContent>
 
               <TabsContent value="categories">

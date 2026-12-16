@@ -67,7 +67,7 @@ export const FIELD_TYPES = {
   aiKind: enumOf("invalid_output", "refused", "auth", "rate_limited", "unavailable", "timeout", "blocked", "not_configured", "unsupported", "cancelled", "paused", "other"),
   action: enumOf(...THREAD_ACTIONS, "print", "pdf", "other"),
   ambiguous: bool,
-  area: enumOf("app", "reader", "settings", "compose", "list", "other"),
+  area: enumOf("app", "reader", "settings", "compose", "list", "calendar", "other"),
   attempt: int(0, 1000),
   /** a size in bytes (a snapshot, a cache): never content */
   bytes: int(0, 4_294_967_295),
@@ -125,7 +125,7 @@ export const FIELD_TYPES = {
   secretKind: enumOf("refreshToken", "password", "apiKey", "clientSecret", "other"),
   secretOutcome: enumOf("ok", "missing", "failed", "refused"),
   step: int(0, 100_000),
-  tab: enumOf("account", "general", "whatMatters", "appearance", "accounts", "spaces", "categories", "filters", "snippets", "signatures", "ai", "agents", "dev", "data", "storage", "about", "other"),
+  tab: enumOf("account", "general", "whatMatters", "appearance", "accounts", "spaces", "calendar", "categories", "filters", "snippets", "signatures", "ai", "agents", "dev", "data", "storage", "about", "other"),
   threadId: int(0, Number.MAX_SAFE_INTEGER),
   tool: id,
   toVersion: id,

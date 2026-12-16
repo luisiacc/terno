@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { AtSign, UserRound, Bot, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, AiMark, Sun, Tag, Terminal, NotepadText, Signature } from "@terno/ui/icons";
+import { AtSign, UserRound, Bot, CalendarDays, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, AiMark, Sun, Tag, Terminal, NotepadText, Signature } from "@terno/ui/icons";
 import type { SettingsTab } from "~/state/app";
 
 const LABEL_KEYS = {
@@ -9,6 +9,7 @@ const LABEL_KEYS = {
   appearance: "settings.tab.appearance",
   accounts: "settings.tab.accounts",
   spaces: "settings.spaces.title",
+  calendar: "settings.tab.calendar",
   categories: "settings.tab.categories",
   filters: "settings.tab.filters",
   snippets: "settings.tab.snippets",
@@ -53,6 +54,8 @@ export const SETTINGS_TABS: readonly TabEntry[] = [
   tab("ai", AiMark),
   tab("agents", Bot),
   tab("storage", HardDrive),
+  // plan 475: opt-in, near the bottom (Spaces stays last before About)
+  tab("calendar", CalendarDays),
   // plan 326 (the owner): close to the bottom, before About
   tab("spaces", Layers),
   tab("about", Info),
