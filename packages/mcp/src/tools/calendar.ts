@@ -1,10 +1,10 @@
 // Plan 475 stage 4 (§6.7, the owner's answer 9): agents read the calendar and act in it, on plan 183's levels. Reading
-// is Read; making, changing and deleting events is Read and organize, since no event in a Terno calendar notifies
-// anyone yet (organizer invitations are stage 6, and a change that reaches guests will need Send). Every change goes
-// through the user's own calendar.save and calendar.delete, so it shows at once and has the same Undo.
+// is Read; making, changing and deleting events is Read and organize, since none of it notifies anyone: guests are kept
+// with the event and told only by send_invitations, which needs Send (stage 6). Every change goes through the user's own
+// calendar.save and calendar.delete, so it shows at once and has the same Undo.
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CALENDAR_ALERTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, mailLink, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
+import { CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, mailLink, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
 import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal } from "@terno/calendar/wall";
 import { busyStretches, freeSlots, paddedRange, within } from "@terno/calendar/free";
 import { zoneTimeline } from "@terno/calendar/zone-time";
@@ -266,6 +266,8 @@ export function registerCalendarTools(server: McpServer, session: Session): void
           ...(e.myAnswer ? { yourAnswer: e.myAnswer } : {}),
           ...(e.organizer ? { organizer: e.organizer } : {}),
           ...(e.attendees.length ? { guests: e.attendees } : {}),
+          // stage 6: whether its guests were told (unsent, changed: send_invitations sends; sent: as they have it)
+          ...(e.invites ? { invitations: e.invites.state, invitationsFrom: e.invites.from } : {}),
           ...(e.alerts.length ? { alertsMinutesBefore: e.alerts } : {}),
           ...(!e.busy ? { free: true } : {}),
           writable: e.writable,
@@ -322,7 +324,13 @@ export function registerCalendarTools(server: McpServer, session: Session): void
     alertsMinutesBefore: z.array(z.number().int().min(0).max(40_320)).max(CALENDAR_ALERTS_MAX).optional(),
     free: z.boolean().optional().describe("Shows the user as free (default busy)"),
     repeat: repeat.optional(),
+    guests: z
+      .array(z.object({ email: z.string().max(320), name: z.string().max(200).optional() }))
+      .max(CALENDAR_GUESTS_MAX)
+      .optional()
+      .describe("People to invite (an event in an IMAP account's calendar only). Kept with the event; nobody is told until send_invitations"),
   };
+  const guestsOf = (g: { email: string; name?: string }[]) => g.map((x) => ({ email: x.email, name: x.name ?? null }));
   const changeNote = (undo: string) => {
     session.calendarUndos.add(undo);
     return { calendarUndoId: undo, note: "undo with this calendarUndoId takes it back (while nothing changed the event since)" };
@@ -332,7 +340,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
     "create_event",
     {
       title: "Create an event",
-      description: "Makes an event in one of the user's calendars (default: the first shown that takes events, their account's Terno calendar for IMAP). It notifies no one. Times are the user's local time unless they carry an offset. Returns its eventId and a calendarUndoId." + needs("organize"),
+      description: "Makes an event in one of the user's calendars (default: the first shown that takes events, their account's Terno calendar for IMAP). It notifies no one, guests included (send_invitations tells them). Times are the user's local time unless they carry an offset. Returns its eventId and a calendarUndoId." + needs("organize"),
       inputSchema: { start: when, ...fields, calendarId: z.number().int().positive().optional() },
       annotations: { destructiveHint: false },
     },
@@ -344,7 +352,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         if (!cal) throw new AgentMistake(a.calendarId ? "No calendar with that id: list_calendars gives them." : "No calendar here takes events.");
         if (!cal.writable) throw new AgentMistake(`Events can't be made in ${cal.name}: pick a writable calendar (list_calendars).`);
         const span = createSpan(a, timeZone());
-        const draft: CalendarEventDraft = { calendarId: cal.id, title: a.title, location: a.location ?? null, notes: a.notes ?? null, ...span, repeat: (a.repeat as CalendarRepeat | undefined) ?? null, alerts: a.alertsMinutesBefore ?? [], busy: !a.free };
+        const draft: CalendarEventDraft = { calendarId: cal.id, title: a.title, location: a.location ?? null, notes: a.notes ?? null, ...span, repeat: (a.repeat as CalendarRepeat | undefined) ?? null, alerts: a.alertsMinutesBefore ?? [], busy: !a.free, ...(a.guests && { guests: guestsOf(a.guests) }) };
         const r = await app.call("calendar.save", { draft });
         return answer({ eventId: r.event.id, ...(r.occurrenceKey ? { occurrenceKey: r.occurrenceKey } : {}), calendar: cal.name, ...spanText(r.event, timeZone()), ...changeNote(r.undo) });
       } catch (e) {
@@ -379,8 +387,8 @@ export function registerCalendarTools(server: McpServer, session: Session): void
     "update_event",
     {
       title: "Change an event",
-      description: "Changes what's given of an event (its time, title, place, notes, alerts, how it repeats, its calendar); the rest stays. Notifies no one. Returns a calendarUndoId." + needs("organize"),
-      inputSchema: { ...target, title: fields.title.optional(), start: when.optional(), end: fields.end, minutes: fields.minutes, allDay: fields.allDay, location: z.string().max(1000).nullable().optional(), notes: z.string().max(CALENDAR_NOTES_MAX).nullable().optional(), alertsMinutesBefore: fields.alertsMinutesBefore, free: fields.free, repeat: repeat.nullable().optional(), calendarId: z.number().int().positive().optional() },
+      description: "Changes what's given of an event (its time, title, place, notes, alerts, how it repeats, its calendar, its guests: the whole list); the rest stays. Notifies no one: after a change its guests would see, send_invitations sends the update. Returns a calendarUndoId." + needs("organize"),
+      inputSchema: { ...target, title: fields.title.optional(), start: when.optional(), end: fields.end, minutes: fields.minutes, allDay: fields.allDay, location: z.string().max(1000).nullable().optional(), notes: z.string().max(CALENDAR_NOTES_MAX).nullable().optional(), alertsMinutesBefore: fields.alertsMinutesBefore, free: fields.free, repeat: repeat.nullable().optional(), calendarId: z.number().int().positive().optional(), guests: fields.guests },
       annotations: { destructiveHint: true },
     },
     (a) => inTurn(async () => {
@@ -405,6 +413,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         if (a.free !== undefined) draft.busy = !a.free;
         if (a.repeat !== undefined) draft.repeat = a.repeat as CalendarRepeat | null;
         if (a.calendarId !== undefined) draft.calendarId = a.calendarId;
+        if (a.guests !== undefined) draft.guests = guestsOf(a.guests);
         const fromSeries = series !== e && !timed;
         const r = await app.call("calendar.save", { id: fromSeries ? series.id : e.id, ...(a.occurrenceKey && !fromSeries ? { occurrenceKey: a.occurrenceKey } : {}), ...(a.scope ? { scope: a.scope } : {}), draft });
         return answer({ eventId: r.event.id, ...(r.occurrenceKey ? { occurrenceKey: r.occurrenceKey } : {}), title: r.event.title, ...spanText(r.event, timeZone()), ...changeNote(r.undo) });
@@ -418,7 +427,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
     "delete_event",
     {
       title: "Delete an event",
-      description: "Deletes an event, or one occurrence of a repeating one (scope 'this' with its occurrenceKey). Notifies no one. Returns a calendarUndoId." + needs("organize"),
+      description: "Deletes an event, or one occurrence of a repeating one (scope 'this' with its occurrenceKey). Notifies no one: to tell an invited event's guests it's cancelled, use send_invitations with cancel instead. Returns a calendarUndoId." + needs("organize"),
       inputSchema: target,
       annotations: { destructiveHint: true },
     },
@@ -428,6 +437,30 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         await current(eventId, s, occurrenceKey);
         const r = await app.call("calendar.delete", { id: eventId, ...(occurrenceKey ? { occurrenceKey } : {}), ...(s ? { scope: s } : {}) });
         return answer(r.undo ? { deleted: true, ...changeNote(r.undo) } : { deleted: false, note: "It was already gone." });
+      } catch (e) {
+        return failure(e);
+      }
+    }),
+  );
+  server.registerTool(
+    "send_invitations",
+    {
+      title: "Send an event's invitations",
+      description:
+        "Tells an event's guests, from the account of its calendar (an IMAP account's Terno calendar): the invitation, or after a change they'd see an update, and a cancellation to anyone taken off the list. With cancel, sends its cancellation to everyone it went to and deletes the event (no undo). Each is an email from the user. get_event says whether they're told (invitations: unsent, changed or sent)." +
+        needs("send"),
+      inputSchema: { eventId: z.number().int().positive(), cancel: z.boolean().optional().describe("Cancel the event: tell its guests and delete it") },
+      annotations: { destructiveHint: true, openWorldHint: true },
+    },
+    ({ eventId, cancel }) => inTurn(async () => {
+      try {
+        await calendars();
+        const e = await app.call("calendar.event", { id: eventId });
+        if (!e) throw new AgentMistake("No event with that id (it may have been deleted): list_events gives the current ones.");
+        if (!e.invites) throw new AgentMistake(e.canInvite ? "This event has no guests: add them with update_event first." : "Only an event the user organizes in an IMAP account's Terno calendar sends invitations from Terno.");
+        if (cancel && e.invites.state === "unsent") throw new AgentMistake("Nothing was sent to its guests yet: delete_event deletes it (with undo).");
+        const r = await app.call("calendar.tellGuests", { id: e.id, ...(cancel ? { cancel: true } : {}) });
+        return answer(cancel ? { cancelled: true, emails: r.sent } : r.sent ? { sent: true, emails: r.sent } : { sent: false, note: "Its guests already have it as it is." });
       } catch (e) {
         return failure(e);
       }

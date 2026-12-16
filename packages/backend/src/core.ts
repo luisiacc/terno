@@ -2259,7 +2259,7 @@ export class BackendCore {
     // a connection that outlived the switch gets nothing
     // i18n-ignore: for the agent, which tells the user
     if (!agents.enabled) throw new RpcError("FORBIDDEN", "Agents are turned off in Terno. Ask the user to turn on Settings → Agents → Allow agents.");
-    if (!accessAllows(agents.access, needed)) throw new RpcError("FORBIDDEN", agentRefusal(needed));
+    if (!accessAllows(agents.access, needed)) throw new RpcError("FORBIDDEN", agentRefusal(needed, method));
     return true;
   }
 

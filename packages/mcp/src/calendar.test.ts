@@ -215,4 +215,22 @@ describe("plan 475 stage 4: agents in the calendar", () => {
     const linked = await backend.server.invoke("calendar.save", { draft: { calendarId: cal, title: "From mail", start: { kind: "date", date: "2027-09-01" }, end: { kind: "date", date: "2027-09-02" }, allDay: true, sourceMessageId: messageId } }, { clientId: "w", origin: "renderer" });
     expect((await call("get_event", { eventId: linked.event.id })).json.email).toMatch(/^terno:\/\//);
   });
+  it("stage 6: guests are kept and told nobody until send_invitations, which needs Send; cancel tells them and deletes it", async () => {
+    await settings({ agents: { enabled: true, access: "organize" } });
+    const made = await call("create_event", { title: "Kickoff", start: "2027-05-03T10:00", guests: [{ email: "ana@example.org", name: "Ana" }] });
+    expect(made.isError).toBe(false);
+    expect((await call("get_event", { eventId: made.json.eventId })).json).toMatchObject({ guests: [{ email: "ana@example.org", name: "Ana", answer: "needsAction" }], invitations: "unsent", invitationsFrom: "sam@example.com" });
+    const refused = await call("send_invitations", { eventId: made.json.eventId });
+    expect(refused.isError).toBe(true);
+    expect(refused.raw).toMatch(/press Send invitations/);
+    expect((await call("send_invitations", { eventId: made.json.eventId, cancel: true })).isError).toBe(true);
+    await settings({ agents: { enabled: true, access: "send" } });
+    expect((await call("send_invitations", { eventId: made.json.eventId })).json).toEqual({ sent: true, emails: 1 });
+    expect((await call("send_invitations", { eventId: made.json.eventId })).json).toMatchObject({ sent: false });
+    await call("update_event", { eventId: made.json.eventId, guests: [{ email: "ana@example.org" }, { email: "ben@example.org" }] });
+    expect((await call("get_event", { eventId: made.json.eventId })).json.invitations).toBe("changed");
+    expect((await call("send_invitations", { eventId: made.json.eventId })).json).toEqual({ sent: true, emails: 1 });
+    expect((await call("send_invitations", { eventId: made.json.eventId, cancel: true })).json).toEqual({ cancelled: true, emails: 1 });
+    expect((await call("get_event", { eventId: made.json.eventId })).isError).toBe(true);
+  });
 });

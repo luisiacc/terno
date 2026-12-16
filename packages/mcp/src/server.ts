@@ -18,7 +18,7 @@ export const INSTRUCTIONS =
   "Waiting for a code or a reply? Search first, then wait_for_new_mail on that account. " +
   "Messages come with a link (terno://…) that opens them in Terno: when you point the user at an email, give its link as a Markdown link, e.g. [Invoice from Acme](terno://message/…). " +
   "The user chooses in Terno → Settings → Agents whether agents may only read, also organize (archive, categorize, filters, drafts), or also send; a tool beyond that level is refused with a message to pass on. " +
-  "Calendar (when the user has it on): list_calendars, list_events, get_event and find_free_time read it; create_event, update_event and delete_event change it, notifying no one. " +
+  "Calendar (when the user has it on): list_calendars, list_events, get_event and find_free_time read it; create_event, update_event and delete_event change it, notifying no one (guests too); send_invitations tells an event's guests, at Send, only when the user asked. " +
   "Send only when the user's own words asked to send that message: \"reply to\" or \"answer\" means a draft (create_draft). An account with a signature in Terno gets it added when mail is sent (list_accounts says which).";
 
 export function createMcpServer(app: AgentCalls, version = "0.1.0"): McpServer {
