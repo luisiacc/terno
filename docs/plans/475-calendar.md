@@ -627,3 +627,20 @@ Left as it is: moving an event between two Google accounts can delete the old co
 - **Tests:** `graph-write.test.ts`, end to end over RPC against a loopback Graph that versions by changeKey and refuses a repeated transaction id. Every behaviour is mutation-checked.
 3. **Default-calendar flag isn't followed.** A calendar that becomes the default isn't followed (`primary` isn't updated after creation).
 4. **Owed to the owner:** a check against a real Outlook account, personal and work.
+
+### Revisions after the Astra review of Outlook writes (2026-12-16)
+
+Astra reviewed Outlook's writes and the shared push (12 findings; four reproduced). All twelve are fixed, each with a regression test that fails without its fix (mutation-checked; Google got the two shared ones too):
+
+1. **A push leaves another provider's or account's waiting changes alone.** A Google push used to read an Outlook row as "its calendar gone" and drop its change; only a calendar that's really gone (or a Terno one now) settles a change.
+2. **A move's old copy is deleted only once its new copy is made** (between accounts too; this closes what the previous section left as it was). A delete made by the same change as new rows at a provider waits (`after`) until each has the provider's id, is kept as a Terno event or is deleted.
+3. **A lost create's retry takes the provider's copy only when every version sent is the row as it is now.** `tried` keeps each version's print; an edit whose retry was cut off before it went still goes over what was made.
+4. **A delete undone while Outlook's copy is read never goes:** the outbox is checked again after the read, just before the DELETE.
+5. **A delete queued while a change went goes under the provider's new version.** The old one is replaced, never tried first and then dropped with it.
+6. **A new event deleted here while its create may have gone is found and deleted there** (`unmade`: Google's insert id, Outlook's transactionId and where it was sent).
+7. **An Outlook occurrence (its series isn't kept here) conflicts, settles and is kept on its own.** Its siblings show no conflict, Use Outlook's touches only it, and a disconnect keeps only the occurrences changed here.
+8. **An Outlook change sends only the fields changed since the read** (`graphRead`), so oof or tentative, a second place and formatted notes stay as Outlook has them, and nothing at all is sent when nothing changed (an Undo). An online meeting is Outlook's to change: its joining details are in its body, which Graph documents no way to edit around. The inspector says so ("This is an online meeting, so it's changed in Outlook…").
+9. **A change the provider refuses as it is (a 400, such as an occurrence moved past the next one) is kept as a Terno event**, and the account's sync goes on instead of stopping on it at every retry.
+10. **A lost create is looked for where each version was sent**, so one moved since is still found. A repeat Graph refuses that can't be found is kept as a Terno event, never left as a conflict with no Outlook copy.
+11. **A recurring Outlook invitation answered here shows its answer:** the series it was answered in is remembered (bounded, by account and UID), and the card reads the answer from its occurrences.
+12. **A delete in a long series reads its family once**, not once per occurrence.
