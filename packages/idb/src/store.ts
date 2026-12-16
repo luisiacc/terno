@@ -1910,7 +1910,7 @@ export class IdbMailStore implements MailStore {
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.c.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
-        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation ? { calendar: { method: "REPLY" as const, ics: p.invitation.ics } } : p.calendar ? { calendar: { method: p.calendar.method, ics: p.calendar.ics } } : {}), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.c,
           [

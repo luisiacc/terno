@@ -18,8 +18,9 @@ export interface SendPayload {
   /**
    * plan 464: an iTIP REPLY (RFC 6047 §2.4), the last alternative beside the text: `text/calendar; method=REPLY`. The
    * backend builds it from its own copy of the invitation (`invitations.answer`), never from what a renderer sends.
+   * Plan 475 stage 6: an organizer's REQUEST or CANCEL the same way, built from the stored event (`calendar.tellGuests`).
    */
-  calendar?: { method: "REPLY"; ics: string };
+  calendar?: { method: "REPLY" | "REQUEST" | "CANCEL"; ics: string };
   /** Persisted as immutable refs; dispatch resolves dataBase64 before submission. */
   attachments?: (import("@terno/core").AttachmentRef & { dataBase64?: string })[];
   /** RFC Message-ID we generated, without angle brackets */
