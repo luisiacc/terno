@@ -5684,6 +5684,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.conflict.mine": "Mantener el mío",
   "calendar.conflict.theirs": "Usar el de {provider}",
   "calendar.providerReadonly": "Este evento tiene invitados, así que se cambia en {provider}.",
+  "calendar.providerMeeting": "Es una reunión en línea, así que se cambia en {provider}, que conserva los datos para unirse.",
+  "calendar.refused.providerMeeting": "Es una reunión en línea. Cámbiala en Outlook, que conserva los datos para unirse.",
   "calendar.refused.providerGuests": "Este evento tiene invitados, o lo organiza otra persona. Por ahora cámbialo en la app de su propio calendario, para que sus invitados se enteren como corresponde.",
   "calendar.connect.refusedGoogle": "Google no dio acceso a tu calendario, así que no cambió nada y el correo no se ve afectado. Para conectarlo, permite los dos permisos del calendario en la pantalla de Google.",
   "calendar.connect.refusedMicrosoft": "Microsoft no dio acceso a tu calendario, así que no cambió nada y el correo no se ve afectado. Si tu organización gestiona la cuenta, puede que su administrador tenga que aprobar Terno.",

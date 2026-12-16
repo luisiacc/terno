@@ -144,18 +144,26 @@ function inputOf(e: CalendarEvent, g: GraphEvent, cal: CalendarRecord, stored: r
       ...input.detail,
       ...(e.attendees.length && { attendees: e.attendees.map((a) => ({ email: a.email, name: a.name, answer: a.answer, role: a.role })) }),
       ...(Object.keys(kept).length && { graph: kept }),
-      // the notes and reminder as read: an edit that leaves them alone leaves Outlook's own as they are (graph-push.ts)
-      graphNotes: (input.detail?.notes as string | undefined) ?? null,
-      graphAlerts: input.detail?.alerts ?? [],
+      // what was read: an edit sends only what it changed, so Outlook's own (its notes' formatting, a reminder, oof or
+      // tentative, a second place) stays as it is (graph-push.ts; Astra's Outlook review #8)
+      ...graphReadOf(input),
     },
+  };
+}
+
+/** The fields of a row Terno sends Outlook, as read from it (the baselines a later change is compared with). */
+function graphReadOf(input: EventInput | null): Record<string, unknown> {
+  return {
+    graphNotes: (input?.detail?.notes as string | undefined) ?? null,
+    graphAlerts: input?.detail?.alerts ?? [],
+    graphRead: input ? { title: input.title ?? "", location: input.location ?? null, busy: input.busy !== false, allDay: input.allDay === true, start: input.start, end: input.end } : undefined,
   };
 }
 
 /** The notes and reminder of Graph's copy as a row keeps them, the baselines a later change is compared with. */
 export function graphBaseline(cal: CalendarRecord, g: GraphEvent): Record<string, unknown> {
   const e = eventFromGraph(g, { calendarId: String(cal.id) });
-  const input = e ? importInput(e, cal.id, cal.zone ?? "UTC", "", 0) : null;
-  return { graphNotes: (input?.detail?.notes as string | undefined) ?? null, graphAlerts: input?.detail?.alerts ?? [] };
+  return graphReadOf(e ? importInput(e, cal.id, cal.zone ?? "UTC", "", 0) : null);
 }
 
 /**
@@ -317,6 +325,26 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   return { changed, full, more: false };
 }
 
+const GRAPH_SERIES_KEY = "calendar.graphInvitationSeries";
+/** the newest invitations answered whose series is remembered (one entry each; older ones read their own mail again) */
+const GRAPH_SERIES_MAX = 500;
+
+/** An invitation's series as Outlook names it (its master's id), by the account and the invitation's UID. */
+export async function rememberGraphSeries(store: CalendarSyncHost["store"], accountId: number, uid: string, series: string): Promise<void> {
+  const all = (await store.settings.get<Record<string, string>>(GRAPH_SERIES_KEY, {})) ?? {};
+  const key = `${accountId}\n${uid}`;
+  const next = Object.entries(all).filter(([k, v]) => k !== key && typeof v === "string");
+  next.push([key, series]);
+  await store.settings.set(GRAPH_SERIES_KEY, Object.fromEntries(next.slice(-GRAPH_SERIES_MAX)));
+}
+
+/** The Outlook series an invitation was answered in, if it was answered from here. */
+export async function graphSeriesOf(store: Pick<CalendarSyncHost["store"], "settings">, accountId: number, uid: string): Promise<string | null> {
+  const all = (await store.settings.get<Record<string, string>>(GRAPH_SERIES_KEY, {})) ?? {};
+  const v = all[`${accountId}\n${uid}`];
+  return typeof v === "string" ? v : null;
+}
+
 /** Outlook's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
 export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): RemoteAdapter {
   return {
@@ -355,11 +383,14 @@ export function graphAdapter(fetch: typeof globalThis.fetch, root?: string): Rem
       // Outlook finds the event through the meeting message it came in
       if (!a.messageId) throw new GraphCalendarError("notFound", 404, "invitation");
       const api = graphCalendarApi({ fetch, tokens, root, now: () => host.now() });
-      const g = await answerOnGraph(host, api, { messageId: a.messageId, occurrenceMs: a.occurrenceMs, answer: a.answer }, signal);
-      if (!g) return;
+      const { copy: g, series } = await answerOnGraph(host, api, { messageId: a.messageId, occurrenceMs: a.occurrenceMs, answer: a.answer }, signal);
       // Outlook's answer shown at once where its copy is mirrored (the read that follows brings the rest)
       await host.write(async () => {
         if (!host.live()) return;
+        // the invitation's series as Outlook names it: its card finds the answer among the occurrences (Astra's Outlook
+        // review #11)
+        if (series) await rememberGraphSeries(host.store, accountId, a.uid, series);
+        if (!g) return;
         const cals = (await host.store.calendar.calendars()).filter((c) => c.source === "graph" && c.accountId === accountId && c.visible);
         for (const cal of cals) if (typeof g.id === "string" && (await host.store.calendar.eventByRemote(cal.id, g.id))) await adoptGraphEvent(host, cal, g);
       });

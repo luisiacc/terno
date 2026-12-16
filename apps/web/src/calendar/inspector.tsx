@@ -143,7 +143,7 @@ export function Inspector() {
             </div>
           </div>
         )}
-        {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t("calendar.providerReadonly", { provider })}</p>}
+        {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
             <span>{t("calendar.scope.question")}</span>

@@ -5757,6 +5757,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.conflict.mine": "Keep mine",
   "calendar.conflict.theirs": "Use {provider}’s",
   "calendar.providerReadonly": "This event has guests, so it’s changed in {provider}.",
+  "calendar.providerMeeting": "This is an online meeting, so it’s changed in {provider}, which keeps its joining details.",
+  "calendar.refused.providerMeeting": "This is an online meeting. Change it in Outlook, which keeps its joining details.",
   "calendar.refused.providerGuests": "This event has guests, or someone else organizes it. Change it in its own calendar app for now, so its guests are told the right way.",
   "calendar.connect.refusedGoogle": "Google didn’t allow access to your calendar, so nothing changed and mail is unaffected. To connect it, allow both calendar permissions on Google’s screen.",
   "calendar.connect.refusedMicrosoft": "Microsoft didn’t allow access to your calendar, so nothing changed and mail is unaffected. If your organization manages the account, its administrator may need to approve Terno.",

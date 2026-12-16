@@ -16,6 +16,7 @@ import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, i
 import { deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
 import { CalendarOutbox } from "./outbox";
+import { graphSeriesOf } from "./graph-sync";
 import type { GoogleTokens } from "./google-api";
 
 export interface CalendarHost {
@@ -63,7 +64,16 @@ const writable = (c: CalendarRecord) => c.source === "local" && (c.access === "o
 
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
 /** A row's detail without what names it at a provider (its fields there, the baselines, the ids it's made under). */
-const stripProvider = (d: Record<string, unknown>): Record<string, unknown> => ({ ...d, google: undefined, googleInsertId: undefined, googleAlerts: undefined, graph: undefined, graphNotes: undefined, graphAlerts: undefined, graphTransaction: undefined });
+const stripProvider = (d: Record<string, unknown>): Record<string, unknown> => ({ ...d, google: undefined, googleInsertId: undefined, googleAlerts: undefined, graph: undefined, graphNotes: undefined, graphAlerts: undefined, graphRead: undefined, graphTransaction: undefined });
+
+/** An Outlook online meeting (Graph's `isOnlineMeeting`): its join details are in its body, so it's changed in Outlook. */
+const onlineMeeting = (cal: CalendarRecord, family: readonly EventRecord[]) => cal.source === "graph" && family.some((e) => (e.detail.graph as { isOnlineMeeting?: unknown } | undefined)?.isOnlineMeeting === true);
+
+/**
+ * The rows a conflict of `row` is about: a series with its changed occurrences together (one choice settles them), but
+ * an occurrence whose series isn't here (Outlook's) alone; its siblings' are theirs (Astra's Outlook review #7).
+ */
+const conflictScope = (family: readonly EventRecord[], row: EventRecord): readonly EventRecord[] => (family.some((e) => e.recurrenceId === "") ? family : family.filter((e) => e.id === row.id));
 
 const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
 
@@ -204,6 +214,9 @@ export class CalendarService {
    */
   private async providerEventEditable(cal: CalendarRecord, family: readonly EventRecord[]): Promise<boolean> {
     if (cal.source === "local") return true;
+    // an Outlook online meeting: its join details live in its body, which an edit of the notes would replace (Graph
+    // documents no way to change the notes and keep them), so it's changed in Outlook (Astra's Outlook review #8)
+    if (onlineMeeting(cal, family)) return false;
     const me = cal.accountId !== null ? (await this.host.store.accounts.get(cal.accountId))?.email.toLowerCase() : undefined;
     const mine = (email: string) => email.toLowerCase() === me || email.toLowerCase() === cal.remoteId?.toLowerCase();
     return family.every((e) => (e.organizer === null || mine(e.organizer)) && (Array.isArray(e.detail.attendees) ? e.detail.attendees : []).every((a) => typeof a === "object" && a !== null && typeof (a as { email?: unknown }).email === "string" && mine((a as { email: string }).email)));
@@ -363,10 +376,12 @@ export class CalendarService {
     await this.on();
     const accountId = await this.serial(async () => {
       const store = this.host.store.calendar;
-      const family = await this.familyOf(id);
+      const whole = await this.familyOf(id);
+      const row = whole.find((e) => e.id === id);
+      // a series with its occurrences is settled together; an occurrence without its series here, alone (review #7)
+      const family = row ? conflictScope(whole, row) : [];
       const ids = new Set(family.map((e) => e.id));
       const conflicted = (await this.outbox.read()).conflicts.filter((c) => ids.has(c));
-      const row = family.find((e) => e.id === id);
       const cal = row && (await store.calendar(row.calendarId));
       if (!row || !cal || !conflicted.length) return null;
       if (keep === "mine") {
@@ -400,12 +415,20 @@ export class CalendarService {
    */
   async invitationAnswer(accountId: number, uid: string, occurrenceMs: number | null): Promise<InvitationAnswer | null> {
     const store = this.host.store.calendar;
+    // Outlook names a series' occurrences by the series, never the invitation's UID: the series it was answered in
+    const series = await graphSeriesOf(this.host.store, accountId, uid);
     for (const cal of await store.calendars()) {
       if (cal.accountId !== accountId || cal.source === "local") continue;
-      const rows = await store.eventsByUid(cal.id, uid);
+      let rows = await store.eventsByUid(cal.id, uid);
+      if (!rows.length && series && cal.source === "graph") rows = await store.eventsByUid(cal.id, series);
       const master = rows.find((r) => r.recurrenceId === "");
-      const own = occurrenceMs !== null && master ? rows.find((r) => r.recurrenceId !== "" && this.occurrenceStart(master, r.recurrenceId) === occurrenceMs) : undefined;
-      const row = own ?? master;
+      const startOf = (r: EventRecord) => (master ? this.occurrenceStart(master, r.recurrenceId) : instantOf((r.detail.recurrenceTime as EventTimeValue | undefined) ?? timeOfKey(r.recurrenceId) ?? r.start));
+      const occurrences = rows.filter((r) => r.recurrenceId !== "");
+      const own = occurrenceMs !== null ? occurrences.find((r) => startOf(r) === occurrenceMs) : undefined;
+      // the series answered as a whole, without its master here (Outlook's): as its next occurrence says (review #11)
+      const now = this.host.now();
+      const next = !master && occurrenceMs === null ? (occurrences.filter((r) => r.firstMs >= now).sort((x, y) => x.firstMs - y.firstMs)[0] ?? occurrences.at(-1)) : undefined;
+      const row = own ?? master ?? next;
       if (!row) continue;
       const a = row.myAnswer;
       return a === "accepted" || a === "tentative" || a === "declined" ? a : null;
@@ -436,7 +459,7 @@ export class CalendarService {
     const calendars = (await store.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
     const ids = new Set(calendars.map((c) => c.id));
     const o = await this.outbox.read();
-    if (o.deletes.some((d) => ids.has(d.calendarId))) return true;
+    if (o.deletes.some((d) => ids.has(d.calendarId)) || o.unmade.some((u) => ids.has(u.calendarId))) return true;
     // a conflict waits for the user, not for a read (verification #10)
     for (const id of [...o.saves, ...o.theirs]) if (ids.has((await store.event(id))?.calendarId ?? -1)) return true;
     const shown = calendars.filter((c) => c.visible).map((c) => c.id);
@@ -496,15 +519,19 @@ export class CalendarService {
     const ids = new Set(going.map((c) => c.id));
     const o = await this.outbox.read();
     const families = new Map<string, EventRecord[]>();
-    for (const id of new Set([...o.saves, ...o.conflicts])) {
+    const waiting = new Set([...o.saves, ...o.conflicts]);
+    for (const id of waiting) {
       const row = await store.event(id);
       if (!row || !ids.has(row.calendarId) || families.has(`${row.calendarId}\n${row.uid}`)) continue;
-      families.set(`${row.calendarId}\n${row.uid}`, await store.eventsByUid(row.calendarId, row.uid));
+      const family = await store.eventsByUid(row.calendarId, row.uid);
+      // occurrences without their series here (Outlook's): only the ones changed here, each its own (Astra's Outlook
+      // review #7: never every occurrence of the series)
+      families.set(`${row.calendarId}\n${row.uid}`, family.some((e) => e.recurrenceId === "") ? family : family.filter((e) => waiting.has(e.id)));
     }
     const kept = await this.keepCopies([...families.values()], accountId);
     const rows = new Set((await Promise.all(going.map((c) => store.eventKeys(c.id)))).flat().map((k) => k.id));
     const left = (list: number[]) => list.filter((id) => !rows.has(id));
-    await this.outbox.update((x) => ({ saves: left(x.saves), conflicts: left(x.conflicts), forced: left(x.forced), theirs: left(x.theirs), tried: x.tried.filter((t) => !rows.has(t.id)), deletes: x.deletes.filter((d) => !ids.has(d.calendarId)) }));
+    await this.outbox.update((x) => ({ saves: left(x.saves), conflicts: left(x.conflicts), forced: left(x.forced), theirs: left(x.theirs), tried: x.tried.filter((t) => !rows.has(t.id)), deletes: x.deletes.filter((d) => !ids.has(d.calendarId)), unmade: x.unmade.filter((u) => !ids.has(u.calendarId)) }));
     for (const c of going) await store.removeCalendar(c.id);
     return kept;
   }
@@ -638,7 +665,8 @@ export class CalendarService {
       sourceMessageId: source ? e.sourceMessageId : null,
       sourceThreadId: source?.threadId ?? null,
       writable: this.editable(cal) && (await this.providerEventEditable(cal, family)),
-      conflict: cal.source !== "local" && (await this.outbox.read()).conflicts.some((id) => family.some((r) => r.id === id)),
+      ...(onlineMeeting(cal, family) && { meeting: true }),
+      conflict: cal.source !== "local" && (await this.outbox.read()).conflicts.some((id) => conflictScope(family, e).some((r) => r.id === id)),
     };
   }
 
@@ -744,7 +772,14 @@ export class CalendarService {
 
   private async rowsAt(places: readonly { calendarId: number; uid: string }[]): Promise<Map<number, EventRecord>> {
     const rows = new Map<number, EventRecord>();
-    for (const place of places) for (const e of await this.host.store.calendar.eventsByUid(place.calendarId, place.uid)) rows.set(e.id, e);
+    // each family read once (a long series' occurrences name the same one a thousand times: Astra's Outlook review #12)
+    const seen = new Set<string>();
+    for (const place of places) {
+      const key = `${place.calendarId}\n${place.uid}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const e of await this.host.store.calendar.eventsByUid(place.calendarId, place.uid)) rows.set(e.id, e);
+    }
     return rows;
   }
 
@@ -795,6 +830,7 @@ export class CalendarService {
 
   /** A provider's event with guests, or someone else's, isn't changed here (providerEventEditable). */
   private async assertEventEditable(cal: CalendarRecord, family: readonly EventRecord[]): Promise<void> {
+    if (onlineMeeting(cal, family)) throw new RpcError("FORBIDDEN", L("calendar.refused.providerMeeting"));
     if (!(await this.providerEventEditable(cal, family))) throw new RpcError("FORBIDDEN", L("calendar.refused.providerGuests"));
   }
 
