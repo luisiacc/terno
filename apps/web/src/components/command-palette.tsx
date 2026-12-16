@@ -36,6 +36,8 @@ import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palett
 import { getApp, navigate, setApp, useApp, ownList, shownSurface } from "~/state/app";
 import { calendarCommands } from "~/calendar/state";
 import { canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
+import { insertFreeTimes, useFreeTimes } from "~/calendar/free-times";
+import { freeTimeText } from "~/calendar/format";
 import { setSurface } from "~/lib/surface";
 import { openSettings } from "~/lib/settings-place";
 import { openFeedback } from "~/state/feedback";
@@ -125,6 +127,7 @@ const HEADINGS: Record<PaletteGroup, (count: number) => string | undefined> = {
   remindClear: () => undefined,
   snippets: () => t("palette.group.snippets"),
   snippetsManage: () => undefined,
+  freeTimes: () => t("palette.group.freeTimes"),
 };
 
 /** how long typing rests before mail is asked for, and the most rows it offers (the list has the rest) */
@@ -387,6 +390,8 @@ export function CommandPalette() {
   // the page: set by whoever opened it (⌘K the root, ⌘; the snippets), changed inside
   const page = usePalettePage((s) => s.page);
   const entry = usePalettePage((s) => s.entry);
+  // plan 475 §6.3: read each time the page opens
+  const freeTimes = useFreeTimes(open && page === "freeTimes");
   const setPage = setPalettePage;
   // every opening starts with nothing typed, however it was closed (⌘K closes from the keyboard handler); a page switch too (⌘; on a page)
   const [wasOpen, setWasOpen] = useState(open);
@@ -493,6 +498,8 @@ export function CommandPalette() {
       if (drafting && draftState.link) add({ id: "draft.ai", group: "draft", label: t("palette.aiDraft"), icon: <AiMark />, shortcut: keysOf("compose.ai"), testId: "palette-draft-ai", ...synonyms("palette.alias.aiDraft", english("palette.aiDraft")), draft: true, run: () => draftKey && runInDraft(draftKey, () => openAiDraft({ key: draftKey })) });
       // plan 93: snippets, while the text can change
       if (draftState.link) add({ id: "draft.snippet", group: "draft", label: t("palette.insertSnippet"), icon: <NotepadText />, shortcut: keysOf("snippets.open"), testId: "palette-draft-snippet", ...synonyms("palette.alias.snippet", english("palette.insertSnippet")), page: "snippets" });
+      // plan 475 §6.3: the user's free times this week, as text at the caret
+      if (draftState.link && calendarOn) add({ id: "draft.freeTimes", group: "draft", label: t("palette.insertFreeTimes"), icon: <CalendarDays />, testId: "palette-draft-free-times", ...synonyms("palette.alias.freeTimes", english("palette.insertFreeTimes")), page: "freeTimes" });
       if (draftState.attach) add({ id: "draft.attach", group: "draft", label: t("attachments.attach"), icon: <Paperclip />, testId: "palette-draft-attach", ...synonyms("palette.alias.attach", english("attachments.attach")), draft: true, run: inDraft((d) => d.attach()) });
       if (draftState.addCc) add({ id: "draft.cc", group: "draft", label: t("palette.addCc"), icon: <AtSign />, testId: "palette-draft-cc", keywords: english("palette.addCc"), draft: true, run: inDraft((d) => d.showCc()) });
       if (draftState.addBcc) add({ id: "draft.bcc", group: "draft", label: t("palette.addBcc"), icon: <AtSign />, testId: "palette-draft-bcc", keywords: english("palette.addBcc"), draft: true, run: inDraft((d) => d.showBcc()) });
@@ -519,6 +526,19 @@ export function CommandPalette() {
       const id = `snippet:${s.id}`;
       add({ id, group: "snippets", label: name, search: `${name} ${s.bodyText.slice(0, 200)}`, icon: <NotepadText />, hint: snippetPreview(s, 60), testId: `palette-snippet-${s.id}`, draft: inDraftNow, run: use });
       add({ id, group: inDraftNow ? "draft" : "actions", label: t(inDraftNow ? "palette.snippet.insert" : "palette.snippet.newFrom", { name }), search: name, icon: <NotepadText />, hint: snippetPreview(s, 40), keywords: [...english("palette.search.snippet").map((w) => `${w} ${name}`), `${t("palette.search.snippet")} ${name}`], searchOnly: true, scale: inDraftNow ? 1 : 0.5, draft: inDraftNow, run: use });
+    }
+    // ── plan 475 §6.3: the free-times page's rows (all of them first, then each); what's missing says why
+    if (page === "freeTimes" && inDraftNow) {
+      const insert = (slots: Parameters<typeof insertFreeTimes>[1]) => () => draftKey && runInDraft(draftKey, () => insertFreeTimes(draftKey, slots));
+      const nothing = () => {};
+      if (freeTimes === null) add({ id: "free.reading", group: "freeTimes", label: t("palette.freeTimes.reading"), icon: <CalendarDays />, disabled: true, testId: "palette-free-reading", run: nothing });
+      else if (freeTimes.kind === "noCalendars") add({ id: "free.noCalendars", group: "freeTimes", label: t("palette.freeTimes.noCalendars"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
+      else if (freeTimes.kind === "free" && !freeTimes.slots.length) add({ id: "free.none", group: "freeTimes", label: t("palette.freeTimes.none"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
+      else if (freeTimes.kind === "free") {
+        const all = freeTimes.slots;
+        if (all.length > 1) add({ id: "free.all", group: "freeTimes", label: t("palette.freeTimes.all"), search: `${t("palette.freeTimes.all")} ${all.map(freeTimeText).join(" ")}`, icon: <CalendarDays />, testId: "palette-free-all", draft: true, run: insert(all) });
+        all.forEach((slot, i) => add({ id: `free:${slot.startMs}`, group: "freeTimes", label: freeTimeText(slot), icon: <CalendarDays />, testId: `palette-free-${i}`, draft: true, run: insert([slot]) }));
+      }
     }
     add({ id: "snippet.new", group: "snippetsManage", label: t("palette.newSnippet"), icon: <Plus />, testId: "palette-snippet-new", keywords: english("palette.newSnippet"), run: newSnippet });
 
@@ -879,6 +899,7 @@ export function CommandPalette() {
     addTo: t("palette.group.addTo", { count: targets }),
     remind: t("remind.title"),
     snippets: t("palette.group.snippets"),
+    freeTimes: t("palette.group.freeTimes"),
     ask: t("palette.ask.page"),
     askHistory: t("palette.askHistory"),
   };
@@ -890,7 +911,7 @@ export function CommandPalette() {
     { keys: ["enter"], label: t("ui.command.select") },
     { keys: ["escape"], label: escTo === "root" ? t("ask.allCommands") : pageName[escTo] },
   ];
-  const placeholder = page === "root" ? t("palette.placeholder") : page === "remind" ? t("palette.remindPlaceholder") : page === "snippets" ? t("palette.snippetsPlaceholder") : t("category.picker.placeholder");
+  const placeholder = page === "root" ? t("palette.placeholder") : page === "remind" ? t("palette.remindPlaceholder") : page === "snippets" ? t("palette.snippetsPlaceholder") : page === "freeTimes" ? t("palette.freeTimesPlaceholder") : t("category.picker.placeholder");
 
   return (
     <CommandDialog open={open} onOpenChange={(o) => { if (!o) { close(); handBackKeysNow(); } }} finalFocus={() => { const own = tookFocus.current; tookFocus.current = false; return own ? false : paletteReturn(); }} title={page === "ask" ? t("ask.dialog.title") : page === "askHistory" ? t("palette.askHistory") : t("palette.title")} description={page === "ask" || page === "askHistory" ? t("ask.dialog.description") : t("palette.description")} hints={hints} className={page === "ask" || page === "askHistory" ? ASK_FITS : undefined}>

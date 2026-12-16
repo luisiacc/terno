@@ -885,6 +885,9 @@ importers:
 
   packages/client:
     dependencies:
+      '@terno/calendar':
+        specifier: workspace:*
+        version: link:../calendar
       '@terno/core':
         specifier: workspace:*
         version: link:../core

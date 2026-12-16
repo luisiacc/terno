@@ -79,12 +79,14 @@
     "./undo": "./src/undo.ts",
     "./when": "./src/when.ts",
     "./calendar/view": "./src/calendar/view.ts",
-    "./calendar/engine": "./src/calendar/engine.ts"
+    "./calendar/engine": "./src/calendar/engine.ts",
+    "./calendar/availability": "./src/calendar/availability.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
+    "@terno/calendar": "workspace:*",
     "@terno/core": "workspace:*",
     "@terno/i18n": "workspace:*",
     "@terno/richtext": "workspace:*"
