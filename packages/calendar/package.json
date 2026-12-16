@@ -7,6 +7,7 @@
   "exports": {
     "./model": "./src/model.ts",
     "./wall": "./src/wall.ts",
+    "./free": "./src/free.ts",
     "./zone-time": "./src/zone-time.ts",
     "./zones": "./src/zones.ts",
     "./recurrence": "./src/recurrence.ts",
