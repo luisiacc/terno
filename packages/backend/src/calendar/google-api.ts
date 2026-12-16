@@ -7,6 +7,7 @@
 // - conditional writes: https://developers.google.com/workspace/calendar/api/guides/version-resources (412 = changed)
 
 import type { GoogleCalendarEntry, GoogleEvent } from "@terno/calendar/google";
+import { boundedText, retryAfter } from "./http";
 
 export const GOOGLE_CALENDAR_ROOT = "https://www.googleapis.com/calendar/v3";
 /** the most events a page may hold (events.list's documented maximum) */
@@ -59,15 +60,6 @@ function reasonsOf(body: string): string[] {
   }
 }
 
-/** Retry-After in seconds or as a date; null when absent or unreadable. */
-function retryAfter(headers: Headers, now: number): number | null {
-  const v = headers.get("retry-after");
-  if (!v) return null;
-  if (/^\d+$/.test(v.trim())) return Number(v) * 1000;
-  const at = Date.parse(v);
-  return Number.isFinite(at) ? Math.max(0, at - now) : null;
-}
-
 export function classify(status: number, body: string, headers: Headers, now = Date.now()): GoogleCalendarError {
   const reasons = reasonsOf(body);
   const reason = reasons[0] ?? null;
@@ -84,32 +76,8 @@ export function classify(status: number, body: string, headers: Headers, now = D
   return new GoogleCalendarError("bad", status, reason);
 }
 
-/** A body read up to `limit` bytes; past it the read stops and the call fails (a page is never buffered unbounded). */
-async function bodyText(res: Response, limit: number): Promise<string> {
-  const length = Number(res.headers.get("content-length"));
-  if (Number.isFinite(length) && length > limit) {
-    await res.body?.cancel().catch(() => {});
-    throw new GoogleCalendarError("bad", res.status, "tooLarge");
-  }
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel().catch(() => {});
-      throw new GoogleCalendarError("bad", res.status, "tooLarge");
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) { all.set(c, at); at += c.byteLength; }
-  return new TextDecoder().decode(all);
-}
+/** A body read up to `limit` bytes; past it the call fails (a page is never buffered unbounded). */
+const bodyText = (res: Response, limit: number) => boundedText(res, limit, () => new GoogleCalendarError("bad", res.status, "tooLarge"));
 
 export interface EventsPage {
   items: GoogleEvent[];
