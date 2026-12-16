@@ -39,8 +39,10 @@ export function useCalendarRunning(): void {
     // plan 475: connected calendars are read now, and kept up to date while this window shows Calendar
     const showing = (on: boolean) => void client.call("calendar.showing", { showing: on }).catch(() => {});
     showing(true);
-    // the open event read again when the calendars change (a provider's copy came in, an edit met a conflict)
+    // the open event read again when the calendars change (a provider's copy came in, an edit met a conflict), and now:
+    // it may have changed while Calendar wasn't shown (Astra's verification of the phone tab's fixes, #2)
     const offChange = client.on("calendar", () => void editing.rereadOpen());
+    void editing.rereadOpen().catch(() => {});
     return () => {
       offChange();
       off();

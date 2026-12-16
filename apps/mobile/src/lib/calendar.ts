@@ -56,13 +56,16 @@ export function phoneCalendar(rpc: RpcLike, deps: PhoneCalendarDeps): PhoneCalen
 
 /**
  * While the Calendar tab is in front: the engine reads and listens, the backend keeps connected calendars up to date
- * (`calendar.showing`, as the desktop's surface does), and the open event follows what changes. The returned stop undoes it.
+ * (`calendar.showing`, as the desktop's surface does), and the open event follows what changes, read again at once too
+ * (changed elsewhere while the app was behind others, its sheet open: Astra's verification of the phone tab's fixes, #2;
+ * what was typed in it stays). The returned stop undoes it.
  */
 export function calendarRunning(rpc: RpcLike, c: PhoneCalendar): () => void {
   const stop = c.engine.start();
   const showing = (on: boolean) => void rpc.call("calendar.showing", { showing: on }).catch(() => {});
   showing(true);
   const offChange = rpc.on("calendar", () => void c.edit.rereadOpen());
+  void c.edit.rereadOpen().catch(() => {});
   return () => {
     offChange();
     stop();
