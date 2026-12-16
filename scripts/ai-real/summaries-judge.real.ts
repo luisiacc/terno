@@ -19,7 +19,7 @@ const HOME = join(homedir(), ".terno-evals");
 const SYNTHETIC = join(import.meta.dirname, "corpus", "synthetic");
 const CONCURRENCY = 4;
 
-interface Message { from: string; date: string; own: boolean; to?: string[]; cc?: string[]; text: string; read?: boolean }
+interface Message { from: string; date: string; own: boolean; to?: string[]; cc?: string[]; list?: boolean; text: string; read?: boolean }
 interface Conversation { id: string; subject: string; today: string; reader: { name: string; email: string }; messages: Message[]; expect?: unknown; truth?: unknown }
 interface Card { id: string; summary?: string; since?: string; newLabels?: string[]; items?: { kind: string; text: string; message: string; due?: string; byReply?: boolean }[]; error?: string }
 
@@ -35,6 +35,8 @@ const SYSTEM = `You judge one AI-written summary card of an email conversation f
 - "Whole": the summary of the whole conversation, one click away.
 - Rows: kinds action (a to-do for the reader), question (asked of the reader), waiting (what someone else owes the reader), date, decision; each may have a due day; "(done outside this mail)" marks a to-do still open that is done by a call, a payment, a form or a visit rather than by replying; it is NOT finished.
 
+The reader sees the conversation's subject line just above the card, and each row's due day beside it: what the subject or a row's day already says (a title, a day, a time) isn't missing from the card, and what a row says isn't missing from the summary (they're read together).
+
 You get the conversation (oldest first; messages marked NEW are the unread ones), the card, and an answer key (what the reader expects, or the truth about the conversation: use it as a strong hint, but the mail decides).
 
 Score 0 to 10, whole numbers:
@@ -49,10 +51,13 @@ List every wrong claim (the card's words, and the mail's words that contradict i
 
 Answer with JSON only: {"since_accurate":n,"since_needed":n,"concise":n,"rows_right":n,"whole_accurate":n,"rely":n,"wrong":[{"words":"...","evidence":"...","severity":"high|low"}],"missing":[{"what":"...","severity":"high|low"}]}`;
 
+/** plan 478 (Codex's critique 12): who a message went to, as the model saw it, so the judge can tell whose an ask is */
+const listed = (name: string, list: readonly string[] | undefined) => (list?.length ? ` ${name}="${list.join(", ")}"` : "");
+
 function show(c: Conversation, card: Card): string {
   const n = c.messages.length;
   const first = n - (card.newLabels?.length ?? 0);
-  const mail = c.messages.map((m, i) => `<message id="m${i + 1}" from="${m.from}" date="${m.date}"${m.own ? ' author="the reader"' : ""}${card.newLabels?.length && i >= first ? " NEW" : ""}>\n${m.text}\n</message>`).join("\n\n");
+  const mail = c.messages.map((m, i) => `<message id="m${i + 1}" from="${m.from}"${listed("to", m.to)}${listed("cc", m.cc)}${m.list ? ' list="yes"' : ""} date="${m.date}"${m.own ? ' author="the reader"' : ""}${card.newLabels?.length && i >= first ? " NEW" : ""}>\n${m.text}\n</message>`).join("\n\n");
   const rows = (card.items ?? []).map((i) => `- ${i.kind}${i.due ? ` (due ${i.due})` : ""}${i.kind === "action" && i.byReply === false ? " (done outside this mail)" : ""}: ${i.text} [cites ${i.message}]`).join("\n") || "(none)";
   const view = card.since ? `Since: ${card.since}\n\nWhole: ${card.summary}` : `(no Since: the whole summary is the default view)\n\nWhole: ${card.summary}`;
   return `<conversation subject="${c.subject}" today="${c.today}" reader="${c.reader.name} <${c.reader.email}>">\n${mail}\n</conversation>\n\n<card>\n${view}\n\nRows:\n${rows}\n</card>\n\n<answer_key>\n${JSON.stringify(c.expect ?? c.truth ?? null)}\n</answer_key>`;

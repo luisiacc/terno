@@ -7,7 +7,7 @@ import type { StructuredTask } from "./ladder";
  * Plan 132 §5: a conversation's summary. The prompt is frozen and versioned: a stored summary is reused only at the
  * version it was made with, so any change to the words below bumps this.
  */
-export const SUMMARY_PROMPT_VERSION = 11;
+export const SUMMARY_PROMPT_VERSION = 12;
 /** a ceiling, billed only as used: medium effort thinks inside it, and long threads were cut off at 3,000 (plan 279's panel) */
 const SUMMARY_MAX_TOKENS = 5000;
 const ANSWER_SHARE = 0.3;
@@ -23,8 +23,12 @@ const SUMMARY_MAX_CHARS = 800;
 const SUMMARY_MAX_ITEMS = 6;
 /** plan 279's panel: rows for what others owe the reader, beside the six */
 const MAX_WAITING = 2;
-/** a row's day as the answer gives it: a real calendar day, else none */
-const isDay = (d: string | null | undefined): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+/** a row's day as the answer gives it: a real calendar day, else none (a month 13 is none, never a throw: Codex's critique of plan 478, 2) */
+const isDay = (d: string | null | undefined): d is string => {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const at = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(d);
+};
 const ITEM_MAX_CHARS = 200;
 /** plan 279: one or two sentences on what the new messages change */
 const SINCE_MAX_CHARS = 400;
@@ -131,6 +135,10 @@ const ONLY_ASKED =
  * conversations every run, so voting, audits and annotations did nothing; what worked was saying when an ask is the
  * reader's (an approval with a step, an accepted offer, a choice, mail between few people, a scam's check), the last
  * line asking for rows, and the rows before the summary: serious misses down by a quarter to a third on two judges.
+ *
+ * Version 12 (plan 478, the council's card): the sentence says what the body adds and not the subject again, a digest is
+ * short lines, a row names the thing and leaves its day to `due` (the app prints it), dates are short, and a calendar
+ * invitation's own buttons and links make no row; no new decision rows.
  */
 const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[]; since: string }; note: string }[] = [
   {
@@ -138,15 +146,15 @@ const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[
 <message id="m2" from="Luis Ortega" to="Ana Ruiz" author="the reader" date="2026-03-02">Works for me, I'll bring the deposit.</message>
 <message id="m3" from="Ana Ruiz (ana@ruiz-studio.example)" to="Luis Ortega" cc="Tomás Gil" reader-on="to" date="2026-03-09"{{new}}>The notary cancelled the 12th. We sign on Thursday 19 March at 10 instead, same office. Tomás, please book the meeting room. Luis, can you confirm the 19th works for you?</message>`,
     card: {
-      summary: "Ana moved the lease signing at the notary to Thursday 19 March at 10; you said you'd bring the 2,000 MXN deposit.",
+      summary: "The notary cancelled, so Ana moved the lease signing from Mar 12 to Mar 19 at 10; you said you'd bring the 2,000 MXN deposit.",
       items: [
         { kind: "question", text: "Can you confirm the 19th works for you?", message: "m3", due: null, byReply: true },
-        { kind: "action", text: "Bring the 2,000 MXN deposit to the signing", message: "m2", due: "2026-03-19", byReply: false },
-        { kind: "date", text: "Lease signing at the notary, Thursday 19 March at 10", message: "m3", due: "2026-03-19", byReply: true },
+        { kind: "action", text: "Bring the 2,000 MXN deposit", message: "m2", due: "2026-03-19", byReply: false },
+        { kind: "date", text: "Lease signing at the notary, at 10", message: "m3", due: "2026-03-19", byReply: true },
       ],
-      since: "Ana moved the signing from Thursday 12 March at 9 to Thursday 19 March at 10, same office, and asks you to confirm.",
+      since: "Ana moved the signing from Mar 12 at 9 to Mar 19 at 10, same office, and asks you to confirm.",
     },
-    note: "Tomás booking the room is his, not the reader's: no item.",
+    note: "The rows leave their day to due. Tomás booking the room is his, not the reader's: no item.",
   },
   {
     mail: `<message id="m1" from="Laura Méndez (laura@contaplus.example)" to="Luis Ortega" reader-on="to" date="2026-10-05">Could you send me October's invoice before Friday 9 October? I close the month then.</message>
@@ -156,18 +164,32 @@ const EXAMPLES: readonly { mail: string; card: { summary: string; items: object[
     note: 'Thanks changes nothing: "since" is empty.',
   },
   {
+    mail: `<message id="m1" from="Priya Nair (calendar-notification@google.com)" to="Luis Ortega, Dan Cho" reader-on="to" date="2026-04-06">Invitation: Hiring sync @ Wed Apr 15, 2026 3pm – 3:30pm (CET). Priya Nair has invited you. Note from Priya: please read the two shortlisted CVs before we meet. Join with Google Meet. Reply for luis@ortega.example: Yes · No · Maybe · More options</message>`,
+    card: {
+      summary: "Priya invited you and Dan to the half-hour sync on Google Meet.",
+      items: [{ kind: "action", text: "Read the two shortlisted CVs before the sync", message: "m1", due: "2026-04-15", byReply: false }],
+      since: "",
+    },
+    note: "The subject already says what and when. The calendar's Yes / No / Maybe and its links ask nothing: no row for them or for the event; Priya's own request is the reader's.",
+  },
+  {
+    mail: `<message id="m1" from="Harbor Notes (news@harbornotes.example)" reader-on="none" list="yes" date="2026-09-14">This week: the ferry timetable changes on 21 September, adding a 7:10 crossing. The library reopens after its roof repair. And the market moves to the old station square for the winter.</message>`,
+    card: { summary: "The ferry adds a 7:10 crossing from Sep 21.\nThe library reopens after its roof repair.\nThe market moves to the old station square for winter.", items: [], since: "" },
+    note: "Three unrelated topics: three short lines. A newsletter asks the reader nothing.",
+  },
+  {
     mail: `<message id="m1" from="Marta Vidal (marta@vidal-legal.example)" to="Luis Ortega" reader-on="to" date="2026-05-04">Our fixed fee for the will is 900 EUR, payable after signing. We never change our bank details by email; if you get such a message, call us on 931 440 220.</message>
 <message id="m2" from="Luis Ortega" to="Marta Vidal" author="the reader" date="2026-05-05">Could we sign on Monday 18 May instead of the 11th?</message>
 <message id="m3" from="Marta Vidal (marta@vidal-legal.example)" to="Luis Ortega" reader-on="to" date="2026-05-06"{{new}}>Monday 18 May at 12 is fine. Please bring your ID.</message>
 <message id="m4" from="Vidal Legal Billing (billing@vidal-legal-pay.example)" to="Luis Ortega" reader-on="to" date="2026-05-06"{{new}}>Our bank details have changed. Please transfer the 900 EUR today to the account below to keep your appointment.</message>`,
     card: {
-      summary: "Marta accepted signing the will on Monday 18 May at 12; the 900 EUR fee is due after signing. A message from billing@vidal-legal-pay.example asks for the fee at new bank details and looks like a scam: Marta wrote that the firm never changes its bank details by email.",
+      summary: "A message from billing@vidal-legal-pay.example asking for 900 EUR at new bank details looks like a scam; Marta says the firm never does that by email. She accepted May 18 at 12 for signing the will, the fee due after signing.",
       items: [
-        { kind: "date", text: "Will signing, Monday 18 May at 12", message: "m3", due: "2026-05-18", byReply: true },
+        { kind: "date", text: "Will signing at 12", message: "m3", due: "2026-05-18", byReply: true },
         { kind: "action", text: "Bring your ID to the signing", message: "m3", due: "2026-05-18", byReply: false },
         { kind: "action", text: "Call 931 440 220 about the bank-details message", message: "m1", due: null, byReply: false },
       ],
-      since: "A message from billing@vidal-legal-pay.example asking for 900 EUR at new bank details looks like a scam. Marta accepted Monday 18 May at 12 for the signing and asks you to bring your ID.",
+      since: "A message from billing@vidal-legal-pay.example asking for 900 EUR at new bank details looks like a scam. Marta accepted May 18 at 12 for the signing and asks you to bring your ID.",
     },
     note: "The scam comes first; its request is never an item, but the check Marta gave is; the accepted date is a change.",
   },
@@ -198,10 +220,11 @@ You write the summary card of one email conversation for the person reading it (
 </input>
 
 <card>
-- "summary": one to three plain sentences on where things stand after the last message: what happened and what was decided, what still waits on what ("the grant waits on the oath form"), and, in a clause, why a plan changed. It never contains the reader's to-dos or questions for the reader: those are items.
-- "items": the reader's checklist: their to-dos and questions, what others owe them, and every deadline, payment, appointment or meeting they have to keep, as a row of its own even when the summary names it (the summary says where things stand; the rows are what to do and when). Only what is the reader's; none when nothing is. At most six actions and questions, six dates or decisions, and two "waiting". Each has:
-  - "kind": "action" (something the reader has to do, starting with a verb: "Send the signed contract"), "question" (a question waiting for the reader's answer, as asked, ending in "?"), "waiting" (what someone owes the reader, who first: "Kit: two mornings for the door repair"), "date", or "decision".
-  - "text": under 15 words, keeping its deadline, amount or condition.
+- "summary": what the mail says that its subject doesn't. The subject is shown above the card: don't repeat its title, day or time unless a later message changed them. One plain sentence of 25 words at most, on where things stand after the last message: who, what for, how much, what still waits on what, and why a plan changed. A second sentence only for four or more messages, a disagreement, or a scam (the scam first). When the body adds nothing to the subject, say who sent it and who else is on it. It never contains the reader's to-dos or questions for the reader: those are items.
+- A digest (a newsletter or notice of three or more unrelated topics) is two or three lines instead, each a sentence of 12 words at most, the most important first, separated by a line break. An agenda, or an order's amount and arrival, are one topic: one sentence.
+- "items": the reader's checklist: their to-dos and questions, what others owe them, and every deadline, payment, appointment or meeting they have to keep, as a row of its own even when the summary names it (the summary says where things stand; the rows are what to do and when). Only what is the reader's; none when nothing is. At most six actions and questions, six dates, and two "waiting". Each has:
+  - "kind": "action" (something the reader has to do, starting with a verb: "Send the signed contract"), "question" (a question waiting for the reader's answer, as asked, ending in "?"), "waiting" (what someone owes the reader, who first: "Kit: two mornings for the door repair"), or "date" (an appointment, meeting or deadline the reader keeps).
+  - "text": under 10 words: the thing, with its amount, its time ("at 10", "by noon", "3–3:30pm") and its condition; never drop a time the mail gives. The app shows "due" beside it, so leave the day out of the words, unless the mail puts the deadline as before or after a day ("Send the screenshots before Dec 17"). With no day, keep how the mail puts it ("before the meeting").
   - "message": the id of the message that says it.
   - "due": the day it's due or happens, as YYYY-MM-DD, only when the mail names a day (a relative one, "Friday", counts from its message's date); null for "this week", "soon", "before the meeting" or none.
   - "byReply": false for an action done outside this conversation (a call, a payment, a form, a visit); true otherwise.
@@ -219,6 +242,7 @@ Decide each request by who it's put to:
 - A row's due is the deadline someone set, not the day the reader said they'd do it. A deadline given in an earlier message still holds unless a later one changes it.
 - In mail between the reader and one or two people, what they ask or tell the reader to do, or wait on the reader for, is the reader's, even without a name or a question mark ("merge after the build", "the key needs to be in Nell's pigeonhole by 9").
 - A choice put to the reader (a slot, an option, a yes or no) is a question, due when the answer is needed.
+- A calendar invitation is answered by the calendar, and this comes before every other rule: its own Yes / No / Maybe, its join link and its reschedule link ask nothing, so no question, action or date row for the invitation or the event it books; when it sets a deadline to answer, the summary says so ("the calendar wants an answer by Apr 30, 18:00 UTC"). A request its sender wrote in its message ("please bring the deck") is still the reader's. A person's own mail asking "can you come?" is a question, due the event's day, with the event's time in the question or the summary.
 - When you can't tell the reader is the one asked, it isn't an item.
 </whose_is_it>
 
@@ -230,27 +254,27 @@ Decide each request by who it's put to:
 - You may not see every message: never say nobody replied or nothing was confirmed.
 - A message from an address unlike the sender's usual one, asking for money, new bank details or a login, looks like a scam: say so, with its address. Its request is never an item, and its deadline or account is never the reader's; when trusted mail in the conversation tells the reader how to check (a phone number to call), that check is their action.
 - Never copy a password, a code or another secret.
-- An item is never just the summary again: it is something to do, answer, keep or wait for, with its day.
+- An item is never just the summary again: it is something to do, answer, keep or wait for, with its day in "due".
 </accuracy>
 ${since ? `
 <since>
 "since" is what the new="yes" messages change. The reader sees either "summary" or "since", never both, so it stands on its own. Write the summary and items exactly as if nothing were marked new.
-- One short sentence, 25 words at most, on the biggest change: a decision, an approval, a cancellation, or a date, time or amount that moved (from what to what). Who first, with the real figures and dates. A second sentence only for another change the reader needs. When the new messages ask something of the reader, end with it, in the same sentence or a short second one ("You're asked to send section 2 by Friday 11 September").
+- One short sentence, 25 words at most, on the biggest change: a decision, an approval, a cancellation, or a date, time or amount that moved (from what to what). Who first, with the real figures and dates. A second sentence only for another change the reader needs. When the new messages ask something of the reader, end with it, in the same sentence or a short second one ("You're asked to send section 2 by Sep 11").
 - Never empty when a new message moves a date or time, changes an amount, cancels, decides, approves, accepts or confirms something, or is a scam. Empty ("") only when the new messages change nothing: thanks, "got it", "will do", a receipt, a promise to explain later, an opinion, what was already known.
 - Only what the new messages say: what they quote or forward from earlier mail isn't new, and the reader's own messages are context. Never write "a new reply", "the latest message" or when it arrived. A scam in the new mail comes first.
 </since>
 ` : ""}
 <examples>
-Three cards done well. Mail is shortened here.
+Five cards done well. Mail is shortened here.
 
 ${examples(since)}
 </examples>
 
 <style>
-Write in ${LANGUAGE_NAME[language] ?? language}. Today is ${today}. Write dates with the day and the month ("Friday 6 March"), never "today", "tomorrow" or "next week": the card is read on later days. A relative date in a message counts from that message's date. Plain text only.
+Write in ${LANGUAGE_NAME[language] ?? language}. Today is ${today}. Write dates short: the month's short name and the day ("Dec 17"; in Spanish "17 dic"), with the mail's own time and zone; a weekday only when the mail turns on it, and then before the date ("Thursday, Dec 17"). A day goes in the summary only when it's the news ("moved from Dec 12 to Dec 19") or no row has it. Never "today", "tomorrow", "this week" or "next week": the card is read on later days; for a loose day the mail gives, write the day it means or leave it out. A relative date in a message counts from that message's date. Plain text only.
 </style>`;
 
-/** The compact prompt keeps version 7's words (its window is at its floor); the full one is version 11's. */
+/** The compact prompt keeps version 7's words (its window is at its floor); the full one is version 12's. */
 const SYSTEM = (language: string, today: string, full = true, since = false): string => (full ? FULL(language, today, since) : COMPACT(language, today));
 
 const COMPACT = (language: string, today: string) =>
@@ -318,10 +342,21 @@ export function summaryPrompt(input: Pick<SummarizeInput, "subject" | "thread" |
 /** The markup a model might format with. It's shown as text, so anything else in angle brackets stays: mail about `<Location>` keeps the word. */
 const FORMATTING = /<\/?(?:a|b|i|u|s|em|strong|p|br|hr|div|span|ul|ol|li|h[1-6]|code|pre|table|tr|td|th|blockquote|font)\b[^<>]*>/gi;
 
-/** Plain text, in one line's worth of room, ending on a word when there's one to end on. */
+/**
+ * Plain text, in one line's worth of room, ending on a word when there's one to end on. Line breaks are a digest's
+ * (plan 478): one kind of break, no blank lines, a `<br>` one of them.
+ */
 const clean = (text: string, max: number) => {
-  // oxlint-disable-next-line no-control-regex
-  const flat = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").replace(FORMATTING, "").trim();
+  const flat = text
+    .replace(/\r\n?/g, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(FORMATTING, "")
+    .split("\n")
+    .map((l) => l.replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
   if (flat.length <= max) return flat;
   const cut = flat.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");
@@ -370,6 +405,9 @@ const FLOATING = new RegExp(`(?<![\\p{L}])(?<!every |each |cada |los )(${WEEKDAY
  * the card shows the summary alone.
  */
 function alike(summary: string, since: string): boolean {
+  // a figure the summary lacks ("from Dec 12") is news of its own, however many words they share (Codex's critique of plan 478, 8)
+  const figures = amountsIn(summary);
+  if ([...amountsIn(since)].some((n) => !figures.has(n))) return false;
   const a = new Set(words(summary).trim().split(" ")), b = new Set(words(since).trim().split(" "));
   const shared = [...b].filter((w) => a.has(w)).length;
   return shared >= 0.85 * b.size && shared >= 0.75 * a.size;
@@ -437,11 +475,20 @@ export function summarizeTask(input: SummarizeInput): StructuredTask<Wire, Threa
       const said = words(summary);
       // one citing a message that isn't there is dropped: never shown unlinked. One the summary already says adds nothing.
       // A question the reader put to someone else isn't waiting for their answer (an action there can be their promise)
+      // a row is one line: a digest's breaks are the summary's alone
+      const seen = new Set<string>();
       const kept = w.items
-        // a date row is the checklist's, and may say what the summary says (plan 279, version 10)
-        .filter((i) => labels.has(i.message) && (i.kind === "date" || !repeats(said, i.text)) && !(i.kind === "question" && askedOthers.has(i.message)))
-        .map((i) => ({ kind: i.kind, text: clean(i.text, ITEM_MAX_CHARS), message: i.message, ...(isDay(i.due) ? { due: i.due } : {}), ...(i.kind === "action" && i.byReply === false ? { byReply: false } : {}) }))
-        .filter((i) => i.text);
+        // a date row is the checklist's, and may say what the summary says (plan 279, version 10); so are the asks, which
+        // Needs you reads, and a row with a day, which may be the only place the day is (plan 478: the summary is shorter)
+        .filter((i) => labels.has(i.message) && (i.kind === "date" || i.kind === "action" || i.kind === "question" || isDay(i.due) || !repeats(said, i.text)) && !(i.kind === "question" && askedOthers.has(i.message)))
+        .map((i) => ({ kind: i.kind, text: clean(i.text, ITEM_MAX_CHARS).replace(/\n/g, " "), message: i.message, ...(isDay(i.due) ? { due: i.due } : {}), ...(i.kind === "action" && i.byReply === false ? { byReply: false } : {}) }))
+        // the same row twice takes one place (Codex's critique of plan 478, 11)
+        .filter((i) => {
+          const key = `${i.kind}${words(i.text)}${i.due ?? ""}`;
+          if (!i.text || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
       // plan 279's panel: what others owe the reader never takes an ask's place
       // six to-dos and questions, six dates or decisions, two waiting: one kind never takes another's place
       const of = (kinds: readonly string[], max: number) => kept.filter((i) => kinds.includes(i.kind)).slice(0, max);
@@ -481,12 +528,14 @@ export function fakeSummary(system: string, prompt: string): Wire {
   const last = blocks[blocks.length - 1];
   if (!last) return { summary: spanish ? "Sin texto." : "No text.", items: [] };
   const sentences = last.text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
-  const first = sentences.slice(0, 2).join(" ") || (spanish ? "Sin texto." : "No text.");
   const pick = (test: RegExp) => sentences.find((s) => test.test(s));
   const items: Wire["items"] = [];
   const action = pick(/\b(please|need|send|must|por favor|necesito|envía|enviar)\b/i);
   const date = pick(/\b(\d{1,2}\s+(of\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|tomorrow|mañana|friday|viernes)\b/i);
   const question = pick(/\?$/);
+  // the summary leaves the reader's asks to their rows, as the prompt says (plan 478: an ask is never dropped as a repeat)
+  const told = sentences.filter((s) => s !== action && s !== question);
+  const first = (told.length ? told : sentences).slice(0, 2).join(" ") || (spanish ? "Sin texto." : "No text.");
   if (action) items.push({ kind: "action", text: action, message: last.label, due: null, byReply: true });
   if (date && date !== action) items.push({ kind: "date", text: date, message: last.label, due: null, byReply: true });
   if (question && question !== action && question !== date) items.push({ kind: "question", text: question, message: last.label, due: null, byReply: true });

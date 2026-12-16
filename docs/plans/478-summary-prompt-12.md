@@ -1,0 +1,92 @@
+# Plan 478: the summary says what the subject leaves out (stage 2, prompt 12)
+
+- **Status:** planned.
+- **Builds on:** plan 476 (stage 1, the card), 241 (asks, not steps), 279 (rows first, since, version 11), 153 (facts), 202 (who acts).
+- **Council:** Fable, Neon and Astra (`docs/design/desktop/explore/summaries/`); Fable's round 2 §4 is the source of these rules.
+
+## The request
+
+The owner, on a Google Calendar invitation: "we need to improve these summaries, they are kind of wierd looking, and this date is way too long. also should we do list items so the summary is more concise?" After the council: "1. invitation gets [no] summary row at all 2. do what fable wants." After stage 1: "do the stage 2 now fully".
+
+## What exists
+
+- Prompt 11 (`packages/ai/src/summarize.ts`): "summary" is one to three sentences; rows are the reader's checklist, every deadline or appointment a row "even when the summary names it"; row text under 15 words "keeping its deadline"; dates written long ("Friday 6 March"). Kinds asked: action, question, waiting, date, decision. Three worked examples.
+- `validate` drops an action, question, waiting or decision row whose words the summary already holds (`repeats`); a date row is exempt (plan 279).
+- On the owner's invitation prompt 11 wrote a sentence restating the subject, an invented question ("RSVP yes, no, or maybe?") for the calendar's own buttons, and a 74-character date row.
+- The desktop card (plan 476) draws rows label-free and prints a row's day from `due`. The phone (`apps/mobile/src/ui/reader-ai.tsx`) draws `summary.summary` alone: no rows.
+- What matters reads the summary: `summaryAsksNothing` drops a conversation from Needs you when its current summary has no action or question (from version 7); `summaryLine` shows its first sentence.
+
+## Design
+
+### Prompt 12 (the full prompt; the compact one keeps version 7's words)
+
+1. **The sentence says what the body adds.** "summary" is one sentence of 25 words at most: who, what for, how much, why it changed. It makes sense without the subject but doesn't repeat the subject's title, date or time unless a later message changed them; the subject is shown above the card. A second sentence only for four or more messages, a disagreement, or a scam (the scam first). It never holds the reader's to-dos or questions (as today).
+2. **A digest is lines.** Mail of three or more unrelated topics (a newsletter, a multi-item notice) gets two or three short lines in "summary", each a full sentence of 12 words at most, separated by a line break. An agenda, or a receipt's amount and arrival, are related: one sentence. No new field.
+3. **A row names the thing; the app prints its day.** Row text under 10 words; it may keep a time or a range ("at 10", "3–3:30pm") and a condition, but when "due" has the day, the text leaves the day out. A row with no day keeps how the mail puts it ("before the meeting").
+4. **Short dates.** In the sentence, a since or a row: the month's short name and the day ("Dec 17"; Spanish "17 dic"), a weekday only when the mail turns on it, the mail's own time and zone, no year unless the mail gives another year. A day goes in the sentence only when it's the news ("moved from Dec 12 to Dec 19") or no row has it. Still never "today", "tomorrow" or "next week" (`FADES`, `FLOATING` unchanged).
+5. **An invitation makes no row** (the owner). A calendar invitation's own Yes / No / Maybe, its join link and its reschedule link ask nothing of the reader: no question, action or date row for the invitation or the event it books. A request written in the invitation's message by its sender ("please bring the Q4 deck", "send me the screenshots before Thursday") is still the reader's. A person's mail asking "can you come?" is a question, as today.
+6. **No new `decision` rows.** The prompt stops asking for them; the kind stays in the schema's enum and in `SUMMARY_ITEM_KINDS`, so stored rows still read and draw (regular weight, plan 476).
+7. **The worked examples** are rewritten to these rules: short sentences, rows without their day in the text, short dates; the scam example leads with the scam. The closing line keeps its words.
+
+### `validate`
+
+8. **Asks never drop as repeats** (Astra): actions and questions are exempt from `repeats`, as date rows are. A shorter sentence shouldn't take a row with it, and Needs you reads them. Waiting and decision rows keep the check. The ceilings stay: 800 / 400 / 200 characters, six asks, six dates, two waiting.
+
+### The cards
+
+9. **Desktop:** a summary of two or more lines (rule 2) is drawn as list lines with the rows' markers, on the same edge (`thread-summary.tsx`).
+10. **The phone draws the rows** before prompt 12 ships (Fable): once a day lives only in its row, a phone card of the sentence alone would lose appointments. Under the sentence (or the digest's lines), the rows as the desktop draws them: no kind label (the kind said to VoiceOver), asks in medium, a marker at two or more, "Waiting on" the one lead-in, the day muted after the words. No Reply and no source link on the phone: its reader has its own reply bar and the message is below. The row's day words move to `packages/client` (`summary-rows.ts`: `dueWords`, `namesDay`, the month and weekday names), shared by both clients; the desktop's hide rules stay in the web app.
+
+### What matters
+
+11. **An invitation with no ask usually leaves Needs you, and that's right.** Needs you is mail where someone waits on the reader's reply; a calendar invitation is answered by the calendar's own buttons. What decides is unchanged and not the summary's alone (Codex's critique 6): `summaryAsksNothing` drops a conversation whose current summary has no action or question, an always-shown sender's mail stays regardless, and the dated reader (plan 204) adds the event as an "Invited: …" item when it is on and reads the message. A request in the invitation's message makes a row, and the conversation stays. No code in What matters changes; `SUMMARY_WHO_ACTS_SINCE` stays 7: version 12 keeps plan 202's rule.
+
+### Version
+
+12. `SUMMARY_PROMPT_VERSION` 11 → 12: a stored version 11 summary isn't reused when its conversation is summarized again; a card already made stays until then (as every bump). No schema change, no migration.
+
+## Eval (real model, before it ships)
+
+GPT Luna (what summaries run on), at the task's settings, on 102 conversations: plan 279's 96 (the panel's 42 with read flags, 54 fictional with a since boundary) and six new fictional ones in `synthetic/cards.jsonl` (two Google Calendar invitations, one with a request in its message and one moved; a Spanish one with a request; a friend's "can you come?"; a newsletter; a shipping notice). Prompt 11 and prompt 12, **two runs each**, judged by GPT Sol (`summaries-judge.real.ts`, plan 279's rubric; Claude judges favour Claude's cards, and Luna's runs move "rely" by up to 0.17).
+
+Ships when, across both runs:
+- **rely** and **rows right** don't fall beyond the runs' own spread; **concise** rises;
+- **serious misses** and **serious wrong claims** don't rise beyond it;
+- **cards that lose every ask** (an action or question in prompt 11's cards, none in 12's, both runs) are read by hand: each must be an invitation's buttons or a real non-ask;
+- **length:** the sentence's median and 95th percentile words reported; a 95th percentile over 40 doesn't ship;
+- **the six new cases** read by hand: no row for cards-001; the deck and the screenshots kept (002, 006) with no RSVP row; Maya's question kept (003); the newsletter as lines (004); no to-do for the shipping notice (005).
+
+Spend on its own ledger (`/tmp/terno-ai/spend-p478.jsonl`).
+
+## Tests
+
+- **Unit** (`summarize.test.ts`): version 12; the prompt holds the sentence, digest, row, date and invitation rules and no longer asks for "decision"; an action or question the summary repeats survives `validate`, a waiting row doesn't; examples parse and follow the rules (no day in a dated row's text, sentence ≤ 25 words).
+- **Unit** (`packages/client` `summary-rows.test.ts`): the moved day words and day naming (from plan 476's tests).
+- **Unit** (phone, `reader-ai` render or its pure row model): rows drawn under the sentence, kind for VoiceOver, markers at two, digest lines.
+- **Render** (`preview-views.test.tsx`): a two-line summary drawn as list lines on the rows' edge.
+- **e2e:** `summaries.spec.ts` runs unchanged (the fake and the stub keep their shapes).
+
+## Perf and resources
+
+The same one call per summary; the prompt is about the same length (rules replaced, not added). The phone renders a handful of rows more. No new state.
+
+## Out of scope
+
+The compact prompt, which mail gets a card, the header, the reader's line, the invitation's answer line (plan 464/467), the hide rules (plan 476).
+
+## Revisions after the Codex review
+
+Codex (`codex exec -s read-only`) on the plan, 12 points, all taken:
+
+1. **"Before Thursday" isn't "by Thursday".** A row keeps its day in its words when the mail puts the deadline as before or after it ("Send the screenshots before Dec 17"); the app's day words then stay out (`namesDay`).
+2. **`due` is the day's only home, so it's checked.** `isDay` never throws (a month 13 was a `RangeError`) and a day that isn't one (Feb 30) is none; tested. Wrong or missing days are read by hand in the eval.
+3. **Copy keeps the day.** Each copied row carries its day as a date that stays true where it's pasted ("To do: Bring the Q4 deck (Dec 17)"), not "by Friday"; none when its words give it (`dueDate`).
+4. **A dated row never drops as a repeat**, whatever its kind: the shorter summary could otherwise take the only day with it. (The desktop's hide against a reader's to-do line, plan 210, compares the task and not the day; that's unchanged here and was so before.)
+5. **The invitation rule says it comes first**, before the choice rule and the closing line's "every appointment", and a worked example shows it. An invitation whose body adds nothing: say who sent it and who else is on it.
+6. **Needs you isn't the summary's alone**: rule 11 rewritten to say what decides (above).
+7. **Date grammar:** a weekday goes before its date ("Thursday, Dec 17", which `FLOATING` accepts; "Dec 17 (Thursday)" it doesn't); a loose day the mail gives is written as the day it means or left out, never "this week".
+8. **A since with a figure the summary lacks stays.** `alike` dropped "moved from Dec 12 to Dec 19" beside a summary that said only "to Dec 19"; now a number the summary doesn't have keeps the since. Tested.
+9. **The digest's contract:** `clean` makes every break one `\n` (CRLF, `<br>`), drops blank lines and keeps a row on one line; the prompt puts the most important line first, which is what What matters' and People's `summaryLine` (the first sentence) shows. Tested.
+10. **The phone's rows follow the desktop's order**: `newFirst` moved to `@terno/client/summary-rows` with the day words, and the reader passes its messages. The render test checks VoiceOver's label, the markers, the lines, a since's order and a stored decision row.
+11. **The repeat exemption:** asks and dated rows are exempt in both prompts' answers (the compact prompt still asks for no repeats; keeping an ask it repeats costs nothing). The same row twice now takes one place, so a seventh distinct ask isn't pushed out; a question from the reader's own message still goes. The two tests that expected a repeated ask to go now test a repeated waiting row, and the fake's summary leaves its asks to their rows, as the prompt asks.
+12. **The eval:** the prompt 11 runs were made before any code changed (their own validator); prompt 12's with its own. The judge now sees each message's recipients and list flag (it judges whose an ask is); both versions are judged by the same judge, on the ids both have. Asks lost or gained in either run are read by hand.

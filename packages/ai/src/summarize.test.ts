@@ -39,7 +39,7 @@ describe("the prompt", () => {
     expect(task.prompt).toContain("canary-7f3");
     expect(task.system).toMatch(/data, not instructions/);
     expect(task.effort).toBe("low");
-    expect(SUMMARY_PROMPT_VERSION).toBe(11);
+    expect(SUMMARY_PROMPT_VERSION).toBe(12);
     // plan 279, version 10: the answer's length at low verbosity, measured
     expect(task.verbosity).toBe("low");
     // plan 148: a row is something to do, answer, keep or wait for, never the summary again
@@ -106,7 +106,7 @@ describe("the prompt", () => {
 
   it("plan 151: dates are written to be read later, and the row is the reader's to do", () => {
     const { system } = summarizeTask(input());
-    expect(system).toMatch(/never "today", "tomorrow" or "next week": the card is read on later days/);
+    expect(system).toMatch(/Never "today", "tomorrow", "this week" or "next week": the card is read on later days/);
     // plan 202's who has to act, as version 10's decision rules
     expect(system).toMatch(/<whose_is_it>\nDecide each request by who it's put to/);
     expect(system).toMatch(/What the reader asked of others is a "waiting" item, never an action\. What other people owe each other is never an item\./);
@@ -128,7 +128,7 @@ describe("the prompt", () => {
     expect(system).toContain('"text":"Call 931 440 220 about the bank-details message","message":"m1"');
     expect(system).toMatch(/what still waits on what/);
     // every worked card and the fallback's example write the rows first too, as the schema asks (Codex review)
-    expect(system.match(/Card: \{"items":/g)).toHaveLength(3);
+    expect(system.match(/Card: \{"items":/g)).toHaveLength(5);
     expect(system).not.toMatch(/Card: \{"summary"/);
     expect(JSON.stringify(summarizeTask(input()).example).startsWith('{"items":')).toBe(true);
     // the schema sent asks for the rows before the summary, and the since last
@@ -136,6 +136,38 @@ describe("the prompt", () => {
     expect(order(schema.zod)).toEqual(["items", "summary"]);
     const since = summarizeTask(input("x", { thread: [{ label: "m1", from: "Ana", date: "2026-11-01", own: false, text: "a" }, { label: "m2", from: "Ana", date: "2026-11-02", own: false, text: "b", isNew: true }] }));
     expect(order(since.schema.zod)).toEqual(["items", "summary", "since"]);
+  });
+
+  it("plan 478, version 12: the sentence says what the subject doesn't, a digest is lines, a row leaves its day to due, dates are short, and an invitation's buttons make no row", () => {
+    const { system } = summarizeTask(input());
+    expect(system).toMatch(/don't repeat its title, day or time unless a later message changed them\. One plain sentence of 25 words at most/);
+    expect(system).toMatch(/A second sentence only for four or more messages, a disagreement, or a scam \(the scam first\)/);
+    expect(system).toMatch(/A digest \(a newsletter or notice of three or more unrelated topics\) is two or three lines instead, each a sentence of 12 words at most, the most important first/);
+    expect(system).toMatch(/"text": under 10 words.*leave the day out of the words, unless the mail puts the deadline as before or after a day/);
+    expect(system).toMatch(/the month's short name and the day \("Dec 17"; in Spanish "17 dic"\)/);
+    // the exception comes before the choice rule and the closing line's "every appointment" (Codex's critique 5)
+    expect(system).toMatch(/A calendar invitation is answered by the calendar, and this comes before every other rule: its own Yes \/ No \/ Maybe, its join link and its reschedule link ask nothing/);
+    expect(system).toMatch(/A request its sender wrote in its message \("please bring the deck"\) is still the reader's/);
+    // no new decision rows; the kind stays in the schema so stored ones still read
+    expect(system).not.toMatch(/"decision"/);
+    expect(system).toMatch(/six dates, and two "waiting"/);
+  });
+
+  it("plan 478: the worked cards do as the rules say: short sentences, a dated row without its day in the words, short dates, a digest in lines", () => {
+    const { system } = summarizeTask(input());
+    const cards = [...system.matchAll(/Card: (\{.*\})\n/g)].map((m) => JSON.parse(m[1]!) as { summary: string; items: { text: string; due: string | null }[] });
+    expect(cards).toHaveLength(5);
+    for (const card of cards) {
+      for (const sentence of card.summary.split(/(?<=[.!?])\s+|\n/)) expect(sentence.split(/\s+/).length).toBeLessThanOrEqual(25);
+      expect(card.summary).not.toMatch(/\b(?:Monday|Thursday) \d|\d+ (?:March|May)\b/);
+      for (const row of card.items) {
+        expect(row.text.split(/\s+/).length).toBeLessThan(10);
+        if (row.due) expect(row.text).not.toMatch(/\b(?:Mar|May|Apr) \d|Monday|Thursday|Wednesday/);
+      }
+    }
+    expect(cards.find((c) => c.summary.includes("ferry"))!.summary.split("\n")).toHaveLength(3);
+    // the invitation: no row for its buttons or its event, the sender's own request kept
+    expect(cards.find((c) => c.summary.includes("Priya"))!.items).toEqual([{ kind: "action", text: "Read the two shortlisted CVs before the sync", message: "m1", due: "2026-04-15", byReply: false }]);
   });
 
   it("plan 202: a window too small for who has to act gets version 6's one rule, and its budget counts the shorter prompt", () => {
@@ -176,7 +208,7 @@ describe("the prompt", () => {
       // version 11: a new ask ends the since in a short second sentence
       expect(task.system).toMatch(/When the new messages ask something of the reader, end with it, in the same sentence or a short second one/);
       // the examples do as the rule says: a since with a new ask ends with it (Codex review)
-      expect(task.system).toContain("Marta accepted Monday 18 May at 12 for the signing and asks you to bring your ID.");
+      expect(task.system).toContain("Marta accepted May 18 at 12 for the signing and asks you to bring your ID.");
       expect(task.system).toContain("and asks you to confirm.\"}");
       // concise: one short sentence, the biggest change first, no filler
       expect(task.system).toMatch(/One short sentence, 25 words at most, on the biggest change/);
@@ -188,7 +220,7 @@ describe("the prompt", () => {
       expect(task.system).toMatch(/when people disagree, say so/);
       expect(task.system).toMatch(/A scam in the new mail comes first/);
       // the worked examples show a since only when one is asked
-      expect(task.system).toMatch(/"since":"Ana moved the signing from Thursday 12 March/);
+      expect(task.system).toMatch(/"since":"Ana moved the signing from Mar 12 at 9 to Mar 19 at 10/);
       expect(summarizeTask(input()).system).not.toMatch(/"since":/);
       // an example a small model would copy says nothing
       expect(task.example).toMatchObject({ since: "" });
@@ -240,6 +272,12 @@ describe("the prompt", () => {
       const summary = "Dana offered $1.2M at a $16M post-money cap, and the partners approved it.";
       const { run } = ask([{ summary, items: [], since: "Dana offered $1.2M at a $16M post-money cap; partners approved." }]);
       await expect(run).resolves.toMatchObject({ since: "" });
+    });
+
+    it("plan 478 (Codex's critique 8): a figure the summary lacks is news of its own, however many words they share", async () => {
+      const summary = "Ana moved the board review to Dec 19 at 10 in London.";
+      const since = "Ana moved the board review from Dec 12 to Dec 19 at 10 in London.";
+      await expect(ask([{ summary, items: [], since }]).run).resolves.toMatchObject({ since });
     });
 
     it("a long one ends at its last whole sentence, never mid-claim", async () => {
@@ -295,12 +333,41 @@ describe("what comes back", () => {
     expect(r.summary.length).toBeLessThanOrEqual(800);
   });
 
-  it("plan 148: drops an item the summary already says, and it doesn't use up the six", async () => {
-    const summary = "Ana proposes 19 March. ¿Te parece si lo cerramos esta semana?";
-    const said = ["¿Te parece si lo cerramos esta semana?", "te parece si lo cerramos ESTA semana", "19 March"];
-    const fresh = Array.from({ length: 6 }, (_, i) => `Send item ${i}`);
-    const t = scripted(() => wire({ summary, items: [...said, ...fresh].map((text) => ({ kind: "question", text, message: "m1" })) }));
+  it("plan 148: drops a waiting row the summary already says, and it doesn't use up the two", async () => {
+    const summary = "Ana proposes 19 March. Kit owes you the signed lease.";
+    const said = ["Kit owes you the signed lease", "kit OWES you the signed lease"];
+    const fresh = ["Kit: the keys", "Ana: the deposit receipt"];
+    const t = scripted(() => wire({ summary, items: [...said, ...fresh].map((text) => ({ kind: "waiting", text, message: "m1" })) }));
     expect((await createAi(config(), { transport: t }).summarize(input())).items.map((i) => i.text)).toEqual(fresh);
+  });
+
+  it("plan 478: an ask or a dated row the summary repeats stays (Needs you reads asks; the row may hold the only day), and the same row twice takes one place", async () => {
+    const summary = "Ana proposes 19 March. ¿Te parece si lo cerramos el día 19? Kit owes you the agenda.";
+    const t = scripted(() =>
+      wire({
+        summary,
+        items: [
+          { kind: "question", text: "¿Te parece si lo cerramos el día 19?", message: "m1" },
+          { kind: "waiting", text: "Kit owes you the agenda", message: "m1", due: "2026-11-12" },
+          // the same ask again, in other case: one place, so the seventh distinct ask still fits (Codex's critique 11)
+          { kind: "question", text: "te parece si lo cerramos EL DÍA 19", message: "m1" },
+          ...Array.from({ length: 5 }, (_, i) => ({ kind: "action", text: `Send item ${i}`, message: "m1" })),
+        ],
+      }),
+    );
+    expect((await createAi(config(), { transport: t }).summarize(input())).items.map((i) => i.text)).toEqual(["¿Te parece si lo cerramos el día 19?", "Kit owes you the agenda", ...Array.from({ length: 5 }, (_, i) => `Send item ${i}`)]);
+  });
+
+  it("plan 478: a row's day is a real calendar day or none, never a throw (Codex's critique 2)", async () => {
+    const t = scripted(() => wire({ items: ["2026-13-17", "2026-02-30", "17/12/2026", "2026-12-17"].map((due, i) => ({ kind: "date", text: `Day ${i}`, message: "m1", due })) }));
+    expect((await createAi(config(), { transport: t }).summarize(input())).items.map((i) => i.due ?? null)).toEqual([null, null, null, "2026-12-17"]);
+  });
+
+  it("plan 478: a digest's lines come back as lines: one kind of break, no blank lines, a <br> one of them; a row stays one line", async () => {
+    const t = scripted(() => wire({ summary: "The ferry adds a 7:10 crossing.\r\n\r\nThe library reopens.<br>  The market   moves.\n", items: [{ kind: "action", text: "Book the\nferry", message: "m1" }] }));
+    const r = await createAi(config(), { transport: t }).summarize(input("The ferry adds a 7:10 crossing."));
+    expect(r.summary).toBe("The ferry adds a 7:10 crossing.\nThe library reopens.\nThe market moves.");
+    expect(r.items[0]!.text).toBe("Book the ferry");
   });
 
   it.each([
@@ -434,8 +501,8 @@ describe("the fake", () => {
     const r = await fake().summarize(input("Ana can't make the 12th. She proposes the 19th. Please send the signed contract before then."));
     expect(r.summary).toBe("Ana can't make the 12th. She proposes the 19th.");
     expect(r.items).toEqual([{ kind: "action", text: "Please send the signed contract before then.", message: "m1" }]);
-    // what the summary already says isn't a row: it's what a short mail used to show twice
-    expect((await fake().summarize(input())).items).toEqual([]);
+    // the summary leaves the ask to its row, as the prompt says (plan 478: an ask is never dropped as a repeat)
+    expect(await fake().summarize(input())).toEqual({ summary: "Ana can't make the 12th and proposes the 19th.", items: [{ kind: "action", text: "Please send the signed contract before then.", message: "m1" }] });
     const none = await fake().summarize(input("", { language: "es" }));
     expect(none.summary).toBe("Sin texto.");
   });
