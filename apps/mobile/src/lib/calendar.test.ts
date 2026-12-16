@@ -87,6 +87,17 @@ describe("the phone's Calendar (plan 475 stage 5)", () => {
     stop();
   });
 
+  it("another space: the last one's events go at once, not when the new read comes back (Astra's review of stage 5's phone tab, #9)", async () => {
+    const f = fakeRpc(STATE, [instance(1, at(9), at(10)), instance(2, at(11), at(12), { calendarId: 2 })]);
+    const c = phoneCalendar(f.rpc as never, deps);
+    const stop = calendarRunning(f.rpc as never, c);
+    await settle();
+    expect(c.shown.get().instances).toHaveLength(2);
+    c.setScope([2]);
+    expect(c.shown.get().instances.map((i) => i.calendarId)).toEqual([2]);
+    stop();
+  });
+
   it("List: each day with events under its heading, in order; days with none left out; an event over midnight on both days", () => {
     const days = [DAY, next(DAY), next(DAY, 2)];
     const rows = agendaRows(days, [instance(2, at(15), at(16)), instance(1, at(9), at(10)), instance(3, at(23), at(1, 0, next(DAY)))]);

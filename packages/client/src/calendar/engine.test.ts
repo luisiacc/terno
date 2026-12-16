@@ -71,6 +71,24 @@ describe("the Calendar engine (plan 475)", () => {
     expect(t.shown().state.enabled).toBe(false);
   });
 
+  it("another space: its calendars' events go at once, before (and without) the new read, and a selection among them with them (Astra's review of stage 5's phone tab, #9)", async () => {
+    let scope: readonly number[] | undefined;
+    const t = setup(() => scope);
+    t.engine.start();
+    const cal = (id: number, accountId: number | null) => ({ id, accountId, visible: true, name: `c${id}`, color: null, source: "local" as const, primary: false, writable: true, zone: null });
+    await t.answer(0, { ...STATE, calendars: [cal(1, 5), cal(2, 6), cal(3, null)] });
+    await t.answer(1, [{ ...inst(1, 1), calendarId: 1 }, { ...inst(2, 2), calendarId: 2 }, { ...inst(3, 3), calendarId: 3 }]);
+    t.engine.select({ eventId: 2, occurrenceKey: "2" });
+    scope = [5];
+    void t.engine.rescoped();
+    expect(t.shown()).toMatchObject({ selected: null });
+    expect(t.shown().instances.map((i) => i.eventId)).toEqual([1, 3]);
+    // the new read fails: what's shown stays the new space's
+    t.calls[2]!.resolve(Promise.reject(new Error("gone")));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.shown().instances.map((i) => i.eventId)).toEqual([1, 3]);
+  });
+
   it("in a space, reads only the calendars of its accounts and those of no account (Astra review #11)", async () => {
     const t = setup(() => [5]);
     t.engine.start();

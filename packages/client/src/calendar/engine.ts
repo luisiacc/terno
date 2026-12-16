@@ -62,6 +62,11 @@ export interface CalendarEngine {
   select(selection: Selection | null): void;
   /** Reads the range shown again (after a change made here, before the event says so). */
   refresh(): Promise<void>;
+  /**
+   * The window's accounts changed (another space): what another space's calendars showed goes at once, never while the
+   * new one reads (nor for good, when that read fails), and the range is read again.
+   */
+  rescoped(): Promise<void>;
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -129,5 +134,14 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     today: () => move({ anchor: dayStart(host.now?.() ?? Date.now()) }),
     select: (selected) => set({ selected }),
     refresh: read,
+    rescoped() {
+      const scope = host.scope?.();
+      const { state, instances, selected } = get();
+      const kept = new Set(state.calendars.filter((c) => inScope(c, scope)).map((c) => c.id));
+      const shown = instances.filter((i) => kept.has(i.calendarId));
+      const stillThere = selected && shown.some((i) => i.eventId === selected.eventId && i.occurrenceKey === selected.occurrenceKey);
+      set({ instances: shown, selected: stillThere ? selected : null });
+      return read();
+    },
   };
 }
