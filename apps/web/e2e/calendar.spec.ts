@@ -64,6 +64,8 @@ test.describe("calendar", () => {
       await page.getByTestId("surface-calendar").click();
       await expect(surface).toBeVisible();
       await expect(page.getByTestId("calendar-time-grid")).toBeVisible();
+      // Mail under it paints nothing, not even a part that sets its own visibility (an open fold) through a translucent window
+      await expect(page.locator("[data-covered-by-calendar]")).toHaveCSS("opacity", "0");
       await expect(page.getByTestId("calendar-range")).not.toBeEmpty();
       await page.keyboard.press("Meta+1");
       await expect(surface).toHaveCount(0);
