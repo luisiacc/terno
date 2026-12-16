@@ -47,7 +47,8 @@ function CalendarSidebar() {
         <SurfaceSwitch />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
-        {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit */}
+        {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit; today's dot
+            at the foot of its smaller day, clear of the number */}
         <div className="@container">
           <Calendar
             mode="single"
@@ -58,7 +59,7 @@ function CalendarSidebar() {
             weekStartsOn={weekStart() as 0 | 1}
             locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
             onSelect={(d) => calendar.goTo(d.getTime())}
-            className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))]"
+            className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
           />
         </div>
         <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
@@ -102,6 +103,7 @@ function CalendarMain() {
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
+  const open = useEditing((s) => s.editing !== null);
   const title = rangeTitle(view, range.days, anchor);
   return (
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
@@ -126,6 +128,17 @@ function CalendarMain() {
           <MonthGrid days={range.days} anchor={anchor} instances={instances} calendars={calendars} accounts={accounts} />
         ) : view === "list" ? (
           <Agenda days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+        ) : view === "day" && !open ? (
+          // Day: the hours, and the day's events as a list beside them (what's on, where, at a glance); the inspector,
+          // when open, takes that place
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-h-0 min-w-0 flex-[3] flex-col">
+              <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+            </div>
+            <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
+              <Agenda days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
+            </section>
+          </div>
         ) : (
           <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
         )}
