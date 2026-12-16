@@ -2,6 +2,7 @@
 import { writeIcal } from "@terno/calendar/ical-write";
 import type { CalendarEvent, EventTime } from "@terno/calendar/model";
 import { dayNumber, formatDate, weekdayOf } from "@terno/calendar/wall";
+import { deviceZone } from "./calendar/times";
 import type { BackendCore } from "./core";
 import { demoEditionOf } from "./demo";
 import type { StoredSettings } from "./settings";
@@ -47,9 +48,9 @@ function samples(today: number, personal: boolean): Sample[] {
   ];
 }
 
-function event(calendarId: number, s: Sample): CalendarEvent {
+function event(calendarId: number, s: Sample, zone: string): CalendarEvent {
   const time = (end: boolean): EventTime => s.hours
-    ? { kind: "floating", local: `${formatDate(s.day)}T${s.hours[end ? 1 : 0]}:00` }
+    ? { kind: "zoned", zone, local: `${formatDate(s.day)}T${s.hours[end ? 1 : 0]}:00` }
     : { kind: "date", date: formatDate(s.day + (end ? s.days ?? 1 : 0)) };
   return {
     id: s.key, calendarId: String(calendarId), uid: `terno-demo-${s.key}@calendar.example`,
@@ -64,7 +65,8 @@ function event(calendarId: number, s: Sample): CalendarEvent {
 /** Separate from the mail seed so prepared profiles keep their mail, AI results and later calendar edits. */
 export async function seedDemoCalendar(b: BackendCore): Promise<void> {
   const { store, calendar } = b;
-  if (await store.settings.get(KEY, false)) return;
+  let seed = await store.settings.get<true | { today: number; zone: string } | null>(KEY, null);
+  if (seed === true) return;
   const edition = await demoEditionOf(store);
   if (edition !== "demo" && edition !== "corpus") return;
   const accounts = await store.accounts.list();
@@ -74,16 +76,25 @@ export async function seedDemoCalendar(b: BackendCore): Promise<void> {
     if ((await store.accounts.config<{ demo?: boolean }>(a.id))?.config.demo !== true) return;
   }
 
+  // A retry after midnight or a change of zone must keep the two calendars on the same schedule.
+  if (!seed) {
+    const now = new Date(b.now());
+    seed = { today: dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate()), zone: deviceZone() };
+    await store.settings.set(KEY, seed);
+  }
   await store.settings.update<StoredSettings, void>("app", {}, (app) => ({ value: { ...app, calendarEnabled: true }, result: undefined }));
   await calendar.settingsChanged();
   const { calendars } = await calendar.state();
-  const now = new Date(b.now());
-  const today = dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate());
   for (const account of imap) {
     const local = calendars.find((c) => c.source === "local" && c.accountId === account.id);
     if (!local) throw new Error("Missing local demo calendar");
-    const events = samples(today, account.email.endsWith("@icloud.com")).map((s) => event(local.id, s));
-    // Stable UIDs and revision let a retry finish a partial import without replacing what's already there.
+    // A partial import or a sample previously imported by hand wins, whatever revision it has.
+    const events: CalendarEvent[] = [];
+    for (const sample of samples(seed.today, account.email.endsWith("@icloud.com"))) {
+      const e = event(local.id, sample, seed.zone);
+      if (!(await store.calendar.eventsByUid(local.id, e.uid)).length) events.push(e);
+    }
+    if (!events.length) continue;
     const ics = writeIcal(events, { method: "PUBLISH", nowMs: Date.UTC(2026, 0, 1) });
     const { skipped } = await calendar.importIcs(local.id, ics);
     if (skipped) throw new Error(`Demo calendar skipped ${skipped} events`);
