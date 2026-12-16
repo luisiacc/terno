@@ -17,6 +17,9 @@ const h = vi.hoisted(() => {
   const excerptAsks: number[][] = [];
   return {
     cards: false,
+    os: "ios",
+    reduced: false,
+    mvcp: undefined as unknown,
     extra: null as unknown,
     style: null as unknown,
     renders: 0,
@@ -52,6 +55,11 @@ const h = vi.hoisted(() => {
   };
 });
 vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return h.os;
+    },
+  },
   StyleSheet: { create: <T,>(s: T) => s },
   View: (p: { children?: ReactNode }) => createElement("div", null, p.children),
   ActivityIndicator: () => null,
@@ -59,6 +67,7 @@ vi.mock("react-native", () => ({
 vi.mock("@shopify/flash-list", () => ({
   FlashList: (p: { data: { id: number }[]; extraData?: unknown; style?: unknown; ListHeaderComponent?: ReactNode; onViewableItemsChanged?: typeof h.viewable; renderItem: (x: { item: { id: number }; index: number }) => ReactNode }) => {
     h.renders++;
+    h.mvcp = (p as { maintainVisibleContentPosition?: unknown }).maintainVisibleContentPosition;
     h.extra = p.extraData;
     h.style = p.style;
     h.viewable = p.onViewableItemsChanged ?? null;
@@ -76,6 +85,7 @@ vi.mock("./empty", () => ({ Empty: () => null }));
 vi.mock("./failed-line", () => ({ FailedLine: () => null }));
 vi.mock("./list-motion", () => ({ useFlashListMotion: () => ({ current: null }) }));
 vi.mock("./swipe-open", () => ({ swipeOpen: { closeAny() {} } }));
+vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 vi.mock("./thread-row", async () => ({
   // memoized as the real row is, so a test can count which rows render
   ThreadRow: (await import("react")).memo((p: { thread: { id: number }; first: boolean; inert: boolean; match?: unknown; excerpt?: string; card?: boolean }) => {
@@ -99,6 +109,8 @@ const list = (active: boolean, empty = "Nothing", extra: { header?: ReturnType<t
 
 beforeEach(() => {
   h.cards = false;
+  h.os = "ios";
+  h.reduced = false;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
@@ -131,6 +143,27 @@ describe("the rows' hairlines (the owner, 2026-12-13)", () => {
     h.emit({ threadIds: [3], views: true });
     await settle();
     expect([h.rows, firsts()]).toEqual([[3, 1, 2], [true, false, false]]);
+  });
+});
+
+describe("new mail comes into view (plan 481)", () => {
+  const shown = async (showsNew?: boolean) => {
+    const props = { source: SOURCE, tab: "mail" as const, label: "Inbox", empty: "Nothing", ...(showsNew === undefined ? {} : { showsNew }) };
+    await act(async () => root.render(createElement(ThreadList, props)));
+    return h.mvcp;
+  };
+  it("the Inbox's list scrolls up to rows coming in above it within 40 pt of its top (FlashList holds your place further down)", async () => {
+    expect(await shown(true)).toEqual({ autoscrollToTopThreshold: 40 });
+  });
+  it("never elsewhere (a pushed mailbox's transparent title, Search), under Reduce Motion, or on Android (Codex's critique)", async () => {
+    // a list that doesn't ask (every caller but Mail's pills) holds its place (Codex code review, 4)
+    expect(await shown()).toBeUndefined();
+    expect(await shown(false)).toBeUndefined();
+    h.reduced = true;
+    expect(await shown(true)).toBeUndefined();
+    h.reduced = false;
+    h.os = "android";
+    expect(await shown(true)).toBeUndefined();
   });
 });
 

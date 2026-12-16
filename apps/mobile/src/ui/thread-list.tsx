@@ -4,7 +4,7 @@ import { rowMatchOf, type ThreadSummary } from "@terno/core";
 import { FlashList, type ViewToken } from "@shopify/flash-list";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { t } from "@terno/i18n";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 import { Freeze } from "react-freeze";
 import { useClient } from "../client-context";
 import { searchOf } from "../lib/client-scope";
@@ -19,6 +19,7 @@ import { FailedLine } from "./failed-line";
 import { listGround, useListCards } from "./list-look";
 import { listSight, SightContext } from "./list-sight";
 import { useFlashListMotion } from "./list-motion";
+import { useReduceMotion } from "./reduce-motion";
 import { swipeOpen } from "./swipe-open";
 import { ThreadRow, type RowActs } from "./thread-row";
 
@@ -41,9 +42,13 @@ import { ThreadRow, type RowActs } from "./thread-row";
  * and for a row whose own words don't show it, the sentence it matched in, asked for the rows on screen. Only a list that
  * shows search results (`searches`, fixed at mount) tracks its rows on screen: a mailbox's scroll pays nothing for it
  * (Codex code review, 7). Nothing is asked while its rows are inert or stale, or it isn't in sight (review, 3).
+ * `showsNew` (plan 481): new mail coming in above while you're at the top scrolls into view. Only a list that rests at
+ * offset 0, under an opaque bar (the Inbox's): under a pushed mailbox's large transparent title the scroll would end under
+ * it. iOS, and never under Reduce Motion (the scroll is animated): there it holds your place, as before.
  */
-export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, active = true, inert = false, searches = false }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; active?: boolean; inert?: boolean; searches?: boolean }) {
+export function ThreadList({ source, tab, label, empty, hint, keep = false, place, arriving, header, active = true, inert = false, searches = false, showsNew = false }: { source: PageSource | null; tab: ListTab; label: string; empty: string; hint?: ReactElement; keep?: boolean; place?: ListPlace; arriving?: string; header?: ReactElement | null; active?: boolean; inert?: boolean; searches?: boolean; showsNew?: boolean }) {
   const p = usePalette();
+  const reduced = useReduceMotion();
   const cards = useListCards();
   const [sight] = useState(listSight);
   useEffect(() => sight.set(active), [sight, active]);
@@ -102,6 +107,9 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
         style={{ backgroundColor: listGround(p, cards) }}
         contentContainerStyle={cards ? styles.cards : styles.content}
         data={items}
+        // plan 481: new mail coming in above while you're at the top scrolls into view (FlashList holds your place
+        // when you're further down)
+        {...(showsNew && Platform.OS === "ios" && !reduced ? { maintainVisibleContentPosition: SHOWS_NEW } : {})}
         extraData={extra}
         {...(tracks ? { onViewableItemsChanged: onViewable, viewabilityConfig: VIEWABLE } : {})}
         keyExtractor={(x) => String(x.id)}
@@ -131,6 +139,12 @@ export function ThreadList({ source, tab, label, empty, hint, keep = false, plac
   );
 }
 
+/**
+ * Plan 479: FlashList keeps the row you're on in place as rows come in above it (its default). Within this many points
+ * of the top, the list then scrolls up to show them, a native animated scroll, so the rows glide down and the new mail
+ * comes in from the top. Further down (reading row 20), nothing moves.
+ */
+const SHOWS_NEW = { autoscrollToTopThreshold: 40 };
 /** plan 428: a row on screen as soon as half of it shows (no wait for a touch, no dwell: the asker has its own window) */
 const VIEWABLE = { itemVisiblePercentThreshold: 50, minimumViewTime: 0, waitForInteraction: false };
 /** what a phone row shows (what explains it): the sender's name or address, the subject, the preview */
