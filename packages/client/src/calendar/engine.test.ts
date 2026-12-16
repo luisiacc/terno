@@ -1,0 +1,73 @@
+import type { CalendarInstance, CalendarState } from "@terno/core";
+import { describe, expect, it } from "vitest";
+import { calendarEngine, NO_CALENDAR, type CalendarShown } from "./engine";
+
+const STATE: CalendarState = { enabled: true, calendars: [], revision: 1 };
+const inst = (eventId: number, startMs: number): CalendarInstance => ({ eventId, occurrenceKey: String(startMs), calendarId: 1, startMs, endMs: startMs + 3_600_000, allDay: false, title: `e${eventId}`, location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false });
+
+function setup() {
+  let shown: CalendarShown = { ...NO_CALENDAR, anchor: new Date(2027, 0, 6).getTime() };
+  const calls: { method: string; params: unknown; resolve: (v: unknown) => void }[] = [];
+  const listeners = new Map<string, (p: unknown) => void>();
+  const rpc = {
+    call: (method: string, params: unknown) => new Promise((resolve) => calls.push({ method, params, resolve })),
+    on: (event: string, fn: (p: unknown) => void) => {
+      listeners.set(event, fn);
+      return () => listeners.delete(event);
+    },
+  };
+  const errors: string[] = [];
+  const engine = calendarEngine({ rpc: rpc as never, state: { get: () => shown, set: (v) => (shown = v) }, weekStart: () => 1, error: (m) => errors.push(m) });
+  const answer = async (i: number, v: unknown) => {
+    calls[i]!.resolve(v);
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  return { engine, calls, listeners, errors, answer, shown: () => shown };
+}
+
+describe("the Calendar engine (plan 475)", () => {
+  it("reads nothing until the surface starts, and nothing after it stops", async () => {
+    const t = setup();
+    t.engine.step(1);
+    expect(t.calls).toHaveLength(0);
+    const stop = t.engine.start();
+    expect(t.calls.map((c) => c.method)).toEqual(["calendar.state"]);
+    stop();
+    expect(t.listeners.size).toBe(0);
+    await t.answer(0, STATE);
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("an older answer never replaces a newer one: a week paged past before its read came back", async () => {
+    const t = setup();
+    t.engine.start();
+    t.engine.step(1);
+    await t.answer(1, STATE); // the second question's state
+    expect(t.calls[2]!.method).toBe("calendar.range");
+    await t.answer(2, [inst(2, 2)]);
+    await t.answer(0, STATE); // the first question, late: dropped before it reads a range
+    expect(t.calls).toHaveLength(3);
+    expect(t.shown().instances.map((i) => i.eventId)).toEqual([2]);
+    expect(t.calls[2]!.params).toEqual({ fromMs: new Date(2027, 0, 11).getTime(), toMs: new Date(2027, 0, 18).getTime() });
+  });
+
+  it("the backend's word that the calendar changed reads again, and a selection that's gone is let go", async () => {
+    const t = setup();
+    t.engine.start();
+    await t.answer(0, STATE);
+    await t.answer(1, [inst(1, 1)]);
+    t.engine.select({ eventId: 1, occurrenceKey: "1" });
+    t.listeners.get("calendar")!({ ...STATE, revision: 2 });
+    await t.answer(2, { ...STATE, revision: 2 });
+    await t.answer(3, []);
+    expect(t.shown()).toMatchObject({ selected: null, instances: [], state: { revision: 2 } });
+  });
+
+  it("Calendar off reads no range", async () => {
+    const t = setup();
+    t.engine.start();
+    await t.answer(0, { enabled: false, calendars: [], revision: 0 });
+    expect(t.calls).toHaveLength(1);
+    expect(t.shown().state.enabled).toBe(false);
+  });
+});
