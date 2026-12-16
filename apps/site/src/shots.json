@@ -426,5 +426,25 @@
     "width": 760,
     "height": 420,
     "x3": true
+  },
+  "people-list-dark": {
+    "width": 390,
+    "height": 796,
+    "x3": true
+  },
+  "people-list-light": {
+    "width": 390,
+    "height": 796,
+    "x3": true
+  },
+  "people-page-dark": {
+    "width": 644,
+    "height": 661,
+    "x3": true
+  },
+  "people-page-light": {
+    "width": 644,
+    "height": 661,
+    "x3": true
   }
 }

@@ -27,12 +27,19 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { chromium, type Locator, type Page } from "@playwright/test";
 import { startDevServer } from "@terno/backend-dev/src/server";
-import { devAiKeys } from "@terno/core";
+import { devAiKeys, personKey } from "@terno/core";
 import { filesHoldingKeys, guardOutput, readKeys, redact } from "../../../scripts/ui-rating/keys.mjs";
 import { around, type Box, cardHead, clearTop, type HeadCard, checkedCardHead, checkedFollowupHead, checkLook, ctx, dispose, encode, fencedPage, openApp, openFollowup, out, pictureSettings, PROMISE_CARD, safeCardHead, seedProfile, serveWeb, site, VIEWPORT } from "./lib";
 import { SHOWCASE_NOW } from "./showcase";
+import { STAGES } from "../src/parts/stage-geometry";
 
 const raw = join(site, ".shots-raw-ai");
+/** People's stage (plan 482): its two layers at 3×, kept apart from the 2× captures (encoded at their own scale) */
+const raw3 = join(raw, "x3");
+const PEOPLE_STAGE = ["people-list", "people-page"];
+/** the person on People's stage (the showcase's Isabella) */
+const PEOPLE_PERSON = { name: "Isabella Grant", email: "isabella@larchandpine.com" };
+let peopleTaken = false;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",");
 const debug = process.argv.find((a) => a.startsWith("--debug="))?.slice(8);
 const fresh = process.argv.includes("--fresh");
@@ -66,7 +73,7 @@ async function main() {
   const identity = JSON.stringify({ ...VIEWPORT, look: pictureSettings("light") });
   const otherWindow = existsSync(raw) && (!existsSync(windowFile) || readFileSync(windowFile, "utf8") !== identity);
   if (fresh || otherWindow) rmSync(raw, { recursive: true, force: true });
-  mkdirSync(raw, { recursive: true });
+  mkdirSync(raw3, { recursive: true });
   writeFileSync(windowFile, identity);
   mkdirSync(out, { recursive: true });
   if (debug) mkdirSync(debug, { recursive: true });
@@ -100,8 +107,16 @@ async function main() {
     await page.clock.install({ time: now() });
     await openApp(page, webPort, server.url, "shots");
     await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
+    // a second window on the same app at 3× (plan 482): People's stage shows its layers larger than the app's size
+    const sharp = async () => {
+      const p = await fencedPage(browser, { webPort, backendUrl: server.url, mode: "light", blocked, scale: 3 });
+      await p.clock.install({ time: now() });
+      await openApp(p, webPort, server.url, "shots");
+      await p.addStyleTag({ content: "*{caret-color:transparent!important}" });
+      return p;
+    };
     try {
-      await shoot(page, server.backend).catch(async (error: unknown) => {
+      await shoot(page, server.backend, sharp).catch(async (error: unknown) => {
         // what the window showed when a state wasn't reached, for whoever reads the failure
         if (debug) await page.screenshot({ path: join(debug, "FAILED.png") }).catch(() => {});
         throw error;
@@ -119,6 +134,10 @@ async function main() {
   if (blocked.size) console.log(`(aborted requests to: ${[...blocked].join(", ")})`);
   // --only encodes only the pictures named (plan 341): a kept capture of another never overwrites a newer published one
   encode(raw, only ? { only } : {});
+  // People's stage only when this run took it, and both layers together (Codex review: never an older capture, never a
+  // new page beside an older list)
+  if (peopleTaken) encode(raw3, { only: PEOPLE_STAGE, scale: 3 });
+  else if (only?.some((n) => PEOPLE_STAGE.includes(n))) throw new Error("People's stage was asked for and not taken (see above)");
 }
 
 /** What the app counted (its usage book, plan 131): requests and US dollars by task. Read-only. */
@@ -139,7 +158,7 @@ function usage(profile: string) {
   }
 }
 
-async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServer>>["backend"]) {
+async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServer>>["backend"], sharp: () => Promise<Page>) {
   const rows = page.getByTestId("thread-row");
   const blur = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const visible = (testId: string, timeout = MODEL_MS) => page.getByTestId(testId).first().waitFor({ timeout });
@@ -518,7 +537,8 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   // --- What matters and People once What matters' reader has read the mailbox (plan 341, the twelfth round): its list
   // as a person sees it after turning AI on and coming back, its kinds mixed (someone waiting, a promise, a request with
   // its day, the digest's row); the line opened is one of its own (a request or a promise with its card), not a reply ---
-  const lateWanted = !only || only.includes("ai-what-matters") || only.includes("ai-people");
+  const peopleWanted = !only || only.some((n) => n === "ai-people" || PEOPLE_STAGE.includes(n));
+  const lateWanted = !only || only.includes("ai-what-matters") || peopleWanted;
   if (lateWanted) {
     const readFrom = Date.now();
     while ((await backend.store.dated.marks.count()) > 0 && Date.now() - readFrom < PROMISE_MS) await page.waitForTimeout(5000);
@@ -592,7 +612,7 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
   }
   // People: the person whose page holds the most open between you, more than one thing, each a different one (the
   // twelfth round: seven near-identical "Answer Jonah…" lines read as noise)
-  if (!only || only.includes("ai-people")) {
+  if (peopleWanted) {
     await go("people");
     await page.setViewportSize(VIEWPORT);
     await page.getByTestId("person-row").first().waitFor({ timeout: JOB_MS }).catch(() => {});
@@ -624,8 +644,12 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
       // again as the picture is taken: the page shown is the one picked, its asks still as many and all different
       const now = await asks();
       console.log(`  people, as taken: ${now.items} items, ${now.distinct} different`);
-      await both("ai-people", undefined, rows >= 2 && rows <= 10 && now.items >= 2 && now.distinct === now.items);
+      const good = rows >= 2 && rows <= 10 && now.items >= 2 && now.distinct === now.items;
+      await both("ai-people", undefined, good);
+      // the stage's layers only from a page at the bar: there's no earlier pair to keep (plan 482)
     } else console.log("  ai-people: nobody with something open: nothing taken");
+    // People's stage, Isabella's whatever ai-people picked (plan 482): both layers or neither
+    if (!only || only.some((n) => PEOPLE_STAGE.includes(n))) peopleTaken = await peopleStage(sharp);
   }
   await page.setViewportSize(VIEWPORT);
 
@@ -676,6 +700,104 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     });
     await page.keyboard.press("Escape");
     await page.getByTestId("settings-dialog").waitFor({ state: "detached" });
+  }
+}
+
+/**
+ * People's stage (plan 482): Isabella (the showcase's person with the most open between you: two asks, three
+ * conversations; the stage's alt names her), on a 3× window of its own, then two layers of her, light and dark:
+ * `people-list`, the list's painted pane to the window's foot, and `people-page`, her page from its header to "All
+ * conversations", 40 px around, its pane's width. Checked on this window (her asks two or more and all different, the
+ * same in both modes; her row where STAGES.people shows it, its name clear of the page in front); taken aside and put in
+ * place together, like `both`. False when she falls short: nothing is taken.
+ */
+async function peopleStage(sharp: () => Promise<Page>): Promise<boolean> {
+  const key = personKey(PEOPLE_PERSON.email);
+  const p = await sharp();
+  try {
+    await p.getByTestId("nav-people").click();
+    const row = p.locator(`[data-testid=person-row][data-key="${key}"]`);
+    await row.waitFor({ timeout: JOB_MS });
+    await row.click();
+    await p.getByTestId("person-name").filter({ hasText: PEOPLE_PERSON.name }).waitFor();
+    await p.getByTestId("person-all").waitFor();
+    await p.waitForTimeout(500);
+    // "All conversations" and 40 px under it inside the window: a longer page gets a taller one
+    const end = await p.getByTestId("person-all").evaluate((el) => el.getBoundingClientRect().bottom);
+    if (end + 48 > VIEWPORT.height) {
+      await p.setViewportSize({ width: VIEWPORT.width, height: Math.ceil(end + 48) });
+      await p.waitForTimeout(500);
+    }
+    const g = STAGES.people;
+    const taken: string[] = [];
+    let said: string | undefined;
+    for (const mode of ["light", "dark"] as const) {
+      await p.emulateMedia({ colorScheme: mode });
+      await p.waitForFunction((dark) => document.documentElement.classList.contains("dark") === dark, mode === "dark");
+      const size = p.viewportSize() ?? VIEWPORT;
+      await p.mouse.move(size.width - 1, size.height - 1);
+      await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || !(Number(a.effect?.getComputedTiming().endTime) <= 1000)));
+      await p.waitForTimeout(400);
+      await checkLook(p, mode);
+      // her asks, as the bar for ai-people counts them, and the same words in both modes
+      const items = await p.getByTestId("person-item-open").allInnerTexts();
+      const distinct = new Set(items.map((t) => t.trim().replace(/^[^·]*·\s*/, "").split(/\s+/).slice(0, 4).join(" "))).size;
+      if (items.length < 2 || distinct !== items.length || (said !== undefined && said !== items.join("\n"))) {
+        console.log(`  people-list, people-page: ${PEOPLE_PERSON.name} has ${items.length} asks, ${distinct} different${said !== undefined ? ", or other words in dark" : ""}: nothing taken`);
+        for (const file of taken) rmSync(`${file}.pending`, { force: true });
+        return false;
+      }
+      said = items.join("\n");
+      // measured with plain loops (a named helper in the page's code would need tsx's __name there, Codex review)
+      const m = await p.evaluate((key) => {
+        const painted: DOMRect[] = [];
+        for (const selector of ["[data-testid=people-rows]", "[data-testid=person-page]"]) {
+          let e = document.querySelector(selector);
+          while (e && /^(?:transparent|rgba\(.*,\s*0\))$/.test(getComputedStyle(e).backgroundColor)) e = e.parentElement;
+          painted.push((e ?? document.body).getBoundingClientRect().toJSON() as DOMRect);
+        }
+        const row = document.querySelector(`[data-testid=person-row][data-key="${key}"]`)!;
+        // the name's own text (its box runs to the date), not the avatar's initials
+        const name = document.createRange();
+        name.selectNodeContents(row.querySelector(".type-row-from")!);
+        return {
+          list: painted[0]!,
+          pane: painted[1]!,
+          row: row.getBoundingClientRect().toJSON() as DOMRect,
+          name: name.getBoundingClientRect().toJSON() as DOMRect,
+          top: document.querySelector("[data-testid=person-page] header")!.getBoundingClientRect().top,
+          end: document.querySelector("[data-testid=person-all]")!.getBoundingClientRect().bottom,
+          selected: row.getAttribute("aria-current") === "true",
+          conversations: document.querySelectorAll("[data-testid=person-conversation]").length,
+          height: innerHeight,
+        };
+      }, key);
+      const list = { x: Math.round(m.list.x), y: Math.round(m.list.y), width: Math.round(m.list.width), height: m.height - Math.round(m.list.y) };
+      const page = { x: Math.round(m.pane.x), y: Math.round(m.top - 40), width: Math.round(m.pane.width), height: Math.round(m.end - m.top + 80) };
+      if (page.y < m.pane.y - 0.5 || page.y + page.height > m.height) throw new Error(`${PEOPLE_PERSON.name}'s page ${JSON.stringify(page)} isn't inside its pane and the window`);
+      // and on the stage: her page, at the front's width, ends above its foot (Codex review: a longer page was published cut)
+      const pageEnd = g.front.top + (page.height * g.front.width) / page.width;
+      if (pageEnd > g.height - 24) throw new Error(`${PEOPLE_PERSON.name}'s page would end ${pageEnd.toFixed(0)} px down a ${g.height} px stage`);
+      // what the alts say whatever the model wrote: her three conversations (the showcase's)
+      if (m.conversations !== 3) throw new Error(`${PEOPLE_PERSON.name}'s page lists ${m.conversations} conversations, not her 3`);
+      // her row shows on the stage: above its foot at the back's scale, its name clear of the page in front
+      const rowEnd = g.back.top + (m.row.y + m.row.height - list.y) * g.back.scale;
+      const nameEnd = g.back.left + (m.name.x + m.name.width - list.x) * g.back.scale;
+      if (rowEnd > g.height - 24 || nameEnd > g.width - g.front.right - g.front.width - 8)
+        throw new Error(`${PEOPLE_PERSON.name}'s row ends ${rowEnd.toFixed(0)} px down and her name ${nameEnd.toFixed(0)} px across a ${g.width} × ${g.height} stage whose page starts at ${g.width - g.front.right - g.front.width}`);
+      if (!m.selected) throw new Error(`${PEOPLE_PERSON.name}'s row isn't the selected one`);
+      for (const [name, clip] of [["people-list", list], ["people-page", page]] as const) {
+        const file = join(raw3, `${name}-${mode}.png`);
+        await p.screenshot({ path: `${file}.pending`, type: "png", clip });
+        taken.push(file);
+      }
+      writeFileSync(join(raw3, `people-${mode}.json`), JSON.stringify({ list, page, row: { y: m.row.y - list.y, height: m.row.height }, nameEnd: m.name.x + m.name.width - list.x }));
+    }
+    for (const file of taken) renameSync(`${file}.pending`, file);
+    console.log("✓ people-list, people-page");
+    return true;
+  } finally {
+    await p.close();
   }
 }
 

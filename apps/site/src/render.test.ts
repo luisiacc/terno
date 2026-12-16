@@ -13,8 +13,8 @@ import { DESIGNS, GITHUB, SITE_DESIGN, type Route } from "./site";
 import { DESIGN_SHOTS } from "./parts/shot";
 import { FREE_POINTS, PRO_POINTS } from "./parts/pricing";
 import { plainAnswer } from "./parts/faq";
-import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
-import { STAGE } from "./parts/stage-geometry";
+import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_PEOPLE, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD } from "./parts/calm";
+import { SOLO_PAD, STAGES } from "./parts/stage-geometry";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import shots from "./shots.json";
@@ -881,61 +881,102 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect([after(wm.querySelector("h2")!, note), after(note, picture)], `${lang} ${design}`).toEqual([true, true]);
         const trust = heading(doc, design === "letter" ? COPY[lang].horizon.privacy.title : c.trust.title, "h2")!.closest("section")!;
         const ai = CALM_AI.map((r) => heading(doc, design === "letter" ? COPY[lang].horizon.headings[r.id] : c.reasons[r.id].title, "h2")!.closest("section")!);
-        for (const img of doc.querySelectorAll('main img[src^="/shots/ai-"], main img[src^="/shots/wm-"]')) expect([wm, trust, ...ai].some((s) => s.contains(img)), `${lang} ${design} ${img.getAttribute("src")}`).toBe(true);
+        for (const img of doc.querySelectorAll('main img[src^="/shots/ai-"], main img[src^="/shots/wm-"], main img[src^="/shots/people-"]')) expect([wm, trust, ...ai].some((s) => s.contains(img)), `${lang} ${design} ${img.getAttribute("src")}`).toBe(true);
       }
   });
 
-  it("shows “What matters” as a stage: the Inbox's 43 behind, the sheet's three lines in front, both at 3× and in both modes (plan 479)", () => {
+  it("shows “What matters” and People as stages: a pane behind, the part the words are about in front, both at 3× and in both modes (plans 479, 482)", () => {
     const m = shots as Record<string, { width: number; height: number; x3?: boolean }>;
-    for (const name of [CALM_WM.back, CALM_WM.front])
-      for (const mode of ["light", "dark"]) {
-        expect(m[`${name}-${mode}`]?.x3, `${name} ${mode}`).toBe(true);
-        // every file a srcset or Enlarge can ask for is there, its width the manifest's at that scale (a WebP's VP8X
-        // canvas: 24-bit width less one at byte 24)
-        for (const [suffix, k] of [["", 1], ["@2x", 2], ["@3x", 3]] as const) {
-          const file = readFileSync(join(import.meta.dirname, "../public/shots", `${name}-${mode}${suffix}.webp`));
-          const width = file.toString("ascii", 12, 16) === "VP8X" ? file.readUIntLE(24, 3) + 1 : file.toString("ascii", 12, 16) === "VP8 " ? file.readUInt16LE(26) & 0x3fff : (file.readUInt32LE(21) & 0x3fff) + 1;
-          expect(Math.abs(width - m[`${name}-${mode}`]!.width * k), `${name}-${mode}${suffix}`).toBeLessThanOrEqual(1);
-        }
-      }
-    // styles.css draws STAGE in cqw (px over 11.6), and the pane behind is its capture at STAGE's scale
     const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
-    const cqw = (px: number) => `${Number(((px / STAGE.width) * 100).toFixed(2))}cqw`;
-    expect(css).toContain(`aspect-ratio: ${STAGE.width} / ${STAGE.height};`);
-    expect(css).toContain(`.shot-stage-back { left: ${cqw(STAGE.back.left)}; top: ${cqw(STAGE.back.top)}; width: ${cqw(STAGE.back.width)};`);
-    expect(css).toContain(`.shot-stage-front { right: ${cqw(STAGE.front.right)}; top: ${cqw(STAGE.front.top)}; width: ${cqw(STAGE.front.width)};`);
-    expect(STAGE.back.width).toBeCloseTo(m[`${CALM_WM.back}-light`]!.width * STAGE.back.scale, 1);
-    // the sheet in front ends above the stage's foot
-    expect(STAGE.front.top + (STAGE.front.width * m[`${CALM_WM.front}-light`]!.height) / m[`${CALM_WM.front}-light`]!.width).toBeLessThan(STAGE.height - 24);
-    for (const lang of LANGS)
-      for (const design of CALM_DESIGNS) {
-        const where = `${lang} ${design}`;
-        const doc = page(lang, design);
-        const wm = doc.getElementById("what-matters")!;
-        const stages = wm.querySelectorAll("figure[data-stage]");
-        expect(stages, where).toHaveLength(1);
-        const stage = stages[0]!;
-        // the old window is gone: the stage's two layers are the section's only pictures
-        expect(wm.querySelectorAll("[data-shot]"), where).toHaveLength(2);
-        const back = stage.querySelector(":scope > .shot-stage-back > [data-shot]")!;
-        const front = stage.querySelector(":scope > .shot-stage-front > [data-shot]")!;
-        for (const [layer, name] of [[back, CALM_WM.back], [front, CALM_WM.front]] as const) {
-          const imgs = [...layer.querySelectorAll(":scope > img")];
-          expect(imgs.map((i) => i.getAttribute("src")), `${where} ${name}`).toEqual([`/shots/${name}-light.webp`, `/shots/${name}-dark.webp`]);
-          for (const img of imgs) {
-            expect(img.getAttribute("alt"), `${where} ${name}`).toBe(COPY[lang].alt[name]);
-            expect(img.getAttribute("srcset"), `${where} ${name}`).toContain("@3x.webp");
-            // each layer asks for its own share of the stage, never the whole page's width
-            expect(img.getAttribute("sizes"), `${where} ${name}`).toMatch(/^\(min-width: \d+px\) \d+px, /);
+    const stages = [
+      { stage: "wm", layers: CALM_WM, section: (doc: Document) => doc.getElementById("what-matters")! },
+      { stage: "people", layers: CALM_PEOPLE, section: (doc: Document, lang: (typeof LANGS)[number], design: string) => heading(doc, design === "letter" ? COPY[lang].horizon.headings.people : COPY[lang].calm.reasons.people.title, "h2")!.closest("section")! },
+    ] as const;
+    expect(stages.map((s) => s.stage).sort()).toEqual(Object.keys(STAGES).sort());
+    for (const { stage, layers } of stages) {
+      const g = STAGES[stage];
+      for (const name of [layers.back, layers.front])
+        for (const mode of ["light", "dark"]) {
+          expect(m[`${name}-${mode}`]?.x3, `${name} ${mode}`).toBe(true);
+          // every file a srcset or Enlarge can ask for is there, its width the manifest's at that scale (a WebP's VP8X
+          // canvas: 24-bit width less one at byte 24)
+          for (const [suffix, k] of [["", 1], ["@2x", 2], ["@3x", 3]] as const) {
+            const file = readFileSync(join(import.meta.dirname, "../public/shots", `${name}-${mode}${suffix}.webp`));
+            const width = file.toString("ascii", 12, 16) === "VP8X" ? file.readUIntLE(24, 3) + 1 : file.toString("ascii", 12, 16) === "VP8 " ? file.readUInt16LE(26) & 0x3fff : (file.readUInt32LE(21) & 0x3fff) + 1;
+            expect(Math.abs(width - m[`${name}-${mode}`]!.width * k), `${name}-${mode}${suffix}`).toBeLessThanOrEqual(1);
           }
         }
-        // Horizon's tablet width (min(100% - 40px, 720px) from 900 px down) asks for the sheet at 70 % of 720
-        if (design === "letter") expect(front.querySelector("img")!.getAttribute("sizes"), where).toContain("(min-width: 761px) 504px, (min-width: 640px) calc((calc(100vw - 40px)) * 0.7)");
-        // the back is behind (first in the page), the front read after it; the front's alt names the three lines alone
-        expect(after(back, front), where).toBe(true);
-        expect(COPY[lang].alt[CALM_WM.front], where).toMatch(/\b3\b/);
-        expect(COPY[lang].alt[CALM_WM.back], where).toMatch(/\b43\b/);
+      // styles.css draws each stage by STAGES (px over 11.6, in cqw), and the pane behind is its capture at the stage's scale
+      const cqw = (px: number) => `${Number(((px / g.width) * 100).toFixed(2))}cqw`;
+      expect(css, stage).toContain(`.shot-stage[data-stage="${stage}"] { aspect-ratio: ${g.width} / ${g.height}; }`);
+      expect(css, stage).toContain(`[data-stage="${stage}"] > .shot-stage-back { left: ${cqw(g.back.left)}; top: ${cqw(g.back.top)}; width: ${cqw(g.back.width)}; }`);
+      expect(css, stage).toContain(`[data-stage="${stage}"] > .shot-stage-front { right: ${cqw(g.front.right)}; top: ${cqw(g.front.top)}; width: ${cqw(g.front.width)}; }`);
+      expect(g.back.width, stage).toBeCloseTo(m[`${layers.back}-light`]!.width * g.back.scale, 1);
+      // the front ends above the stage's foot, and starts left of the pane's right edge (it lies over the pane)
+      expect(g.front.top + (g.front.width * m[`${layers.front}-light`]!.height) / m[`${layers.front}-light`]!.width, stage).toBeLessThan(g.height - 24);
+      expect(g.width - g.front.right - g.front.width, stage).toBeLessThan(g.back.left + g.back.width);
+      for (const lang of LANGS)
+        for (const design of CALM_DESIGNS) {
+          const where = `${stage} ${lang} ${design}`;
+          const doc = page(lang, design);
+          const section = stages.find((s) => s.stage === stage)!.section(doc, lang, design);
+          const figures = section.querySelectorAll("figure[data-stage]");
+          expect(figures, where).toHaveLength(1);
+          const figure = figures[0]!;
+          expect(figure.getAttribute("data-stage"), where).toBe(stage);
+          // the old window is gone: the stage's two layers are the section's only pictures
+          expect(section.querySelectorAll("[data-shot]"), where).toHaveLength(2);
+          expect(section.querySelector(".site-window"), where).toBeNull();
+          const back = figure.querySelector(":scope > .shot-stage-back > [data-shot]")!;
+          const front = figure.querySelector(":scope > .shot-stage-front > [data-shot]")!;
+          for (const [layer, name] of [[back, layers.back], [front, layers.front]] as const) {
+            const imgs = [...layer.querySelectorAll(":scope > img")];
+            expect(imgs.map((i) => i.getAttribute("src")), `${where} ${name}`).toEqual([`/shots/${name}-light.webp`, `/shots/${name}-dark.webp`]);
+            for (const img of imgs) {
+              expect(img.getAttribute("alt"), `${where} ${name}`).toBe(COPY[lang].alt[name]);
+              expect(img.getAttribute("srcset"), `${where} ${name}`).toContain("@3x.webp");
+              // each layer asks for its own share of the stage, never the whole page's width
+              expect(img.getAttribute("sizes"), `${where} ${name}`).toMatch(/^\(min-width: \d+px\) \d+px, /);
+            }
+          }
+          // Horizon's tablet width (min(100% - 40px, 720px) from 900 px down) asks for the front at its share of 720
+          const f = g.front.width / g.width;
+          if (design === "letter") expect(front.querySelector("img")!.getAttribute("sizes"), where).toContain(`(min-width: 761px) ${Math.round(720 * f)}px, (min-width: 640px) calc((calc(100vw - 40px)) * ${f})`);
+          // the back is behind (first in the page), the front read after it
+          expect(after(back, front), where).toBe(true);
+        }
+    }
+    for (const lang of LANGS) {
+      // the fronts' alts say what they show alone (each is alone on a phone and in the lightbox)
+      expect(COPY[lang].alt[CALM_WM.front], lang).toMatch(/\b3\b/);
+      expect(COPY[lang].alt[CALM_WM.back], lang).toMatch(/\b43\b/);
+      expect(COPY[lang].alt[CALM_PEOPLE.front], lang).toContain("Isabella Grant");
+      expect(COPY[lang].alt[CALM_PEOPLE.back], lang).toContain("Isabella Grant");
+    }
+  });
+
+  it("puts the recordings on a stage of their own: the card on the sky, its player over it, its caption under the stage, at the size it had (plan 482)", () => {
+    const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
+    expect(css).toContain(`.shot-stage-solo { padding: ${SOLO_PAD * 100}%; }`);
+    for (const lang of LANGS) {
+      const doc = page(lang, "letter");
+      for (const name of ["demo-draft", "demo-ask"] as const) {
+        const where = `${lang} ${name}`;
+        const figure = doc.querySelector(`figure[data-recording=${name}]`)!;
+        const stage = figure.querySelector(":scope > .shot-stage-solo[data-stage=solo]")!;
+        expect(stage, where).not.toBeNull();
+        const front = stage.querySelector(":scope > .shot-stage-front")!;
+        // the picture, then the player and its midpoint over it, all inside the card
+        expect([...front.children].map((e) => e.tagName.toLowerCase()), where).toEqual(["span", "span", "video"]);
+        expect(front.querySelector(":scope > [data-shot] img")!.getAttribute("src"), where).toMatch(new RegExp(`^/shots/${name}-light\\.webp`));
+        expect(stage.nextElementSibling?.tagName.toLowerCase(), where).toBe("figcaption");
+        // at 1440 the card is 0.9 of the column's 669 px: the 603 px it was, within a pixel
+        const sizes = front.querySelector("img")!.getAttribute("sizes")!;
+        expect(sizes, where).toContain(`(min-width: 1319px) ${Math.round(669 * (1 - 2 * SOLO_PAD))}px`);
+        expect(Math.abs(669 * (1 - 2 * SOLO_PAD) - 603), where).toBeLessThan(1.5);
+        expect(sizes, where).toMatch(/, calc\(100vw - 4rem\)$/);
       }
+    }
   });
 
   it("never writes a stray value into a class (Codex review: a prop named like a class string printed `true`)", () => {
@@ -986,7 +1027,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(!!img.closest(".letter-window, .lumen-window"), where).toBe(design === "letter");
       }
     // a picture without a 3× file keeps 1× and 2× only
-    const other = page("en", "letter").querySelector(`img[src="/shots/ai-people-light.webp"]`)!;
+    const other = page("en", "letter").querySelector(`img[src="/shots/ai-promise-light.webp"]`)!;
     expect(other.getAttribute("srcset")).not.toContain("@3x");
   });
 

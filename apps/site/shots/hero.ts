@@ -29,7 +29,7 @@ import { startDevServer } from "@terno/backend-dev/src/server";
 import { type Box, checkLook, ctx, dispose, encode, fencedPage, openApp, pictureSettings, seedProfile, serveWeb, site } from "./lib";
 import { renderFilm } from "./inbox-film";
 import { SHOWCASE_NOW } from "./showcase";
-import { STAGE } from "../src/parts/stage-geometry";
+import { STAGES } from "../src/parts/stage-geometry";
 
 const film = process.argv.includes("--film");
 const stage = process.argv.includes("--stage");
@@ -372,7 +372,7 @@ async function main() {
         const files = { inbox: pathToFileURL(inboxFile).href, wm: pathToFileURL(wmFile).href };
         if (stage) {
           // the three rows above the stage's foot, with room for a row's gap: the Inbox shows down to here at its scale
-          const shown = (STAGE.height - STAGE.back.top) / STAGE.back.scale - 24;
+          const shown = (STAGES.wm.height - STAGES.wm.back.top) / STAGES.wm.back.scale - 24;
           const low = Math.max(...gi.three.map((r) => r.y + r.height - gi.pane.y));
           if (low > shown) throw new Error(`the Inbox's lowest of the three ends ${low.toFixed(0)} px down its pane; the stage shows ${shown.toFixed(0)}`);
           const layers = stageLayers(mode, files, { inbox: gi, wm: gw });

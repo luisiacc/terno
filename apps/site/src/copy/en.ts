@@ -583,6 +583,8 @@ export const en = {
     "ai-what-matters": "“What matters” on its own, nothing open: its lead says how many you missed and how many are waiting on you, and under it one line each, a promise of yours that was due yesterday, requests due by a day, and people waiting on your answer since when, then today’s newsletter digest in one row",
     "wm-sheet": "“What matters”: 3 waiting on you, one line each: comment on the Q4 roadmap draft by tomorrow, answer Marta about dinner with Alex by Saturday, answer Priya about wrapping the headline, waiting since 9:06 AM; then 21 automated messages in one row",
     "wm-inbox": "Behind it, the Inbox with 43 unread conversations, all faded but the three from Theo, Marta and Priya",
+    "people-page": "Isabella Grant’s page in People: what she asked you, a line each with how long it has waited; under them, your three conversations with her: Thursday’s walkthrough, her first payment and invoice 2026-044",
+    "people-list": "Behind it, the People list: everyone with something open between you, longest waiting first, Isabella Grant’s row selected",
     "ai-people": "People: the people with something open between you, longest waiting first, each with what’s open and for how long; beside it, one person’s page with the two things open between you and your conversations",
     "ai-promise": "A promise you made, under its conversation, “Quote: letterpress cards”: “Was due yesterday · You said you’d call Daniel to go over the details”, with buttons to mark it done, put it off or change its day",
     "ai-followups": "A question that got no answer, back in Follow-ups with a button to write a follow-up",

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { CALM_PEOPLE, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { ThemeGallery } from "../parts/theme-gallery";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
@@ -10,7 +10,7 @@ import { Archive, ArrowDown, Github, Inbox, Keyboard, Mails, NotepadText, Search
 import { Logo } from "../parts/logo";
 import { PricingPlans } from "../parts/pricing";
 import { Shot, type ShotName } from "../parts/shot";
-import { ShotStage, type StageWidths } from "../parts/stage";
+import { ShotStage, SoloStage, type StageWidths } from "../parts/stage";
 import { WM_ANCHOR } from "../parts/what-matters";
 import { Window } from "../parts/window";
 import { GITHUB, LICENSE_URL, pathIn } from "../site";
@@ -39,19 +39,8 @@ function Part({ id, f, note, links, children }: { id: string; f: { title: string
 }
 
 const STAGE_WIDTHS: StageWidths = { from: [[1319, "1160px"], [901, "88vw"], [761, "720px"], [640, "calc(100vw - 40px)"]], phone: "calc(100vw - 4rem)" };
-
-/** The app's window, wide, whole at every width (the owner: no phone crops, there's no phone app). */
-function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
-  return (
-    <figure>
-      <Window className="letter-window">
-        <div className="site-app-shot site-tools-none">
-          <Shot name={name} copy={copy} sizes="(min-width: 1128px) 1088px, calc(100vw - 2.5rem)" />
-        </div>
-      </Window>
-    </figure>
-  );
-}
+/** a recording's stage: its story column, 58 of 96 parts of the measure less a 4.5 % gap (horizon.css), one column from 900 px down */
+const SOLO_WIDTHS: StageWidths = { from: [[1319, "669px"], [901, "50.8vw"], [761, "720px"], [640, "calc(100vw - 40px)"]], phone: "calc(100vw - 4rem)" };
 
 function HeroPicture({ copy }: { copy: SiteCopy }) {
   return (
@@ -102,10 +91,9 @@ function FollowupExample({ copy, name }: { copy: SiteCopy; name: keyof SiteCopy[
 function Recording({ copy, name }: { copy: SiteCopy; name: "demo-draft" | "demo-ask" }) {
   return (
     <figure data-recording={name}>
-      <div className="letter-detail site-tools-none">
-        <Shot name={name} copy={copy} sizes="(min-width: 700px) 640px, calc(100vw - 2.5rem)" className="block h-auto w-full" />
+      <SoloStage copy={copy} front={name} widths={SOLO_WIDTHS}>
         <Playback />
-      </div>
+      </SoloStage>
       <figcaption className="mt-3 flex items-start justify-between gap-3 text-sm text-(--l-muted)">
         <details>
           <summary className="w-fit cursor-pointer py-1 hover:text-(--l-ink)">{copy.horizon.transcript}</summary>
@@ -250,7 +238,7 @@ export const Letter: HomeDesign = ({ copy }) => {
               </a>
             </p>
             {/* Horizon's measure: min(88%, 1160px), and from 900 px down min(100% - 40px, 720px) (horizon.css) */}
-            <ShotStage copy={copy} back={CALM_WM.back} front={CALM_WM.front} widths={STAGE_WIDTHS} />
+            <ShotStage copy={copy} stage="wm" back={CALM_WM.back} front={CALM_WM.front} widths={STAGE_WIDTHS} />
           </section>
 
           {(["replies", "promises", "ask", "people"] as const).map(id => (
@@ -261,7 +249,7 @@ export const Letter: HomeDesign = ({ copy }) => {
                   <FollowupExample name="ai-followups" copy={copy} />
                 </>
               ) : id === "people" ? (
-                <AppWindow copy={copy} name="ai-people" />
+                <ShotStage copy={copy} stage="people" back={CALM_PEOPLE.back} front={CALM_PEOPLE.front} widths={STAGE_WIDTHS} />
               ) : (
                 <Recording name={id === "replies" ? "demo-draft" : "demo-ask"} copy={copy} />
               )}

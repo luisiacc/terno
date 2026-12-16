@@ -80,13 +80,16 @@
 .horizon-wide h2 { max-width: 25ch; margin-inline: auto; }
 .horizon-wide .horizon-copy { max-width: 62ch; margin-inline: auto; }
 .horizon-wide > :is(figure, .horizon-art, ul) { max-width: 940px; margin: 36px auto 0; }
-/* a stage (plan 479) takes the section's full measure, as the follow-ups' panel does */
-.horizon-wide > .shot-stage { max-width: none; margin-top: 46px; }
+/* a stage (plans 479, 482) takes the section's full measure, as the follow-ups' panel does */
+.horizon-wide > .shot-stage, .horizon-wide > .horizon-art:has(> .shot-stage) { max-width: none; margin-top: 46px; }
 .horizon [data-testid="trust-rows"] { font-size: 16px; }
 .horizon #faq { max-width: 740px; }
 .horizon [data-downloads] { text-align: center; }
 .horizon .site-mac-panel { text-align: left; }
 @media (min-width: 901px) {
+  /* a recording on its stage (plan 482): its column wider and the gap narrower, so the picture keeps its size inside
+     the sky (the stage 0.577 of the measure, the card 0.9 of it: 603 px at 1160 as before; letter.tsx's SOLO_WIDTHS) */
+  .horizon-story:has(.shot-stage-solo) { grid-template-columns: 38fr 58fr; gap: 4.5%; }
   .horizon-story:nth-child(even of .horizon-story) { grid-template-columns: 52fr 41fr; }
   .horizon-story:nth-child(even of .horizon-story) > :last-child { order: -1; }
 }

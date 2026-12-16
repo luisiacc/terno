@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SiteCopy } from "../copy";
-import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
+import { CALM_AI, CALM_EARLY, CALM_FREE, CALM_HERO, CALM_LOOKS, CALM_PEOPLE, CALM_TRUST, CALM_WM, CLOSING_DOWNLOAD, privacyPath } from "../parts/calm";
 import { AgentsAsk } from "../parts/agents-ask";
 import { FAQ_ANCHOR, Faq } from "../parts/faq";
 import { DOWNLOAD_ANCHOR, PhoneGet, PlatformDownloads, WaitlistLink } from "../parts/download";
@@ -75,17 +75,6 @@ function Words({ f, id, note, className = "" }: { f: { title: string; body: stri
         </p>
       )}
     </div>
-  );
-}
-
-/** The app's window, large, whole at every width (the owner: no phone crops, there's no phone app). */
-function AppWindow({ copy, name }: { copy: SiteCopy; name: ShotName }) {
-  return (
-    <Window className="lumen-window lumen-window-hero rounded-[14px] sm:rounded-2xl">
-      <div className="site-app-shot site-tools-none">
-        <Shot name={name} copy={copy} sizes="(min-width: 1088px) 1024px, (min-width: 640px) 92vw, calc(100vw - 2rem)" />
-      </div>
-    </Window>
   );
 }
 
@@ -237,7 +226,7 @@ export const Lumen: HomeDesign = ({ copy }) => {
           </div>
           <div className="mx-auto mt-10 w-full max-w-[68rem] px-4 sm:mt-12 sm:px-8">
             {/* the column inside its padding: 68rem less 4rem, 2rem on a phone */}
-            <ShotStage copy={copy} back={CALM_WM.back} front={CALM_WM.front} widths={{ from: [[1088, "1024px"], [640, "calc(100vw - 4rem)"]], phone: "calc(100vw - 3.5rem)" }} />
+            <ShotStage copy={copy} stage="wm" back={CALM_WM.back} front={CALM_WM.front} widths={{ from: [[1088, "1024px"], [640, "calc(100vw - 4rem)"]], phone: "calc(100vw - 3.5rem)" }} />
           </div>
         </section>
 
@@ -283,7 +272,8 @@ export const Lumen: HomeDesign = ({ copy }) => {
                 {/* its words over it, as every part's come before its picture */}
                 <Words f={c.reasons[id]} id={id} note={c.pro} />
                 <div className="mt-10">
-                  <AppWindow copy={copy} name={shots[0]} />
+                  {/* the section's 64rem inside the page's padding (2rem a side, 1.5rem on a phone, less the stage's 12 px) */}
+                  <ShotStage copy={copy} stage="people" back={CALM_PEOPLE.back} front={CALM_PEOPLE.front} widths={{ from: [[1088, "1024px"], [640, "calc(100vw - 4rem)"]], phone: "calc(100vw - 4.5rem)" }} />
                 </div>
               </section>
             ) : (

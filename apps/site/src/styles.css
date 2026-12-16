@@ -71,17 +71,17 @@ html[data-scheme="light"] .site-waitlist-status[data-outcome="error"] { color: #
 .site-window-bar span { display: block; width: max(4px, 0.94cqw); aspect-ratio: 1; border-radius: 999px; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.18); }
 :where(.site-window) img { display: block; width: 100%; height: auto; }
 
-/* two captures on a tinted stage (parts/stage.tsx, plan 479): a pane behind, the part the words are about in front at
-   70 %, lower so the pane's header shows, its shadow falling on the pane. Every position in cqw (the stage's width), so
-   the composition is one picture at any width: STAGE's px over 11.6 (render.test.ts checks them); the design gives the
-   sky (--stage-sky-*) */
+/* two captures on a tinted stage (parts/stage.tsx, plans 479, 482): a pane behind, the part the words are about in front,
+   its shadow falling on the pane. Every position in cqw (the stage's width), so the composition is one picture at any
+   width: STAGES' px over 11.6, per stage (render.test.ts checks them); the design gives the sky (--stage-sky-*) */
 .shot-stage {
   --stage-sky-light: linear-gradient(180deg, #dfeaf9 0%, #eaf2fc 46%, #f3f7fc 100%);
   --stage-sky-dark: linear-gradient(180deg, #1b2a42 0%, #16223a 46%, #121c2e 100%);
   --stage-ring: rgb(20 36 56 / 0.07);
   --stage-back: 0 0 0 1px rgb(20 36 56 / 0.06), 0 10px 30px -18px rgb(20 36 56 / 0.25);
   --stage-front: 0 0 0 1px rgb(20 36 56 / 0.07), 0 0.2cqw 0.4cqw rgb(20 36 56 / 0.05), 0 1.6cqw 3.1cqw -1.2cqw rgb(20 36 56 / 0.2), 0 4.8cqw 9.5cqw -2.9cqw rgb(20 36 56 / 0.4);
-  position: relative; container-type: inline-size; aspect-ratio: 1160 / 780; overflow: hidden; border-radius: 28px;
+  --stage-solo: 0 0 0 1px rgb(20 36 56 / 0.07), 0 1px 2px rgb(20 36 56 / 0.05), 0 8px 16px -8px rgb(20 36 56 / 0.16), 0 18px 32px -16px rgb(20 36 56 / 0.3);
+  position: relative; container-type: inline-size; overflow: hidden; border-radius: 28px;
   background: var(--stage-sky-light); box-shadow: inset 0 0 0 1px var(--stage-ring);
 }
 /* a dark picture: switched to dark, or the system's dark on a page that follows it */
@@ -89,6 +89,7 @@ html[data-scheme="light"] .site-waitlist-status[data-outcome="error"] { color: #
   --stage-ring: rgb(255 255 255 / 0.07);
   --stage-back: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px -18px rgb(0 0 0 / 0.6);
   --stage-front: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0.2cqw 0.4cqw rgb(0 0 0 / 0.3), 0 1.6cqw 3.1cqw -1.2cqw rgb(0 0 0 / 0.5), 0 4.8cqw 9.5cqw -2.9cqw rgb(0 0 0 / 0.85);
+  --stage-solo: 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 16px -8px rgb(0 0 0 / 0.5), 0 18px 32px -16px rgb(0 0 0 / 0.8);
   background: var(--stage-sky-dark);
 }
 @media (prefers-color-scheme: dark) {
@@ -96,22 +97,35 @@ html[data-scheme="light"] .site-waitlist-status[data-outcome="error"] { color: #
     --stage-ring: rgb(255 255 255 / 0.07);
     --stage-back: 0 0 0 1px rgb(255 255 255 / 0.06), 0 10px 30px -18px rgb(0 0 0 / 0.6);
     --stage-front: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0.2cqw 0.4cqw rgb(0 0 0 / 0.3), 0 1.6cqw 3.1cqw -1.2cqw rgb(0 0 0 / 0.5), 0 4.8cqw 9.5cqw -2.9cqw rgb(0 0 0 / 0.85);
+    --stage-solo: 0 0 0 1px rgb(255 255 255 / 0.09), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 16px -8px rgb(0 0 0 / 0.5), 0 18px 32px -16px rgb(0 0 0 / 0.8);
     background: var(--stage-sky-dark);
   }
 }
 .shot-stage-back, .shot-stage-front { position: absolute; overflow: hidden; }
-.shot-stage-back { left: 4.4cqw; top: 4.4cqw; width: 29.59cqw; border-radius: 1.2cqw; box-shadow: var(--stage-back); }
-.shot-stage-front { right: 4.4cqw; top: 14.22cqw; width: 70cqw; border-radius: 1.3cqw; box-shadow: var(--stage-front); }
+.shot-stage-back { border-radius: 1.2cqw; box-shadow: var(--stage-back); }
+.shot-stage-front { border-radius: 1.3cqw; box-shadow: var(--stage-front); }
 .shot-stage img { display: block; width: 100%; height: auto; }
+/* each stage's composition (STAGES) */
+.shot-stage[data-stage="wm"] { aspect-ratio: 1160 / 780; }
+[data-stage="wm"] > .shot-stage-back { left: 4.4cqw; top: 4.4cqw; width: 29.59cqw; }
+[data-stage="wm"] > .shot-stage-front { right: 4.4cqw; top: 14.22cqw; width: 70cqw; }
+.shot-stage[data-stage="people"] { aspect-ratio: 1160 / 860; }
+[data-stage="people"] > .shot-stage-back { left: 4.4cqw; top: 4.4cqw; width: 32.95cqw; }
+[data-stage="people"] > .shot-stage-front { right: 4.4cqw; top: 7.93cqw; width: 60.34cqw; }
 /* the pane behind is scenery: no tools, nothing to click (the front is the picture you enlarge; its switch turns
    both, client.ts) */
 .shot-stage-back { pointer-events: none; }
 .shot-stage-back .site-shot-tools { display: none; }
+/* one picture on the sky (a recording, plan 482): SOLO_PAD around it (a share of the stage's width: padding's % is its
+   column's, which the stage fills), its player over it; a shadow that ends inside */
+.shot-stage-solo { padding: 5%; }
+.shot-stage-solo > .shot-stage-front { position: relative; border-radius: 12px; box-shadow: var(--stage-solo); }
 /* a phone: the front alone and whole, as wide as the stage allows; the pane behind isn't shown (nor fetched) */
 @media (max-width: 639px) {
-  .shot-stage { aspect-ratio: auto; padding: 20px 12px 32px; border-radius: 20px; }
+  .shot-stage, .shot-stage[data-stage] { aspect-ratio: auto; padding: 20px 12px 32px; border-radius: 20px; }
   .shot-stage-back { display: none; }
-  .shot-stage-front { position: static; width: 100%; border-radius: 10px; }
+  .shot-stage-front, [data-stage] > .shot-stage-front { position: static; width: 100%; border-radius: 10px; }
+  .shot-stage-solo > .shot-stage-front { position: relative; }
 }
 
 /* secondary pages (privacy, terms, the downloads, waitlist, 404): Letter's column in its tokens, light and dark

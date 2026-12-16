@@ -24,6 +24,12 @@ export const CALM_HERO = "hero" as const satisfies ShotName;
  */
 export const CALM_WM = { back: "wm-inbox", front: "wm-sheet" } as const satisfies { back: ShotName; front: ShotName };
 
+/**
+ * People, a stage like “What matters”' (plan 482): the People list behind (Isabella's row selected) and her page in front,
+ * both from `shots:ai`'s 3× split
+ */
+export const CALM_PEOPLE = { back: "people-list", front: "people-page" } as const satisfies { back: ShotName; front: ShotName };
+
 /** who can read your mail, right after the first AI (the twelfth round): an account with "Use AI with this account" off */
 export const CALM_TRUST = { shot: "ai-account" } as const satisfies { shot: ShotName };
 
@@ -34,7 +40,7 @@ export const CALM_TRUST = { shot: "ai-account" } as const satisfies { shot: Shot
 export const CALM_AI = [
   { id: "promises", shots: ["ai-promise", "ai-followups"] },
   { id: "replies", shots: ["ai-draft"] },
-  { id: "people", shots: ["ai-people"] },
+  { id: "people", shots: [CALM_PEOPLE.back, CALM_PEOPLE.front] },
   { id: "ask", shots: ["ai-ask"] },
 ] as const satisfies readonly { id: Reason; shots: readonly ShotName[] }[];
 
