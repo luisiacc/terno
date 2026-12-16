@@ -5612,6 +5612,11 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.fromItem.add": "Add to calendar",
   "calendar.fromItem.note": "A new event on its day",
   "calendar.fromItem.gone": "This item isn’t here any more.",
+  // plan 475 stage 5: the phone's Calendar tab
+  "mobile.tab.calendar": "Calendar",
+  "mobile.calendar.hint": "Your events in a tab of their own. Each device turns Calendar on for itself: turning it off here hides it and keeps your events.",
+  "mobile.calendar.readonly": "Read only",
+  "mobile.calendar.monthHint": "Shows another day",
 } as const;
 
 export default en;

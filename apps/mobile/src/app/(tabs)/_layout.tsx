@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 // drawn from lib/ask-icon.ts by `pnpm --filter @terno/mobile ask-icon`
 import askIcon from "../../../assets/icons/ask.png";
 import { askSlot } from "../../lib/ask-slot";
+import { useBoot } from "../../lib/boot";
 import { tabPressed } from "../../lib/tab-feedback";
 import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
@@ -17,13 +18,15 @@ const feltTabs = ({ navigation, route }: { navigation: Parameters<typeof tabPres
 });
 
 /**
- * The phone's tabs (design 01–08, plan 431): What matters and Mail, and Ask apart, in the round button where iOS's Search
+ * The phone's tabs (design 01–08, plan 431): What matters and Mail (and Calendar while it's on here: plan 475), and Ask apart, in the round button where iOS's Search
  * was (Search is in the Mail bar, People in the Mail menu). On Android a Material navigation bar in the page's own colors
  * (plan 384 §4): the selected tab's ink on a quiet indicator, not Material's lavender.
  */
 export default function Tabs() {
   const p = usePalette();
   const hidden = useTabBarHidden();
+  // plan 475 stage 5: Calendar's tab only while Calendar is on, on this device
+  const calendarOn = useBoot()?.settings.calendarEnabled === true;
   return (
     <NativeTabs
       tintColor={p.tab}
@@ -44,6 +47,10 @@ export default function Tabs() {
       <NativeTabs.Trigger name="mail">
         <NativeTabs.Trigger.Icon sf={{ default: "tray", selected: "tray.fill" }} md="inbox" />
         <NativeTabs.Trigger.Label>{t("mobile.tab.mail")}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="calendar" hidden={!calendarOn}>
+        <NativeTabs.Trigger.Icon sf="calendar" md="calendar_today" />
+        <NativeTabs.Trigger.Label>{t("mobile.tab.calendar")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="ask" accessibilityLabel={t("ai.ask.title")} {...ASK_SLOT}>
         {/* the owner's own icon (plan 431): a template image, tinted as the others, on Android too (src alone) */}
