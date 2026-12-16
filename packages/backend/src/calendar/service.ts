@@ -139,16 +139,18 @@ const canonical = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canonical(x)])) : v;
 /**
  * Each component of a series read against its own stored copy (by RECURRENCE-ID, Astra round 2 #6), by the revision
- * either last applied, a file's or an invitation's (one order for both: Astra round 4 #4): an older one is left out.
- * `revision`: the incoming one's.
+ * either last applied, a file's or an invitation's (one order for both: Astra round 4 #4): only a newer one goes in. The
+ * same one again changes nothing (the user's edits since stay, and a cancellation tied with it stands: Astra round 5
+ * #3, #4). `revision`: the incoming one's.
  */
-function newerParts(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], revision: (i: EventInput) => Revision): { master: EventInput | null; overrides: EventInput[] } {
+function newerParts(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], revision: (i: EventInput) => Revision): { master: EventInput | null; overrides: EventInput[]; older: number } {
   const rows = new Map(stored.map((e) => [e.recurrenceId, e]));
-  const newer = (i: EventInput) => {
+  const order = (i: EventInput) => {
     const row = rows.get(i.recurrenceId ?? "");
-    return !row || compareRevision(revision(i), appliedRevision(row)) >= 0;
+    return row ? compareRevision(revision(i), appliedRevision(row)) : 1;
   };
-  return { master: master && newer(master) ? master : null, overrides: overrides.filter(newer) };
+  const all = [...(master ? [master] : []), ...overrides];
+  return { master: master && order(master) > 0 ? master : null, overrides: overrides.filter((i) => order(i) > 0), older: all.filter((i) => order(i) < 0).length };
 }
 const repeatText = (r: CalendarRepeat) => JSON.stringify(Object.entries(r).filter(([, v]) => v !== undefined && v !== null).sort(([a], [b]) => (a < b ? -1 : 1)));
 const sameRepeat = (a: CalendarRepeat, b: CalendarRepeat | null): boolean => b !== null && repeatText(a) === repeatText(b);
@@ -628,9 +630,11 @@ export class CalendarService {
     await this.rememberGone(rows.filter((e) => e.detail.invitation !== undefined).map((e) => ({ calendarId: e.calendarId, uid: e.uid, recurrenceId: e.recurrenceId, revision: appliedRevision(e) })));
   }
 
-  private async rememberGone(gone: readonly { calendarId: number; uid: string; recurrenceId: string; revision: Gone }[]): Promise<void> {
+  private async rememberGone(gone: readonly { calendarId: number; uid: string; recurrenceId: string; revision: Gone }[], live: () => boolean = () => true): Promise<void> {
     if (!gone.length) return;
     const all = await this.dismissed();
+    // (Calendar turned off while that read: nothing kept for it: Astra round 5 #8)
+    if (!live()) return;
     for (const g of gone) {
       const key = dismissKey(g.calendarId, g.uid, g.recurrenceId);
       const was = all[key];
@@ -680,9 +684,10 @@ export class CalendarService {
           // a series already here (by UID): its rows are updated in place (the store matches calendar, UID and RECURRENCE-ID),
           // each never by an older copy of itself (Astra round 2 #6), and not at all by the same one (Astra review #9)
           const stored = await this.host.store.calendar.eventsByUid(cal.id, inputs[0]!.uid);
-          const { master, overrides } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored, (i) => i.detail!.invitation as Revision);
+          const { master, overrides, older } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored, (i) => i.detail!.invitation as Revision);
           const taken = (master ? 1 : 0) + overrides.length;
-          skipped += parts.length - taken;
+          // (what's here at that revision already is neither added nor left out)
+          skipped += older;
           if (!taken) continue;
           const byKey = new Map(stored.map((e) => [e.recurrenceId, e]));
           // the user's own fields on what's here stay: their answer, notes and alerts (Astra round 3 #9); what that leaves
@@ -708,14 +713,14 @@ export class CalendarService {
    * master expanded around the slots of every change it has, stored ones as well as read ones (a stored one stays); a lone
    * change re-expands the stored master.
    */
-  private async writeSeries(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number): Promise<void> {
+  private async writeSeries(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number, dropped: readonly number[] = []): Promise<void> {
     const storedMaster = stored.find((e) => e.recurrenceId === "") ?? null;
     const read = new Set(overrides.map((o) => o.recurrenceId));
     const slots = [...overrides.map((o, i) => asRecord(o, -1 - i)), ...stored.filter((e) => e.recurrenceId !== "" && !read.has(e.recurrenceId))];
     const series = master ?? (storedMaster?.rrule ? inputOf(storedMaster, now) : null);
     const saves = series ? [this.withInstances(series, slots, now)] : [];
     saves.push(...overrides.map((o) => this.withInstances(o, [], now, true)));
-    await this.host.store.calendar.writeEvents(saves);
+    await this.host.store.calendar.writeEvents(saves, dropped);
   }
 
   // ───────────────────────────── invitations ─────────────────────────────
@@ -814,10 +819,10 @@ export class CalendarService {
       const times = plan.exclude.map(timeOfKey).filter((t) => t !== null);
       master = { ...master, detail: { ...master.detail, exdates: [...(Array.isArray(master.detail?.exdates) ? (master.detail.exdates as EventTimeValue[]) : []), ...times] } };
     }
-    if (master || plan.overrides.length) await this.writeSeries(master, plan.overrides, stored, now);
+    if (master || plan.overrides.length) await this.writeSeries(master, plan.overrides, stored.filter((e) => !plan.drop.includes(e.id)), now, plan.drop);
     if (plan.patches.length && live()) await store.writeEvents(plan.patches.map((input) => ({ input, instances: "keep" as const, expandedTo: stored.find((e) => e.id === input.id)?.expandedTo ?? null })));
-    if (plan.remember.length && live()) await this.rememberGone(plan.remember.map((r) => ({ calendarId, uid, ...r })));
-    const n = (master ? 1 : 0) + plan.overrides.length + plan.patches.length;
+    if (plan.remember.length && live()) await this.rememberGone(plan.remember.map((r) => ({ calendarId, uid, ...r })), live);
+    const n = (master ? 1 : 0) + plan.overrides.length + plan.patches.length + plan.drop.length;
     if (n) await this.host.yieldTurn();
     return n;
   }

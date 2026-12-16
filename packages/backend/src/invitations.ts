@@ -282,7 +282,12 @@ export class Invitations {
         const { out, texts } = await this.readCards(threadId);
         for (const w of calendarWork(out, texts)) {
           if (this.closed) return;
-          await calendar.follow(w);
+          // one that can't be written (too big for the calendar, say) leaves the others to be (Astra round 5 #2)
+          try {
+            await calendar.follow(w);
+          } catch (error) {
+            if (!this.closed) this.host.log?.("warn", "an invitation couldn't reach the calendar", error instanceof Error ? error.message : error);
+          }
         }
       } catch (error) {
         if (!this.closed) this.host.log?.("warn", "an invitation couldn't reach the calendar", error instanceof Error ? error.message : error);
@@ -327,7 +332,8 @@ function calendarWork(loaded: readonly Loaded[], texts: ReadonlyMap<IcsInvitatio
     const ics = texts.get(l.invitation);
     const v = l.view;
     if (!ics || v.route !== "email" || (v.status !== "open" && v.status !== "cancelled") || l.message.isTrash === true || l.message.isSent || l.message.isDraft === true) return [];
-    if (v.method === "CANCEL" && (!v.organizer || (v.you === null && l.invitation.events.some((e) => e.attendees.length > 0)))) return [];
+    // (either form of cancellation: METHOD:CANCEL, or a request whose STATUS is CANCELLED: Astra round 5 #7)
+    if (v.status === "cancelled" && (!v.organizer || (v.you === null && l.invitation.events.some((e) => e.attendees.length > 0)))) return [];
     const answer = v.answer ?? (v.delivery === "failed" ? ("needsAction" as const) : null);
     return [{ accountId: l.message.accountId, ics, method: v.method, answer, answeredInstance: v.recurrenceId !== null, organizer: v.organizer?.email ?? null, messageId: l.message.id }];
   });

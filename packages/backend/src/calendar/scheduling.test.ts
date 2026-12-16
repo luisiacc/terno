@@ -37,7 +37,7 @@ const incoming = (sequence: number, stampMs: number, over: Partial<EventInput> =
 });
 const inputOf = (r: EventRecord): EventInput => ({ ...r, now: 0 }) as EventInput;
 const base = { answered: null, answer: null, messageId: 10, dismissed: new Map(), inputOf };
-const NONE = { master: null, overrides: [], patches: [], exclude: [], remember: [] };
+const NONE = { master: null, overrides: [], patches: [], exclude: [], drop: [], remember: [] };
 
 describe("plan 475: invitation revisions", () => {
   it("orders by SEQUENCE, then DTSTAMP; a row no invitation wrote is older than any stamp", () => {
