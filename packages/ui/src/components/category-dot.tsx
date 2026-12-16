@@ -82,5 +82,7 @@ function CategoryPill({ color, children, className, ...props }: { color: Categor
 /** Plan 475: a calendar event's soft fill and ink, and its edge, in its calendar's color (the categories' pairs). */
 const categorySoft = (color: CategoryColor) => SOFT[color] ?? SOFT.slate
 const categoryEdge = (color: CategoryColor) => EDGE[color] ?? EDGE.slate
+/** the soft tint's ink alone, for a surface that lays the tint on a layer of its own (plan 475's event blocks) */
+const categoryInk = (color: CategoryColor) => categorySoft(color).split(" ").filter((c) => c.startsWith("text-")).join(" ")
 
-export { AccountMark, CategoryDot, CategoryBadge, CategoryPill, categorySoft, categoryEdge }
+export { AccountMark, CategoryDot, CategoryBadge, CategoryPill, categorySoft, categoryEdge, categoryInk }
