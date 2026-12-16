@@ -55,13 +55,9 @@ it("executes exact category counts without wide thread column reads or row seeks
   expect(counts.inboxUnread).toBe(0); // every member belongs to hidden category 2
   // plan 483: an archived unread member counts in the total, not in the category's unread (its list is the Inbox)
   expect(db.get<{ n: number }>("SELECT count(*) n FROM threads t JOIN thread_categories tc ON tc.thread_id=t.id AND tc.category_id=1 WHERE t.in_inbox=0 AND t.unread_count>0 AND t.in_trash=0 AND t.in_spam=0")!.n).toBeGreaterThan(0);
-  const issued = spy.mock.calls.map(([sql]) => sql).filter(sql => sql.includes("FROM thread_categories tc") && !sql.startsWith("EXPLAIN"));
-  const sql = issued.find(sql => sql.includes("threads_category_counts"))!;
-  const unreadSql = issued.find(sql => sql.includes("threads_unread_id"))!;
+  const sql = spy.mock.calls.map(([sql]) => sql).filter(sql => sql.includes("threads_category_counts") && !sql.startsWith("EXPLAIN")).at(-1)!;
   expect(tableWork(db, original).length).toBeGreaterThan(0);
   expect(tableWork(db, sql)).toEqual([]);
-  // (the unread index's own condition is unread_count > 0: SQLite plans a deferred seek for it but reads nothing from the table)
-  expect(tableWork(db, unreadSql).filter(o => o.opcode !== "DeferredSeek")).toEqual([]);
   const root = db.get<{ rootpage: number }>("SELECT rootpage FROM sqlite_schema WHERE name='threads_category_counts'")!.rootpage;
   const assertSeeks = () => {
     const ops = db.all<Op>(`EXPLAIN ${sql}`);
@@ -76,7 +72,7 @@ it("executes exact category counts without wide thread column reads or row seeks
     WITH RECURSIVE n(id) AS (VALUES(1) UNION ALL SELECT id+1 FROM n WHERE id<2000)
     SELECT 1,'unfiled:'||id,'Synthetic','',id,0,0,0 FROM n`);
   db.exec("ANALYZE"); check(db); assertSeeks();
-  expect(db.all<Omit<Count, "unread">>(sql)).toEqual(db.all<Count>(original).map((r) => ({ category_id: r.category_id, total: r.total })));
+  expect(db.all<Count>(sql)).toEqual(db.all<Count>(original));
   db.run("UPDATE threads SET unread_count=0 WHERE id%3=1"); check(db);
   db.run("UPDATE threads SET in_trash=0,in_spam=0 WHERE id%5=0"); check(db);
   const before = check(db);
@@ -111,7 +107,7 @@ it("bounds index entries and pages and keeps unrelated summary writes out of it"
   const n = db.get<{ n: number }>("SELECT count(*) n FROM threads WHERE in_trash=0 AND in_spam=0")!.n;
   const index = db.get<{ n: number; bytes: number }>("SELECT sum(ncell) n,sum(pgsize) bytes FROM dbstat WHERE name='threads_category_counts'")!;
   expect(index.n).toBe(n);
-  expect(index.bytes).toBeLessThanOrEqual(n * 40 + 8192);
+  expect(index.bytes).toBeLessThanOrEqual(n * 42 + 8192);
   const root = db.get<{ rootpage: number }>("SELECT rootpage FROM sqlite_schema WHERE name='threads_category_counts'")!.rootpage;
   const writes = (column: string) => {
     const ops = db.all<Op>(`EXPLAIN UPDATE threads SET ${column} WHERE id=1`);
@@ -119,5 +115,7 @@ it("bounds index entries and pages and keeps unrelated summary writes out of it"
     return ops.filter(o => cursors.has(o.p1) && ["IdxInsert", "IdxDelete"].includes(o.opcode));
   };
   expect(writes("snippet='updated'")).toEqual([]);
-  expect(writes("unread_count=4").map(o => o.opcode).sort()).toEqual(["IdxDelete", "IdxInsert"]);
+  expect(new Set(writes("unread_count=4").map(o => o.opcode))).toEqual(new Set(["IdxDelete", "IdxInsert"]));
+  // plan 483: archiving moves the Inbox's unread count, so the index follows it
+  expect(new Set(writes("in_inbox=0").map(o => o.opcode))).toEqual(new Set(["IdxDelete", "IdxInsert"]));
 });

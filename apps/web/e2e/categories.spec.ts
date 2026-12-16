@@ -75,10 +75,13 @@ test.describe("categories", () => {
   // plan 483: the filters are a variant (segments, Lumen's chips): this flow runs in each
   test("a category is its Inbox; archived, a row leaves it for Archived, and Move to Inbox brings it back", { tag: "@variant" }, async ({ app: page, server }) => {
     const db = sqlDb(server.backend.store);
-    const member = (place: string) => `SELECT max(t.last_date) FROM thread_categories tc JOIN threads t ON t.id = tc.thread_id WHERE tc.category_id = c.id AND ${place}`;
-    // a category with archived members, whose newest is in the Inbox (so it heads Archived once archived)
-    const cat = db.get<{ id: number; name: string }>(
-      `SELECT c.id, c.name FROM categories c WHERE (${member("t.in_inbox = 1")}) > (${member("t.in_inbox = 0 AND t.in_trash = 0 AND t.in_spam = 0")}) LIMIT 1`,
+    const members = (place: string) => `FROM thread_categories tc JOIN threads t ON t.id = tc.thread_id WHERE tc.category_id = c.id AND ${place}`;
+    const unreadInInbox = "t.in_inbox = 1 AND t.unread_count > 0";
+    // a category with archived members and an unread conversation in its Inbox newer than all of them (so it heads Archived
+    // once archived); the count's move is checked on it (Codex code review: never skipped)
+    const cat = db.get<{ id: number; name: string; tid: number }>(
+      `SELECT c.id, c.name, (SELECT t.id ${members(unreadInInbox)} ORDER BY t.last_date DESC, t.id DESC LIMIT 1) AS tid FROM categories c
+       WHERE (SELECT max(t.last_date) ${members(unreadInInbox)}) > (SELECT max(t.last_date) ${members("t.in_inbox = 0 AND t.in_trash = 0 AND t.in_spam = 0")}) LIMIT 1`,
     )!;
     await page.getByTestId(`nav-category-${cat.id}`).click();
     await expect(page.getByTestId("list-title")).toHaveText(cat.name);
@@ -87,17 +90,17 @@ test.describe("categories", () => {
     const listed = (await rows(page).evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-thread-id")))));
     const archived = db.all<{ id: number }>(`SELECT t.id FROM thread_categories tc JOIN threads t ON t.id = tc.thread_id WHERE tc.category_id = ? AND t.in_inbox = 0`, cat.id).map((r) => r.id);
     expect(listed.filter((id) => archived.includes(id))).toEqual([]);
-    const row = rows(page).first();
-    const id = (await row.getAttribute("data-thread-id"))!;
-    const unread = (await row.getAttribute("data-unread")) !== null;
+    const target = page.locator(`[data-testid=thread-row][data-thread-id="${cat.tid}"]`);
+    await expect(target).toHaveAttribute("data-unread", /.*/);
+    // the count is the category's Inbox's unread
     const count = page.getByTestId(`nav-category-${cat.id}`).locator("[data-slot=nav-count]");
-    const before = Number((await count.textContent()) || 0);
-    await row.dispatchEvent("mousedown");
-    await page.keyboard.press("e");
-    const target = page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`);
+    const inboxUnread = db.get<{ n: number }>(`SELECT count(*) n FROM thread_categories tc JOIN threads t ON t.id = tc.thread_id WHERE tc.category_id = ? AND t.in_inbox = 1 AND t.unread_count > 0`, cat.id)!.n;
+    await expect(count).toHaveText(String(inboxUnread));
+    // archived from its menu (never opened, so still unread): it leaves, and the count with it
+    await target.click({ button: "right" });
+    await page.getByTestId("menu-archive").click();
     await expect(target).toHaveCount(0);
-    // the count is the category's Inbox's
-    if (unread) await expect(count).toHaveText(before - 1 ? String(before - 1) : "");
+    await expect(count).toHaveText(inboxUnread > 1 ? String(inboxUnread - 1) : "");
     // Archived, the third choice beside All and Unread (the segments, or Lumen's chips)
     const archivedChoice = page.locator("[data-testid=filter-segment-archived], [data-testid=quick-filter-archived]");
     await expect(archivedChoice).toHaveAttribute("aria-pressed", "false");
@@ -107,9 +110,11 @@ test.describe("categories", () => {
     await expect(page.getByTestId("list-subtitle")).toHaveCount(0);
     await expect(target).toBeVisible();
     await axeBothModes(page, "[data-testid=list-header]");
-    // its reader offers the way back (Archive would do nothing here)
+    // its reader offers the way back (Archive would do nothing here), and e does nothing (Codex code review)
     await target.click();
     await expect(page.getByTestId("action-archive")).toHaveCount(0);
+    await page.keyboard.press("e");
+    await expect(target).toBeVisible();
     await page.getByTestId("action-inbox").click();
     await expect(target).toHaveCount(0);
     // All: the category's Inbox again, the row with it

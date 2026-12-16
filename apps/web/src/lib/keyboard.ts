@@ -11,7 +11,7 @@ import { focusReader, movePane } from "~/lib/pane-focus";
 import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
-import { chooseOpenThread, getApp, markSelectionIntent, navigate, noteTravel, setApp } from "~/state/app";
+import { chooseOpenThread, getApp, inArchiveList, markSelectionIntent, navigate, noteTravel, setApp } from "~/state/app";
 import { previewSetup, useSetup } from "~/lib/first-run";
 
 const setupShown = () => {
@@ -321,7 +321,8 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "nav.back": goBack,
   "nav.forward": goForward,
   // plan 457: on Automated mail (or the digest), e takes the ticked rows, else the page's row; beside, the open newsletter
-  "thread.archive": () => void (digestHasKeys() && digestKeys.current!.archive() ? undefined : act("archive")),
+  // (plan 483: nothing in an Archive list, whose rows are archived)
+  "thread.archive": () => void (digestHasKeys() && digestKeys.current!.archive() ? undefined : inArchiveList(getApp()) ? undefined : act("archive")),
   // plan 457: on the page they'd reach the feed's checks behind it; beside, the open newsletter's (it moves on)
   "thread.trash": () => void (digestOnPage() ? undefined : act("trash")),
   "thread.spam": () => void (digestOnPage() ? undefined : act("spam")),

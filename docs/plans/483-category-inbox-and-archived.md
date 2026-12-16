@@ -77,6 +77,20 @@ Codex's critique (12 points) against the code, and what changed:
 11. **Perf:** a gate for a category's Archived beside the existing category ∩ Inbox one (3.2 and 2.4 ms of 5). The IndexedDB category walk is unchanged in shape from `"all"`.
 12. **Labels:** All stays (⇧A, every other list), its tooltip in a category says "Every conversation not archived". At the narrowest list (Spanish, 980 px window) the three segments left the title one letter; below a 21 rem header Archived shows its icon, its name kept for screen readers and in its tooltip. In Lumen, Archived is pinned after the filters (never behind More).
 
+## What the Codex code review changed
+
+Seven findings, all fixed:
+
+1. **Move to Inbox in an Archive list's reader** ran Put away's `backToInbox`, which in a category whose name is hidden from the Inbox put the thread back into hiding. It is the plain `moveToInbox` act now.
+2. **A search from Archived** was sent back to the Inbox when a filter was chosen (point 1 of the critique only half held: the view flipped under the search). A search is filtered in place now: `inCategoryArchive` is false while a query is typed, so Unread from a search in Archived stays that search (unit test: view stays `archive`, the selection kept, one `threads.search` with the filter).
+3. **The count query** is one aggregate again on a rebuilt `threads_category_counts` (`id, in_inbox, unread_count`, migration 102, shape only), replacing the second query and its deferred seek. Sidebar counts 3.1 and 3.9 ms of 5 at 50k on a loaded machine; category lists 2.2 to 3.0 ms.
+4. **Archive in an Archive list** (palette, `e`) did nothing; the palette offers Move to Inbox there and `e` stays quiet (`inArchiveList` in `state/app.ts`, shared with the reader).
+5. **Lumen's chip** for Archived kept its name at the narrowest header; it shares the segment's face (icon below 21 rem).
+6. **Select all** in a category's Archived said the category's name alone; it says "{category} · Archived".
+7. **The e2e test** read the count before and after without knowing the archived row was unread in the Inbox; it now picks, by SQL, a category whose newest unread Inbox member sorts first, checks the sidebar count against the database, and that it drops by one.
+
+Migration 102 is the next number on main; a branch that also adds 102 renumbers when it lands. `inbox-scan.spec.ts` "Sort into categories … Esc goes back" fails now and then at the search help row under load (1 in 6 at the commit before this plan too): flaky, not this change.
+
 ## Checks
 
 - Unit: `category-archived.test.ts` (navigation, choices, one load, search kept, `staysInView`, history), `unread-filter.test.ts`, `categorize.test.ts`, `category-counts.test.ts`, `mailboxes.test.ts`; both stores' conformance (2104 tests).

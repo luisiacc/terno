@@ -15,7 +15,8 @@ import { groupsOf } from "~/state/review-groups";
 import { warmNext } from "~/lib/warm";
 import { clearRapidSelection, loadThread } from "~/state/threads";
 import { viewLabel } from "~/lib/format";
-import { addRange, extend, pick, scopeLabel, targetsOf, toggle, type Order } from "~/lib/selection";
+import { addRange, categoryScopeName, extend, pick, scopeLabel, targetsOf, toggle, type Order } from "~/lib/selection";
+import { inCategoryArchive } from "~/lib/unread-filter";
 import { listCovered, listLayout, openThread } from "~/lib/page";
 import { noteOpen } from "~/lib/reminders";
 
@@ -168,7 +169,8 @@ export function selectScope(count: number): void {
   const scope = currentScope();
   if (!scope || listCovered()) return;
   const s = getApp();
-  const category = s.categories.find((c) => c.id === s.categoryId)?.name;
+  const name = s.categories.find((c) => c.id === s.categoryId)?.name;
+  const category = name === undefined ? undefined : categoryScopeName(name, inCategoryArchive(s));
   const label = scope.kind === "search" ? t("list.scope.quoted", { label: s.query.trim() }) : (category ?? viewLabel(s.view));
   setApp({ scope: { key: listKey(), scope, label: scopeLabel(label, listFilterOf(scope)), count }, checked: new Set(scopeRows(useList.getState().items, scope).map((t) => t.id)) });
 }

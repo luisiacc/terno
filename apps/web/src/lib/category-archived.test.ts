@@ -73,12 +73,20 @@ it("a filter chosen in Archived loads the Inbox once, already filtered", () => {
   expect(lists()[0]!.params).toMatchObject({ view: "inbox", categoryId: CAT, filter: "starred" });
 });
 
-it("a search started in Archived stays when a filter is chosen (it looks everywhere in the category)", () => {
+it("a search started in Archived is filtered in place: the search, its open conversation and the place stay (Codex code review)", () => {
   navigate({ categoryId: CAT, view: "archive" });
   setApp({ query: "invoice", selectedId: 12 });
+  calls.length = 0;
   setListFilter("unread");
-  expect(getApp()).toMatchObject({ view: "inbox", query: "invoice", categoryId: CAT });
+  expect(getApp()).toMatchObject({ view: "archive", query: "invoice", categoryId: CAT, selectedId: 12 });
   expect(activeFilter(getApp())).toBe("unread");
+  // one search, filtered, keeping the open row (as any filter change in a mailbox)
+  const searches = calls.filter((c) => c.method === "threads.search");
+  expect(searches).toHaveLength(1);
+  expect(searches[0]!.params).toMatchObject({ query: "invoice", filter: "unread" });
+  // the search over: Archived, unfiltered (its filters are the Inbox's)
+  setApp({ query: "" });
+  expect(activeFilter(getApp())).toBeUndefined();
 });
 
 it("Archived is offered in a category only: elsewhere it does nothing", () => {

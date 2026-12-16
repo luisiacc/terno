@@ -2237,6 +2237,12 @@ CREATE TABLE invitation_events (
   PRIMARY KEY (account_id, uid, recurrence_id)
 ) WITHOUT ROWID;
 ` },
+  // plan 483: a category's unread count is its Inbox's (its list), so the category counts' covering index holds in_inbox
+  // too: one walk gives the total and the Inbox's unread, no table reads. An index rebuilt: shape only.
+  { version: 102, name: "Category counts cover the Inbox (plan 483)", sql: `
+DROP INDEX threads_category_counts;
+CREATE INDEX threads_category_counts ON threads(id, in_inbox, unread_count) WHERE in_trash = 0 AND in_spam = 0;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

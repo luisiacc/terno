@@ -72,8 +72,12 @@ export function filterHome<M extends Pick<Mailbox, "view"> & Partial<Pick<Mailbo
 /** Plan 483: a category's list is its Inbox; can it show its Archived instead (a category, not its Review)? */
 export const archivable = (m: Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>): boolean => m.categoryId != null && m.reviewCategoryId == null;
 
-/** Plan 483: the list is a category's Archived. */
-export const inCategoryArchive = (m: Pick<Mailbox, "view"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">>): boolean => archivable(m) && m.view === "archive";
+/**
+ * Plan 483: the list is a category's Archived (not a search from it: that looks everywhere in the category, and its filter
+ * filters it in place, as any mailbox's search, so the open conversation stays: Codex code review).
+ */
+export const inCategoryArchive = (m: Pick<Mailbox, "view"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">> & { query?: string }): boolean =>
+  archivable(m) && m.view === "archive" && !m.query?.trim();
 
 /**
  * The current list's filter, if any. "Revisar" (a category's suggestions) and

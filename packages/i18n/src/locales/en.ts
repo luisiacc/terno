@@ -1890,6 +1890,7 @@ const en = {
   "list.row.attachments": "has attachments",
   "list.row.account": "to {account}",
   "list.scope.quoted": "“{label}”",
+  "list.scope.archived": "{label} · Archived",
   "list.scope.unread": "{label} · Unread",
   "list.scope.attachments": "{label} · With attachments",
   "list.scope.starred": "{label} · Starred",

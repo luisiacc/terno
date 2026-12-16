@@ -39,8 +39,7 @@ export function chooseQuick(choice: QuickChoice): void {
 
 /**
  * Plan 483: from a category's Archived, a filter (All too) is its Inbox's: back there, with it, in one load. The filter is
- * written first (Archived has none, so its list doesn't change), then the move loads the Inbox with it. A search there is
- * the same search (it looks everywhere in the category): it and its open conversation stay.
+ * written first (Archived has none, so its list doesn't change), then the move loads the Inbox with it.
  */
 function filterCategoryInbox(filter: ListFilter | undefined): void {
   const s = getApp();
@@ -48,7 +47,6 @@ function filterCategoryInbox(filter: ListFilter | undefined): void {
   if (filter && !offersFilter(home, filter)) return;
   const listFilters = withFilter(s.listFilters, mailboxKey(home), filter);
   saveListFilters(listFilters);
-  if (s.query.trim()) return void setApp({ view: "inbox", listFilters, checked: new Set(), anchorId: null, scope: null });
   setApp({ listFilters });
   navigate({ view: "inbox", categoryId: s.categoryId });
 }

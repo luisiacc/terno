@@ -1870,6 +1870,7 @@ const es = {
   "list.row.attachments": "con adjuntos",
   "list.row.account": "para {account}",
   "list.scope.quoted": "«{label}»",
+  "list.scope.archived": "{label} · Archivados",
   "list.scope.unread": "{label} · No leídos",
   "list.scope.attachments": "{label} · Con adjuntos",
   "list.scope.starred": "{label} · Destacados",

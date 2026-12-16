@@ -84,6 +84,11 @@ export function menuTargets(row: number, checked: ReadonlySet<number>, order?: O
   return checked.has(row) && checked.size > 1 ? targetsOf(checked, null, order) : [row];
 }
 
+/** Plan 483: a category's name as a scope's, "· Archived" after it in its Archived (its list is its Inbox otherwise). */
+export function categoryScopeName(name: string, archived: boolean): string {
+  return archived ? t("list.scope.archived", { label: name }) : name;
+}
+
 /** A scope's name (a mailbox, a category, a quoted search), with "· Unread" (or the filter on) after it. */
 export function scopeLabel(label: string, filter: ListFilter | undefined): string {
   switch (filter) {

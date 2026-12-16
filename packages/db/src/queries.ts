@@ -561,23 +561,16 @@ export function getCounts(db: Db, now: number, accounts?: readonly number[]): Co
   // plan 326: a space's categories count its accounts' threads (the account is the thread row's: read per membership,
   // only while a space asks; the whole count stays on its covering index)
   const within = scope ? accountsSql("t", scope) : null;
-  for (const r of db.all<{ category_id: number; total: number }>(
-    `SELECT tc.category_id, count(*) AS total
+  // plan 483: unread is the category's Inbox's (its list), the total every member outside Trash and Spam (one covered walk)
+  for (const r of db.all<{ category_id: number; total: number; unread: number }>(
+    `SELECT tc.category_id, count(*) AS total, sum(t.in_inbox = 1 AND t.unread_count > 0) AS unread
      FROM thread_categories tc JOIN threads t${within ? "" : " INDEXED BY threads_category_counts"} ON t.id = tc.thread_id
      WHERE t.in_trash = 0 AND t.in_spam = 0${within ? ` AND ${within.where}` : ""} GROUP BY tc.category_id`,
     ...(within?.params ?? []),
   )) {
     categoryTotal[r.category_id] = r.total;
-    categoryUnread[r.category_id] = 0;
+    categoryUnread[r.category_id] = r.unread;
   }
-  // plan 483: a category's list is its Inbox, and its count says what that shows (a seek per membership into the unread
-  // threads' covering index: no table reads; a space's, as the total's, left to the planner)
-  for (const r of db.all<{ category_id: number; unread: number }>(
-    `SELECT tc.category_id, count(*) AS unread
-     FROM thread_categories tc JOIN threads t${within ? "" : " INDEXED BY threads_unread_id"} ON t.id = tc.thread_id
-     WHERE t.unread_count > 0 AND t.in_inbox = 1 AND t.in_trash = 0 AND t.in_spam = 0${within ? ` AND ${within.where}` : ""} GROUP BY tc.category_id`,
-    ...(within?.params ?? []),
-  )) categoryUnread[r.category_id] = r.unread;
   return { inboxUnread, inboxUnreadByAccount: byAccount, categoryUnread, categoryTotal, categorySuggestions: pendingSuggestionCounts(db, hiding.accountsOff, scope ?? undefined), ...waitingCounts(db, now, hiding, scope ?? undefined), folderUnread: folderUnreadCounts(db), tabUnread, viewUnread: viewUnreadCounts(db) };
 }
 

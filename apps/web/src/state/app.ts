@@ -312,6 +312,13 @@ function keepSpaceValid(state: AppState, next: AppState | Partial<AppState>): Ap
 /** Reminders, Follow-ups, Put away, What matters and People: lists of their own (every account; no category, folder or filter) */
 export const ownList = (s: Pick<AppState, "reminders" | "followups" | "putAway" | "today" | "people">): boolean => s.reminders || s.followups || s.putAway || s.today || s.people;
 
+/**
+ * Plan 483: an Archive list (the plain Archive, a category's Archived), not a search: Archive does nothing to its rows,
+ * so the reader, the palette and `e` offer Move to Inbox, or nothing, in its place.
+ */
+export const inArchiveList = (s: Pick<AppState, "view" | "query" | "reviewCategoryId" | "folder" | "reminders" | "followups" | "putAway" | "today" | "people">): boolean =>
+  s.view === "archive" && s.query.trim() === "" && s.reviewCategoryId === null && s.folder === null && !ownList(s);
+
 /** The lists of their own that only another place leaves (What matters, with its preview rule, is apart) */
 const OWN_LISTS = ["reminders", "followups", "putAway"] as const;
 

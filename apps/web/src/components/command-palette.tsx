@@ -33,7 +33,7 @@ import { openAiDraft } from "~/lib/ai-draft";
 import { checkForUpdates, installUpdate, useHasUpdates, useUpdates } from "~/lib/updates";
 import { englishWords as english } from "~/lib/palette-words";
 import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
-import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
+import { getApp, inArchiveList, navigate, setApp, useApp, ownList } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { openFeedback } from "~/state/feedback";
 import { openRemind, presetLabel, presetWhen, setReminder, clearReminder, useReminders } from "~/lib/reminders";
@@ -586,7 +586,9 @@ export function CommandPalette() {
       const anyUnpinned = rows.some((r) => !pinnedIds.has(r.id));
       const inHand: PaletteGroup = "conversation";
       // in the order they lead an empty root (CONVERSATION_LEAD)
-      add({ id: "thread.archive", group: inHand, label: t("actions.archive"), icon: <Archive />, shortcut: keysOf("thread.archive"), ...withEnglish(english("palette.archive", { count: targets }), "palette.alias.archive"), run: () => void act("archive") });
+      // plan 483: in an Archive list, the way back in its place (Archive would do nothing there)
+      if (inArchiveList(getApp())) add({ id: "thread.moveToInbox", group: inHand, label: t("actions.moveToInbox"), icon: <Inbox />, testId: "palette-move-to-inbox", keywords: english("actions.moveToInbox"), run: () => void act("moveToInbox") });
+      else add({ id: "thread.archive", group: inHand, label: t("actions.archive"), icon: <Archive />, shortcut: keysOf("thread.archive"), ...withEnglish(english("palette.archive", { count: targets }), "palette.alias.archive"), run: () => void act("archive") });
       add({ id: "thread.trash", group: inHand, label: t("palette.trash"), icon: <Trash2 />, destructive: true, shortcut: keysOf("thread.trash"), ...withEnglish(english("palette.trash"), "palette.alias.trash"), run: () => void act("trash") });
       // Reply all: beside Reply where it reaches several people, as in the row menu and the toolbar (plan 158), else further down
       const replyAll = () => add({ id: "compose.replyAll", group: inHand, label: t("palette.replyAll"), icon: <ReplyAll />, shortcut: keysOf("compose.replyAll"), testId: "palette-reply-all", keywords: english("palette.replyAll"), takesFocus: true, run: () => reply("replyAll") });

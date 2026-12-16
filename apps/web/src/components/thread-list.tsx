@@ -28,7 +28,7 @@ import { installDragController } from "~/lib/drag-install";
 import { currentScope, followupsOfKey, inboxTop, listKey, loadMore, searchOfKey, useList } from "~/state/list";
 import { wantExcerpts } from "~/state/excerpts";
 import { clearSelection, selectScope } from "~/lib/select";
-import { scopeLabel } from "~/lib/selection";
+import { categoryScopeName, scopeLabel } from "~/lib/selection";
 import { SearchHelp } from "./search-help";
 import { askOffered } from "~/lib/ai";
 import { openAsk } from "~/lib/palette-open";
@@ -130,6 +130,19 @@ const FILTER_NAME = {
 /** What a filter keeps, for those whose name doesn't say it all: the chip's tooltip. */
 const FILTER_HELP: Partial<Record<QuickFilter, "list.filter.peopleHelp">> = { people: "list.filter.peopleHelp" };
 
+/**
+ * Plan 483: Archived's face: its name, or in a narrow list (its header under 21rem) its icon, the name kept for screen
+ * readers and in its tooltip, so the title and the other choices keep their room.
+ */
+function ArchivedFace() {
+  return (
+    <>
+      <span className="@max-[21rem]:sr-only">{t("list.filter.archived")}</span>
+      <Archive aria-hidden className="hidden size-4 @max-[21rem]:block" />
+    </>
+  );
+}
+
 /** A filter's name, at render time (the active language). */
 function filterName(f: QuickFilter): string {
   return t(FILTER_NAME[f]);
@@ -205,11 +218,7 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
               {f === "all" ? (
                 t("list.filter.all")
               ) : f === "archived" ? (
-                // (a narrow list keeps its title: Archived is its icon there, its name read out and in the tooltip)
-                <>
-                  <span className="@max-[21rem]:sr-only">{t("list.filter.archived")}</span>
-                  <Archive aria-hidden className="hidden size-4 @max-[21rem]:block" />
-                </>
+                <ArchivedFace />
               ) : (
                 filterName("unread")
               )}
@@ -321,7 +330,7 @@ function QuickChips({ filter, search }: { filter: QuickFilter | undefined; searc
         {visible.map((f) => {
           const item = (
             <ToggleGroupItem key={f} value={f} data-testid={`quick-filter-${f}`} className={cn(chip, f !== "all" && "data-pressed:bg-accent data-pressed:text-accent-foreground")}>
-              {label(f)}
+              {f === "archived" ? <ArchivedFace /> : label(f)}
             </ToggleGroupItem>
           );
           const help = f === "all" ? undefined : f === "archived" ? "list.filter.archivedHelp" : FILTER_HELP[f];
@@ -359,7 +368,7 @@ function QuickChips({ filter, search }: { filter: QuickFilter | undefined; searc
       <div aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden">
         <div ref={mirrorRef} className="flex w-max">
           {(["all", ...rest, ...tail] as const).map((f) => (
-            <span key={f} className={cn(chip, "flex items-center")}>{label(f)}</span>
+            <span key={f} className={cn(chip, "flex items-center")}>{f === "archived" ? <ArchivedFace /> : label(f)}</span>
           ))}
           <span className={cn(chip, "flex items-center gap-0.5")}>
             {t("list.filter.overflow")}
@@ -953,7 +962,10 @@ function SelectAllBanner() {
   const all = useApp((s) => s.checked.size > 0 && s.checked.size >= loaded);
   const scope = useApp((s) => s.scope);
   const view = useApp((s) => s.view);
-  const category = useApp((s) => folderName(s) ?? s.categories.find((c) => c.id === s.categoryId)?.name);
+  const category = useApp((s) => {
+    const name = s.categories.find((c) => c.id === s.categoryId)?.name;
+    return folderName(s) ?? (name === undefined ? undefined : categoryScopeName(name, inCategoryArchive(s)));
+  });
   const query = useApp((s) => s.query.trim());
   const filter = useApp(activeFilter);
   const show = scope !== null || (all && more && loaded > 0);
