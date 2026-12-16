@@ -25,6 +25,8 @@ export function createGmailRefreshProvider(ctx: ProviderContext, options: { endp
     tokens: { get: session.get, invalidate: session.invalidate },
     buildRaw: options.buildRaw,
   });
+  // plan 475: the calendar borrows this session (Google's refresh grants every scope the account consented to)
+  provider.authorization = { token: session.get, invalidate: session.invalidate };
   const close = provider.close.bind(provider);
   provider.close = async () => {
     session.close();

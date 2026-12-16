@@ -25,11 +25,15 @@ export const microsoftInvalid = () => new ProviderError(L("errors.microsoft.inva
 /** Grant answers that mean signing in again: expired or revoked, or a tenant now asking for MFA or consent. */
 const REFUSED_GRANTS = new Set(["invalid_grant", "interaction_required", "consent_required"]);
 
-/** One refresh at Microsoft's token endpoint; the new refresh token it returns replaces the old one. */
-export function exchangeMicrosoftRefresh(options: OAuthRefreshOptions): Promise<OAuthRefreshExchange> {
+/**
+ * One refresh at Microsoft's token endpoint; the new refresh token it returns replaces the old one. `extra`: scopes
+ * beyond mail's that the account was granted (plan 475: its calendar), asked in the same request (one resource, Graph).
+ */
+export function exchangeMicrosoftRefresh(options: OAuthRefreshOptions, extra: readonly string[] = []): Promise<OAuthRefreshExchange> {
+  const scope = [...MICROSOFT_SCOPES, ...extra.filter((s) => !MICROSOFT_SCOPES.includes(s))].join(" ");
   return exchangeOAuthRefresh(options, {
     request: { endpoint: "microsoft-token", purpose: "refresh" },
-    params: { scope: MICROSOFT_SCOPES.join(" ") },
+    params: { scope },
     // plan 293: only invalid_grant says the refresh token itself is dead (expired or revoked); MFA or consent asks the
     // user to act on a grant that may still be good, so that one is kept
     refused: (status, body, evidence) => status === 400 && REFUSED_GRANTS.has(body.error as string) ? new ProviderAuthError(L("errors.microsoft.revoked"), evidence, { grantRejected: body.error === "invalid_grant" }) : null,
@@ -44,8 +48,24 @@ export function createMicrosoftSession(ctx: ProviderContext, options: { endpoint
   const ep = { ...MICROSOFT_ENDPOINTS, ...options.endpoints };
   return createOAuthSession(ctx, {
     token: { endpoint: "microsoft-token", purpose: "refresh" },
-    exchange: ({ refreshToken, clientId, clientSecret, signal, generation, admission, run }) =>
-      exchangeMicrosoftRefresh({ fetch: ctx.fetch, url: ep.token, clientId, clientSecret, refreshToken, signal, requests: ctx.requests, generation, admission, run }),
+    exchange: async ({ refreshToken, clientId, clientSecret, signal, generation, admission, run }) => {
+      const refresh = (extra: readonly string[]) =>
+        exchangeMicrosoftRefresh({ fetch: ctx.fetch, url: ep.token, clientId, clientSecret, refreshToken, signal, requests: ctx.requests, generation, admission, run }, extra);
+      const extra = ctx.oauthScopes?.extra() ?? [];
+      let exchange: OAuthRefreshExchange;
+      try {
+        exchange = await refresh(extra);
+      } catch (error) {
+        // plan 475: a refusal with the calendar's scopes asked says nothing yet of mail's: ask for mail's alone once (a
+        // refused refresh rotates nothing, so the same refresh token is good for it). Refused again: mail's own refusal.
+        if (!(error instanceof ProviderAuthError) || !extra.length) throw error;
+        exchange = await refresh([]);
+        ctx.oauthScopes?.granted(exchange.grantedScopes ?? MICROSOFT_SCOPES);
+        return exchange;
+      }
+      if (exchange.grantedScopes) ctx.oauthScopes?.granted(exchange.grantedScopes);
+      return exchange;
+    },
     messages: { reconnect: () => L("errors.microsoft.reconnect"), clientUnread: () => L("errors.microsoft.clientUnread"), stale: () => L("errors.microsoft.refreshFailed", { status: 200 }) },
   });
 }

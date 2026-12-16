@@ -265,6 +265,28 @@ export interface ProviderContext {
   fetch: typeof fetch;
   /** plan 20: push stopped or came back (diagnostics; counts and durations only) */
   event?(code: "push.lost" | "push.restored", fields?: { durationMs?: number }): void;
+  /** Plan 475: scopes beyond mail's that this account was granted (its calendar), and what a refresh proved. */
+  oauthScopes?: OAuthScopeHooks;
+}
+
+/**
+ * Plan 475: a refresh that asks for scopes beyond mail's (Microsoft names them in the request) and reports the grant it
+ * got. A refusal with extras asked is retried with mail's alone, so a calendar consent withdrawn never signs mail out.
+ */
+export interface OAuthScopeHooks {
+  /** the extra scopes to ask for now (empty: mail's only) */
+  extra(): readonly string[];
+  /** the scopes the token endpoint granted (absent from Google's refresh; Microsoft names them) */
+  granted(scopes: readonly string[]): void;
+}
+
+/**
+ * Plan 475: the account's access tokens, lent to work beside mail (the calendar) without owning the session: the mail
+ * provider's lifetime (the account's) opens and closes it; a lender used after it closed throws AbortError.
+ */
+export interface TokenLender {
+  token(run?: RequestRun, admission?: MailAdmission): Promise<string>;
+  invalidate(token: string): void;
 }
 
 /** Plan 107: an account's own folders after a change, as its server lists them now. */
@@ -357,6 +379,8 @@ export interface JoinMailbox {
 }
 
 export interface MailProvider {
+  /** Plan 475: the account's OAuth tokens for the calendar (absent: IMAP and the demo) */
+  authorization?: TokenLender;
   /** Plan 320 §4.7 item 6: the hidden join messages' place (absent: this provider can't keep one; the join uses a code) */
   joinMailbox?: JoinMailbox;
   /** Plan 351: the signatures the provider keeps, read on a person's click (Gmail only: Graph and IMAP document none). */
