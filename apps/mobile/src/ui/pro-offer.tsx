@@ -12,6 +12,7 @@ import { metrics, SchemeLock, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ripple, showsPressed } from "./kit";
 import { PrimaryButton } from "./primary-button";
+import { WelcomeDock } from "./pro-welcome";
 import { feedRowText, type FeedOpenText } from "./row-text";
 import { type } from "./type";
 
@@ -30,9 +31,9 @@ const BAR = 44;
  * the three that matter as What matters words them (the sample cast's rows, one line each), then the rest of what hurts,
  * one line each, as many as fit above the buttons (the last gives way first). Only when the title, the rows and the
  * buttons alone don't fit (a large text size) does the page scroll. The buttons are the caller's: setup and Settings do
- * different things once Pro is bought.
+ * different things once Pro is bought. `welcomed` (plan 477 §5): Pro confirmed, its check in the buttons' place.
  */
-export function ProOfferPage({ unread, sample, dock }: { unread: number | null; sample: boolean; dock: ReactNode }) {
+export function ProOfferPage({ unread, sample, dock, welcomed = false }: { unread: number | null; sample: boolean; dock: ReactNode; welcomed?: boolean }) {
   // the light status bar only while this page is in front: a page pushed over it (Add your mail) has the system's
   // (Astra's code review, 4)
   const [front, setFront] = useState(true);
@@ -45,12 +46,12 @@ export function ProOfferPage({ unread, sample, dock }: { unread: number | null; 
   return (
     <SchemeLock scheme="dark">
       {front ? <StatusBar style="light" /> : null}
-      <Page unread={sample ? null : unread} dock={dock} />
+      <Page unread={sample ? null : unread} dock={dock} welcomed={welcomed} />
     </SchemeLock>
   );
 }
 
-function Page({ unread, dock }: { unread: number | null; dock: ReactNode }) {
+function Page({ unread, dock, welcomed }: { unread: number | null; dock: ReactNode; welcomed: boolean }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const title = offerTitle(unread);
@@ -104,7 +105,9 @@ function Page({ unread, dock }: { unread: number | null; dock: ReactNode }) {
         </View>
       </View>
       <View testID="pro-offer-dock" style={styles.dock} onLayout={(e) => setDockHeight(e.nativeEvent.layout.height)}>
-        {dock}
+        <WelcomeDock welcomed={welcomed} style={styles.dockItems}>
+          {dock}
+        </WelcomeDock>
       </View>
     </ScrollView>
   );
@@ -301,7 +304,8 @@ const styles = StyleSheet.create({
   pains: { gap: PAIN_GAP },
   painsShown: { paddingTop: PAINS_TOP },
   measure: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0, gap: PAIN_GAP },
-  dock: { gap: 6, paddingTop: 8 },
+  dock: { paddingTop: 8 },
+  dockItems: { gap: 6 },
   choice: { flexDirection: "row", borderRadius: 22, padding: 3, gap: 3 },
   half: { flex: 1, minHeight: 44, borderRadius: 19, paddingVertical: 6, paddingHorizontal: 8, alignItems: "center", justifyContent: "center" },
   // the two terms side by side, the first giving its width back: one row as tall as the taller (plan 461)

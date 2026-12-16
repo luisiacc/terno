@@ -66,6 +66,25 @@ vi.mock("expo-router", () => {
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("../ui/icon", () => ({ Icon: () => null }));
+vi.mock("../ui/reduce-motion", () => ({ useReduceMotion: () => false }));
+// plan 477 §5: the welcome's check as plain views (its animations' builders chain to nothing)
+vi.mock("react-native-reanimated", () => {
+  const chain: Record<string, () => unknown> = {};
+  for (const k of ["duration", "delay", "easing"]) chain[k] = () => chain;
+  type P = { children?: ReactNode; testID?: string };
+  return {
+    default: { View: (p: P) => createElement("div", { "data-testid": p.testID }, p.children) },
+    Easing: { bezier: () => () => 0 },
+    Keyframe: function Keyframe() {
+      return chain;
+    },
+    useReducedMotion: () => false,
+    useSharedValue: (v: number) => ({ value: v }),
+    useAnimatedStyle: (f: () => object) => f(),
+    withTiming: (v: number) => v,
+  };
+});
+
 // plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
 vi.mock("../ui/sender-icon", () => ({ SenderIcon: () => null }));
 vi.mock("../../modules/terno-iap", () => ({
@@ -91,6 +110,9 @@ vi.mock("../lib/apple-purchase", async (actual) => ({ ...(await actual<typeof im
 const { default: Settings } = await import("../app/settings/index");
 const { default: MyAccount } = await import("../app/settings/my-account");
 const { default: ProOffer } = await import("../app/settings/pro");
+const { WELCOME_HOLD_MS } = await import("../ui/pro-welcome");
+/** the welcome's check held before the page goes (plan 477 §5) */
+const held = () => act(() => new Promise((r) => setTimeout(r, WELCOME_HOLD_MS + 20)));
 
 // Free with a server whose catalog sells, as the phone's sample mail can boot with (its `demo` is false: plan 385, Astra's review)
 const free = { plan: { tier: "free" }, offer: { available: true, tiers: [{ id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: null, yearly: null }], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
@@ -201,6 +223,9 @@ describe("Get Pro on the offer's page (plan 400, Astra's review 23)", () => {
     h.outcome = { outcome, error: null };
     await render(ProOffer);
     await act(async () => button(t("pro.get", { price: "$14.99" }))!.click());
+    // Pro: felt as its check settles, and the page goes once the check has been seen (plan 477 §5)
+    expect(h.back).not.toHaveBeenCalled();
+    await held();
     expect(h.success).toHaveBeenCalledTimes(times);
     expect(h.back).toHaveBeenCalledTimes(times);
   });
@@ -233,7 +258,20 @@ describe("plan 421: the offer's page in Settings (Astra's code review)", () => {
     h.boot = { ...boot, plan: { ...free, plan: { tier: "pro" } } };
     await render(ProOffer);
     await render(ProOffer);
+    await held();
+    await render(ProOffer);
     expect(h.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("Pro arriving while it's open: its check over the buttons as they were, never a shorter dock (plan 477, Codex's code review, 2)", async () => {
+    h.which = "mail";
+    await render(ProOffer);
+    const labels = () => [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    const before = labels();
+    h.boot = { ...boot, plan: { ...free, plan: { tier: "pro" } } };
+    await act(async () => root.render(createElement(ProOffer)));
+    expect(labels()).toEqual(before);
+    await held();
   });
 
   it("VoiceOver hears what Restore came to each time, the same words twice too (7)", async () => {

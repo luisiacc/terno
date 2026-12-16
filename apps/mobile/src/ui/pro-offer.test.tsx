@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   scroll: {} as { scrollEnabled?: boolean; onLayout?: Layout; onContentSizeChange?: (w: number, h: number) => void },
   focus: null as null | (() => void | (() => void)),
   bars: 0,
+  dockStyle: null as unknown,
 }));
 
 vi.mock("react-native", () => {
@@ -40,6 +41,8 @@ vi.mock("expo-status-bar", () => ({ StatusBar: () => (h.bars++, createElement("i
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
 // plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
 vi.mock("./sender-icon", () => ({ SenderIcon: () => null }));
+// plan 477 §5: the welcome's dock lays the buttons out (its own test draws it)
+vi.mock("./pro-welcome", () => ({ WelcomeDock: (p: { style: unknown; children: ReactNode }) => ((h.dockStyle = p.style), p.children) }));
 
 const { ProOfferPage } = await import("./pro-offer");
 
@@ -96,6 +99,11 @@ describe("plan 421: the offer never scrolls at the default size; the pains give 
 });
 
 describe("plan 421: the light status bar only while the page is in front (Astra's code review, 4)", () => {
+  it("the dock's buttons keep their gap inside the welcome's dock (plan 477, Codex's code review, 8)", async () => {
+    await render();
+    expect(h.dockStyle).toEqual({ gap: 6 });
+  });
+
   it("a page pushed over it takes it away; back in front, it's there again", async () => {
     await render();
     expect(host.querySelector("[data-testid=status-bar]")).not.toBeNull();

@@ -7,7 +7,6 @@ import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } f
 import { appStore } from "../../../modules/terno-iap";
 import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
 import { useBoot, useCounts } from "../../lib/boot";
-import { haptic } from "../../lib/haptics";
 import { useMailbox, useSwitchMailbox } from "../../lib/mailbox-context";
 import { usePro } from "../../lib/pro";
 import { offerButtons } from "../../lib/pro-offer";
@@ -15,14 +14,15 @@ import { useApplePurchase } from "../../lib/use-apple-purchase";
 import { palettes } from "../../theme";
 import { PrimaryButton } from "../../ui/primary-button";
 import { OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "../../ui/pro-offer";
+import { useProWelcome } from "../../ui/pro-welcome";
 import { snack } from "../../ui/snack-store";
 
 /**
  * Plan 421: Terno Pro's offer from Settings → My Account's Free row, the setup's page (`ProOfferPage`) with this place's
  * buttons. Its title names the person's own unread where there are enough to name. Get Pro and Restore as My Account had
- * them (plan 372): Pro confirmed is felt and said, and the page closes onto My Account, which shows it; anything else is
- * said under the buttons. While one runs the page can't be left. In the sample mail nothing is sold (plan 347): its one
- * button is the way to your own mail.
+ * them (plan 372): Pro confirmed is felt and shown (plan 477 §5: a check in the buttons' place), and the page closes onto
+ * My Account, which shows it; anything else is said under the buttons. While one runs the page can't be left. In the
+ * sample mail nothing is sold (plan 347): its one button is the way to your own mail.
  */
 export default function ProOffer() {
   const boot = useBoot();
@@ -52,8 +52,19 @@ export default function ProOffer() {
     router.back();
   };
   const isPro = boot?.plan?.plan.tier === "pro";
+  // plan 477 §5: Pro confirmed, by the purchase or arriving meanwhile, has its check before the page goes; the purchase's
+  // own end also says it on My Account
+  const { welcomed, welcome } = useProWelcome();
+  // Pro arriving while the page is open (Ask to Buy approved) has its check from its first render, so the buttons it
+  // takes away are the ones that fade (Codex's code review, 2)
+  const welcoming = welcomed || isPro;
+  const says = useRef(false);
+  const finish = () => {
+    if (says.current) snack.show(t("mobile.pro.apple.bought"));
+    leave();
+  };
   useEffect(() => {
-    if (isPro && busy === null) leave();
+    if (isPro && busy === null) welcome(finish);
   });
 
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
@@ -70,9 +81,8 @@ export default function ProOffer() {
     const result = await appleAct(flow, action, interval);
     // only Pro confirmed is felt (plan 400, Astra's review 23); pending, later and a closed sheet are silent
     if (result?.outcome === "pro") {
-      haptic.success();
-      snack.show(t("mobile.pro.apple.bought"));
-      leave();
+      says.current = true;
+      welcome(finish);
     } else if (result?.error) snack.error(result.error);
     // VoiceOver has no live region: the line under the buttons is said once as its action ends, the same words again too
     // (Astra's code review, 7); Android's live region says it
@@ -86,10 +96,11 @@ export default function ProOffer() {
 
   return (
     <>
-      <Stack.Screen options={{ title: t("mobile.pro.title"), headerTitle: "", headerTransparent: true, headerStyle: { backgroundColor: "transparent" }, headerTintColor: palettes.dark.accent, contentStyle: { backgroundColor: palettes.dark.bg }, gestureEnabled: busy === null, headerBackVisible: busy === null }} />
+      <Stack.Screen options={{ title: t("mobile.pro.title"), headerTitle: "", headerTransparent: true, headerStyle: { backgroundColor: "transparent" }, headerTintColor: palettes.dark.accent, contentStyle: { backgroundColor: palettes.dark.bg }, gestureEnabled: busy === null && !welcoming, headerBackVisible: busy === null && !welcoming }} />
       <ProOfferPage
         unread={unread}
         sample={sample}
+        welcomed={welcoming}
         dock={
           sample ? (
             <>

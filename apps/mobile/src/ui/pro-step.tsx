@@ -8,7 +8,6 @@ import { appStore } from "../../modules/terno-iap";
 import { appleAct } from "../lib/apple-purchase";
 import { useBoot, useCounts } from "../lib/boot";
 import { useMailbox } from "../lib/mailbox-context";
-import { successHaptic } from "../lib/haptics";
 import { proStepNext, type ProStepNext } from "../lib/onboarding";
 import { offerButtons } from "../lib/pro-offer";
 import { usePro } from "../lib/pro";
@@ -17,6 +16,7 @@ import { palettes, SchemeLock } from "../theme";
 import { CloseButton } from "./onboarding-stack";
 import { useOnboardingFlow } from "./onboarding-flow";
 import { OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "./pro-offer";
+import { useProWelcome } from "./pro-welcome";
 import { snack } from "./snack-store";
 
 /**
@@ -30,6 +30,8 @@ import { snack } from "./snack-store";
  * a purchase made goes on to Add your mail in place of this step, so Back can't open Get Pro again; a closed sheet says
  * nothing; anything else is said under the buttons. While Get Pro or Restore runs the step can't be left, and it keeps
  * its button whatever the plan says meanwhile: eligibility decided only that it was entered (Astra's review, 3).
+ * Plan 477 §5: Pro confirmed (not a purchase still to be confirmed: Codex's critique, 2) shows its check in the buttons'
+ * place before the step goes on; the step can't be left meanwhile.
  */
 export function ProStep() {
   const router = useRouter();
@@ -50,6 +52,7 @@ export function ProStep() {
   const busy = state?.busy ?? null;
   // what runs can't be left: the purchase's answer has a screen to come back to
   usePreventRemove(busy !== null, () => {});
+  const { welcomed, welcome } = useProWelcome();
 
   const act = async (action: "buy" | "restore", interval: AppleInterval = "month") => {
     if (!flow) return;
@@ -65,11 +68,14 @@ export function ProStep() {
       if (next.line && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(lineText(next.line));
       return;
     }
-    if (next.confirmed) successHaptic();
-    snack.show(t(next.line));
     // Back from Add your mail and Continue again never offers it a second time, though the plan may read Free until it's confirmed
     onboarding.note({ proHandedOff: true });
-    router.replace(addMailRoute);
+    const onward = () => {
+      snack.show(t(next.line));
+      router.replace(addMailRoute);
+    };
+    if (next.confirmed) welcome(onward);
+    else onward();
   };
   const addMail = () => router.push(addMailRoute);
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
@@ -85,14 +91,15 @@ export function ProStep() {
   const alarm = !!said && ("said" in said || said.key === "mobile.pro.apple.linked" || said.key === "mobile.pro.apple.refused");
   // the preview's Close, drawn in the page's dark (the stack's own is in the system's scheme); gone while an action runs,
   // as Back is: a close the held page refused would spend the preview's one close (Astra's code review, 5)
-  const close = busy === null ? onboarding.close : null;
+  const close = busy === null && !welcomed ? onboarding.close : null;
 
   return (
     <>
-      <Stack.Screen options={{ gestureEnabled: busy === null, headerBackVisible: busy === null, headerTintColor: palettes.dark.accent, headerRight: close ? () => <SchemeLock scheme="dark"><CloseButton onPress={close} /></SchemeLock> : undefined }} />
+      <Stack.Screen options={{ gestureEnabled: busy === null && !welcomed, headerBackVisible: busy === null && !welcomed, headerTintColor: palettes.dark.accent, headerRight: close ? () => <SchemeLock scheme="dark"><CloseButton onPress={close} /></SchemeLock> : undefined }} />
       <ProOfferPage
         unread={counts?.inboxUnread ?? null}
         sample={sample}
+        welcomed={welcomed}
         dock={
           <>
             {getPro && state ? <OfferBuy products={state.products} busy={busy} onBuy={(interval) => void act("buy", interval)} /> : null}

@@ -90,6 +90,26 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("./icon", () => ({ Icon: () => null }));
+vi.mock("./reduce-motion", () => ({ useReduceMotion: () => false }));
+// plan 477 §5: the welcome's check as plain views (its animations' builders chain to nothing)
+vi.mock("react-native-reanimated", () => {
+  const chain: Record<string, () => unknown> = {};
+  for (const k of ["duration", "delay", "easing"]) chain[k] = () => chain;
+  type P = { children?: ReactNode; testID?: string };
+  return {
+    default: { View: (p: P) => createElement("div", { "data-testid": p.testID }, p.children) },
+    Easing: { bezier: () => () => 0 },
+    Keyframe: function Keyframe() {
+      return chain;
+    },
+    useReducedMotion: () => false,
+    useSharedValue: (v: number) => ({ value: v }),
+    useAnimatedStyle: (f: () => object) => f(),
+    withTiming: (v: number) => v,
+  };
+});
+
 vi.mock("./onboarding-stack", () => ({ CloseButton: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 vi.mock("expo-router", () => {
@@ -114,6 +134,9 @@ vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
 vi.mock("./sender-icon", () => ({ SenderIcon: () => null }));
 
 const { ProStep } = await import("./pro-step");
+const { WELCOME_HOLD_MS } = await import("./pro-welcome");
+/** the welcome's check held before the step goes on (plan 477 §5) */
+const welcomeHeld = () => act(() => new Promise((r) => setTimeout(r, WELCOME_HOLD_MS + 20)));
 
 const tier = { id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: null, yearly: null };
 const free = { plan: { tier: "free" }, offer: { available: true, tiers: [tier], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
@@ -211,6 +234,7 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     expect(text()).not.toContain(t("mobile.pro.offer.terms", { price: "$11.99" }));
     await press(yearly);
     expect(h.prepared).toEqual([{ interval: "year" }]);
+    await welcomeHeld();
     expect(h.replaced).toEqual([ADD_MAIL]);
   });
 
@@ -227,6 +251,10 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
   it("bought: the haptic, \"Purchase received\" (never \"Pro is on\"), and Add your mail in this step's place", async () => {
     await render();
     await press(GET);
+    // Pro confirmed: its check in the buttons' place, felt, and the step goes on once it's been seen (plan 477 §5)
+    expect(host.querySelector('[data-testid="pro-welcome"]')).not.toBeNull();
+    expect(h.replaced).toEqual([]);
+    await welcomeHeld();
     expect(h.replaced).toEqual([ADD_MAIL]);
     expect(h.pushed).toEqual([]);
     expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
@@ -284,6 +312,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(alert()).toBe(t("mobile.pro.apple.none"));
     h.current = [{ id: "3", jws: "h.3.s" }];
     await press(t("mobile.pro.apple.restore"));
+    await welcomeHeld();
     expect(h.replaced).toEqual([ADD_MAIL]);
     expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
     expect(h.haptic).toHaveBeenCalledTimes(1);
@@ -318,6 +347,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(button(t("mobile.pro.apple.restoring"))).toBeUndefined();
     await answer.release({ finish: true, state: "active" });
     await render();
+    await welcomeHeld();
     expect(h.replaced).toEqual([ADD_MAIL]);
     expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
     expect(h.haptic).toHaveBeenCalledTimes(1);
@@ -364,6 +394,7 @@ describe("plan 400: Terno Pro in Settings' Show Setup Again", () => {
     await press(t("mobile.onboarding.pro.skip"));
     await press(GET);
     expect(h.pushed).toEqual(["/setup/add-mail"]);
+    await welcomeHeld();
     expect(h.replaced).toEqual(["/setup/add-mail"]);
     expect(h.shown).toEqual([t("mobile.onboarding.pro.received")]);
     expect(h.noted).toEqual([]);
