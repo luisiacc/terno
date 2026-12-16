@@ -2,7 +2,8 @@
  * Plan 475: Calendar. Off by default (no switch, its keys do nothing); on in Settings → Calendar, the sidebar's switch,
  * ⌘2 / ⌘1 and g c / g m go between Mail and Calendar, and Mail is where it was. An event made with c, named and saved,
  * shows in Day, Week, Month and List; Delete removes it and ⌘Z puts it back exactly. In a reply, the palette's Insert free
- * times… puts a free stretch of this week at the caret, as text.
+ * times… puts a free stretch of this week at the caret, as text. Guests added to it are told only by Send invitations
+ * (stage 6), and deleting it then asks whether to tell them.
  */
 import type { Page } from "@playwright/test";
 import { axeBothModes, expect, focusList, openRow, scenario, selectedId, test } from "./fixtures";
@@ -98,9 +99,41 @@ test.describe("calendar", () => {
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
     });
 
+    await scenario("guests are saved without being told; Send invitations; a change asks for an update; deleting asks whether to tell them (stage 6)", async () => {
+      await events.filter({ hasText: "Design review" }).click();
+      await page.getByTestId("calendar-guests-input").click();
+      await page.keyboard.type("ana@example.org,");
+      // left, the guests are saved: nobody is told yet
+      await page.getByTestId("calendar-notes").click();
+      const invites = page.getByTestId("calendar-invites");
+      await expect(invites).toHaveAttribute("data-state", "unsent");
+      await expect(invites).toContainText("Not sent yet");
+      await page.getByTestId("calendar-send-invites").click();
+      await expect(page.getByTestId("snack-message")).toHaveText("Sending the invitation to 1 guest");
+      await expect(invites).toHaveAttribute("data-state", "sent");
+      await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
+      await expect(page.getByTestId("calendar-guest-answers")).toContainText("No answer yet");
+      await shot(page, "invites");
+      await axeBothModes(page, "[data-testid=calendar-inspector]");
+      const title = page.getByTestId("calendar-title");
+      await title.fill("Design review, moved");
+      await title.press("Enter");
+      await expect(invites).toHaveAttribute("data-state", "changed");
+      await expect(page.getByTestId("calendar-send-invites")).toHaveText("Send update");
+      await page.getByTestId("calendar-delete").click();
+      await expect(page.getByTestId("calendar-tell")).toBeVisible();
+      await shot(page, "invites-delete");
+      await page.getByTestId("calendar-tell-yes").click();
+      await expect(page.getByTestId("snack-message")).toHaveText("Deleted “Design review, moved”. Telling its guests.");
+      await expect(events.filter({ hasText: "Design review" })).toHaveCount(0);
+      await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+    });
+
     await scenario("in a reply, Insert free times… puts a free stretch at the caret (plan 475 §6.3)", async () => {
       await page.keyboard.press("Meta+1");
       await expect(surface).toHaveCount(0);
+      // the switch gives Mail its focus back in the next frame: a key pressed before it would race it (no person can)
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       await focusList(page);
       await page.keyboard.press("r");
       const body = page.getByTestId("compose-body");

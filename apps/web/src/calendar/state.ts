@@ -88,7 +88,7 @@ export interface Editing {
 let sessions = 0;
 
 /** A repeating event's change or delete waits on which occurrences it reaches (asked in the inspector). */
-export type ScopeAsk = { action: "save" | "delete" };
+export type ScopeAsk = { action: "save" | "delete" } | { action: "tell"; scope?: CalendarScope };
 
 export const useEditing = create<{ editing: Editing | null; scopeAsk: ScopeAsk | null }>(() => ({ editing: null, scopeAsk: null }));
 
@@ -103,6 +103,8 @@ const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   repeat: e.rrule && !e.repeat ? undefined : e.repeat,
   alerts: e.alerts,
   busy: e.busy,
+  // stage 6: an event of the user's own, its guests as kept (someone else's invitation keeps its own: never sent)
+  ...(e.canInvite && { guests: e.attendees.map((a) => ({ email: a.email, name: a.name })) }),
 });
 
 /** The calendar new events go to: the first one shown that takes events. */
@@ -288,11 +290,26 @@ export function wallOfZone(ms: number, zone: string): string {
 }
 
 /** Deletes the open event (a series' occurrence: only it, or all of them), with Undo. */
-export async function deleteEditing(scope?: CalendarScope): Promise<void> {
+export async function deleteEditing(scope?: CalendarScope, tell?: boolean): Promise<void> {
   const { editing } = useEditing.getState();
   if (!editing?.event) return closeEditing();
   const event = editing.event;
   if (editing.recurring && !scope) return void useEditing.setState({ scopeAsk: { action: "delete" } });
+  // stage 6: the whole of an event whose invitations went out: tell its guests it's cancelled, or only delete it here (one
+  // occurrence deleted is a change the next Send update carries)
+  const whole = !editing.recurring || scope === "all";
+  if (whole && invited(event) && tell === undefined) return void useEditing.setState({ scopeAsk: { action: "tell", scope } });
+  if (whole && tell) {
+    try {
+      await client.call("calendar.tellGuests", { id: event.id, cancel: true });
+      closeEditing();
+      snack(t("calendar.invites.cancelled", { title: event.title || t("calendar.untitled") }));
+      await calendar.refresh();
+    } catch (e) {
+      snack.error(e instanceof Error ? e.message : String(e));
+    }
+    return;
+  }
   try {
     const { undo: token } = await client.call("calendar.delete", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined });
     closeEditing();
@@ -307,8 +324,39 @@ export async function deleteEditing(scope?: CalendarScope): Promise<void> {
 /** The answer to "which occurrences": the change or delete that asked goes ahead. */
 export function answerScope(scope: CalendarScope): Promise<unknown> {
   const ask = useEditing.getState().scopeAsk;
-  if (!ask) return Promise.resolve();
+  if (!ask || ask.action === "tell") return Promise.resolve();
   return ask.action === "delete" ? deleteEditing(scope) : saveEditing(scope);
+}
+
+/** Stage 6: whether its guests were sent anything (a delete of the whole then asks whether to tell them). */
+const invited = (e: CalendarEventView) => e.invites !== null && e.invites.state !== "unsent";
+
+/** The answer to "tell the guests?": the delete that asked goes ahead, told or not. */
+export function answerTell(tell: boolean): Promise<void> {
+  const ask = useEditing.getState().scopeAsk;
+  if (ask?.action !== "tell") return Promise.resolve();
+  return deleteEditing(ask.scope, tell);
+}
+
+/**
+ * Stage 6: Send invitations (or Send update) for the open event: what's typed is saved first, then the account sends it.
+ * The inspector reads the event again, its state now as sent.
+ */
+export async function sendInvites(): Promise<void> {
+  if (!(await saveEditing())) return;
+  const editing = useEditing.getState().editing;
+  const event = editing?.event;
+  if (!editing || !event?.invites) return;
+  try {
+    const update = event.invites.state === "changed";
+    await client.call("calendar.tellGuests", { id: event.id });
+    snack(t(update ? "calendar.invites.updateSent" : "calendar.invites.sentSnack", { count: event.attendees.length }));
+    const fresh = await client.call("calendar.event", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
+    useEditing.setState((s) => (fresh && s.editing?.session === editing.session ? { editing: { ...s.editing, event: fresh, draft: s.editing.draft === editing.draft ? draftOf(fresh) : s.editing.draft } } : {}));
+    await calendar.refresh();
+  } catch (e) {
+    snack.error(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /** Not now: the question goes, and the fields show the event as saved. */
