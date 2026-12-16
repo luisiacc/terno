@@ -226,7 +226,7 @@ import { addPins, deleteExactPins, deletePins, listPins } from "./pins";
 import { findMessages, identityMessages, identityThread, sharedRfc, threadByProvider } from "./sync-identity";
 import type { SyncRecord } from "@terno/store";
 import { batchSlicePreview, fillSyncIds, personFiledThreads, reconcileThreadCategories, setSyncId, threadMemberships } from "./category-sync";
-import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncActs, pruneSyncWaiting, putSyncRecords, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, withThreadSync, writeSyncChange } from "./sync-records";
+import { ackSyncOutbox, allSyncState, anchorRecordKeys, applySyncPage, bindSyncThread, clearSyncAccount, countSyncOutbox, enqueueSyncOutbox, forgetSyncRecords, getSyncState, hasWaitingSync, nextSyncOutbox, pruneSyncActs, pruneSyncWaiting, putSyncRecords, queuedSyncOutbox, restampSyncOutbox, setSyncState, SYNC_VALUES, syncKindRows, syncRecordsOf, syncRowOf, syncRowsOf, syncThreadRows, syncValueKeys, waitingSyncRows, withSync, withThreadSync, writeSyncChange } from "./sync-records";
 import { requestTabRefresh, startTabsBackfill, tabsIdle, tabsSlice } from "./tabs";
 import { answeredThreads, arrivalRows, backfillSlice, FactsQueue, factsIdle, latestCode, newsletterPendingRow, ownMailChanged, referencesOfOwn, resetFacts, stampRules, startRescan } from "./facts";
 import { sameRevision, SearchCancelledError, type AutocompleteSource, type ContactBatch, type ContactMessage, type SentText } from "@terno/store";
@@ -2258,12 +2258,14 @@ export class IdbMailStore implements MailStore {
     bindThread: (acct, kind, key, threadId, o) => this.command(() => bindSyncThread(this.c, acct, kind, key, threadId, o)),
     pruneWaiting: (acct, o) => this.command(() => pruneSyncWaiting(this.c, acct, o)),
     pruneWaitingActs: (acct, o) => this.command(() => pruneSyncActs(this.c, acct, o)),
+    forget: (acct, refs) => this.command(() => forgetSyncRecords(this.c, acct, refs)),
     outbox: {
       enqueue: (acct, items, now) => this.command(() => enqueueSyncOutbox(this.c, acct, items, now)),
       next: (acct, limit) => this.read(() => nextSyncOutbox(this.c, acct, limit)),
       ack: (acct, refs) => this.command(() => ackSyncOutbox(this.c, acct, refs)),
       restamp: (acct, items, state) => this.command(() => restampSyncOutbox(this.c, acct, items, state)),
       count: (acct) => this.read(() => countSyncOutbox(this.c, acct)),
+      queued: (acct, refs) => this.read(() => queuedSyncOutbox(this.c, acct, refs)),
     },
     state: {
       get: (acct, k) => this.read(() => getSyncState(this.c, acct, k)),
