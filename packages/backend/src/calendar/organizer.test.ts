@@ -1,7 +1,7 @@
 import type { EventRecord } from "@terno/store";
 import { parseInvitation } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { applyReply, cancelSend, guestsOf, invitePrint, inviteSend, inviteState, normalGuests, overall, type Delivery, type InviteSend, type Organizer, type Part } from "./organizer";
+import { applyReply, cancelSend, familyRevision, guestsOf, invitePrint, inviteSend, inviteState, normalGuests, overall, toldAfter, type Delivery, type InviteSend, type Organizer, type Part, type Sending, type Sent } from "./organizer";
 
 const NOW = Date.UTC(2027, 0, 4, 12);
 const ME: Organizer = { email: "Sam@Example.com", name: "Sam" };
@@ -15,7 +15,15 @@ const row = (o: Partial<EventRecord> = {}): EventRecord => ({
   createdAt: 0, updatedAt: 0, ...o,
 });
 /** A send's messages queued (each with an op id), kept on the row as the service keeps them. */
-const queued = (s: InviteSend) => ({ ...s.sent, parts: s.sent.parts.map((p, i) => (p.op ? p : { ...p, op: `op${s.sequence}-${i}` })) });
+const queued = (s: InviteSend): Sent => {
+  const sent: Sent = { ...s.sent, parts: [...s.sent.parts] };
+  sent.parts.forEach((p, i) => {
+    if (p.op) return;
+    sent.parts[i] = { ...p, op: `op${s.sequence}-${i}` };
+    if (p.kind === "request") sent.told = toldAfter(sent, sent.parts[i]!, () => "sent");
+  });
+  return sent;
+};
 const sentAs = (e: EventRecord): EventRecord => {
   const s = inviteSend([e], ME, NOW)!;
   return { ...e, sequence: s.sequence, detail: { ...e.detail, sent: queued(s) } };
@@ -75,8 +83,8 @@ describe("an organizer's guests (plan 475 stage 6)", () => {
   });
 
   it("a cancellation goes to everyone it was sent to, one revision on; nothing sent, nothing to cancel", () => {
-    expect(cancelSend([row()], ME, NOW)).toEqual([]);
-    const [c, ...more] = cancelSend([sentAs(row())], ME, NOW);
+    expect(cancelSend([row()], ME, NOW)).toBeNull();
+    const [c, ...more] = cancelSend([sentAs(row())], ME, NOW)!.queue;
     expect(more).toEqual([]);
     expect(c!.part.to).toEqual(["ana@example.org", "bo@example.org"]);
     const inv = parseInvitation(c!.ics)!;
@@ -114,7 +122,7 @@ describe("Astra's review of stage 6, in the organizer", () => {
     // only Bo taken off, nothing else changed: a CANCEL still moves the SEQUENCE on
     expect(inviteSend([{ ...sent, detail: { ...sent.detail, guests: [guestsOf(sent.detail)[0]] } }], ME, NOW)!.sequence).toBe(1);
     // the whole cancelled after an edit not sent, with a changed occurrence: what they were shown, one VEVENT
-    const c = cancelSend([edited, row({ id: 2, recurrenceId: "20270112T080000Z", detail: {} })], ME, NOW)[0]!;
+    const c = cancelSend([edited, row({ id: 2, recurrenceId: "20270112T080000Z", detail: {} })], ME, NOW)!.queue[0]!;
     expect(c.ics).not.toContain("Secret plan");
     expect(c.ics).not.toContain("RECURRENCE-ID");
     expect(c.ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
@@ -163,8 +171,12 @@ describe("Astra's verification of stage 6, in the organizer", () => {
   const sent = sentAs(row());
   const edited = { ...sent, title: "Secret plan", detail: { ...sent.detail, guests: [guestsOf(sent.detail)[0]] } };
   const first = inviteSend([edited], ME, NOW)!;
-  const after = { ...edited, sequence: first.sequence, detail: { ...edited.detail, sent: queued(first) } };
-  const by = (kind: Part["kind"], d: Delivery) => (p: Part) => (p.kind === kind ? d : "sent");
+  const after = { ...edited, sequence: first.sequence, detail: { ...edited.detail, sent: queued(first) } } as EventRecord & { detail: { sent: Sent } };
+  /** the delivery of `after`'s messages of a kind (the others went) */
+  const by = (kind: Part["kind"], d: Delivery, rest: Delivery = "sent") => {
+    const ops = new Set(after.detail.sent.parts.filter((p) => p.kind === kind).map((p) => p.op));
+    return (p: Sending) => (ops.has(p.op) ? d : p.failed ? "failed" : rest);
+  };
 
   it("#1: Send again resends only what didn't go: Bo, told, never hears of the rename; Ana's REQUEST alone goes again", () => {
     const again = inviteSend([after], ME, NOW, by("request", "failed"))!;
@@ -186,15 +198,17 @@ describe("Astra's verification of stage 6, in the organizer", () => {
     expect(update.queue.map((q) => [q.part.kind, q.part.to])).toEqual([["cancel", ["bo@example.org"]], ["request", ["ana@example.org"]]]);
     expect(update.queue[0]!.ics).not.toContain("Secret plan");
     // and in a whole cancellation, beside the one to those still invited
-    const whole = cancelSend([after], ME, NOW, by("cancel", "failed"));
+    const whole = cancelSend([after], ME, NOW, by("cancel", "failed"))!.queue;
     expect(whole.map((m) => m.part.to)).toEqual([["bo@example.org"], ["ana@example.org"]]);
     expect(whole[0]!.ics).not.toContain("Secret plan");
     expect(whole[0]!.ics).not.toContain("STATUS:");
   });
 
-  it("#2: what went stays followed after a resend; a message whose id wasn't kept (an interrupted send) may have gone", () => {
-    const again = inviteSend([after], ME, NOW, by("request", "failed"))!;
+  it("#2: what's still in the outbox stays followed after a resend; what went no longer is", () => {
+    const ops = new Map(after.detail.sent.parts.map((p) => [p.op, p.kind]));
+    const again = inviteSend([after], ME, NOW, (p) => (ops.get(p.op) === "request" ? "failed" : ops.get(p.op) === "cancel" ? "sending" : "sent"))!;
     expect(again.sent.parts.map((p) => [p.kind, p.op])).toEqual([["cancel", "op1-0"], ["request", null]]);
+    expect(inviteSend([after], ME, NOW, by("request", "failed"))!.sent.parts.map((p) => [p.kind, p.op])).toEqual([["request", null]]);
   });
 
   it("#6, #7: partial and uncertain said first; a cancellation to the last guest is followed until it's delivered", () => {
@@ -210,5 +224,73 @@ describe("Astra's verification of stage 6, in the organizer", () => {
     expect(inviteState([told], "sending")).toBe("sending");
     expect(inviteState([told], "failed")).toBe("failed");
     expect(inviteState([told], "sent")).toBeNull();
+  });
+});
+
+describe("Astra's third look at stage 6, in the organizer", () => {
+  const sent = sentAs(row());
+  const renamed = { ...sent, title: "Secret plan" };
+
+  it("#1: a guest taken off after a rename that never reached them is told what they saw (queueing refused, or the outbox failed)", () => {
+    // queueing refused the renamed REQUEST: nobody was told of it
+    const s = inviteSend([renamed], ME, NOW)!;
+    const refused = { ...renamed, sequence: s.sequence, detail: { ...renamed.detail, sent: { ...s.sent, parts: s.sent.parts.map((p) => ({ ...p, failed: true as const })) } } };
+    const off = { ...refused, detail: { ...refused.detail, guests: [guestsOf(refused.detail)[0]] } };
+    const cancel = inviteSend([off], ME, NOW, (p) => (p.failed ? "failed" : "sent"))!.queue.find((q) => q.part.kind === "cancel")!;
+    expect(cancel.part.to).toEqual(["bo@example.org"]);
+    expect(cancel.ics).toContain("SUMMARY:Design review");
+    expect(cancel.ics).not.toContain("Secret plan");
+    // queued, then failed in the outbox: what they had before
+    const went = { ...renamed, sequence: s.sequence, detail: { ...renamed.detail, sent: queued(s) } };
+    const failedOp = went.detail.sent.parts[0]!.op;
+    const off2 = { ...went, detail: { ...went.detail, guests: [guestsOf(went.detail)[0]] } };
+    const ics = inviteSend([off2], ME, NOW, (p) => (p.op === failedOp ? "failed" : "sent"))!.queue.find((q) => q.part.kind === "cancel")!.ics;
+    expect(ics).toContain("SUMMARY:Design review");
+    expect(ics).not.toContain("Secret plan");
+    // and a whole cancellation the same
+    const whole = cancelSend([went], ME, NOW, (p) => (p.op === failedOp ? "failed" : "sent"))!.queue;
+    expect(whole.map((m) => m.ics).join()).not.toContain("Secret plan");
+  });
+
+  it("#2: the revision changes when a cancellation is still owed to someone", () => {
+    const off = { ...sent, detail: { ...sent.detail, guests: [guestsOf(sent.detail)[0]] } };
+    const s = inviteSend([off], ME, NOW)!;
+    const owing = { ...off, detail: { ...off.detail, sent: queued(s) } };
+    const settled = { ...owing, detail: { ...owing.detail, sent: { ...owing.detail.sent, parts: owing.detail.sent.parts.filter((p) => p.kind !== "cancel") } } };
+    expect(familyRevision([owing])).not.toBe(familyRevision([settled]));
+  });
+
+  it("#3: a change after a partial delivery is an update to send, never stuck", () => {
+    expect(inviteState([sent], "partial")).toBe("partial");
+    expect(inviteState([{ ...sent, title: "Moved" }], "partial")).toBe("changed");
+    expect(inviteState([{ ...sent, title: "Moved" }], "failed")).toBe("changed");
+  });
+
+  it("#5: a cancellation still in the outbox stays followed across a later update", () => {
+    const off = { ...sent, detail: { ...sent.detail, guests: [guestsOf(sent.detail)[0]] } };
+    const first = inviteSend([off], ME, NOW)!;
+    const queuedOff = { ...off, sequence: first.sequence, detail: { ...off.detail, sent: queued(first) } };
+    const cancelOp = queuedOff.detail.sent.parts.find((p) => p.kind === "cancel")!.op;
+    const next = inviteSend([{ ...queuedOff, location: "Room 9" }], ME, NOW, (p) => (p.op === cancelOp ? "sending" : "sent"))!;
+    expect(next.queue.map((q) => q.part.kind)).toEqual(["request"]);
+    expect(next.sent.parts.map((p) => p.op)).toEqual([cancelOp, null]);
+  });
+
+  it("#6: a whole cancellation begun goes on with only what of it didn't go", () => {
+    const off = { ...sent, detail: { ...sent.detail, guests: [guestsOf(sent.detail)[0]] } };
+    const first = inviteSend([off], ME, NOW)!;
+    const owing = { ...off, sequence: first.sequence, detail: { ...off.detail, sent: queued(first) } };
+    const bosOp = owing.detail.sent.parts.find((p) => p.kind === "cancel")!.op;
+    const begun = cancelSend([owing], ME, NOW, (p) => (p.op === bosOp ? "failed" : "sent"))!;
+    expect(begun.queue.map((q) => q.part.to)).toEqual([["bo@example.org"], ["ana@example.org"]]);
+    // Bo's queued, Ana's refused: Send again (or delete again) sends Ana's alone
+    const parts = [{ ...begun.sent.parts[0]!, op: "bo2" }, { ...begun.sent.parts[1]!, failed: true as const }];
+    const half = { ...owing, detail: { ...owing.detail, sent: { ...begun.sent, parts } } };
+    expect(inviteSend([half], ME, NOW)).toBeNull();
+    const rest = cancelSend([half], ME, NOW, (p) => (p.failed ? "failed" : "sent"))!;
+    expect(rest.queue.map((q) => q.part.to)).toEqual([["ana@example.org"]]);
+    expect(rest.queue[0]!.ics).toContain("STATUS:CANCELLED");
+    // the same message again: its own SEQUENCE
+    expect(rest.queue[0]!.part.sequence).toBe(begun.queue[1]!.part.sequence);
   });
 });

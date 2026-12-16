@@ -795,3 +795,60 @@ describe("Astra's verification of stage 6, in the service", () => {
     expect(await t.client.call("calendar.tellGuests", { id: e.id, cancel: true, revision: sent })).toEqual({ sent: 1 });
   });
 });
+
+describe("Astra's third look at stage 6, in the service", () => {
+  const sends = async (t: Awaited<ReturnType<typeof setup>>) =>
+    Promise.all(
+      (await t.backend.store.debug.snapshot()).ops
+        .filter((x) => x.kind === "send")
+        .map(async (x) => JSON.parse((await t.backend.store.ops.get(x.id))!.payload_json) as { to: { email: string }[]; subject: string; text: string; calendar?: { method: string; ics: string } }),
+    );
+  const two = [{ email: "ana@example.org", name: "Ana" }, { email: "ben@example.org", name: "Ben" }];
+  /** queueSend refusing its nth call from now */
+  const refuse = (t: Awaited<ReturnType<typeof setup>>, nth: number) => {
+    const real = t.backend.store.compose.queueSend.bind(t.backend.store.compose);
+    let calls = 0;
+    return vi.spyOn(t.backend.store.compose, "queueSend").mockImplementation(async (c) => {
+      if (++calls === nth) throw new Error("disk full");
+      return real(c);
+    });
+  };
+
+  it("#1: a rename that never went, then Ben taken off: his cancellation says what he saw", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: two }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    await t.save({ id: e.id, draft: await t.draft({ guests: two, title: "Secret plan" }) });
+    const spy = refuse(t, 1);
+    await expect(t.client.call("calendar.tellGuests", { id: e.id })).rejects.toBeTruthy();
+    spy.mockRestore();
+    await t.save({ id: e.id, draft: await t.draft({ guests: two.slice(0, 1), title: "Secret plan" }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    const toBen = (await sends(t)).filter((m) => m.to.some((a) => a.email === "ben@example.org"));
+    expect(toBen.map((m) => m.calendar!.method)).toEqual(["REQUEST", "CANCEL"]);
+    expect(JSON.stringify(toBen)).not.toContain("Secret plan");
+  });
+
+  it("#6: a whole cancellation that fails partway keeps the event; going again sends only what didn't go, then deletes it", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ guests: two }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    // Ben taken off and his cancellation refused; then the event cancelled, and the second message refused
+    await t.save({ id: e.id, draft: await t.draft({ guests: two.slice(0, 1) }) });
+    let spy = refuse(t, 1);
+    await expect(t.client.call("calendar.tellGuests", { id: e.id })).rejects.toBeTruthy();
+    spy.mockRestore();
+    const before = (await sends(t)).length;
+    spy = refuse(t, 2);
+    const revision = (await t.client.call("calendar.event", { id: e.id }))!.invites!.revision;
+    await expect(t.client.call("calendar.tellGuests", { id: e.id, cancel: true, revision })).rejects.toBeTruthy();
+    spy.mockRestore();
+    expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ invites: { state: "failed", again: true } });
+    // Send again finishes the cancellation: Ana's alone, then the event is gone
+    expect(await t.client.call("calendar.tellGuests", { id: e.id })).toEqual({ sent: 1 });
+    const after = (await sends(t)).slice(before);
+    expect(after.map((m) => [m.calendar!.method, m.to.map((a) => a.email)])).toEqual([["CANCEL", ["ben@example.org"]], ["CANCEL", ["ana@example.org"]]]);
+    expect(await t.client.call("calendar.event", { id: e.id })).toBeNull();
+  });
+});
+

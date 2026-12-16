@@ -10,7 +10,6 @@ import { GoogleCalendarError, type EventsPage, type GoogleCalendarApi } from "./
 import { syncCalendarList, syncEvents, type GoogleSyncHost } from "./google-sync";
 
 const NOW = Date.UTC(2027, 0, 1, 12);
-const H = 3_600_000;
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();

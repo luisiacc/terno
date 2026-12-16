@@ -211,6 +211,9 @@ function undoToken(token: string | null) {
  */
 let saving: Promise<unknown> = Promise.resolve();
 
+/** The guests each opening last asked a save for, and the event it showed then. */
+const askedGuests = new Map<number, { event: CalendarEventView | null; guests: string }>();
+
 /** What each opening last saved (its event and occurrence): a save queued behind it goes on from there. */
 const savedIn = new Map<number, Pick<Editing, "event" | "occurrenceKey" | "recurring">>();
 
@@ -223,8 +226,14 @@ export function saveEditing(scope?: CalendarScope): Promise<boolean> {
   const asked = useEditing.getState().editing;
   if (!asked) return Promise.resolve(false);
   // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
-  // behind another never takes the list that one brought back for an edit: Astra's stage 6 verification #4)
-  const guestsEdited = !asked.event || JSON.stringify(asked.draft.guests ?? null) !== JSON.stringify(draftOf(asked.event).guests ?? null);
+  // behind another never takes the list that one brought back for an edit: verification #4), or the list an earlier save
+  // of the same event asked for (taking someone back off before it answered is a change: round 3 #7)
+  const asOf = askedGuests.get(asked.session);
+  const baseline = asOf && asOf.event === asked.event ? asOf.guests : JSON.stringify(asked.event ? (draftOf(asked.event).guests ?? null) : null);
+  const guests = JSON.stringify(asked.draft.guests ?? null);
+  const guestsEdited = !asked.event || guests !== baseline;
+  if (guestsEdited) askedGuests.set(asked.session, { event: asked.event, guests });
+  if (askedGuests.size > 20) askedGuests.delete(askedGuests.keys().next().value!);
   const run = saving.then(() => saveNow(asked, guestsEdited, scope));
   saving = run.catch(() => {});
   return run;
@@ -398,16 +407,31 @@ export function watchInvites(ops: readonly string[]): () => void {
   return off;
 }
 
-/** The open event read again into the same opening (what was typed meanwhile stays). */
-async function rereadOpen(editing: Editing): Promise<void> {
-  if (!editing.event) return;
+/**
+ * The open event read again into the same opening, one read at a time (each answer lands in the order asked, so an older
+ * "sending" never covers a newer "failed": round 3 #8). A field the user left as it was follows the event; one they
+ * changed stays theirs (round 3 #4: a title typed never keeps a guest list another window changed). A read a save
+ * overtook is dropped.
+ */
+let rereads: Promise<unknown> = Promise.resolve();
+function rereadOpen(editing: Editing): Promise<void> {
+  const run = rereads.then(() => rereadNow(editing.session));
+  rereads = run.catch(() => {});
+  return run;
+}
+
+async function rereadNow(session: number): Promise<void> {
+  const editing = useEditing.getState().editing;
+  if (!editing?.event || editing.session !== session) return;
   const fresh = await client.call("calendar.event", { id: editing.event.id, occurrenceKey: editing.occurrenceKey ?? undefined });
   useEditing.setState((s) => {
-    // another opening, or a save since this read began (what it brought back is newer: verification #5)
-    if (!fresh || s.editing?.session !== editing.session || s.editing.event !== editing.event) return {};
-    // the fields follow the event only when nothing in them was unsaved, then or since (verification #5)
-    const clean = s.editing.draft === editing.draft && sameDraft(trimmed(editing.draft), draftOf(editing.event!));
-    return { editing: { ...s.editing, event: fresh, draft: clean ? draftOf(fresh) : s.editing.draft } };
+    if (!fresh || s.editing?.session !== session || s.editing.event !== editing.event) return {};
+    const base = draftOf(editing.event!) as unknown as Record<string, unknown>;
+    const next = draftOf(fresh) as unknown as Record<string, unknown>;
+    const now = s.editing.draft as unknown as Record<string, unknown>;
+    const keys = new Set([...Object.keys(base), ...Object.keys(next), ...Object.keys(now)]);
+    const merged = Object.fromEntries([...keys].map((k) => [k, JSON.stringify(now[k] ?? null) === JSON.stringify(base[k] ?? null) ? next[k] : now[k]]).filter(([, v]) => v !== undefined));
+    return { editing: { ...s.editing, event: fresh, draft: merged as unknown as CalendarEventDraft } };
   });
 }
 
