@@ -749,12 +749,14 @@ export class CalendarService {
     const found = local.find((c) => accountId !== null && c.accountId === accountId) ?? local.find((c) => c.accountId === null && c.primary) ?? local[0];
     if (found) return found;
     const { locale, catalog } = await mailLocale(this.host);
-    return this.cal.createCalendar({ syncId: this.host.uuid(), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
+    // stage 5: the calendar of no account, the same one on every device (Astra's review, 10)
+    return this.cal.createCalendar({ syncId: ternoCalendarId(null), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
   }
 
   async updateCalendar(id: number, patch: { name?: string; color?: string | null; visible?: boolean }): Promise<CalendarInfo> {
     await this.on();
-    const c = await this.cal.updateCalendar(id, { ...patch, now: this.host.now() });
+    // in turn with another device's change (Astra's review of stage 5, 9): one applied meanwhile never overwrites it unrecorded
+    const c = await this.serial(() => this.cal.updateCalendar(id, { ...patch, now: this.host.now() }));
     await this.changed();
     // a provider's calendar shown again is read now (hidden ones aren't kept up to date)
     if (patch.visible && c.source !== "local" && c.accountId !== null) void this.remote.sync(c.accountId, true);
