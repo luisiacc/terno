@@ -83,10 +83,13 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * SQL v99 (plan 433) adds `drafts.checks_json`: an absent one reads as none, so no version change.
  * SQL v98 (plan 420) adds indexes only, in-memory orders here.
  * SQL v100 (plan 435) adds `scheduled_sends.unless_after`: an absent one reads as none (unconditional), so no version change.
+ * Version 50 adds what an account has read of each invitation (SQL v101, plan 464).
+ * Version 51 adds the addresses that reach an account, their evidence, repairs and rereads (SQL v103, plan 484); a mailbox
+ * from before (logical schema below 103) holding mail reads it in the routes' backfill slices (store.ts, routes.ts).
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */
-export const LOGICAL_SCHEMA = 100;
+export const LOGICAL_SCHEMA = 103;
 /** the last logical schema that changed what the instant search index holds (its snapshots carry it) */
 export const SEARCH_SCHEMA = 7;
 
@@ -196,6 +199,12 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   { name: "person_rules", early: true, key: ["key"], indexes: {} },
   // plan 464: what an account has read of each invitation's event, and the answer sent (a few rows per invitation opened)
   { name: "invitation_events", key: ["account_id", "uid", "recurrence_id"], indexes: fk("account_id") },
+  // plan 484: an address that reaches an account (a forward, an alias), the evidence it's learned from (at most
+  // `ROUTE_EVIDENCE_MAX` rows, `address`: one address's domains), a learned route's repair, and a repair's marks
+  { name: "route_evidence", key: ["account_id", "address", "domain"], indexes: { ...fk("account_id"), address: ["account_id", "address"] } },
+  { name: "routes", key: ["account_id", "address"], indexes: fk("account_id") },
+  { name: "route_repairs", key: ["account_id", "address"], indexes: fk("account_id") },
+  { name: "route_rereads", key: ["message_id"] },
   // plan 282: one row per put-away conversation (a week's worth); the kept senders by category
   { name: "placements", early: true, key: ["thread_id"], indexes: { ...fk("thread_id") } },
   { name: "cls_kept_senders", early: true, key: ["category_id", "sender"], indexes: { ...fk("category_id") } },
@@ -277,6 +286,10 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("reminders", "thread_id", "threads"),
   c("pins", "thread_id", "threads"),
   c("invitation_events", "account_id", "accounts"),
+  c("route_evidence", "account_id", "accounts"),
+  c("routes", "account_id", "accounts"),
+  c("route_repairs", "account_id", "accounts"),
+  c("route_rereads", "message_id", "messages"),
   c("thread_categories", "category_id", "categories"),
   c("filter_applications", "filter_id", "filters"),
   c("filter_applications", "message_id", "messages"),
@@ -540,6 +553,8 @@ export async function openIdb(factory: IDBFactory, name: string): Promise<IDBDat
       if (event.oldVersion >= 1 && event.oldVersion < 49 && !db.objectStoreNames.contains("send_cancels")) db.createObjectStore("send_cancels");
       // plan 464 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 50 && !db.objectStoreNames.contains("invitation_events")) db.createObjectStore("invitation_events");
+      // plan 484 (likewise)
+      if (event.oldVersion >= 1 && event.oldVersion < 51) for (const name of ["route_evidence", "routes", "route_repairs", "route_rereads"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       // plan 144 (likewise)
       if (event.oldVersion >= 1 && event.oldVersion < 31 && !db.objectStoreNames.contains("ai_prepared_replies")) db.createObjectStore("ai_prepared_replies");
       // plan 142 (likewise)

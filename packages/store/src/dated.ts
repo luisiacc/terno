@@ -139,6 +139,8 @@ export interface DatedSource {
   to: { name: string; email: string }[];
   cc: { name: string; email: string }[];
   readerIn: "to" | "cc" | "none";
+  /** plan 484: the recipients taken as the reader (yours, or a route of the account), as `addressKey`s: never "another" */
+  readerKeys: string[];
 }
 
 /** Where the reader is among a message's recipients, by their own addresses (`addressKey`s). */
@@ -391,6 +393,12 @@ export interface DatedStore {
   update(id: number, revision: number, patch: Partial<Pick<DatedRow, "state" | "deferredUntil" | "closedReason" | "closedAt">>, schedule?: { dueDay: string; dueAt: number }): Promise<DatedSnapshot | null>;
   /** Undo: each row only if nothing else changed it since */
   restore(rows: readonly { snapshot: DatedSnapshot; expectRevision: number }[]): Promise<number>;
+  /**
+   * Plan 484 (the Codex review, point 8): these open dated requests shown early, as their reading would have had them had
+   * the route been known: only `early`, never the revision, deferral or schedule (Later and its Undo keep working). Only
+   * rows still open, of kind `respond` and not early. Returns how many changed.
+   */
+  markEarly(ids: readonly number[]): Promise<number>;
   /** closed rows past `DATED_CLOSED_KEEP_MS` but a request a promise of yours answers (plan 210, iteration 3), and "nothing asked" of mail older than the waiting window (`waitingCutoff`) */
   prune(now: number): Promise<number>;
   /** Clear AI data: rows, marks and what was read with nothing asked; ups the generation */

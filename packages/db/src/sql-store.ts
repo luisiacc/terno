@@ -15,6 +15,7 @@ import { addShown, listShown, removeShown, trustedSenders } from "./shown-sender
 import { listRules, removeRule, restoreRule, setRule } from "./person-rules";
 import { actWanted, activeWanted, addWantedMark, clearWanted, countWantedMarks, finishWanted, getDraft, getPreferences, getVerdicts, getWanted, pruneVerdicts, pruneWantedMarks, putDraft, putVerdicts, reconcileWanted, restoreWanted, savePreferences, threadWanted, wantedLookCandidates, wantedMarkPage } from "./what-matters";
 import { activeDated, addDatedMute, datedMutes, removeDatedMute, closedDatedPage, claimDatedLook, releaseDatedLook, clearDated, datedMarkCount, datedMarksAmong, datedPendingOn, datedMarkPage, datedMarksRaw, datedScanCandidates, datedSource, finishDated, getDated, markDatedMail, openDatedFor, pruneDated, pruneDatedMarks, queueDatedScan, restoreDated, threadDated, datedWritten, updateDated } from "./dated";
+import { backfillRoutes, listRoutes, markDatedEarly, pendingRouteRepairs, queueRouteRereads, removeRoute, restoreRoute, routeRepairCandidates, routeRepairEligible, routeRepaired, routeReread, routeRereading, routesIdle, routesOf } from "./routes";
 import { clearOwedMarks, consumeOwedMark, finishOwed, markOwedMail, openOwedFor, readableOwed, owedMarkCount, owedMarkPage, owedScanCandidates, owedSource, pruneOwedMarks, queueOwedScan, requeueOwed } from "./owed";
 import { activeFollowups, closedFollowupPage, claimFollowupNotice, clearFollowups, closeAnsweredFollowups, endFollowupTop, finishFollowups, followupLiveSent, followupsInTrashOrSpam, followupScanCandidates, followupSendConfirmed, followupSource, getFollowup, makeFollowupsDue, nextFollowupDue, pruneFollowups, pruneSentMarks, queueScan, restoreFollowups, sentMarkCount, sentMarkPage, sentMarksYoursIn, threadFollowups, updateFollowup } from "./followups";
 import { addAskTurn, askAccountsOf, askHeaders, askMatching, askNewest, askText, askTurnCount, askTurns, clearAsk, listAskConversations, removeAskConversation, removeAskForAccount, restoreAskConversation } from "./ask";
@@ -1460,12 +1461,32 @@ export class SqlMailStore implements MailStore {
     get: async (id) => getDated(this.db, id),
     update: async (id, revision, patch, schedule) => updateDated(this.db, id, revision, patch, schedule),
     restore: async (rows) => restoreDated(this.db, rows),
+    markEarly: async (ids) => markDatedEarly(this.db, ids),
     prune: async (now) => pruneDated(this.db, now),
     clear: async () => {
       this.datedClears++;
       clearDated(this.db);
     },
     clearGeneration: () => this.datedClears,
+  };
+
+  // plan 484
+  readonly routes: MailStore["routes"] = {
+    list: async () => listRoutes(this.db),
+    of: async (accountId) => routesOf(this.db, accountId),
+    remove: async (accountId, address, now) => removeRoute(this.db, accountId, address, now),
+    restore: async (accountId, address) => restoreRoute(this.db, accountId, address),
+    backfill: async (o) => backfillRoutes(this.db, o.limit, o.now),
+    idle: async () => routesIdle(this.db),
+    repairs: {
+      pending: async () => pendingRouteRepairs(this.db),
+      done: async (accountId, address) => routeRepaired(this.db, accountId, address),
+      candidates: async (o) => routeRepairCandidates(this.db, o),
+      eligible: async (id) => routeRepairEligible(this.db, id),
+      queue: async (ids, now) => queueRouteRereads(this.db, ids, now),
+      rereading: async (id) => routeRereading(this.db, id),
+      reread: async (id) => routeReread(this.db, id),
+    },
   };
 
   // plan 249

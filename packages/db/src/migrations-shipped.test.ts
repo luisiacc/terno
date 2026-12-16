@@ -109,6 +109,8 @@ const SHIPPED: [number, string][] = [
   [99, "703a71dfe820f473"],
   [100, "6e22ad5e57b02251"],
   [101, "dc2688794d33ab53"],
+  [102, "f1cbeafbc1b5033b"],
+  [103, "5fcc46d79e9b31b8"],
 ];
 
 it("a shipped migration's SQL never changes, and a new one is added here", () => {

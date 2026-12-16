@@ -36,6 +36,7 @@ import { defineTodayConformance } from "./today";
 import { defineWaitingActsConformance } from "./waiting-acts";
 import { defineFollowupsConformance } from "./followups";
 import { defineOwedConformance } from "./owed";
+import { defineRoutesConformance } from "./routes";
 import { defineDatedConformance } from "./dated";
 import { defineScheduleConformance } from "./schedule";
 import { defineHandoffConformance } from "./handoff";
@@ -204,6 +205,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
       open.push(next);
       return next;
     });
+    defineRoutesConformance(fresh);
     defineDatedConformance(fresh, async (s) => {
       const next = await harness.reopen(s);
       open.push(next);

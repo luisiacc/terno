@@ -13,6 +13,7 @@ import { addShown, listShown, removeShown, trustedSenders } from "./shown-sender
 import { listRules, removeRule, restoreRule, setRule } from "./person-rules";
 import { activeWanted, actWanted, addWantedMark, clearLookMarks, clearVerdicts, clearWanted, countWantedMarks, finishWanted, getDraft, getPreferences, getVerdicts, getWanted, pruneVerdicts, pruneWantedMarks, putDraft, putVerdicts, reconcileWanted, restoreWanted, savePreferences, threadWanted, wantedLookCandidates, wantedMarkPage } from "./what-matters";
 import { clearOwedMarks, consumeOwedMark, finishOwed, markOwedMail, openOwedFor, readableOwed, owedMarkCount, owedMarkPage, owedScanCandidates, owedSource, pruneOwedMarks, queueOwedScan, requeueOwed } from "./owed";
+import { backfillRoutes, listRoutes, markDatedEarly, pendingRouteRepairs, queueRouteRereads, removeRoute, restoreRoute, routeRepairCandidates, routeRepairEligible, routeRepaired, routeReread, routeRereading, routesIdle, routesOf, startRouteBackfill } from "./routes";
 import { activeDated, addDatedMute, datedMutes, removeDatedMute, closedDatedPage, claimDatedLook, releaseDatedLook, clearDated, datedMarkCount, datedMarksAmong, datedPendingOn, datedMarkPage, datedMarksRaw, datedScanCandidates, datedSource, finishDated, getDated, markDatedMail, openDatedFor, pruneDated, pruneDatedMarks, queueDatedScan, restoreDated, threadDated, datedWritten, updateDated } from "./dated";
 import { activeFollowups, closedFollowupPage, claimFollowupNotice, clearFollowups, closeAnsweredFollowups, endFollowupTop, finishFollowups, followupLiveSent, followupsInTrashOrSpam, followupScanCandidates, followupSendConfirmed, followupSource, getFollowup, makeFollowupsDue, nextFollowupDue, pruneFollowups, pruneSentMarks, queueScan, restoreFollowups, sentMarkCount, sentMarkPage, sentMarksYoursIn, threadFollowups, updateFollowup } from "./followups";
 import { findLinked, newestLinked } from "./links";
@@ -429,6 +430,15 @@ export class IdbMailStore implements MailStore {
       // plan 391 (SQL v94): one from before gets the date of your last sent message on each Sent thread, in folders.rebuild's slices
       if (typeof meta.logicalSchema === "number" && meta.logicalSchema < 94) {
         db.tx(() => startSentDates(db));
+        const commit = db.takeCommit();
+        if (commit) {
+          await persist(idb, commit, "strict", o.platform);
+          db.confirm();
+        }
+      }
+      // plan 484 (SQL v103): one from before reads its stored mail for the addresses that reach you, in routes.backfill's slices
+      if (typeof meta.logicalSchema === "number" && meta.logicalSchema < 103) {
+        db.tx(() => startRouteBackfill(db));
         const commit = db.takeCommit();
         if (commit) {
           await persist(idb, commit, "strict", o.platform);
@@ -2469,6 +2479,7 @@ export class IdbMailStore implements MailStore {
     get: (id) => this.early(() => getDated(this.c, id)),
     update: (id, revision, patch, schedule) => this.command(() => updateDated(this.c, id, revision, patch, schedule)),
     restore: (rows) => this.command(() => restoreDated(this.c, rows)),
+    markEarly: (ids) => this.command(() => markDatedEarly(this.c, ids)),
     prune: (now) => this.command(() => pruneDated(this.c, now)),
     // the generation moves at once: a finish queued before it is refused, as on SQL
     clear: () => {
@@ -2476,6 +2487,25 @@ export class IdbMailStore implements MailStore {
       return this.command(() => clearDated(this.c));
     },
     clearGeneration: () => this.datedClears,
+  };
+
+  // plan 484: late tables (the evidence and the rereads hang off what ingest and the dated reader write)
+  readonly routes: MailStore["routes"] = {
+    list: () => this.read(() => listRoutes(this.c)),
+    of: (accountId) => this.read(() => routesOf(this.c, accountId)),
+    remove: (accountId, address, now) => this.command(() => removeRoute(this.c, accountId, address, now)),
+    restore: (accountId, address) => this.command(() => restoreRoute(this.c, accountId, address)),
+    backfill: (o) => this.command(() => backfillRoutes(this.c, o.limit, o.now)),
+    idle: () => this.read(() => routesIdle(this.c)),
+    repairs: {
+      pending: () => this.read(() => pendingRouteRepairs(this.c)),
+      done: (accountId, address) => this.command(() => routeRepaired(this.c, accountId, address)),
+      candidates: (o) => this.read(() => routeRepairCandidates(this.c, o)),
+      eligible: (id) => this.read(() => routeRepairEligible(this.c, id)),
+      queue: (ids, now) => this.command(() => queueRouteRereads(this.c, ids, now)),
+      rereading: (id) => this.read(() => routeRereading(this.c, id)),
+      reread: (id) => this.command(() => routeReread(this.c, id)),
+    },
   };
 
   // plan 249: the record, the verdicts and the items are early tables; what reads or writes a mark waits for the messages

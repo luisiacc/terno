@@ -696,6 +696,8 @@ export interface MailStore {
   followups: import("./followups").FollowupStore;
   /** Plan 204: dated items from mail the user got. */
   dated: import("./dated").DatedStore;
+  /** plan 484: addresses that reach an account (forwards, aliases) */
+  routes: import("./routes").RoutesStore;
   /** Plan 249: What matters in the user's words: the record, verdicts, wanted items and their marks. */
   whatMatters: import("./what-matters").WhatMattersStore;
   replies: import("./replies").ReplyStore;

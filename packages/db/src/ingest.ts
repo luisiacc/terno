@@ -15,6 +15,7 @@ import { mergeFollowups } from "./followups";
 import { mergeDated } from "./dated";
 import { mergeWanted } from "./what-matters";
 import { mergeSummaries } from "./ai-summaries";
+import { noteRouteEvidence, type RouteContext } from "./routes";
 import { answeredThreads, FACT_COLUMNS, noteSentMail, noteSentMailPrepared, ownAddresses, ownMailChanged, recomputeContext, referencesOfOwn } from "./facts";
 
 
@@ -258,6 +259,8 @@ function prepareNewBodies(db: Db, messages: readonly IncomingMessage[], ids: { n
 export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now = Date.now(), observation?: FlagObservation, preparedRecipients?: { text: string; normalized: string; toJson: string; ccJson: string; bccJson: string; ftsTokens?: string; correspondentChunks?: string[][] }): IngestResult {
   const result: IngestResult = { inserted: [], updated: [], touchedThreads: new Set(), mergedThreads: new Map(), bodyCompleted: [], deltas: [] };
   let own: Set<string> | null = null;
+  // plan 484: shares `own`'s set, and goes with it
+  let routes: RouteContext | null = null;
   db.tx(() => {
     const ids = nextMessageIdAllocator(db);
     const freshIds = prepareNewBodies(db, messages, ids);
@@ -294,6 +297,7 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
         // plan 17 (Codex review 1, #4): a draft that comes back sent (or the reverse) is your mail appearing or going
         if (before.is_sent !== b(msg.isSent) || before.is_draft !== b(msg.isDraft)) {
           own = null;
+          routes = null;
           for (const t of ownMailChanged(db, existing.id)) result.touchedThreads.add(t);
         }
         let threadId = existing.thread_id;
@@ -379,6 +383,11 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
           own.add(addressKey(fromEmail));
         }
         if (refs.length && (msg.isSent || own.has(addressKey(fromEmail)))) for (const t of answeredThreads(db, refs)) result.touchedThreads.add(t);
+        // plan 484: received mail to an address of nobody's here is evidence of a forward or an alias reaching the account
+        if (!msg.isSent && !msg.isSpam && !msg.isTrash) {
+          routes ??= { own, known: new Map() };
+          noteRouteEvidence(db, routes, msg.accountId, { fromEmail, to: msg.to, cc: msg.cc, listId: msg.listId || null, sent: false, draft: false, spam: false, trash: false, date: msg.date }, now);
+        }
       }
       if (capture && msg.attachments!.length) insertAttachments(db, id, msg.accountId, msg.attachments!);
       if (msg.captureUnavailable) db.run("UPDATE messages SET attachments_captured = 2 WHERE id = ?", id);

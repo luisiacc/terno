@@ -1,8 +1,9 @@
 import { addressKey, ANSWERED_KINDS, DATED_ACTIVE_MAX, DATED_CLOSED_KEEP_MS, parseHandedTo, readPartOfDay, DATED_MUTE_NAME_MAX, DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, muteKey, pairOf, senderIsPerson, THREAD_SCOPED_KINDS, waitingCutoff, type DatedMute, type DatedMuteOn, type DatedRow } from "@terno/core";
-import { DATED_MARK_MS, DATED_SCAN_MARK_MS, datedTab, NEW_MAIL_MS, readerIn, readNothingAsked, recipientList, WAITING_CLOSED, type ClosedAt, type DatedFinish, type DatedFinishOutcome, type DatedMuteAdded, type DatedMark, type DatedSnapshot, markPage, type MarkKey, type RawMark, type RawMarkKey, type DatedSource, type WaitingActState } from "@terno/store";
+import { DATED_MARK_MS, DATED_SCAN_MARK_MS, datedTab, NEW_MAIL_MS, readerIn, readNothingAsked, recipientList, WAITING_CLOSED, type ClosedAt, type DatedFinish, type DatedFinishOutcome, type DatedMuteAdded, type DatedMark, type DatedSnapshot, markPage, readerKeys, type MarkKey, type RawMark, type RawMarkKey, type DatedSource, type WaitingActState } from "@terno/store";
 import { messageKeySql, OWN_SENDER_SQL, RECEIVED_SQL } from "./ai-summaries";
 import { ownAddresses, requeueSender } from "./facts";
 import { remarkReplies } from "./followups";
+import { routesOf } from "./routes";
 import { proposedMove, scheduleFields, wallJson, wallOf } from "./schedule";
 import type { Db } from "./sqlite";
 
@@ -138,9 +139,12 @@ export function datedSource(db: Db, messageId: number): DatedSource | null {
   };
   const to = people(m.to_json);
   const cc = people(m.cc_json);
+  // plan 484: an address that reaches this account (a forward, an alias) addresses the reader as yours does
+  const reaches = ownAddresses(db);
+  for (const r of routesOf(db, m.account_id)) reaches.add(r);
   return {
     id: m.id, threadId: m.thread_id, accountId: m.account_id, subject: m.subject, date: m.date, fromName: m.from_name, fromEmail: m.from_email, senderKey: addressKey(m.from_email),
-    to, cc, readerIn: readerIn(to, cc, ownAddresses(db)),
+    to, cc, readerIn: readerIn(to, cc, reaches), readerKeys: readerKeys(to, cc, reaches),
     automated: m.is_bulk === 1 || m.list_id !== null, tab: datedTab(m.tab, m.category),
     person: senderIsPerson(m, { written: (key) => db.get<{ written: number }>("SELECT written FROM correspondents WHERE email = ?", key)?.written === 1 }),
     draft: m.is_draft === 1, sent: m.is_sent === 1, spam: m.is_spam === 1, trash: m.is_trash === 1, threadSpam: m.thread_spam === 1, own: m.own === 1,

@@ -2243,6 +2243,36 @@ CREATE TABLE invitation_events (
 DROP INDEX threads_category_counts;
 CREATE INDEX threads_category_counts ON threads(id, in_inbox, unread_count) WHERE in_trash = 0 AND in_spam = 0;
 ` },
+  // plan 484: addresses that reach an account (a forward, an alias), learned from mail; the mail already stored is read by
+  // a background slice, newest first, from the id this step names (shape only: no row of mail is touched here)
+  { version: 103, name: "Addresses that reach you (plan 484)", sql: `
+CREATE TABLE route_evidence (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, address, domain)
+) WITHOUT ROWID;
+CREATE INDEX route_evidence_at ON route_evidence(at);
+CREATE TABLE routes (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  learned_at INTEGER NOT NULL,
+  removed_at INTEGER,
+  PRIMARY KEY (account_id, address)
+) WITHOUT ROWID;
+CREATE TABLE route_repairs (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  PRIMARY KEY (account_id, address)
+) WITHOUT ROWID;
+CREATE TABLE route_rereads (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  queued_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE route_backfill (before_id INTEGER NOT NULL);
+INSERT INTO route_backfill (before_id) SELECT id + 1 FROM messages ORDER BY id DESC LIMIT 1;
+` },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

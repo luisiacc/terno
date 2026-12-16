@@ -1,8 +1,9 @@
 import { addressKey, ANSWERED_KINDS, DATED_ACTIVE_MAX, DATED_CLOSED_KEEP_MS, parseHandedTo, readPartOfDay, DATED_MUTE_NAME_MAX, DATED_MUTE_PAIRS_MAX, DATED_MUTES_MAX, muteKey, pairKey, pairOf, senderIsPerson, THREAD_SCOPED_KINDS, waitingCutoff, type DatedMute, type DatedMuteOn, readWall, type DatedRow } from "@terno/core";
-import { DATED_MARK_MS, DATED_SCAN_MARK_MS, datedTab, NEW_MAIL_MS, readerIn, readNothingAsked, recipientList, WAITING_CLOSED, type ClosedAt, type DatedFinish, type DatedFinishOutcome, type DatedMuteAdded, type DatedMark, type DatedSnapshot, markPage, type MarkKey, type RawMark, type RawMarkKey, type DatedSource, type WaitingActState } from "@terno/store";
+import { DATED_MARK_MS, DATED_SCAN_MARK_MS, datedTab, NEW_MAIL_MS, readerIn, readNothingAsked, recipientList, WAITING_CLOSED, type ClosedAt, type DatedFinish, type DatedFinishOutcome, type DatedMuteAdded, type DatedMark, type DatedSnapshot, markPage, readerKeys, type MarkKey, type RawMark, type RawMarkKey, type DatedSource, type WaitingActState } from "@terno/store";
 import { keyOrder, messageKey, newestFirst, received, receivedOwn } from "./ai-summaries";
 import { remarkReplies } from "./followups";
 import { requeueSender } from "./facts";
+import { routesOf } from "./routes";
 import { T, type Ctx, type R } from "./mail";
 import { proposedMove, scheduleFields, wallRecord } from "./schedule";
 
@@ -150,9 +151,11 @@ export function datedSource(c: Ctx, messageId: number): DatedSource | null {
   const mine = new Set<string>();
   for (const a of T(c, "accounts").all()) mine.add(addressKey(String(a.email)));
   for (const k of T(c, "correspondents").keysBy("own", 1)) mine.add(addressKey(String(k)));
+  // plan 484: an address that reaches this account (a forward, an alias) addresses the reader as yours does
+  for (const r of routesOf(c, m.account_id)) mine.add(r);
   return {
     id: m.id, threadId: m.thread_id, accountId: m.account_id, subject: m.subject ?? "", date: m.date, fromName: m.from_name ?? "", fromEmail: email, senderKey: addressKey(email),
-    to, cc, readerIn: readerIn(to, cc, mine),
+    to, cc, readerIn: readerIn(to, cc, mine), readerKeys: readerKeys(to, cc, mine),
     automated: !!m.is_bulk || m.list_id != null, tab: datedTab(Number(thread.tab ?? 0), m.category ?? null),
     person: senderIsPerson({ from_email: email, list_id: m.list_id ?? null, is_bulk: m.is_bulk ? 1 : 0, gmail_labels: m.gmail_labels ?? null, is_spam: m.is_spam ? 1 : 0, rfc_message_id: m.rfc_message_id ?? null }, { written: (key) => T(c, "correspondents").get(key)?.written === 1 }),
     draft: !!m.is_draft, sent: !!m.is_sent, spam: !!m.is_spam, trash: !!m.is_trash, threadSpam: messages.by("fk_thread_id", m.thread_id).some((x) => !!x.is_spam), own: receivedOwn(c).has(email.toLowerCase()),

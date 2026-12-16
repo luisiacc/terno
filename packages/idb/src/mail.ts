@@ -94,6 +94,7 @@ import { mergePin } from "./pins";
 import { mergeSyncThread } from "./sync-records";
 import { mergeFollowups } from "./followups";
 import { mergeDated } from "./dated";
+import { noteRouteEvidence, type RouteContext } from "./routes";
 import { mergeWanted } from "./what-matters";
 import { mergeSummaries } from "./ai-summaries";
 
@@ -806,6 +807,8 @@ export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: n
   const result: IngestResult = { inserted: [], updated: [], touchedThreads: new Set(), mergedThreads: new Map(), bodyCompleted: [], deltas: [] };
   const messages = T(c, "messages");
   let own: Set<string> | null = null;
+  // plan 484: shares `own`'s set, and goes with it
+  let routes: RouteContext | null = null;
   c.db.tx(() => {
     const ids = messageIdAllocator(c);
     for (const msg of batch) {
@@ -823,6 +826,7 @@ export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: n
         // plan 17 (Codex review 1, #4): a draft that comes back sent (or the reverse) is your mail appearing or going
         if (existing.is_sent !== b(msg.isSent) || existing.is_draft !== b(msg.isDraft)) {
           own = null;
+          routes = null;
           for (const t of ownMailChanged(c.db, existing.id)) result.touchedThreads.add(t);
         }
         if (before !== "full" && msg.bodyState === "full") result.bodyCompleted.push(existing.id);
@@ -895,6 +899,11 @@ export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: n
           own.add(addressKey(fromEmail));
         }
         if (refs.length && (msg.isSent || own.has(addressKey(fromEmail)))) for (const t of answeredThreads(c.db, refs)) result.touchedThreads.add(t);
+        // plan 484: received mail to an address of nobody's here is evidence of a forward or an alias reaching the account
+        if (!msg.isSent && !msg.isSpam && !msg.isTrash) {
+          routes ??= { own, known: new Map() };
+          noteRouteEvidence(c, routes, msg.accountId, { fromEmail, to: msg.to, cc: msg.cc, listId: msg.listId || null, sent: false, draft: false, spam: false, trash: false, date: msg.date }, now);
+        }
       }
       if (msg.attachments !== undefined && !msg.captureUnavailable) replaceAttachments(c.db, id, msg.attachments);
       if (msg.captureUnavailable) messages.update(messages.get(id)!, { attachments_captured: 2, attachment_pending: 0 });
