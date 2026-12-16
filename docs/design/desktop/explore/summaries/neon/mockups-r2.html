@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Terno — Summary Card (Converged, Neon Round 2)</title>
+<style>
+  :root {
+    --canvas: #f3f2ee;
+    --page: #fdfdfb;
+    --ink: #201f1d;
+    --muted: #615f58;
+    --hair: rgba(32, 31, 29, 0.10);
+    --ring: rgba(32, 31, 29, 0.09);
+    --skel: rgba(32, 31, 29, 0.07);
+    --card: #f4f4f0;
+    --hover: rgba(32, 31, 29, 0.055);
+    --accent: #1f3a5f;
+    --bad: #a8401f;
+    --seg-bg: rgba(32, 31, 29, 0.055);
+    --seg-on: #fdfdfb;
+    --seg-shadow: 0 0 0 0.5px rgba(32, 31, 29, 0.09), 0 1px 1.5px rgba(0, 0, 0, 0.07);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Instrument Sans", system-ui, sans-serif;
+  }
+  [data-theme="dark"] {
+    --canvas: #161615;
+    --page: #212120;
+    --ink: #ededeb;
+    --muted: #a6a49d;
+    --hair: rgba(255, 255, 255, 0.11);
+    --ring: rgba(255, 255, 255, 0.09);
+    --skel: rgba(255, 255, 255, 0.08);
+    --card: rgba(155, 184, 234, 0.06);
+    --hover: rgba(255, 255, 255, 0.07);
+    --accent: #a8c4ef;
+    --bad: #f2967f;
+    --seg-bg: rgba(255, 255, 255, 0.08);
+    --seg-on: #343432;
+    --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--ink);
+    font: 400 14px/1.55 var(--font);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  .wrap {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 36px 28px 84px;
+  }
+
+  .top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 26px;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .sub {
+    margin: 0;
+    max-width: 74ch;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  .theme-btn {
+    border: 0;
+    background: var(--page);
+    color: var(--ink);
+    box-shadow: 0 0 0 1px var(--ring);
+    border-radius: 8px;
+    height: 32px;
+    padding: 0 12px;
+    font: 500 12.5px/1 var(--font);
+    cursor: pointer;
+  }
+  .theme-btn:hover { background: var(--hover); }
+
+  h2 {
+    margin: 48px 0 6px;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+  }
+  .section-note {
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: 13.5px;
+    max-width: 78ch;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+    gap: 22px;
+    align-items: start;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 540px), 1fr));
+    gap: 24px;
+    align-items: start;
+  }
+
+  figure { margin: 0; min-width: 0; }
+  figcaption {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 2px 9px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .tag { font-weight: 600; color: var(--ink); }
+  .tag.rec { color: var(--accent); }
+  .why {
+    margin: 9px 2px 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: var(--muted);
+  }
+
+  /* Reader pane */
+  .pane {
+    background: var(--page);
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px var(--ring);
+    padding: 20px 24px 18px;
+  }
+  .subject {
+    margin: 0 0 14px;
+    font-size: 21px;
+    line-height: 1.22;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    text-wrap: pretty;
+  }
+  .count {
+    font-weight: 400;
+    font-size: 13px;
+    color: var(--muted);
+    margin-left: 6px;
+    letter-spacing: 0;
+  }
+
+  /* What matters row (unchanged, shown for context) */
+  .wm {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 44px;
+    padding: 8px 18px;
+    border-radius: 14px;
+    background: var(--card);
+    margin-bottom: 12px;
+    font-size: 13.5px;
+  }
+  .wm i {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--page);
+    box-shadow: inset 0 0 0 1.4px color-mix(in oklab, var(--muted) 48%, transparent);
+  }
+
+  /* Whisper AI card (standard AI_HEADER + AI_PAD) */
+  .card {
+    border-radius: 14px;
+    background: var(--card);
+    margin-bottom: 18px;
+  }
+  .hdr {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 20px;
+  }
+  .ttl {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .chev {
+    width: 15px;
+    height: 15px;
+    color: var(--muted);
+  }
+  .copy-btn {
+    margin-left: auto;
+    margin-right: -6px;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    display: inline-grid;
+    place-items: center;
+  }
+  .body {
+    padding: 0 20px 16px;
+  }
+  .lead {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.58;
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+
+  svg.ic {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+
+  /* Legacy (Today) rows */
+  .old-list {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+  }
+  .old-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+    padding: 2px 0;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .old-k, .sep { color: var(--muted); }
+  .sep { margin: 0 5px; }
+  .old-x { font-weight: 500; }
+
+  /* Converged rows: one shared left edge; bullets ONLY when >= 2 */
+  .items {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+  }
+  .items li {
+    position: relative;
+    font-size: 14px;
+    line-height: 1.5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
+  }
+  .items li + li { margin-top: 6px; }
+  .items.many li::before {
+    content: "•";
+    position: absolute;
+    inset-inline-start: -12px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.75;
+  }
+  .row-text { min-width: 0; }
+  .ask { font-weight: 500; color: var(--ink); }
+  .passive { font-weight: 400; color: var(--ink); }
+  .lead-in { font-weight: 400; color: var(--muted); }
+  .when { font-weight: 400; color: var(--muted); white-space: nowrap; }
+  .late { font-weight: 500; color: var(--bad); white-space: nowrap; }
+
+  /* Quiet controls */
+  .btn-reply {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 8px;
+    margin-left: -8px;
+    border-radius: 7px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 500 13.5px/1 var(--font);
+    white-space: nowrap;
+  }
+  .btn-reply svg { color: var(--muted); }
+  .reply-foot {
+    margin-top: 8px;
+    margin-bottom: -4px;
+  }
+  .src {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  .src svg { width: 13.5px; height: 13.5px; }
+
+  /* Since segmented control */
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--seg-bg);
+    margin-bottom: 10px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 500 12px/20px var(--font);
+    padding: 2px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--seg-on);
+    color: var(--ink);
+    box-shadow: var(--seg-shadow);
+  }
+
+  /* Message stub below card */
+  .msg {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .av {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--skel);
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    font-size: 10.5px;
+    font-weight: 600;
+    flex: none;
+  }
+  .who {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .who b { font-weight: 600; font-size: 14px; margin-right: 6px; }
+  .who span, .time { font-size: 12.5px; color: var(--muted); }
+  .time { margin-left: auto; white-space: nowrap; }
+  .body-preview {
+    margin: 12px 0 0 39px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .skel {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0 0 39px;
+  }
+  .skel i {
+    display: block;
+    height: 7px;
+    border-radius: 4px;
+    background: var(--skel);
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></symbol>
+  <symbol id="reply" viewBox="0 0 24 24"><path d="M9 15 4 10l5-5"/><path d="M4 10h9a7 7 0 0 1 7 7v2"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Summary Card — Converged Recommendation</h1>
+      <p class="sub">Neon, Council Round 2. Standard <code>AI_HEADER</code> preserved; one tight prose lead; hanging bullets only at ≥ 2 items; no visible category labels (muted <em>Waiting on</em> kept, <em>Overdue</em> trailing); medium weight strictly on asks; one quiet <code>Reply</code> below the list; view-only date deduplication against subject/lead.</p>
+    </div>
+    <button class="theme-btn" type="button" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Toggle Light / Dark</button>
+  </div>
+
+  <!-- 1 · THE INVITATION -->
+  <h2>1 · Google Calendar Invitation (Owner’s Screenshot)</h2>
+  <p class="section-note">Shows the exact two-step rollout: Phase 1 fixes stored v11 cards immediately with zero prompt change, and Phase 2 (Prompt 12) surfaces the agenda and removes the fake RSVP question/Reply.</p>
+
+  <div class="grid-3">
+    <!-- TODAY -->
+    <figure>
+      <figcaption><span class="tag">Today (v11)</span><span>date 4×, jagged labels, wrong Reply</span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST) (luis@luisiacc.org)</h3>
+        <div class="wm"><i></i><span>Thursday 3:00 PM · Invited: Luisiacc LLC | Reddit Discovery Meeting</span></div>
+        <div class="card">
+          <div class="hdr">
+            <span class="ttl">Summary</span>
+            <svg class="ic chev"><use href="#chev"/></svg>
+            <button class="copy-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#copy"/></svg></button>
+          </div>
+          <div class="body">
+            <p class="lead">Tristin invited you to a 30-minute discovery meeting on Thursday 17 December at 3pm CST; the invitation includes an option to reschedule.</p>
+            <ul class="old-list">
+              <li>
+                <span><span class="old-k">Tristin asks</span><span class="sep">·</span><span class="old-x">RSVP yes, no, or maybe?</span></span>
+                <span class="btn-reply"><svg class="ic"><use href="#reply"/></svg>Reply</span>
+              </li>
+              <li>
+                <span><span class="old-k">Date</span><span class="sep">·</span><span class="old-x">Discovery meeting with Tristin Spruill, Thursday 17 December, 3–3:30pm CST</span></span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="av">TS</span>
+          <span class="who"><b>Tristin Spruill</b><span>tristin.spruill@reddit.com</span></span>
+          <span class="time">10:52 PM</span>
+        </div>
+        <p class="body-preview">Thanks for booking a meeting! Agenda: Introductions · Overview of Your Business &amp; Marketing Goals · Why Reddit. Feel free to email in advance with topics…</p>
+      </div>
+      <p class="why">Three visual voices, two different row start points, a 74-character Date row repeating the subject, and a mid-sentence Reply button on a calendar invite.</p>
+    </figure>
+
+    <!-- PHASE 1 -->
+    <figure>
+      <figcaption><span class="tag rec">Phase 1 · Card-only</span><span>same stored v11 JSON, zero eval</span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST) (luis@luisiacc.org)</h3>
+        <div class="wm"><i></i><span>Thursday 3:00 PM · Invited: Luisiacc LLC | Reddit Discovery Meeting</span></div>
+        <div class="card">
+          <div class="hdr">
+            <span class="ttl">Summary</span>
+            <svg class="ic chev"><use href="#chev"/></svg>
+            <button class="copy-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#copy"/></svg></button>
+          </div>
+          <div class="body">
+            <p class="lead">Tristin invited you to a 30-minute discovery meeting on Thursday 17 December at 3pm CST; the invitation includes an option to reschedule.</p>
+            <ul class="items">
+              <li><span class="row-text ask">RSVP yes, no, or maybe?</span></li>
+            </ul>
+            <div class="reply-foot">
+              <button class="btn-reply" type="button"><svg class="ic"><use href="#reply"/></svg>Reply</button>
+            </div>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="av">TS</span>
+          <span class="who"><b>Tristin Spruill</b><span>tristin.spruill@reddit.com</span></span>
+          <span class="time">10:52 PM</span>
+        </div>
+        <p class="body-preview">Thanks for booking a meeting! Agenda: Introductions · Overview of Your Business &amp; Marketing Goals · Why Reddit. Feel free to email in advance with topics…</p>
+      </div>
+      <p class="why">The long <code>Date</code> row vanishes immediately because the subject already covers Dec 17, 3–3:30 PM CST (still in Copy). Prefix noise is gone; single item stays unbulleted; Reply sits cleanly underneath.</p>
+    </figure>
+
+    <!-- PHASE 2 -->
+    <figure>
+      <figcaption><span class="tag rec">Phase 2 · Prompt 12</span><span>subject-aware, agenda-first, no Reply</span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST) (luis@luisiacc.org)</h3>
+        <div class="wm"><i></i><span>Thursday 3:00 PM · Invited: Luisiacc LLC | Reddit Discovery Meeting</span></div>
+        <div class="card">
+          <div class="hdr">
+            <span class="ttl">Summary</span>
+            <svg class="ic chev"><use href="#chev"/></svg>
+            <button class="copy-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#copy"/></svg></button>
+          </div>
+          <div class="body">
+            <p class="lead">Tristin Spruill at Reddit outlined the call agenda (business, marketing goals, why Reddit); you can email topics ahead or reschedule.</p>
+            <ul class="items">
+              <li><span class="row-text ask">Answer the invitation</span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="av">TS</span>
+          <span class="who"><b>Tristin Spruill</b><span>tristin.spruill@reddit.com</span></span>
+          <span class="time">10:52 PM</span>
+        </div>
+        <p class="body-preview">Thanks for booking a meeting! Agenda: Introductions · Overview of Your Business &amp; Marketing Goals · Why Reddit. Feel free to email in advance with topics…</p>
+      </div>
+      <p class="why">Zero date repetition inside the card. Lead surfaces the actual body content in 21 words. External <code>action</code> (<code>byReply: false</code>) preserves <code>summaryAsksNothing</code> while dropping the wrong Reply button.</p>
+    </figure>
+  </div>
+
+  <!-- 2 · LONG MULTI-PERSON THREAD (WITH INTERACTIVE SINCE SWITCH) -->
+  <h2>2 · Multi-Person Thread (14 Messages · Interactive <code>Since</code> Toggle)</h2>
+  <p class="section-note">Demonstrates ≥ 2 hanging bullets on one left edge, medium weight on asks only, regular weight on a standalone date and muted <em>Waiting on</em>, trailing overdue tag, named source links, and one single <code>Reply</code> below the list.</p>
+
+  <div class="grid-2">
+    <!-- TODAY -->
+    <figure>
+      <figcaption><span class="tag">Today (v11)</span><span>5 labels, 5 start edges, repeated Reply buttons</span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Spring offsite: venue and dates<span class="count">14</span></h3>
+        <div class="card">
+          <div class="hdr">
+            <span class="ttl">Summary</span>
+            <svg class="ic chev"><use href="#chev"/></svg>
+            <button class="copy-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#copy"/></svg></button>
+          </div>
+          <div class="body">
+            <div class="seg" role="group" aria-label="Summary of">
+              <button type="button" aria-pressed="false">Since Dec 14</button>
+              <button type="button" aria-pressed="true">Whole conversation</button>
+            </div>
+            <p class="lead">The offsite is set for Thursday 4 to Saturday 6 February at Casa Lirio in Valle de Bravo, and Ken approved the $18,400 budget. Priya wants the Friday workshop to be mandatory and Dan wants it optional; that is not settled. Dan said he would send you the signed venue contract.</p>
+            <ul class="old-list">
+              <li>
+                <span><span class="old-k">Overdue</span><span class="sep">·</span><span class="old-x">Send the final attendee count of 24 to Casa Lirio by Friday 11 December</span></span>
+                <span class="btn-reply"><svg class="ic"><use href="#reply"/></svg>Reply</span>
+                <span class="src">Priya · Dec 8<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+              <li>
+                <span><span class="old-k">Sofía asks</span><span class="sep">·</span><span class="old-x">Can you lead the opening session on Thursday 4 February?</span></span>
+                <span class="btn-reply"><svg class="ic"><use href="#reply"/></svg>Reply</span>
+                <span class="src">Yesterday<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+              <li>
+                <span><span class="old-k">Waiting on</span><span class="sep">·</span><span class="old-x">Dan: the signed venue contract</span></span>
+                <span class="src">Dan · Dec 10<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+              <li>
+                <span><span class="old-k">Date</span><span class="sep">·</span><span class="old-x">Offsite at Casa Lirio, Thursday 4 to Saturday 6 February</span></span>
+                <span class="src">Ken · Dec 9<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+              <li>
+                <span><span class="old-k">Decision</span><span class="sep">·</span><span class="old-x">Ken approved the $18,400 budget</span></span>
+                <span class="src">Ken · Dec 9<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="av">SM</span>
+          <span class="who"><b>Sofía Marín</b><span>to you, Priya, Dan, Ken</span></span>
+          <span class="time">Yesterday</span>
+        </div>
+        <div class="skel"><i style="width:90%"></i><i style="width:66%"></i></div>
+      </div>
+    </figure>
+
+    <!-- CONVERGED -->
+    <figure>
+      <figcaption><span class="tag rec">Converged (Phase 2)</span><span>click Since / Whole to test in-place swap</span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Spring offsite: venue and dates<span class="count">14</span></h3>
+        <div class="card">
+          <div class="hdr">
+            <span class="ttl">Summary</span>
+            <svg class="ic chev"><use href="#chev"/></svg>
+            <button class="copy-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#copy"/></svg></button>
+          </div>
+          <div class="body">
+            <div class="seg" role="group" aria-label="Summary of">
+              <button type="button" id="btn-since" aria-pressed="true" onclick="setView('since')">Since Dec 14</button>
+              <button type="button" id="btn-whole" aria-pressed="false" onclick="setView('whole')">Whole conversation</button>
+            </div>
+            <p class="lead" id="thread-lead">Sofía asked whether you can lead the Feb 4 opening session; Priya and Dan still disagree on making the Friday workshop mandatory.</p>
+            <ul class="items many" id="thread-items">
+              <li>
+                <span class="row-text ask">Can you lead the opening session on Feb 4?</span>
+                <span class="src">Sofía, Yesterday<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+              <li>
+                <span class="row-text ask">Confirm the headcount of 24 to Casa Lirio<span class="late"> · Overdue, Dec 11</span></span>
+                <span class="src">Priya, Dec 8<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+              <li>
+                <span class="row-text passive">Offsite at Casa Lirio<span class="when"> · Feb 4–6</span></span>
+                <span class="src">Ken, Dec 9<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+              <li>
+                <span class="row-text passive"><span class="lead-in">Waiting on </span>Dan: signed venue contract</span>
+                <span class="src">Dan, Dec 10<svg class="ic"><use href="#arrow"/></svg></span>
+              </li>
+            </ul>
+            <div class="reply-foot">
+              <button class="btn-reply" type="button"><svg class="ic"><use href="#reply"/></svg>Reply</button>
+            </div>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="av">SM</span>
+          <span class="who"><b>Sofía Marín</b><span>to you, Priya, Dan, Ken</span></span>
+          <span class="time">Yesterday</span>
+        </div>
+        <div class="skel"><i style="width:90%"></i><i style="width:66%"></i></div>
+      </div>
+      <p class="why">Every line shares one left edge (bullets hang in the 20 px inset). New-message rows sit first (<code>newFirst</code>); within groups, asks are <code>500</code>, standalone date &amp; <em>Waiting on</em> are <code>400</code>; Decision retired to the lead; one <code>Reply</code> below.</p>
+    </figure>
+  </div>
+
+  <!-- 3 · PERSON ASKING TWO THINGS -->
+  <h2>3 · Person Asking Two Things (Single Message)</h2>
+  <p class="section-note">Clean hanging bullets for two asks, app-formatted trailing due date (<code>by Friday</code>), zero source links on a single message, and one <code>Reply</code> below.</p>
+
+  <div class="grid-2">
+    <figure>
+      <figcaption><span class="tag">Today (v11)</span><span>two labels, two inline Replies</span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Last details for the winter catalog</h3>
+        <div class="card">
+          <div class="hdr">
+            <span class="ttl">Summary</span>
+            <svg class="ic chev"><use href="#chev"/></svg>
+            <button class="copy-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#copy"/></svg></button>
+          </div>
+          <div class="body">
+            <p class="lead">Priya reserved the last print slot at the bindery for the winter catalog and needs your cover choice and author bio before the printer locks proofs on Friday 18 December.</p>
+            <ul class="old-list">
+              <li>
+                <span><span class="old-k">Priya asks</span><span class="sep">·</span><span class="old-x">Which cover should we print, linen or paper?</span></span>
+                <span class="btn-reply"><svg class="ic"><use href="#reply"/></svg>Reply</span>
+              </li>
+              <li>
+                <span><span class="old-k">To do</span><span class="sep">·</span><span class="old-x">Send Priya the final author bio by Friday 18 December</span></span>
+                <span class="btn-reply"><svg class="ic"><use href="#reply"/></svg>Reply</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="av">PN</span>
+          <span class="who"><b>Priya Nair</b><span>priya@northpress.example</span></span>
+          <span class="time">9:14 AM</span>
+        </div>
+        <div class="skel"><i style="width:84%"></i><i style="width:60%"></i></div>
+      </div>
+    </figure>
+
+    <figure>
+      <figcaption><span class="tag rec">Converged (Phase 2)</span><span>one rail, hanging bullets, one Reply</span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Last details for the winter catalog</h3>
+        <div class="card">
+          <div class="hdr">
+            <span class="ttl">Summary</span>
+            <svg class="ic chev"><use href="#chev"/></svg>
+            <button class="copy-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#copy"/></svg></button>
+          </div>
+          <div class="body">
+            <p class="lead">Priya reserved the last print slot at the bindery.</p>
+            <ul class="items many">
+              <li><span class="row-text ask">Which cover should we print, linen or paper?</span></li>
+              <li><span class="row-text ask">Send the final author bio<span class="when"> · by Friday</span></span></li>
+            </ul>
+            <div class="reply-foot">
+              <button class="btn-reply" type="button"><svg class="ic"><use href="#reply"/></svg>Reply</button>
+            </div>
+          </div>
+        </div>
+        <div class="msg">
+          <span class="av">PN</span>
+          <span class="who"><b>Priya Nair</b><span>priya@northpress.example</span></span>
+          <span class="time">9:14 AM</span>
+        </div>
+        <div class="skel"><i style="width:84%"></i><i style="width:60%"></i></div>
+      </div>
+      <p class="why">Lead skips repeating the asks; <code>by Friday</code> is formatted at read time from <code>due: "2026-12-18"</code>; one <code>Reply</code> covers both asks cleanly.</p>
+    </figure>
+  </div>
+</div>
+
+<script>
+  const LEADS = {
+    since: "Sofía asked whether you can lead the Feb 4 opening session; Priya and Dan still disagree on making the Friday workshop mandatory.",
+    whole: "Casa Lirio is booked for the offsite on the $18,400 budget Ken approved. Priya wants the Friday workshop mandatory and Dan wants it optional; that isn’t settled."
+  };
+  function setView(mode) {
+    document.getElementById("btn-since").setAttribute("aria-pressed", String(mode === "since"));
+    document.getElementById("btn-whole").setAttribute("aria-pressed", String(mode === "whole"));
+    document.getElementById("thread-lead").textContent = LEADS[mode];
+  }
+</script>
+</body>
+</html>

@@ -157,13 +157,51 @@ export function repeatsItem(summaryText: string, itemTexts: readonly string[]): 
   });
 }
 
+/**
+ * Plan 476: a shown line, for the summary's rows: its task's words (`text`, what a to-do is matched by, plan 210) and
+ * the line as drawn (`shown`, with its day in the line's own words: "Due Thursday · …", "Thursday 3:00 PM · Invited: …"),
+ * so a row is checked against the day the reader sees, whatever the line's rules for which day that is.
+ */
+export type SaidLine = { text: string; shown: string };
+
+export const saidLine = (item: ReaderItem, now = Date.now()): SaidLine => ({ text: readerText(item), shown: readerLine(item, now) });
+
+/**
+ * Plan 476 (Codex's critique 1–2): the meaning words two texts share: not a name in both (a person's "Tristin" on two
+ * things of one day proves nothing; "Discovery Meeting" and "discovery meeting" do), never a day's or a month's name, and
+ * never a word with a digit in it (a day or a time, which the caller checks on its own).
+ */
+export function sharedMeaning(a: string, b: string, calendar: ReadonlySet<string>): number {
+  const theirs = contentWords(b, calendar);
+  return contentWords(a, calendar).filter((w) => theirs.some((x) => (!w.name || !x.name) && sameWord(w.word, x.word))).length;
+}
+
+/** Plan 476: every meaning word of `row` but its names is in `text`: the row says nothing the text doesn't. */
+export function saysNothingMore(row: string, text: string, calendar: ReadonlySet<string>): boolean {
+  const theirs = contentWords(text, calendar);
+  const ours = contentWords(row, calendar).filter((w) => !w.name);
+  return ours.length > 0 && ours.every((w) => theirs.some((x) => sameWord(w.word, x.word)));
+}
+
+/** Meaning words of a text, each marked a name when it's capitalised past the first word. */
+export function contentWords(text: string, calendar: ReadonlySet<string>): { word: string; name: boolean }[] {
+  return text
+    .split(/[^\p{L}\p{N}$€£.,]+/u)
+    .map((w) => w.replace(/[.,]+$/, ""))
+    .map((w, i) => ({ word: fold(w), name: i > 0 && /^\p{Lu}/u.test(w) }))
+    .filter(({ word }) => word.length >= 3 && !GRAMMAR.has(word) && !/\p{N}/u.test(word) && !calendar.has(word));
+}
+
+/** Lower-cased and without accents, as every comparison here reads words. */
+export const fold = (w: string): string => w.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /** Words that aren't there for grammar, in either language, lower-cased and without accents; `noNames`, without names too. */
 function meaningWords(text: string, noNames = false): string[] {
   return text
     .split(/[^\p{L}\p{N}$€£.,]+/u)
     .map((w) => w.replace(/[.,]+$/, ""))
     .filter((w, i) => !noNames || i === 0 || !/^\p{Lu}/u.test(w))
-    .map((w) => w.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase())
+    .map(fold)
     .filter((w) => w.length >= 3 && !GRAMMAR.has(w));
 }
 

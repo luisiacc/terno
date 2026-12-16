@@ -105,15 +105,20 @@ test.describe("summaries (plan 132)", () => {
     const measure = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--read-max").trim());
     expect(measure).not.toBe("");
     expect(await page.getByTestId("summary-text").evaluate((e) => getComputedStyle(e).maxWidth)).not.toBe("none");
-    await expect(page.getByTestId("summary-item").first()).toContainText("To do");
+    // plan 476: no kind shown before the words; it's still said ("To do: …"), to a screen reader only
+    await expect(page.getByTestId("summary-item-kind").first()).toHaveText("To do: ");
+    await expect(page.getByTestId("summary-item-kind").first()).toHaveClass(/sr-only/);
     await expect(page.getByTestId("summary-item").first()).toContainText("Please send the signed contract by Friday");
     // plan 161, pass 2: a conversation of one message is that message, on screen: the item is its words, with nowhere to go
     await expect(page.getByTestId("summary-item-open")).toHaveCount(0);
     expect(await page.getByTestId("summary-item").first().evaluate((el) => el.tagName)).toBe("LI");
-    // pass 3: an Action is answered with the ordinary reply, said so: Reply, which opens it as R does
-    await expect(page.getByTestId("summary-item").first().locator("button")).toHaveCount(1);
-    await expect(page.getByTestId("summary-item").first().getByTestId("summary-item-reply")).toBeVisible();
-    await expect(page.getByTestId("summary-item-reply").first()).toHaveAccessibleName("Reply");
+    // pass 3: an Action is answered with the ordinary reply, said so: Reply, which opens it as R does. Plan 476: the
+    // to-do and the question are both answered by it, so it's said once, after the list, at the words' edge
+    await expect(page.getByTestId("summary-items")).toHaveAttribute("data-listed", "true");
+    await expect(page.getByTestId("summary-item").first().locator("button")).toHaveCount(0);
+    await expect(page.getByTestId("summary-reply")).toHaveCount(1);
+    await expect(page.getByTestId("summary-reply")).toHaveAccessibleName("Reply");
+    expect(Math.abs((await page.getByTestId("summary-reply").boundingBox())!.x + 8 - (await page.getByTestId("summary-text").boundingBox())!.x)).toBeLessThanOrEqual(1);
 
     // it stands above the conversation
     const blockBox = (await block.boundingBox())!;
@@ -153,7 +158,7 @@ test.describe("summaries (plan 132)", () => {
     await expect(page.getByTestId("quick-ai")).toHaveAccessibleName("Reply with AI");
     // plan 162 (after ai162-r03): the item's Reply is the ordinary reply, as R is: nothing in ⌘J (on real models a question
     // item is their question, and Write drafted a reply with no stance from it)
-    await page.getByTestId("summary-item-reply").first().click();
+    await page.getByTestId("summary-reply").click();
     await expect(page.getByTestId("composer")).toHaveAttribute("data-mode", "reply");
     await expect(page.getByTestId("compose-body")).toBeFocused();
     await expect(page.getByTestId("ai-row")).toHaveCount(0);
@@ -314,10 +319,11 @@ test.describe("summaries (plan 132)", () => {
     // every button keeps a 1 px border; a quiet one's is clear
     const edge = (testId: string) => page.getByTestId(testId).first().evaluate((el) => getComputedStyle(el).borderTopColor);
     // plan 162 (after ai162-r04): Reply is quiet too, told apart by its ink (two bordered Replies outweighed the summary)
-    if (await page.getByTestId("summary-item-reply").count()) {
-      expect(await edge("summary-item-reply")).toBe("rgba(0, 0, 0, 0)");
+    for (const reply of ["summary-item-reply", "summary-reply"]) {
+      if (!(await page.getByTestId(reply).count())) continue;
+      expect(await edge(reply)).toBe("rgba(0, 0, 0, 0)");
       const color = (testId: string) => page.getByTestId(testId).first().evaluate((el) => getComputedStyle(el).color);
-      expect(await color("summary-item-reply")).not.toBe(await color("summary-copy"));
+      expect(await color(reply)).not.toBe(await color("summary-copy"));
     }
     expect(await edge("summary-copy")).toBe("rgba(0, 0, 0, 0)");
     await page.setViewportSize({ width: 980, height: 600 });
@@ -431,9 +437,9 @@ test.describe("summaries (plan 132)", () => {
       expect((await page.getByTestId("summary-toggle").boundingBox())!.height).toBe(running.height);
 
       // plan 161, pass 3: the source is named for where it goes, whose message and when; its name is what it shows
-      // plan 162 (after ai162-r05): beside "Yuki asks" it says only when; its name stays whole
-      await expect(page.getByTestId("summary-item-kind")).toHaveText("Yuki asks");
-      await expect(page.getByTestId("summary-item-open")).not.toContainText("Yuki");
+      // plan 476: no "Yuki asks" before the question: the source says whose message it was, whole
+      await expect(page.getByTestId("summary-item-kind")).toHaveText("Question: ");
+      await expect(page.getByTestId("summary-item-open")).toContainText("Yuki");
       await expect(page.getByTestId("summary-item-open")).toHaveAccessibleName(/^Yuki’s message, /);
       // it unfolds and goes to the message it names, and the toolbar's button stays where it is
       await page.getByTestId("summary-item-open").click();
@@ -550,7 +556,7 @@ test.describe("summaries (plan 132)", () => {
       const block = page.getByTestId("summary-block");
       await expect(block).toHaveAttribute("data-state", "ready");
       await expect(page.getByTestId("summary-toggle")).toContainText("Resumen");
-      await expect(page.getByTestId("summary-item").first()).toContainText("Por hacer");
+      await expect(page.getByTestId("summary-item-kind").first()).toHaveText("Por hacer: ");
       await expect(page.getByTestId("action-summarize")).toHaveAttribute("aria-label", "Resumir esta conversación");
       await page.getByTestId("open-settings").click();
       await page.getByTestId("tab-ai").click();

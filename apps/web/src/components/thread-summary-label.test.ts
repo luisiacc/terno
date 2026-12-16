@@ -2,30 +2,36 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-const { dueWords, itemLabel, newFirst, offersReply, overdue } = await import("./thread-summary");
+const { dueWords, newFirst, offersReply, overdue } = await import("./thread-summary");
 
-describe("plan 279's panel, round 2: a row shows its day", () => {
+describe("plan 279's panel, round 2; plan 476: a row shows its day in the reader's line's words", () => {
+  // Wednesday 25 November 2026
   const now = new Date(2026, 10, 25, 9).getTime();
-  it("by its day for a to-do or a question, the day alone when overdue or a date, nothing when its words say it", () => {
-    expect(dueWords({ kind: "action", due: "2026-11-27", text: "Send the appendix" }, now)).toMatch(/^by Nov 27$/);
+  it("by its weekday within six days, its date further, today and tomorrow by name; a date's day alone", () => {
+    expect(dueWords({ kind: "action", due: "2026-11-27", text: "Send the appendix" }, now)).toBe("by Friday");
     expect(dueWords({ kind: "action", due: "2026-11-25", text: "Send the appendix" }, now)).toBe("by today");
-    expect(dueWords({ kind: "action", due: "2026-11-13", text: "Send the final P&L" }, now)).toMatch(/^Nov 13$/);
-    expect(dueWords({ kind: "date", due: "2026-12-01", text: "Hearing" }, now)).toMatch(/^Dec 1$/);
-    expect(dueWords({ kind: "action", due: "2026-11-27", text: "Send it by Friday 27 November" }, now)).toBeNull();
+    expect(dueWords({ kind: "question", due: "2026-11-26", text: "Can you come?" }, now)).toBe("by tomorrow");
+    expect(dueWords({ kind: "action", due: "2026-12-09", text: "Send the appendix" }, now)).toMatch(/^by Dec 9$/);
+    expect(dueWords({ kind: "date", due: "2026-12-01", text: "Hearing" }, now)).toBe("Tuesday");
+    expect(dueWords({ kind: "date", due: "2026-12-10", text: "Hearing" }, now)).toMatch(/^Dec 10$/);
     expect(dueWords({ kind: "action", text: "Send it" }, now)).toBeNull();
+  });
+  it("nothing when its words name the day as a date; a bare number isn't one (Pay $17)", () => {
+    expect(dueWords({ kind: "action", due: "2026-11-27", text: "Send it by Friday 27 November" }, now)).toBeNull();
+    expect(dueWords({ kind: "date", due: "2026-12-17", text: "Discovery meeting, Thursday 17 December, 3–3:30pm CST" }, now)).toBeNull();
+    expect(dueWords({ kind: "action", due: "2026-12-17", text: "Pay $17" }, now)).toMatch(/^by Dec 17$/);
+  });
+  it("a to-do past its day says so, with the day or alone when its words give the day (Codex's critique 5)", () => {
+    expect(dueWords({ kind: "action", due: "2026-11-13", text: "Send the final P&L" }, now)).toMatch(/^overdue, Nov 13$/);
+    expect(dueWords({ kind: "action", due: "2026-11-24", text: "Send the final P&L" }, now)).toBe("overdue, yesterday");
+    expect(dueWords({ kind: "action", due: "2026-11-13", text: "Send the P&L by 13 November" }, now)).toBe("overdue");
+    expect(overdue("2026-11-24", now)).toBe(true);
+    // a question's day passing doesn't make it overdue
+    expect(dueWords({ kind: "question", due: "2026-11-13", text: "Can you?" }, now)).toMatch(/^by Nov 13$/);
   });
 });
 
-describe("plan 279's panel: a row says when it's late, who you wait on, and offers Reply only where replying does it", () => {
-  const now = new Date(2026, 10, 25, 9).getTime();
-  it("a to-do whose day has passed is Overdue; today's or a later one isn't, nor a question", () => {
-    expect(itemLabel({ kind: "action", due: "2026-11-13" }, undefined, [], now)).toBe("Overdue");
-    expect(itemLabel({ kind: "action", due: "2026-11-25" }, undefined, [], now)).toBe("To do");
-    expect(itemLabel({ kind: "action" }, undefined, [], now)).toBe("To do");
-    expect(overdue("2026-11-24", now)).toBe(true);
-    expect(itemLabel({ kind: "question", due: "2026-11-13" }, undefined, [], now)).toBe("Question");
-    expect(itemLabel({ kind: "waiting" }, undefined, [], now)).toBe("Waiting on");
-  });
+describe("plan 279's panel: Reply only where replying does it", () => {
   it("Reply on questions and on to-dos done by replying; never on a call, a payment or what you wait on", () => {
     expect(offersReply({ kind: "question" })).toBe(true);
     expect(offersReply({ kind: "action" })).toBe(true);
@@ -42,14 +48,5 @@ describe("plan 279: with a since, rows from where it starts come first", () => {
     expect(newFirst(items, messages, 2).map((i) => i.n)).toEqual(["b", "c", "a", "d"]);
     expect(newFirst(items, messages, null).map((i) => i.n)).toEqual(["a", "b", "c", "d"]);
     expect(newFirst(items, messages, 99).map((i) => i.n)).toEqual(["a", "b", "c", "d"]);
-  });
-});
-
-describe("plan 162 (after ai162-r03): a summary item says what it is", () => {
-  const arjun = { from: { name: "Arjun Mehta", email: "arjun@acme.studio" } };
-  it("a question is the asker's, from the message it cites; never 'Question' beside an instruction", () => {
-    expect(itemLabel({ kind: "question" }, arjun as never, ["me@x.com"])).toBe("Arjun asks");
-    expect(itemLabel({ kind: "question" }, undefined, ["me@x.com"])).toBe("Question");
-    expect(itemLabel({ kind: "action" }, arjun as never, ["me@x.com"])).toBe("To do");
   });
 });

@@ -99,8 +99,61 @@ describe("the summary card", () => {
     await draw(<SummaryCardView summary={summary} messages={messages} open mine={["ana@example.com"]} />);
     expect(host.querySelector("[data-testid=summary-block]")!.className).toContain("ai-card");
     expect(host.querySelector("[data-testid=summary-text]")!.textContent).toBe(summary.summary);
-    expect(host.querySelector("[data-testid=summary-item-kind]")!.textContent).toBe("Tom asks");
+    // plan 476: no visible kind; the kind is said, and the source link names whose message it is
+    expect(host.querySelector("[data-testid=summary-item-kind]")!.textContent).toBe("Question: ");
+    expect(host.querySelector("[data-testid=summary-item-kind]")!.className).toContain("sr-only");
+    expect(host.querySelector("[data-testid=summary-item-open]")!.getAttribute("aria-label")).toMatch(/^Tom/);
     expect(text()).toContain("Can you sign by Friday?");
+    // one row: no marker, its Reply on the row
+    expect(host.querySelector("[data-testid=summary-items]")!.hasAttribute("data-listed")).toBe(false);
+    expect(host.querySelectorAll("[data-testid=summary-item-reply]").length).toBe(1);
+    expect(host.querySelector("[data-testid=summary-reply]")).toBeNull();
+  });
+
+  // plan 476: rows that say each thing once, one Reply per card
+  const day = (offset: number) => {
+    const d = new Date(Date.now() + offset * 24 * HOUR);
+    return { key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, words: new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(d) };
+  };
+  const card = (items: { kind: "action" | "question" | "date" | "waiting"; text: string; due?: string }[]) => ({
+    threadId: -3,
+    summary: "Halden agreed to the 12% renewal.",
+    items: items.map((i) => ({ ...i, messageId: -32 })),
+    provider: "anthropic" as const,
+    model: "claude-sonnet-5-5",
+    generatedAt: Date.now() - HOUR,
+  });
+  const one = [message(-32, "Ana Ruiz", "ana@example.com", Date.now() - 2 * HOUR)];
+
+  it("two answerable rows: markers, one Reply after the list, asks in medium and the rest regular", async () => {
+    await draw(<SummaryCardView summary={card([{ kind: "question", text: "Can you sign by Friday?" }, { kind: "action", text: "Send the signed contract" }, { kind: "waiting", text: "Tom: the redline" }])} messages={one} open mine={[]} />);
+    expect(host.querySelector("[data-testid=summary-items]")!.hasAttribute("data-listed")).toBe(true);
+    expect(host.querySelectorAll("[data-testid=summary-item-reply]").length).toBe(0);
+    expect(host.querySelectorAll("[data-testid=summary-reply]").length).toBe(1);
+    const words = [...host.querySelectorAll("[data-testid=summary-item-text] > span:nth-child(2)")].map((e) => e.className.includes("font-medium"));
+    expect(words).toEqual([true, true, false]);
+    // "Waiting on" stays, the one lead-in a reader sees
+    expect(host.querySelectorAll("[data-testid=summary-item-kind]")[2]!.textContent).toBe("Waiting on ");
+  });
+
+  it("a date row the line above already shows is hidden, and comes back when the line isn't shown", async () => {
+    const d = day(20);
+    const summary = card([{ kind: "date", text: "Discovery meeting with Tristin Spruill", due: d.key }]);
+    const said = [{ text: "Invited: Reddit Discovery Meeting", shown: `${d.words} 3:00 PM · Invited: Reddit Discovery Meeting` }];
+    await draw(<SummaryCardView summary={summary} messages={one} said={said} open mine={[]} />);
+    expect(host.querySelector("[data-testid=summary-items]")).toBeNull();
+    await draw(<SummaryCardView summary={summary} messages={one} said={[]} open mine={[]} />);
+    expect(host.querySelectorAll("[data-testid=summary-item]").length).toBe(1);
+  });
+
+  it("the one Reply keeps focus as it moves from after the list onto the row left (Codex's critique 11)", async () => {
+    const summary = card([{ kind: "question", text: "Can you sign by Friday?" }, { kind: "action", text: "Send Jess the script" }]);
+    await draw(<SummaryCardView summary={summary} messages={one} said={[]} open mine={[]} />);
+    act(() => host.querySelector<HTMLElement>("[data-testid=summary-reply]")!.focus());
+    // the reader's line now says the to-do: one answerable row left
+    await draw(<SummaryCardView summary={summary} messages={one} said={[{ text: "Send Jess the script", shown: "Due Friday · Send Jess the script" }]} open mine={[]} />);
+    expect(host.querySelector("[data-testid=summary-reply]")).toBeNull();
+    expect(document.activeElement).toBe(host.querySelector("[data-testid=summary-item-reply]"));
   });
 });
 

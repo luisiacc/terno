@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Terno — Summary Card Directions (Neon, Round 1)</title>
+<style>
+  :root {
+    --canvas: #f6f5f2;
+    --page: #fdfcfa;
+    --ink: #22211e;
+    --ink-2: #6b6862;
+    --ink-3: #8c8880;
+    --whisper: #f3f2ef;
+    --whisper-hover: rgba(34, 33, 30, 0.045);
+    --hairline: rgba(34, 33, 30, 0.09);
+    --border: rgba(34, 33, 30, 0.13);
+    --accent: #24385c;
+    --accent-soft: rgba(36, 56, 92, 0.09);
+    --danger: #b54534;
+    --seg-bg: rgba(34, 33, 30, 0.055);
+    --seg-active: #ffffff;
+    --seg-shadow: 0 1px 2px rgba(34, 33, 30, 0.08);
+    --badge-bg: rgba(34, 33, 30, 0.055);
+    --tag-rec-bg: rgba(36, 56, 92, 0.1);
+    --tag-rec-ink: #24385c;
+    --tag-old-bg: rgba(181, 69, 52, 0.1);
+    --tag-old-ink: #9e3828;
+    --radius-card: 14px;
+    --radius-sm: 6px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Instrument Sans", system-ui, sans-serif;
+  }
+
+  [data-theme="dark"] {
+    --canvas: #141413;
+    --page: #1c1c1a;
+    --ink: #ecebe8;
+    --ink-2: #9b9890;
+    --ink-3: #76736c;
+    --whisper: rgba(130, 162, 224, 0.065);
+    --whisper-hover: rgba(255, 255, 255, 0.06);
+    --hairline: rgba(255, 255, 255, 0.085);
+    --border: rgba(255, 255, 255, 0.12);
+    --accent: #9bb8ea;
+    --accent-soft: rgba(155, 184, 234, 0.14);
+    --danger: #e47b6a;
+    --seg-bg: rgba(255, 255, 255, 0.07);
+    --seg-active: rgba(255, 255, 255, 0.14);
+    --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --badge-bg: rgba(255, 255, 255, 0.08);
+    --tag-rec-bg: rgba(155, 184, 234, 0.16);
+    --tag-rec-ink: #b9cef2;
+    --tag-old-bg: rgba(228, 123, 106, 0.16);
+    --tag-old-ink: #f09d8f;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+    padding-bottom: 80px;
+  }
+
+  /* Page chrome */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--canvas) 88%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .topbar-inner {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  .brand span {
+    font-size: 12.5px;
+    color: var(--ink-2);
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .nav-pills {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .nav-pills a {
+    text-decoration: none;
+    color: var(--ink-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 7px;
+    transition: background 90ms ease, color 90ms ease;
+  }
+  .nav-pills a:hover {
+    background: var(--whisper-hover);
+    color: var(--ink);
+  }
+  .mode-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--page);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 90ms ease;
+  }
+  .mode-btn:hover { background: var(--whisper); }
+
+  .container {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 28px 28px 0;
+  }
+
+  /* Intro legend */
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin-bottom: 36px;
+  }
+  .legend-card {
+    background: var(--page);
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .legend-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .legend-head strong {
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .legend-card p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--badge-bg);
+    color: var(--ink-2);
+  }
+  .tag.rec { background: var(--tag-rec-bg); color: var(--tag-rec-ink); }
+  .tag.old { background: var(--tag-old-bg); color: var(--tag-old-ink); }
+
+  /* Case section */
+  .case {
+    margin-bottom: 52px;
+    scroll-margin-top: 72px;
+  }
+  .case-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .case-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  .case-sub {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 1120px) {
+    .grid-3 { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 900px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+
+  /* Reader frame (Atelier) */
+  .frame {
+    background: var(--page);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .frame-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 12px;
+    color: var(--ink-2);
+    background: color-mix(in srgb, var(--whisper) 45%, var(--page));
+  }
+  .frame-bar-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .reader {
+    padding: 20px 24px 22px;
+  }
+
+  /* Atelier reader header */
+  .acct-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--ink-2);
+    margin-bottom: 6px;
+  }
+  .acct-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    transform: rotate(45deg);
+    background: #3d89a8;
+    margin-right: 6px;
+  }
+  .subject {
+    margin: 0 0 14px;
+    font-family: var(--font-display);
+    font-size: 21px;
+    line-height: 1.24;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+  .subject.compact {
+    font-size: 19px;
+  }
+
+  /* What matters row (Whisper pill above summary) */
+  .wm-card {
+    background: var(--whisper);
+    border-radius: var(--radius-card);
+    padding: 11px 16px;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13.5px;
+    color: var(--ink);
+  }
+  .wm-tick {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border);
+    flex-shrink: 0;
+  }
+  .wm-card .muted { color: var(--ink-2); }
+
+  /* Shared Whisper summary card */
+  .whisper {
+    background: var(--whisper);
+    border-radius: var(--radius-card);
+    margin-bottom: 18px;
+  }
+
+  /* Icons */
+  .ic {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  .ic-sm { width: 13px; height: 13px; }
+
+  /* =========================================================
+     CURRENT (AS SHIPPED)
+     ========================================================= */
+  .cur-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 20px 8px;
+    font-size: 13.5px;
+  }
+  .cur-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .cur-copy {
+    color: var(--ink-2);
+    display: inline-flex;
+    padding: 4px;
+    border-radius: 6px;
+  }
+  .cur-body {
+    padding: 0 20px 16px;
+  }
+  .cur-prose {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--ink);
+  }
+  .cur-list {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .cur-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .cur-kind { color: var(--ink-2); }
+  .cur-dot { color: var(--ink-2); margin: 0 4px; }
+  .cur-val { font-weight: 500; color: var(--ink); }
+  .cur-reply {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .cur-flag {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--hairline);
+    font-size: 11.5px;
+    color: var(--tag-old-ink);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  /* =========================================================
+     DIRECTION 1: UNIFIED BULLET BRIEF
+     ========================================================= */
+  .d1-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px 6px;
+  }
+  .d1-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    letter-spacing: 0.005em;
+  }
+  .d1-body {
+    padding: 2px 18px 14px;
+  }
+  .d1-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .d1-item {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+    font-size: 13.5px;
+    line-height: 1.48;
+  }
+  .d1-item.gap-above {
+    margin-top: 4px;
+  }
+  .d1-bullet {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.4em;
+    transform: translateY(-1px);
+  }
+  .d1-bullet::before {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--ink-3);
+  }
+  .d1-item.ask .d1-bullet::before {
+    width: 5px;
+    height: 5px;
+    background: var(--ink);
+  }
+  .d1-item.wait .d1-bullet::before {
+    width: 5px;
+    height: 5px;
+    background: transparent;
+    border: 1.25px solid var(--ink-2);
+  }
+  .d1-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 12px;
+    min-width: 0;
+  }
+  .d1-text {
+    color: var(--ink);
+    min-width: 0;
+  }
+  .d1-item.ask .d1-text {
+    font-weight: 500;
+  }
+  .d1-item.wait .d1-text {
+    color: var(--ink-2);
+  }
+  .d1-item.wait .d1-who {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .d1-due {
+    font-weight: 400;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .d1-due.overdue {
+    color: var(--danger);
+    font-weight: 500;
+  }
+  .d1-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  /* Quiet action buttons (shared D1 & D2) */
+  .quiet-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    background: transparent;
+    border: 0;
+    padding: 2px 6px;
+    margin: -2px -4px -2px 0;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 90ms ease, color 90ms ease;
+    white-space: nowrap;
+  }
+  .quiet-btn:hover {
+    background: var(--whisper-hover);
+    color: var(--ink);
+  }
+  .quiet-btn.reply {
+    color: var(--ink);
+  }
+
+  /* =========================================================
+     DIRECTION 2: GIST + ALIGNED RAIL
+     ========================================================= */
+  .d2-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 18px 6px;
+  }
+  .d2-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .d2-body {
+    padding: 2px 18px 14px;
+  }
+  .d2-prose {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.54;
+    color: var(--ink);
+  }
+  .d2-rail {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline);
+    list-style: none;
+    padding-left: 0;
+    margin-bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .d2-row {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: baseline;
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .d2-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .d2-label.overdue { color: var(--danger); }
+  .d2-val {
+    font-weight: 500;
+    color: var(--ink);
+    min-width: 0;
+  }
+  .d2-row.wait .d2-val {
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+  .d2-row.wait .d2-who {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .d2-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    justify-self: end;
+    white-space: nowrap;
+  }
+  .d2-due {
+    font-size: 12px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Segmented control (Since / Whole) */
+  .seg {
+    display: inline-flex;
+    background: var(--seg-bg);
+    border-radius: 7px;
+    padding: 2px;
+    margin-bottom: 10px;
+    gap: 2px;
+  }
+  .seg button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 90ms ease, color 90ms ease;
+  }
+  .seg button.active {
+    background: var(--seg-active);
+    color: var(--ink);
+    box-shadow: var(--seg-shadow);
+  }
+
+  /* Message preview below card */
+  .msg-preview {
+    padding-top: 4px;
+  }
+  .msg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .msg-sender {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--whisper);
+    color: var(--ink-2);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .sender-meta { min-width: 0; }
+  .sender-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.3;
+  }
+  .sender-addr {
+    font-weight: 400;
+    color: var(--ink-2);
+    font-size: 12.5px;
+    margin-left: 4px;
+  }
+  .sender-to {
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .msg-time {
+    font-size: 12px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .msg-snippet {
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--ink-2);
+    margin: 0;
+    padding-left: 38px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .callout-note {
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+  .callout-note strong { color: var(--ink); font-weight: 600; }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- Reusable SVG templates via JS-free inline symbols -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="ic-chev" viewBox="0 0 16 16"><path d="M4.5 9.75 8 6.25l3.5 3.5"/></symbol>
+  <symbol id="ic-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></symbol>
+  <symbol id="ic-reply" viewBox="0 0 16 16"><path d="M6.5 4.5 3 8l3.5 3.5"/><path d="M3 8h6.5a3.5 3.5 0 0 1 3.5 3.5V12"/></symbol>
+  <symbol id="ic-arrow" viewBox="0 0 16 16"><path d="M3.5 8h9"/><path d="M8.75 4.25 12.5 8l-3.75 3.75"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <h1>Summary Card — Neon</h1>
+      <span>Council Round 1 · Atelier look · 5 realistic emails</span>
+    </div>
+    <div class="controls">
+      <nav class="nav-pills" aria-label="Jump to email">
+        <a href="#mail-1">1. Invitation</a>
+        <a href="#mail-2">2. Two asks</a>
+        <a href="#mail-3">3. Receipt</a>
+        <a href="#mail-4">4. Long thread</a>
+        <a href="#mail-5">5. Newsletter</a>
+      </nav>
+      <button class="mode-btn" id="themeBtn" type="button">Dark mode</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="legend">
+    <div class="legend-card">
+      <div class="legend-head">
+        <strong>Direction 1: Unified Bullet Brief</strong>
+        <span class="tag rec">Recommended</span>
+      </div>
+      <p>Scannable list-first brief (2–4 concise bullets, or 1 plain line for 1-fact mail). One shared left edge, zero <code>Label ·</code> prefixes, short dates (<code>Thu, Dec 17</code>), no <code>Date</code>/<code>Decision</code> rows, right-aligned quiet actions. Keeps a 1-sentence <code>summary</code> in JSON for What matters &amp; mobile.</p>
+    </div>
+    <div class="legend-card">
+      <div class="legend-head">
+        <strong>Direction 2: Gist + Aligned Rail</strong>
+        <span class="tag">Alternative</span>
+      </div>
+      <p>1–2 short prose sentences (no bullets, no date echo). When asks or waiting-on items exist, a hairline separates a strict 3-column rail: fixed muted label (<code>To do</code>, <code>Question</code>, <code>Waiting</code>), aligned text, right-aligned due date &amp; <code>Reply</code>. Zero JSON shape change.</p>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       MAIL 1: OWNER'S GOOGLE CALENDAR INVITATION (CURRENT vs D1 vs D2)
+       ========================================================= -->
+  <section class="case" id="mail-1">
+    <div class="case-header">
+      <div>
+        <h2 class="case-title">1. Google Calendar invitation (owner’s screenshot)</h2>
+        <p class="case-sub">Subject + What matters already state the event and time. Current repeats the date 4× and misses the body’s agenda.</p>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <!-- CURRENT -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Current (as shipped) <span class="tag old">4× date</span></span>
+          <span>v11</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row">
+            <span><span class="acct-dot"></span>luis@luisiacc.org</span>
+            <span>Hide follow-ups (1)</span>
+          </div>
+          <h3 class="subject compact">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST) (luis@luisiacc.org)</h3>
+          <div class="wm-card">
+            <span class="wm-tick" aria-hidden="true"></span>
+            <span>Thursday 3:00 PM <span class="muted">·</span> Invited: Luisiacc LLC | Reddit Discovery Meeting</span>
+          </div>
+
+          <div class="whisper">
+            <div class="cur-head">
+              <span class="cur-title">Summary <svg class="ic"><use href="#ic-chev"/></svg></span>
+              <span class="cur-copy"><svg class="ic"><use href="#ic-copy"/></svg></span>
+            </div>
+            <div class="cur-body">
+              <p class="cur-prose">Tristin invited you to a 30-minute discovery meeting on Thursday 17 December at 3pm CST; the invitation includes an option to reschedule.</p>
+              <ul class="cur-list">
+                <li class="cur-row">
+                  <span><span class="cur-kind">Tristin asks</span><span class="cur-dot">·</span><span class="cur-val">RSVP yes, no, or maybe?</span></span>
+                  <span class="cur-reply"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</span>
+                </li>
+                <li class="cur-row">
+                  <span><span class="cur-kind">Date</span><span class="cur-dot">·</span><span class="cur-val">Discovery meeting with Tristin Spruill, Thursday 17 December, 3–3:30pm CST</span></span>
+                </li>
+              </ul>
+              <div class="cur-flag">
+                <span>× Date repeated 4×</span>
+                <span>× 67-char Date row</span>
+                <span>× Fake RSVP ask + misleading Reply</span>
+                <span>× Missed the agenda</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">TS</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Tristin Spruill <span class="sender-addr">tristin.spruill@reddit.com</span></div>
+                  <div class="sender-to">To: luis@luisiacc.org</div>
+                </div>
+              </div>
+              <span class="msg-time">10:52 PM</span>
+            </div>
+            <p class="msg-snippet">Thanks for booking a meeting! I am excited to meet you and get to know your business. I have outlined the agenda for the call but feel free to email me in advance with any questions or anything you would like to add: Agenda: - Introductions - Overview of Your Business &amp; Marketing Goals - Why Reddit…</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- DIRECTION 1 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 1 · Unified Bullet Brief <span class="tag rec">Rec</span></span>
+          <span>v12</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row">
+            <span><span class="acct-dot"></span>luis@luisiacc.org</span>
+            <span>Hide follow-ups (1)</span>
+          </div>
+          <h3 class="subject compact">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST) (luis@luisiacc.org)</h3>
+          <div class="wm-card">
+            <span class="wm-tick" aria-hidden="true"></span>
+            <span>Thursday 3:00 PM <span class="muted">·</span> Invited: Luisiacc LLC | Reddit Discovery Meeting</span>
+          </div>
+
+          <div class="whisper">
+            <div class="d1-head">
+              <span class="d1-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d1-body">
+              <ul class="d1-list">
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Agenda: intros, your business &amp; marketing goals, and why Reddit</span></div>
+                </li>
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Tristin welcomes questions or extra topics by email beforehand</span></div>
+                </li>
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Google Meet link and phone dial-in included; can reschedule</span></div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">TS</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Tristin Spruill <span class="sender-addr">tristin.spruill@reddit.com</span></div>
+                  <div class="sender-to">To: luis@luisiacc.org</div>
+                </div>
+              </div>
+              <span class="msg-time">10:52 PM</span>
+            </div>
+            <p class="msg-snippet">Thanks for booking a meeting! I am excited to meet you and get to know your business. I have outlined the agenda for the call but feel free to email me in advance with any questions or anything you would like to add: Agenda: - Introductions - Overview of Your Business &amp; Marketing Goals - Why Reddit…</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- DIRECTION 2 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 2 · Gist + Aligned Rail</span>
+          <span>v12</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row">
+            <span><span class="acct-dot"></span>luis@luisiacc.org</span>
+            <span>Hide follow-ups (1)</span>
+          </div>
+          <h3 class="subject compact">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST) (luis@luisiacc.org)</h3>
+          <div class="wm-card">
+            <span class="wm-tick" aria-hidden="true"></span>
+            <span>Thursday 3:00 PM <span class="muted">·</span> Invited: Luisiacc LLC | Reddit Discovery Meeting</span>
+          </div>
+
+          <div class="whisper">
+            <div class="d2-head">
+              <span class="d2-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d2-body">
+              <p class="d2-prose">Tristin shared the call agenda (intros, business &amp; marketing goals, why Reddit) with a Google Meet link and reschedule option; email in advance to add topics.</p>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">TS</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Tristin Spruill <span class="sender-addr">tristin.spruill@reddit.com</span></div>
+                  <div class="sender-to">To: luis@luisiacc.org</div>
+                </div>
+              </div>
+              <span class="msg-time">10:52 PM</span>
+            </div>
+            <p class="msg-snippet">Thanks for booking a meeting! I am excited to meet you and get to know your business. I have outlined the agenda for the call but feel free to email me in advance with any questions or anything you would like to add: Agenda: - Introductions - Overview of Your Business &amp; Marketing Goals - Why Reddit…</p>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       MAIL 2: PERSON ASKING TWO THINGS
+       ========================================================= -->
+  <section class="case" id="mail-2">
+    <div class="case-header">
+      <div>
+        <h2 class="case-title">2. Person asking two things (direct reply)</h2>
+        <p class="case-sub">One outcome + one deadline-bound to-do + one direct question. Notice how both kill jagged <code>Elena asks ·</code> / <code>To do ·</code> stagger and mid-sentence <code>Reply</code> collisions.</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- D1 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 1 · Unified Bullet Brief <span class="tag rec">Rec</span></span>
+          <span>1 context bullet + 2 asks on one edge</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Re: Q1 pricing deck + partner intro</h3>
+
+          <div class="whisper">
+            <div class="d1-head">
+              <span class="d1-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d1-body">
+              <ul class="d1-list">
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Elena approved the revised pricing tiers; legal cleared the annual discount</span></div>
+                </li>
+                <li class="d1-item ask gap-above">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text">Send the final PDF for the board packet <span class="d1-due">· by Fri, Dec 18, 12 PM</span></span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn reply" type="button"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</button>
+                    </span>
+                  </div>
+                </li>
+                <li class="d1-item ask">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text">Loop Mateo (RevOps) into the partner intro, or keep it 1:1?</span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn reply" type="button"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</button>
+                    </span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">EM</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Elena Morales <span class="sender-addr">elena@northstar.co</span></div>
+                  <div class="sender-to">To: luis@luisiacc.org</div>
+                </div>
+              </div>
+              <span class="msg-time">2:14 PM</span>
+            </div>
+            <p class="msg-snippet">The updated pricing tiers look great, and legal just signed off on the annual discount language. Two quick things: can you send the final PDF before noon Friday so I can upload it to the board packet? Also, should I loop Mateo from RevOps into the partner intro or keep it 1:1?</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- D2 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 2 · Gist + Aligned Rail</span>
+          <span>Prose + hairline 3-column rail</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Re: Q1 pricing deck + partner intro</h3>
+
+          <div class="whisper">
+            <div class="d2-head">
+              <span class="d2-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d2-body">
+              <p class="d2-prose">Elena approved the revised pricing tiers and confirmed legal cleared the annual discount.</p>
+              <ul class="d2-rail">
+                <li class="d2-row">
+                  <span class="d2-label">To do</span>
+                  <span class="d2-val">Send the final PDF for the board packet</span>
+                  <span class="d2-meta">
+                    <span class="d2-due">by Fri, Dec 18 · 12 PM</span>
+                    <button class="quiet-btn reply" type="button"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</button>
+                  </span>
+                </li>
+                <li class="d2-row">
+                  <span class="d2-label">Question</span>
+                  <span class="d2-val">Loop Mateo (RevOps) into the partner intro, or keep it 1:1?</span>
+                  <span class="d2-meta">
+                    <button class="quiet-btn reply" type="button"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</button>
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">EM</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Elena Morales <span class="sender-addr">elena@northstar.co</span></div>
+                  <div class="sender-to">To: luis@luisiacc.org</div>
+                </div>
+              </div>
+              <span class="msg-time">2:14 PM</span>
+            </div>
+            <p class="msg-snippet">The updated pricing tiers look great, and legal just signed off on the annual discount language. Two quick things: can you send the final PDF before noon Friday so I can upload it to the board packet? Also, should I loop Mateo from RevOps into the partner intro or keep it 1:1?</p>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       MAIL 3: SHIPPING / RECEIPT NOTICE
+       ========================================================= -->
+  <section class="case" id="mail-3">
+    <div class="case-header">
+      <div>
+        <h2 class="case-title">3. Shipping / receipt notice</h2>
+        <p class="case-sub">No redundant <code>Date · Delivery of order #84192, Monday 21 December</code> row; doesn’t restate “order #84192 from Field Supply has shipped” from the subject.</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- D1 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 1 · Unified Bullet Brief <span class="tag rec">Rec</span></span>
+          <span>2 crisp facts, zero rows</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Your order #84192 from Field Supply has shipped</h3>
+
+          <div class="whisper">
+            <div class="d1-head">
+              <span class="d1-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d1-body">
+              <ul class="d1-list">
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Canvas Weekender (Olive) and Brass Key Clip — $186.40 (Visa ••4012)</span></div>
+                </li>
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">UPS Ground, arriving Mon, Dec 21 · no signature needed</span></div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">FS</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Field Supply <span class="sender-addr">orders@fieldsupply.com</span></div>
+                  <div class="sender-to">To: luis@luisiacc.org</div>
+                </div>
+              </div>
+              <span class="msg-time">9:18 AM</span>
+            </div>
+            <p class="msg-snippet">Good news — your order is on its way via UPS Ground (1Z999AA10123456784). Estimated delivery: Monday, December 21. No signature is required. Items: 1× Canvas Weekender (Olive), 1× Brass Key Clip. Total charged to Visa •••• 4012: $186.40.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- D2 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 2 · Gist + Aligned Rail</span>
+          <span>Single prose gist, no rail</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Your order #84192 from Field Supply has shipped</h3>
+
+          <div class="whisper">
+            <div class="d2-head">
+              <span class="d2-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d2-body">
+              <p class="d2-prose">Canvas Weekender (Olive) and Brass Key Clip ($186.40 on Visa ••4012) are in transit via UPS Ground, arriving Mon, Dec 21 with no signature required.</p>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">FS</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Field Supply <span class="sender-addr">orders@fieldsupply.com</span></div>
+                  <div class="sender-to">To: luis@luisiacc.org</div>
+                </div>
+              </div>
+              <span class="msg-time">9:18 AM</span>
+            </div>
+            <p class="msg-snippet">Good news — your order is on its way via UPS Ground (1Z999AA10123456784). Estimated delivery: Monday, December 21. No signature is required. Items: 1× Canvas Weekender (Olive), 1× Brass Key Clip. Total charged to Visa •••• 4012: $186.40.</p>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       MAIL 4: LONG MULTI-PERSON THREAD (INTERACTIVE SINCE TOGGLE)
+       ========================================================= -->
+  <section class="case" id="mail-4">
+    <div class="case-header">
+      <div>
+        <h2 class="case-title">4. Long multi-person thread (8 messages, interactive “Since” switch)</h2>
+        <p class="case-sub">Click <strong>Since Dec 14</strong> / <strong>Whole conversation</strong> below. Includes a non-reply action (<code>byReply: false</code> wire transfer), a replyable question, a <code>Waiting on</code> item, and quiet source jumps.</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- D1 -->
+      <article class="frame" data-since-scope>
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 1 · Unified Bullet Brief <span class="tag rec">Rec</span></span>
+          <span>8 messages · 2 new</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Re: Office lease renewal — 4th floor suite</h3>
+
+          <div class="whisper">
+            <div class="d1-head">
+              <span class="d1-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d1-body">
+              <div class="seg" role="group" aria-label="Summary of">
+                <button type="button" class="active" data-view="since">Since Dec 14</button>
+                <button type="button" data-view="whole">Whole conversation</button>
+              </div>
+
+              <!-- Since view -->
+              <ul class="d1-list" data-pane="since">
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Ana included 2 parking spots at $6,400/mo and moved signing from Dec 16 to Tue, Dec 22, 10 AM</span></div>
+                </li>
+                <li class="d1-item ask gap-above">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text">Confirm Tue, Dec 22 at 10 AM works for signing?</span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn reply" type="button"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</button>
+                      <button class="quiet-btn" type="button">Ana, Dec 14 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                    </span>
+                  </div>
+                </li>
+                <li class="d1-item ask">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text">Wire $2,000 security top-up <span class="d1-due">· by Fri, Dec 18</span></span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn" type="button">Ana, Dec 14 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                    </span>
+                  </div>
+                </li>
+                <li class="d1-item wait">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text"><span class="d1-who">Waiting on Priya:</span> updated insurance certificate</span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn" type="button">Priya, Dec 11 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                    </span>
+                  </div>
+                </li>
+              </ul>
+
+              <!-- Whole view -->
+              <ul class="d1-list hidden" data-pane="whole">
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">2-year renewal agreed at $6,400/mo with 2 parking spots (approved by Marcus)</span></div>
+                </li>
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Signing moved from Dec 16 to Tue, Dec 22, 10 AM at Ana’s office; waits on Priya’s COI</span></div>
+                </li>
+                <li class="d1-item ask gap-above">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text">Confirm Tue, Dec 22 at 10 AM works for signing?</span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn reply" type="button"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</button>
+                      <button class="quiet-btn" type="button">Ana, Dec 14 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                    </span>
+                  </div>
+                </li>
+                <li class="d1-item ask">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text">Wire $2,000 security top-up <span class="d1-due">· by Fri, Dec 18</span></span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn" type="button">Ana, Dec 14 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                    </span>
+                  </div>
+                </li>
+                <li class="d1-item wait">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line">
+                    <span class="d1-text"><span class="d1-who">Waiting on Priya:</span> updated insurance certificate</span>
+                    <span class="d1-actions">
+                      <button class="quiet-btn" type="button">Priya, Dec 11 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                    </span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">AR</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Ana Ruiz <span class="sender-addr">ana@meridianprop.com</span></div>
+                  <div class="sender-to">To: You · Cc: Marcus Chen, Priya Patel · 8 messages</div>
+                </div>
+              </div>
+              <span class="msg-time">Dec 14, 4:40 PM</span>
+            </div>
+            <p class="msg-snippet">We can include both parking spots at $6,400/mo. Our attorney had to shift the 16th — can we sign on Tuesday Dec 22 at 10am at my office instead? Please wire the $2,000 deposit top-up by Friday the 18th.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- D2 -->
+      <article class="frame" data-since-scope>
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 2 · Gist + Aligned Rail</span>
+          <span>8 messages · 2 new</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Re: Office lease renewal — 4th floor suite</h3>
+
+          <div class="whisper">
+            <div class="d2-head">
+              <span class="d2-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d2-body">
+              <div class="seg" role="group" aria-label="Summary of">
+                <button type="button" class="active" data-view="since">Since Dec 14</button>
+                <button type="button" data-view="whole">Whole conversation</button>
+              </div>
+
+              <p class="d2-prose" data-pane="since">Ana agreed to include 2 parking spots at $6,400/mo and moved lease signing from Dec 16 to Tue, Dec 22, 10 AM.</p>
+              <p class="d2-prose hidden" data-pane="whole">Marcus approved the 2-year renewal at $6,400/mo once Ana included 2 parking spots. Signing moved to Tue, Dec 22, 10 AM at Ana’s office and still waits on Priya’s insurance certificate.</p>
+
+              <ul class="d2-rail">
+                <li class="d2-row">
+                  <span class="d2-label">Question</span>
+                  <span class="d2-val">Confirm Tue, Dec 22 at 10 AM works for signing?</span>
+                  <span class="d2-meta">
+                    <button class="quiet-btn reply" type="button"><svg class="ic ic-sm"><use href="#ic-reply"/></svg> Reply</button>
+                    <button class="quiet-btn" type="button">Dec 14 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                  </span>
+                </li>
+                <li class="d2-row">
+                  <span class="d2-label">To do</span>
+                  <span class="d2-val">Wire $2,000 security top-up</span>
+                  <span class="d2-meta">
+                    <span class="d2-due">by Fri, Dec 18</span>
+                    <button class="quiet-btn" type="button">Ana, Dec 14 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                  </span>
+                </li>
+                <li class="d2-row wait">
+                  <span class="d2-label">Waiting</span>
+                  <span class="d2-val"><span class="d2-who">Priya:</span> updated insurance certificate</span>
+                  <span class="d2-meta">
+                    <button class="quiet-btn" type="button">Priya, Dec 11 <svg class="ic ic-sm"><use href="#ic-arrow"/></svg></button>
+                  </span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="msg-preview">
+            <div class="msg-head">
+              <div class="msg-sender">
+                <span class="avatar">AR</span>
+                <div class="sender-meta">
+                  <div class="sender-name">Ana Ruiz <span class="sender-addr">ana@meridianprop.com</span></div>
+                  <div class="sender-to">To: You · Cc: Marcus Chen, Priya Patel · 8 messages</div>
+                </div>
+              </div>
+              <span class="msg-time">Dec 14, 4:40 PM</span>
+            </div>
+            <p class="msg-snippet">We can include both parking spots at $6,400/mo. Our attorney had to shift the 16th — can we sign on Tuesday Dec 22 at 10am at my office instead? Please wire the $2,000 deposit top-up by Friday the 18th.</p>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       MAIL 5: NEWSLETTER / MULTI-TOPIC UPDATE
+       ========================================================= -->
+  <section class="case" id="mail-5">
+    <div class="case-header">
+      <div>
+        <h2 class="case-title">5. Multi-topic newsletter (no asks)</h2>
+        <p class="case-sub">Where list items earn their keep: three distinct topics read cleanly as bullets in Direction 1 vs. semicolon-packed prose in Direction 2.</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- D1 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 1 · Unified Bullet Brief <span class="tag rec">Rec</span></span>
+          <span>3 scannable topics</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Cloudflare Developers Weekly — Dec 15</h3>
+
+          <div class="whisper">
+            <div class="d1-head">
+              <span class="d1-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d1-body">
+              <ul class="d1-list">
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">D1 read replicas are generally available across all paid Workers plans</span></div>
+                </li>
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Wrangler 4.12 adds local Durable Object SQLite inspection and faster reloads</span></div>
+                </li>
+                <li class="d1-item">
+                  <span class="d1-bullet" aria-hidden="true"></span>
+                  <div class="d1-line"><span class="d1-text">Legacy Node compatibility flag v1 deprecates Mar 31, 2027</span></div>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- D2 -->
+      <article class="frame">
+        <div class="frame-bar">
+          <span class="frame-bar-label">Direction 2 · Gist + Aligned Rail</span>
+          <span>Compressed prose</span>
+        </div>
+        <div class="reader">
+          <div class="acct-row"><span><span class="acct-dot"></span>luis@luisiacc.org</span></div>
+          <h3 class="subject">Cloudflare Developers Weekly — Dec 15</h3>
+
+          <div class="whisper">
+            <div class="d2-head">
+              <span class="d2-title">Summary <svg class="ic ic-sm"><use href="#ic-chev"/></svg></span>
+              <button class="quiet-btn" type="button" aria-label="Copy summary"><svg class="ic"><use href="#ic-copy"/></svg></button>
+            </div>
+            <div class="d2-body">
+              <p class="d2-prose">D1 read replicas are now GA on paid Workers plans, Wrangler 4.12 adds local Durable Object SQLite inspection, and legacy Node compat flag v1 deprecates Mar 31, 2027.</p>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <p class="callout-note">
+      <strong>1-fact fallback in Direction 1:</strong> When an email only has one short point (e.g. <em>“Laura confirmed she received October’s invoice for 9,500 MXN.”</em>), <code>points</code> is empty and Direction 1 renders that single sentence with no bullet dot — never a forced 1-item list.
+    </p>
+  </section>
+</main>
+
+<script>
+  const btn = document.getElementById("themeBtn");
+  btn.addEventListener("click", () => {
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "" : "dark");
+    btn.textContent = dark ? "Dark mode" : "Light mode";
+  });
+
+  document.querySelectorAll("[data-since-scope]").forEach((scope) => {
+    const buttons = scope.querySelectorAll(".seg button");
+    const panes = scope.querySelectorAll("[data-pane]");
+    buttons.forEach((b) => {
+      b.addEventListener("click", () => {
+        const view = b.getAttribute("data-view");
+        buttons.forEach((x) => x.classList.toggle("active", x === b));
+        panes.forEach((p) => p.classList.toggle("hidden", p.getAttribute("data-pane") !== view));
+      });
+    });
+  });
+</script>
+</body>
+</html>

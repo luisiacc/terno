@@ -94,7 +94,7 @@ import DigestPage from "./digest-page";
 import ReplyReady, { replyAllTo } from "./reply-ready";
 import ThreadFollowups, { useFollowupCards } from "./thread-followups";
 import ThreadItems, { readerItemCount, useReaderItems, type ReaderModel } from "./thread-items";
-import { readerText } from "~/lib/reader-items";
+import { saidLine } from "~/lib/reader-items";
 import ThreadSummary from "./thread-summary";
 
 
@@ -1350,7 +1350,7 @@ function Thread({ detail, account, cats, summaryShown }: { detail: ThreadDetail;
         <ReaderHeader detail={detail} account={account} cats={cats} fold={fold} followups={followups} />
         {items.shown && <ThreadItems detail={detail} items={items} />}
         {items.shown && <ThreadFollowups detail={detail} cards={cards} />}
-        {summaryShown && <ThreadSummary detail={detail} said={shownItems.map(readerText)} />}
+        {summaryShown && <ThreadSummary detail={detail} said={shownItems.map((i) => saidLine(i))} />}
         <ThreadAttachments messages={detail.messages} />
         <Conversation threadId={detail.thread.id} messages={detail.messages} fold={fold} icons={iconsFor(detail.thread)} people={detail.thread.person === true} headless={cardHeader} />
         {/* plan 182: what was just sent from here, where its copy will be, through its Undo window */}

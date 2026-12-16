@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summary card: Fable, round 1</title>
+<style>
+  :root {
+    --page: #f1f0ec; --bg: #fdfdfb; --ink: #201f1d; --muted: #615f58;
+    --hair: rgb(32 31 29 / .11); --ring: rgb(32 31 29 / .09); --skel: rgb(32 31 29 / .07);
+    --card: #f4f4f1; --hover: rgb(32 31 29 / .06); --navy: #1f3a5f; --bad: #a8401f; --mark: #d63a3a;
+    --seg: #fdfdfb;
+  }
+  [data-theme="dark"] {
+    --page: #191919; --bg: #242424; --ink: #ededed; --muted: #aaaaaa;
+    --hair: rgb(255 255 255 / .13); --ring: rgb(255 255 255 / .09); --skel: rgb(255 255 255 / .08);
+    --card: rgb(237 237 237 / .05); --hover: rgb(255 255 255 / .08); --navy: #b9cdea; --bad: #ff9c85; --mark: #ff6b6b;
+    --seg: #3a3a3a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 400 14px/22px "Instrument Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
+  .doc { max-width: 1420px; margin: 0 auto; padding: 44px 32px 96px; }
+  h1 { font: 600 28px/1.15 inherit; font-family: inherit; letter-spacing: -.02em; margin: 0 0 10px; }
+  h2 { font: 600 19px/1.25 inherit; font-family: inherit; letter-spacing: -.012em; margin: 64px 0 6px; }
+  .intro, .note { color: var(--muted); max-width: 78ch; margin: 0 0 6px; }
+  .note b, .intro b { color: var(--ink); font-weight: 600; }
+  .toggle { float: right; margin: 2px 0 0 24px; font: 500 12.5px/1 inherit; font-family: inherit; color: var(--ink); background: var(--bg); border: 0; box-shadow: 0 0 0 1px var(--ring); border-radius: 8px; height: 30px; padding: 0 11px; cursor: pointer; }
+  .key { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 18px 0 0; color: var(--muted); font-size: 13px; }
+  .key span { display: inline-flex; align-items: center; gap: 7px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 540px), 1fr)); gap: 30px 26px; margin-top: 22px; align-items: start; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { display: flex; align-items: baseline; gap: 9px; margin: 0 2px 9px; font-size: 12.5px; color: var(--muted); }
+  .tag { font-weight: 600; color: var(--ink); }
+  .tag.rec { color: var(--navy); }
+  .h { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .why { margin: 9px 2px 0; font-size: 12.5px; line-height: 18px; color: var(--muted); max-width: 70ch; }
+
+  /* the reader's pane */
+  .pane { background: var(--bg); border-radius: 14px; box-shadow: 0 0 0 1px var(--ring); padding: 22px 28px 20px; max-width: 696px; }
+  .pane.narrow { max-width: 420px; padding: 20px 20px 18px; }
+  .subject { font: 600 22px/1.2 inherit; font-family: inherit; letter-spacing: -.012em; margin: 0 0 14px; text-wrap: pretty; }
+  .count { color: var(--muted); font: 400 13px/1 inherit; font-family: inherit; letter-spacing: 0; margin-left: 6px; }
+
+  /* the reader's own line (What matters): out of scope, drawn as it is */
+  .wm { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 8px 20px; border-radius: 16px; background: var(--card); margin-bottom: 12px; }
+  .wm i { flex: none; width: 17px; height: 17px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--muted) 50%, transparent); }
+
+  /* the AI card, Whisper: no edge, a breath of fill */
+  .card { position: relative; border-radius: 16px; background: var(--card); margin-bottom: 20px; }
+  .card p { margin: 0; text-wrap: pretty; }
+  svg.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .ttl { font-weight: 600; }
+  .tool { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--muted); }
+  .btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; margin-left: -8px; border-radius: 7px; font-weight: 500; font-size: 13.5px; white-space: nowrap; }
+  .src { display: inline-flex; align-items: center; gap: 4px; height: 26px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .src svg { width: 13px; height: 13px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+
+  /* today's card */
+  .hdr { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 20px; }
+  .hdr .chev { color: var(--muted); width: 14px; height: 14px; }
+  .hdr .tools { margin-left: auto; margin-right: -7px; display: flex; }
+  .now .body { padding: 0 20px 16px; }
+  .now .body p { line-height: 23px; }
+  .now ul { margin-top: 8px; }
+  .now li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; padding: 2px 0; }
+  .now li > span:first-child { min-width: 0; }
+  .k, .sep { color: var(--muted); }
+  .sep { margin: 0 6px; }
+  .now .x, .now .ttl { font-weight: 500; }
+  .now .btn { margin-left: -8px; }
+
+  /* A · Say it once */
+  .a { padding: 12px 20px 13px; }
+  .a .tools { position: absolute; top: 7px; right: 11px; display: flex; }
+  .a .lead { padding-right: 52px; }
+  .a .lead .ttl { margin-right: 9px; }
+  .a ul { margin-top: 7px; }
+  .a li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; padding: 2px 0; min-height: 26px; }
+  .a li > span:first-child { min-width: 0; }
+  .a .ask .x { font-weight: 500; }
+  .a .when, .a .lead-in { color: var(--muted); }
+  .a .when { white-space: nowrap; }
+  .a .late { color: var(--bad); }
+  .a.closed { padding: 11px 20px; }
+  .a.since { padding-top: 9px; }
+  .a.since .top { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-bottom: 5px; padding-right: 60px; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--hover); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--muted); }
+  .seg span { padding: 0 9px; border-radius: 6px; }
+  .seg .on { background: var(--seg); color: var(--ink); box-shadow: 0 0 0 .5px var(--ring), 0 1px 1.5px rgb(0 0 0 / .07); }
+
+  /* B · The list */
+  .b ul { padding: 0 20px 6px; }
+  .b li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 18px; min-height: 38px; padding: 7px 0; border-top: 1px solid var(--hair); }
+  .b li > span:first-child { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; min-width: 0; }
+  .b .ask .x { font-weight: 500; }
+  .b .ttl { font-weight: 500; }
+  .b .meta { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .b .lead-in { color: var(--muted); }
+
+  /* the mail under the card, as a stub */
+  .msg { display: flex; align-items: center; gap: 12px; }
+  .av { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--skel); color: var(--muted); font: 600 10.5px/1 inherit; font-family: inherit; }
+  .who { min-width: 0; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who b { font-weight: 600; font-size: 14.5px; margin-right: 7px; }
+  .who span, .time { color: var(--muted); font-size: 13px; }
+  .time { margin-left: auto; white-space: nowrap; }
+  .skel { display: grid; gap: 9px; margin: 14px 0 0 40px; }
+  .skel i { height: 8px; border-radius: 4px; background: var(--skel); }
+
+  /* a date said again, counted (annotation only) */
+  .n { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 4px; border-radius: 50%; background: var(--mark); color: #fff; font: 700 9.5px/1 -apple-system, system-ui, sans-serif; letter-spacing: 0; vertical-align: 2px; }
+  .subject .n { vertical-align: 5px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="reply" viewBox="0 0 24 24"><path d="M9 15 4 10l5-5"/><path d="M4 10h9a7 7 0 0 1 7 7v2"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></symbol>
+  <symbol id="go" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+</svg>
+
+<div class="doc">
+  <button class="toggle" type="button" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+  <h1>The reader’s Summary card</h1>
+  <p class="intro">Fable, council round 1. Two directions, drawn on six mails in the Atelier look. <b>A · Say it once</b> keeps one sentence and shows only the rows the page doesn’t already say. <b>B · The list</b> is the owner’s question taken all the way: no paragraph, every point a line. The rules and costs are in <code>proposal.md</code>.</p>
+  <div class="key">
+    <span><b class="tag">Today</b> the card as it ships (prompt 11)</span>
+    <span><b class="tag rec">A</b> recommended</span>
+    <span><b class="tag rec">B</b> the alternative</span>
+    <span><span class="n" style="margin:0">1</span> each time the same date is on screen (annotation, not UI)</span>
+    <span>px = the card’s height in this window</span>
+  </div>
+
+  <!-- 1 ─────────────────────────────────────────────────────────── -->
+  <h2>1 · The invitation (the owner’s screenshot)</h2>
+  <p class="note">One short message from Google Calendar. The subject and the line above the card already carry the day and the time; today’s card says them twice more.</p>
+  <div class="grid">
+
+    <figure>
+      <figcaption><span class="tag">Today</span><span>the date, four times</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST)<span class="n">1</span> (luis@luisiacc.org)</h3>
+        <div class="wm"><i></i><span>Thursday 3:00 PM<span class="n">2</span> · Invited: Luisiacc LLC | Reddit Discovery Meeting</span></div>
+        <div class="card now">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <div class="body">
+            <p>Tristin invited you to a 30-minute discovery meeting on Thursday 17 December at 3pm CST<span class="n">3</span>; the invitation includes an option to reschedule.</p>
+            <ul>
+              <li><span><span class="k">Tristin asks</span><span class="sep">·</span><span class="x">RSVP yes, no, or maybe?</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></li>
+              <li><span><span class="k">Date</span><span class="sep">·</span><span class="x">Discovery meeting with Tristin Spruill, Thursday 17 December, 3–3:30pm CST<span class="n">4</span></span></span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg"><span class="av">TS</span><span class="who"><b>Tristin Spruill</b><span>tristin.spruill@reddit.com</span></span><span class="time">10:52 PM</span></div>
+        <div class="skel"><i style="width:92%"></i><i style="width:78%"></i><i style="width:55%"></i></div>
+      </div>
+      <p class="why">Three voices in one small box: a paragraph, muted labels with a dot, and rows set heavier than the paragraph they repeat. “Date ·” starts with a name, not a date. Nobody wrote “RSVP yes, no, or maybe?”, and Reply is not how a calendar invitation is answered.</p>
+    </figure>
+
+    <figure>
+      <figcaption><span class="tag rec">A · step 1</span><span>the card alone, today’s stored words, no prompt change</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST)<span class="n">1</span> (luis@luisiacc.org)</h3>
+        <div class="wm"><i></i><span>Thursday 3:00 PM<span class="n">2</span> · Invited: Luisiacc LLC | Reddit Discovery Meeting</span></div>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Tristin invited you to a 30-minute discovery meeting on Thursday 17 December at 3pm CST<span class="n">3</span>; the invitation includes an option to reschedule.</p>
+          <ul>
+            <li class="ask"><span class="x">RSVP yes, no, or maybe?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">TS</span><span class="who"><b>Tristin Spruill</b><span>tristin.spruill@reddit.com</span></span><span class="time">10:52 PM</span></div>
+        <div class="skel"><i style="width:92%"></i><i style="width:78%"></i><i style="width:55%"></i></div>
+      </div>
+      <p class="why">The Date row is gone because the line above already shows that day. The title runs into the sentence, so the 44 px header row is gone too. The one sender needs no “Tristin asks ·”. The words are still prompt 11’s.</p>
+    </figure>
+
+    <figure>
+      <figcaption><span class="tag rec">A · step 2</span><span>with prompt 12</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST)<span class="n">1</span> (luis@luisiacc.org)</h3>
+        <div class="wm"><i></i><span>Thursday 3:00 PM<span class="n">2</span> · Invited: Luisiacc LLC | Reddit Discovery Meeting</span></div>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Tristin Spruill at Reddit booked a 30-minute discovery call to go over your business, your marketing goals and why Reddit.</p>
+          <ul>
+            <li class="ask"><span class="x">Answer the invitation</span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">TS</span><span class="who"><b>Tristin Spruill</b><span>tristin.spruill@reddit.com</span></span><span class="time">10:52 PM</span></div>
+        <div class="skel"><i style="width:92%"></i><i style="width:78%"></i><i style="width:55%"></i></div>
+      </div>
+      <p class="why">The sentence says what the subject doesn’t: who, how long, what for. The day lives in its row, and the row is hidden while the line above shows it. The answer is a to-do done in the message, so it offers no Reply.</p>
+    </figure>
+
+    <figure>
+      <figcaption><span class="tag rec">B</span><span>the list</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Invitation: Luisiacc LLC| Reddit | Discovery Meeting @ Thu Dec 17, 2026 3pm - 3:30pm (CST)<span class="n">1</span> (luis@luisiacc.org)</h3>
+        <div class="wm"><i></i><span>Thursday 3:00 PM<span class="n">2</span> · Invited: Luisiacc LLC | Reddit Discovery Meeting</span></div>
+        <div class="card b">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <ul>
+            <li><span><span class="x">30-minute discovery call with Tristin Spruill, Reddit</span></span></li>
+            <li><span><span class="x">Agenda: introductions, your business and marketing goals, why Reddit</span></span></li>
+            <li class="ask"><span><span class="x">Answer the invitation</span></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">TS</span><span class="who"><b>Tristin Spruill</b><span>tristin.spruill@reddit.com</span></span><span class="time">10:52 PM</span></div>
+        <div class="skel"><i style="width:92%"></i><i style="width:78%"></i><i style="width:55%"></i></div>
+      </div>
+      <p class="why">Each point is a line of at most twelve words; the heavier line is the one that is yours. On a one-message mail the list is three rules and a header for what A says in two lines.</p>
+    </figure>
+  </div>
+
+  <!-- 2 ─────────────────────────────────────────────────────────── -->
+  <h2>2 · A person asking two things</h2>
+  <p class="note">Three messages with Maya; the newest asks for a signature by Friday and offers a new kickoff time.</p>
+  <div class="grid">
+    <figure>
+      <figcaption><span class="tag">Today</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Kickoff and the SOW<span class="count">3</span></h3>
+        <div class="card now">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <div class="body">
+            <p>Maya says legal signed off on the SOW at a fixed $14,500. She proposes moving the kickoff from Thursday 7 January to Monday 11 January at 10 because Dev is out that week.</p>
+            <ul>
+              <li><span><span class="k">To do</span><span class="sep">·</span><span class="x">Sign the SOW and send it back by Friday 18 December</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Maya Okafor · Today, 9:12 AM<svg class="i"><use href="#go"/></svg></span></li>
+              <li><span><span class="k">Maya asks</span><span class="sep">·</span><span class="x">Would Monday 11 January at 10 work for the kickoff instead of the 7th?</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Today, 9:12 AM<svg class="i"><use href="#go"/></svg></span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg"><span class="av">MO</span><span class="who"><b>Maya Okafor</b><span>maya@marlowfinch.example</span></span><span class="time">9:12 AM</span></div>
+        <div class="skel"><i style="width:88%"></i><i style="width:94%"></i><i style="width:40%"></i></div>
+      </div>
+      <p class="why">The labels have different widths, so the two asks start at different places. Both rows point to the same message, the one open right under the card.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">A</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Kickoff and the SOW<span class="count">3</span></h3>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Legal signed off on the SOW at a fixed $14,500, and Maya wants the kickoff four days later because Dev is out.</p>
+          <ul>
+            <li class="ask"><span><span class="x">Sign the SOW and send it back</span><span class="when"> · by Friday</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></li>
+            <li class="ask"><span class="x">Would Monday, Jan 11 at 10 work for the kickoff instead of the 7th?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">MO</span><span class="who"><b>Maya Okafor</b><span>maya@marlowfinch.example</span></span><span class="time">9:12 AM</span></div>
+        <div class="skel"><i style="width:88%"></i><i style="width:94%"></i><i style="width:40%"></i></div>
+      </div>
+      <p class="why">One left edge. A question reads as a question and a to-do as an instruction, so neither needs a label. “by Friday” is printed by the app from the row’s day, in the voice of the line above the card. No source link: both come from the newest message.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">B</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Kickoff and the SOW<span class="count">3</span></h3>
+        <div class="card b">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <ul>
+            <li><span><span class="x">Legal signed off on the SOW, fixed at $14,500</span></span></li>
+            <li><span><span class="x">Maya wants the kickoff on Jan 11 instead of Jan 7; Dev is out</span></span></li>
+            <li class="ask"><span><span class="x">Sign the SOW and send it back</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></span><span class="meta">by Friday</span></li>
+            <li class="ask"><span><span class="x">Would Monday, Jan 11 at 10 work for the kickoff?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">MO</span><span class="who"><b>Maya Okafor</b><span>maya@marlowfinch.example</span></span><span class="time">9:12 AM</span></div>
+        <div class="skel"><i style="width:88%"></i><i style="width:94%"></i><i style="width:40%"></i></div>
+      </div>
+      <p class="why">The second point and the last line say the same move twice: without a sentence, the state and the question it leads to sit apart.</p>
+    </figure>
+  </div>
+
+  <!-- 3 ─────────────────────────────────────────────────────────── -->
+  <h2>3 · A shipping notice</h2>
+  <p class="note">Nothing is asked. The reader wants what, how much and when.</p>
+  <div class="grid">
+    <figure>
+      <figcaption><span class="tag">Today</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Your order is on its way (#HP-48213)</h3>
+        <div class="card now">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <div class="body">
+            <p>Harbor &amp; Pine shipped order #HP-48213, a linen duvet cover and two pillowcases for $186.40, with UPS; delivery is expected between Thursday 17 December and Friday 18 December.</p>
+            <ul>
+              <li><span><span class="k">Date</span><span class="sep">·</span><span class="x">Delivery of order #HP-48213, Thursday 17 to Friday 18 December</span></span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg"><span class="av">HP</span><span class="who"><b>Harbor &amp; Pine</b><span>orders@harborandpine.example</span></span><span class="time">Yesterday</span></div>
+        <div class="skel"><i style="width:70%"></i><i style="width:86%"></i><i style="width:48%"></i></div>
+      </div>
+      <p class="why">The row is the sentence’s second half again, set heavier. The order number is in the subject, the sentence and the row.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">A</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Your order is on its way (#HP-48213)</h3>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Your linen duvet cover and two pillowcases ($186.40) shipped with UPS and should arrive on Dec 17 or 18.</p>
+        </div>
+        <div class="msg"><span class="av">HP</span><span class="who"><b>Harbor &amp; Pine</b><span>orders@harborandpine.example</span></span><span class="time">Yesterday</span></div>
+        <div class="skel"><i style="width:70%"></i><i style="width:86%"></i><i style="width:48%"></i></div>
+      </div>
+      <p class="why">A delivery window is news, not something to keep, so it stays in the sentence and gets no row. If the model sends the row anyway, the card hides it: the sentence already names its day.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">B</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Your order is on its way (#HP-48213)</h3>
+        <div class="card b">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <ul>
+            <li><span><span class="x">Linen duvet cover and two pillowcases shipped with UPS</span></span><span class="meta">$186.40</span></li>
+            <li><span><span class="x">Delivery</span></span><span class="meta">Thursday – Friday</span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">HP</span><span class="who"><b>Harbor &amp; Pine</b><span>orders@harborandpine.example</span></span><span class="time">Yesterday</span></div>
+        <div class="skel"><i style="width:70%"></i><i style="width:86%"></i><i style="width:48%"></i></div>
+      </div>
+      <p class="why">The right column suits a receipt: amounts and days line up. This is B at its best.</p>
+    </figure>
+  </div>
+
+  <!-- 4 ─────────────────────────────────────────────────────────── -->
+  <h2>4 · A long thread with several people</h2>
+  <p class="note">Fourteen messages between Priya, Dan, Sofía, Ken and you about the spring offsite. One thing settled, one still argued, two asks of you, one thing owed to you.</p>
+  <div class="grid">
+    <figure>
+      <figcaption><span class="tag">Today</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Spring offsite: venue and dates<span class="count">14</span></h3>
+        <div class="card now">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <div class="body">
+            <p>The offsite is set for Thursday 4 to Saturday 6 February at Casa Lirio in Valle de Bravo, and Ken approved the $18,400 budget. Priya wants the Friday workshop to be mandatory and Dan wants it optional; that is not settled. Dan said he would send you the signed venue contract.</p>
+            <ul>
+              <li><span><span class="k">To do</span><span class="sep">·</span><span class="x">Confirm the headcount of 24 to Casa Lirio by Friday 18 December</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Priya Raman · Mon, 4:40 PM<svg class="i"><use href="#go"/></svg></span></li>
+              <li><span><span class="k">Sofía asks</span><span class="sep">·</span><span class="x">Can you lead the opening session on Thursday 4 February?</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Yesterday, 11:02 AM<svg class="i"><use href="#go"/></svg></span></li>
+              <li><span><span class="k">Waiting on</span><span class="sep">·</span><span class="x">Dan: the signed venue contract</span></span><span class="src">Dan Whitlock · Dec 10<svg class="i"><use href="#go"/></svg></span></li>
+              <li><span><span class="k">Date</span><span class="sep">·</span><span class="x">Offsite at Casa Lirio, Thursday 4 to Saturday 6 February</span></span><span class="src">Ken Abe · Dec 9<svg class="i"><use href="#go"/></svg></span></li>
+              <li><span><span class="k">Decision</span><span class="sep">·</span><span class="x">Ken approved the $18,400 budget</span></span><span class="src">Ken Abe · Dec 9<svg class="i"><use href="#go"/></svg></span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg"><span class="av">SM</span><span class="who"><b>Sofía Marín</b><span>to you, Priya, Dan, Ken</span></span><span class="time">Yesterday</span></div>
+        <div class="skel"><i style="width:90%"></i><i style="width:62%"></i></div>
+      </div>
+      <p class="why">Five labels, five starting points. The last three rows are the paragraph again. The two rows that are yours look exactly like the three that aren’t.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">A</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Spring offsite: venue and dates<span class="count">14</span></h3>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Casa Lirio is booked for the offsite on the $18,400 budget Ken approved. Priya wants the Friday workshop mandatory and Dan wants it optional; that isn’t settled.</p>
+          <ul>
+            <li class="ask"><span><span class="x">Confirm the headcount of 24 to Casa Lirio</span><span class="when"> · by Friday</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Priya · Mon<svg class="i"><use href="#go"/></svg></span></li>
+            <li class="ask"><span class="x">Can you lead the opening session on Feb 4?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Sofía · Yesterday<svg class="i"><use href="#go"/></svg></span></li>
+            <li class="fact"><span><span class="x">Offsite at Casa Lirio</span><span class="when"> · Thu, Feb 4 – Sat, Feb 6</span></span></li>
+            <li class="fact"><span><span class="lead-in">Waiting on </span><span class="x">Dan: the signed venue contract</span></span><span class="src">Dec 10<svg class="i"><use href="#go"/></svg></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">SM</span><span class="who"><b>Sofía Marín</b><span>to you, Priya, Dan, Ken</span></span><span class="time">Yesterday</span></div>
+        <div class="skel"><i style="width:90%"></i><i style="width:62%"></i></div>
+      </div>
+      <p class="why">Two sentences, allowed from four messages up. Weight means one thing: it’s on you. The asks come first, then what to keep, then what’s owed to you; the decision has no row because the sentence says it.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">B</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Spring offsite: venue and dates<span class="count">14</span></h3>
+        <div class="card b">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <ul>
+            <li><span><span class="x">Casa Lirio is booked for the offsite</span></span><span class="meta">Thu, Feb 4 – Sat, Feb 6</span></li>
+            <li><span><span class="x">Ken approved the $18,400 budget</span></span></li>
+            <li><span><span class="x">Friday workshop: Priya wants it mandatory, Dan optional</span></span></li>
+            <li class="ask"><span><span class="x">Confirm the headcount of 24 to Casa Lirio</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></span><span class="meta">by Friday</span></li>
+            <li class="ask"><span><span class="x">Can you lead the opening session on Feb 4?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></span><span class="meta">Sofía</span></li>
+            <li><span><span class="x"><span class="lead-in">Waiting on </span>Dan: the signed venue contract</span></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">SM</span><span class="who"><b>Sofía Marín</b><span>to you, Priya, Dan, Ken</span></span><span class="time">Yesterday</span></div>
+        <div class="skel"><i style="width:90%"></i><i style="width:62%"></i></div>
+      </div>
+      <p class="why">Easy to scan, and the tallest of the three. Six separate claims, each one the model has to get right alone; “booked … on the budget Ken approved” is now two unconnected lines.</p>
+    </figure>
+  </div>
+
+  <!-- 5 ─────────────────────────────────────────────────────────── -->
+  <h2>5 · A newsletter</h2>
+  <p class="note">Several unrelated topics, nothing asked. This is the mail where a paragraph is hardest to read.</p>
+  <div class="grid">
+    <figure>
+      <figcaption><span class="tag">Today</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Field Notes #48: variable fonts got fast, Lisbon’s new signs, and our reader survey</h3>
+        <div class="card now">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <div class="body">
+            <p>This issue of Field Notes explains why variable fonts now load faster than static families in most browsers, walks through the new wayfinding signage on the Lisbon metro, and shares early results from the reader survey, which stays open until Sunday 20 December. It also links to three job listings and a sponsor offer for a type-design course.</p>
+          </div>
+        </div>
+        <div class="msg"><span class="av">FN</span><span class="who"><b>Field Notes</b><span>hello@fieldnotes.example</span></span><span class="time">Dec 13</span></div>
+        <div class="skel"><i style="width:82%"></i><i style="width:90%"></i><i style="width:36%"></i></div>
+      </div>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">A</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Field Notes #48: variable fonts got fast, Lisbon’s new signs, and our reader survey</h3>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Why variable fonts now load faster than static families, a teardown of the Lisbon metro’s new signs, and early survey results; the survey closes Dec 20.</p>
+        </div>
+        <div class="msg"><span class="av">FN</span><span class="who"><b>Field Notes</b><span>hello@fieldnotes.example</span></span><span class="time">Dec 13</span></div>
+        <div class="skel"><i style="width:82%"></i><i style="width:90%"></i><i style="width:36%"></i></div>
+      </div>
+      <p class="why">One sentence, 25 words. The subject already lists the topics, so the sentence adds what each piece is. Jobs and the sponsor are left out.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">B</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Field Notes #48: variable fonts got fast, Lisbon’s new signs, and our reader survey</h3>
+        <div class="card b">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <ul>
+            <li><span><span class="x">Why variable fonts now load faster than static families</span></span></li>
+            <li><span><span class="x">A teardown of the Lisbon metro’s new wayfinding signs</span></span></li>
+            <li><span><span class="x">Early results from the reader survey</span></span><span class="meta">open until Sun, Dec 20</span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">FN</span><span class="who"><b>Field Notes</b><span>hello@fieldnotes.example</span></span><span class="time">Dec 13</span></div>
+        <div class="skel"><i style="width:82%"></i><i style="width:90%"></i><i style="width:36%"></i></div>
+      </div>
+      <p class="why">Three topics, three lines: a table of contents. Also where B reads better than A.</p>
+    </figure>
+  </div>
+
+  <!-- 6 ─────────────────────────────────────────────────────────── -->
+  <h2>6 · A process with steps</h2>
+  <p class="note">Plan 241’s mail: one step is asked now, and the rest follows it.</p>
+  <div class="grid">
+    <figure>
+      <figcaption><span class="tag">Today</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Reminder: your validation form is incomplete</h3>
+        <div class="card now">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <div class="body">
+            <p>Ardent Assurance says your account was created and the validation form is still incomplete; the project covers one application (Project ID 24224). After the form, the process continues with a scan, fixes, a revalidation scan and a questionnaire.</p>
+            <ul>
+              <li><span><span class="k">To do</span><span class="sep">·</span><span class="x">Complete and submit the validation form</span></span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="msg"><span class="av">AA</span><span class="who"><b>Ardent Assurance</b><span>support@ardent-assure.example</span></span><span class="time">Dec 11</span></div>
+        <div class="skel"><i style="width:76%"></i><i style="width:92%"></i><i style="width:58%"></i></div>
+      </div>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">A</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Reminder: your validation form is incomplete</h3>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Your Ardent Assurance account is set up for one application; after the form come a scan, fixes, a second scan and a questionnaire.</p>
+          <ul>
+            <li class="ask"><span class="x">Complete and submit the validation form</span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">AA</span><span class="who"><b>Ardent Assurance</b><span>support@ardent-assure.example</span></span><span class="time">Dec 11</span></div>
+        <div class="skel"><i style="width:76%"></i><i style="width:92%"></i><i style="width:58%"></i></div>
+      </div>
+      <p class="why">The subject says the form is incomplete, so the sentence spends its words on what comes after. Plan 241’s one to-do stays as it is.</p>
+    </figure>
+    <figure>
+      <figcaption><span class="tag rec">B</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Reminder: your validation form is incomplete</h3>
+        <div class="card b">
+          <div class="hdr"><span class="ttl">Summary</span><svg class="i chev"><use href="#up"/></svg><span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span></span></div>
+          <ul>
+            <li><span><span class="x">Account set up for one application (project 24224)</span></span></li>
+            <li><span><span class="x">After the form: a scan, fixes, a second scan, a questionnaire</span></span></li>
+            <li class="ask"><span><span class="x">Complete and submit the validation form</span></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">AA</span><span class="who"><b>Ardent Assurance</b><span>support@ardent-assure.example</span></span><span class="time">Dec 11</span></div>
+        <div class="skel"><i style="width:76%"></i><i style="width:92%"></i><i style="width:58%"></i></div>
+      </div>
+    </figure>
+  </div>
+
+  <!-- A in full ─────────────────────────────────────────────────── -->
+  <h2>A · every row and state</h2>
+  <p class="note">The one grammar: <b>what</b>, then <b>when</b> in the app’s own date voice. Heavier means it’s on you. Nothing leads with a category word.</p>
+  <div class="grid">
+    <figure>
+      <figcaption><span class="tag rec">A</span><span>every kind of row at once</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Lease signing<span class="count">6</span></h3>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Ana moved the lease signing a week because the notary cancelled, and you said you’d bring the deposit.</p>
+          <ul>
+            <li class="ask"><span class="x">Can you confirm the 19th works for you?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></li>
+            <li class="ask"><span><span class="x">Send Ana a copy of your ID</span><span class="when late"> · overdue, Mar 6</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Mar 2<svg class="i"><use href="#go"/></svg></span></li>
+            <li class="ask"><span><span class="x">Bring the 2,000 MXN deposit to the signing</span><span class="when"> · by Thu, Mar 19</span></span><span class="src">You · Mar 2<svg class="i"><use href="#go"/></svg></span></li>
+            <li class="fact"><span><span class="x">Lease signing at the notary</span><span class="when"> · Thu, Mar 19 · 10 AM</span></span></li>
+            <li class="fact"><span><span class="lead-in">Waiting on </span><span class="x">Ana: the final lease draft</span></span><span class="src">Mar 4<svg class="i"><use href="#go"/></svg></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">AR</span><span class="who"><b>Ana Ruiz</b><span>ana@ruiz-studio.example</span></span><span class="time">Mar 9</span></div>
+        <div class="skel"><i style="width:84%"></i><i style="width:60%"></i></div>
+      </div>
+      <p class="why">A question, an overdue to-do, a to-do done outside the conversation (no Reply), a day to keep, something owed to you. A source link shows only when the row isn’t from the newest message.</p>
+    </figure>
+
+    <figure>
+      <figcaption><span class="tag rec">A</span><span>new mail since you read (plan 279’s switch)</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Lease signing<span class="count">6</span></h3>
+        <div class="card a since">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <div class="top"><span class="ttl">Summary</span><span class="seg"><span class="on">Since Mar 9</span><span>Whole conversation</span></span></div>
+          <p>Ana moved the signing from Thursday 12 March at 9 to Thursday 19 March at 10, same office, and asks you to confirm.</p>
+          <ul>
+            <li class="ask"><span class="x">Can you confirm the 19th works for you?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span></li>
+            <li class="ask"><span><span class="x">Bring the 2,000 MXN deposit to the signing</span><span class="when"> · by Thu, Mar 19</span></span><span class="src">You · Mar 2<svg class="i"><use href="#go"/></svg></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">AR</span><span class="who"><b>Ana Ruiz</b><span>ana@ruiz-studio.example</span></span><span class="time">Mar 9</span></div>
+        <div class="skel"><i style="width:84%"></i><i style="width:60%"></i></div>
+      </div>
+      <p class="why">With a switch the title takes its own line and the switch sits beside it. The since keeps its dates: a move is from a day to a day. The signing’s row is hidden here because the sentence names the 19th.</p>
+    </figure>
+
+    <figure>
+      <figcaption><span class="tag rec">A</span><span>closed</span><span class="h"></span></figcaption>
+      <div class="pane">
+        <h3 class="subject">Kickoff and the SOW<span class="count">3</span></h3>
+        <div class="card a closed">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#down"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span></p>
+        </div>
+        <div class="msg"><span class="av">MO</span><span class="who"><b>Maya Okafor</b><span>maya@marlowfinch.example</span></span><span class="time">9:12 AM</span></div>
+        <div class="skel"><i style="width:88%"></i><i style="width:94%"></i><i style="width:40%"></i></div>
+      </div>
+      <p class="why">One row, as now. The whole row is the trigger.</p>
+    </figure>
+
+    <figure>
+      <figcaption><span class="tag rec">A</span><span>the narrowest reader (380 px column)</span><span class="h"></span></figcaption>
+      <div class="pane narrow">
+        <h3 class="subject">Spring offsite: venue and dates<span class="count">14</span></h3>
+        <div class="card a">
+          <span class="tools"><span class="tool"><svg class="i"><use href="#copy"/></svg></span><span class="tool"><svg class="i"><use href="#up"/></svg></span></span>
+          <p class="lead"><span class="ttl">Summary</span>Casa Lirio is booked for the offsite on the $18,400 budget Ken approved. Priya wants the Friday workshop mandatory and Dan wants it optional; that isn’t settled.</p>
+          <ul>
+            <li class="ask"><span><span class="x">Confirm the headcount of 24 to Casa Lirio</span><span class="when"> · by Friday</span></span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Priya · Mon<svg class="i"><use href="#go"/></svg></span></li>
+            <li class="ask"><span class="x">Can you lead the opening session on Feb 4?</span><span class="btn"><svg class="i"><use href="#reply"/></svg>Reply</span><span class="src">Sofía · Yesterday<svg class="i"><use href="#go"/></svg></span></li>
+            <li class="fact"><span><span class="x">Offsite at Casa Lirio</span><span class="when"> · Thu, Feb 4 – Sat, Feb 6</span></span></li>
+            <li class="fact"><span><span class="lead-in">Waiting on </span><span class="x">Dan: the signed venue contract</span></span><span class="src">Dec 10<svg class="i"><use href="#go"/></svg></span></li>
+          </ul>
+        </div>
+        <div class="msg"><span class="av">SM</span><span class="who"><b>Sofía Marín</b><span>to you, Priya, Dan, Ken</span></span><span class="time">Yesterday</span></div>
+      </div>
+      <p class="why">Controls wrap under their words, at the words’ edge, as plan 162 settled. Nothing is cut.</p>
+    </figure>
+  </div>
+</div>
+
+<script>
+  function measure() {
+    for (const f of document.querySelectorAll("figure")) {
+      const c = f.querySelector(".card"), h = f.querySelector(".h");
+      if (c && h) h.textContent = Math.round(c.getBoundingClientRect().height) + " px";
+    }
+  }
+  measure();
+  addEventListener("resize", measure);
+  document.fonts?.ready.then(measure);
+</script>
+</body>
+</html>

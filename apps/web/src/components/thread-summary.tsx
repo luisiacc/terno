@@ -10,14 +10,16 @@ import { cn } from "@terno/ui/lib/utils";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { routeOf } from "~/lib/ai";
-import { repeatsItem } from "~/lib/reader-items";
 import { calendarDay, messageDate } from "~/lib/format";
+import { repeatsItem, type SaidLine } from "~/lib/reader-items";
+import { namesDay, replyPlace, shownElsewhere } from "~/lib/summary-rows";
+import { datedDay } from "~/lib/when";
 import { bodyArrivedForSummary, dismissSummary, loadSummary, revealSummaryMessage, setSummaryOpen, stopSummary, summarizable, summarize, useSummaries } from "~/lib/summaries";
 import { replyFromItem } from "~/lib/summary-reply";
 import { useApp } from "~/state/app";
 import { openSettings } from "~/lib/settings-place";
 import { announce } from "~/lib/announce";
-import { AI_CARD, AI_GLYPH, AI_HEADER, AI_INSET, AI_PAD, AI_TITLE, AiCopyButton, AiErrorNotice, aiErrorCopy, errorTarget, messageSource, messageSourceShort } from "./ai-card";
+import { AI_CARD, AI_GLYPH, AI_HEADER, AI_INSET, AI_PAD, AI_TITLE, AiCopyButton, AiErrorNotice, aiErrorCopy, errorTarget, messageSource } from "./ai-card";
 
 /** Pass 3: what an item asks of the user, answered with the conversation's ordinary reply. */
 const ANSWERED = new Set<AiSummaryItem["kind"]>(["action", "question"]);
@@ -31,84 +33,89 @@ export function overdue(due: string | undefined, now = Date.now()): boolean {
 }
 
 /**
- * Plan 279's panel, round 2: a row's day in words ("by Nov 24", "Nov 13" for a date or something overdue), or nothing
- * when the row's own words already name that day of the month.
+ * Plan 279's panel, round 2; plan 476: a row's day in the reader's line's words (`datedDay`): "by today", "by tomorrow",
+ * "by Friday" within six days, further "by Dec 17"; a date's day alone ("Thursday"); a to-do past its day "overdue,
+ * Tuesday". Nothing when the row's own words already name the day as a date ("Thursday 17 December"), except that an
+ * overdue to-do still says it is ("overdue"): the only word that does (Codex's critique 5).
  */
 export function dueWords(item: Pick<AiSummaryItem, "kind" | "due" | "text">, now = Date.now()): string | null {
   if (!item.due) return null;
   const at = new Date(`${item.due}T12:00:00`);
-  if (Number.isNaN(at.getTime()) || new RegExp(`(?<!\\d)${at.getDate()}(?!\\d)`).test(item.text)) return null;
-  const day = calendarDay(at.getTime(), now);
-  const words = "date" in day ? day.date : t(day.day === "today" ? "summary.row.today" : "summary.row.yesterday");
-  return (item.kind === "action" && !overdue(item.due, now)) || item.kind === "question" ? t("summary.row.by", { date: words }) : words;
+  if (Number.isNaN(at.getTime())) return null;
+  const late = item.kind === "action" && overdue(item.due, now);
+  if (namesDay(item.text, item.due, now)) return late ? t("summary.row.overdueBare") : null;
+  const day = datedDay(at.getTime(), now);
+  const words = day.near ? t(`summary.row.${day.near}`) : day.text;
+  if (late) return t("summary.row.overdue", { date: words });
+  if (item.kind !== "action" && item.kind !== "question") return words;
+  // Spanish: "para hoy", "para mañana", but "para el jueves", "para el 17 dic" (critique 6)
+  return t(day.near ? "summary.row.byNear" : "summary.row.by", { date: words });
 }
 
 /** Plan 279's panel: Reply on a question, and on a to-do done by replying ("Call the surgery" offers none). */
 export const offersReply = (item: Pick<AiSummaryItem, "kind" | "byReply">): boolean => ANSWERED.has(item.kind) && !(item.kind === "action" && item.byReply === false);
 
-/**
- * "To do · Tell Arjun what you think", and under the words, at their edge, what can be done with it. Plan 162 (after
- * ai162-r01): one left edge, the paragraph's: the kind is a muted word before the item, not a column of its own (the item
- * started 47 px in from the text above it), and the item is medium, the card's second read. Reply drafts from it: the
- * reply opens with ⌘J's row holding the item as its instruction (it opened a blank reply, and the suggestion was lost).
- * On a conversation of one message, that message is the one on screen: no source.
- */
-/**
- * Plan 162 (after ai162-r03): what an item is, in words: a question is someone's ("Arjun asks"), from the message it cites;
- * a to-do is the reader's. "Question" read as an instruction beside "Share your thoughts on…".
- */
-export function itemLabel(item: Pick<AiSummaryItem, "kind" | "due">, from: Pick<MessageDetail, "from"> | undefined, mine: readonly string[], now = Date.now()): string {
-  // plan 279's panel: a to-do whose day has passed says so ("send the P&L Friday 13 November", read on the 25th)
-  if (item.kind === "action" && overdue(item.due, now)) return t("summary.kind.overdue");
-  if (item.kind !== "question" || !from || mine.some((e) => e.toLowerCase() === from.from.email.toLowerCase())) return t(`summary.kind.${item.kind}`);
-  const name = (from.from.name || from.from.email.split("@")[0] || "").split(/\s+/)[0];
-  return name ? t("summary.kind.asks", { name }) : t("summary.kind.question");
-}
+/** Plan 476: the reader's asks are the card's second read, in medium; a day to keep, what's owed and what's settled aren't. */
+const asks = (kind: AiSummaryItem["kind"]): boolean => kind === "action" || kind === "question";
 
-function Item({ item, from, source, short, mine }: { item: AiSummaryItem; from: MessageDetail | undefined; source: string | null; /** the date alone, when the label names the person */ short: string | null; mine: readonly string[] }) {
-  const label = itemLabel(item, from, mine);
-  // plan 162 (after ai162-r05): "Arjun asks · …  Reply  Yesterday, 8:24 AM →": the label already says whose it is
-  // (an Overdue to-do's label names nobody: its source stays whose message it is)
-  const named = short !== null && item.kind === "question" && label !== t(`summary.kind.${item.kind}`);
+/**
+ * A row: its words on the paragraph's edge (plan 162), its day after them, muted, and what can be done with it at its end
+ * or wrapped under it. Plan 476 (the council): no kind before it ("Tristin asks ·", "To do ·", "Date ·" made five edges
+ * and read as a form); a question ends in "?", a to-do starts with a verb. The kind is still said to a screen reader and
+ * kept in Copy. "Waiting on" is the one lead-in left: without it "Dan: the signed contract" reads as Dan's to-do.
+ */
+function Item({ item, from, source, reply, onReplyFocus }: { item: AiSummaryItem; from: MessageDetail | undefined; source: string | null; /** this row holds the card's one Reply */ reply: boolean; onReplyFocus: (on: boolean) => void }) {
+  const due = dueWords(item);
+  // plan 476: whose message it was, now that no label names the asker (Codex's critique 12: its words may truncate, its
+  // name never does)
   const go = source !== null && (
-    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className="px-2 text-muted-foreground hover:text-foreground" onClick={() => revealSummaryMessage(item.messageId)}>
-      {named ? short : source}
+    <Button variant="ghost" size="sm" data-testid="summary-item-open" aria-label={source} className="max-w-full px-2 text-muted-foreground hover:text-foreground" onClick={() => revealSummaryMessage(item.messageId)}>
+      <span className="truncate">{source}</span>
       <ArrowRight aria-hidden />
     </Button>
   );
-  const answered = offersReply(item);
   return (
-    // plan 162 (after ai162-r05): the controls end the item's own line when they fit, and wrap under its words, at their
-    // edge, when they don't (a line of their own under every item took half the reader at 1100: three reports)
-    <li data-testid="summary-item" data-kind={item.kind} data-message-id={item.messageId} className="flex flex-wrap items-center gap-x-3 py-0.5 text-sm">
-      <p className="min-w-0 wrap-anywhere" data-testid="summary-item-text">
-        <span className="text-muted-foreground" data-testid="summary-item-kind">{label}</span>
-        <span aria-hidden className="mx-1.5 text-muted-foreground">·</span>
-        <span className="font-medium text-foreground">{item.text}</span>
-        {/* plan 279's panel, round 2 (all seven): the row's day, unless its words already give it */}
-        {dueWords(item) && <span className="text-muted-foreground" data-testid="summary-item-due">{` · ${dueWords(item)}`}</span>}
-      </p>
-      {(answered || go) && (
-        <div className="flex flex-wrap items-center gap-1" data-testid="summary-item-controls">
-          {answered && (
-            // plan 162 (after ai162-r03): an ordinary reply, as R is: the item is their question, not the user's answer, so it
-            // isn't put in ⌘J as the instruction (Write would have drafted a reply with no stance)
-            // plan 162 (after ai162-r04): quiet, in the ink, its glyph on the words' edge: two bordered Replies outweighed the
-            // summary itself (six reports); it still leads its line, the source after it muted
-            <Button variant="ghost" size="sm" data-testid="summary-item-reply" className="-ms-2 px-2 text-foreground" onClick={() => replyFromItem()}>
-              <Reply aria-hidden />
-              {t("actions.reply")}
-            </Button>
+    <li data-testid="summary-item" data-kind={item.kind} data-message-id={item.messageId} className="text-sm">
+      {/* plan 162 (after ai162-r05): the controls end the item's own line when they fit, and wrap under its words, at their
+          edge, when they don't (a line of their own under every item took half the reader at 1100: three reports) */}
+      <div className="flex flex-wrap items-center gap-x-3">
+        <p className="min-w-0 wrap-anywhere" data-testid="summary-item-text">
+          {item.kind === "waiting" ? (
+            <span className="text-muted-foreground" data-testid="summary-item-kind">{`${t("summary.kind.waiting")} `}</span>
+          ) : (
+            <span className="sr-only" data-testid="summary-item-kind">{`${t(`summary.kind.${item.kind}`)}: `}</span>
           )}
-          {go && from ? (
-            <Tooltip>
-              <TooltipTrigger render={go} />
-              <TooltipContent data-testid="summary-item-source" side="bottom" align="start">{`${from.from.name || from.from.email} · ${messageDate(from.date)}`}</TooltipContent>
-            </Tooltip>
-          ) : go}
-        </div>
-      )}
+          <span className={cn("text-foreground", asks(item.kind) && "font-medium")}>{item.text}</span>
+          {/* plan 279's panel, round 2 (all seven): the row's day, unless its words already give it */}
+          {due && <span className="text-muted-foreground" data-testid="summary-item-due">{` · ${due}`}</span>}
+        </p>
+        {(reply || go) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-1" data-testid="summary-item-controls">
+            {reply && <SummaryReply testId="summary-item-reply" onFocusChange={onReplyFocus} />}
+            {go && from ? (
+              <Tooltip>
+                <TooltipTrigger render={go} />
+                <TooltipContent data-testid="summary-item-source" side="bottom" align="start">{`${from.from.name || from.from.email} · ${messageDate(from.date)}`}</TooltipContent>
+              </Tooltip>
+            ) : go}
+          </div>
+        )}
+      </div>
     </li>
+  );
+}
+
+/**
+ * The card's one Reply (plan 476: one per card; two rows each with its own opened the same reply). Plan 162 (after
+ * ai162-r03): an ordinary reply, as R is: the item is their question, not the user's answer, so it isn't put in ⌘J as the
+ * instruction; (after ai162-r04) quiet, in the ink, its glyph on the words' edge.
+ */
+function SummaryReply({ testId, onFocusChange }: { testId: string; onFocusChange: (on: boolean) => void }) {
+  return (
+    <Button variant="ghost" size="sm" data-testid={testId} data-summary-reply className="-ms-2 px-2 text-foreground" onClick={() => replyFromItem()} onFocus={() => onFocusChange(true)} onBlur={(e) => (e.relatedTarget || e.currentTarget.isConnected) && onFocusChange(false)}>
+      <Reply aria-hidden />
+      {t("actions.reply")}
+    </Button>
   );
 }
 
@@ -143,7 +150,7 @@ function sinceLabel(at: number): string {
 
 type View = "since" | "whole";
 
-function Ready({ summary, messages, said }: { summary: AiSummary; messages: readonly MessageDetail[]; said: readonly string[] }) {
+function Ready({ summary, messages, said }: { summary: AiSummary; messages: readonly MessageDetail[]; said: readonly SaidLine[] }) {
   const open = useSummaries((s) => s.open);
   const mine = useApp((s) => s.accounts).map((a) => a.email);
   return <SummaryCardView summary={summary} messages={messages} said={said} open={open} mine={mine} />;
@@ -153,7 +160,7 @@ function Ready({ summary, messages, said }: { summary: AiSummary; messages: read
  * The ready card from props alone (plan 297: the setup step draws it with a sample summary): `open` is whether summaries
  * show open (`useSummaries`'s), `mine` the accounts' addresses. Which view a since shows is its own.
  */
-export function SummaryCardView({ summary, messages, said = [], open, mine }: { summary: AiSummary; messages: readonly MessageDetail[]; /** what the reader's line already says (plan 210, iteration 3) */ said?: readonly string[]; open: boolean; mine: readonly string[] }) {
+export function SummaryCardView({ summary, messages, said = [], open, mine }: { summary: AiSummary; messages: readonly MessageDetail[]; /** the reader's shown lines (plan 210, iteration 3; plan 476: as drawn, with their day) */ said?: readonly SaidLine[]; open: boolean; mine: readonly string[] }) {
   // plan 279: where the new mail starts, while that message is here (trashed since, it isn't: Codex code review 7)
   const start = summary.since ? messages.find((m) => m.id === summary.since!.from && !m.isTrash && !m.isSpam) : undefined;
   // what's new opens first, every time (the choice isn't kept), and again when a newer summary replaces this one: held
@@ -164,8 +171,23 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
   const chosen: View = since ? (view.at === summary.generatedAt ? view.view : "since") : "whole";
   const text = chosen === "since" && since ? since.text : summary.summary;
   const all = newFirst(summary.items, messages, start ? start.id : null);
-  // in this view only: the summary itself (and Copy) keeps every item
-  const items = all.filter((i) => !ASKED.has(i.kind) || !repeatsItem(i.text, said));
+  // in this view only: the summary itself (and Copy) keeps every item. Plan 476: nor a date row the screen already
+  // shows, by the lines above or by every text the card can show (so both views keep the same rows)
+  const tasks = said.map((s) => s.text);
+  const texts = since ? [summary.summary, since.text] : [summary.summary];
+  const items = all.filter((i) => (!ASKED.has(i.kind) || !repeatsItem(i.text, tasks)) && !shownElsewhere(i, said, texts));
+  const place = replyPlace(items.filter(offersReply).length);
+  // plan 476: two rows listed get a marker each, hung in the inset so every row's words keep the paragraph's edge
+  const listed = items.length >= 2;
+  // plan 476 (Codex's critique 11): the one Reply moves (on its row, or after the list) as the rows change under it;
+  // focused, focus moves with it, never to the page
+  const block = useRef<HTMLDivElement>(null);
+  const replyFocused = useRef(false);
+  const onReplyFocus = (on: boolean) => { replyFocused.current = on; };
+  useLayoutEffect(() => {
+    if (!replyFocused.current || document.activeElement !== document.body) return;
+    block.current?.querySelector<HTMLElement>("[data-summary-reply]")?.focus({ preventScroll: true });
+  }, [place]);
   return (
     <Collapsible open={open} onOpenChange={setSummaryOpen} data-testid="summary-block" data-state="ready" className={CARD}>
       {/* plan 181: one row, open or closed: the name (its chevron beside it, the trigger as wide as its words), then Copy at
@@ -183,7 +205,7 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
       {/* plan 162 (after ai162-r04): closing, the words fade as the card closes, so no half-cut line shows on the way */}
       <CollapsiblePanel className="mx-0 px-0 transition-[height,opacity] data-ending-style:opacity-0 data-starting-style:opacity-0">
         {/* the padding inside the panel: a padded panel can't ease down to 0 */}
-        <div className={AI_PAD}>
+        <div ref={block} className={AI_PAD}>
           {/* plan 279 (Codex and Fable reviews): the panel's first line, on the paragraph's edge, not the header (two labels
               don't fit beside the title, Copy and who wrote it); it closes with the card. Swapped in place: the rows stay */}
           {since && start && (
@@ -200,7 +222,12 @@ export function SummaryCardView({ summary, messages, said = [], open, mine }: { 
           <p data-testid="summary-text" data-view={chosen} className="max-w-(--read-max) text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-pretty">
             {text}
           </p>
-          {items.length > 0 && <ul className="mt-2 max-w-(--read-max)" data-testid="summary-items">{items.map((item) => <Item key={`${item.messageId}:${item.kind}:${item.text}`} item={item} mine={mine} from={messages.find((m) => m.id === item.messageId)} source={messageSource(messages, item.messageId, mine)} short={messageSourceShort(messages, item.messageId)} />)}</ul>}
+          {items.length > 0 && (
+            <ul className={cn("mt-2 max-w-(--read-max)", listed ? "list-disc space-y-1.5 marker:text-muted-foreground" : "list-none")} data-testid="summary-items" data-listed={listed || undefined}>
+              {items.map((item) => <Item key={`${item.messageId}:${item.kind}:${item.text}`} item={item} from={messages.find((m) => m.id === item.messageId)} source={messageSource(messages, item.messageId, mine)} reply={place === "row" && offersReply(item)} onReplyFocus={onReplyFocus} />)}
+            </ul>
+          )}
+          {place === "list" && <div className="mt-1.5"><SummaryReply testId="summary-reply" onFocusChange={onReplyFocus} /></div>}
         </div>
       </CollapsiblePanel>
     </Collapsible>
@@ -232,7 +259,7 @@ const openAiSettings = () => openSettings("ai");
  * as part of the mail. It appears only when there's something to say; nothing for pending or failed (Settings says
  * why), and nothing in spam or trash.
  */
-export default function ThreadSummary({ detail, said = [] }: { detail: ThreadDetail; /** what the reader's line already says (plan 210, iteration 3) */ said?: readonly string[] }) {
+export default function ThreadSummary({ detail, said = [] }: { detail: ThreadDetail; /** the reader's shown lines (plan 210, iteration 3; plan 476) */ said?: readonly SaidLine[] }) {
   const threadId = detail.thread.id;
   const ui = useSummaries((s) => s.byThread.get(threadId));
   const ai = useApp((s) => s.settings?.ai);

@@ -2261,7 +2261,6 @@ const en = {
   "summary.kind.date": "Date",
   "summary.kind.action": "To do",
   "summary.kind.question": "Question",
-  "summary.kind.asks": "{name} asks",
   "summary.replyHint": "Opens a reply with this ready as the AI instruction",
   "summary.open": "Open message",
   "summary.running": "Summarizing…",
@@ -2277,10 +2276,13 @@ const en = {
   "summary.view.whole": "Whole conversation",
   // plan 279's panel
   "summary.kind.waiting": "Waiting on",
-  "summary.kind.overdue": "Overdue",
   "summary.row.by": "by {date}",
   "summary.row.today": "today",
   "summary.row.yesterday": "yesterday",
+  "summary.row.tomorrow": "tomorrow",
+  "summary.row.byNear": "by {date}",
+  "summary.row.overdue": "overdue, {date}",
+  "summary.row.overdueBare": "overdue",
   "summary.failed": "Couldn’t summarize the new mail in this conversation.",
   "aiDraft.label": "AI",
   // plan 163: write in the draft
