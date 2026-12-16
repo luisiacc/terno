@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // shipped code sees neither the DOM nor Node: it runs on the desktop's backend, in the web worker and in the phone's Hermes
+  "include": ["src", "../core/src/env.d.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}
