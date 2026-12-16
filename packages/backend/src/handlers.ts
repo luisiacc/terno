@@ -1220,12 +1220,12 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true as const };
     },
     "calendar.handOff": ({ max }) => b.calendar.handOff(max),
-    "calendar.handed": async ({ upTo }) => {
-      await b.calendar.handed(upTo);
+    "calendar.handed": async ({ alerts }) => {
+      await b.calendar.handed(alerts);
       return { ok: true as const };
     },
-    "calendar.takeBack": async () => {
-      await b.calendar.takeBack();
+    "calendar.takeBack": async ({ at, pending }) => {
+      await b.calendar.takeBack(at, pending);
       return { ok: true as const };
     },
     "calendar.retrySync": async () => {

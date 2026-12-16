@@ -27,10 +27,19 @@ function fakes(o: { pending?: string[]; refuse?: string } = {}) {
   };
   const calls: [string, unknown][] = [];
   const answers: Record<string, unknown> = {
-    "calendar.handOff": { alerts: [{ id: "calendar-1-a-10", at: STARTS - 600_000, notice: notice("Standup") }, { id: "calendar-2-b-0", at: STARTS + 3_600_000, notice: notice("Lunch") }], upTo: STARTS + 86_400_000 },
+    "calendar.handOff": { alerts: [{ id: "calendar-1-a-10", at: STARTS - 600_000, notice: notice("Standup") }, { id: "calendar-2-b-0", at: STARTS + 3_600_000, notice: notice("Lunch") }] },
   };
-  const rpc = { call: vi.fn(async (method: string, params: unknown) => (calls.push([method, params]), answers[method] ?? { ok: true })), on: vi.fn() };
-  return { port, posted, pending: () => pending, rpc, calls };
+  const listeners = new Set<(v: unknown) => void>();
+  const rpc = {
+    call: vi.fn(async (method: string, params: unknown) => (calls.push([method, params]), answers[method] ?? { ok: true })),
+    on: vi.fn((event: string, l: (v: unknown) => void) => {
+      if (event === "calendar") listeners.add(l);
+      return () => void listeners.delete(l);
+    }),
+  };
+  /** the calendars changed (a check behind other apps brought an event) */
+  const changed = () => listeners.forEach((l) => l({}));
+  return { port, posted, pending: () => pending, rpc, calls, changed, listening: () => listeners.size };
 }
 
 describe("the Calendar's alerts behind other apps (plan 475 stage 5)", () => {
@@ -45,7 +54,7 @@ describe("the Calendar's alerts behind other apps (plan 475 stage 5)", () => {
     ]);
     expect(f.posted[0]!.subtitle).toBe("Starts at 9:00 AM");
     expect(parseNoticeData(f.posted[0]!.data)).toEqual({ target: { to: "calendar", day: STARTS } });
-    expect(f.calls.at(-1)).toEqual(["calendar.handed", { upTo: STARTS + 86_400_000 }]);
+    expect(f.calls.at(-1)).toEqual(["calendar.handed", { alerts: [{ id: "calendar-1-a-10", at: STARTS - 600_000 }, { id: "calendar-2-b-0", at: STARTS + 3_600_000 }] }]);
   });
 
   it("an alert iOS refused leaves them all the backend's (said twice at worst, never lost)", async () => {
@@ -62,15 +71,48 @@ describe("the Calendar's alerts behind other apps (plan 475 stage 5)", () => {
     expect(f.pending()).toEqual(["other-1", "calendar-1-a-10", "calendar-2-b-0"]);
   });
 
-  it("coming back: what iOS hasn't shown is taken away before the backend takes the alerts back", async () => {
+  it("coming back: once the backend is ready, what iOS hasn't shown is taken away, and the backend hears which and when (Astra's review of stage 5's phone tab, #3)", async () => {
     const f = fakes();
+    let ready!: (rpc: never) => void;
+    const opening = new Promise<never>((r) => (ready = r));
+    let clock = STARTS - 700_000;
+    const alerts = calendarAlerts(f.port, { open: () => f.rpc as never, opened: () => opening, now: () => clock });
+    await alerts.left();
+    const back = alerts.back();
+    await new Promise((r) => setTimeout(r, 0));
+    // the mailbox still opening: iOS keeps them (Standup may come due and show meanwhile)
+    expect(f.pending()).toEqual(["calendar-1-a-10", "calendar-2-b-0"]);
+    clock = STARTS - 500_000;
+    ready(f.rpc as never);
+    await back;
+    expect(f.pending()).toEqual([]);
+    expect(f.calls.at(-1)).toEqual(["calendar.takeBack", { at: STARTS - 500_000, pending: ["calendar-1-a-10", "calendar-2-b-0"] }]);
+  });
+
+  it("while away, a change to the calendar hands off again (replacing what iOS holds); back, it no longer does (Astra's review of stage 5's phone tab, #8)", async () => {
+    const f = fakes({ pending: ["other-1"] });
     const alerts = calendarAlerts(f.port, { open: () => f.rpc as never, opened: async () => f.rpc as never });
     await alerts.left();
-    void alerts.back();
+    f.changed();
+    f.changed();
+    await alerts.left().then(() => alerts.back());
+    // (two changes at once: one more hand-off; the second left() replaced it again)
+    expect(f.calls.filter(([m]) => m === "calendar.handOff")).toHaveLength(3);
+    expect(f.calls.filter(([m]) => m === "calendar.handed")).toHaveLength(3);
+    expect(f.listening()).toBe(0);
+    expect(f.pending()).toEqual(["other-1"]);
+    f.changed();
     await alerts.back();
-    expect(f.pending()).toEqual([]);
-    expect(f.calls.filter(([m]) => m === "calendar.takeBack")).toHaveLength(2);
-    expect(f.port.removePending.mock.invocationCallOrder[0]!).toBeLessThan(f.rpc.call.mock.invocationCallOrder.at(-1)!);
+    expect(f.calls.filter(([m]) => m === "calendar.handOff")).toHaveLength(3);
+  });
+
+  it("the sample mail open as the app comes back: what iOS holds stays iOS's (yours' backend counts it so)", async () => {
+    const f = fakes();
+    const alerts = calendarAlerts(f.port, { open: () => f.rpc as never, opened: async () => null });
+    await alerts.left();
+    await alerts.back();
+    expect(f.pending()).toEqual(["calendar-1-a-10", "calendar-2-b-0"]);
+    expect(f.calls.map(([m]) => m)).toEqual(["calendar.handOff", "calendar.handed"]);
   });
 
   it("the sample mail (or nothing open) hands nothing and opens nothing as the app leaves", async () => {
