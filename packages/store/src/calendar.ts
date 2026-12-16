@@ -180,7 +180,8 @@ export interface CalendarInput {
   now: number;
 }
 
-export type CalendarPatch = Partial<Pick<CalendarRecord, "name" | "color" | "zone" | "visible" | "position">> & { sync?: Record<string, unknown>; access?: Exclude<CalendarAccess, "unknown">; now: number };
+/** `accountId`: a Terno calendar bound to an account again, or unbound (plan 475 stage 5: one another device made for it) */
+export type CalendarPatch = Partial<Pick<CalendarRecord, "name" | "color" | "zone" | "visible" | "position" | "accountId">> & { sync?: Record<string, unknown>; access?: Exclude<CalendarAccess, "unknown">; now: number };
 
 export interface EventInput {
   /** absent: a new event */
@@ -402,6 +403,7 @@ export function updateCalendarRow(rows: CalendarRows, id: number, patch: Calenda
     ...(patch.visible !== undefined && { visible: patch.visible ? 1 : 0 }),
     ...(patch.position !== undefined && { position: patch.position }),
     ...(patch.access !== undefined && { access: patch.access }),
+    ...(patch.accountId !== undefined && { account_id: patch.accountId }),
     ...(patch.sync !== undefined && { sync_json: JSON.stringify(patch.sync) }),
     updated_at: patch.now,
   };
