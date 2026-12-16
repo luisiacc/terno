@@ -1188,6 +1188,10 @@ export function createHandlers(b: Backend): Handlers {
       b.calendar.remote.show(ctx.clientId, showing);
       return { ok: true as const };
     },
+    "calendar.resolve": async ({ id, keep }) => {
+      await b.calendar.resolve(id, keep);
+      return { ok: true as const };
+    },
     "calendar.refresh": () => {
       b.calendar.remote.refresh(true);
       return { ok: true as const };

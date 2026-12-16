@@ -4,6 +4,8 @@
  * The RPC client mocked (as notify.test.ts).
  */
 import type { CalendarEventView, CalendarState } from "@terno/core";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => {
@@ -21,7 +23,7 @@ vi.mock("~/rpc/connection", () => ({
   },
 }));
 
-const { deleteEditing, leaveEditing, newEvent, saveEditing, sendInvites, useCalendar, useEditing, watchInvites } = await import("./state");
+const { deleteEditing, leaveEditing, newEvent, saveEditing, sendInvites, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
 const view = (id: number, title: string): CalendarEventView =>
@@ -275,3 +277,26 @@ describe("plan 475 stage 6: Astra's verification, in the inspector", () => {
 async function draftOfView(e: CalendarEventView) {
   return { calendarId: e.calendarId, title: e.title, location: e.location, notes: e.notes, start: e.start, end: e.end, allDay: e.allDay, repeat: e.repeat, alerts: e.alerts, busy: e.busy };
 }
+
+describe("plan 475 stage 2: the open event follows the calendars", () => {
+  it("read again when the calendars change (a provider's copy came in, an edit met a conflict); what was typed stays, and Calendar says it's showing", async () => {
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    const listeners = new Map<string, (v: unknown) => void>();
+    fake.on = (name: string, fn: (v: unknown) => void) => (listeners.set(name, fn), () => listeners.delete(name));
+    const showing: boolean[] = [];
+    fake.handlers["calendar.showing"] = async (p) => void showing.push((p as { showing: boolean }).showing);
+    fake.handlers["calendar.event"] = async () => ({ ...view(7, "A"), location: "Room 2", conflict: true }) as CalendarEventView;
+    useEditing.setState({ editing: { event: view(7, "A"), occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(view(7, "A"))), title: "typed" }, fresh: false, session: 1 }, scopeAsk: null });
+    const root = createRoot(document.createElement("div"));
+    const Probe = () => (useCalendarRunning(), null);
+    await act(async () => root.render(createElement(Probe)));
+    expect(showing).toEqual([true]);
+    await act(async () => listeners.get("calendar")!(state()));
+    await vi.waitFor(() => expect(useEditing.getState().editing!.event!.conflict).toBe(true));
+    expect(useEditing.getState().editing!.draft).toMatchObject({ title: "typed", location: "Room 2" });
+    await act(async () => root.unmount());
+    expect(showing).toEqual([true, false]);
+    expect(listeners.has("calendar")).toBe(false);
+    fake.on = null;
+  });
+});

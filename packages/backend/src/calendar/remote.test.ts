@@ -1,6 +1,7 @@
 import type { Account } from "@terno/core";
 import type { MailStore } from "@terno/store";
 import { describe, expect, it, vi } from "vitest";
+import { CalendarOutbox } from "./outbox";
 import { RemoteCalendars, type RemoteAdapter, type RemoteHost } from "./remote";
 
 const gmail = { id: 1, kind: "gmail", email: "sam@gmail.com" } as Account;
@@ -17,7 +18,7 @@ function setup(o: { on?: boolean; accounts?: Account[]; grants?: Record<string, 
   const store = { settings: { get: async (k: string, d: unknown) => (settings.has(k) ? settings.get(k) : d), set: async (k: string, v: unknown) => void settings.set(k, structuredClone(v)) } } as unknown as MailStore;
   const changed = vi.fn(async () => {});
   const tokens = vi.fn(async () => ({ token: async () => "t", invalidate() {} }));
-  const host: RemoteHost = { store, now: () => now, uuid: () => "u", yieldTurn: later, write: (fn) => fn(), enabled: async () => on, accounts: async () => accounts, tokens, changed, log() {} };
+  const host: RemoteHost = { outbox: new CalendarOutbox(store), store, now: () => now, uuid: () => "u", yieldTurn: async () => void (await later()), write: (fn) => fn(), enabled: async () => on, accounts: async () => accounts, tokens, changed, log() {} };
   const syncs: { accountId: number; live: () => boolean; release: (r?: { changed?: boolean; more?: boolean } | Error) => void }[] = [];
   const adapter = (provider: "google" | "outlook", accountKind: Account["kind"], refreshScopes: string[] = []): RemoteAdapter => ({
     provider, accountKind, refreshScopes,

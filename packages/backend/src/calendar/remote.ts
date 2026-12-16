@@ -11,6 +11,7 @@
 import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
 import type { GoogleTokens } from "./google-api";
 import type { GoogleSyncHost } from "./google-sync";
+import type { CalendarOutbox } from "./outbox";
 
 /** What a provider's sync says went wrong, read the same way for every provider. */
 export interface RemoteFailure {
@@ -28,10 +29,14 @@ export interface RemoteAdapter {
   readonly refreshScopes: readonly string[];
   /** brings the account's calendars up to date; `more`: pages left for another pass */
   sync(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, signal: AbortSignal): Promise<{ changed: boolean; more: boolean }>;
+  /** sends the changes made here that wait for this account (before its calendars are read); absent: read-only */
+  push?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, outbox: CalendarOutbox, signal: AbortSignal): Promise<boolean>;
   failure(error: unknown): RemoteFailure;
 }
 
-export interface RemoteHost extends Omit<GoogleSyncHost, "live"> {
+export interface RemoteHost extends Omit<GoogleSyncHost, "live" | "held"> {
+  /** the changes made here waiting to reach the providers */
+  readonly outbox: CalendarOutbox;
   /** Settings → Calendar's switch */
   enabled(): Promise<boolean>;
   accounts(): Promise<Account[]>;
@@ -136,6 +141,13 @@ export class RemoteCalendars {
     await this.host.changed();
   }
 
+  /** Whether a provider calendar's events can be changed here: its provider sends changes, and its account is connected. */
+  canWrite(c: { source: string; accountId: number | null }): boolean {
+    if (c.accountId === null || this.grantOf(c.accountId) !== "granted") return false;
+    const provider = c.source === "graph" ? "outlook" : c.source;
+    return this.adapters.some((a) => a.provider === provider && a.push !== undefined);
+  }
+
   /** Each Google and Outlook account's connection, for Settings and the Calendar surface. */
   async connections(): Promise<CalendarConnection[]> {
     const grants = await this.load();
@@ -234,9 +246,12 @@ export class RemoteCalendars {
     if (!adapter) return;
     const tokens = await this.host.tokens(accountId);
     if (!tokens || !live()) return;
-    const host: GoogleSyncHost = { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live };
+    const outbox = this.host.outbox;
+    const host: GoogleSyncHost = { store: this.host.store, now: () => this.host.now(), uuid: () => this.host.uuid(), yieldTurn: () => this.host.yieldTurn(), write: (fn) => this.host.write(fn), live, held: (rows, calendarId, remoteId) => outbox.holds(rows, calendarId, remoteId) };
     let changed = false;
     try {
+      // what was changed here goes first: the read that follows then brings Google's answer, never an older copy
+      if (adapter.push) changed = await adapter.push(host, accountId, tokens, outbox, signal);
       for (let pass = 0; pass < PASSES_MAX && live(); pass++) {
         const r = await adapter.sync(host, accountId, tokens, signal);
         changed ||= r.changed;
@@ -271,3 +286,4 @@ export class RemoteCalendars {
     if (changed && live()) await this.host.changed();
   }
 }
+

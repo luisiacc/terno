@@ -1362,6 +1362,8 @@ export const contract = {
   "calendar.disconnect": m<import("../calendar").CalendarState>()(z.object({ accountId: id })),
   /** plan 475: this window shows Calendar now (or stopped): its connected calendars are kept up to date while it does */
   "calendar.showing": m<{ ok: true }>()(z.object({ showing: z.boolean() })),
+  /** plan 475: an event changed both here and in its provider's calendar: the user's edit sent over theirs, or theirs kept */
+  "calendar.resolve": m<{ ok: true }>()(z.object({ id, keep: z.enum(["mine", "theirs"]) })),
   /** plan 475: the connected calendars read now (the user asked) */
   "calendar.refresh": m<{ ok: true }>()(z.object({})),
 

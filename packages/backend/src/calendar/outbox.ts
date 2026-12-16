@@ -1,0 +1,95 @@
+// Plan 475 stages 2–3: the changes made here to a provider's events, waiting to reach it. A change is written to the store
+// at once (it shows, offline too, with exact Undo); what it did is recorded here as which rows need sending and which of
+// the provider's events need deleting, and the account's next sync sends them before it reads (remote.ts). One record per
+// row: a second edit before the first went sends the row as it is then. A row the provider changed since it was read
+// (a 412) waits as a conflict for the user's choice, never overwritten either way. Kept in a settings key (this device's
+// own, and few: the user's own edits), so a quit or a crash loses none.
+
+import type { EventRecord, MailStore } from "@terno/store";
+
+const OUTBOX_KEY = "calendar.outbox";
+
+/** An event of the provider's to delete there (its row is gone here). */
+export interface RemoteDelete {
+  calendarId: number;
+  remoteId: string;
+  etag: string | null;
+}
+
+export interface OutboxState {
+  /** rows to send as they are now */
+  saves: number[];
+  deletes: RemoteDelete[];
+  /** rows the provider changed since they were read: they wait for Keep mine or Use theirs */
+  conflicts: number[];
+  /** rows the user chose to keep over the provider's copy: sent under the provider's version as it is then */
+  forced: number[];
+}
+
+const EMPTY: OutboxState = { saves: [], deletes: [], conflicts: [], forced: [] };
+
+/** What makes two versions of a row different to the provider (not how far it's expanded, nor when it was written). */
+export const rowPrint = (e: EventRecord): string => JSON.stringify({ ...e, expandedTo: null, updatedAt: 0, createdAt: 0 });
+
+const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isSafeInteger(n)) : []);
+
+export class CalendarOutbox {
+  private cached: OutboxState | null = null;
+
+  constructor(private readonly store: Pick<MailStore, "settings">) {}
+
+  async read(): Promise<OutboxState> {
+    if (this.cached) return this.cached;
+    const raw = ((await this.store.settings.get<Partial<OutboxState>>(OUTBOX_KEY, EMPTY)) ?? EMPTY) as Record<string, unknown>;
+    const deletes = Array.isArray(raw.deletes)
+      ? (raw.deletes as Partial<RemoteDelete>[]).filter((d): d is RemoteDelete => !!d && Number.isSafeInteger(d.calendarId) && typeof d.remoteId === "string" && !!d.remoteId).map((d) => ({ calendarId: d.calendarId, remoteId: d.remoteId, etag: typeof d.etag === "string" ? d.etag : null }))
+      : [];
+    this.cached = { saves: ids(raw.saves), deletes, conflicts: ids(raw.conflicts), forced: ids(raw.forced) };
+    return this.cached;
+  }
+
+  private async write(next: OutboxState): Promise<void> {
+    await this.store.settings.set(OUTBOX_KEY, next);
+    this.cached = next;
+  }
+
+  async update(fn: (o: OutboxState) => OutboxState): Promise<void> {
+    await this.write(fn(await this.read()));
+  }
+
+  /**
+   * A change to rows of provider calendars (`provider` says which calendars are): rows made or changed are to send,
+   * rows gone that the provider has are to delete there. Rows never sent that are gone are simply forgotten.
+   */
+  async track(before: readonly EventRecord[], after: readonly EventRecord[], provider: (calendarId: number) => boolean): Promise<boolean> {
+    const was = new Map(before.map((e) => [e.id, e]));
+    const now = new Map(after.map((e) => [e.id, e]));
+    const send = after.filter((e) => provider(e.calendarId) && (!was.has(e.id) || rowPrint(was.get(e.id)!) !== rowPrint(e))).map((e) => e.id);
+    const gone = before.filter((e) => provider(e.calendarId) && !now.has(e.id));
+    if (!send.length && !gone.length) return false;
+    await this.update((o) => {
+      const goneIds = new Set(gone.map((e) => e.id));
+      // a row sent again here: the provider's copy stays (an Undo of a delete that hasn't gone yet)
+      const kept = new Set(after.filter((e) => e.remoteId).map((e) => `${e.calendarId}\n${e.remoteId}`));
+      const deletes = [
+        ...o.deletes.filter((d) => !kept.has(`${d.calendarId}\n${d.remoteId}`)),
+        ...gone.filter((e) => e.remoteId && e.etag !== null && !kept.has(`${e.calendarId}\n${e.remoteId}`)).map((e) => ({ calendarId: e.calendarId, remoteId: e.remoteId!, etag: e.etag })),
+      ];
+      return {
+        saves: [...new Set([...o.saves.filter((id) => !goneIds.has(id)), ...send])],
+        deletes,
+        // an edit again after a conflict waits for the same choice; a row gone ends it
+        conflicts: o.conflicts.filter((id) => !goneIds.has(id)),
+        forced: o.forced.filter((id) => !goneIds.has(id)),
+      };
+    });
+    return true;
+  }
+
+  /** Whether any of these rows, or a provider event being deleted, waits to be sent (a sync leaves them as they are). */
+  async holds(rows: readonly Pick<EventRecord, "id">[], calendarId: number, remoteId: string | null): Promise<boolean> {
+    const o = await this.read();
+    if (rows.some((r) => o.saves.includes(r.id) || o.conflicts.includes(r.id))) return true;
+    return remoteId !== null && o.deletes.some((d) => d.calendarId === calendarId && d.remoteId === remoteId);
+  }
+}

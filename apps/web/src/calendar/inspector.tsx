@@ -3,6 +3,8 @@
 // event asks, here, which occurrences a change reaches. Times are edited as written: on the event's own zone's clock,
 // which is named when it isn't this device's.
 
+import { client } from "~/rpc/connection";
+import { snack } from "~/lib/snack";
 import { addDays, dayDate } from "@terno/client/calendar/view";
 import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarRepeat, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
@@ -101,6 +103,9 @@ export function Inspector() {
     return cal?.source === "local" && accounts.some((a) => a.id === cal.accountId && a.kind === "imap");
   };
   const guestsShown = writable && (event ? event.canInvite : imapCalendar(draft.calendarId));
+  // stages 2–3: an event in a provider's calendar names where else it lives
+  const home = calendars.find((c) => c.id === (event?.calendarId ?? draft.calendarId));
+  const provider = home?.source === "google" ? t("calendar.provider.google") : home?.source === "graph" ? t("calendar.provider.outlook") : null;
   const sender = calendars.find((c) => c.id === draft.calendarId)?.accountId ?? null;
 
   return (
@@ -129,6 +134,16 @@ export function Inspector() {
             </div>
           </div>
         )}
+        {event?.conflict && provider && (
+          <div role="group" aria-label={t("calendar.conflict.text", { provider })} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-conflict">
+            <span>{t("calendar.conflict.text", { provider })}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" data-testid="calendar-conflict-mine" onClick={() => void resolveConflict(event.id, "mine")}>{t("calendar.conflict.mine")}</Button>
+              <Button size="sm" variant="outline" data-testid="calendar-conflict-theirs" onClick={() => void resolveConflict(event.id, "theirs")}>{t("calendar.conflict.theirs", { provider })}</Button>
+            </div>
+          </div>
+        )}
+        {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t("calendar.providerReadonly", { provider })}</p>}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
             <span>{t("calendar.scope.question")}</span>
@@ -379,3 +394,12 @@ function When({ time, label, testId, disabled, invalid, onChange }: { time: Cale
   );
 }
 
+
+/** Stages 2–3: an edit that met a change made in the provider's calendar: the user's sent over it, or theirs kept. */
+async function resolveConflict(id: number, keep: "mine" | "theirs"): Promise<void> {
+  try {
+    await client.call("calendar.resolve", { id, keep });
+  } catch (e) {
+    snack.error(e instanceof Error ? e.message : String(e));
+  }
+}
