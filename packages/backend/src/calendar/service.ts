@@ -2,10 +2,10 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
-import { eventNotice, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type MailNotice } from "@terno/core";
+import { eventNotice, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L, tIn } from "@terno/i18n";
-import type { CalendarRecord, EventInput, EventRecord, EventSave, EventTimeValue, MailStore } from "@terno/store";
+import type { CalendarRecord, EventAnswer, EventInput, EventRecord, EventSave, EventTimeValue, MailStore } from "@terno/store";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand, firstHorizon } from "./expand";
 import { mailLocale } from "../mail-locale";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
@@ -648,6 +648,56 @@ export class CalendarService {
     const saves = series ? [this.withInstances(series, slots, now)] : [];
     saves.push(...overrides.map((o) => this.withInstances(o, [], now, true)));
     await this.host.store.calendar.writeEvents(saves);
+  }
+
+  // ───────────────────────────── invitations ─────────────────────────────
+
+  /**
+   * Stage 1 (§6): an invitation on a plain IMAP account, as its Terno calendar should hold it. Accepted or maybe: the
+   * event is there, with that answer; a later revision updates it (asking again, unless it's answered too); a
+   * cancellation cancels what's there; declined marks what's there. Nothing is made from a cancellation, a decline or an
+   * unanswered request, and an older revision changes nothing. Called whenever the conversation's invitations are read
+   * (answering reads them again), so it's idempotent: a crash between the answer's send and this leaves nothing behind
+   * the next read doesn't put right. Never throws to the reader; does nothing while Calendar is off.
+   */
+  async fromInvitation(p: { accountId: number; ics: string; method: "REQUEST" | "CANCEL"; answer: InvitationAnswer | "needsAction" | null; messageId: number }): Promise<void> {
+    if (!(await this.host.enabled())) return;
+    const changed = await this.serial(async () => {
+      const store = this.host.store.calendar;
+      const cal = (await store.calendars()).find((c) => c.source === "local" && c.accountId === p.accountId);
+      if (!cal) return false;
+      const read = readIcal(p.ics, { calendarId: String(cal.id) });
+      if (read.kind === "unreadable") return false;
+      const now = this.host.now();
+      let changed = false;
+      for (const series of read.series) {
+        const parts = [series.master, ...series.overrides].filter((e) => e !== null);
+        const inputs = parts.map((e) => importInput(e, cal.id, cal.zone ?? deviceZone(), this.host.uuid(), now));
+        if (!inputs.length || inputs.some((i) => !i)) continue;
+        const uid = inputs[0]!.uid;
+        const stored = await store.eventsByUid(cal.id, uid);
+        if (!stored.length && (p.method === "CANCEL" || (p.answer !== "accepted" && p.answer !== "tentative"))) continue;
+        const read = series.master ? inputs[0]! : null;
+        const { master: m, overrides: o } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored);
+        const taken = [...(m ? [m] : []), ...o];
+        if (!taken.length) continue;
+        const byKey = new Map(stored.map((e) => [e.recurrenceId, e]));
+        const was = byKey.get(taken[0]!.recurrenceId ?? "") ?? null;
+        // a new revision of something already answered asks again, unless this one is answered
+        const answer: Exclude<EventAnswer, "unknown"> = p.answer ?? (was && (taken[0]!.sequence ?? 0) > was.sequence ? "needsAction" : was?.myAnswer && was.myAnswer !== "unknown" ? was.myAnswer : "needsAction");
+        const ready = taken.map((i) => {
+          const at = byKey.get(i.recurrenceId ?? "");
+          // what the user set on their copy stays: its alerts and notes, and its id (the store matches the rest)
+          return { ...i, myAnswer: answer, sourceMessageId: p.messageId, ...(p.method === "CANCEL" && { status: "cancelled" as const }), ...(at && { id: at.id, syncId: at.syncId, detail: { ...i.detail, ...at.detail } }) };
+        });
+        if (stored.length && ready.every((i) => sameEvent(i, byKey.get(i.recurrenceId ?? "")) && byKey.get(i.recurrenceId ?? "")?.myAnswer === answer)) continue;
+        await this.writeSeries(m ? ready[0]! : null, m ? ready.slice(1) : ready, stored, now);
+        changed = true;
+        await this.host.yieldTurn();
+      }
+      return changed;
+    });
+    if (changed) await this.changed();
   }
 
   /** An event (with its series and changed occurrences) as an .ics file. */
