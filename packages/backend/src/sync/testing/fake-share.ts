@@ -76,7 +76,8 @@ export class FakeShare {
   deleted = false;
   readonly sessions = new Map<string, FakeSession>();
   /** every request: its path and install */
-  readonly calls: { route: string; installId: string }[] = [];
+  /** `kinds`: what a pull asked for */
+  readonly calls: { route: string; installId: string; kinds?: string[] }[] = [];
   /** plan 475 stage 5: the calendar's records' own bound, in bytes of ciphertext (a test lowers it to fill it) */
   calendarBytes: number = SHARE_BOUNDS.calendarBytes;
   /** a test's hook before a route answers (a delay, a refusal) */
@@ -128,7 +129,7 @@ export class FakeShare {
     const text = typeof init.body === "string" ? init.body : "";
     const body = JSON.parse(text || "{}") as Record<string, unknown>;
     const route = path.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
-    this.calls.push({ route, installId: s.installId });
+    this.calls.push({ route, installId: s.installId, ...(Array.isArray(body.kinds) ? { kinds: body.kinds as string[] } : {}) });
     const early = await this.before?.(route, body, s.installId);
     if (early) return early;
     if (route === "auth/step-up/verify") {

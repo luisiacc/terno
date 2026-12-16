@@ -8,7 +8,7 @@ import { CloudClient } from "../../cloud/client";
 import type { ShareAccess } from "../../cloud/pro";
 import type { SecretCipher } from "../../core";
 import { SecretAccess } from "../../secret-access";
-import { DevicesService, type DevicesPro } from "../devices";
+import { DevicesService, type DevicesCalendar, type DevicesPro } from "../devices";
 import { RecordsEngine, type HeldRecord } from "../engine";
 import { KindRegistry, deviceAdapter, type KindAdapter, type LocalValue, type MailAccountRef, type RemoteChange } from "../kinds";
 import { ShareTransport, TimeSync } from "../transport";
@@ -146,6 +146,27 @@ export interface TestMacHost {
   device?: Pick<DevicesPro, "deviceIntent" | "preJoinFor" | "deviceCommitted" | "deviceSession">;
   /** the host's signing worker (the web's, the phone's) */
   signingWorker?(): SignerPort;
+  /** plan 475 stage 5: the Terno calendar's records */
+  calendar?: DevicesCalendar;
+}
+
+/**
+ * Plan 475 stage 5: a Terno calendar's records on their own engine, as a memory kind (`calEvent`, holding what the server
+ * refuses): Calendar on or off here (`on`), and what its engine said.
+ */
+export function memoryCalendar(o: { on?: boolean } = {}) {
+  const events = memoryKind("calEvent", null);
+  const adapter: KindAdapter = { ...events.adapter, holdRefused: true };
+  const registry = new KindRegistry().register(adapter);
+  const state = { on: o.on ?? true, engine: null as RecordsEngine | null, held: [] as readonly HeldRecord[], pulls: 0 };
+  const calendar: DevicesCalendar = {
+    registry,
+    on: async () => state.on,
+    running: (engine) => void (state.engine = engine),
+    held: (records) => void (state.held = records),
+    pulled: () => void state.pulls++,
+  };
+  return { calendar, table: events.table, applied: events.applied, state };
 }
 
 /**
@@ -211,6 +232,7 @@ export function testMac(o: TestMacHost) {
     inFront: o.inFront ?? (() => true),
     ...(o.away ? { away: o.away } : {}),
     ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}),
+    ...(o.calendar ? { calendar: o.calendar } : {}),
   });
   closers.push(() => devices.stop());
   return { devices, store: o.store, secrets, states, last: () => states.at(-1)! };
@@ -220,7 +242,7 @@ export function testMac(o: TestMacHost) {
  * A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. `ahead`: its clock
  * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
  */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; away?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; signingWorker?: () => SignerPort }) {
+export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; away?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; signingWorker?: () => SignerPort; calendar?: DevicesCalendar }) {
   let acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
   const refreshes: number[] = [];
@@ -231,7 +253,7 @@ export function macOn(share: FakeShare, o: { install: string; name: string; kind
       // the server had ended this Mac's session (a lost-or-stolen removal): Pro's refresh is where it learns so
       if (o.refreshSignsOut) signedIn = false;
       if (o.refreshFails?.on) throw new Error("unreachable");
-    }, sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}), ...(o.away ? { away: o.away } : {}), ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}) });
+    }, sessionRefused: async (session) => void sessionsRefused.push(session), ...(o.others ? { others: o.others } : {}), ...(o.inFront ? { inFront: o.inFront } : {}), ...(o.away ? { away: o.away } : {}), ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}), ...(o.calendar ? { calendar: o.calendar } : {}) });
   const mac = testMac(host());
   return {
     ...mac,
