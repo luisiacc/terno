@@ -31,6 +31,8 @@ export function idbCalendarRows(c: Ctx): CalendarRows {
     event: (id) => events().get(id) as unknown as EventRow | undefined,
     eventByKey: (calendarId, uid, recurrenceId) => events().by("key", calendarId, uid, recurrenceId)[0] as unknown as EventRow | undefined,
     eventsByUid: (calendarId, uid) => (events().by("uid", calendarId, uid) as unknown as EventRow[]).sort((a, b) => (a.recurrence_id < b.recurrence_id ? -1 : a.recurrence_id > b.recurrence_id ? 1 : 0)),
+    eventByRemote: (calendarId, remoteId) => events().by("remote", calendarId, remoteId)[0] as unknown as EventRow | undefined,
+    eventKeys: (calendarId) => (events().by("fk_calendar_id", calendarId) as unknown as EventRow[]).map((e) => ({ id: e.id, uid: e.uid, recurrence_id: e.recurrence_id, remote_id: e.remote_id })).sort((a, b) => a.id - b.id),
     insertEvent: (r) => {
       const row = { ...r, id: null } as unknown as Record<string, unknown>;
       events().insert(row);

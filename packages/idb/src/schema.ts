@@ -200,7 +200,7 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   // instance by its start's UTC day, `day`, a long one apart: the memory indexes are equality maps)
   // (on demand: loaded the first time the calendar is used, never while Calendar is off)
   { name: "cal_calendars", key: ["id"], autoId: true, onDemand: true, indexes: fk("account_id") },
-  { name: "cal_events", key: ["id"], autoId: true, onDemand: true, indexes: { ...fk("calendar_id"), ...fk("source_message_id"), key: ["calendar_id", "uid", "recurrence_id"], uid: ["calendar_id", "uid"], series: { columns: [], where: (r) => r.rrule != null } } },
+  { name: "cal_events", key: ["id"], autoId: true, onDemand: true, indexes: { ...fk("calendar_id"), ...fk("source_message_id"), key: ["calendar_id", "uid", "recurrence_id"], uid: ["calendar_id", "uid"], remote: { columns: ["calendar_id", "remote_id"], where: (r) => r.remote_id != null }, series: { columns: [], where: (r) => r.rrule != null } } },
   { name: "cal_instances", key: ["event_id", "occurrence_key"], onDemand: true, indexes: { ...fk("event_id"), day: { columns: ["day"], where: (r) => r.long === 0 }, long: { columns: ["long"], where: (r) => r.long === 1 } } },
   // plan 282: one row per put-away conversation (a week's worth); the kept senders by category
   { name: "placements", early: true, key: ["thread_id"], indexes: { ...fk("thread_id") } },
