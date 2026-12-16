@@ -24,6 +24,7 @@ vi.mock("~/rpc/connection", () => ({
 }));
 
 const { deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendInvites, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
+const { useApp } = await import("~/state/app");
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
 const view = (id: number, title: string): CalendarEventView =>
@@ -321,5 +322,20 @@ describe("plan 475 stage 2: the open event follows the calendars", () => {
     await vi.waitFor(() => expect(useEditing.getState().editing!.draft).toMatchObject({ title: "typed", location: "Room 2" }));
     await act(async () => root.unmount());
     fake.on = null;
+  });
+});
+
+describe("the window's accounts (Astra's verification of the phone tab's fixes, #7)", () => {
+  it("an account taken out of the space (its id unchanged), with Calendar not shown: its events go at once, and an event of its calendar open is closed", async () => {
+    const cal = (id: number, accountId: number) => ({ id, accountId, source: "local" as const, name: `c${id}`, color: null, visible: true, primary: false, writable: true });
+    const inst = (eventId: number, calendarId: number) => ({ eventId, occurrenceKey: "", calendarId, startMs: 1, endMs: 2, allDay: false, title: `e${eventId}`, location: null, status: "confirmed" as const, myAnswer: null, busy: true, recurring: false });
+    useApp.setState({ settings: { ...useApp.getState().settings, useSpaces: true } as never, accounts: [{ id: 5 }, { id: 6 }] as never, spaces: [{ id: "s", name: "S", accounts: [5, 6] }], spaceId: "s" });
+    useCalendar.setState({ state: { enabled: true, revision: 1, connections: [], calendars: [cal(1, 5), cal(2, 6)] }, instances: [inst(1, 1), inst(2, 2)], selected: { eventId: 2, occurrenceKey: "" } });
+    useEditing.setState({ editing: { event: { ...view(2, "B"), calendarId: 2 }, occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(view(2, "B"))), calendarId: 2 }, fresh: false, session: 1 }, scopeAsk: null });
+    useApp.setState({ spaces: [{ id: "s", name: "S", accounts: [5] }] });
+    expect(useCalendar.getState().instances.map((i) => i.eventId)).toEqual([1]);
+    expect(useCalendar.getState().selected).toBeNull();
+    await vi.waitFor(() => expect(useEditing.getState().editing).toBeNull());
+    useApp.setState({ spaceId: null, spaces: [] });
   });
 });

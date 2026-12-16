@@ -10,7 +10,7 @@ import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { registerUndo, snack } from "~/lib/snack";
-import { windowAccounts } from "~/lib/spaces";
+import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 
@@ -31,11 +31,10 @@ export const calendar = calendarEngine({
 
 export { weekStart };
 
-/** The surface is up: the engine reads and listens while it shows (again when the window goes to another space). */
+/** The surface is up: the engine reads and listens while it shows. */
 export function useCalendarRunning(): void {
   useEffect(() => {
     const stop = calendar.start();
-    const off = useApp.subscribe((s, prev) => (s.spaceId !== prev.spaceId ? void calendar.rescoped() : undefined));
     // plan 475: connected calendars are read now, and kept up to date while this window shows Calendar
     const showing = (on: boolean) => void client.call("calendar.showing", { showing: on }).catch(() => {});
     showing(true);
@@ -45,7 +44,6 @@ export function useCalendarRunning(): void {
     void editing.rereadOpen().catch(() => {});
     return () => {
       offChange();
-      off();
       stop();
       showing(false);
     };
@@ -55,12 +53,12 @@ export function useCalendarRunning(): void {
 /** The calendars this window shows: a space's accounts' and those of no account (Astra review #11). */
 export function useScopedCalendars(): readonly CalendarInfo[] {
   const calendars = useCalendar((s) => s.state.calendars);
-  const spaceId = useApp((s) => s.spaceId);
-  const spaces = useApp((s) => s.spaces);
+  // (the window's accounts, as they are: another space, or an account taken out of this one)
+  const accounts = useApp(spaceKey);
   return useMemo(() => {
     const scope = windowAccounts();
     return calendars.filter((c) => inScope(c, scope));
-  }, [calendars, spaceId, spaces]);
+  }, [calendars, accounts]);
 }
 
 /** Settings → Calendar's list: the calendars, read while the section shows (and kept current by the event). */
@@ -102,9 +100,13 @@ const editing = calendarEditing({
 
 export const { defaultCalendarId, openInstance, newEvent, edit, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
 
-// a space that doesn't show the open event's calendar: what was typed is saved and the inspector goes (Astra round 2 #5)
+// the window's accounts changed (another space, or an account taken out of this one), shown or not (Astra's verification
+// of the phone tab's fixes, #7): another's events go at once (a surface shown again never paints them) and the range is
+// read again while it shows; a space that doesn't show the open event's calendar: what was typed is saved and the
+// inspector goes (Astra round 2 #5)
 useApp.subscribe((s, prev) => {
-  if (s.spaceId === prev.spaceId) return;
+  if (spaceKey(s) === spaceKey(prev)) return;
+  void calendar.rescoped();
   const e = useEditing.getState().editing;
   const cal = e && useCalendar.getState().state.calendars.find((c) => c.id === e.draft.calendarId);
   if (cal && !inScope(cal, windowAccounts())) void leaveEditing();
