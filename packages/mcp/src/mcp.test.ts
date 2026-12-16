@@ -65,7 +65,7 @@ describe("terno MCP server", () => {
   it("exposes the documented tools with annotations", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ["apply_filter", "categorize", "create_draft", "create_event", "create_filter", "delete_draft", "delete_event", "find_free_time", "get_attachment", "get_event", "get_thread", "list_accounts", "list_calendars", "list_drafts", "list_events", "list_filters", "list_threads", "needs_you", "search_emails", "send_email", "undo", "update_draft", "update_event", "update_threads", "wait_for_new_mail"].sort(),
+      ["apply_filter", "categorize", "create_draft", "create_event", "create_filter", "delete_draft", "delete_event", "find_free_time", "get_attachment", "get_event", "get_thread", "list_accounts", "list_calendars", "list_drafts", "list_events", "list_filters", "list_threads", "needs_you", "search_emails", "send_email", "send_invitations", "undo", "update_draft", "update_event", "update_threads", "wait_for_new_mail"].sort(),
     );
     expect(tools.find((t) => t.name === "search_emails")!.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === "get_attachment")!.annotations?.readOnlyHint).toBe(true);
