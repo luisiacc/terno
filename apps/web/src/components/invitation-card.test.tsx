@@ -71,3 +71,10 @@ it("an answer on its way shows at once and takes no other (plan 467, Codex's cri
   act(() => idle.answers!.querySelector<HTMLElement>('[data-testid="invitation-declined"]')!.click());
   expect(answered).toHaveBeenCalledTimes(1);
 });
+
+it("the full message and its inert original have distinct tip anchors", () => {
+  show(view());
+  act(() => root.render(<><div inert><InvitationCards message={message} /></div><InvitationCards message={message} /></>));
+  const anchors = [...host.querySelectorAll<HTMLElement>("[data-invitation]")].map((el) => el.dataset.invitation);
+  expect(new Set(anchors).size).toBe(2);
+});

@@ -3,7 +3,7 @@ import { INVITATION_ANSWERS, type InvitationAnswer, type InvitationView, type Me
 import { t } from "@terno/i18n";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { CalendarDays, Check, Settings2 } from "@terno/ui/icons";
-import { useEffect } from "react";
+import { useEffect, useId, useState } from "react";
 import { answerInvitation, useInvitations, useInvitationsRead } from "~/lib/invitations";
 import { offerTip, tipShown, usePendingTip } from "~/lib/tips";
 import { useApp } from "~/state/app";
@@ -37,12 +37,13 @@ export function InvitationCards({ message }: { message: Shown }) {
 
 function InvitationCard({ threadId, view: v, line, busy }: { threadId: number; view: InvitationView; line: InvitationLine; busy: boolean }) {
   const { when, answer } = line;
+  const anchor = useId();
   // the same answer again sends nothing, nor another while one is on its way (the engine refuses it too)
   const pick = (next: InvitationAnswer) => {
     if (next !== answer && !busy) void answerInvitation(threadId, v, next);
   };
   return (
-    <section data-invitation={v.attachmentId} data-testid="invitation-card" data-status={v.status} aria-label={t("invitation.label")} className="mb-3 border-b border-border pb-2.5 text-sm">
+    <section data-invitation={anchor} data-testid="invitation-card" data-status={v.status} aria-label={t("invitation.label")} className="mb-3 border-b border-border pb-2.5 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <p data-testid="invitation-when" className="flex min-w-0 items-center gap-2 text-foreground tabular">
           <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -71,33 +72,36 @@ function InvitationCard({ threadId, view: v, line, busy }: { threadId: number; v
           line.overtaken && <p data-testid="invitation-note" className="text-muted-foreground">{line.overtaken}</p>
         )}
       </div>
-      {v.route === "email" && line.canAnswer && <CalendarTip attachment={v.attachmentId} />}
+      {v.route === "email" && line.canAnswer && <CalendarTip attachment={v.attachmentId} anchor={anchor} />}
       {line.notes.map((n) => <p key={n} data-testid="invitation-note" className="mt-1 pl-6 text-muted-foreground">{n}</p>)}
     </section>
   );
 }
 
-function CalendarTip({ attachment }: { attachment: number }) {
+function CalendarTip({ attachment, anchor }: { attachment: number; anchor: string }) {
+  const [offered, setOffered] = useState(false);
+  const selector = `[data-invitation="${anchor}"]`;
   const off = useApp((s) => s.settings != null && !s.settings.calendarEnabled && s.settings.tips);
   const target = usePendingTip("calendar-invitation");
   useEffect(() => {
     if (!off || tipShown("calendar-invitation")) return;
     // The reader can mount a folded or offscreen message before its line is visible.
-    const line = document.querySelector(`[data-invitation="${attachment}"]`);
+    const line = document.querySelector(selector);
     if (!line) return;
     const observer = new IntersectionObserver(([entry]) => {
-      if (!entry || entry.intersectionRatio < 1) return;
+      if (!entry || entry.intersectionRatio < 1 || line.closest("[inert]")) return;
       observer.disconnect();
+      setOffered(true);
       offerTip("calendar-invitation", attachment);
     }, { threshold: 1 });
     observer.observe(line);
     return () => observer.disconnect();
-  }, [off, attachment]);
-  if (target !== attachment) return null;
+  }, [off, attachment, selector]);
+  if (!offered || target !== attachment) return null;
   return (
     <Tip
       id="calendar-invitation"
-      anchor={`[data-invitation="${attachment}"]`}
+      anchor={selector}
       ended={!off}
       reveal={false}
       side="bottom"
