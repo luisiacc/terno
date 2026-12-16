@@ -1881,6 +1881,8 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
 export function createGraphProvider(ctx: ProviderContext, options: { endpoints?: Partial<MicrosoftEndpoints>; requestsPerSecond?: number; buildRaw?: GraphApiOptions["buildRaw"] } = {}): MailProvider {
   const session = createMicrosoftSession(ctx, { endpoints: options.endpoints });
   const provider = createGraphApiProvider(ctx, { endpoints: options.endpoints, requestsPerSecond: options.requestsPerSecond, buildRaw: options.buildRaw, tokens: { get: session.get, invalidate: session.invalidate } });
+  // plan 475: the calendar borrows this session; its scopes ride the same refresh (ctx.oauthScopes)
+  provider.authorization = { token: session.get, invalidate: session.invalidate };
   const close = provider.close.bind(provider);
   provider.close = async () => {
     session.close();

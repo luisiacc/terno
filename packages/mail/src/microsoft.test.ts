@@ -257,3 +257,64 @@ describe("Microsoft's refresh session (plan 259)", () => {
     } finally { again.close(); }
   });
 });
+
+describe("plan 475: the calendar's scopes ride Microsoft's refresh", () => {
+  function withScopes(ms: SyntheticMicrosoft, refreshToken: string, extra: string[]) {
+    const { ctx, stored } = context(ms, refreshToken);
+    const granted: string[][] = [];
+    ctx.oauthScopes = { extra: () => extra, granted: (scopes) => { granted.push([...scopes]); } };
+    return { ctx, stored, granted };
+  }
+
+  it("asks for mail's scopes and the granted extras in one request, and reports what Microsoft granted", async () => {
+    const ms = await microsoft();
+    const signedIn = await connect(ms);
+    ms.consented.add("Calendars.ReadWrite");
+    const { ctx, granted } = withScopes(ms, signedIn.refreshToken, ["Calendars.ReadWrite"]);
+    const session = createMicrosoftSession(ctx, { endpoints: ms.endpoints() });
+    try {
+      await session.get();
+      expect(ms.tokenRequests.at(-1)!.get("scope")).toBe([...MICROSOFT_SCOPES, "Calendars.ReadWrite"].join(" "));
+      expect(granted.at(-1)).toContain("https://graph.microsoft.com/Calendars.ReadWrite");
+    } finally { session.close(); }
+  });
+
+  it("a calendar consent withdrawn never signs mail out: the refresh is asked again with mail's scopes, and the token kept", async () => {
+    const ms = await microsoft();
+    const signedIn = await connect(ms);
+    const { ctx, stored, granted } = withScopes(ms, signedIn.refreshToken, ["Calendars.ReadWrite"]);
+    const session = createMicrosoftSession(ctx, { endpoints: ms.endpoints() });
+    try {
+      const token = await session.get();
+      expect(token).toBeTruthy();
+      expect(ms.refreshCalls).toBe(2);
+      expect(ms.tokenRequests.at(-1)!.get("scope")).toBe(MICROSOFT_SCOPES.join(" "));
+      expect(stored.refreshToken).not.toBe(signedIn.refreshToken);
+      expect(granted.at(-1)!.some((s) => s.toLowerCase().includes("calendars"))).toBe(false);
+    } finally { session.close(); }
+  });
+
+  it("a dead grant is still mail's refusal when the extras were asked", async () => {
+    const ms = await microsoft();
+    const { ctx } = withScopes(ms, "refresh-gone", ["Calendars.ReadWrite"]);
+    const session = createMicrosoftSession(ctx, { endpoints: ms.endpoints() });
+    try {
+      const error = await session.get().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ProviderAuthError);
+      expect(key(error)).toBe("errors.microsoft.revoked");
+      expect(ms.refreshCalls).toBe(2);
+    } finally { session.close(); }
+  });
+
+  it("with no extras the request is exactly mail's, as before", async () => {
+    const ms = await microsoft();
+    const signedIn = await connect(ms);
+    const { ctx } = withScopes(ms, signedIn.refreshToken, []);
+    const session = createMicrosoftSession(ctx, { endpoints: ms.endpoints() });
+    try {
+      await session.get();
+      expect(ms.refreshCalls).toBe(1);
+      expect(ms.tokenRequests.at(-1)!.get("scope")).toBe(MICROSOFT_SCOPES.join(" "));
+    } finally { session.close(); }
+  });
+});

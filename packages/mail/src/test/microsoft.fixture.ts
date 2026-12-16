@@ -10,7 +10,9 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { MicrosoftEndpoints } from "../microsoft";
-import { CONSUMER_TENANT } from "../microsoft-scopes";
+import { CONSUMER_TENANT, MICROSOFT_SCOPES } from "../microsoft-scopes";
+
+const MAIL_SCOPES = new Set(MICROSOFT_SCOPES);
 
 const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const unb64url = (value: string): Record<string, unknown> | null => {
@@ -59,6 +61,8 @@ export class SyntheticMicrosoft {
   mailbox = true;
   /** the token response's scope (undefined: omitted) */
   grantedScope: string | undefined = "openid profile email https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/User.Read";
+  /** plan 475: scopes beyond mail's the person consented to; a refresh asking another is refused (AADSTS65001) */
+  consented = new Set<string>();
   /** the next token answer, once (an error status and body) */
   tokenFailure: { status: number; body: unknown } | null = null;
   /** the token endpoint answers with a 307 to this URL instead */
@@ -367,8 +371,11 @@ export class SyntheticMicrosoft {
       if (form.get("grant_type") === "refresh_token") {
         this.refreshCalls++;
         if (!this.refreshTokens.has(form.get("refresh_token") ?? "")) return json(400, { error: "invalid_grant", error_description: "AADSTS70008: The refresh token has expired." });
+        const extra = (form.get("scope") ?? "").split(" ").filter((s) => s.includes(".") && !MAIL_SCOPES.has(s));
+        if (extra.some((s) => !this.consented.has(s))) return json(400, { error: "invalid_grant", error_description: "AADSTS65001: The user or administrator has not consented to use the application." });
         // each use returns a new refresh token; the one presented isn't revoked by it
-        return json(200, this.grant(clientId));
+        const grant = this.grant(clientId);
+        return json(200, extra.length && typeof grant.scope === "string" ? { ...grant, scope: `${grant.scope} ${extra.map((s) => `https://graph.microsoft.com/${s}`).join(" ")}` } : grant);
       }
       return json(400, { error: "unsupported_grant_type" });
     }
