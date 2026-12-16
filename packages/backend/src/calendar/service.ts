@@ -126,6 +126,12 @@ function sameEvent(i: EventInput, e: EventRecord | undefined): boolean {
     JSON.stringify([x.start, x.end, x.allDay, x.rrule ?? null, x.status ?? "confirmed", x.busy ?? true, x.title ?? "", x.location ?? null, x.organizer ?? null, x.sequence ?? 0, x.detail ?? {}]);
   return pick(i) === pick(e);
 }
+/** Each component of a series read against its own stored copy (by RECURRENCE-ID): an older one is left out, the rest go in (Astra round 2 #6). */
+function newerParts(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[]): { master: EventInput | null; overrides: EventInput[] } {
+  const sequence = new Map(stored.map((e) => [e.recurrenceId, e.sequence]));
+  const newer = (i: EventInput) => (i.sequence ?? 0) >= (sequence.get(i.recurrenceId ?? "") ?? -Infinity);
+  return { master: master && newer(master) ? master : null, overrides: overrides.filter(newer) };
+}
 const repeatText = (r: CalendarRepeat) => JSON.stringify(Object.entries(r).filter(([, v]) => v !== undefined && v !== null).sort(([a], [b]) => (a < b ? -1 : 1)));
 const sameRepeat = (a: CalendarRepeat, b: CalendarRepeat | null): boolean => b !== null && repeatText(a) === repeatText(b);
 const DAY_MS = 86_400_000;
@@ -176,6 +182,8 @@ export class CalendarService {
   private alertTimer: ReturnType<typeof setTimeout> | null = null;
   private alertedUpTo: number | null = null;
   private stopped = false;
+  /** a look still reading when Calendar goes off or the backend stops says nothing and arms nothing (Astra round 2 #10) */
+  private alertGeneration = 0;
 
   /**
    * The alerts that came due since the last look (and not long ago), in one notice; then one timer, for the next (or a
@@ -193,7 +201,9 @@ export class CalendarService {
   private async alertsNow(): Promise<void> {
     if (this.alertTimer) clearTimeout(this.alertTimer);
     this.alertTimer = null;
-    if (this.stopped || !(await this.host.enabled())) return;
+    const generation = this.alertGeneration;
+    const current = () => !this.stopped && generation === this.alertGeneration;
+    if (!current() || !(await this.host.enabled())) return;
     const store = this.host.store;
     const now = this.host.now();
     this.alertedUpTo ??= await store.settings.get<number>(ALERTED_KEY, now);
@@ -219,7 +229,7 @@ export class CalendarService {
         else if (at > now && at < next) next = at;
       }
     }
-    if (this.stopped) return;
+    if (!current() || !(await this.host.enabled())) return;
     if (due.length) {
       const notice = eventNotice(due, `event-${now.toString(36)}`);
       if (notice) this.host.notify(notice);
@@ -228,6 +238,7 @@ export class CalendarService {
       this.alertedUpTo = now;
       await store.settings.set(ALERTED_KEY, now);
     }
+    if (!current()) return;
     const wait = Math.max(1000, Math.min(next, until - ALERT_LEAD_MAX_MS) - now);
     this.alertTimer = setTimeout(() => {
       this.alertTimer = null;
@@ -239,6 +250,7 @@ export class CalendarService {
 
   stop(): void {
     this.stopped = true;
+    this.alertGeneration++;
     if (this.alertTimer) clearTimeout(this.alertTimer);
     this.alertTimer = null;
   }
@@ -246,6 +258,7 @@ export class CalendarService {
   /** Calendar turned on or off on this device (or the backend started with it on): the Terno calendars, then the windows. */
   async settingsChanged(): Promise<void> {
     if (await this.host.enabled()) await this.serial(() => this.ensureTernoCalendars());
+    else this.alertGeneration++;
     await this.changed();
   }
 
@@ -370,25 +383,33 @@ export class CalendarService {
 
   async save(p: { id?: number; occurrenceKey?: string; scope?: CalendarScope; draft: CalendarEventDraft }): Promise<{ event: CalendarEventView; undo: string; occurrenceKey: string | null }> {
     await this.on();
-    const { saved, undo, key } = await this.serial(async () => {
+    const { saved, undo, at } = await this.serial(async () => {
       const before = p.id === undefined ? [] : await this.familyOf(p.id);
       const saved = await this.write(p);
       // a series saved from one of its occurrences (or made): the editor stays on that occurrence, in its new times (Astra
       // review #6: never the series' first, with the old occurrence's key)
-      const key = saved.rrule ? await this.occurrenceAt(saved, p.draft) : null;
-      return { saved, undo: await this.remember(before, [saved]), key };
+      // (a changed occurrence keeps its own row: the editor stays on it, Astra round 2 #7)
+      const at = saved.rrule ? await this.occurrenceAt(saved, p.draft) : null;
+      return { saved, undo: await this.remember(before, [saved]), at };
     });
     await this.changed();
-    return { event: (await this.event(saved.id, key ?? undefined))!, undo, occurrenceKey: key };
+    const id = at?.eventId ?? saved.id;
+    const key = at && at.eventId === saved.id ? at.key : null;
+    return { event: (await this.event(id, key ?? undefined))!, undo, occurrenceKey: key };
   }
 
-  /** The key of a series' occurrence that starts when the draft does (the one the editor was on). */
-  private async occurrenceAt(series: EventRecord, d: CalendarEventDraft): Promise<string | null> {
+  /**
+   * The series' occurrence that starts when the draft does (the one the editor was on): the master's, by its key, or a
+   * changed occurrence's own row (null when none starts then).
+   */
+  private async occurrenceAt(series: EventRecord, d: CalendarEventDraft): Promise<{ eventId: number; key: string } | null> {
     const cal = await this.host.store.calendar.calendar(series.calendarId);
     const at = instantOf(storedTime(d.start, cal?.zone ?? deviceZone()) ?? series.start);
     if (at === null) return null;
+    const family = new Set((await this.host.store.calendar.eventsByUid(series.calendarId, series.uid)).map((e) => e.id));
     const near = await this.host.store.calendar.range(at - DAY_MS, at + DAY_MS, [series.calendarId]);
-    return near.find((h) => h.eventId === series.id && h.startMs === at)?.occurrenceKey ?? null;
+    const hit = near.find((h) => h.eventId === series.id && h.startMs === at) ?? near.find((h) => family.has(h.eventId) && h.startMs === at);
+    return hit ? { eventId: hit.eventId, key: hit.occurrenceKey } : null;
   }
 
   /** The rows of an event's family (a series' master and its overrides, or the one event). */
@@ -589,26 +610,20 @@ export class CalendarService {
       for (const series of read.series) {
         const parts = [series.master, ...series.overrides].filter((e) => e !== null);
         const inputs = parts.map((e) => importInput(e, cal.id, zone, this.host.uuid(), now));
-        const master = series.master ? inputs[0] : null;
-        if (inputs.some((i) => !i) || (series.master && !master)) { skipped += parts.length; continue; }
-        const overrides = (master ? inputs.slice(1) : inputs) as EventInput[];
+        const read = series.master ? (inputs[0] ?? null) : null;
+        if (inputs.some((i) => !i) || (series.master && !read)) { skipped += parts.length; continue; }
         try {
           // a series already here (by UID): its rows are updated in place (the store matches calendar, UID and RECURRENCE-ID),
-          // never by an older copy, and not at all by the same one (Astra review #9)
-          const stored = await this.host.store.calendar.eventsByUid(cal.id, (master ?? overrides[0]!).uid);
-          const storedMaster = stored.find((e) => e.recurrenceId === "") ?? null;
-          const incoming = (master ?? overrides[0]!).sequence ?? 0;
-          if (stored.length && incoming < Math.max(...stored.map((e) => e.sequence))) { skipped += parts.length; continue; }
+          // each never by an older copy of itself (Astra round 2 #6), and not at all by the same one (Astra review #9)
+          const stored = await this.host.store.calendar.eventsByUid(cal.id, inputs[0]!.uid);
+          const { master, overrides } = newerParts(read, (read ? inputs.slice(1) : inputs) as EventInput[], stored);
+          const taken = (master ? 1 : 0) + overrides.length;
+          skipped += parts.length - taken;
+          if (!taken) continue;
           const byKey = new Map(stored.map((e) => [e.recurrenceId, e]));
-          if (stored.length && (inputs as EventInput[]).every((i) => sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
-          // the slots of every change the series has, what's stored as well as what's read (a stored one stays)
-          const read = new Set(overrides.map((o) => o.recurrenceId));
-          const slots = [...overrides.map((o, i) => asRecord(o, -1 - i)), ...stored.filter((e) => e.recurrenceId !== "" && !read.has(e.recurrenceId))];
-          const series = master ?? (storedMaster?.rrule ? inputOf(storedMaster, now) : null);
-          const saves = series ? [this.withInstances(series, slots, now)] : [];
-          saves.push(...overrides.map((o) => this.withInstances(o, [], now, true)));
-          await this.host.store.calendar.writeEvents(saves);
-          added += parts.length;
+          if (stored.length && [master, ...overrides].every((i) => !i || sameEvent(i, byKey.get(i.recurrenceId ?? "")))) continue;
+          await this.writeSeries(master, overrides, stored, now);
+          added += taken;
         } catch {
           skipped += parts.length;
         }
@@ -618,6 +633,21 @@ export class CalendarService {
     });
     if (result.added) await this.changed();
     return result;
+  }
+
+  /**
+   * A series read from a file or an invitation, written over what's stored of it (by calendar, UID and RECURRENCE-ID): the
+   * master expanded around the slots of every change it has, stored ones as well as read ones (a stored one stays); a lone
+   * change re-expands the stored master.
+   */
+  private async writeSeries(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number): Promise<void> {
+    const storedMaster = stored.find((e) => e.recurrenceId === "") ?? null;
+    const read = new Set(overrides.map((o) => o.recurrenceId));
+    const slots = [...overrides.map((o, i) => asRecord(o, -1 - i)), ...stored.filter((e) => e.recurrenceId !== "" && !read.has(e.recurrenceId))];
+    const series = master ?? (storedMaster?.rrule ? inputOf(storedMaster, now) : null);
+    const saves = series ? [this.withInstances(series, slots, now)] : [];
+    saves.push(...overrides.map((o) => this.withInstances(o, [], now, true)));
+    await this.host.store.calendar.writeEvents(saves);
   }
 
   /** An event (with its series and changed occurrences) as an .ics file. */

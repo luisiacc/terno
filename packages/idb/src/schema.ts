@@ -287,7 +287,9 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   { table: "cal_calendars", column: "account_id", parent: "accounts", onDelete: "setNull" },
   c("cal_events", "calendar_id", "cal_calendars"),
   c("cal_instances", "event_id", "cal_events"),
-  { table: "cal_events", column: "source_message_id", parent: "messages", onDelete: "setNull" },
+  // (cal_events.source_message_id has no constraint here: the calendar's tables load on demand, so a message deleted
+  // while they're on disk couldn't clear it, and the next write would fail its parent check (Astra round 2 #2). A link
+  // to a message that's gone reads as none: the calendar service asks for the message each time it shows the link.)
   c("thread_categories", "category_id", "categories"),
   c("filter_applications", "filter_id", "filters"),
   c("filter_applications", "message_id", "messages"),
