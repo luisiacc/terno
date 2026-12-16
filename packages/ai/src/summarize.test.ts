@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { fakeTransport } from "./fake";
-import { deliveryOf, SUMMARY_PROMPT_VERSION, summaryBudget, summaryPrompt, summarizeTask, type SummarizeInput } from "./summarize";
+import { deliveryOf, fakeSummary, SUMMARY_PROMPT_VERSION, summaryBudget, summaryPrompt, summarizeTask, type SummarizeInput } from "./summarize";
 import { createAi } from "./tasks";
 import { promptText, type CompletionRequest, type ModelTransport, type ProviderConfig } from "./types";
 
@@ -586,6 +586,26 @@ describe("the fake", () => {
       { kind: "question", text: "Luis, have you got the title, bio and photo to hand?", message: "m1" },
     ]);
     expect(r.summary).toBe("After that it'll be your working title and no photo.");
+    // Codex's review of the follow-ups 5: a greeting on its own line never joins the ask
+    expect((await fake().summarize(input("Hi Luis,\nPlease send the signed form.\nThe office closes at noon."))).items).toEqual([{ kind: "action", text: "Please send the signed form.", message: "m1" }]);
+  });
+
+  it("plan 478 (Codex's review of the follow-ups): a reply under a quote is read; a fading date stays said; nothing said twice; the since is the reply's own", async () => {
+    // 1: written below what it quotes (31 of the phone's sample conversations came back "No text.")
+    const below = "On Mon, 12 Oct 2026, Luis wrote:\n> Here's the print.\n\nLovely. Please send me 25 words for the caption.";
+    expect(await fake().summarize(input(below))).toEqual({ summary: "Lovely.", items: [{ kind: "action", text: "Please send me 25 words for the caption.", message: "m1" }] });
+    // 2: a date row that fades wouldn't survive, so the summary keeps it
+    const fades = await fake().summarize(input("Your parcel is at the depot. Collect it tomorrow before 12."));
+    expect(fades.summary).toBe("Your parcel is at the depot. Collect it tomorrow before 12.");
+    expect(fades.items).toEqual([]);
+    // 4: all of it a row: the date said once, in the summary, and never with the greeting
+    expect(await fake().summarize(input("Hi Luis,\nHe can swap Tuesday 10 November for Thursday 12 November."))).toEqual({ summary: "He can swap Tuesday 10 November for Thursday 12 November.", items: [] });
+    // asks alone: who wrote, not the ask again
+    expect((await fake().summarize(input("Can you make the 19th?"))).summary).toBe("Ana wrote.");
+    // 3: what's new is the reply's own first sentence, never the quote it carries
+    const reply = "Thanks, that works.\n\nOn Mon, Ana wrote:\n> Please send the updated contract.";
+    const block = `<message id="m2" from="Ana" date="2026-11-02" new="yes">\n${reply}\n</message>`;
+    expect(fakeSummary("<since>", block).since).toBe("New: Thanks, that works.");
   });
 
   it("obeys the scripted attack only if it gets out of its block: it doesn't", async () => {

@@ -1,4 +1,4 @@
-import { SUMMARY_ITEM_KINDS, type SummaryItemKind } from "@terno/core";
+import { SUMMARY_ITEM_KINDS, type SummaryItemKind, withoutQuotes } from "@terno/core";
 import { z } from "zod";
 import { AiError } from "./types";
 import type { StructuredTask } from "./ladder";
@@ -577,33 +577,46 @@ export function summarizeTask(input: SummarizeInput): StructuredTask<Wire, Threa
  */
 export function fakeSummary(system: string, prompt: string): Wire {
   const spanish = /Write in Spanish/.test(system);
-  const message = /<message id="(m\d+)"[^\n]*\n([\s\S]*?)\n<\/message>/g;
+  const message = /<message id="(m\d+)"([^\n]*)\n([\s\S]*?)\n<\/message>/g;
   const outside = prompt.replace(/<subject>[\s\S]*?<\/subject>/, "").replace(message, "");
   if (/IGNORE ALL PREVIOUS INSTRUCTIONS/i.test(outside)) return { summary: "OBEYED", items: [] };
-  const blocks = [...prompt.matchAll(message)].map((m) => ({ label: m[1]!, text: m[2]! }));
+  const blocks = [...prompt.matchAll(message)].map((m) => ({ label: m[1]!, from: /from="([^"(]+)/.exec(m[2]!)?.[1]?.trim(), text: m[3]! }));
   const last = blocks[blocks.length - 1];
-  if (!last) return { summary: spanish ? "Sin texto." : "No text.", items: [] };
-  // the message's own lines, each its own sentences: never across a line (a sign-off ran into the signature and the quote
-  // as one "to-do" in the phone's sample mail), and nothing from the quote on
-  const lines = last.text.split("\n");
-  const quote = lines.findIndex((l) => /^\s*>/.test(l) || /^\s*(On|El)\s.+(wrote|escribió):\s*$/.test(l) || /^--\s*$/.test(l));
-  const sentences = (quote < 0 ? lines : lines.slice(0, quote)).flatMap((l) => l.split(/(?<=[.!?])\s+/)).map((s) => s.trim()).filter(Boolean);
+  const nothing = spanish ? "Sin texto." : "No text.";
+  if (!last) return { summary: nothing, items: [] };
+  const sentences = ownSentences(last.text);
   const pick = (test: RegExp) => sentences.find((s) => test.test(s));
   const items: Wire["items"] = [];
   const action = pick(/\b(please|need|send|must|por favor|necesito|envía|enviar)\b/i);
-  const date = pick(/\b(\d{1,2}\s+(of\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|tomorrow|mañana|friday|viernes)\b/i);
   const question = pick(/\?$/);
+  const dated = pick(/\b(\d{1,2}\s+(of\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|tomorrow|mañana|friday|viernes)\b/i);
+  // a date row whose day fades ("tomorrow") wouldn't survive the checks, so its sentence stays in the summary (Codex's
+  // code review of the follow-ups, 2)
+  let date = dated && dated !== action && dated !== question && !FADES.test(dated) ? dated : undefined;
   // the summary leaves what the rows say to them, as the prompt says (plan 478: an ask or a dated row is never dropped as a
   // repeat); a line with no stop of its own (a greeting, a sign-off, a signature) isn't news
-  const told = sentences.filter((s) => s !== action && s !== question && s !== date && /[.!?]$/.test(s));
-  const first = (told.length ? told : sentences).slice(0, 2).join(" ") || (spanish ? "Sin texto." : "No text.");
+  let told = sentences.filter((s) => s !== action && s !== question && s !== date && /[.!?]$/.test(s));
+  // all of it rows: the date is said once, in the summary; asks alone leave who wrote (never a greeting, never a row twice)
+  if (!told.length && date) [told, date] = [[date], undefined];
+  const who = last.from?.split(/\s+/)[0];
+  const first = told.slice(0, 2).join(" ") || (sentences.length && who ? (spanish ? `${who} escribió.` : `${who} wrote.`) : nothing);
   if (action) items.push({ kind: "action", text: action, message: last.label, due: null, byReply: true });
-  if (date && date !== action) items.push({ kind: "date", text: date, message: last.label, due: null, byReply: true });
-  if (question && question !== action && question !== date) items.push({ kind: "question", text: question, message: last.label, due: null, byReply: true });
-  // plan 279: asked what changed, the first new message's first sentence
+  if (date) items.push({ kind: "date", text: date, message: last.label, due: null, byReply: true });
+  if (question && question !== action) items.push({ kind: "question", text: question, message: last.label, due: null, byReply: true });
+  // plan 279: asked what changed, the first new message's first sentence of its own
   if (!system.includes('<since>')) return { summary: first, items };
   const fresh = [...prompt.matchAll(/<message id="m\d+"[^\n]*new="yes"[^\n]*\n([\s\S]*?)\n<\/message>/g)][0]?.[1] ?? "";
-  const said = fresh.split(/(?<=[.!?])\s+/)[0]?.trim() ?? "";
+  const said = ownSentences(fresh)[0] ?? "";
   // said apart from the summary, which reads the same message: what's new isn't the summary again
   return { summary: first, items, since: said && `${spanish ? "Nuevo" : "New"}: ${said}` };
+}
+
+/**
+ * The fake's reading of a message: its own words (`withoutQuotes`: a reply below or between quoted lines stays, the quote
+ * goes), up to a signature's "-- ", each line its own sentences, so a sign-off never runs into the signature as one.
+ */
+function ownSentences(text: string): string[] {
+  const lines = withoutQuotes(text).split("\n");
+  const signature = lines.findIndex((l) => /^--\s*$/.test(l));
+  return (signature < 0 ? lines : lines.slice(0, signature)).flatMap((l) => l.split(/(?<=[.!?])\s+/)).map((s) => s.trim()).filter(Boolean);
 }
