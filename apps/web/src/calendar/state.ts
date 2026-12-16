@@ -86,6 +86,23 @@ export { wallOfZone } from "@terno/client/calendar/editing";
 /** The inspector's event, as the shared editing logic keeps it (`@terno/client/calendar/editing`). */
 export const useEditing = create<EditingState>(() => NOT_EDITING);
 
+// Restore focus only when closing the inspector removed the focused control.
+let opener: HTMLElement | null = null;
+useEditing.subscribe(({ editing }, previous) => {
+  if (editing?.session === previous.editing?.session || typeof document === "undefined") return;
+  const at = document.activeElement;
+  const inside = at?.closest("[data-testid=calendar-inspector]");
+  if (editing) {
+    if (!inside && at instanceof HTMLElement && at !== document.body) opener = at;
+    return;
+  }
+  const back = opener;
+  opener = null;
+  if (inside && back) requestAnimationFrame(() => {
+    if (back.isConnected && document.activeElement === document.body) back.focus({ preventScroll: true });
+  });
+});
+
 const editing = calendarEditing({
   rpc: client,
   cell: { get: () => useEditing.getState(), set: (next) => useEditing.setState(next, true) },

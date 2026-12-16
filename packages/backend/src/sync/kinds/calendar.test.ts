@@ -44,7 +44,7 @@ async function device(share: FakeShare, keys: Awaited<ReturnType<typeof shareKey
   const [c, s] = createMemoryTransportPair();
   backend.connect(s, { clientId: `w-${install}`, origin: "renderer" });
   const client = new RpcClient(c);
-  for (const email of o.accounts ?? [ANA]) await backend.store.accounts.create({ kind: "imap", email, displayName: email.split("@")[0]!, color: "brown", now: 0 });
+  for (const email of o.accounts ?? [ANA]) await backend.store.accounts.create({ kind: "imap", email, displayName: email, color: "brown", now: 0 });
   if (!share.verifyKey) {
     share.epoch = 1;
     share.verifyKey = keys.verifyKey;
