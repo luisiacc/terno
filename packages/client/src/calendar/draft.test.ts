@@ -14,6 +14,20 @@ describe("an event's fields as the editors change them (plan 475)", () => {
     expect(movedStart({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-01T10:30") }, zoned("2027-03-02T14:00"))).toEqual({ start: zoned("2027-03-02T14:00"), end: zoned("2027-03-02T15:30") });
   });
 
+  it("an all-day event moved over a change of the clocks keeps its days, and a timed one its length (Astra's review of stage 5's phone tab, #11)", () => {
+    const was = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      // New York's clocks go forward on Mar 14, 2027: its local midnights are 23 hours apart there
+      expect(movedStart({ start: date("2027-03-14"), end: date("2027-03-15") }, date("2027-03-16"))).toEqual({ start: date("2027-03-16"), end: date("2027-03-17") });
+      expect(movedStart({ start: date("2027-03-12"), end: date("2027-03-15") }, date("2027-03-13"))).toEqual({ start: date("2027-03-13"), end: date("2027-03-16") });
+      expect(movedStart({ start: zoned("2027-03-14T01:00", "America/New_York"), end: zoned("2027-03-14T04:00", "America/New_York") }, zoned("2027-03-15T01:00", "America/New_York"))).toEqual({ start: zoned("2027-03-15T01:00", "America/New_York"), end: zoned("2027-03-15T04:00", "America/New_York") });
+    } finally {
+      if (was === undefined) delete process.env.TZ;
+      else process.env.TZ = was;
+    }
+  });
+
   it("an end before the start is refused; an all-day end must be after its start", () => {
     expect(endBeforeStart({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-01T08:59"), allDay: false })).toBe(true);
     expect(endBeforeStart({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-01T09:00"), allDay: false })).toBe(false);

@@ -42,15 +42,34 @@ export const dayOf = (date: string): Date => {
   return new Date(y, mo - 1, d);
 };
 
-/** A start moved keeps the event's length. */
+/**
+ * A wall time as a number with no clock changes in it (read at UTC): days and minutes counted as written, so a length or a
+ * shift across a change of this device's clock stays whole (`wallMs` is for the pickers, on this device's clock).
+ */
+const civilMs = (time: CalendarTime): number => {
+  const { date, minutes } = partsOf(time);
+  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
+  return Date.UTC(y, mo - 1, d, 0, minutes ?? 0);
+};
+
+/** A wall time like `like` (its kind and zone) at a `civilMs` number. */
+const timeAtCivil = (like: CalendarTime, ms: number): CalendarTime => {
+  const d = new Date(ms);
+  return withParts(like, `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, like.kind === "date" ? null : d.getUTCHours() * 60 + d.getUTCMinutes());
+};
+
+/**
+ * A start moved keeps the event's length, in days and minutes as written: an all-day event moved over a change of the
+ * clocks covers as many days (Astra's review of stage 5's phone tab, #11).
+ */
 export const movedStart = (draft: Pick<CalendarEventDraft, "start" | "end">, next: CalendarTime): Pick<CalendarEventDraft, "start" | "end"> => ({
   start: next,
-  end: timeAtWall(draft.end, wallMs(draft.end) + (wallMs(next) - wallMs(draft.start))),
+  end: timeAtCivil(draft.end, civilMs(draft.end) + (civilMs(next) - civilMs(draft.start))),
 });
 
 /** The end is before the start (an all-day event's end date, exclusive, must be after it): it isn't saved, and says so. */
 export const endBeforeStart = (draft: Pick<CalendarEventDraft, "start" | "end" | "allDay">): boolean =>
-  wallMs(draft.end) < wallMs(draft.start) || (draft.allDay && wallMs(draft.end) <= wallMs(draft.start));
+  civilMs(draft.end) < civilMs(draft.start) || (draft.allDay && civilMs(draft.end) <= civilMs(draft.start));
 
 /** The last day an all-day event covers (its stored end date is the day after). */
 export const lastDayOf = (end: CalendarTime): CalendarTime => (end.kind === "date" ? { kind: "date", date: dayDate(addDays(dayOf(end.date).getTime(), -1)) } : end);
