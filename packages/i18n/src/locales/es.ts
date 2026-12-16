@@ -5766,6 +5766,11 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.fromItem.add": "Añadir al calendario",
   "calendar.fromItem.note": "Un evento nuevo en su día",
   "calendar.fromItem.gone": "Este elemento ya no está.",
+  // plan 475 stage 5: the phone's Calendar tab
+  "mobile.tab.calendar": "Calendario",
+  "mobile.calendar.hint": "Tus eventos en una pestaña propia. Cada dispositivo activa Calendario por su cuenta: al desactivarlo aquí se oculta y tus eventos se conservan.",
+  "mobile.calendar.readonly": "Solo lectura",
+  "mobile.calendar.monthHint": "Muestra otro día",
 } as const;
 
 export default es satisfies LocaleCheck<typeof es>;

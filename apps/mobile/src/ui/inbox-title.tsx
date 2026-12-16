@@ -12,9 +12,10 @@ import { type } from "./type";
  * under it, and the whole of it opens the Mail menu (the owner moved it here from a Mailboxes ⌄ button at the bar's end).
  * One button for VoiceOver, named by the title and the scope, expanded while the menu is open; the chevron points up
  * then (the title stays in sight over the menu). Memoized with its `BarTitle` (plan 425: a new bar item re-renders the
- * navigator's header), so the screen passes a stable `onPress`.
+ * navigator's header), so the screen passes a stable `onPress`. `hint`: what it opens, for another screen's title (plan
+ * 475 stage 5: the Calendar's month, opening the Month sheet).
  */
-export const InboxTitle = memo(function InboxTitle({ title, scope, open, onPress }: { title: string; scope: string; open: boolean; onPress: () => void }) {
+export const InboxTitle = memo(function InboxTitle({ title, scope, open, onPress, hint }: { title: string; scope: string; open: boolean; onPress: () => void; hint?: string }) {
   const p = usePalette();
   const { width } = useWindowDimensions();
   return (
@@ -23,7 +24,7 @@ export const InboxTitle = memo(function InboxTitle({ title, scope, open, onPress
         {...ripple(p)}
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${scope}`}
-        accessibilityHint={t("mobile.mail.menu.hint")}
+        accessibilityHint={hint ?? t("mobile.mail.menu.hint")}
         accessibilityState={{ expanded: open }}
         onPress={onPress}
         // the bar item's own frame is the target: iOS hit-tests a toolbar view inside its bounds, never a slop past them

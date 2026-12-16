@@ -17,7 +17,7 @@ import { type } from "../../ui/type";
 
 /**
  * Settings (plan 397 §6, design 09): who you are (in the sample mail, what it is and the way to your own: plan 379 §3), then
- * Mail (Accounts, Spaces with two accounts or more, General, Appearance: plan 454, Swipes: plan 455, AI: plan 380, Storage: plan 383), Sorting (Categories, Rules:
+ * Mail (Accounts, Spaces with two accounts or more, General, Appearance: plan 454, Swipes: plan 455, AI: plan 380, Storage: plan 383), Calendar (plan 475), Sorting (Categories, Rules:
  * plan 382), Writing (Signatures, Snippets) and App (About Terno, Show Setup Again: plan 400). A section comes when what it opens is built (no dead
  * rows). The card opens My Account: Terno Pro and the account's devices (plan 380 §3).
  *
@@ -68,6 +68,10 @@ export default function Settings() {
             <Row first={false} icon="swipes" label={t("mobile.swipes.title")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/swipes" as Href)} />
             <Row first={false} icon="ai" label={t("settings.tab.ai")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/ai" as Href)} />
             <Row first={false} icon="storage" label={t("settings.tab.storage")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/storage" as Href)} />
+          </Section>
+          {/* plan 475 stage 5: this device's Calendar, its tab and its calendars */}
+          <Section>
+            <Row first icon="calendar" label={t("settings.tab.calendar")} value={boot.settings.calendarEnabled ? undefined : t("mobile.off")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/calendar" as Href)} />
           </Section>
           <Section title={t("mobile.settings.sorting")}>
             <Row first icon="categories" label={t("settings.tab.categories")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/categories" as Href)} />

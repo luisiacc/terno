@@ -50,6 +50,8 @@ const ICONS = {
   replyAll: { ios: "arrowshape.turn.up.left.2", android: "reply_all" },
   accounts: { ios: "envelope", android: "mail" },
   add: { ios: "plus.circle", android: "add_circle" },
+  // plan 475 stage 5: the Calendar's New event, a bar button
+  plus: { ios: "plus", android: "add" },
   general: { ios: "gearshape", android: "settings" },
   about: { ios: "info.circle", android: "info" },
   // plan 437: Settings → Sounds & Haptics
