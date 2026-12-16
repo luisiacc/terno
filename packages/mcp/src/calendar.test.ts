@@ -7,7 +7,7 @@ import { Backend, plaintextCipher } from "@terno/backend";
 import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createMcpServer } from "./server";
 import type { CalendarEventView } from "@terno/core";
 import { msg } from "@terno/store/conformance";
@@ -225,7 +225,11 @@ describe("plan 475 stage 4: agents in the calendar", () => {
     expect(refused.raw).toMatch(/press Send invitations/);
     expect((await call("send_invitations", { eventId: made.json.eventId, cancel: true })).isError).toBe(true);
     await settings({ agents: { enabled: true, access: "send" } });
+    // it sends the revision it read, so a change elsewhere since is refused, never sent unseen (verification #9)
+    const tell = vi.spyOn(backend.calendar, "tellGuests");
     expect((await call("send_invitations", { eventId: made.json.eventId })).json).toEqual({ sent: true, emails: 1 });
+    expect(tell.mock.calls[0]![0]).toMatchObject({ id: made.json.eventId, revision: expect.stringMatching(/^[0-9a-f]{16}$/) });
+    tell.mockRestore();
     expect((await call("send_invitations", { eventId: made.json.eventId })).json).toMatchObject({ sent: false });
     await call("update_event", { eventId: made.json.eventId, guests: [{ email: "ana@example.org" }, { email: "ben@example.org" }] });
     expect((await call("get_event", { eventId: made.json.eventId })).json.invitations).toBe("changed");

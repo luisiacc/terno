@@ -5648,6 +5648,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.invites.state.sending": "Enviando…",
   "calendar.invites.state.failed": "Las invitaciones no se enviaron. Vuelve a enviarlas.",
   "calendar.invites.state.uncertain": "Terno no está seguro de que las invitaciones se enviaran. Revisa Enviados antes de volver a enviarlas.",
+  "calendar.invites.state.partial": "El servidor de correo rechazó a algunos invitados. Los ajustes de la cuenta muestran a quiénes, en «Resultados de destinatarios».",
   "calendar.invites.sendAgain": "Volver a enviar",
   "calendar.invites.nothing": "Sus invitados ya lo tienen tal como está.",
   "calendar.invite.subject.invite": "Invitación: {title}",

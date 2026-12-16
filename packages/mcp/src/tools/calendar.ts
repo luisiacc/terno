@@ -449,7 +449,7 @@ export function registerCalendarTools(server: McpServer, session: Session): void
     {
       title: "Send an event's invitations",
       description:
-        "Tells an event's guests, from the account of its calendar (an IMAP account's Terno calendar): the invitation, or after a change they'd see an update, and a cancellation to anyone taken off the list; after a send that failed, the same again. With cancel, sends its cancellation to everyone it went to and deletes the event (no undo). Each is an email from the user. get_event says whether they're told (invitations: unsent, changed, sending, sent, failed or uncertain: for uncertain, ask the user to check Sent first)." +
+        "Tells an event's guests, from the account of its calendar (an IMAP account's Terno calendar): the invitation, or after a change they'd see an update, and a cancellation to anyone taken off the list; after a send that failed, the same again. With cancel, sends its cancellation to everyone it went to and deletes the event (no undo). Each is an email from the user. get_event says whether they're told (invitations: unsent, changed, sending, sent, failed, uncertain or partial: for uncertain, ask the user to check Sent first; partial, the mail server refused some guests, shown in the account's Recipient outcomes)." +
         needs("send"),
       inputSchema: { eventId: z.number().int().positive(), cancel: z.boolean().optional().describe("Cancel the event: tell its guests and delete it") },
       annotations: { destructiveHint: true, openWorldHint: true },
@@ -461,7 +461,8 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         if (!e) throw new AgentMistake("No event with that id (it may have been deleted): list_events gives the current ones.");
         if (!e.invites) throw new AgentMistake(e.canInvite ? "This event has no guests: add them with update_event first." : "Only an event the user organizes in an IMAP account's Terno calendar sends invitations from Terno.");
         if (cancel && e.invites.state === "unsent") throw new AgentMistake("Nothing was sent to its guests yet: delete_event deletes it (with undo).");
-        const r = await app.call("calendar.tellGuests", { id: e.id, ...(cancel ? { cancel: true } : {}) });
+        // as just read: a change elsewhere since (its guests, or who it went to) is refused, never sent unseen (verification #9)
+        const r = await app.call("calendar.tellGuests", { id: e.id, revision: e.invites.revision, ...(cancel ? { cancel: true } : {}) });
         return answer(cancel ? { cancelled: true, emails: r.sent } : r.sent ? { sent: true, emails: r.sent } : { sent: false, note: "Its guests already have it as it is." });
       } catch (e) {
         return failure(e);

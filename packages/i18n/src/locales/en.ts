@@ -5721,6 +5721,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.invites.state.sending": "Sending…",
   "calendar.invites.state.failed": "The invitations weren’t sent. Send them again.",
   "calendar.invites.state.uncertain": "Terno isn’t sure the invitations were sent. Check Sent before sending again.",
+  "calendar.invites.state.partial": "The mail server refused some guests. The account’s settings show who, under Recipient outcomes.",
   "calendar.invites.sendAgain": "Send again",
   "calendar.invites.nothing": "Its guests already have it as it is.",
   "calendar.invite.subject.invite": "Invitation: {title}",
