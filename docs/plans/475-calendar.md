@@ -645,6 +645,25 @@ Astra reviewed Outlook's writes and the shared push (12 findings; four reproduce
 11. **A recurring Outlook invitation answered here shows its answer:** the series it was answered in is remembered (bounded, by account and UID), and the card reads the answer from its occurrences.
 12. **A delete in a long series reads its family once**, not once per occurrence.
 
+### Revisions after Astra's verification of the Outlook review (2026-12-16)
+
+Astra checked the twelve fixes above: three were whole, nine left a case open. All nine are closed now, each with a regression test that fails without its fix (mutation-checked, every one caught). This ends the review rounds on Outlook writes (the round cap); what's still open is below.
+
+1. **A lost create that someone else is in by now is never deleted from here.** Guests or another organizer in it, or an online meeting: deleting it would cancel their meeting. It's left in Outlook (and Google).
+2. **A lost create deleted and then undone stays.** The row made again (same sync id) ends the look for it. Found while testing: the read had brought Outlook's copy in as an event of its own while the row waited, and naming the row as Outlook named it then hit the store's unique UID on every push. That copy now goes as the row takes its name.
+3. **What a move waits on survives.** A delete still waits on the move's new copy after the change that went meanwhile is acknowledged; a new copy moved on again hands the wait to where it went; a lost create's look waits on its move's new copy too; and a calendar made while the push ran is found rather than taken as gone.
+4. **A calendar this push hasn't seen** (another account's sync found it meanwhile) is looked up again before its waiting changes are treated as gone.
+5. **An event that became an online meeting in Outlook is never edited from here,** Keep mine included: the user's version is kept as a Terno event.
+6. **An occurrence of a series made here, changed before the series went,** settles once Outlook's occurrences replace the series: Keep mine sends it under the series' Outlook id, and Use Outlook's drops the change at once.
+7. **A lost create whose calendar was deleted in Outlook** ends its look instead of stopping the account's push.
+8. **A change Outlook refuses** keeps the user's version as a Terno event and reads the calendar whole again, so Outlook's unchanged copy comes back beside it.
+9. **A lost series create is found through its series.** Graph's calendar view lists only occurrences, so each series seen is read for its transactionId (bounded: 10 pages, 20 series). A look cut short by those bounds waits for the next push and never makes the event again blind.
+10. **Only what changed goes, against Outlook's copy when no baseline was kept;** an all-day event's days go in the zone Outlook made it in (the calendar's zone, else this device's, never UTC); a series that no longer repeats here is kept as a Terno event, since Graph documents no way to take a rule away.
+11. **A series answered here as a whole shows that answer,** never one occurrence's own.
+12. **What's kept of a lost create stays small:** two versions' prints (enough to say whether it changed since the first went) and at most four places to look.
+
+**Still open:** a lost Outlook create in a calendar too busy to look through within the bounds waits until a look completes; the owner's checks against real Google and Outlook accounts.
+
 
 ## Stage 5 as built: the phone Calendar tab (2026-12-16)
 
