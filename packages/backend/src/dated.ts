@@ -452,7 +452,8 @@ function offeredToTheList(paragraph: string, reader: { name: string } | undefine
  * ask with no day: the day is the offer's, not one the reader must meet (Luna made it a request due the Friday, 1 in 5).
  * Never one that gives a deadline ("I can take them if you send them by Friday").
  */
-const OFFERS = /\b(?:i can|i could|i d be happy to|i m happy to|happy to|we can|we could|puedo|podria|te puedo|paso|pasamos|con gusto te)\b/u;
+// plan 484 (its eval): "I can't log in", "no puedo entrar" is trouble, never the sender's offer
+const OFFERS = /\b(?:i can(?! t\b| not\b)|i could(?! not\b)|i d be happy to|i m happy to|happy to|we can(?! t\b| not\b)|we could(?! not\b)|(?<!\bno )puedo|(?<!\bno )podria|(?<!\bno )te puedo|paso|pasamos|con gusto te)\b/u;
 const DEADLINE_CUE = /\b(?:by|before|no later than|until|deadline|due|antes|a mas tardar|hasta el|para el|limite)\b/u;
 function offerOnly(sentences: string, paragraph: string): boolean {
   const read = norm(sentences);

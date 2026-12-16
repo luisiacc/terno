@@ -14,7 +14,7 @@ import type { DatedFinish, DatedWrite, IncomingMessage } from "@terno/store";
 import { sqlDb } from "@terno/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
-import { repairOnly } from "./dated";
+import { checkDates, repairOnly } from "./dated";
 
 const NOW = new Date(2026, 11, 16, 12).getTime();
 const me = { name: "Nora", email: "nora@quill.test" };
@@ -246,5 +246,16 @@ describe("plan 484: what a repair's reading keeps (the Codex review, point 5)", 
     const kept = repairOnly({ rows: [row("ask"), row("respond"), row("pay"), row("event"), row("ask", { confirmsItem: 3 })], settled: [{ id: 1 }], moved: [{ id: 2 }], movedPromises: [{ id: 3 }], replaced: [{ id: 4 }], asked: true });
     expect(kept.rows.map((r) => r.kind)).toEqual(["ask", "respond"]);
     expect(kept).toMatchObject({ settled: [], moved: [], movedPromises: [], replaced: [], asked: true });
+  });
+});
+
+describe("plan 484 (its eval): a problem report is no offer of the sender's", () => {
+  const read = (text: string, quote: string) =>
+    checkDates({ items: [{ kind: "ask", text: "Help Priya log in to the client portal", quote, due: null, time: null }], settled: [] }, { text, subject: "Can't log in", arrivedAt: NOW, open: new Map(), fromScan: false, now: NOW + 60_000, sender: { person: true }, reader: { name: "Nora Quill", addressed: "to" }, others: [] }).rows.length;
+
+  it("\"I can't\" and \"no puedo\" ask for help; \"I can\" is still the sender's offer", () => {
+    expect(read("Hi,\n\nSince this morning I can't log in to the client portal, it keeps saying my link has expired.\n\nPriya", "I can't log in to the client portal")).toBe(1);
+    expect(read("Hola,\n\nDesde ayer no puedo entrar al portal, me dice que el enlace caducó.\n\nPriya", "no puedo entrar al portal")).toBe(1);
+    expect(read("Hi Nora,\n\nI can update the portal login page for you this week.\n\nPriya", "I can update the portal login page for you this week")).toBe(0);
   });
 });

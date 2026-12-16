@@ -273,3 +273,20 @@ Codex reviewed the five commits (12 findings). Each fix has a regression test th
     (`account-routes.test.tsx`).
 
 Also from the review: `followups.owed.source` reads routes (asserted in conformance).
+
+## The eval (fictional corpus, GPT Luna, 264 cases)
+
+| | found | wrong shown | invented | wrong words |
+|---|---|---|---|---|
+| v17 (base) | 188 / 190 | 0 | 0 | 3 |
+| v18 | 190 / 190 | 0 | 0 | 3 |
+
+- The problem reports: v17 found the plan change only; v18 finds all three. The two negatives (a resolved outage, a
+  friend's news) stay empty on both.
+- The cases that differed on one run (069, 113, 125, 139, 184, 203) were read three more times on each version: v18 is
+  as good or better on every one (one Luna run is noisy).
+- The eval caught an app check, not the prompt: "I can't log in to the portal" was read as the sender's own offer
+  (`OFFERS` matched "i can" in "i can t"), so the model's ask was dropped. `OFFERS` no longer matches "can't", "can not",
+  "could not", "no puedo" or "no podría" (`dated-routes.test.ts`). The words the three wrong-word cases had (a card's
+  update said as the bill, a statement's card) are the same on v17.
+- Spend: $0.30 in all, under fresh ledgers (`/tmp/terno-ai/spend-484*.jsonl`).
