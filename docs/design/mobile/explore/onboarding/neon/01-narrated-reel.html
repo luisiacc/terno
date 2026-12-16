@@ -1,0 +1,357 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Proposal 1: The Narrated Arc */
+.screen { position: relative; display: flex; flex-direction: column; height: 100%; }
+.topbar { height: 44px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; flex: none; }
+.topbar .sample-tag { font: 400 12px/16px var(--font); color: var(--ink-2); }
+.topbar .skip { font: 400 17px/22px var(--font); color: var(--accent); margin-left: auto; }
+.topbar .back { display: inline-flex; align-items: center; gap: 2px; font: 400 17px/22px var(--font); color: var(--accent); margin-left: -6px; }
+
+/* Preview regions */
+.preview-inbox { padding-top: 6px; flex: none; }
+.preview-inbox .row { padding: 10px 20px 11px; }
+.preview-inbox .row .snip { -webkit-line-clamp: 1; }
+.preview-inbox .row .ud { top: 18px; }
+.preview-inbox .row .avatar { width: 38px; height: 38px; font-size: 14px; }
+.preview-inbox .row + .row::before { left: 70px; }
+
+/* Brand mark */
+.bmark { width: 56px; height: 56px; border-radius: 14px; display: block; flex: none; }
+.bmark.lg { width: 84px; height: 84px; border-radius: 21px; }
+
+/* Bottom copy block + dock */
+.words { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 16px 32px 10px; gap: 10px; }
+.words h2 { font: 700 32px/38px var(--font-display); letter-spacing: 0.2px; color: var(--ink); }
+.words .lede { font: 400 17px/23px var(--font); letter-spacing: -0.35px; color: var(--ink-2); max-width: 316px; }
+.words .pro-note { font: 400 13px/18px var(--font); color: var(--ink-2); margin-top: 2px; }
+
+.dock { flex: none; padding: 8px 20px 38px; display: flex; flex-direction: column; gap: 14px; }
+.dots { display: flex; justify-content: center; gap: 8px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); display: block; }
+.dots i.on { background: var(--ink); }
+.cta { height: 52px; border-radius: 26px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; font: 600 17px/1 var(--font); letter-spacing: -0.3px; }
+
+/* Narrated reel stage (phones 2 & 3) */
+.reel-stage { position: relative; height: 396px; flex: none; overflow: hidden; display: flex; flex-direction: column; }
+.stage-head { height: 42px; display: flex; align-items: center; justify-content: center; padding: 0 20px; position: relative; z-index: 4; flex: none; }
+.stage-pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px; border-radius: 15px; background: var(--fill); color: var(--ink); font: 600 14px/1 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -0.2px; }
+.stage-pill.accent { background: color-mix(in srgb, var(--ai) 12%, var(--bg)); color: var(--ai); }
+[data-mode="dark"] .stage-pill.accent { background: color-mix(in srgb, var(--ai) 22%, var(--bg)); color: var(--ai); }
+.stage-pill .sub { font-weight: 400; color: var(--ink-2); }
+.stage-pill.accent .sub { color: var(--ink-read); font-weight: 500; }
+
+/* Compact 40-row stream */
+.stream-wrap { position: relative; flex: 1; overflow: hidden; padding: 2px 0; }
+.stream-wrap::before, .stream-wrap::after { content: ""; position: absolute; left: 0; right: 0; height: 28px; z-index: 3; pointer-events: none; }
+.stream-wrap::before { top: 0; background: linear-gradient(to bottom, var(--bg), transparent); }
+.stream-wrap::after { bottom: 0; background: linear-gradient(to top, var(--bg), transparent); }
+.mrow { height: 27px; padding: 0 20px; display: flex; align-items: center; gap: 8px; font: 400 12.5px/16px var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; position: relative; }
+.mrow.dim { opacity: 0.34; }
+.mrow .udot { width: 5.5px; height: 5.5px; border-radius: 50%; flex: none; background: transparent; }
+.mrow .udot.on { background: var(--unread); }
+.mrow .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mrow b { font-weight: 600; color: var(--ink); margin-right: 6px; }
+.mrow.lit { margin: 2px 12px; padding: 0 10px 0 12px; height: 28px; border-radius: 9px; background: color-mix(in srgb, var(--ai) 9%, var(--bg)); color: var(--ink-read); }
+[data-mode="dark"] .mrow.lit { background: color-mix(in srgb, var(--ai) 18%, var(--bg)); }
+.mrow.lit::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 2.5px; border-radius: 2px; background: var(--ai); }
+.mrow.lit .udot.on { background: var(--ai); }
+
+/* Settled What matters rows (plan 450 layout: face + 2-line sentence + footnote when) */
+.feed-list { padding-top: 8px; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.frow { display: flex; align-items: center; gap: 12px; padding: 13px 20px; position: relative; }
+.frow + .frow::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: 0.5px; background: var(--hair); }
+.frow .fw { flex: 1; min-width: 0; }
+.frow .sent { font: 500 15px/20px var(--font); letter-spacing: -0.24px; color: var(--sentence); }
+.frow .sent strong { font-weight: 600; color: var(--ink); }
+.frow .when { font: 400 13px/17px var(--font); font-variant-numeric: tabular-nums; color: var(--ink-2); margin-top: 2px; }
+.frow .when.late { color: var(--danger); font-weight: 500; }
+.frow .when.today { color: var(--ink-read); font-weight: 500; }
+
+/* Whisper card (tint in light, faint accent wash in dark, no edge) */
+.whisper { background: var(--tint); border-radius: 20px; padding: 14px 16px 15px; }
+[data-mode="dark"] .whisper { background: color-mix(in srgb, var(--ai) 12%, var(--bg)); }
+.whisper .wh { display: flex; align-items: center; gap: 6px; font: 600 13px/18px var(--font); color: var(--ink-2); margin-bottom: 6px; }
+.whisper .wh .aim { width: 15px; height: 15px; color: var(--ai); }
+.whisper p { font: 400 15px/21px var(--font); letter-spacing: -0.24px; color: var(--ink); }
+.whisper .ans-lead { font: 400 13px/17px var(--font); color: var(--ink-2); margin-top: 11px; }
+.whisper .pills { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.whisper .pill { height: 34px; padding: 0 14px; border-radius: 17px; font: 500 14px/1 var(--font); background: var(--bg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 0 0 0.5px rgb(0 0 0 / 0.07); }
+[data-mode="dark"] .whisper .pill { background: oklch(1 0 0 / 0.10); box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.11); }
+
+/* Page 3: Answer & Ask preview */
+.act-stage { padding: 8px 20px 0; display: flex; flex-direction: column; gap: 12px; height: 396px; flex: none; justify-content: center; }
+.thread-mini { display: flex; align-items: center; gap: 10px; padding: 0 2px 2px; }
+.thread-mini .tm-t { font: 600 15px/20px var(--font); color: var(--ink); }
+.thread-mini .tm-s { font: 400 13px/17px var(--font); color: var(--ink-2); }
+.ask-mini { background: var(--tint); border-radius: 20px; padding: 13px 16px 14px; }
+[data-mode="dark"] .ask-mini { background: color-mix(in srgb, var(--ai) 12%, var(--bg)); }
+.ask-mini .q { display: flex; align-items: center; gap: 7px; font: 600 14px/19px var(--font); color: var(--ink); margin-bottom: 5px; }
+.ask-mini .q .aim { width: 15px; height: 15px; color: var(--ai); }
+.ask-mini .a { font: 400 14px/20px var(--font); color: var(--ink-read); }
+.cite { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 8.5px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font: 600 11px/1 var(--font); vertical-align: 1px; margin-left: 2px; }
+[data-mode="dark"] .cite { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* Plan 421 always-dark Pro page (no scroll) */
+.pro-phone { background: var(--bg); color: var(--ink); }
+.pro-body { flex: 1; padding: 6px 20px 0; display: flex; flex-direction: column; justify-content: center; gap: 11px; }
+.pro-title { font: 700 32px/37px var(--font-display); letter-spacing: 0.2px; color: var(--ink); }
+.pro-title span { display: block; color: var(--ink-2); }
+.pro-lede { font: 400 15px/20px var(--font); color: var(--ink-2); }
+.pro-card { background: color-mix(in srgb, var(--ai) 12%, var(--bg)); border-radius: 16px; padding: 3px 12px 7px; }
+.pro-r { display: flex; align-items: center; gap: 10px; min-height: 40px; position: relative; }
+.pro-r + .pro-r::before { content: ""; position: absolute; top: 0; left: 36px; right: 0; height: 0.5px; background: var(--hair); }
+.pro-r .avatar { width: 26px; height: 26px; font-size: 11px; }
+.pro-r .s { flex: 1; min-width: 0; font: 400 14px/18px var(--font); color: var(--sentence); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pro-r .w { font: 400 12.5px/16px var(--font); color: var(--ink-2); flex: none; }
+.pro-r .w.late { color: var(--danger); font-weight: 500; }
+.pro-sample { text-align: right; font: 400 11.5px/14px var(--font); color: var(--ink-2); padding-top: 2px; }
+.pro-pains { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.pro-pain { font: 400 14px/19px var(--font); color: var(--ink-2); }
+.pro-pain b { display: block; font-weight: 600; color: var(--ink); }
+.pro-dock { flex: none; padding: 10px 20px 30px; display: flex; flex-direction: column; gap: 8px; }
+.interval { display: flex; background: var(--fill); border-radius: 22px; padding: 3px; gap: 3px; }
+.interval .half { flex: 1; min-height: 42px; border-radius: 19px; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 500 14px/17px var(--font); color: var(--ink-read); }
+.interval .half.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-weight: 600; }
+.interval .half small { font: 400 11.5px/14px var(--font); color: var(--ink-2); }
+.interval .half.on small { color: var(--accent); }
+.pro-terms { text-align: center; font: 400 11px/14px var(--font); color: var(--ink-2); padding: 0 4px; }
+.pro-skip { text-align: center; font: 600 16px/20px var(--font); color: var(--accent); padding: 6px 0 2px; }
+.pro-already { text-align: center; font: 400 13px/17px var(--font); color: var(--accent); }
+.pro-links { display: flex; justify-content: center; align-items: center; gap: 6px; font: 400 12.5px/16px var(--font); color: var(--accent); }
+.pro-links i { color: var(--ink-3); font-style: normal; }
+
+/* Add your mail */
+.add-top { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 32px; gap: 10px; }
+.add-top h2 { font: 700 32px/38px var(--font-display); color: var(--ink); margin-top: 6px; }
+.add-top p { font: 400 16px/22px var(--font); color: var(--ink-2); }
+.add-dock { flex: none; padding: 0 0 34px; display: flex; flex-direction: column; gap: 11px; }
+.add-sample { text-align: center; font: 500 15px/20px var(--font); color: var(--accent); padding: 6px 0 2px; }
+.add-priv { text-align: center; font: 400 13px/18px var(--font); color: var(--ink-2); }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>01 · The Narrated Arc</h1>
+    <p>Keep the beloved linear intro, give the reel a synchronized live counter (<b>43 unread</b> → <b>Only 3</b> → gone), and give replying &amp; asking their own quiet beat so neither page feels crowded.</p>
+    <p><b>Borrowed:</b> Narrated Visual Transformation (Apple Setup, Calm), Benevolent Labor Illusion (Cal AI, Flighty), Outcome-Led Beats (Spark Mail, Apple What’s New).</p>
+    <p><b>Flow (4 screens before Add mail):</b> 1 Terno → 2 What matters (narrated reel) → 3 Read less, reply faster → 4 Terno Pro (always dark) → 5 Add your mail. Skip sits top-right on every intro page.</p>
+    <p><b>Reduce Motion / VoiceOver:</b> Page 2 shows the settled 3 rows with a still “43 unread → Only 3” badge announced once; no audio or haptics.</p>
+  </header>
+
+  <!-- Step 1: Page 1 · Terno -->
+  <div class="step">
+    <div class="phone"><div class="screen">
+      <div data-status></div>
+      <div class="topbar"><span class="sample-tag">Sample mail</span><span class="skip">Skip</span></div>
+      <div class="preview-inbox">
+        <div class="row unread"><span class="ud unread-dot"></span><span class="avatar" data-c="4">MC</span><div class="main"><div class="l1"><span class="from">Maya Chen</span><span class="date">9:12</span></div><div class="subj">Dinner on Friday?</div><div class="snip">We found a little place by the river that makes its own pasta.</div></div></div>
+        <div class="row unread"><span class="ud unread-dot"></span><span class="avatar logo" style="font-size:13px;font-weight:700">LE</span><div class="main"><div class="l1"><span class="from">Lumio Energy</span><span class="date">8:40</span></div><div class="subj">Final notice before late fee</div><div class="snip">Amount due: €184.20. Your December statement was due yesterday.</div></div></div>
+        <div class="row"><span class="avatar" data-c="7">DK</span><div class="main"><div class="l1"><span class="from">Daniel Kim</span><span class="date">Yesterday</span></div><div class="subj">Launch date: the 14th or the 21st?</div><div class="snip">Let me know which date works before we lock the press note.</div></div></div>
+      </div>
+      <div class="words">
+        <svg class="bmark" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="oklch(0.326 0.061 256)"/><rect x="18" y="30" width="64" height="44" rx="7" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4"/><path d="M24 40 L45 56 M76 40 L55 56" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4" stroke-linecap="round"/><rect x="18" y="28" width="64" height="12" rx="6" fill="#fff"/><rect x="44" y="28" width="12" height="46" rx="6" fill="#fff"/></svg>
+        <h2>Terno</h2>
+        <p class="lede">Every account in one Inbox, and your mail stays on your devices.</p>
+      </div>
+      <div class="dock">
+        <div class="dots"><i class="on"></i><i></i><i></i></div>
+        <div class="cta">Continue</div>
+      </div>
+    </div></div>
+    <div class="cap"><b>1 · Page 1 · Terno.</b> Keeps what the owner loves: three real Inbox rows (explicitly marked Sample mail), the Terno mark, private unified Inbox promise, and Skip always reachable.</div>
+  </div>
+
+  <!-- Step 2: Page 2 (Reel Beat A: 0.0–2.1 s) -->
+  <div class="step">
+    <div class="phone"><div class="screen">
+      <div data-status></div>
+      <div class="topbar"><span class="sample-tag">Sample mail</span><span class="skip">Skip</span></div>
+      <div class="reel-stage">
+        <div class="stage-head">
+          <span class="stage-pill">43 unread <span class="sub">· finding what needs you</span></span>
+        </div>
+        <div class="stream-wrap">
+          <div class="mrow dim"><span class="udot"></span><span class="txt"><b>Securo</b>Your password was changed</span></div>
+          <div class="mrow lit"><span class="udot on"></span><span class="txt"><b>Lumio Energy</b>Your statement is ready</span></div>
+          <div class="mrow dim"><span class="udot on"></span><span class="txt"><b>Nomad Stays</b>Hosts near you are offering deals</span></div>
+          <div class="mrow lit"><span class="udot on"></span><span class="txt"><b>Maya Chen</b>Dinner on Friday?</span></div>
+          <div class="mrow lit"><span class="udot on"></span><span class="txt"><b>Daniel Kim</b>Q3 roadmap, final draft</span></div>
+          <div class="mrow dim"><span class="udot"></span><span class="txt"><b>Audiobox</b>Your playlist of the week</span></div>
+          <div class="mrow lit"><span class="udot on"></span><span class="txt"><b>Lumio Energy</b>Payment reminder: €184.20 due</span></div>
+          <div class="mrow dim"><span class="udot on"></span><span class="txt"><b>Ledgerly</b>Reminder: submit your timesheet</span></div>
+          <div class="mrow lit"><span class="udot on"></span><span class="txt"><b>Maya Chen</b>Re: Dinner on Friday?</span></div>
+          <div class="mrow lit"><span class="udot on"></span><span class="txt"><b>Daniel Kim</b>Launch date: the 14th or the 21st?</span></div>
+          <div class="mrow dim"><span class="udot"></span><span class="txt"><b>Postcard</b>Someone sent you a card</span></div>
+          <div class="mrow lit"><span class="udot on"></span><span class="txt"><b>Lumio Energy</b>Final notice before late fee</span></div>
+        </div>
+      </div>
+      <div class="words">
+        <h2>What matters</h2>
+        <p class="lede">What you owe people, and what they owe you, found in your mail and kept until it’s done.</p>
+        <p class="pro-note">What matters comes with Terno Pro.</p>
+      </div>
+      <div class="dock">
+        <div class="dots"><i></i><i class="on"></i><i></i></div>
+        <div class="cta">Continue</div>
+      </div>
+    </div></div>
+    <div class="cap"><b>2 · Page 2 · Reel (0.0–2.1 s).</b> As 40 compact rows rush and brake, the live stage pill names what’s happening: <b>“43 unread · finding what needs you”</b> while the 7 real threads light in accent wash and the rest dim.</div>
+  </div>
+
+  <!-- Step 3: Page 2 (Reel Beat B: 2.6–4.3 s, then pill fades) -->
+  <div class="step">
+    <div class="phone"><div class="screen">
+      <div data-status></div>
+      <div class="topbar"><span class="sample-tag">Sample mail</span><span class="skip">Skip</span></div>
+      <div class="reel-stage">
+        <div class="stage-head">
+          <span class="stage-pill accent">
+            <svg class="aim" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>
+            Only 3 <span class="sub">need you</span>
+          </span>
+        </div>
+        <div class="feed-list">
+          <div class="frow">
+            <span class="avatar logo" style="font-size:13px;font-weight:700">LE</span>
+            <div class="fw">
+              <div class="sent">Pay €184.20 to <strong>Lumio Energy</strong>.</div>
+              <div class="when late">Was due yesterday</div>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="avatar" data-c="4">MC</span>
+            <div class="fw">
+              <div class="sent">Can you make dinner on Friday at 7:30? <strong>Maya</strong> is booking a table for six.</div>
+              <div class="when today">Today</div>
+            </div>
+          </div>
+          <div class="frow">
+            <span class="avatar" data-c="7">DK</span>
+            <div class="fw">
+              <div class="sent"><strong>Daniel</strong> asks which launch date you want, the 14th or the 21st.</div>
+              <div class="when">since Dec 9</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="words">
+        <h2>What matters</h2>
+        <p class="lede">What you owe people, and what they owe you, found in your mail and kept until it’s done.</p>
+        <p class="pro-note">What matters comes with Terno Pro.</p>
+      </div>
+      <div class="dock">
+        <div class="dots"><i></i><i class="on"></i><i></i></div>
+        <div class="cta">Continue</div>
+      </div>
+    </div></div>
+    <div class="cap"><b>3 · Page 2 · Reel lands (3.0–4.3 s).</b> The 33 noise rows fall away and the 7 collapse into 3 real What matters rows. The pill flips to <b>“Only 3 need you”</b> with Quadrant, holds 1.3 s, then dissolves at 4.5 s so the calm list breathes.</div>
+  </div>
+
+  <!-- Step 4: Page 3 · Answer in one tap (New Beat) -->
+  <div class="step">
+    <div class="phone"><div class="screen">
+      <div data-status></div>
+      <div class="topbar"><span class="sample-tag">Sample mail</span><span class="skip">Skip</span></div>
+      <div class="act-stage">
+        <div class="thread-mini">
+          <span class="avatar sm" data-c="4">MC</span>
+          <div><div class="tm-t">Maya Chen</div><div class="tm-s">Dinner on Friday? · 4 messages</div></div>
+        </div>
+        <div class="whisper">
+          <div class="wh"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Summary</div>
+          <p>Maya found a place by the river for Friday at 7:30 and is booking a table for six.</p>
+          <div class="ans-lead">Reply in one tap</div>
+          <div class="pills">
+            <span class="pill">I’ll be there</span>
+            <span class="pill">I can’t make it</span>
+          </div>
+        </div>
+        <div class="ask-mini">
+          <div class="q"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>How much did we pay Lumio last winter?</div>
+          <div class="a">€612.40 from December to February: €198.10 in Dec <span class="cite">1</span>, €221.80 in Jan <span class="cite">2</span>, €192.50 in Feb <span class="cite">3</span>.</div>
+        </div>
+      </div>
+      <div class="words">
+        <h2>Act in seconds</h2>
+        <p class="lede">Open any thread to a two-line gist and one-tap answers, or ask your mail with cited sources.</p>
+        <p class="pro-note">Summaries, answers and Ask come with Terno Pro.</p>
+      </div>
+      <div class="dock">
+        <div class="dots"><i></i><i></i><i class="on"></i></div>
+        <div class="cta">Continue</div>
+      </div>
+    </div></div>
+    <div class="cap"><b>4 · Page 3 · Act in seconds (new beat).</b> Moves Maya’s card out of the crowded reel onto its own calm beat alongside Ask your mail, showing how What matters turns directly into fast action.</div>
+  </div>
+
+  <!-- Step 5: Step 4 · Terno Pro (always dark, 1 page, no scroll) -->
+  <div class="step">
+    <div class="phone pro-phone" data-mode="dark"><div class="screen">
+      <div data-status></div>
+      <div class="topbar"><span class="back"><i data-i="chevron-left"></i>Back</span></div>
+      <div class="pro-body">
+        <div class="pro-title">43 unread.<span>3 need you.</span></div>
+        <div class="pro-lede">Terno Pro reads your mail as it arrives and shows only what needs you, and by when.</div>
+        <div class="pro-card">
+          <div class="pro-r"><span class="avatar logo" style="font-size:10px;font-weight:700">LE</span><span class="s">Pay €184.20 to Lumio Energy.</span><span class="w late">Yesterday</span></div>
+          <div class="pro-r"><span class="avatar" data-c="4">MC</span><span class="s">Dinner on Friday at 7:30 with Maya</span><span class="w">Today</span></div>
+          <div class="pro-r"><span class="avatar" data-c="7">DK</span><span class="s">Launch date: the 14th or the 21st</span><span class="w">Dec 9</span></div>
+          <div class="pro-sample">Sample mail</div>
+        </div>
+        <div class="pro-pains">
+          <div class="pro-pain"><b>“I’ll send it tomorrow.” Then tomorrow comes.</b>Pro keeps every promise, yours and theirs, until it’s done.</div>
+          <div class="pro-pain"><b>24 messages. What’s left for you?</b>A summary on top says it in two lines.</div>
+          <div class="pro-pain"><b>It’s in there somewhere.</b>Ask your mail. The answer shows the emails it came from.</div>
+        </div>
+      </div>
+      <div class="pro-dock">
+        <div class="interval">
+          <div class="half on">Monthly</div>
+          <div class="half">Yearly<small>Save $30</small></div>
+        </div>
+        <div class="cta">Get Pro · $15 a month</div>
+        <div class="pro-terms">Terno Pro, $15 a month, renews automatically. Cancel anytime in Apple Subscriptions. Mail is read through a relay that keeps nothing.</div>
+        <div class="pro-skip">Continue without Pro</div>
+        <div class="pro-already">Already have Pro? Add your mail first.</div>
+        <div class="pro-links"><span>Restore Purchases</span><i>·</i><span>Terms</span><i>·</i><span>Privacy</span></div>
+      </div>
+    </div></div>
+    <div class="cap"><b>5 · Terno Pro (always dark, no scroll).</b> Plan 421’s single-page dark offer lands right after the user saw 43 → 3 and the Whisper card, echoing the exact sample items they just met.</div>
+  </div>
+
+  <!-- Step 6: Step 5 · Add your mail -->
+  <div class="step">
+    <div class="phone"><div class="screen">
+      <div data-status></div>
+      <div class="topbar"><span class="back"><i data-i="chevron-left"></i>Back</span></div>
+      <div class="add-top">
+        <svg class="bmark lg" viewBox="0 0 100 100"><rect width="100" height="100" rx="24" fill="oklch(0.326 0.061 256)"/><rect x="18" y="30" width="64" height="44" rx="7" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4"/><path d="M24 40 L45 56 M76 40 L55 56" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4" stroke-linecap="round"/><rect x="18" y="28" width="64" height="12" rx="6" fill="#fff"/><rect x="44" y="28" width="12" height="46" rx="6" fill="#fff"/></svg>
+        <h2>Add your mail</h2>
+        <p>Choose where your email is. You can add more accounts later in Settings.</p>
+      </div>
+      <div class="add-dock">
+        <div class="brand-btn"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg> Continue with Google</div>
+        <div class="brand-btn"><svg width="18" height="18" viewBox="0 0 22 22"><rect width="10" height="10" fill="#F25022"/><rect x="12" width="10" height="10" fill="#7FBA00"/><rect y="12" width="10" height="10" fill="#00A4EF"/><rect x="12" y="12" width="10" height="10" fill="#FFB900"/></svg> Continue with Microsoft</div>
+        <div class="brand-btn"><i data-i="envelope" class="s muted"></i> iCloud and other mail</div>
+        <div class="add-sample">Look around with sample mail</div>
+        <div class="add-priv">Your mail stays on your devices.</div>
+      </div>
+    </div></div>
+    <div class="cap"><b>6 · Add your mail.</b> Identical ConnectChoices flow (Google, Microsoft, iCloud/other, Sample mail) leading straight into first sync and unified Inbox.</div>
+  </div>
+</div>
+<!-- Quadrant: <svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg> -->
+</body></html>

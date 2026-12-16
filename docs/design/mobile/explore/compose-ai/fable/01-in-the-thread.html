@@ -1,0 +1,124 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<link rel="stylesheet" href="_shared.css"><script src="_shared.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* this proposal: the reader, with the reply written at its foot */
+.rd .ntitle { position: absolute; left: 70px; right: 70px; text-align: center; font: 600 15px/20px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.subj { padding: 6px 20px 8px; font: 700 23px/28px var(--font-display); letter-spacing: -.3px; }
+.who { display: flex; gap: 12px; align-items: center; padding: 8px 20px 10px; }
+.who .n { font: 600 16px/21px var(--font); }
+.who .m { font: 400 13px/17px var(--font); color: var(--ink-2); }
+.who .tm { margin-left: auto; font: 400 13px/17px var(--font); color: var(--ink-2); align-self: flex-start; padding-top: 2px; }
+.msg { padding: 2px 20px 0; font: 400 17px/25px var(--font); letter-spacing: -.41px; color: var(--ink-read); }
+.ans { display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.ans .aim { color: var(--ink-2); margin: 0 1px 0 4px; flex: none; }
+.ans .pill.ghost { color: var(--ink-read); }
+.rest { position: absolute; left: 0; right: 0; bottom: 34px; }
+.rest .ans { margin-bottom: 12px; }
+.rest .bar { display: flex; gap: 8px; padding: 0 16px; }
+.rest .field { flex: 1; justify-content: flex-start; padding: 0 20px; color: var(--ink-2); font-weight: 400; height: 48px; border-radius: 24px; }
+.rest .gbtn.r { height: 48px; min-width: 48px; border-radius: 24px; }
+.col { position: absolute; top: 106px; bottom: 336px; left: 0; right: 0; display: flex; flex-direction: column; }
+.thread { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 34px); }
+.thread .msg { padding-bottom: 58px; }
+.dock { position: relative; border-top: .5px solid var(--hair); background: var(--bg); padding-top: 8px; flex: none; }
+.dock .ans { position: absolute; left: 0; right: 0; bottom: 100%; padding-top: 26px; padding-bottom: 10px; background: linear-gradient(to bottom, transparent, var(--bg) 55%); }
+.dk-to { display: flex; align-items: center; gap: 5px; padding: 0 16px 0 20px; height: 26px; font: 400 13px/18px var(--font); color: var(--ink-2); }
+.dk-to b { font-weight: 500; color: var(--ink-read); }
+.dk-to .ex { margin-left: auto; width: 32px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
+.dk-text { padding: 4px 20px 6px; font: 400 17px/24px var(--font); letter-spacing: -.41px; }
+.dk-text p + p { margin-top: 8px; }
+.dock .atts { padding-top: 6px; }
+.dk-row { display: flex; align-items: center; padding: 4px 12px 8px 10px; }
+.fold { display: flex; gap: 12px; align-items: center; padding: 10px 20px 12px; border-bottom: .5px solid var(--hair); }
+.fold .sn { flex: 1; min-width: 0; font: 400 15px/20px var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold .sn b { display: block; font: 600 16px/21px var(--font); color: var(--ink); }
+.sentbar { position: absolute; left: 0; right: 0; bottom: 42px; display: flex; justify-content: center; }
+</style></head><body>
+<div class="flow">
+  <header><h1>1 · In the thread</h1>
+    <p>A reply is not a new page. You answer at the foot of the conversation, with her words still in view, the way you answer a message.</p>
+    <p>The reader ends in a reply field. With AI, the answers it found sit above it as pills: one tap writes the reply in the field. Send, and it joins the thread.</p>
+    <p><b>Without AI:</b> the same field, no pills. To, From and Subject are one quiet line; the corner arrows open the full page for a long mail or a new one.</p></header>
+
+  <div class="step">
+    <div class="phone rd"><div data-status></div>
+      <div class="nav"><span class="gbtn"><i data-i="chevron-left"></i></span><span class="grp"><span class="gbtn pair"><span><i data-i="archive"></i></span><span><i data-i="more"></i></span></span></span></div>
+      <div class="subj">Handover of Calle Fuencarral 12</div>
+      <div class="who"><span class="avatar" data-c="1">MR</span><div><div class="n">Marta Ruiz</div><div class="m">to me</div></div><span class="tm">9:12</span></div>
+      <div class="msg">Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?<br><br>Thanks,<br>Marta</div>
+      <div class="rest">
+        <div class="ans"><i data-q class="s"></i><span class="pill ghost">Thursday at 10</span><span class="pill ghost">Saturday</span><span class="pill ghost">Neither</span></div>
+        <div class="bar"><span class="gbtn field">Reply to Marta…</span><span class="gbtn r"><i data-i="forward"></i></span></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · The mail ends in a reply field.</b> No Reply button to find, no sheet to wait for. Her question has three possible answers, and they are already there.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone rd"><div data-status></div>
+      <div class="nav"><span class="gbtn"><i data-i="chevron-left"></i></span><span class="ntitle">Handover of Calle Fuencarral 12</span><span class="gbtn"><i data-i="more"></i></span></div>
+      <div class="col">
+        <div class="thread">
+          <div class="who"><span class="avatar" data-c="1">MR</span><div><div class="n">Marta Ruiz</div><div class="m">to me</div></div><span class="tm">9:12</span></div>
+          <div class="msg">Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</div>
+        </div>
+        <div class="dock">
+          <div class="ans"><i data-q class="s"></i><span class="pill ghost">Thursday at 10</span><span class="pill ghost">Saturday</span><span class="pill ghost">Neither</span></div>
+          <div class="dk-to">To <b>Marta Ruiz</b><i data-i="chevron-down" class="xs"></i><span class="ex"><svg class="i s" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></span></div>
+          <div class="dk-text"><span class="caret"></span><span class="ph">Reply…</span></div>
+          <div class="dk-row"><span class="ib"><i data-i="attach"></i></span><span class="ib"><i data-i="photo"></i></span><span class="ib"><i data-i="snippet"></i></span><span class="grow"></span><span class="send sm off"><i data-i="send"></i></span></div>
+        </div>
+      </div>
+      <div data-kbd></div>
+    </div>
+    <div class="cap"><b>2 · Tap the field.</b> It grows in place and the keyboard comes up; her message stays readable above. "To Marta Ruiz" opens Cc, Bcc, From and Subject. Type, or tap an answer.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone rd"><div data-status></div>
+      <div class="nav"><span class="gbtn"><i data-i="chevron-left"></i></span><span class="ntitle">Handover of Calle Fuencarral 12</span><span class="gbtn"><i data-i="more"></i></span></div>
+      <div class="col">
+        <div class="thread">
+          <div class="msg">Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</div>
+        </div>
+        <div class="dock">
+          <div class="ans"><span class="pill ghost"><i data-i="undo" class="s"></i>Undo</span><span class="pill ghost">Shorter</span><span class="pill ghost">Warmer</span></div>
+          <div class="dk-to">To <b>Marta Ruiz</b><i data-i="chevron-down" class="xs"></i><span class="ex"><svg class="i s" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></span></div>
+          <div class="dk-text"><p>Hi Marta, Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p><p>See you then, Luis<span class="caret"></span></p></div>
+          <div class="atts"><span class="att"><span class="ft">PDF</span>Lease_signed.pdf</span><span class="att"><span class="ft img">JPG</span>ID.jpg</span></div>
+          <div class="dk-row"><span class="ib"><i data-i="attach"></i></span><span class="ib"><i data-i="photo"></i></span><span class="ib"><i data-i="snippet"></i></span><span class="grow"></span><span class="send sm"><i data-i="send"></i></span></div>
+        </div>
+      </div>
+      <div data-kbd></div>
+    </div>
+    <div class="cap"><b>3 · "Thursday at 10".</b> The reply fades into the field as plain text, yours to edit. The answers give way to Undo and three ways to change it. The paperclip adds the two files.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone rd"><div data-status></div>
+      <div class="nav"><span class="gbtn"><i data-i="chevron-left"></i></span><span class="grp"><span class="gbtn pair"><span><i data-i="archive"></i></span><span><i data-i="more"></i></span></span></span></div>
+      <div class="subj">Handover of Calle Fuencarral 12</div>
+      <div class="fold"><span class="avatar" data-c="1">MR</span><div class="sn"><b>Marta Ruiz</b>Hi Luis, the landlord can do the handover Thursday…</div><span class="tm" style="font:400 13px/17px var(--font);color:var(--ink-2)">9:12</span></div>
+      <div class="who" style="padding-top:14px"><span class="avatar" data-c="5">L</span><div><div class="n">You</div><div class="m">to Marta Ruiz</div></div><span class="tm">now</span></div>
+      <div class="msg">Hi Marta, Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.<br><br>See you then, Luis</div>
+      <div class="atts"><span class="att"><span class="ft">PDF</span>Lease_signed.pdf</span><span class="att"><span class="ft img">JPG</span>ID.jpg</span></div>
+      <div class="sentbar"><span class="drain"><span><i data-i="undo" class="s"></i>Undo send</span></span></div>
+    </div>
+    <div class="cap"><b>4 · Send.</b> The reply takes its place in the conversation and the field becomes Undo send, its border draining. Hold Send for Send later (taught once by a tip, not by a line that never leaves).</div>
+  </div>
+</div>
+</body></html>

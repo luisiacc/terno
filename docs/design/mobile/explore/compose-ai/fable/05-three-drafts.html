@@ -1,0 +1,108 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<link rel="stylesheet" href="_shared.css"><script src="_shared.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* this proposal: finished drafts, side by side */
+.cmp .sheet { overflow: hidden; }
+.peek { margin: 8px 20px 0; }
+.peek .w { display: flex; align-items: baseline; font: 600 13px/18px var(--font); color: var(--ink-2); }
+.peek .w span { font-weight: 400; margin-left: auto; }
+.peek p { margin-top: 3px; font: 400 15px/21px var(--font); letter-spacing: -.24px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.car { display: flex; gap: 10px; padding: 0 20px; margin-top: 18px; }
+.car.two { transform: translateX(-278px); }
+.dcard { flex: none; width: 296px; height: 356px; border-radius: 26px; padding: 18px 18px 16px; display: flex; flex-direction: column; }
+.dcard h3 { font: 600 13px/18px var(--font); color: var(--ink-2); }
+.dcard p { margin-top: 10px; font: 400 17px/25px var(--font); letter-spacing: -.41px; }
+.dcard .use { margin-top: auto; display: flex; align-items: center; gap: 8px; }
+.pill.go { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.dots { display: flex; justify-content: center; gap: 7px; margin-top: 14px; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); opacity: .45; }
+.dots i.on { background: var(--ink); opacity: 1; }
+.tell { position: absolute; left: 16px; right: 16px; bottom: 34px; display: flex; gap: 8px; }
+.tell .f { flex: 1; min-width: 0; height: 48px; border-radius: 24px; background: var(--fill); display: flex; align-items: center; gap: 10px; padding: 0 16px; font: 400 16px/1 var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; }
+.tell .f .aim { flex: none; }
+.tell .f.said { color: var(--ink); }
+.tell .b { width: 48px; height: 48px; border-radius: 24px; background: var(--fill); color: var(--ink-2); display: flex; align-items: center; justify-content: center; flex: none; }
+</style></head><body>
+<div class="flow">
+  <header><h1>5 · Three drafts</h1>
+    <p>Choosing is easier than writing. Reply opens on finished drafts, one for each way you could answer, side by side. Swipe, read, take one: it becomes your mail.</p>
+    <p>The drafts are prepared before you open Reply, so there is nothing to wait for. None fits? Say what you want in the line at the bottom and a new draft joins the row.</p>
+    <p><b>Without AI:</b> Reply opens on the clean page of step 3 with the keyboard up. The same row of cards is how snippets are browsed: full text, swipe, take one.</p></header>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Marta Ruiz<small>Re: Handover of Calle Fuencarral 12</small></span><span class="send off"><i data-i="send"></i></span></div>
+        <div class="peek"><div class="w">Marta wrote<span>9:12</span></div><p>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID?</p></div>
+        <div class="car">
+          <div class="wh dcard"><h3>Thursday at 10</h3><p>Hi Marta,<br><br>Thursday at 10 works for me. I'll send the signed lease and a copy of my ID before then.<br><br>See you then,<br>Luis</p><div class="use"><span class="pill go">Use this draft</span></div></div>
+          <div class="wh dcard"><h3>Saturday morning</h3><p>Hi Marta,</p></div>
+        </div>
+        <div class="dots"><i class="on"></i><i></i><i></i></div>
+        <div class="tell"><span class="f"><i data-q></i>Or say what it should say…</span><span class="b"><i data-i="pen"></i></span></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · Reply opens on a finished draft.</b> Her message in two lines, then the first answer written out in full, the next one peeking in. The pencil starts from a blank page instead.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Marta Ruiz<small>Re: Handover of Calle Fuencarral 12</small></span><span class="send off"><i data-i="send"></i></span></div>
+        <div class="peek"><div class="w">Marta wrote<span>9:12</span></div><p>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID?</p></div>
+        <div class="car two">
+          <div class="wh dcard"><h3>Thursday at 10</h3><p>Hi Marta,<br><br>Thursday at 10 works for me. I'll send the signed lease and a copy of my ID before then.<br><br>See you then,<br>Luis</p></div>
+          <div class="wh dcard"><h3>Saturday morning</h3><p>Hi Marta,<br><br>Saturday morning is better for me. I'll send the signed lease and a copy of my ID before then.<br><br>See you Saturday,<br>Luis</p><div class="use"><span class="pill go">Use this draft</span></div></div>
+          <div class="wh dcard"><h3>Neither works</h3><p>Hi Marta,<br><br>I'm afraid neither</p></div>
+        </div>
+        <div class="dots"><i></i><i class="on"></i><i></i></div>
+        <div class="tell"><span class="f"><i data-q></i>Or say what it should say…</span><span class="b"><i data-i="pen"></i></span></div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Swipe to compare.</b> Each card is a whole mail you could send, not a label to guess at. You read what will go out before you choose it.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Marta Ruiz<small>Re: Handover of Calle Fuencarral 12</small></span><span class="send"><i data-i="send"></i></span></div>
+        <div class="text" style="border-top:.5px solid var(--hair);margin-top:4px">Hi Marta,<br><br>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.<span class="caret"></span><br><br>See you then,<br>Luis</div>
+        <div class="atts"><span class="att"><span class="ft">PDF</span>Lease_signed.pdf</span><span class="att"><span class="ft img">JPG</span>ID.jpg</span></div>
+      </div>
+      <div class="kb"><span class="ib"><i data-i="attach"></i></span><span class="ib"><i data-i="photo"></i></span><span class="ib"><i data-i="snippet"></i></span><span class="grow"></span><span class="pill ghost"><i data-i="undo" class="s"></i>Drafts</span></div>
+      <div data-kbd></div>
+    </div>
+    <div class="cap"><b>3 · "Use this draft".</b> The card opens into the page: plain text, the keyboard, your caret. Add the files, fix a sentence, send. "Drafts" on the bar takes you back to the row.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Marta Ruiz<small>Re: Handover of Calle Fuencarral 12</small></span><span class="send off"><i data-i="send"></i></span></div>
+        <div class="peek"><div class="w">Marta wrote<span>9:12</span></div><p>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID?</p></div>
+        <div class="car">
+          <div class="wh dcard"><h3>Your ask</h3><p>Hi Marta,<br><br>Neither works for me, I'm afraid. Could the landlord do Friday afternoon? I'll send the signed lease and my ID today.<br><br>Thanks,<br>Luis</p><div class="use"><span class="pill go">Use this draft</span><span class="pill">Shorter</span></div></div>
+          <div class="wh dcard"><h3>Thursday at 10</h3><p>Hi Marta,</p></div>
+        </div>
+        <div class="dots"><i class="on"></i><i></i><i></i><i></i></div>
+        <div class="tell"><span class="f said"><i data-q></i>neither, ask for friday afternoon</span><span class="b"><i data-i="pen"></i></span></div>
+      </div>
+    </div>
+    <div class="cap"><b>4 · None fits: say it.</b> Type a few words in the line (step 1) and a new draft is written at the front of the row. The line keeps what you said, so you can add to it and try again.</div>
+  </div>
+</div>
+</body></html>

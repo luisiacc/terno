@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.flow { background:#666765 }
+[data-mode=dark] .flow { background:#383937 }
+.phone{font:400 17px/24px var(--font);letter-spacing:-.32px}
+main{position:absolute;inset:54px 20px 36px;display:flex;flex-direction:column}
+.typing main{bottom:336px}
+main>*{flex:none}
+.row,.tools,.line,.actions,.files,.bar,.choices,.tagged{display:flex;align-items:center;gap:10px}
+.bar{height:64px;margin:0 -4px;gap:14px}
+.push{margin-left:auto}
+.center{text-align:center;flex:1}
+small,.soft,.files,.tagged,.tools{color:var(--ink-2)}
+small,.tagged{font:400 14px/20px var(--font);letter-spacing:-.1px}
+small{display:block}
+strong,b{font-weight:600}
+.line{min-height:46px;border-bottom:.5px solid var(--hair);font-size:16px}
+.tools{min-height:56px;border-top:.5px solid var(--hair);gap:24px;margin-top:auto;font-size:15px}
+.round,.sendit,.choice,.act,.outline{display:inline-flex;align-items:center;justify-content:center;border-radius:30px;gap:7px;font:500 15px/1 var(--font);letter-spacing:-.18px;color:var(--accent)}
+.round,.sendit{width:42px;height:42px;background:var(--fill);flex:none}
+.sendit{background:var(--accent);color:var(--on-accent)}
+.choice,.act,.outline{padding:0 14px;height:37px;background:var(--fill)}
+.outline{background:transparent;box-shadow:inset 0 0 0 1px var(--hair)}
+.act{background:var(--bg);font-weight:600}
+.choices{gap:7px;flex-wrap:wrap}
+.letter{padding:18px 0;line-height:25px}
+.letter p+p,.whisper p+p,.mail p+p{margin-top:15px}
+.caret{display:inline-block;width:2px;height:21px;background:var(--accent);vertical-align:-4px}
+.whisper{background:var(--tint);border-radius:21px;padding:16px;margin:14px -6px 0;line-height:24px}
+[data-mode=dark] .whisper{background:color-mix(in srgb,var(--accent) 7%,var(--bg))}
+.actions{margin-top:16px;gap:20px;color:var(--ink-2);font-size:15px}
+.files{font-size:14px;gap:18px;min-height:42px}
+.files span,.inline{display:inline-flex;align-items:center;gap:6px}
+.aim{color:var(--ai);flex:none}
+.tagged{gap:7px;min-height:36px}
+.accent{color:var(--accent)}
+.topic{font:700 28px/33px var(--font-display);letter-spacing:-.55px;margin:14px 0 22px}
+.mail{line-height:25px;margin:18px 0}
+.foot{margin-top:auto;padding:0;font:inherit;color:inherit}
+.row{padding:0}
+.inline{gap:10px}
+.bar .push,.float .push{gap:16px}
+.outline{white-space:nowrap}
+.typing .letter{padding:12px 0}
+.typing .letter p+p{margin-top:10px}
+.typing .letter{line-height:23px}
+.typing .files{min-height:36px}
+.mail{margin:12px 0;line-height:23px}
+.mail p+p{margin-top:10px}
+.topic{font-size:26px;line-height:30px}
+.dock .letter{padding:10px 0}
+.dock .tools{min-height:48px}
+.dock .whisper p+p{margin-top:9px}
+.dock .whisper{margin-top:8px}
+.dock .actions{margin-top:10px}
+.dock .tagged{margin-top:8px}
+.dock{padding-top:10px}
+main>.dock{margin-top:auto;padding-bottom:6px}
+.bar .inline{align-items:center}
+main .push:has(.aim):has(.i){gap:22px}
+.panel .whisper{margin-top:22px}
+.rule{height:.5px;background:var(--hair);margin:12px 0}
+.mini{font-size:15px;line-height:21px}
+.dock{margin:0 -20px;padding:15px 20px 0;box-shadow:0 -8px 26px rgb(0 0 0/.045);border-radius:26px 26px 0 0;border-top:.5px solid var(--hair)}
+.dock .tools{border:0}
+.big{font:500 25px/33px var(--font-display);letter-spacing:-.4px}
+.wave{height:86px;display:flex;align-items:center;gap:4px;justify-content:center}
+.wave i{width:3px;border-radius:5px;background:var(--accent)}
+.rec{width:68px;height:68px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);margin:16px auto}
+.stop{width:21px;height:21px;border-radius:5px;background:currentColor}
+.scope{text-decoration:underline;text-underline-offset:5px;text-decoration-color:var(--ai);text-decoration-thickness:1.5px}
+.panel{height:336px;margin:0 -20px -36px;padding:14px 20px 36px;border-top:.5px solid var(--hair)}
+.paper{width:40px;height:50px;display:grid;place-items:center;border-radius:7px;background:var(--fill);color:var(--accent);font:700 11px var(--font)}
+.fileline{display:flex;gap:14px;align-items:center;padding:15px 0;border-bottom:.5px solid var(--hair)}
+.float{padding:0 18px;border-radius:32px;box-shadow:var(--glass-shadow);border:.5px solid var(--glass-edge);height:58px;gap:23px;display:flex;align-items:center;color:var(--ink-2)}
+</style></head><body>
+<div class="flow"><header><h1>One cursor</h1><p>Start with whatever comes to mind. The action above the keyboard tells you what it will do with your words.</p><p>Tap Marta to edit To, Cc, Bcc and From. Tap the subject to rename it. The bent arrow reveals the quote. The clock replaces the scheduling hint.</p><p><b>Without AI</b> The same two-line address and direct file, snippet and quote controls stay. The body is always ordinary mail.</p></header>
+<div class="step"><div class="phone typing"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><div><span class="inline"><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><i data-i="chevron-down" class="xs"></i></span><small>luis@gmail.com</small></div><span class="push inline"><i data-i="clock" class=""></i><span class="sendit"><i data-i="send" class=""></i></span></span></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="letter"><span class="caret"></span><span class="soft">Write a reply or a note for AI…</span></div><div class="tools"><i data-i="attach" class=""></i><i data-i="snippet" class=""></i><i data-i="reply" class=""></i><span class="push inline"><span class="outline"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Generate with AI</span></span></div></main><div class="kbd"><div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div><div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div><div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div><div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div></div></div><div class="cap"><b>1 · Start anywhere.</b> Attach the PDFs from the keyboard bar. Generate on an empty reply uses the thread. Here, type a rough instruction instead.</div></div>
+<div class="step"><div class="phone typing"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><div><span class="inline"><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><i data-i="chevron-down" class="xs"></i></span><small>luis@gmail.com</small></div><span class="push inline"><i data-i="clock" class=""></i><span class="sendit"><i data-i="send" class=""></i></span></span></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="tagged"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Note for AI</div><div class="letter">Confirm Thursday at 10 and mention both attachments.<span class="caret"></span></div><div class="files"><span class="inline"><i data-i="doc" class="s"></i>Lease_signed.pdf</span><span class="inline"><i data-i="doc" class="s"></i>ID.pdf</span></div><div class="tools"><i data-i="attach" class=""></i><i data-i="snippet" class=""></i><i data-i="reply" class=""></i><span class="push inline"><span class="outline"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Generate with AI</span></span></div></main><div class="kbd"><div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div><div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div><div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div><div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div></div></div><div class="cap"><b>2 · Check the intent.</b> A small label identifies a likely instruction. Send asks before sending it literally. Bracketed gaps change Generate to Fill in with AI.</div></div>
+<div class="step"><div class="phone"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><div><span class="inline"><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><i data-i="chevron-down" class="xs"></i></span><small>luis@gmail.com</small></div><span class="push inline"><i data-i="clock" class=""></i><span class="sendit"><i data-i="send" class=""></i></span></span></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="tagged"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Note for AI</div><div class="letter">Confirm Thursday at 10 and mention both attachments.</div><div class="files"><span class="inline"><i data-i="doc" class="s"></i>Lease_signed.pdf</span><span class="inline"><i data-i="doc" class="s"></i>ID.pdf</span></div><div class="whisper"><p>Hi Marta,</p><p>Thursday at 10 works for me. I’ve attached the signed lease and a copy of my ID.</p><p>See you then,<br>Luis</p><div class="actions"><i data-i="x" class="s"></i><span class="inline"><i data-i="pen" class="s"></i>Change</span><span class="push inline"><span class="act">Replace</span></span></div></div><div class="tools"><i data-i="attach" class=""></i><i data-i="snippet" class=""></i><i data-i="reply" class=""></i><span class="push inline"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span></div></main></div><div class="cap"><b>3 · Compare.</b> Generate lowers the keyboard. Change opens a separate revision line. Dismiss leaves the note intact. Replace swaps only the body.</div></div>
+<div class="step"><div class="phone typing"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><div><span class="inline"><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><i data-i="chevron-down" class="xs"></i></span><small>luis@gmail.com</small></div><span class="push inline"><i data-i="clock" class=""></i><span class="sendit"><i data-i="send" class=""></i></span></span></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="letter"><p>Hi Marta,</p><p>Thursday at 10 works for me. I’ve attached the signed lease and a copy of my ID.</p><p>See you then,<br>Luis<span class="caret"></span></p></div><div class="files"><span class="inline"><i data-i="doc" class="s"></i>Lease_signed.pdf</span><span class="inline"><i data-i="doc" class="s"></i>ID.pdf</span></div><div class="tools"><i data-i="attach" class=""></i><i data-i="snippet" class=""></i><i data-i="reply" class=""></i><span class="push inline"><i data-i="undo" class=""></i><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span></div></main><div class="kbd"><div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div><div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div><div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div><div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div></div></div><div class="cap"><b>4 · Finish by hand.</b> Undo returns the exact note and cursor. For an ordinary email, the same preview also offers Insert below to preserve the original.</div></div></div>
+</body></html>

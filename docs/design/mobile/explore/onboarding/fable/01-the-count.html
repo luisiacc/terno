@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+<link rel="stylesheet" href="_shared.css"><script src="_shared.js"></script>
+<style>
+/* the caption track: the title's own place, so the words come and go where "What matters" will stand */
+.track { top: 540px; }
+.sample.under { position: absolute; left: 0; right: 0; top: 505px; }
+/* the number mid-roll: 43 leaving upward as 3 arrives */
+.roll { position: relative; display: inline-block; }
+.roll em { position: absolute; right: 0; bottom: 70%; font-style: normal; opacity: .2; }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>1 · The count</h1>
+    <p>The reel stays the star and gets a voice. The title's own place under the picture becomes a caption track: one number and one short line per beat, changed by the picture, ending on “What matters”.</p>
+    <p>Same pages as today (Terno, What matters, Terno Pro, Add your mail). Only page 2 changes: the reel runs about 6 s instead of 5 and says what it is doing.</p>
+    <p class="from"><b>Borrowed:</b> one number carries the promise (Flighty, Revolut, Spotify Wrapped) · words timed to the picture (Apple's films and What's New sheets, Arc Search) · show the product, not a tour (Things, Linear) · the offer repeats the proof (Flighty, Blinkist).</p>
+    <p class="from"><b>Still and VoiceOver:</b> Reduce Motion shows phone 6 at once; its sample line carries the count. VoiceOver reads the picture as one element: “Sample mail. 43 unread, 3 need you”, then the three rows.</p>
+  </header>
+
+  <div class="step">
+    <div class="phone" data-t="terno"></div>
+    <div class="cap"><b>1 · Terno.</b> As today. Skip, two dots, Continue.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="strip" data-s="rush"></div></div>
+      <div class="sample under">Sample mail</div>
+      <div class="words track"><h2>43 unread</h2><p>One ordinary morning.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>2 · The pile</b> <i>0 – 1.25 s.</i> Forty rows rush up and brake, as today. The number counts up with them and lands on 43 as the strip stops.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="strip" data-s="lit"></div></div>
+      <div class="sample under">Sample mail</div>
+      <div class="words track"><h2>43 unread</h2><p>Seven of them are about three things.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>3 · The seven</b> <i>1.2 – 2.1 s.</i> Seven light one by one with their ticks while the rest dim. The line under the number changes once the last has lit: it says why seven lit and why three will remain.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="strip" data-s="fall" data-n="0"></div>
+        <div class="stack3" style="top:8px"><div class="c b2"></div><div class="c b1"></div><div class="c"><b>Lumio Energy</b><span>Final notice before late fee</span></div></div>
+        <div class="stack3" style="top:76px"><div class="c b1"></div><div class="c"><b>Maya</b><span>Re: Dinner on Friday?</span></div></div>
+        <div class="stack3" style="top:158px"><div class="c b1"></div><div class="c"><b>Daniel</b><span>Launch date: the 14th or the 21st?</span></div></div>
+      </div>
+      <div class="sample under">Sample mail</div>
+      <div class="words track"><h2><span class="roll"><em>43</em>3</span> need you</h2><p>The rest can wait.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>4 · Only three</b> <i>2.1 – 3.3 s.</i> The rest fall away, the seven gather into three stacks, and the number rolls from 43 down to 3 as they land (the whoosh, then the chime). “unread” gives way to “need you” in the same breath.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items"></div><div data-t="card"></div></div>
+      <div class="sample under" style="top:462px">Sample mail</div>
+      <div class="words track"><h2>One tap to answer</h2><p>Each opens summarized, with your reply ready.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>5 · What they are</b> <i>3.3 – 5.6 s.</i> Each stack resolves into its real row, 110 ms apart, under “3 need you · A bill, a dinner, a decision.” Then Maya's card rises and the caption turns to the answer.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items"></div><div data-t="card"></div></div>
+      <div class="sample under" style="top:462px">Sample mail · 43 unread, 3 need you</div>
+      <div class="words track"><h2>What matters</h2><p>What you owe people, and what they owe you, found in your mail and kept until it’s done.</p><div class="fn">What matters comes with Terno Pro.</div></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>6 · Its name</b> <i>5.6 s on; the still.</i> The caption gives way to the title, the lede and the Pro line, exactly today's words. The count stays as the sample's line, so the page still says it when nothing moves.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone pro" data-mode="dark" data-t="pro"></div>
+    <div class="cap"><b>7 · Terno Pro.</b> Unchanged, and now it lands: its title repeats the number the person just watched happen. Then Add your mail, as today.</div>
+  </div>
+</div>
+<script>fill()</script>
+</body></html>

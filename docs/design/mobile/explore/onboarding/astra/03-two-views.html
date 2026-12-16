@@ -1,0 +1,116 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the first line centers on the 40 pt face; a second line falls below it, so every row reads the same */
+.item { display: flex; gap: 12px; padding: 9px 20px 13px; align-items: flex-start; position: relative; }
+.item + .item::after { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); }
+.item .sent { flex: 1; min-width: 0; font: 400 17px/22px var(--font); letter-spacing: -0.43px; color: var(--sentence); padding-top: 8px; }
+.item .sent b { font-weight: 600; color: var(--ink); }
+.item .w { font: 400 15px/22px var(--font); color: var(--ink-2); flex: none; padding-top: 8px; }
+.item .w.today { color: var(--ink-read); font-weight: 500; }
+.item .w.late { color: var(--danger); font-weight: 500; }
+.item .avatar { width: 40px; height: 40px; font-size: 14px; }
+.item > .chev { margin-top: 12px; }
+
+.flow>header,.cap{color:#fff;text-shadow:0 1px 3px #0005}
+.flow>header p{margin-bottom:18px}
+.barline,.line,.answers,.selector,.buycycle{display:flex;align-items:center}
+.barline{height:50px;margin:0 20px;justify-content:space-between;color:var(--accent);font-size:17px}
+.note,.cost,.detail{font:400 14px/19px var(--font);color:var(--ink-2)}
+.center{text-align:center}
+h2{font:700 34px/40px var(--font-display);letter-spacing:-.45px;text-wrap:balance}
+.copy{margin:10px 24px 0;color:var(--ink-2);font:400 17px/23px var(--font);letter-spacing:-.32px;text-wrap:balance}
+.cost{margin:15px 20px 0;text-align:center}
+.dock{position:absolute;bottom:42px;left:20px;right:20px;text-align:center}
+.action{font:600 17px/52px var(--font);background:var(--accent);color:var(--on-accent);border-radius:28px;text-align:center}
+.pages{display:flex;justify-content:center;gap:8px;margin-bottom:23px}
+.pages span{background:var(--hair)}.pages .here{background:var(--ink)}
+.app{display:block;width:56px;margin:35px auto 12px}
+.row .snip{-webkit-line-clamp:2}
+.letter{margin-top:27px}
+.ai-card{margin:12px 20px 0}
+[data-mode=dark] .ai-card{background:color-mix(in srgb,var(--accent) 10%,var(--bg))}
+.aim{color:var(--accent)}
+.line{gap:6px;font-size:14px;font-weight:600;margin-bottom:6px}
+.answers{gap:8px;margin-top:12px;flex-wrap:wrap}
+.answers .pill{height:44px;border-radius:24px;font-size:15px}
+.stage{height:410px;margin-top:13px;display:flex;flex-direction:column;justify-content:center}
+.minirow{display:flex;gap:8px;align-items:center;margin:0 16px;height:30px;flex:none;font:400 13px/18px var(--font);letter-spacing:-.15px;padding:0 8px;color:var(--ink-2);position:relative}
+.minirow b{width:95px;flex:none;color:var(--ink);font-weight:600}
+.minirow span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.minirow:before{content:'';width:6px;height:6px;background:var(--unread);border-radius:50%;flex:none}
+.lit{background:color-mix(in srgb,var(--accent) 10%,transparent);box-shadow:inset 3px 0 var(--accent);color:var(--ink)}
+.noise{opacity:.18}
+.words{margin:24px 20px 0;text-align:center}
+.words .copy{margin:8px 0 0}
+.words h2{font-size:32px}
+.money{margin:8px 20px 0}
+.money h2 span{color:var(--ink-2)}
+.money p{font:400 16px/21px var(--font);color:var(--ink-2);margin:8px 0 16px}
+.pain{font:400 15px/20px var(--font);color:var(--ink-2);margin-top:12px}
+.pain b{color:var(--ink);font-weight:600;display:block}
+.offer .dock{bottom:32px}
+.offer .detail{font-size:13px;line-height:17px;margin:9px auto 0}
+.free,.legal{line-height:44px;font-weight:600}
+.legal{font-size:14px;font-weight:400;color:var(--accent)}
+.buycycle,.selector{border-radius:22px;background:var(--fill);padding:3px;font-size:15px;text-align:center;margin:12px 0}
+.buycycle span,.selector span{flex:1;line-height:38px}
+.chosen{background:var(--bg);box-shadow:0 1px 4px #0002;border-radius:21px;font-weight:600}
+.offer .chosen{background:#444}
+.account .brand-btn{margin-top:14px}
+.account .app{width:84px;margin:52px auto 24px}
+.account .copy{margin-bottom:48px}
+.samplelink{margin-top:30px;color:var(--accent);font-weight:500}
+.newtop{margin:12px 20px 0}
+.focusnum{font:650 86px/92px var(--font-display);letter-spacing:-4px;color:var(--accent);display:block}
+.countline{height:153px;margin:0 20px;display:flex;align-items:center;gap:18px;font:600 27px/31px var(--font-display);letter-spacing:-.5px;text-wrap:balance}
+.try .stage{height:296px;margin:0}
+.try .minirow{height:22px}
+.try .ai-card{margin-top:16px}
+.try .cost{text-align:left;margin-top:8px}
+.choice{margin:16px 20px 0}
+.choice .copy{margin:7px 0}
+.selector{margin:15px 20px}
+.compare .stage{height:353px;margin:0}
+.compare .item{padding-top:5px;padding-bottom:7px}
+.compare .item .sent{font-size:16px;line-height:20px}
+.compare .ai-card{margin-top:4px;padding:10px 14px}
+.compare .ai-card p{font-size:15px;line-height:20px}
+.compare .answers{margin-top:7px}
+.compare .newtop{font-size:30px;margin-top:4px}
+.compare .selector{margin:9px 20px}
+.compare .words .copy{font-size:16px;margin-top:4px}
+.compare .chosen{background:var(--accent);color:var(--on-accent)}
+.stage:has(.item){justify-content:flex-start;padding-top:10px}
+.try .stage:has(.item){justify-content:center;padding-top:0}
+.try:has(.newtop) .stage{height:259px}
+.try .minirow:first-child{margin-top:10px}
+.item .sent{color:var(--ink-2)}
+
+.compare .minirow{height:27px}
+.compare .words{margin-top:19px}
+.compare .words h2{font-size:26px;line-height:31px}
+.compare .cost{margin-top:9px}
+</style></head><body>
+<div class="flow"><header><h1>Two views</h1><p>Make the comparison reversible. One tap brings the entire Inbox back, so it’s clear what happened to the other mail.</p><p><b>Borrowed ideas</b><br>Evernote’s immediate choice, Apple’s visual continuity and Todoist’s sample list.</p><p><b>Flow</b><br>Terno → automatic comparison → switch freely → optional Pro → Add your mail. Revisit either still without replaying the reel.</p><p><b>Still and spoken</b><br>Show the final frame silently. VoiceOver reads once, “Sample mail. With Terno Pro, 43 unread messages become three things to do.” Read the three tasks and dates in order. Start on What matters. Both views are named, selected-state controls. Announce the new view and count only on an intentional switch.</p><p>All examples are local. One reel, no loop. Other changes take at most 100 ms, or happen instantly with Reduce Motion. Continue never waits.</p></header>
+<div class="step"><div class="phone " ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><div class="letter"><div class="row unread"><span class="dot ud unread-dot"></span><span class="avatar" data-c="1">MC</span><div class="main"><div class="l1"><span class="from">Maya Chen</span><span class="date">9:29</span></div><div class="subj">Dinner on Friday?</div><div class="snip">We found a little place by the river. 7:30 works for everyone so far. Can you make it?</div></div></div><div class="row unread"><span class="dot ud unread-dot"></span><span class="avatar" data-c="5">NA</span><div class="main"><div class="l1"><span class="from">Northwind Air</span><span class="date">8:21</span></div><div class="subj">Your trip to Lisbon</div><div class="snip">Booking K7Q2PX · Thursday, 9:05 from gate B12. Your boarding pass is attached.</div></div></div><div class="row "><span class="avatar" data-c="7">DO</span><div class="main"><div class="l1"><span class="from">Daniel Ortiz</span><span class="date">6:41</span></div><div class="subj">Q3 roadmap, final draft</div><div class="snip">I’ve worked your notes into the timeline. The only open question is the launch date.</div></div></div></div><img class="app" src="../../../../../../brand/terno-icon.svg"><div class="center"><h2>Terno</h2><p class="copy">Every account in one Inbox, and your mail stays on your devices.</p></div><div class="dock"><div class="pages"><span class="dot here"></span><span class="dot "></span></div><div class="action">Compare views</div></div></div><div class="cap"><b>1 · Terno.</b> Keep the three still rows. Maya’s invitation will be back. Skip goes straight to Add your mail.</div></div>
+<div class="step"><div class="phone compare" ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><h2 class="newtop">Same mail, two views</h2><div class="selector"><span class="chosen">Inbox · 43</span><span class="">What matters · 3</span></div><div class="stage"><div class="minirow "><b>Securo</b><span>Your password was changed</span></div><div class="minirow "><b>Lumio Energy</b><span>Your statement is ready</span></div><div class="minirow "><b>Nomad Stays</b><span>Hosts near you are offering deals</span></div><div class="minirow "><b>Maya Chen</b><span>Dinner on Friday?</span></div><div class="minirow "><b>Daniel Ortiz</b><span>Q3 roadmap, final draft</span></div><div class="minirow "><b>Audiobox</b><span>Your playlist of the week</span></div><div class="minirow "><b>Lumio Energy</b><span>Payment reminder: €184.20 due</span></div><div class="minirow "><b>Ledgerly</b><span>Reminder: submit your timesheet</span></div><div class="minirow "><b>Maya Chen</b><span>Re: Dinner on Friday?</span></div><div class="minirow "><b>Daniel Ortiz</b><span>Launch date: the 14th or the 21st?</span></div><div class="minirow "><b>Postcard</b><span>Someone sent you a card</span></div><div class="minirow "><b>Lumio Energy</b><span>Final notice before late fee</span></div><div class="minirow "><b>Wanderly</b><span>Your travel guide to Lisbon</span></div></div><div class="words"><h2>43 unread messages</h2><p class="copy">Every message has a place in the Inbox.</p></div><div class="cost">What matters comes with Terno Pro.</div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 0–1.8 s.</b> Open on Inbox. Show the count on both choices from the start. Tapping either control ends playback on that still.</div></div>
+<div class="step"><div class="phone compare" ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><h2 class="newtop">Same mail, two views</h2><div class="selector"><span class="">Inbox · 43</span><span class="chosen">What matters · 3</span></div><div class="stage"><div class="minirow noise"><b>Securo</b><span>Your password was changed</span></div><div class="minirow lit"><b>Lumio Energy</b><span>Your statement is ready</span></div><div class="minirow noise"><b>Nomad Stays</b><span>Hosts near you are offering deals</span></div><div class="minirow lit"><b>Maya Chen</b><span>Dinner on Friday?</span></div><div class="minirow lit"><b>Daniel Ortiz</b><span>Q3 roadmap, final draft</span></div><div class="minirow noise"><b>Audiobox</b><span>Your playlist of the week</span></div><div class="minirow lit"><b>Lumio Energy</b><span>Payment reminder: €184.20 due</span></div><div class="minirow noise"><b>Ledgerly</b><span>Reminder: submit your timesheet</span></div><div class="minirow lit"><b>Maya Chen</b><span>Re: Dinner on Friday?</span></div><div class="minirow lit"><b>Daniel Ortiz</b><span>Launch date: the 14th or the 21st?</span></div><div class="minirow noise"><b>Postcard</b><span>Someone sent you a card</span></div><div class="minirow lit"><b>Lumio Energy</b><span>Final notice before late fee</span></div><div class="minirow noise"><b>Wanderly</b><span>Your travel guide to Lisbon</span></div></div><div class="words"><h2>Which ones need you?</h2><p class="copy">Related messages come together.</p></div><div class="cost">What matters comes with Terno Pro.</div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 1.8–3.3 s.</b> Move selection to What matters. Let the seven lit messages gather into three stacks while the rest fade.</div></div>
+<div class="step"><div class="phone compare" ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><h2 class="newtop">Same mail, two views</h2><div class="selector"><span class="">Inbox · 43</span><span class="chosen">What matters · 3</span></div><div class="stage"><div class="item"><span class="avatar" data-c="2">LE</span><span class="sent">Pay <b>Lumio Energy</b> €184.20</span><span class="w late">Was due yesterday</span></div><div class="item"><span class="avatar" data-c="1">MC</span><span class="sent">Tell <b>Maya</b> if you can make dinner Friday at 7:30</span><span class="w today">Today</span></div><div class="item"><span class="avatar" data-c="7">DO</span><span class="sent">Tell <b>Daniel</b> which launch date works, the 14th or the 21st</span><span class="w ">Since Dec 9</span></div></div><div class="words"><h2>Only 3 need you.</h2><p class="copy">Pay one bill. Answer Maya and Daniel.</p></div><div class="cost">What matters comes with Terno Pro.</div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 3.3–5.1 s.</b> Resolve the three rows under the selected view. The Inbox count remains 43.</div></div>
+<div class="step"><div class="phone compare" ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><h2 class="newtop">Same mail, two views</h2><div class="selector"><span class="">Inbox · 43</span><span class="chosen">What matters · 3</span></div><div class="stage"><div class="item"><span class="avatar" data-c="2">LE</span><span class="sent">Pay <b>Lumio Energy</b> €184.20</span><span class="w late">Was due yesterday</span></div><div class="item"><span class="avatar" data-c="1">MC</span><span class="sent">Tell <b>Maya</b> if you can make dinner Friday at 7:30</span><span class="w today">Today</span></div><div class="item"><span class="avatar" data-c="7">DO</span><span class="sent">Tell <b>Daniel</b> which launch date works, the 14th or the 21st</span><span class="w ">Since Dec 9</span></div><div class="ai-card"><div class="line"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg> Dinner on Friday?</div><p>Maya found a place by the river for Friday at 7:30 and is booking a table for six.</p><div class="answers"><span class="pill">I’ll be there</span><span class="pill">I can’t make it</span></div></div></div><div class="words"><h2>Your Inbox stays intact.</h2><p class="copy">Switch to Inbox to see all 43.</p></div><div class="cost">What matters comes with Terno Pro.</div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 5.1–5.6 s, then hold.</b> Maya’s summary rises. Inbox returns to the first still with a scrollable sample. What matters returns here instantly.</div></div>
+<div class="step"><div class="phone offer" data-mode="dark"><div data-status></div><div class="barline"><i data-i="chevron-left"></i><span>Skip</span></div><div class="money"><h2>43 unread. <span>3 need you.</span></h2><p>In this sample, Terno Pro finds a bill and two questions. Your mail stays in your Inbox.</p><div class="pain"><b>“I’ll send it tomorrow.”</b>Pro tracks promises on both sides until they’re done.</div><div class="pain"><b>24 messages. What’s left for you?</b>Read the summary at the top.</div><div class="pain"><b>Where’s that receipt?</b>Ask your mail and see the source emails.</div></div><div class="dock"><div class="detail">Pro turns on Terno AI. Only the text a feature needs is sent, through Terno’s relay, which keeps none of it.</div><div class="buycycle"><span class="chosen">Monthly</span><span>Yearly</span></div><div class="action">Get Pro · $11.99 a month</div><div class="detail">Terno Pro, $11.99 a month, renews automatically. Cancel anytime in your Apple Account’s subscriptions.</div><div class="free">Continue without Pro</div><div class="legal">Already have Pro? Add your mail first.</div><div class="legal">Restore　 ·　 Terms　 ·　 Privacy</div></div></div><div class="cap"><b>3 · Pro, where offered.</b> One dark page. Illustrative StoreKit price. Keep the existing fit rules, dropping the last example first if space is tight.</div></div>
+<div class="step"><div class="phone account center" ><div data-status></div><div class="barline"><i data-i="chevron-left"></i><span></span></div><img class="app" src="../../../../../../brand/terno-icon.svg"><h2>Add your mail</h2><p class="copy">Choose where your email is. You can add more accounts later in Settings.</p><div class="brand-btn"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg> Continue with Google</div><div class="brand-btn"><svg width="18" height="18" viewBox="0 0 22 22"><rect width="10" height="10" fill="#F25022"/><rect x="12" width="10" height="10" fill="#7FBA00"/><rect y="12" width="10" height="10" fill="#00A4EF"/><rect x="12" y="12" width="10" height="10" fill="#FFB900"/></svg> Continue with Microsoft</div><div class="brand-btn">iCloud or other email</div><div class="samplelink">Try sample mail</div></div><div class="cap"><b>Add your mail.</b> Sign in or explore sample mail. Land in the unified Inbox. First sync never blocks reading.</div></div>
+</div></body></html>

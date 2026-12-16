@@ -1,0 +1,107 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+<link rel="stylesheet" href="_shared.css"><script src="_shared.js"></script>
+<style>
+.sample.under { position: absolute; left: 0; right: 0; }
+.big { position: absolute; left: 0; right: 0; text-align: center; }
+.big b { display: block; font: 700 64px/70px var(--font-display); letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+.big span { display: block; font: 400 17px/24px var(--font); color: var(--ink-2); margin-top: 2px; }
+.prog { position: absolute; left: 50%; transform: translateX(-50%); height: 40px; padding: 0 16px; border-radius: 20px; background: var(--fill); display: flex; align-items: center; gap: 10px; font: 400 15px/1 var(--font); color: var(--ink-2); white-space: nowrap; }
+.prog .pb { width: 64px; height: 4px; border-radius: 2px; background: var(--hair); overflow: hidden; } .prog .pb u { display: block; height: 100%; width: 38%; background: var(--accent); border-radius: 2px; }
+/* the tally: three measured lines, numbers on one right edge */
+.tally { position: absolute; left: 32px; right: 32px; }
+.tally .ln { display: flex; align-items: baseline; gap: 14px; padding: 13px 0 14px; position: relative; }
+.tally .ln + .ln::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: .5px; background: var(--hair); }
+.tally .n { width: 96px; text-align: right; font: 700 34px/41px var(--font-display); font-variant-numeric: tabular-nums; flex: none; }
+.tally .l { font: 400 17px/22px var(--font); letter-spacing: -0.41px; color: var(--ink-2); }
+.tally .l { font-size: 15px; line-height: 20px; letter-spacing: -0.24px; }
+.tally .l b { color: var(--ink); font: 600 17px/22px var(--font); letter-spacing: -0.41px; display: block; }
+.tally .ln.q .n { color: var(--accent); }
+.note { position: absolute; left: 32px; right: 32px; text-align: center; font: 400 13px/18px var(--font); color: var(--ink-2); }
+.own .item { padding-top: 9px; padding-bottom: 10px; }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>3 · Your numbers</h1>
+    <p>The sample only opens the door. One page, then the person's own mail: the first sync, a wait we already have, counts it in front of them. Their real unread count becomes the pile, and with Pro the reel runs once on their own rows.</p>
+    <p>One intro page, Add your mail, the count (while mail arrives), Terno Pro with their number, then What matters or the Inbox.</p>
+    <p class="from"><b>Borrowed:</b> your own data is the reveal (Cal AI's plan, Spotify Wrapped, Flighty's first flight) · use the wait (Cal AI, Apple's Setup) · one number carries the promise (Flighty, Revolut) · the offer repeats the proof (Flighty, Blinkist) · short, the door always open (Apple, Things).</p>
+    <p class="from"><b>Honest:</b> the tally is counted on the phone from what has synced; no mail is read by AI until Pro is bought. <b>Still and VoiceOver:</b> the numbers appear without counting; each line is one element (“61 written by people”).</p>
+  </header>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic" style="top:70px"><div data-t="items"></div><div data-t="card"></div></div>
+      <div class="sample under" style="top:428px">Sample mail · 43 unread, 3 need you</div>
+      <div class="words" style="top:468px"><h2>Terno</h2><p>Every account in one Inbox, and what needs you found in it. Your mail stays on your devices.</p><div class="fn">Finding what needs you comes with Terno Pro.</div></div>
+      <div class="bar" style="gap:4px"><div class="cta">Add your mail</div><div class="txt">Look around with sample mail</div></div>
+    </div>
+    <div class="cap"><b>1 · One page.</b> The reel plays here once (the short cut: pile, seven, three, card; 4 s) over the app's name. No pager, no dots: the two ways on are the buttons, so there is nothing to skip.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone" data-t="addmail" data-sample="0"></div>
+    <div class="cap"><b>2 · Add your mail.</b> As today, one screen earlier. The system's sign-in follows.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div><span class="skip">Open Inbox</span>
+      <div class="pic" style="top:120px"><div data-t="strip" data-s="rush"></div></div>
+      <div class="big" style="top:540px"><b>612</b><span>unread, so far</span></div>
+      <div class="prog" style="bottom:60px"><span class="pb"><u></u></span>Reading 2,140 of 5,600</div>
+    </div>
+    <div class="cap"><b>3 · Counting</b> <i>while the first sync runs.</i> The person's own newest mail streams past as it arrives (their senders, their subjects) and the number climbs with it. Open Inbox is there from the first second: nobody waits for a show.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div><span class="skip">Open Inbox</span>
+      <div class="tally" style="top:128px">
+        <div class="ln"><span class="n">1,284</span><span class="l"><b>unread</b>in your Inbox today</span></div>
+        <div class="ln"><span class="n">1,223</span><span class="l"><b>sent by machines</b>newsletters, receipts, notices</span></div>
+        <div class="ln"><span class="n">61</span><span class="l"><b>written by people</b>to you, by hand</span></div>
+        <div class="ln q"><span class="n">?</span><span class="l"><b>need you</b>Terno Pro reads them and tells you</span></div>
+      </div>
+      <div class="note" style="top:530px">Counted on this iPhone. Nothing was sent anywhere.</div>
+      <div class="bar" style="gap:4px"><div class="cta">See Terno Pro</div><div class="txt">Not now</div></div>
+    </div>
+    <div class="cap"><b>4 · The tally.</b> The stream brakes and the count settles into three measured lines, each landing with a tick. The fourth line is the open question, and the only thing on the page that needs AI.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone pro" data-mode="dark" data-t="pro" data-pains="0" data-title="1,284 unread.|Pro finds the few that need you."></div>
+    <div class="cap"><b>5 · Terno Pro,</b> one page, dark, as today, with the title the page already has for a person's own count (the longer title takes the pains' room, as the page does today). The three rows stay the sample's and say so.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone own"><div data-status></div>
+      <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><div class="grp"><span class="gbtn"><i data-i="compose"></i></span><span class="avatar-btn" data-c="5">LA</span></div></div>
+      <div class="large">What matters</div>
+      <div class="large-sub">1,284 unread · 5 need you</div>
+      <div>
+        <div class="item"><span class="avatar logo"><i data-i="bolt"></i></span><div class="t"><div class="sent">Pay <b>€184.20</b> to <b>Lumio Energy</b></div><div class="w late">Was due yesterday</div></div></div>
+        <div class="item"><span class="avatar" data-c="5">PN</span><div class="t"><div class="sent">Send <b>Priya</b> the signed Halden contract</div><div class="w today">Tomorrow</div></div></div>
+        <div class="item"><span class="avatar" data-c="3">SL</span><div class="t"><div class="sent"><b>Sara</b> asks for your October receipts before she files the VAT return</div><div class="w">Since Dec 9</div></div></div>
+        <div class="item"><span class="avatar" data-c="2">JW</span><div class="t"><div class="sent"><b>Jonas</b> owes you the revised quote with the terrace option</div><div class="w">Since Friday</div></div></div>
+        <div class="item"><span class="avatar logo"><i data-i="paper"></i></span><div class="t"><div class="sent">Check in for your flight to <b>Lisbon</b></div><div class="w today">Today</div></div></div>
+      </div>
+      <div class="tabbar"><div class="tabs"><div class="tab on"><i data-i="matters"></i>What matters</div><div class="tab"><i data-i="tray"></i>Mail</div><div class="tab"><i data-i="ask"></i>Ask</div></div><div class="tab-search"><i data-i="search"></i></div></div>
+    </div>
+    <div class="cap"><b>6 · With Pro: their own reel,</b> once, the first time What matters has something. Their real Inbox rows rush, the ones that matter light, and they land as their own rows under their own count. Without Pro, Mail opens on the Inbox as today.</div>
+  </div>
+</div>
+<script>fill()</script>
+</body></html>

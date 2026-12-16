@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone composer proposals</title>
+<meta name="claude:search" content="A gallery of fifteen phone mock-up flows for an email app's reply composer and AI writing, from three designers. Each proposal is a row of iPhone screens with captions, shown in light or dark. Filter by designer and switch the screens between light and dark.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#121212);--card:light-dark(#fff,#1c1c1c);--ink:light-dark(#1d1c1a,#ededed);--ink2:light-dark(#5e5b53,#aaa);--hair:light-dark(#1d1c1a1f,#ffffff1c);--acc:light-dark(#1e3553,#4bb6f2);--onacc:light-dark(#fff,#161616);--pick:light-dark(#e4ebf3,#1f303a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"SF Pro Text",Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:32px 16px 64px}
+h1{font:700 clamp(32px,5vw,48px)/1.05 -apple-system,"SF Pro Display",Inter,system-ui,sans-serif;margin:0 0 12px;letter-spacing:-.02em}
+.lead{max-width:70ch;color:var(--ink2);margin:0 0 20px}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;gap:10px;padding:10px 0;border-bottom:.5px solid var(--hair);margin-bottom:24px}
+.seg{display:flex;background:var(--card);border-radius:22px;padding:3px;border:.5px solid var(--hair)}
+.seg button{font:inherit;font-size:15px;border:0;background:none;color:var(--ink2);height:38px;padding:0 14px;border-radius:19px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--onacc);font-weight:600}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;margin:0 0 40px}
+.sum div{background:var(--card);border-radius:16px;padding:16px 18px}
+.sum h2{font-size:17px;margin:0 0 6px}.sum p,.sum ul{margin:0;color:var(--ink2);font-size:15px}.sum ul{padding-left:18px}
+article{margin:0 0 44px}
+.hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 12px;margin-bottom:6px}
+.hd h3{font-size:22px;line-height:1.2;margin:0}
+.who{font-size:13px;color:var(--ink2);border:.5px solid var(--hair);border-radius:12px;padding:2px 9px}
+.pick{font-size:13px;font-weight:600;color:var(--acc);background:var(--pick);border-radius:12px;padding:2px 9px}
+.idea{margin:0 0 4px;max-width:80ch}
+.flow{margin:0 0 12px;color:var(--ink2);font-size:15px;max-width:90ch}
+.shot{display:block;overflow-x:auto;border-radius:14px;background:#8a8a8a}
+.shot img{display:block;width:100%;min-width:900px;height:auto}
+.note{font-size:13px;color:var(--ink2)}
+</style></head><body><main>
+<h1>Phone composer: 15 proposals</h1>
+<p class="lead">Fable, Neon and Astra each drew five different ideas for writing a reply on the phone, with and without AI. They all use the same sample reply to Marta, who asks "Thursday at 10 or Saturday?" and wants the signed lease and an ID. Each row is one flow; scroll it sideways on a phone, or tap it to open it full size.</p>
+<div class="sum">
+  <div><h2>Where they agree</h2><ul><li>To, From, Cc and Subject fold into one line.</li><li>Send later is a clock beside Send; the "Hold Send…" line goes.</li><li>No second Write sheet: AI starts from what's in the body.</li><li>Answer pills when the mail asks for a choice.</li></ul></div>
+  <div><h2>Their picks</h2><p>Fable: <b>One button</b> + answer pills. Astra: <b>One cursor</b>. Neon: <b>Inline thread reply</b> + answer pills. Two of the three picks are the same idea: write in the page, with one AI button that reads what you wrote (the desktop's plan 163 on the phone).</p></div>
+  <div><h2>The big fork</h2><p>Keep the composer as a sheet (One button, One cursor, Collapsed envelope), or move the reply into the thread under her message (In the thread, Stay in the thread, Inline thread reply). The second is a larger build, and a new message or forward still needs the sheet.</p></div>
+</div>
+<div class="bar">
+  <div class="seg" role="group" aria-label="Designer" id="who"></div>
+  <div class="seg" role="group" aria-label="Screens" id="mode"></div>
+</div>
+<div id="list"></div>
+<p class="note">Mock-ups only, with sample content. The source files are in docs/design/mobile/explore/compose-ai.</p>
+</main>
+<script>{
+const P=[
+["fable","01-in-the-thread","In the thread","The reply is written at the foot of the conversation, with her message still in view; answer pills sit above the field.","Tap “Reply to Marta…” → it grows in place → tap an answer and the reply fades in → Undo / Shorter / Warmer → Send leaves an Undo pill.",0],
+["fable","02-one-button","One button","The page is only the draft; one AI button above the keyboard reads what's there: Draft reply, Write it, or Improve.","Empty → Draft reply · a rough note → Write it, the mail replaces it · your own mail → a fuller one on a card underneath · Undo / Shorter / Warmer / Formal.",1],
+["fable","03-what-she-asked","What she asked","Opens with her questions pulled out as a checklist; answer each with a tap and the reply writes itself sentence by sentence.","“Marta asked two things” → pick Thursday → “Attach them” opens files → both ticked, mail done → type to add your own.",0],
+["fable","04-say-it","Say it","Hold one button, say the gist, let go: the mail is written. Hold again to change it.","Hold → your words appear as heard → let go, the mail fades in → hold: “warmer, ask about parking” → changed in place.",0],
+["fable","05-three-drafts","Three drafts","Reply opens on finished drafts, one per way to answer, side by side; swipe and take one.","Her message in two lines + first draft card → swipe to compare → Use this draft → or type a few words for a new one.",0],
+["neon","01-inline-thread-reply","Inline thread reply","No sheet: the reply unfolds under Marta's message; AI lives in the body as a note that becomes Generate.","Reply unfolds inline → type a note, “Note for AI” label, Generate → streams in place, a revise rail (Undo, Shorter, Warmer, Ask for a change…) → Send settles it in the thread.",1],
+["neon","02-collapsed-envelope-whisper","Collapsed envelope + Whisper answers","One envelope line; answer pills on a Whisper card draft into the card first, and Use puts it in the body.","Pills on open → tap one, the draft streams in the card → pen to steer in one line → Use, then attach.",0],
+["neon","03-thumb-command-dock","Thumb command dock","Everything moves to a floating dock above the keyboard, Send included; the AI button turns the dock into a command line with a mic.","Calm top (Close, Marta ▾) → tap Quadrant, the dock becomes a command field + tones → draft streams in → steer pills over the dock.",0],
+["neon","04-reference-strip-gap-fill","Reference strip + gap fill","Her message pinned as a two-line strip on top; write your own words with [gaps] and AI fills only those.","Write with [brackets] → Fill in → only gaps filled, underlined → or a full rewrite on a Whisper card below yours.",0],
+["neon","05-peek-sheet-intent-chips","Peek sheet + intent chips","A half-height sheet over her live message; AI splits her questions into choice chips you assemble.","Half sheet → Write with AI → a chip per question (time, files) → Draft, the sheet grows full → Edit choices / Shorter / Warmer.",0],
+["astra","01-stay-in-thread","Stay in the thread","Compose beneath the original message, with suggested answers beside the conversation.","Read Marta's message → choose Thursday → attach and refine → accept and send.",0],
+["astra","02-one-cursor","One cursor","One editor takes an instruction, a partial email or a finished one; the button above the keyboard says what it will do.","Type a rough note (“Note for AI”) → Generate with AI → compare on a card: Replace / Change / ✕ → finish by hand, Undo restores your note.",1],
+["astra","03-talk-it-through","Talk it through","Speak a rough answer, correct its transcript, then generate the polished email.","Tap the mic → speak → fix the transcript → generate and accept.",0],
+["astra","04-one-sentence","One sentence","AI rewrites the one sentence you're on and leaves the rest of your email alone.","Put the cursor in a sentence → pick a revision → compare → accept or undo.",0],
+["astra","05-cover-note","Cover note","Start from the files you're sending and build the email around them.","Attach the documents → check what they are → confirm the time → review and accept.",0],
+];
+const W={fable:"Fable",neon:"Neon",astra:"Astra"};
+let who="all",mode=null;
+try{mode=localStorage.getItem("mode")}catch(e){}
+const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches};
+if(!mode)mode=dark()?"dark":"light";
+const seg=(el,opts,cur,set)=>{el.innerHTML=opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${v===cur}">${l}</button>`).join("");el.onclick=e=>{const b=e.target.closest("button");if(b)set(b.dataset.v)}};
+const draw=()=>{
+  seg(document.getElementById("who"),[["all","All 15"],["fable","Fable"],["neon","Neon"],["astra","Astra"]],who,v=>{who=v;draw()});
+  seg(document.getElementById("mode"),[["light","Light screens"],["dark","Dark screens"]],mode,v=>{mode=v;try{localStorage.setItem("mode",v)}catch(e){}draw()});
+  document.getElementById("list").innerHTML=P.filter(p=>who==="all"||p[0]===who).map(([w,f,n,i,fl,pk])=>{const src=`${w}/shots/${f}-${mode}.png`;return `<article><div class="hd"><h3>${n}</h3><span class="who">${W[w]} · ${f.slice(0,2)}</span>${pk?'<span class="pick">Its designer\'s pick</span>':""}</div><p class="idea">${i}</p><p class="flow">${fl}</p><a class="shot" href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${n}: ${W[w]}'s flow, ${mode} screens" loading="lazy"></a></article>`}).join("");
+};
+draw();
+}</script>
+</body></html>

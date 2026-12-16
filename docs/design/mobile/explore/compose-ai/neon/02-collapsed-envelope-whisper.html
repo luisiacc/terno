@@ -1,0 +1,332 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+
+/* Proposal 02: Collapsed Envelope + Whisper Answers */
+.phone { background: #000; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); }
+.sheet { top: 64px; bottom: 0; overflow: hidden; }
+.sh { display: flex; align-items: center; gap: 8px; padding: 6px 16px 8px; }
+.sh .gbtn { height: 40px; min-width: 40px; border-radius: 20px; padding: 0; }
+.sh .titles { flex: 1; min-width: 0; text-align: center; padding: 0 4px; }
+.sh .titles b { display: block; font: 600 16px/20px var(--font); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh .titles small { display: block; font: 400 12px/15px var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.sh .rgrp { display: flex; align-items: center; gap: 6px; flex: none; }
+.send { width: 40px; height: 40px; border-radius: 20px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; flex: none; }
+
+/* Single collapsed envelope bar (replaces 3 stacked rows + quote pill) */
+.env-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 38px; padding: 0 20px; border-top: 0.5px solid var(--hair); border-bottom: 0.5px solid var(--hair); font: 400 13.5px/1 var(--font); color: var(--ink-2); }
+.env-bar .lhs { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.env-bar .lhs b { font-weight: 500; color: var(--ink-read); }
+.env-bar .qlink { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-2); font-weight: 500; flex: none; }
+
+/* Plain body: NEVER tinted */
+.body-area { padding: 14px 20px 10px; background: transparent; }
+.body-text { font: 400 17px/24.5px var(--font); letter-spacing: -0.38px; color: var(--ink); }
+.body-text.ph { color: var(--ink-3); }
+.body-text p + p { margin-top: 10px; }
+.caret { display: inline-block; width: 2px; height: 21px; background: var(--accent); vertical-align: -4px; margin-right: 2px; border-radius: 1px; }
+.caret.end { margin-right: 0; margin-left: 2px; }
+
+/* Whisper card: --tint in light, faint accent wash in dark; NO border, NO provenance label */
+.whisper-slot { position: absolute; left: 16px; right: 16px; bottom: 396px; z-index: 8; }
+.whisper { background: var(--tint); border: none; border-radius: 22px; padding: 14px 16px; }
+[data-mode="dark"] .whisper { background: color-mix(in srgb, var(--accent) 11%, oklch(0.24 0 0)); }
+.wh-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.wh-head .aim { width: 15px; height: 15px; color: var(--accent); }
+.wh-head .wh-lbl { font: 500 13px/17px var(--font); color: var(--ink-2); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wh-head .x { width: 24px; height: 24px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; margin-left: auto; }
+
+.ans-pills { display: flex; flex-wrap: wrap; gap: 7px; }
+.ans-pill { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px; border-radius: 17px; background: var(--bg); color: var(--ink); font: 500 14px/1 var(--font); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+[data-mode="dark"] .ans-pill { background: oklch(1 0 0 / 0.09); box-shadow: none; }
+.ans-pill.soft { background: transparent; color: var(--ink-2); box-shadow: none; padding: 0 8px; }
+
+.wh-body { font: 400 15.5px/22px var(--font); letter-spacing: -0.28px; color: var(--ink); margin-bottom: 12px; }
+.wh-body p + p { margin-top: 6px; }
+
+.wh-foot { display: flex; align-items: center; gap: 6px; }
+.wh-use { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 14px; border-radius: 16px; background: var(--accent); color: var(--on-accent); font: 600 14px/1 var(--font); flex: none; }
+.wh-chip { display: inline-flex; align-items: center; height: 32px; padding: 0 11px; border-radius: 16px; background: var(--bg); color: var(--ink-read); font: 500 13.5px/1 var(--font); }
+[data-mode="dark"] .wh-chip { background: oklch(1 0 0 / 0.09); }
+.wh-ic { width: 32px; height: 32px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.wh-sp { flex: 1; }
+
+/* Inline steer input inside Whisper (no second sheet) */
+.wh-input { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 5px 0 12px; border-radius: 18px; background: var(--bg); margin-top: 8px; }
+[data-mode="dark"] .wh-input { background: oklch(0.20 0 0); }
+.wh-input .val { flex: 1; min-width: 0; font: 400 14px/18px var(--font); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wh-input .go { width: 26px; height: 26px; border-radius: 13px; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+
+/* Attachments */
+.atts { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 20px 0; }
+.att-chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 7px; border-radius: 11px; background: var(--fill); font: 500 13.5px/1 var(--font); color: var(--ink); }
+.att-chip .ft { width: 20px; height: 22px; border-radius: 4px; background: var(--doc); color: #fff; font: 700 7px/22px var(--font); text-align: center; }
+.att-chip .sz { color: var(--ink-2); font-weight: 400; font-size: 12px; }
+.att-chip .rm { color: var(--ink-2); display: inline-flex; }
+
+/* Quiet keyboard bar */
+.kbar { position: absolute; left: 0; right: 0; bottom: 336px; height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 14px; border-top: 0.5px solid var(--hair); background: var(--bg); z-index: 10; }
+[data-mode="dark"] .kbar { background: oklch(0.24 0 0); }
+.kic { width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.kic.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.kbar .sp { flex: 1; }
+.kundo { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border-radius: 16px; background: var(--fill); font: 500 13.5px/1 var(--font); color: var(--ink); margin-right: 4px; }
+
+.kfoot { display: flex; justify-content: space-between; align-items: center; padding: 10px 24px 0; color: var(--ink-2); }
+[data-mode="dark"] .kfoot { color: rgb(255 255 255 / .65); }
+.header-note { opacity: .88; font-size: 13.5px; line-height: 19px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / .22); }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>02 · Collapsed Envelope &amp; Whisper</h1>
+    <p>Fold To, Cc/Bcc, From, and Subject into one tappable hairline strip—reclaiming half the screen—and bring Plan 339's answer pills into a borderless Whisper card inside the composer.</p>
+    <p>Tap an answer pill to preview the draft inside Whisper first, tweak tone or type a quick change right inside the card, then tap Use to drop it into your clean body.</p>
+    <p class="header-note"><b>Without AI:</b> Same ultra-spacious sheet—three header rows collapse into one, the "Hold Send" text tip is replaced by a quiet Clock button, "Show quoted message" moves cleanly to the header as "Marta's email ▾", and Attach · Photo · Snippets sit on the keyboard bar.</p>
+  </header>
+
+  <!-- Step 1 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="titles"><b>Marta Ruiz</b><small>Re: Handover of Calle Fuencarral 12</small></div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="env-bar">
+          <span class="lhs"><i class="diamond" style="background:var(--c5)"></i><b>luis@gmail.com</b> · Cc/Bcc<i data-i="chevron-down" class="xs"></i></span>
+          <span class="qlink">Marta's email<i data-i="chevron-down" class="xs"></i></span>
+        </div>
+        <div class="body-area">
+          <div class="body-text ph"><span class="caret"></span>Write your reply…</div>
+        </div>
+      </div>
+      <div class="whisper-slot">
+        <div class="whisper">
+          <div class="wh-head">
+            <svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>
+            <span class="wh-lbl">Draft a reply that says…</span>
+            <span class="x"><i data-i="x" class="xs"></i></span>
+          </div>
+          <div class="ans-pills">
+            <span class="ans-pill"><i data-i="pen" class="xs muted"></i>Thursday at 10 works</span>
+            <span class="ans-pill"><i data-i="pen" class="xs muted"></i>Saturday morning works</span>
+            <span class="ans-pill"><i data-i="pen" class="xs muted"></i>Suggest another time</span>
+            <span class="ans-pill soft">Custom…</span>
+          </div>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="kic on"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · Collapsed header + answer pills.</b> One quiet envelope line frees the canvas. Answer pills sit on a soft borderless Whisper card; start typing yourself and Whisper steps away.</div>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="titles"><b>Marta Ruiz</b><small>Re: Handover of Calle Fuencarral 12</small></div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="env-bar">
+          <span class="lhs"><i class="diamond" style="background:var(--c5)"></i><b>luis@gmail.com</b> · Cc/Bcc<i data-i="chevron-down" class="xs"></i></span>
+          <span class="qlink">Marta's email<i data-i="chevron-down" class="xs"></i></span>
+        </div>
+        <div class="body-area">
+          <div class="body-text ph">Write your reply…</div>
+        </div>
+      </div>
+      <div class="whisper-slot">
+        <div class="whisper">
+          <div class="wh-head">
+            <svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>
+            <span class="wh-lbl">Thursday at 10 works</span>
+            <span class="x"><i data-i="x" class="xs"></i></span>
+          </div>
+          <div class="wh-body">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I'll send over the signed lease and a copy of my ID before then.</p>
+            <p>See you Thursday,<br>Luis</p>
+          </div>
+          <div class="wh-foot">
+            <span class="wh-use"><i data-i="check" class="xs"></i>Use</span>
+            <span class="wh-chip">Brief</span>
+            <span class="wh-chip">Warm</span>
+            <span class="wh-sp"></span>
+            <span class="wh-ic"><i data-i="pen" class="s"></i></span>
+            <span class="wh-ic"><svg class="i s" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></span>
+          </div>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="kic on"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Previewed inside Whisper.</b> Tapping "Thursday at 10 works" streams the draft inside Whisper without touching your body yet. Tweak tone or tap pen to steer before accepting.</div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="titles"><b>Marta Ruiz</b><small>Re: Handover of Calle Fuencarral 12</small></div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="env-bar">
+          <span class="lhs"><i class="diamond" style="background:var(--c5)"></i><b>luis@gmail.com</b> · Cc/Bcc<i data-i="chevron-down" class="xs"></i></span>
+          <span class="qlink">Marta's email<i data-i="chevron-down" class="xs"></i></span>
+        </div>
+      </div>
+      <div class="whisper-slot">
+        <div class="whisper">
+          <div class="wh-head">
+            <svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>
+            <span class="wh-lbl">Thursday at 10 works</span>
+            <span class="x"><i data-i="x" class="xs"></i></span>
+          </div>
+          <div class="wh-body">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then,<br>Luis</p>
+          </div>
+          <div class="wh-foot">
+            <span class="wh-use"><i data-i="check" class="xs"></i>Use</span>
+            <span class="wh-chip">Brief</span>
+            <span class="wh-chip">Warm</span>
+            <span class="wh-sp"></span>
+            <span class="wh-ic"><svg class="i s" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></span>
+          </div>
+          <div class="wh-input">
+            <span class="val">say I've attached both now<span class="caret end" style="height:16px;vertical-align:-3px"></span></span>
+            <span class="go"><i data-i="send" class="xs"></i></span>
+          </div>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="kic on"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>3 · Steer inside Whisper, zero modals.</b> Tapping the pen opens a slim input inside Whisper itself—no second sheet covering the draft. Update the preview, then tap Use.</div>
+  </div>
+
+  <!-- Step 4 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="titles"><b>Marta Ruiz</b><small>Re: Handover of Calle Fuencarral 12</small></div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="env-bar">
+          <span class="lhs"><i class="diamond" style="background:var(--c5)"></i><b>luis@gmail.com</b> · Cc/Bcc<i data-i="chevron-down" class="xs"></i></span>
+          <span class="qlink">Marta's email<i data-i="chevron-down" class="xs"></i></span>
+        </div>
+        <div class="body-area">
+          <div class="body-text">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then,<br>Luis<span class="caret end"></span></p>
+          </div>
+        </div>
+        <div class="atts">
+          <span class="att-chip"><span class="ft">PDF</span>Lease_signed.pdf <span class="sz">418 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+          <span class="att-chip"><span class="ft">PDF</span>ID_Luis.pdf <span class="sz">290 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="kundo"><i data-i="undo" class="xs"></i>Undo</span>
+        <span class="kic"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>4 · Committed to plain body.</b> Whisper vanishes once used; the email sits cleanly on plain ground with attachments below and a one-tap Undo in the keyboard bar.</div>
+  </div>
+</div>
+</body></html>

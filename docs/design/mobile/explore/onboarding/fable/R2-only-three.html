@@ -1,0 +1,138 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+<link rel="stylesheet" href="_shared.css"><script src="_shared.js"></script>
+<style>
+.track { top: 540px; }
+.sample.under { position: absolute; left: 0; right: 0; top: 499px; }
+.words .roll em { bottom: 60%; }
+.sample u { text-decoration: none; color: var(--accent); }
+.big { position: absolute; left: 0; right: 0; text-align: center; }
+.big b { display: block; font: 700 64px/70px var(--font-display); letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+.big span { display: block; font: 400 17px/24px var(--font); color: var(--ink-2); margin-top: 2px; }
+.prog { position: absolute; left: 50%; transform: translateX(-50%); height: 40px; padding: 0 16px; border-radius: 20px; background: var(--fill); display: flex; align-items: center; gap: 10px; font: 400 15px/1 var(--font); color: var(--ink-2); white-space: nowrap; }
+.prog .pb { width: 64px; height: 4px; border-radius: 2px; background: var(--hair); overflow: hidden; } .prog .pb u { display: block; height: 100%; width: 100%; background: var(--accent); border-radius: 2px; }
+.own .item { padding-top: 9px; padding-bottom: 10px; }
+.pic .ai-card .lead.first { margin-top: 0; margin-bottom: 5px; }
+.pic .ai-card .lead u { text-decoration: none; color: var(--accent); margin-left: 10px; }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>R2 · Only three</h1>
+    <p>Today's four pages, nothing added before Add your mail. The reel explains itself in the title's own place: the number falls from 43 to 3, and one line says why. One answer on the sample can be tried. After sign-in the count comes back as the person's own.</p>
+    <p>Terno → What matters (the reel, about 6.5 s, then one optional tap) → Terno Pro → Add your mail → first sync with their number.</p>
+    <p class="from"><b>Whose:</b> captions in the title's place, ending on the title: <b>Astra 1</b> and <b>Fable 1</b> · the number rolling 43 → 3: <b>the owner</b>, Fable 1 · “Which ones need you?”, “Three emails. One bill.”, Lumio lighting first, the 43-unread fixture, the still's lede: <b>Astra 1</b> · one tap, sized small: <b>Neon 2</b>; a draft with no Send and no count change: <b>Astra 2</b> · their own count after sign-in: <b>Neon 3</b>, Fable 3, Claude's notes · Pro page untouched, before sign-in: today's.</p>
+    <p class="from"><b>Still and VoiceOver:</b> Reduce Motion shows phone 5 at once. VoiceOver reads the picture as one element, “Sample mail. 43 unread. Three reminders are one bill. Only 3 need you”, then the three rows; the two answers are buttons, and a tap announces “Sample draft to Maya. Nothing is sent.”</p>
+  </header>
+
+  <div class="step">
+    <div class="phone" data-t="terno"></div>
+    <div class="cap"><b>1 · Terno.</b> As today. Skip, two dots, Continue.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="strip" data-s="rush"></div></div>
+      <div class="sample under">Sample mail</div>
+      <div class="words track"><h2>43 unread</h2><p>Which ones need you?</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>2 · The pile</b> <i>0 – 1.5 s.</i> The rows rush up and brake, as today, now all 43 unread (Astra's fixture, so the number is true). The count climbs with them and lands as they stop. The question is Astra's.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone" id="bill"><div data-status></div>
+      <div class="pic"><div data-t="strip" data-s="lit"></div></div>
+      <div class="sample under">Sample mail</div>
+      <div class="words track"><h2>43 unread</h2><p>Three emails, one bill.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>3 · Why seven become three</b> <i>1.5 – 3.2 s.</i> Lumio's three reminders light first and the line says what they are (Astra). Then Maya's two and Daniel's two light, with today's ticks. The number hasn't moved yet: nothing has been taken away.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="strip" data-s="fall" data-n="0"></div>
+        <div class="stack3" style="top:8px"><div class="c b2"></div><div class="c b1"></div><div class="c"><b>Lumio Energy</b><span>Final notice before late fee</span></div></div>
+        <div class="stack3" style="top:76px"><div class="c b1"></div><div class="c"><b>Maya</b><span>Re: Dinner on Friday?</span></div></div>
+        <div class="stack3" style="top:158px"><div class="c b1"></div><div class="c"><b>Daniel</b><span>Launch date: the 14th or the 21st?</span></div></div>
+      </div>
+      <div class="sample under">Sample mail</div>
+      <div class="words track"><h2>Only <span class="roll"><em>43</em>3</span> need you</h2><p>A bill to pay, and two people waiting for an answer.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>4 · Only 3</b> <i>3.2 – 5 s.</i> The rest fall away, the seven gather into three stacks, and the number rolls down from 43 to 3 as they land (the owner's beat; the whoosh, then the chime). It holds 1.3 s while the stacks become their rows.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items"></div><div data-t="card"></div></div>
+      <span class="tap" style="left:63px;top:399px"></span>
+      <div class="sample under" style="top:462px">Sample mail · try an answer, nothing is sent</div>
+      <div class="words track"><h2>What matters</h2><p>Out of 43 unread, these 3 stay here until you’ve taken care of them.</p><div class="fn">What matters comes with Terno Pro.</div></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>5 · Its name</b> <i>5 – 6.5 s, then still.</i> “Only 3” gives way to the title as Maya's card rises. The lede (Astra's) keeps the count on the page when nothing moves; the Pro line appears once, here. The two answers work, and the sample's line says so. Continue never waits.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items"></div>
+        <div class="ai-card"><div class="lead first">Sample draft to Maya</div><p>Yes, count me in! Friday at 7:30 by the river sounds great. See you there.</p><div class="lead">Nothing is sent.<u>Change answer</u></div></div>
+      </div>
+      <div class="sample under" style="top:462px">Sample mail · in your own mail you read it, then send</div>
+      <div class="words track"><h2>What matters</h2><p>Out of 43 unread, these 3 stay here until you’ve taken care of them.</p><div class="fn">What matters comes with Terno Pro.</div></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>6 · One tap, if they want it.</b> “I'll be there” writes the reply into the card, word by word, as the app does. No Send, no tick, and the count stays 3, because nothing was done (Astra's contract; Neon's size). The other answer gives a polite no.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone pro" data-mode="dark" data-t="pro"></div>
+    <div class="cap"><b>7 · Terno Pro.</b> Unchanged, where it is today. Its title now repeats, word for word, what the person just watched. Then Add your mail, as today (not drawn).</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div><span class="skip">Open Inbox</span>
+      <div class="pic" style="top:120px"><div data-t="strip" data-s="rush"></div></div>
+      <div class="big" style="top:540px"><b>1,284</b><span>unread in your Inbox</span></div>
+      <div class="prog" style="bottom:60px"><span class="pb"><u></u></span>Finding what needs you</div>
+    </div>
+    <div class="cap"><b>8 · Their own pile</b> <i>the first sync, a wait that exists today.</i> Their newest mail streams past and the count climbs to their real number, counted on the phone. Open Inbox is there from the first second. Without Pro the pill reads “1,284 unread. Pro finds the few that need you.” and opens the offer; nothing is invented.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone own"><div data-status></div>
+      <div class="nav"><span class="gbtn space-btn">Everything<i data-i="chevron-down" class="xs muted"></i></span><div class="grp"><span class="gbtn"><i data-i="compose"></i></span><span class="avatar-btn" data-c="5">LA</span></div></div>
+      <div class="large">What matters</div>
+      <div class="large-sub">Only 5 need you, out of 1,284 unread</div>
+      <div>
+        <div class="item"><span class="avatar logo"><i data-i="bolt"></i></span><div class="t"><div class="sent">Pay <b>€184.20</b> to <b>Lumio Energy</b></div><div class="w late">Was due yesterday</div></div></div>
+        <div class="item"><span class="avatar" data-c="5">PN</span><div class="t"><div class="sent">Send <b>Priya</b> the signed Halden contract</div><div class="w today">Tomorrow</div></div></div>
+        <div class="item"><span class="avatar" data-c="3">SL</span><div class="t"><div class="sent"><b>Sara</b> asks for your October receipts before she files the VAT return</div><div class="w">Since Dec 9</div></div></div>
+        <div class="item"><span class="avatar" data-c="2">JW</span><div class="t"><div class="sent"><b>Jonas</b> owes you the revised quote with the terrace option</div><div class="w">Since Friday</div></div></div>
+        <div class="item"><span class="avatar logo"><i data-i="paper"></i></span><div class="t"><div class="sent">Check in for your flight to <b>Lisbon</b></div><div class="w today">Today</div></div></div>
+      </div>
+      <div class="tabbar"><div class="tabs"><div class="tab on"><i data-i="matters"></i>What matters</div><div class="tab"><i data-i="tray"></i>Mail</div><div class="tab"><i data-i="ask"></i>Ask</div></div><div class="tab-search"><i data-i="search"></i></div></div>
+    </div>
+    <div class="cap"><b>9 · With Pro: only 5.</b> When Terno has read their recent mail, the number rolls from 1,284 to theirs and What matters opens on their own rows, the same sentence the sample taught, once. The line under the title goes back to today's after the first visit.</div>
+  </div>
+</div>
+<script>fill();
+// phone 3: only Lumio's three have lit so far
+for (const m of document.querySelectorAll("#bill .m.lit")) if (m.querySelector("b").textContent !== "Lumio Energy") m.className = "m u";
+</script>
+</body></html>

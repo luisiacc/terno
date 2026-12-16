@@ -1,0 +1,323 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+
+/* Proposal 04: Pinned Reference Strip + Smart Gap Fill */
+.phone { background: #000; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); }
+.sheet { top: 64px; bottom: 0; overflow: hidden; }
+
+.sh { display: flex; align-items: center; gap: 8px; padding: 6px 16px 8px; }
+.sh .gbtn { height: 38px; min-width: 38px; border-radius: 19px; padding: 0; }
+.sh .who-btn { flex: 1; min-width: 0; text-align: center; }
+.sh .who-btn b { display: inline-flex; align-items: center; gap: 4px; font: 600 16px/20px var(--font); color: var(--ink); }
+.sh .who-btn small { display: block; font: 400 12px/15px var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.sh .rgrp { display: flex; align-items: center; gap: 6px; flex: none; }
+.send { width: 38px; height: 38px; border-radius: 19px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; flex: none; }
+
+/* Pinned 2-line Reference Strip (replaces floating quote pill; hairlines, not a box) */
+.ref-strip { display: flex; align-items: flex-start; gap: 10px; padding: 9px 18px 10px 20px; border-top: 0.5px solid var(--hair); border-bottom: 0.5px solid var(--hair); }
+.ref-strip .bar { width: 2px; align-self: stretch; border-radius: 1px; background: var(--hair); flex: none; margin: 2px 0; }
+.ref-strip .copy { flex: 1; min-width: 0; font: 400 13px/17.5px var(--font); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ref-strip .copy b { font-weight: 600; color: var(--ink-read); }
+.ref-strip .chev { color: var(--ink-3); margin-top: 2px; flex: none; }
+
+/* Plain body: NEVER a background or tint, in any state */
+.body-area { padding: 14px 20px 8px; background: transparent; }
+.body-text { font: 400 16.5px/24.5px var(--font); letter-spacing: -0.35px; color: var(--ink); }
+.body-text p + p { margin-top: 9px; }
+.caret { display: inline-block; width: 2px; height: 20px; background: var(--accent); vertical-align: -4px; margin-left: 2px; border-radius: 1px; }
+
+/* Gap markers and filled spans: underline ONLY, zero background tint inside body */
+.gap-tok { color: var(--accent); text-decoration: underline; text-decoration-style: dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.filled-tok { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+
+/* Fill status hairline strip above keyboard bar */
+.fill-strip { position: absolute; left: 0; right: 0; bottom: 384px; height: 42px; display: flex; align-items: center; gap: 7px; padding: 0 14px 0 18px; border-top: 0.5px solid var(--hair); background: var(--bg); z-index: 9; }
+[data-mode="dark"] .fill-strip { background: oklch(0.24 0 0); }
+.fill-strip .aim { width: 14px; height: 14px; color: var(--accent); }
+.fill-strip .lbl { font: 500 13px/1 var(--font); color: var(--ink-2); flex: 1; }
+.fbtn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px; border-radius: 15px; background: var(--fill); font: 500 13px/1 var(--font); color: var(--ink); }
+.fic { width: 30px; height: 30px; border-radius: 15px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.fic.ok { color: var(--accent); }
+
+/* Whisper polish card below untouched user draft (Step 3) */
+.whisper { margin: 8px 16px 0; background: var(--tint); border: none; border-radius: 20px; padding: 13px 15px; }
+[data-mode="dark"] .whisper { background: color-mix(in srgb, var(--accent) 11%, oklch(0.24 0 0)); }
+.wh-h { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font: 500 12.5px/16px var(--font); color: var(--ink-2); }
+.wh-h .aim { width: 14px; height: 14px; color: var(--accent); }
+.wh-h .x { margin-left: auto; color: var(--ink-2); display: inline-flex; }
+.wh-p { font: 400 15px/21px var(--font); letter-spacing: -0.25px; color: var(--ink); margin-bottom: 11px; }
+.wh-p p + p { margin-top: 5px; }
+.wh-row { display: flex; align-items: center; gap: 6px; }
+.wh-rep { display: inline-flex; align-items: center; gap: 5px; height: 31px; padding: 0 13px; border-radius: 16px; background: var(--accent); color: var(--on-accent); font: 600 13.5px/1 var(--font); }
+.wh-tone { height: 31px; padding: 0 11px; border-radius: 16px; background: var(--bg); color: var(--ink-read); font: 500 13px/31px var(--font); }
+[data-mode="dark"] .wh-tone { background: oklch(1 0 0 / 0.09); }
+
+/* Attachments */
+.atts { display: flex; gap: 7px; flex-wrap: wrap; padding: 8px 20px 0; }
+.att-chip { display: inline-flex; align-items: center; gap: 7px; height: 33px; padding: 0 9px 0 6px; border-radius: 10px; background: var(--fill); font: 500 13px/1 var(--font); color: var(--ink); }
+.att-chip .ft { width: 20px; height: 22px; border-radius: 4px; background: var(--doc); color: #fff; font: 700 7px/22px var(--font); text-align: center; }
+.att-chip .sz { color: var(--ink-2); font-weight: 400; font-size: 12px; }
+.att-chip .rm { color: var(--ink-2); display: inline-flex; }
+
+/* Keyboard bar */
+.kbar { position: absolute; left: 0; right: 0; bottom: 336px; height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 14px; border-top: 0.5px solid var(--hair); background: var(--bg); z-index: 10; }
+[data-mode="dark"] .kbar { background: oklch(0.24 0 0); }
+.kic { width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.brk-ic { height: 30px; padding: 0 9px; border-radius: 15px; background: var(--fill); color: var(--ink-2); font: 600 13px/30px ui-monospace, SFMono-Regular, Menlo, monospace; margin-left: 2px; }
+.kbar .sp { flex: 1; }
+/* Secondary outlined "Fill in" button (Plan 164) */
+.ai-sec { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--hair); background: var(--bg); color: var(--ink); font: 500 13.5px/1 var(--font); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+[data-mode="dark"] .ai-sec { border-color: rgb(255 255 255 / 0.18); background: var(--fill); }
+.ai-sec .aim { width: 15px; height: 15px; color: var(--accent); }
+
+.kfoot { display: flex; justify-content: space-between; align-items: center; padding: 10px 24px 0; color: var(--ink-2); }
+[data-mode="dark"] .kfoot { color: rgb(255 255 255 / .65); }
+.header-note { opacity: .88; font-size: 13.5px; line-height: 19px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / .22); }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>04 · Reference Strip &amp; Smart Gap Fill</h1>
+    <p>Pin a quiet 2-line digest of Marta's message between hairlines at the top so you never forget her second request—and bring Plan 163's gap filling to the phone.</p>
+    <p>Write in your own voice with <code>[gaps]</code> (a one-tap <code>[ ]</code> key helps on phone) and tap Fill in to replace only the brackets in place. Or tap Quadrant on a rough full draft to preview a polish on a Whisper card below.</p>
+    <p class="header-note"><b>Without AI:</b> The pinned Reference Strip replaces the awkward floating quote pill, headers collapse behind "Marta Ruiz ▾", Clock replaces the Send Later tip, and the keyboard bar holds Attach · Photo · Snippets (no <code>[ ]</code> or Quadrant).</p>
+  </header>
+
+  <!-- Step 1 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="who-btn">
+            <b>Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></b>
+            <small>Re: Handover of Calle Fuencarral 12</small>
+          </div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="ref-strip">
+          <span class="bar"></span>
+          <div class="copy"><b>Marta:</b> Handover Thursday at 10 or Saturday morning? Also send the signed lease and a copy of your ID before then.</div>
+          <i data-i="chevron-down" class="xs chev"></i>
+        </div>
+        <div class="body-area">
+          <div class="body-text">
+            <p>Hi Marta,</p>
+            <p><span class="gap-tok">[confirm Thursday at 10 works]</span>. I've attached the signed lease and a copy of my ID.</p>
+            <p><span class="gap-tok">[friendly sign-off]</span><span class="caret"></span></p>
+          </div>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="brk-ic">[ ]</span>
+        <span class="sp"></span>
+        <span class="ai-sec"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Fill in</span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · Pinned Reference Strip + [gaps].</b> Marta's two questions stay pinned in 2 quiet lines. Brackets in your own draft wake Quadrant into the secondary "Fill in" pill (body stays plain).</div>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="who-btn">
+            <b>Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></b>
+            <small>Re: Handover of Calle Fuencarral 12</small>
+          </div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="ref-strip">
+          <span class="bar"></span>
+          <div class="copy"><b>Marta:</b> Handover Thursday at 10 or Saturday morning? Also send the signed lease and a copy of your ID before then.</div>
+          <i data-i="chevron-down" class="xs chev"></i>
+        </div>
+        <div class="body-area">
+          <div class="body-text">
+            <p>Hi Marta,</p>
+            <p><span class="filled-tok">Thursday at 10 works great for me</span>. I've attached the signed lease and a copy of my ID.</p>
+            <p><span class="filled-tok">See you then,<br>Luis</span></p>
+          </div>
+        </div>
+      </div>
+      <div class="fill-strip">
+        <svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>
+        <span class="lbl">2 gaps filled</span>
+        <span class="fbtn"><i data-i="undo" class="xs"></i>Undo</span>
+        <span class="fic" title="Fill again"><svg class="i s" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></span>
+        <span class="fic ok" title="Keep"><i data-i="check" class="s"></i></span>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="brk-ic">[ ]</span>
+        <span class="sp"></span>
+        <span class="kic"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Only the gaps fill in place.</b> Every word you wrote stays untouched. Filled spans carry a quiet hairline underline (no body tint), with one-tap Undo, Fill again, or ✓ above the keyboard.</div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="who-btn">
+            <b>Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></b>
+            <small>Re: Handover of Calle Fuencarral 12</small>
+          </div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="ref-strip">
+          <span class="bar"></span>
+          <div class="copy"><b>Marta:</b> Handover Thursday at 10 or Saturday morning? Also send the signed lease and a copy of your ID before then.</div>
+          <i data-i="chevron-down" class="xs chev"></i>
+        </div>
+        <div class="body-area">
+          <div class="body-text">Thu 10 works for me. Here is the signed lease and my ID. Thanks, Luis</div>
+        </div>
+        <div class="whisper">
+          <div class="wh-h">
+            <svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>
+            <span>Suggested polish</span>
+            <span class="x"><i data-i="x" class="xs"></i></span>
+          </div>
+          <div class="wh-p">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then, Luis</p>
+          </div>
+          <div class="wh-row">
+            <span class="wh-rep"><i data-i="check" class="xs"></i>Replace</span>
+            <span class="wh-tone">Brief</span>
+            <span class="wh-tone">Warm</span>
+          </div>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="brk-ic">[ ]</span>
+        <span class="sp"></span>
+        <span class="kic"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>3 · Or polish a full email safely.</b> Without brackets, tapping Quadrant never overwrites your words—it offers a fuller draft on a Whisper card below with Replace, Brief, or Warm.</div>
+  </div>
+
+  <!-- Step 4 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="gbtn"><i data-i="x" class="s"></i></span>
+          <div class="who-btn">
+            <b>Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></b>
+            <small>Re: Handover of Calle Fuencarral 12</small>
+          </div>
+          <div class="rgrp">
+            <span class="gbtn"><i data-i="clock" class="s"></i></span>
+            <span class="send"><i data-i="send" class="s"></i></span>
+          </div>
+        </div>
+        <div class="ref-strip">
+          <span class="bar"></span>
+          <div class="copy"><b>Marta:</b> Handover Thursday at 10 or Saturday morning? Also send the signed lease and a copy of your ID before then.</div>
+          <i data-i="chevron-down" class="xs chev"></i>
+        </div>
+        <div class="body-area">
+          <div class="body-text">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then,<br>Luis<span class="caret"></span></p>
+          </div>
+        </div>
+        <div class="atts">
+          <span class="att-chip"><span class="ft">PDF</span>Lease_signed.pdf <span class="sz">418 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+          <span class="att-chip"><span class="ft">PDF</span>ID_Luis.pdf <span class="sz">290 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="brk-ic">[ ]</span>
+        <span class="sp"></span>
+        <span class="kic"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>4 · Verified against Marta's asks.</b> With Marta's two questions still pinned above, you confirm both the time and the two PDF attachments at a glance before sending.</div>
+  </div>
+</div>
+</body></html>

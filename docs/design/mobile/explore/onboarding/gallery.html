@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone onboarding proposals</title>
+<meta name="claude:search" content="A gallery of twelve phone mock-up flows for an email app's onboarding, from three designers over two rounds: nine first ideas and three revised proposals after they critiqued each other. Each proposal is a row of iPhone screens with captions, in light or dark. Filter by round and designer, and switch the screens between light and dark.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#121212);--card:light-dark(#fff,#1c1c1c);--ink:light-dark(#1d1c1a,#ededed);--ink2:light-dark(#5e5b53,#aaa);--hair:light-dark(#1d1c1a1f,#ffffff1c);--acc:light-dark(#1e3553,#4bb6f2);--onacc:light-dark(#fff,#161616);--pick:light-dark(#e4ebf3,#1f303a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"SF Pro Text",Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:32px 16px 64px}
+h1{font:700 clamp(32px,5vw,48px)/1.05 -apple-system,"SF Pro Display",Inter,system-ui,sans-serif;margin:0 0 12px;letter-spacing:-.02em}
+.lead{max-width:70ch;color:var(--ink2);margin:0 0 20px}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;gap:10px;padding:10px 0;border-bottom:.5px solid var(--hair);margin-bottom:24px}
+.seg{display:flex;background:var(--card);border-radius:22px;padding:3px;border:.5px solid var(--hair)}
+.seg button{font:inherit;font-size:15px;border:0;background:none;color:var(--ink2);height:38px;padding:0 14px;border-radius:19px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--onacc);font-weight:600}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;margin:0 0 40px}
+.sum div{background:var(--card);border-radius:16px;padding:16px 18px}
+.sum h2{font-size:17px;margin:0 0 6px}.sum p,.sum ul{margin:0;color:var(--ink2);font-size:15px}.sum ul{padding-left:18px}
+article{margin:0 0 44px}
+.hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 12px;margin-bottom:6px}
+.hd h3{font-size:22px;line-height:1.2;margin:0}
+.who{font-size:13px;color:var(--ink2);border:.5px solid var(--hair);border-radius:12px;padding:2px 9px}
+.pick{font-size:13px;font-weight:600;color:var(--acc);background:var(--pick);border-radius:12px;padding:2px 9px}
+.idea{margin:0 0 4px;max-width:80ch}
+.flow{margin:0 0 12px;color:var(--ink2);font-size:15px;max-width:90ch}
+.shot{display:block;overflow-x:auto;border-radius:14px;background:#8a8a8a}
+.shot img{display:block;width:100%;min-width:900px;height:auto}
+.note{font-size:13px;color:var(--ink2)}
+.round{font:700 24px/1.2 -apple-system,"SF Pro Display",Inter,system-ui,sans-serif;margin:36px 0 6px}.rsub{color:var(--ink2);margin:0 0 20px;max-width:80ch}
+</style></head><body><main>
+<h1>Phone onboarding: 12 proposals</h1>
+<p class="lead">Fable, Neon and Astra each looked at onboardings people loved (Duolingo, Superhuman, Blinkist, Flighty, Apple, Things and others) and drew three ideas. Then each read the other two, critiqued them, and drew one revised proposal that takes the best of everyone. Every flow uses the same sample: 43 unread, and only 3 need you (Lumio's bill, Maya's dinner, Daniel's launch date). Each row is one flow; scroll it sideways, or tap it to open it full size.</p>
+<div class="sum">
+  <div><h2>Where all three ended up</h2><ul><li>Keep the reel. The title under it tells the story while it plays: <b>43 unread</b>, then <b>Three emails, one bill</b>, then the number rolls to <b>Only 3 need you</b>, then "Only 3" gives way to <b>What matters</b>.</li><li>No new pages before Add your mail; Skip stays.</li><li>One optional tap: "I'll be there" writes a sample draft into Maya's card. Nothing is sent, nothing is ticked off.</li></ul></div>
+  <div><h2>The one fork: after sign-in</h2><p><b>Astra</b> stops there (2–4 days to build). <b>Fable</b> adds the person's own count during the first sync (1,284 unread), and with Pro, What matters opens on "Only 5 need you". <b>Neon</b> also moves Add your mail before Pro, so the Pro page leads with their own 1,284. The catch: someone who picks sample mail never sees the offer.</p></div>
+  <div><h2>My pick</h2><p>Build <b>Only three</b> (Fable's R2) in two steps. First the narrated reel and the one tap, which is nearly all of Astra's R2. Then the own-count first sync, keeping Pro where it is today. Neon's reorder can wait until we know how many people reach the Pro page.</p></div>
+</div>
+<div class="bar">
+  <div class="seg" role="group" aria-label="Round" id="round"></div>
+  <div class="seg" role="group" aria-label="Designer" id="who"></div>
+  <div class="seg" role="group" aria-label="Screens" id="mode"></div>
+</div>
+<div id="list"></div>
+<p class="note">Mock-ups only, with sample content. Prices are App Store examples; Neon's first ideas still show the old $15 (it's $11.99). Neon's and Astra's drawings use a stand-in app icon, not Terno's mark. Research notes and critiques are in docs/design/mobile/explore/onboarding.</p>
+</main>
+<script>{
+const P=[
+[2,"fable","R2-only-three","Only three","Today's four pages, nothing added before Add your mail. The reel explains itself in the title's place, one answer on the sample can be tried, and after sign-in the count comes back as the person's own.","43 unread (Which ones need you?) → Three emails, one bill → 43 rolls to Only 3 need you → What matters, Maya's card → optional tap: a sample draft → Terno Pro as today → first sync counts their 1,284 → with Pro: Only 5 need you.",1],
+[2,"astra","R2-three-things","Three things","The same narrated reel and optional draft, and nothing else: the smallest change that answers the request.","43 unread (What needs you today?) → Three emails. One bill. → Only 3 need you (Everything stays in your Inbox) → What matters → optional sample draft to Maya → Pro → Add your mail.",1],
+[2,"neon","R2-count-try-yours","Count, try, then yours","The narrated reel and the tap, then Add your mail comes before Pro, so the first sync's own count leads the Pro page.","43 unread (three from Lumio, two from Maya, two from Daniel) → Only 3 need you → What matters + Maya → optional draft → Add your mail → Your Inbox: 1,284 unread, 61 by people, ? need you → Pro: 1,284 unread. Pro finds the few.",1],
+[1,"fable","01-the-count","The count","The reel gets a voice: the title's place becomes a caption track, one number and one line per beat, ending on What matters.","43 unread · One ordinary morning → Seven of them are about three things → 3 need you · The rest can wait → One tap to answer → What matters.",0],
+[1,"fable","02-your-turn","Your turn","The reel ends on live rows and you clear them: answer Maya, send, the row leaves, and the count goes 3, 2, all clear.","Short reel → Try one, Maya is waiting → the reply writes in → 2 left → All clear, three things done.",0],
+[1,"fable","03-your-numbers","Your numbers","One intro page, then your own mail: the first sync counts it in front of you, and with Pro the reel runs on your real rows.","Short reel + Add your mail → counting while it syncs → 1,284 unread, 61 by people → Pro with your number → your own reel.",0],
+[1,"neon","01-narrated-reel","Narrated arc","A stage pill over the reel narrates it, and Maya's card with Ask gets a third page, Act in seconds.","Terno → narrated reel (43 → only 3) → Act in seconds: summary, reply pills, Ask → Pro → Add your mail.",0],
+[1,"neon","02-try-what-matters","Try it live","A big number badge narrates over the reel, which lands on a live card: tap Maya's answer and the count goes 3 → 2.","Terno → 43 unread messages badge → Only 3 need you → tap I'll be there → Done in one tap → Pro.",0],
+[1,"neon","03-your-own-inbox","Your own numbers","Connect before Pro, with one optional question about what slips through; the Pro page leads with your own unread count.","Terno → narrated reel → What slips through most? → Add your mail → Pro: 1,284 unread → first sync → What matters.",0],
+[1,"astra","01-one-bill","One bill","Captions on the reel say why seven become three: three emails about one bill, two about a dinner, two about a date.","43 unread messages → Three emails. One bill. → Only 3 need you → What matters → Pro → Add your mail.",0],
+[1,"astra","02-dinner","Dinner for six","Try answering Maya's invitation and see a sample draft before you connect anything.","Terno → 43 unread → 3 need you → Maya's invitation → optional draft → Pro → Add your mail.",0],
+[1,"astra","03-two-views","Two views","A toggle between the full Inbox and What matters, so you can see the rest of the mail is still there.","Terno → Inbox, 43 unread → seven light → Only 3 need you → compare both views → Pro → Add your mail.",0],
+];
+const W={fable:"Fable",neon:"Neon",astra:"Astra"};
+let who="all",round="all",mode=null;
+try{mode=localStorage.getItem("mode")}catch(e){}
+const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches};
+if(!mode)mode=dark()?"dark":"light";
+const seg=(el,opts,cur,set)=>{el.innerHTML=opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${v===cur}">${l}</button>`).join("");el.onclick=e=>{const b=e.target.closest("button");if(b)set(b.dataset.v)}};
+const card=([r,w,f,n,i,fl])=>{const src=`${w}/shots/${f}-${mode}.png`;return `<article><div class="hd"><h3>${n}</h3><span class="who">${W[w]} · ${r===2?"revised":f.slice(0,2)}</span></div><p class="idea">${i}</p><p class="flow">${fl}</p><a class="shot" href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${n}: ${W[w]}'s flow, ${mode} screens" loading="lazy"></a></article>`};
+const draw=()=>{
+  seg(document.getElementById("round"),[["all","Both rounds"],["2","Revised"],["1","First ideas"]],round,v=>{round=v;draw()});
+  seg(document.getElementById("who"),[["all","All"],["fable","Fable"],["neon","Neon"],["astra","Astra"]],who,v=>{who=v;draw()});
+  seg(document.getElementById("mode"),[["light","Light screens"],["dark","Dark screens"]],mode,v=>{mode=v;try{localStorage.setItem("mode",v)}catch(e){}draw()});
+  const pick=r=>P.filter(p=>p[0]===r&&(who==="all"||p[1]===who));
+  let h="";
+  if(round!=="1"&&pick(2).length)h+=`<h2 class="round">Revised, after they critiqued each other</h2><p class="rsub">Each takes the best of all nine first ideas and says whose each part is.</p>`+pick(2).map(card).join("");
+  if(round!=="2"&&pick(1).length)h+=`<h2 class="round">First ideas</h2><p class="rsub">Each designer alone, from their own research.</p>`+pick(1).map(card).join("");
+  document.getElementById("list").innerHTML=h;
+};
+draw();
+}</script>
+</body></html>

@@ -1,0 +1,286 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+
+/* Proposal 03: Bottom Thumb Command Dock + Morphing AI Bar */
+.phone { background: #000; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); }
+.sheet { top: 64px; bottom: 0; overflow: hidden; }
+
+/* Ultra-quiet top bar: no top-right Send or More menu */
+.top { display: flex; align-items: center; gap: 10px; padding: 6px 16px 10px; border-bottom: 0.5px solid var(--hair); }
+.top .close-btn { width: 36px; height: 36px; border-radius: 18px; background: var(--fill); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.top .id { flex: 1; min-width: 0; text-align: center; }
+.top .id .who { display: inline-flex; align-items: center; gap: 4px; font: 600 16px/20px var(--font); color: var(--ink); max-width: 100%; }
+.top .id .sub { display: block; font: 400 12.5px/16px var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.top .qbtn { width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.top .qbtn.on { background: var(--fill); color: var(--ink); }
+
+/* Expanded envelope + quote panel (Step 4) */
+.env-drawer { border-bottom: 0.5px solid var(--hair); }
+.fld { display: flex; align-items: center; gap: 8px; min-height: 38px; margin-left: 20px; padding-right: 20px; border-bottom: 0.5px solid var(--hair); font: 400 15px/20px var(--font); }
+.fld:last-of-type { border-bottom: none; }
+.fld .k { color: var(--ink-2); width: 58px; flex: none; font-size: 14px; }
+.fld .v { color: var(--ink); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 3px; border-radius: 13px; background: var(--fill); font: 500 13.5px/1 var(--font); color: var(--ink); }
+.chip .avatar { width: 20px; height: 20px; font-size: 8.5px; }
+.quote-peek { margin: 2px 20px 10px; padding: 9px 12px; border-left: 2px solid var(--hair); font: 400 13.5px/18.5px var(--font); color: var(--ink-2); }
+.quote-peek b { display: block; font: 600 12px/15px var(--font); color: var(--ink-read); margin-bottom: 2px; }
+
+/* Plain body: zero background or tint */
+.body-area { padding: 16px 20px 12px; background: transparent; }
+.body-text { font: 400 17px/24.5px var(--font); letter-spacing: -0.38px; color: var(--ink); }
+.body-text.ph { color: var(--ink-3); }
+.body-text p + p { margin-top: 10px; }
+.caret { display: inline-block; width: 2px; height: 21px; background: var(--accent); vertical-align: -4px; margin-right: 2px; border-radius: 1px; }
+.caret.end { margin-right: 0; margin-left: 2px; }
+
+/* Attachments */
+.atts { display: flex; gap: 7px; flex-wrap: wrap; padding: 2px 20px 0; }
+.att-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 9px 0 6px; border-radius: 10px; background: var(--fill); font: 500 13px/1 var(--font); color: var(--ink); }
+.att-chip .ft { width: 19px; height: 21px; border-radius: 4px; background: var(--doc); color: #fff; font: 700 7px/21px var(--font); text-align: center; }
+.att-chip .rm { color: var(--ink-2); display: inline-flex; }
+
+/* Floating glass Command Dock right above keyboard */
+.dock-wrap { position: absolute; left: 0; right: 0; bottom: 336px; padding: 8px 16px 10px; z-index: 10; background: linear-gradient(to bottom, transparent, var(--bg) 28%); }
+[data-mode="dark"] .dock-wrap { background: linear-gradient(to bottom, transparent, oklch(0.24 0 0) 28%); }
+.dock { display: flex; align-items: center; gap: 8px; }
+.glass-cap { height: 46px; border-radius: 23px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: 0.5px solid var(--glass-edge); display: inline-flex; align-items: center; padding: 0 5px; gap: 2px; }
+.dock-ic { width: 38px; height: 38px; border-radius: 19px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.dock-ic.muted { color: var(--ink-2); }
+.dock-sp { flex: 1; }
+.dock-ai { width: 46px; height: 46px; border-radius: 23px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: 0.5px solid var(--glass-edge); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.dock-send { width: 46px; height: 46px; border-radius: 23px; background: var(--accent); color: var(--on-accent); box-shadow: var(--glass-shadow); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+
+/* Step 2: Morphed AI Command Capsule + quiet tone rail above it */
+.tone-rail { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.tpill { height: 30px; padding: 0 12px; border-radius: 15px; background: var(--fill); color: var(--ink-2); font: 500 13px/30px var(--font); }
+.tpill.on { background: color-mix(in srgb, var(--accent) 13%, var(--bg)); color: var(--accent); font-weight: 600; }
+[data-mode="dark"] .tpill.on { background: color-mix(in srgb, var(--accent) 20%, oklch(0.24 0 0)); }
+
+.ai-bar { height: 48px; border-radius: 24px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); border: 0.5px solid var(--glass-edge); display: flex; align-items: center; gap: 6px; padding: 0 5px 0 6px; }
+.ai-bar .x { width: 34px; height: 34px; border-radius: 17px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.ai-bar .txt { flex: 1; min-width: 0; font: 400 14.5px/19px var(--font); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-bar .mic { width: 34px; height: 34px; border-radius: 17px; background: var(--fill); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ai-bar .go { width: 36px; height: 36px; border-radius: 18px; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+
+/* Step 3: Floating steer chips right above the restored dock */
+.steer-rail { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; overflow: hidden; }
+.sp-pill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 15px; background: var(--fill); color: var(--ink); font: 500 13px/1 var(--font); white-space: nowrap; flex: none; }
+.sp-pill.ghost { background: transparent; border: 0.5px solid var(--hair); color: var(--ink-2); }
+
+.kfoot { display: flex; justify-content: space-between; align-items: center; padding: 10px 24px 0; color: var(--ink-2); }
+[data-mode="dark"] .kfoot { color: rgb(255 255 255 / .65); }
+.header-note { opacity: .88; font-size: 13.5px; line-height: 19px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / .22); }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>03 · Thumb Command Dock</h1>
+    <p>Move every action out of the unreachable top-right corner into a floating glass Command Dock right above the keyboard—putting Attach, Schedule, AI, and Send under one thumb.</p>
+    <p>Tap Quadrant and the dock morphs in place into a voice-or-text AI Command Bar with tone pills right above it—no modal, no scrim. Once written, quick steer pills sit directly over the restored Send dock.</p>
+    <p class="header-note"><b>Without AI:</b> The same calm top bar (only Close, a tappable Marta/Subject header, and Quote peek) and thumb-reachable bottom dock (+ Attach/Snippets, Clock, and Send)—Quadrant simply isn't shown.</p>
+  </header>
+
+  <!-- Step 1 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="top">
+          <span class="close-btn"><i data-i="x" class="s"></i></span>
+          <div class="id">
+            <span class="who">Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></span>
+            <span class="sub">Re: Handover of Calle Fuencarral 12</span>
+          </div>
+          <span class="qbtn"><i data-i="bubble" class="s"></i></span>
+        </div>
+        <div class="body-area">
+          <div class="body-text ph"><span class="caret"></span>Write your reply…</div>
+        </div>
+      </div>
+      <div class="dock-wrap">
+        <div class="dock">
+          <span class="glass-cap">
+            <span class="dock-ic"><i data-i="plus" class="s"></i></span>
+            <span class="dock-ic muted"><i data-i="snippet" class="s"></i></span>
+            <span class="dock-ic muted"><i data-i="clock" class="s"></i></span>
+          </span>
+          <span class="dock-sp"></span>
+          <span class="dock-ai"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+          <span class="dock-send"><i data-i="send" class="s"></i></span>
+        </div>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · Thumb-zone Command Dock.</b> Top bar holds only Close, a tappable recipient/subject header, and quote peek. Every action—including Send and Quadrant—floats within thumb reach.</div>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="top">
+          <span class="close-btn"><i data-i="x" class="s"></i></span>
+          <div class="id">
+            <span class="who">Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></span>
+            <span class="sub">Re: Handover of Calle Fuencarral 12</span>
+          </div>
+          <span class="qbtn"><i data-i="bubble" class="s"></i></span>
+        </div>
+        <div class="body-area">
+          <div class="body-text ph">Write your reply…</div>
+        </div>
+      </div>
+      <div class="dock-wrap">
+        <div class="tone-rail">
+          <span class="tpill on">Own voice</span>
+          <span class="tpill">Brief</span>
+          <span class="tpill">Warm</span>
+          <span class="tpill">Formal</span>
+        </div>
+        <div class="ai-bar">
+          <span class="x"><i data-i="x" class="s"></i></span>
+          <span class="txt">Thu 10 works, lease &amp; ID ready<span class="caret end" style="height:17px;vertical-align:-3px"></span></span>
+          <span class="mic"><i data-i="mic" class="s"></i></span>
+          <span class="go"><i data-i="send" class="s"></i></span>
+        </div>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Dock morphs into AI Command Bar.</b> Tapping Quadrant transforms the dock in place—speak with Mic, type a short directive, or tap ↑ empty to auto-draft. No second modal, no scrim.</div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="top">
+          <span class="close-btn"><i data-i="x" class="s"></i></span>
+          <div class="id">
+            <span class="who">Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></span>
+            <span class="sub">Re: Handover of Calle Fuencarral 12</span>
+          </div>
+          <span class="qbtn"><i data-i="bubble" class="s"></i></span>
+        </div>
+        <div class="body-area">
+          <div class="body-text">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then,<br>Luis</p>
+          </div>
+        </div>
+        <div class="atts">
+          <span class="att-chip"><span class="ft">PDF</span>Lease_signed.pdf<span class="rm"><i data-i="x" class="xs"></i></span></span>
+          <span class="att-chip"><span class="ft">PDF</span>ID_Luis.pdf<span class="rm"><i data-i="x" class="xs"></i></span></span>
+        </div>
+      </div>
+      <div class="dock-wrap">
+        <div class="steer-rail">
+          <span class="sp-pill"><i data-i="undo" class="xs"></i>Undo</span>
+          <span class="sp-pill">Shorter</span>
+          <span class="sp-pill">Warmer</span>
+          <span class="sp-pill ghost">Ask a change…</span>
+        </div>
+        <div class="dock">
+          <span class="glass-cap">
+            <span class="dock-ic"><i data-i="plus" class="s"></i></span>
+            <span class="dock-ic muted"><i data-i="snippet" class="s"></i></span>
+            <span class="dock-ic muted"><i data-i="clock" class="s"></i></span>
+          </span>
+          <span class="dock-sp"></span>
+          <span class="dock-ai"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+          <span class="dock-send"><i data-i="send" class="s"></i></span>
+        </div>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>3 · Written + instant Send.</b> The reply streams into the plain body; quiet steer pills (Undo, Shorter, Warmer, Ask a change…) float over the restored dock so Send stays one tap away.</div>
+  </div>
+
+  <!-- Step 4 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="sheet">
+        <div class="grabber"></div>
+        <div class="top">
+          <span class="close-btn"><i data-i="x" class="s"></i></span>
+          <div class="id">
+            <span class="who">Marta Ruiz<i data-i="chevron-up" class="xs muted"></i></span>
+            <span class="sub">Envelope &amp; quoted email</span>
+          </div>
+          <span class="qbtn on"><i data-i="bubble" class="s"></i></span>
+        </div>
+        <div class="env-drawer">
+          <div class="fld"><span class="k">To</span><span class="chip"><span class="avatar" data-c="1">MR</span>Marta Ruiz</span></div>
+          <div class="fld"><span class="k">Cc/Bcc</span><span class="v muted">Add recipients…</span></div>
+          <div class="fld"><span class="k">From</span><span class="v"><i class="diamond" style="background:var(--c5);margin-right:6px;vertical-align:1px"></i>luis@gmail.com</span></div>
+          <div class="fld"><span class="k">Subject</span><span class="v">Re: Handover of Calle Fuencarral 12</span></div>
+          <div class="quote-peek"><b>Marta Ruiz · 10:14</b>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</div>
+        </div>
+        <div class="body-area" style="padding-top:12px">
+          <div class="body-text">Hi Marta, Thursday at 10 works for me.<span class="caret end"></span></div>
+        </div>
+      </div>
+      <div class="dock-wrap">
+        <div class="dock">
+          <span class="glass-cap">
+            <span class="dock-ic"><i data-i="plus" class="s"></i></span>
+            <span class="dock-ic muted"><i data-i="snippet" class="s"></i></span>
+            <span class="dock-ic muted"><i data-i="clock" class="s"></i></span>
+          </span>
+          <span class="dock-sp"></span>
+          <span class="dock-send"><i data-i="send" class="s"></i></span>
+        </div>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>4 · On-demand envelope + no-AI state.</b> Tapping the header reveals To, Cc/Bcc, From, Subject, and Marta's message cleanly with hairlines. Without AI, Quadrant simply steps out of the dock.</div>
+  </div>
+</div>
+</body></html>

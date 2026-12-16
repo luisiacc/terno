@@ -1,0 +1,113 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<link rel="stylesheet" href="_shared.css"><script src="_shared.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* this proposal: hold, speak, release */
+.micb { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 15px 0 11px; border-radius: 19px; background: var(--fill); font: 600 15px/1 var(--font); color: var(--ink); flex: none; margin-right: 4px; }
+.micb svg { width: 19px; height: 19px; }
+.listen { position: absolute; left: 0; right: 0; bottom: 0; height: 390px; background: var(--sheet); border-top: .5px solid var(--hair); z-index: 10; display: flex; flex-direction: column; align-items: center; padding: 24px 30px 0; }
+.said { min-height: 108px; font: 400 21px/28px var(--font-display); letter-spacing: -.3px; text-align: center; color: var(--ink); }
+.said em { font-style: normal; color: var(--ink-3); }
+.wave { display: flex; align-items: center; gap: 3px; height: 52px; margin-top: 8px; }
+.wave span { width: 3px; border-radius: 2px; background: var(--accent); }
+.micbig { width: 76px; height: 76px; border-radius: 38px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; margin-top: 24px; box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 14%, transparent); }
+.micbig svg { width: 30px; height: 30px; }
+.listen .hint { margin-top: 24px; font: 400 13px/18px var(--font); color: var(--ink-2); }
+.heard { display: flex; align-items: center; gap: 6px; padding: 12px 20px 0; font: 400 13px/18px var(--font); color: var(--ink-2); }
+.dimtext { color: var(--ink-3); }
+</style></head><body>
+<div class="flow">
+  <header><h1>4 · Say it</h1>
+    <p>On a phone the fastest way to tell someone what you mean is to say it. Hold one button, speak the gist in your own words, let go: the mail is written.</p>
+    <p>Changing it is the same gesture: hold again and say "warmer" or "ask about parking". No prompt box, no tone pickers, no typing an instruction on a small keyboard.</p>
+    <p><b>Without AI:</b> the same button is plain dictation, your words going into the page as you say them. Speech is recognised on the phone; the audio never leaves it.</p></header>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Reply</span><span class="send off"><i data-i="send"></i></span></div>
+        <div class="sum"><span class="k">To:</span><span class="chip"><span class="avatar" data-c="1">MR</span>Marta Ruiz</span><span class="acct"><i class="diamond"></i>luis@gmail.com<i data-i="chevron-down" class="xs"></i></span></div>
+        <div class="text"><span class="caret"></span><span class="ph">Write your reply…</span></div>
+        <span class="quoteb"><i data-i="more"></i></span>
+      </div>
+      <div class="kb"><span class="ib"><i data-i="attach"></i></span><span class="ib"><i data-i="photo"></i></span><span class="ib"><i data-i="snippet"></i></span><span class="grow"></span><span class="micb"><i data-i="mic"></i>Hold to say it</span></div>
+      <div data-kbd></div>
+    </div>
+    <div class="cap"><b>1 · The composer, with one new key.</b> Type as always, or hold the button on the keyboard bar. (After the first few uses the words go and the microphone stays.)</div>
+  </div>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Reply</span><span class="send off"><i data-i="send"></i></span></div>
+        <div class="sum"><span class="k">To:</span><span class="chip"><span class="avatar" data-c="1">MR</span>Marta Ruiz</span><span class="acct"><i class="diamond"></i>luis@gmail.com<i data-i="chevron-down" class="xs"></i></span></div>
+        <div class="text"><span class="ph">Write your reply…</span></div>
+      </div>
+      <div class="listen">
+        <div class="said">Tell her Thursday at ten works, and that I'm attaching the lease <em>and my ID</em></div>
+        <div data-wave></div>
+        <span class="micbig"><i data-i="mic"></i></span>
+        <div class="hint">Let go to write it · slide away to cancel</div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Hold and talk.</b> The keyboard gives way to your words as they are heard, so you can see it understood. Nothing touches the draft yet.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Reply</span><span class="send"><i data-i="send"></i></span></div>
+        <div class="sum"><span class="k">To:</span><span class="chip"><span class="avatar" data-c="1">MR</span>Marta Ruiz</span><span class="acct"><i class="diamond"></i>luis@gmail.com<i data-i="chevron-down" class="xs"></i></span></div>
+        <div class="text">Hi Marta,<br><br>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.<br><br>See you then,<br>Luis<span class="caret"></span></div>
+        <div class="note"><i data-i="attach" class="xs"></i>It says "attached" and nothing is. <b>Add files</b></div>
+      </div>
+      <div class="kb"><span class="pill ghost"><i data-i="undo" class="s"></i>Undo</span><span class="grow"></span><span class="micb"><i data-i="mic"></i>Hold to change it</span></div>
+      <div data-kbd></div>
+    </div>
+    <div class="cap"><b>3 · Let go.</b> The keyboard returns and the mail fades into the page, in your voice, as plain text. Undo is on the bar; the button now offers to change what's there.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Reply</span><span class="send"><i data-i="send"></i></span></div>
+        <div class="sum"><span class="k">To:</span><span class="chip"><span class="avatar" data-c="1">MR</span>Marta Ruiz</span><span class="acct"><i class="diamond"></i>luis@gmail.com<i data-i="chevron-down" class="xs"></i></span></div>
+        <div class="text dimtext">Hi Marta,<br><br>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.<br><br>See you then,<br>Luis</div>
+      </div>
+      <div class="listen">
+        <div class="said">A bit warmer, and ask if there's <em>parking nearby</em></div>
+        <div data-wave></div>
+        <span class="micbig"><i data-i="mic"></i></span>
+        <div class="hint">Let go to change it · slide away to cancel</div>
+      </div>
+    </div>
+    <div class="cap"><b>4 · Hold again to steer.</b> The draft steps back while you speak. Say what to change, in any words; there is no list of tones to pick from.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone cmp"><div data-status></div><div class="behind"></div>
+      <div class="sheet"><div class="grabber"></div>
+        <div class="sh"><span class="gbtn"><i data-i="x"></i></span><span class="t">Reply</span><span class="send"><i data-i="send"></i></span></div>
+        <div class="sum"><span class="k">To:</span><span class="chip"><span class="avatar" data-c="1">MR</span>Marta Ruiz</span><span class="acct"><i class="diamond"></i>luis@gmail.com<i data-i="chevron-down" class="xs"></i></span></div>
+        <div class="text">Hi Marta,<br><br>Thanks for sorting this out! Thursday at 10 works well for me. I've attached the signed lease and a copy of my ID. Is there parking nearby?<br><br>See you then,<br>Luis<span class="caret"></span></div>
+      </div>
+      <div class="kb"><span class="pill ghost"><i data-i="undo" class="s"></i>Undo</span><span class="grow"></span><span class="micb"><i data-i="mic"></i>Hold to change it</span></div>
+      <div data-kbd></div>
+    </div>
+    <div class="cap"><b>5 · Changed, in place.</b> Undo steps back one change at a time, all the way to the empty page. Send when it reads right.</div>
+  </div>
+</div>
+</body></html>

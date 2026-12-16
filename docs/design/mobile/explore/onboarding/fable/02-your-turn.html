@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+<link rel="stylesheet" href="_shared.css"><script src="_shared.js"></script>
+<style>
+.track { top: 540px; }
+.sample.under { position: absolute; left: 0; right: 0; top: 505px; }
+.reply { font: 400 15px/21px var(--font); letter-spacing: -0.24px; color: var(--ink); }
+.pic .ai-card .q { color: var(--ink-2); }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>2 · Your turn</h1>
+    <p>Don't only watch three things surface: clear one. The reel ends on rows that are live. One tap answers Maya, the row leaves, and the count the person just read goes 3, 2, 1, none.</p>
+    <p>Terno, then What matters (a shorter reel, then the person's own taps), Terno Pro, Add your mail. Continue works at every moment: the doing is offered, never required.</p>
+    <p class="from"><b>Borrowed:</b> learn by doing on sample content (Duolingo's first lesson, Superhuman's first session, Things' “Meet Things” project) · finish something small (Headspace's first breath, a checked-off Things list) · one number carries the promise (Flighty) · care shown in a real number: the seconds are measured.</p>
+    <p class="from"><b>Still and VoiceOver:</b> Reduce Motion opens on phone 3, still. The pills are real buttons with their labels; each change is announced (“Sample reply sent. 2 left.”).</p>
+  </header>
+
+  <div class="step">
+    <div class="phone" data-t="terno"></div>
+    <div class="cap"><b>1 · Terno.</b> As today.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="strip" data-s="lit"></div></div>
+      <div class="sample under">Sample mail</div>
+      <div class="words track"><h2>43 unread</h2><p>Seven of them are about three things.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>2 · The reel, cut short</b> <i>0 – 3.4 s.</i> The pile, the seven, the three, with the count in the title's place (as in proposal 1), but it stops when the rows land. The card is left for the person.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items"></div><div data-t="card"></div></div>
+      <span class="tap" style="left:63px;top:399px"></span>
+      <div class="sample under" style="top:462px">Sample mail · nothing you do here is sent</div>
+      <div class="words track"><h2>3 need you</h2><p>Try one. Maya is waiting for an answer.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>3 · An invitation</b> <i>3.4 s on.</i> The rows and Maya's card are the real components and they work. The line under the count asks for one tap; nothing pulses or points.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items"></div>
+        <div class="ai-card"><p class="q">Maya found a place by the river for Friday at 7:30 and is booking a table for six.</p><p class="reply" style="margin-top:8px">Yes, count me in! 7:30 is perfect. Book the six. Want me to bring a bottle?</p><div class="sendrow"><span>To Maya</span><span class="sendbtn"><i data-i="send"></i></span></div></div>
+      </div>
+      <span class="tap" style="left:321px;top:451px"></span>
+      <div class="sample under" style="top:508px">Sample mail · nothing you do here is sent</div>
+      <div class="words track"><h2>3 need you</h2><p>The reply is written. Read it, send it.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>4 · “I'll be there”.</b> The reply writes itself into the card, word by word, as it does in the app. Send is the app's Send.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items" data-done="1"></div>
+        <div class="ai-card"><p>Daniel needs a launch date to book the venue: the 14th or the 21st.</p><div class="pills"><span class="pill">The 14th</span><span class="pill">The 21st</span></div></div>
+      </div>
+      <div class="sample under" style="top:462px">Sample mail · nothing you do here is sent</div>
+      <div class="words track"><h2><span class="roll"><em>3</em>2</span> left</h2><p>Answered, and off your list. Two more, or continue.</p></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>5 · It leaves.</b> Maya's row ticks, strikes and goes; the count rolls to 2; the next card opens by itself (Daniel's two dates, then Lumio's “Paid”). Each is one tap.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone"><div data-status></div>
+      <div class="pic"><div data-t="items" data-done="0,1,2"></div></div>
+      <div class="sample under" style="top:346px">Sample mail</div>
+      <div class="words" style="top:420px"><h2>All clear</h2><p>Three things done in 24 seconds. The other 36 emails never needed you.</p><div class="fn">What matters comes with Terno Pro.</div></div>
+      <div class="bar"><div class="dots"><span></span><span class="on"></span></div><div class="cta">Continue</div></div>
+    </div>
+    <div class="cap"><b>6 · None left.</b> No confetti: the empty count is the reward, and the seconds are the person's own, timed from the first tap. The page names the feature and says it's Pro.</div>
+  </div>
+
+  <div class="step">
+    <div class="phone pro" data-mode="dark" data-t="pro"></div>
+    <div class="cap"><b>7 · Terno Pro.</b> Unchanged. Its “43 unread. 3 need you.” is now something the person did, not something they were told. Then Add your mail.</div>
+  </div>
+</div>
+<script>fill()</script>
+</body></html>

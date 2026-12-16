@@ -1,0 +1,118 @@
+/* Shared by Fable's onboarding proposals: the intro page's furniture, the reel's rows, What matters rows, the Pro page. */
+.flow > header .from { color: rgb(255 255 255 / .78); font-size: 13px; line-height: 19px; }
+.flow > header .from b { color: #fff; font-weight: 600; }
+.cap i { font-style: normal; opacity: .72; }
+
+/* intro page furniture */
+.skip { position: absolute; top: 60px; right: 20px; height: 44px; display: flex; align-items: center; font: 400 17px/1 var(--font); color: var(--accent); z-index: 5; }
+.back { position: absolute; top: 60px; left: 12px; height: 44px; width: 44px; display: flex; align-items: center; justify-content: center; color: var(--accent); z-index: 5; }
+.pic { position: absolute; top: 106px; left: 0; right: 0; }
+.words { position: absolute; left: 32px; right: 32px; text-align: center; }
+.words h2 { font: 700 34px/41px var(--font-display); letter-spacing: 0.37px; font-variant-numeric: tabular-nums; }
+.words h2 .q { color: var(--ink-2); }
+.words p { font: 400 17px/24px var(--font); letter-spacing: -0.41px; color: var(--ink-2); margin-top: 10px; text-wrap: balance; }
+.words .fn { font: 400 13px/18px var(--font); letter-spacing: -0.08px; color: var(--ink-2); margin-top: 10px; }
+.bar { position: absolute; left: 20px; right: 20px; bottom: 34px; display: flex; flex-direction: column; gap: 16px; }
+.dots { display: flex; gap: 8px; justify-content: center; padding: 6px; }
+.dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
+.dots span.on { background: var(--ink); }
+.cta { height: 52px; border-radius: 26px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; font: 600 17px/1 var(--font); }
+.cta.quiet { background: var(--fill); color: var(--ink); }
+.txt { height: 44px; display: flex; align-items: center; justify-content: center; font: 400 17px/1 var(--font); color: var(--accent); }
+.mark { width: 56px; height: 56px; border-radius: 15px; background: oklch(0.326 0.061 256); color: #fff; display: flex; align-items: center; justify-content: center; font: 400 31px/1 var(--font-serif); padding-top: 2px; margin: 0 auto 12px; }
+[data-mode="dark"] .mark { box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .14); }
+.mark.lg { width: 84px; height: 84px; border-radius: 22px; font-size: 46px; padding-top: 3px; }
+
+/* the sample's marker: a quiet line, never a badge */
+.sample { font: 400 12px/16px var(--font); color: var(--ink-2); text-align: center; }
+
+/* the reel's compact Inbox rows */
+.strip { position: relative; }
+.m { height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 20px 0 22px; position: relative; font: 400 13px/18px var(--font); letter-spacing: -0.08px; color: var(--ink-2); white-space: nowrap; }
+.m b { width: 104px; flex: none; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--ink-read); }
+.m span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.m.u b { font-weight: 600; color: var(--ink); }
+.m.u::before { content: ""; position: absolute; left: 9px; top: 12px; width: 6px; height: 6px; border-radius: 50%; background: var(--unread); }
+.m + .m::after { content: ""; position: absolute; left: 22px; right: 0; top: 0; height: .5px; background: var(--hair); }
+.m.dimmed { opacity: .26; }
+.m.gone { opacity: .1; }
+.m.lit { color: var(--ink); background: color-mix(in oklab, var(--accent) 9%, transparent); }
+[data-mode="dark"] .m.lit { background: color-mix(in oklab, var(--accent) 17%, transparent); }
+.m.lit b { font-weight: 600; color: var(--ink); }
+.m.lit::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; height: auto; border-radius: 0; background: var(--accent); }
+.m.lit::after, .m.lit + .m::after { display: none; }
+.rush { -webkit-mask-image: linear-gradient(to bottom, transparent 0, rgb(0 0 0 / .35) 30%, #000 62%); }
+.rush .m:nth-child(-n+5) { filter: blur(1.6px); transform: scaleY(1.25); }
+.rush .m:nth-child(n+6):nth-child(-n+8) { filter: blur(.7px); }
+
+/* the seven, gathered into three stacks on the rows' places */
+.stack3 { position: absolute; left: 16px; right: 16px; }
+.stack3 .c { position: absolute; left: 0; right: 0; height: 46px; border-radius: 14px; background: color-mix(in oklab, var(--accent) 9%, var(--bg)); box-shadow: 0 0 0 .5px color-mix(in oklab, var(--accent) 22%, transparent); display: flex; align-items: center; gap: 10px; padding: 0 14px; font: 400 13px/18px var(--font); color: var(--ink); white-space: nowrap; }
+[data-mode="dark"] .stack3 .c { background: color-mix(in oklab, var(--accent) 17%, var(--bg)); }
+.stack3 .c b { font-weight: 600; width: 96px; flex: none; }
+.stack3 .c span { overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.stack3 .c.b1 { transform: translateY(7px) scaleX(.955); opacity: .75; }
+.stack3 .c.b2 { transform: translateY(14px) scaleX(.91); opacity: .5; }
+
+/* What matters rows (the phone's feed row: face, sentence, when under it) */
+.item { display: flex; gap: 12px; padding: 10px 20px 11px; align-items: flex-start; position: relative; }
+.item + .item::after { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); }
+.item .avatar { width: 40px; height: 40px; font-size: 15px; }
+.item .t { flex: 1; min-width: 0; padding-top: 1px; }
+.item .sent { font: 400 16px/21px var(--font); letter-spacing: -0.31px; color: var(--sentence); }
+.item .sent b { font-weight: 600; color: var(--ink); }
+.item .w { font: 400 13px/18px var(--font); color: var(--ink-2); margin-top: 1px; }
+.item .w.late { color: var(--danger); font-weight: 500; }
+.item .w.today { color: var(--ink-read); font-weight: 500; }
+.item.faint { opacity: .3; }
+.item.done .sent { text-decoration: line-through; text-decoration-color: var(--ink-3); color: var(--ink-3); }
+.item.done .sent b { color: var(--ink-3); }
+.item.done .avatar { opacity: .45; }
+.item .tick { width: 24px; height: 24px; border-radius: 50%; background: var(--ok); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; margin-top: 8px; }
+.item .tick svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.logo svg { width: 20px; height: 20px; }
+
+/* Maya's card under the rows (Whisper) */
+.pic .ai-card { margin: 6px 16px 0; padding: 13px 16px 14px; }
+.pic .ai-card p { font: 400 15px/21px var(--font); letter-spacing: -0.24px; }
+.pic .ai-card .lead { font: 400 13px/18px var(--font); color: var(--ink-2); margin-top: 9px; }
+.pills { display: flex; gap: 8px; margin-top: 9px; }
+.pills .pill { height: 34px; padding: 0 13px; font-size: 15px; }
+.pill.pressed { background: var(--accent) !important; color: var(--on-accent) !important; box-shadow: none !important; }
+[data-mode="dark"] .ai-card { background: color-mix(in oklab, var(--accent) 6%, var(--bg)); }
+.sendrow { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.sendrow span { font: 400 13px/18px var(--font); color: var(--ink-2); }
+.sendbtn { width: 36px; height: 36px; border-radius: 18px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; }
+.sendbtn svg { width: 19px; height: 19px; stroke-width: 2.1; }
+
+/* a finger where the person taps (mock-up only) */
+.tap { position: absolute; width: 44px; height: 44px; border-radius: 50%; background: color-mix(in oklab, var(--ink) 16%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ink) 22%, transparent); z-index: 8; pointer-events: none; }
+
+/* Terno Pro: one page, always dark, never scrolls (plan 421) */
+.pro .ptitle { margin: 98px 20px 0; font: 700 34px/41px var(--font-display); letter-spacing: 0.37px; }
+.pro .ptitle span { color: var(--ink-2); display: block; }
+.pro .plede { margin: 10px 20px 0; font: 400 15px/20px var(--font); letter-spacing: -0.24px; color: var(--ink-2); }
+.pro .pcard { margin: 16px 16px 0; border-radius: 22px; background: color-mix(in oklab, var(--accent) 6%, var(--bg)); padding: 4px 0 9px; }
+.pro .prow { display: flex; align-items: center; gap: 10px; padding: 9px 14px; position: relative; font: 400 15px/20px var(--font); letter-spacing: -0.24px; color: var(--sentence); }
+.pro .prow + .prow::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: var(--hair); }
+.pro .prow .avatar { width: 26px; height: 26px; font-size: 11px; }
+.pro .prow .avatar svg { width: 14px; height: 14px; }
+.pro .prow .s { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pro .prow .s b { color: var(--ink); font-weight: 600; }
+.pro .prow .w { font: 400 12px/18px var(--font); color: var(--ink-2); flex: none; }
+.pro .prow .w.late { color: var(--danger); }
+.pro .pcard .sample { padding-top: 4px; }
+.pro .pains { margin: 18px 20px 0; display: flex; flex-direction: column; gap: 12px; font: 400 15px/20px var(--font); letter-spacing: -0.24px; color: var(--ink-2); }
+.pro .pains b { display: block; color: var(--ink); font-weight: 600; }
+.pro .dock { position: absolute; left: 20px; right: 20px; bottom: 26px; display: flex; flex-direction: column; }
+.pro .choice { display: flex; height: 50px; border-radius: 25px; background: var(--fill); padding: 3px; margin-bottom: 10px; }
+.pro .choice div { flex: 1; border-radius: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 400 15px/19px var(--font); color: var(--ink-read); }
+.pro .choice div small { font: 400 12px/15px var(--font); color: var(--ink-2); }
+.pro .choice div.on { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
+.pro .terms { font: 400 12px/16px var(--font); color: var(--ink-2); text-align: center; margin: 8px 6px 0; }
+.pro .txt.sm { height: 30px; font-size: 13px; gap: 14px; }
+.pro .txt.md { height: 36px; font-size: 15px; }
+/* a number mid-roll: the old one leaving upward as the new arrives */
+.roll { position: relative; display: inline-block; }
+.roll em { position: absolute; right: 0; bottom: 70%; font-style: normal; opacity: .2; }
+.item.done .w { color: var(--ink-3); font-weight: 400; }

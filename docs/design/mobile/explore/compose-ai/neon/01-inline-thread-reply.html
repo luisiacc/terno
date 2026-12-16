@@ -1,0 +1,311 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+
+/* Proposal 01: Inline Thread Reply */
+.rnav { display: flex; align-items: center; justify-content: space-between; padding: 2px 16px 6px; height: 48px; gap: 8px; }
+.rnav .gbtn { height: 38px; min-width: 38px; border-radius: 19px; font-size: 15px; }
+.rnav .subj-t { flex: 1; min-width: 0; text-align: center; font: 600 15px/19px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+
+.msg-ctx { padding: 4px 20px 12px; }
+.msg-ctx.tight { padding-top: 0; padding-bottom: 10px; position: relative; }
+.msg-ctx.tight::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 18px; background: linear-gradient(to bottom, var(--bg), transparent); pointer-events: none; }
+.mh { display: flex; gap: 10px; align-items: center; margin-bottom: 7px; }
+.mh .avatar { width: 30px; height: 30px; font-size: 11px; }
+.mh .who { flex: 1; min-width: 0; }
+.mh .who b { font: 600 15px/19px var(--font); color: var(--ink); display: block; }
+.mh .who span { font: 400 12px/15px var(--font); color: var(--ink-2); }
+.mh .time { font: 400 13px/16px var(--font); color: var(--ink-2); }
+.mbody { font: 400 15px/21px var(--font); letter-spacing: -0.24px; color: var(--ink-read); }
+.mbody p + p { margin-top: 6px; }
+.mbody.clamp { color: var(--ink-2); font-size: 14px; line-height: 19px; }
+
+/* Inline reply canvas: plain background, crisp hairline boundary */
+.inline-reply { border-top: 0.5px solid var(--hair); background: var(--bg); }
+.env-row { display: flex; align-items: center; gap: 6px; padding: 10px 16px 8px 20px; border-bottom: 0.5px solid var(--hair); font: 400 14px/18px var(--font); color: var(--ink-2); }
+.env-row .to { color: var(--ink); font-weight: 500; }
+.env-row .sep { opacity: .45; }
+.env-row .acct { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-row .xbtn { margin-left: auto; width: 28px; height: 28px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+
+.draft-body { padding: 12px 20px 10px; background: transparent; }
+.state-lbl { display: inline-flex; align-items: center; gap: 5px; font: 500 12px/16px var(--font); color: var(--ink-2); margin-bottom: 5px; }
+.state-lbl .aim { width: 13px; height: 13px; color: var(--accent); }
+.draft-text { font: 400 16.5px/23.5px var(--font); letter-spacing: -0.35px; color: var(--ink); }
+.draft-text.ph { color: var(--ink-3); }
+.draft-text p + p { margin-top: 8px; }
+.caret { display: inline-block; width: 2px; height: 20px; background: var(--accent); vertical-align: -4px; margin-right: 2px; border-radius: 1px; }
+.caret.end { margin-right: 0; margin-left: 2px; }
+
+/* Attachments row */
+.atts { display: flex; gap: 7px; flex-wrap: wrap; padding: 4px 20px 8px; }
+.att-chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px 0 6px; border-radius: 10px; background: var(--fill); font: 500 13px/1 var(--font); color: var(--ink); }
+.att-chip .ft { width: 20px; height: 22px; border-radius: 4px; background: var(--doc); color: #fff; font: 700 7px/22px var(--font); text-align: center; flex: none; }
+.att-chip .rm { color: var(--ink-2); display: inline-flex; }
+
+/* Single-line AI revise strip (Plan 164 on phone, above keyboard bar) */
+.revise-strip { position: absolute; left: 0; right: 0; bottom: 388px; height: 42px; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 16px; border-top: 0.5px solid var(--hair); background: var(--bg); z-index: 9; }
+.rev-undo { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 15px; background: var(--fill); font: 500 13px/1 var(--font); color: var(--ink); flex: none; }
+.rev-ic { width: 30px; height: 30px; border-radius: 15px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.rev-field { flex: 1; min-width: 0; height: 30px; border-radius: 15px; background: var(--fill); padding: 0 6px 0 11px; display: flex; align-items: center; gap: 4px; }
+.rev-field span { flex: 1; min-width: 0; font: 400 13px/1 var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rev-field .go { width: 22px; height: 22px; border-radius: 11px; background: var(--hair); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+
+/* Keyboard utility bar */
+.kbar { position: absolute; left: 0; right: 0; bottom: 336px; height: 52px; display: flex; align-items: center; gap: 4px; padding: 0 14px; border-top: 0.5px solid var(--hair); background: var(--bg); z-index: 10; }
+.kic { width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.kic.active { color: var(--ink); }
+.kbar .sp { flex: 1; }
+/* Promoted secondary AI button (Plan 164: outlined secondary, never primary) */
+.ai-gen { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--hair); background: var(--bg); color: var(--ink); font: 500 13.5px/1 var(--font); box-shadow: 0 1px 2px rgb(0 0 0 / .05); flex: none; margin-right: 4px; }
+[data-mode="dark"] .ai-gen { border-color: rgb(255 255 255 / 0.18); background: var(--fill); }
+.ai-gen .aim { width: 15px; height: 15px; color: var(--accent); }
+.send-btn { width: 36px; height: 36px; border-radius: 18px; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+
+/* Step 4: Settled sent thread + draining Undo Send pill */
+.subj-h { padding: 4px 20px 8px; font: 700 22px/27px var(--font-display); letter-spacing: -0.1px; }
+.sent-msg { padding: 14px 20px; border-top: 0.5px solid var(--hair); }
+.sent-msg .mbody { color: var(--ink); }
+.sent-msg .atts { padding: 10px 0 0; }
+.undo { position: absolute; left: calc(50% - 115px); width: 230px; bottom: 96px; z-index: 8; }
+.undo svg.ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.undo .in { height: 48px; padding: 0 7px 0 18px; justify-content: space-between; border-radius: 24px; background: var(--glass); backdrop-filter: blur(30px) saturate(180%); box-shadow: var(--glass-shadow); display: flex; align-items: center; gap: 12px; font: 500 15px/1 var(--font); white-space: nowrap; }
+.undo .in b { font-weight: 600; }
+.undo .u { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--fill); font: 600 15px/34px var(--font); color: var(--accent); }
+[data-mode="dark"] .undo .u { background: oklch(1 0 0 / .10); }
+.rtool { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; padding: 0 20px 26px; display: flex; justify-content: space-between; align-items: flex-end; }
+.rtool .gbtn { height: 44px; min-width: 44px; border-radius: 22px; }
+.rtool .reply { padding: 0 22px; font-weight: 600; gap: 7px; }
+
+/* Keyboard footer (globe + mic) */
+.kfoot { display: flex; justify-content: space-between; align-items: center; padding: 10px 24px 0; color: var(--ink-2); }
+[data-mode="dark"] .kfoot { color: rgb(255 255 255 / .65); }
+.header-note { opacity: .88; font-size: 13.5px; line-height: 19px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / .22); }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>01 · Inline Thread Reply</h1>
+    <p>Drop the modal sheet for replies. Replying unfolds inline beneath Marta's message so her questions stay visible above your cursor—and AI lives right in the draft body.</p>
+    <p>Type a shorthand note directly in the body (plain ground, quiet label) and tap the promoted secondary Generate pill; refine on a single line above the keyboard, then send.</p>
+    <p class="header-note"><b>Without AI:</b> Same inline composer—no modal cover, no stacked To/Cc/Subject rows, no "Show quoted message" pill, no Send Later tip. Just Marta's email above, a one-line collapsible envelope, and Attach · Photo · Snippets · Clock · Send on the keyboard bar.</p>
+  </header>
+
+  <!-- Step 1 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status></div>
+      <div class="rnav">
+        <span class="gbtn" style="padding:0 12px 0 7px"><i data-i="chevron-left" class="s"></i>Inbox</span>
+        <span class="subj-t">Handover of Calle Fuencarral 12</span>
+        <span class="gbtn"><i data-i="more" class="s"></i></span>
+      </div>
+      <div class="msg-ctx">
+        <div class="mh">
+          <span class="avatar" data-c="1">MR</span>
+          <div class="who"><b>Marta Ruiz</b><span>to you</span></div>
+          <span class="time">10:14</span>
+        </div>
+        <div class="mbody">
+          <p>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</p>
+          <p>Thanks, Marta</p>
+        </div>
+      </div>
+      <div class="inline-reply">
+        <div class="env-row">
+          <span class="to">To Marta</span>
+          <span class="sep">·</span>
+          <span class="acct"><i class="diamond" style="background:var(--c5)"></i>luis@gmail.com</span>
+          <i data-i="chevron-down" class="xs"></i>
+          <span class="xbtn"><i data-i="x" class="xs"></i></span>
+        </div>
+        <div class="draft-body">
+          <div class="draft-text ph"><span class="caret"></span>Write your reply, or a note for AI…</div>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="kic active"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+        <span class="kic"><i data-i="clock" class="s"></i></span>
+        <span class="send-btn"><i data-i="send" class="s"></i></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · Reply unfolds inline.</b> Marta's message stays readable right above a single hairline—no modal, no 3-row header stack, no quote pill. Tap Quadrant on an empty draft to write immediately, or just type.</div>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status></div>
+      <div class="rnav">
+        <span class="gbtn" style="padding:0 12px 0 7px"><i data-i="chevron-left" class="s"></i>Inbox</span>
+        <span class="subj-t">Handover of Calle Fuencarral 12</span>
+        <span class="gbtn"><i data-i="more" class="s"></i></span>
+      </div>
+      <div class="msg-ctx tight">
+        <div class="mbody clamp">…handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</div>
+      </div>
+      <div class="inline-reply">
+        <div class="env-row">
+          <span class="to">To Marta</span>
+          <span class="sep">·</span>
+          <span class="acct"><i class="diamond" style="background:var(--c5)"></i>luis@gmail.com</span>
+          <i data-i="chevron-down" class="xs"></i>
+          <span class="xbtn"><i data-i="x" class="xs"></i></span>
+        </div>
+        <div class="draft-body">
+          <div class="state-lbl"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Note for AI</div>
+          <div class="draft-text">say thursday at 10 works, attaching signed lease and copy of my id<span class="caret end"></span></div>
+        </div>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="ai-gen"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Generate</span>
+        <span class="kic"><i data-i="clock" class="s"></i></span>
+        <span class="send-btn"><i data-i="send" class="s"></i></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Write in the draft.</b> A shorthand directive in the plain body (never tinted) triggers a quiet "Note for AI" label and wakes Quadrant into an outlined Generate pill. Send remains primary.</div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status></div>
+      <div class="rnav">
+        <span class="gbtn" style="padding:0 12px 0 7px"><i data-i="chevron-left" class="s"></i>Inbox</span>
+        <span class="subj-t">Handover of Calle Fuencarral 12</span>
+        <span class="gbtn"><i data-i="more" class="s"></i></span>
+      </div>
+      <div class="msg-ctx tight">
+        <div class="mbody clamp">…send the signed lease and a copy of your ID before then? Thanks, Marta</div>
+      </div>
+      <div class="inline-reply">
+        <div class="env-row">
+          <span class="to">To Marta</span>
+          <span class="sep">·</span>
+          <span class="acct"><i class="diamond" style="background:var(--c5)"></i>luis@gmail.com</span>
+          <i data-i="chevron-down" class="xs"></i>
+          <span class="xbtn"><i data-i="x" class="xs"></i></span>
+        </div>
+        <div class="draft-body">
+          <div class="draft-text">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then,<br>Luis</p>
+          </div>
+        </div>
+        <div class="atts">
+          <span class="att-chip"><span class="ft">PDF</span>Lease_signed.pdf<span class="rm"><i data-i="x" class="xs"></i></span></span>
+          <span class="att-chip"><span class="ft">PDF</span>ID_Luis.pdf<span class="rm"><i data-i="x" class="xs"></i></span></span>
+        </div>
+      </div>
+      <div class="revise-strip">
+        <span class="rev-undo"><i data-i="undo" class="xs"></i>Undo</span>
+        <span class="rev-ic" title="Regenerate"><svg class="i s" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></span>
+        <span class="rev-ic" title="Shorter"><svg class="i s" viewBox="0 0 24 24"><path d="M5 7h14M8 12h8M10 17h4"/></svg></span>
+        <span class="rev-ic" title="Warmer"><i data-i="sun" class="s"></i></span>
+        <span class="rev-field"><span>Ask for a change…</span><span class="go"><i data-i="send" class="xs"></i></span></span>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="kic"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+        <span class="kic"><i data-i="clock" class="s"></i></span>
+        <span class="send-btn"><i data-i="send" class="s"></i></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>3 · Streamed in place + inline steer.</b> The reply replaces the note in one undo step. A single revise rail offers Undo, icon-only Regenerate/Shorter/Warmer, and "Ask for a change…".</div>
+  </div>
+
+  <!-- Step 4 -->
+  <div class="step">
+    <div class="phone">
+      <div data-status></div>
+      <div class="rnav">
+        <span class="gbtn" style="padding:0 12px 0 7px"><i data-i="chevron-left" class="s"></i>Inbox</span>
+        <span class="subj-t"></span>
+        <span class="gbtn"><i data-i="more" class="s"></i></span>
+      </div>
+      <div class="subj-h">Handover of Calle Fuencarral 12</div>
+      <div class="msg-ctx">
+        <div class="mh">
+          <span class="avatar" data-c="1">MR</span>
+          <div class="who"><b>Marta Ruiz</b><span>to you</span></div>
+          <span class="time">10:14</span>
+        </div>
+        <div class="mbody">
+          <p>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</p>
+          <p>Thanks, Marta</p>
+        </div>
+      </div>
+      <div class="sent-msg">
+        <div class="mh">
+          <span class="avatar" data-c="5">LA</span>
+          <div class="who"><b>You</b><span>to Marta Ruiz</span></div>
+          <span class="time">Just now</span>
+        </div>
+        <div class="mbody">
+          <p>Hi Marta,</p>
+          <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+          <p>See you then,<br>Luis</p>
+        </div>
+        <div class="atts">
+          <span class="att-chip"><span class="ft">PDF</span>Lease_signed.pdf</span>
+          <span class="att-chip"><span class="ft">PDF</span>ID_Luis.pdf</span>
+        </div>
+      </div>
+      <div class="undo">
+        <div class="in"><span>Sent to <b>Marta</b></span><span class="u">Undo</span></div>
+        <svg class="ring" viewBox="0 0 230 48"><path d="M 115.0 1 H 206 A 23 23 0 0 1 206 47 H 24 A 23 23 0 0 1 24 1 Z" fill="none" stroke="var(--glass-edge)" stroke-width="1"/><path d="M 115.0 1 H 206 A 23 23 0 0 1 206 47 H 24 A 23 23 0 0 1 24 1 Z" fill="none" stroke="var(--accent)" stroke-width="2" pathLength="100" stroke-dasharray="68 100" stroke-linecap="round"/></svg>
+      </div>
+      <div class="rtool">
+        <span class="gbtn pair"><span><i data-i="archive" class="s"></i></span><span><i data-i="folder" class="s"></i></span></span>
+        <span class="gbtn reply"><i data-i="reply" class="s"></i>Reply</span>
+        <span class="gbtn"><i data-i="trash" class="s"></i></span>
+      </div>
+    </div>
+    <div class="cap"><b>4 · Settled in the thread.</b> Sending folds the keyboard away cleanly, lands the reply right under Marta's, and holds the send on a draining-border Undo pill.</div>
+  </div>
+</div>
+</body></html>

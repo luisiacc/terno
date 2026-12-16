@@ -1,0 +1,64 @@
+/* Shared by fable's five proposals: the composer sheet, its quiet parts, the keyboard bar. */
+:root { --sheet: var(--bg); --wh: var(--tint); }
+[data-mode="dark"] { --sheet: oklch(0.24 0 0); --wh: color-mix(in oklab, var(--accent) 9%, oklch(0.24 0 0)); }
+[data-mode="dark"] .rd { --wh: color-mix(in oklab, var(--accent) 9%, var(--bg)); }
+
+.aim.s { width: 15px; height: 15px; }
+.aim.ai { color: var(--ai); }
+
+/* the composer: a page sheet over the reader */
+.phone.cmp { background: #000; }
+.cmp > .status { color: #fff; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); }
+.cmp .sheet { top: 64px; bottom: 0; background: var(--sheet); }
+.sh { display: flex; align-items: center; gap: 10px; padding: 8px 16px 6px; height: 58px; }
+.sh .t { flex: 1; min-width: 0; text-align: center; font: 600 17px/22px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh .t small { display: block; font: 400 12px/15px var(--font); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
+.send { width: 44px; height: 44px; border-radius: 22px; background: var(--accent); color: var(--on-accent); display: flex; align-items: center; justify-content: center; flex: none; }
+.send.sm { width: 36px; height: 36px; border-radius: 18px; }
+.send.sm svg { width: 19px; height: 19px; stroke-width: 2; }
+.send.off { background: var(--fill); color: var(--ink-3); }
+/* Send with Send later beside it: no hint line needed */
+.sendcap { display: flex; align-items: center; height: 44px; border-radius: 22px; background: var(--glass); border: .5px solid var(--glass-edge); box-shadow: var(--glass-shadow); padding: 0 4px 0 13px; gap: 9px; color: var(--ink-2); flex: none; }
+.sp44 { width: 44px; flex: none; }
+
+/* one line where today has three rows */
+.sum { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-left: 20px; padding-right: 16px; border-bottom: .5px solid var(--hair); font: 400 17px/22px var(--font); }
+.sum .k { color: var(--ink-2); flex: none; }
+.sum .acct { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: 400 13px/18px var(--font); color: var(--ink-2); }
+.sum .acct .diamond { background: var(--c5); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 4px; border-radius: 15px; background: var(--fill); font: 400 15px/1 var(--font); }
+.chip .avatar { width: 22px; height: 22px; font-size: 9px; }
+
+.text { padding: 14px 20px 0; font: 400 17px/25px var(--font); letter-spacing: -0.41px; }
+.ph { color: var(--ink-3); }
+.caret { display: inline-block; width: 2px; height: 21px; background: var(--accent); vertical-align: -4px; margin: 0 1px; }
+.note { display: flex; align-items: center; gap: 6px; padding: 10px 20px 0; font: 400 13px/18px var(--font); color: var(--ink-2); }
+.note b { font-weight: 500; color: var(--accent); }
+.quoteb { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 20px; border-radius: 10px; background: var(--fill); color: var(--ink-2); margin: 14px 20px 0; }
+.quoteb svg { width: 18px; height: 18px; }
+.atts { display: flex; gap: 8px; padding: 12px 20px 0; }
+.att { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 6px; border-radius: 10px; border: .5px solid var(--hair); font: 400 14px/1 var(--font); color: var(--ink-read); white-space: nowrap; }
+.att .ft { width: 20px; height: 22px; border-radius: 4px; background: var(--doc); color: #fff; font: 700 6.5px/22px var(--font); text-align: center; }
+.att .ft.img { background: var(--c5); }
+
+/* the keyboard bar */
+.kb { position: absolute; left: 0; right: 0; bottom: 336px; height: 54px; display: flex; align-items: center; gap: 2px; padding: 0 12px; z-index: 10; background: var(--sheet); }
+.kb::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 18px; background: linear-gradient(to bottom, transparent, var(--sheet)); }
+.kb.down { bottom: 26px; }
+.ib { width: 40px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.grow { flex: 1; }
+.aib { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 15px 0 12px; border-radius: 19px; background: var(--fill); font: 600 15px/1 var(--font); color: var(--ink); white-space: nowrap; flex: none; margin-right: 4px; }
+.kb .pill { height: 34px; font-size: 15px; margin: 0 3px; }
+.kb .pill.ghost { color: var(--ink-read); }
+
+/* Whisper: a suggestion's surface. No edge. */
+.wh { background: var(--wh); border-radius: 22px; }
+.wh .pill, .wpill { background: var(--sheet); box-shadow: 0 1px 2px rgb(0 0 0 / .05), 0 0 0 .5px rgb(0 0 0 / .07); }
+[data-mode="dark"] .wh .pill, [data-mode="dark"] .wpill { background: oklch(1 0 0 / .09); box-shadow: inset 0 .5px 0 rgb(255 255 255 / .10); }
+
+/* Undo send: the border drains */
+.drain { display: inline-flex; padding: 2px; border-radius: 22px; background: conic-gradient(from 0deg, var(--accent) 0 64%, var(--hair) 64% 100%); }
+.drain > span { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 18px; border-radius: 20px; background: var(--bg); font: 600 15px/1 var(--font); color: var(--ink); }
+/* the one filled action on a Whisper card keeps the accent in both modes */
+.wh .pill.go, [data-mode="dark"] .wh .pill.go { background: var(--accent); color: var(--on-accent); box-shadow: none; }

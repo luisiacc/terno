@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.flow { background:#666765 }
+[data-mode=dark] .flow { background:#383937 }
+.phone{font:400 17px/24px var(--font);letter-spacing:-.32px}
+main{position:absolute;inset:54px 20px 36px;display:flex;flex-direction:column}
+.typing main{bottom:336px}
+main>*{flex:none}
+.row,.tools,.line,.actions,.files,.bar,.choices,.tagged{display:flex;align-items:center;gap:10px}
+.bar{height:64px;margin:0 -4px;gap:14px}
+.push{margin-left:auto}
+.center{text-align:center;flex:1}
+small,.soft,.files,.tagged,.tools{color:var(--ink-2)}
+small,.tagged{font:400 14px/20px var(--font);letter-spacing:-.1px}
+small{display:block}
+strong,b{font-weight:600}
+.line{min-height:46px;border-bottom:.5px solid var(--hair);font-size:16px}
+.tools{min-height:56px;border-top:.5px solid var(--hair);gap:24px;margin-top:auto;font-size:15px}
+.round,.sendit,.choice,.act,.outline{display:inline-flex;align-items:center;justify-content:center;border-radius:30px;gap:7px;font:500 15px/1 var(--font);letter-spacing:-.18px;color:var(--accent)}
+.round,.sendit{width:42px;height:42px;background:var(--fill);flex:none}
+.sendit{background:var(--accent);color:var(--on-accent)}
+.choice,.act,.outline{padding:0 14px;height:37px;background:var(--fill)}
+.outline{background:transparent;box-shadow:inset 0 0 0 1px var(--hair)}
+.act{background:var(--bg);font-weight:600}
+.choices{gap:7px;flex-wrap:wrap}
+.letter{padding:18px 0;line-height:25px}
+.letter p+p,.whisper p+p,.mail p+p{margin-top:15px}
+.caret{display:inline-block;width:2px;height:21px;background:var(--accent);vertical-align:-4px}
+.whisper{background:var(--tint);border-radius:21px;padding:16px;margin:14px -6px 0;line-height:24px}
+[data-mode=dark] .whisper{background:color-mix(in srgb,var(--accent) 7%,var(--bg))}
+.actions{margin-top:16px;gap:20px;color:var(--ink-2);font-size:15px}
+.files{font-size:14px;gap:18px;min-height:42px}
+.files span,.inline{display:inline-flex;align-items:center;gap:6px}
+.aim{color:var(--ai);flex:none}
+.tagged{gap:7px;min-height:36px}
+.accent{color:var(--accent)}
+.topic{font:700 28px/33px var(--font-display);letter-spacing:-.55px;margin:14px 0 22px}
+.mail{line-height:25px;margin:18px 0}
+.foot{margin-top:auto;padding:0;font:inherit;color:inherit}
+.row{padding:0}
+.inline{gap:10px}
+.bar .push,.float .push{gap:16px}
+.outline{white-space:nowrap}
+.typing .letter{padding:12px 0}
+.typing .letter p+p{margin-top:10px}
+.typing .letter{line-height:23px}
+.typing .files{min-height:36px}
+.mail{margin:12px 0;line-height:23px}
+.mail p+p{margin-top:10px}
+.topic{font-size:26px;line-height:30px}
+.dock .letter{padding:10px 0}
+.dock .tools{min-height:48px}
+.dock .whisper p+p{margin-top:9px}
+.dock .whisper{margin-top:8px}
+.dock .actions{margin-top:10px}
+.dock .tagged{margin-top:8px}
+.dock{padding-top:10px}
+main>.dock{margin-top:auto;padding-bottom:6px}
+.bar .inline{align-items:center}
+main .push:has(.aim):has(.i){gap:22px}
+.panel .whisper{margin-top:22px}
+.rule{height:.5px;background:var(--hair);margin:12px 0}
+.mini{font-size:15px;line-height:21px}
+.dock{margin:0 -20px;padding:15px 20px 0;box-shadow:0 -8px 26px rgb(0 0 0/.045);border-radius:26px 26px 0 0;border-top:.5px solid var(--hair)}
+.dock .tools{border:0}
+.big{font:500 25px/33px var(--font-display);letter-spacing:-.4px}
+.wave{height:86px;display:flex;align-items:center;gap:4px;justify-content:center}
+.wave i{width:3px;border-radius:5px;background:var(--accent)}
+.rec{width:68px;height:68px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);margin:16px auto}
+.stop{width:21px;height:21px;border-radius:5px;background:currentColor}
+.scope{text-decoration:underline;text-underline-offset:5px;text-decoration-color:var(--ai);text-decoration-thickness:1.5px}
+.panel{height:336px;margin:0 -20px -36px;padding:14px 20px 36px;border-top:.5px solid var(--hair)}
+.paper{width:40px;height:50px;display:grid;place-items:center;border-radius:7px;background:var(--fill);color:var(--accent);font:700 11px var(--font)}
+.fileline{display:flex;gap:14px;align-items:center;padding:15px 0;border-bottom:.5px solid var(--hair)}
+.float{padding:0 18px;border-radius:32px;box-shadow:var(--glass-shadow);border:.5px solid var(--glass-edge);height:58px;gap:23px;display:flex;align-items:center;color:var(--ink-2)}
+</style></head><body>
+<div class="flow"><header><h1>Cover note</h1><p>When the email is about sending something, start with the enclosures. A cover note becomes available beside the files you chose.</p><p>Tap To for recipients and copies, From for the account before attaching, and the subject to edit. The top arrow reveals the quote. The clock schedules delivery.</p><p><b>Without AI</b> Keep the file list, quick sources and editable message. Skip straight to typing with the same review of names and sizes.</p></header>
+<div class="step"><div class="phone"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><b>Reply</b><span class="push inline"><i data-i="snippet" class=""></i><i data-i="reply" class=""></i></span></div><div class="line"><span class="soft">To</span><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><span class="push inline"><i data-i="chevron-down" class="xs"></i></span></div><div class="tagged">From luis@gmail.com<i data-i="chevron-down" class="xs"></i></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="tagged"><i data-i="reply" class=""></i>Marta’s message<span class="push inline"><i data-i="chevron-up" class="xs"></i></span></div><div class="mini soft"><p>Hi Luis,</p><p>The landlord can do the handover Thursday at 10 or Saturday morning. Which works for you?</p><p>Also, could you send the signed lease and a copy of your ID before then?</p><p>Thanks,<br>Marta</p></div><div class="letter"><span class="soft">Write a reply…</span></div><div class="foot"><div class="choices"><span class="choice"><i data-i="folder" class="s"></i>Files</span><span class="choice"><i data-i="photo" class="s"></i>Photos</span><span class="choice"><i data-i="camera" class="s"></i>Scan</span></div><br><div class="foot"><div class="float"><i data-i="attach" class=""></i><span class="push inline"><i data-i="clock" class=""></i><span class="sendit"><i data-i="send" class=""></i></span></span></div></div></div></main></div><div class="cap"><b>1 · Start with the request.</b> Expand the quote and add the lease and ID directly from Files. The clip reopens these sources after you start typing.</div></div>
+<div class="step"><div class="phone"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><b>Reply</b><span class="push inline"><i data-i="snippet" class=""></i><i data-i="reply" class=""></i></span></div><div class="line"><span class="soft">To</span><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><span class="push inline"><i data-i="chevron-down" class="xs"></i></span></div><div class="tagged">From luis@gmail.com<i data-i="chevron-down" class="xs"></i></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="topic">Attachments</div><div class="fileline"><span class="paper">PDF</span><div><b>Lease_signed.pdf</b><small>418 KB</small></div><span class="push inline"><i data-i="x" class="s"></i></span></div><div class="fileline"><span class="paper">PDF</span><div><b>ID.pdf</b><small>226 KB</small></div><span class="push inline"><i data-i="x" class="s"></i></span></div><div class="letter"><span class="soft">Write a reply…</span></div><div class="foot"><div class="float"><i data-i="attach" class=""></i><span class="outline"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Cover note</span><span class="push inline"><i data-i="clock" class=""></i><span class="sendit"><i data-i="send" class=""></i></span></span></div></div></main></div><div class="cap"><b>2 · Check what’s going out.</b> Tap a file to inspect it or × to remove it. Choose Cover note to describe the enclosures. No file content goes to the model.</div></div>
+<div class="step"><div class="phone"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><b>Reply</b><span class="push inline"><i data-i="snippet" class=""></i><i data-i="reply" class=""></i></span></div><div class="line"><span class="soft">To</span><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><span class="push inline"><i data-i="chevron-down" class="xs"></i></span></div><div class="tagged">From luis@gmail.com<i data-i="chevron-down" class="xs"></i></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="files"><span class="inline"><i data-i="doc" class="s"></i>Lease_signed.pdf</span><span class="inline"><i data-i="doc" class="s"></i>ID.pdf</span></div><div class="topic">Cover note</div><div class="tagged"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>What are you sending?</div><div class="line">The signed lease and a copy of my ID<i data-i="pen" class="s"></i></div><br><div class="tagged">When can you meet?</div><div class="choices"><span class="choice">Thursday at 10</span><span class="choice">Saturday morning</span></div><div class="tagged">Choose a time to preview a reply.</div><div class="foot"><div class="row"><i data-i="x" class=""></i><span class="push inline"><span class="outline"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Draft without a time</span></span></div></div></main></div><div class="cap"><b>3 · Supply the facts.</b> Confirm the descriptions and pick the time. Only these words and the conversation inform the draft. Neither choice sends mail.</div></div>
+<div class="step"><div class="phone"><div data-status></div><main>
+<div class="bar"><span class="round"><i data-i="x" class="s"></i></span><b>Reply</b><span class="push inline"><i data-i="snippet" class=""></i><i data-i="reply" class=""></i></span></div><div class="line"><span class="soft">To</span><b title="marta.ruiz@fincas-norte.es">Marta Ruiz</b><span class="push inline"><i data-i="chevron-down" class="xs"></i></span></div><div class="tagged">From luis@gmail.com<i data-i="chevron-down" class="xs"></i></div><div class="line">Re: Handover of Calle Fuencarral 12</div><div class="fileline"><span class="paper">PDF</span><div><b>Lease_signed.pdf</b><small>418 KB</small></div><span class="push inline"><i data-i="x" class="s"></i></span></div><div class="fileline"><span class="paper">PDF</span><div><b>ID.pdf</b><small>226 KB</small></div><span class="push inline"><i data-i="x" class="s"></i></span></div><div class="whisper"><p>Hi Marta,</p><p>Thursday at 10 works for me. I’ve attached the signed lease and a copy of my ID.</p><p>See you then,<br>Luis</p><div class="actions"><i data-i="x" class="s"></i><span class="inline"><i data-i="pen" class="s"></i>Change</span><span class="push inline"><span class="act">Use reply</span></span></div></div><div class="foot"><div class="float"><i data-i="attach" class=""></i><span class="push inline"><i data-i="clock" class=""></i><span class="sendit"><i data-i="send" class=""></i></span></span></div></div></main></div><div class="cap"><b>4 · Review together.</b> Change returns to the descriptions and time. Use reply makes the text editable. Undo leaves both files in place. Removing one flags the attachment claim.</div></div></div>
+</body></html>

@@ -1,0 +1,110 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the first line centers on the 40 pt face; a second line falls below it, so every row reads the same */
+.item { display: flex; gap: 12px; padding: 9px 20px 13px; align-items: flex-start; position: relative; }
+.item + .item::after { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: var(--hair); }
+.item .sent { flex: 1; min-width: 0; font: 400 17px/22px var(--font); letter-spacing: -0.43px; color: var(--sentence); padding-top: 8px; }
+.item .sent b { font-weight: 600; color: var(--ink); }
+.item .w { font: 400 15px/22px var(--font); color: var(--ink-2); flex: none; padding-top: 8px; }
+.item .w.today { color: var(--ink-read); font-weight: 500; }
+.item .w.late { color: var(--danger); font-weight: 500; }
+.item .avatar { width: 40px; height: 40px; font-size: 14px; }
+.item > .chev { margin-top: 12px; }
+
+.flow>header,.cap{color:#fff;text-shadow:0 1px 3px #0005}
+.flow>header p{margin-bottom:18px}
+.barline,.line,.answers,.selector,.buycycle{display:flex;align-items:center}
+.barline{height:50px;margin:0 20px;justify-content:space-between;color:var(--accent);font-size:17px}
+.note,.cost,.detail{font:400 14px/19px var(--font);color:var(--ink-2)}
+.center{text-align:center}
+h2{font:700 34px/40px var(--font-display);letter-spacing:-.45px;text-wrap:balance}
+.copy{margin:10px 24px 0;color:var(--ink-2);font:400 17px/23px var(--font);letter-spacing:-.32px;text-wrap:balance}
+.cost{margin:15px 20px 0;text-align:center}
+.dock{position:absolute;bottom:42px;left:20px;right:20px;text-align:center}
+.action{font:600 17px/52px var(--font);background:var(--accent);color:var(--on-accent);border-radius:28px;text-align:center}
+.pages{display:flex;justify-content:center;gap:8px;margin-bottom:23px}
+.pages span{background:var(--hair)}.pages .here{background:var(--ink)}
+.app{display:block;width:56px;margin:35px auto 12px}
+.row .snip{-webkit-line-clamp:2}
+.letter{margin-top:27px}
+.ai-card{margin:12px 20px 0}
+[data-mode=dark] .ai-card{background:color-mix(in srgb,var(--accent) 10%,var(--bg))}
+.aim{color:var(--accent)}
+.line{gap:6px;font-size:14px;font-weight:600;margin-bottom:6px}
+.answers{gap:8px;margin-top:12px;flex-wrap:wrap}
+.answers .pill{height:44px;border-radius:24px;font-size:15px}
+.stage{height:410px;margin-top:13px;display:flex;flex-direction:column;justify-content:center}
+.minirow{display:flex;gap:8px;align-items:center;margin:0 16px;height:30px;flex:none;font:400 13px/18px var(--font);letter-spacing:-.15px;padding:0 8px;color:var(--ink-2);position:relative}
+.minirow b{width:95px;flex:none;color:var(--ink);font-weight:600}
+.minirow span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.minirow:before{content:'';width:6px;height:6px;background:var(--unread);border-radius:50%;flex:none}
+.lit{background:color-mix(in srgb,var(--accent) 10%,transparent);box-shadow:inset 3px 0 var(--accent);color:var(--ink)}
+.noise{opacity:.18}
+.words{margin:24px 20px 0;text-align:center}
+.words .copy{margin:8px 0 0}
+.words h2{font-size:32px}
+.money{margin:8px 20px 0}
+.money h2 span{color:var(--ink-2)}
+.money p{font:400 16px/21px var(--font);color:var(--ink-2);margin:8px 0 16px}
+.pain{font:400 15px/20px var(--font);color:var(--ink-2);margin-top:12px}
+.pain b{color:var(--ink);font-weight:600;display:block}
+.offer .dock{bottom:32px}
+.offer .detail{font-size:13px;line-height:17px;margin:9px auto 0}
+.free,.legal{line-height:44px;font-weight:600}
+.legal{font-size:14px;font-weight:400;color:var(--accent)}
+.buycycle,.selector{border-radius:22px;background:var(--fill);padding:3px;font-size:15px;text-align:center;margin:12px 0}
+.buycycle span,.selector span{flex:1;line-height:38px}
+.chosen{background:var(--bg);box-shadow:0 1px 4px #0002;border-radius:21px;font-weight:600}
+.offer .chosen{background:#444}
+.account .brand-btn{margin-top:14px}
+.account .app{width:84px;margin:52px auto 24px}
+.account .copy{margin-bottom:48px}
+.samplelink{margin-top:30px;color:var(--accent);font-weight:500}
+
+.item .sent{color:var(--ink-2)}
+.stage{height:414px;margin:6px 0 0;justify-content:flex-start}
+.minirow{height:31.8px}
+.words{margin-top:20px}
+.words .copy{min-height:46px}
+.words .cost{margin-top:10px}
+.ai-card{margin-top:8px;padding:13px 15px}
+.ai-card p{font-size:16px;line-height:21px}
+.answers{margin-top:10px}
+.answers .pill{display:flex;align-items:center;padding:0 14px}
+.ai-card .legal{font-size:15px;font-weight:500}
+.offer .money h2{font-size:32px;line-height:36px}
+.offer .money p{margin-bottom:10px}
+.offer .ai-card{margin:0;padding:10px 12px;font-size:14px;line-height:21px}
+.offer .note{text-align:right;font-size:12px}
+.offer .pain{margin-top:9px}
+</style></head><body>
+<div class="flow"><header><h1>Three things</h1>
+<p>43 unread messages. Three things to do. Watch three emails become one bill, then try a reply to Maya.</p>
+<p><b>Two intro pages</b><br>Terno → What matters → Pro where available → Add your mail. The middle five phones show the same page. Continue never waits.</p>
+<p><b>From Fable</b><br>The title narrates the reel. The offer repeats its numbers.</p>
+<p><b>From Neon and Claude</b><br>One optional tap in a sample inbox, before sign-in.</p>
+<p><b>From Astra</b><br>One bill explains the grouping. A reversible draft shows what a tap really does.</p>
+<p><b>Still and spoken</b><br>Open on phone five, silent. VoiceOver reads the sample count and Pro line once, then the three tasks, summary and named answers. Announce the draft and focus Change answer.</p>
+<p>One five-second clock. No loop. Other changes take at most 100 ms, instant with Reduce Motion.</p></header>
+<div class="step"><div class="phone " ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><div class="letter"><div class="row unread"><span class="dot ud unread-dot"></span><span class="avatar" data-c="1">MC</span><div class="main"><div class="l1"><span class="from">Maya Chen</span><span class="date">9:29</span></div><div class="subj">Dinner on Friday?</div><div class="snip">We found a little place by the river. 7:30 works for everyone so far. Can you make it?</div></div></div><div class="row unread"><span class="dot ud unread-dot"></span><span class="avatar" data-c="5">NA</span><div class="main"><div class="l1"><span class="from">Northwind Air</span><span class="date">8:21</span></div><div class="subj">Your trip to Lisbon</div><div class="snip">Booking K7Q2PX · Thursday, 9:05 from gate B12. Your boarding pass is attached.</div></div></div><div class="row "><span class="avatar" data-c="7">DO</span><div class="main"><div class="l1"><span class="from">Daniel Ortiz</span><span class="date">6:41</span></div><div class="subj">Q3 roadmap, final draft</div><div class="snip">I’ve worked your notes into the timeline. The only open question is the launch date.</div></div></div></div><img class="app" src="../../../../../../brand/terno-icon.svg"><div class="center"><h2>Terno</h2><p class="copy">Every account in one Inbox, and your mail stays on your devices.</p></div><div class="dock"><div class="pages"><span class="dot here"></span><span class="dot "></span></div><div class="action">Continue</div></div></div><div class="cap"><b>1 · Terno.</b> Keep the three still rows. Maya’s invitation will be back. Skip goes straight to Add your mail.</div></div>
+<div class="step"><div class="phone " ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><div class="stage"><div class="minirow "><b>Securo</b><span>Your password was changed</span></div><div class="minirow "><b>Lumio Energy</b><span>Your statement is ready</span></div><div class="minirow "><b>Nomad Stays</b><span>Hosts near you are offering deals</span></div><div class="minirow "><b>Maya Chen</b><span>Dinner on Friday?</span></div><div class="minirow "><b>Daniel Ortiz</b><span>Q3 roadmap, final draft</span></div><div class="minirow "><b>Audiobox</b><span>Your playlist of the week</span></div><div class="minirow "><b>Lumio Energy</b><span>Payment reminder: €184.20 due</span></div><div class="minirow "><b>Ledgerly</b><span>Reminder: submit your timesheet</span></div><div class="minirow "><b>Maya Chen</b><span>Re: Dinner on Friday?</span></div><div class="minirow "><b>Daniel Ortiz</b><span>Launch date: the 14th or the 21st?</span></div><div class="minirow "><b>Postcard</b><span>Someone sent you a card</span></div><div class="minirow "><b>Lumio Energy</b><span>Final notice before late fee</span></div><div class="minirow "><b>Wanderly</b><span>Your travel guide to Lisbon</span></div></div><div class="words"><h2>43 unread</h2><p class="copy">What needs you today?</p><div class="cost">What matters comes with Terno Pro.</div></div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 0–1.2 s.</b> Start at 43. The sample rushes past beside a fixed count. Skip goes straight to Add your mail on either page.</div></div>
+<div class="step"><div class="phone " ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><div class="stage"><div class="minirow noise"><b>Securo</b><span>Your password was changed</span></div><div class="minirow lit"><b>Lumio Energy</b><span>Your statement is ready</span></div><div class="minirow noise"><b>Nomad Stays</b><span>Hosts near you are offering deals</span></div><div class="minirow lit"><b>Maya Chen</b><span>Dinner on Friday?</span></div><div class="minirow lit"><b>Daniel Ortiz</b><span>Q3 roadmap, final draft</span></div><div class="minirow noise"><b>Audiobox</b><span>Your playlist of the week</span></div><div class="minirow lit"><b>Lumio Energy</b><span>Payment reminder: €184.20 due</span></div><div class="minirow noise"><b>Ledgerly</b><span>Reminder: submit your timesheet</span></div><div class="minirow lit"><b>Maya Chen</b><span>Re: Dinner on Friday?</span></div><div class="minirow lit"><b>Daniel Ortiz</b><span>Launch date: the 14th or the 21st?</span></div><div class="minirow noise"><b>Postcard</b><span>Someone sent you a card</span></div><div class="minirow lit"><b>Lumio Energy</b><span>Final notice before late fee</span></div><div class="minirow noise"><b>Wanderly</b><span>Your travel guide to Lisbon</span></div></div><div class="words"><h2>43 unread</h2><p class="copy">Three emails. One bill.</p><div class="cost">What matters comes with Terno Pro.</div></div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 1.2–3 s.</b> Seven light up. The three Lumio messages gather into one stack as the two pairs come together. Only the supporting line changes.</div></div>
+<div class="step"><div class="phone " ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><div class="stage"><div class="item"><span class="avatar" data-c="2">LE</span><span class="sent">Pay <b>Lumio Energy</b> €184.20</span><span class="w late">Was due yesterday</span></div><div class="item"><span class="avatar" data-c="1">MC</span><span class="sent">Tell <b>Maya</b> if you can make dinner Friday at 7:30</span><span class="w today">Today</span></div><div class="item"><span class="avatar" data-c="7">DO</span><span class="sent">Tell <b>Daniel</b> which launch date works, the 14th or the 21st</span><span class="w ">Since Dec 9</span></div></div><div class="words"><h2>Only 3 need you</h2><p class="copy">One bill and two decisions. Everything stays in your Inbox.</p><div class="cost">What matters comes with Terno Pro.</div></div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 3–4.5 s.</b> Change the title on the first chime. The rows land 110 ms apart. Maya’s card starts to rise at 3.95 s.</div></div>
+<div class="step"><div class="phone " ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><div class="stage"><div class="item"><span class="avatar" data-c="2">LE</span><span class="sent">Pay <b>Lumio Energy</b> €184.20</span><span class="w late">Was due yesterday</span></div><div class="item"><span class="avatar" data-c="1">MC</span><span class="sent">Tell <b>Maya</b> if you can make dinner Friday at 7:30</span><span class="w today">Today</span></div><div class="item"><span class="avatar" data-c="7">DO</span><span class="sent">Tell <b>Daniel</b> which launch date works, the 14th or the 21st</span><span class="w ">Since Dec 9</span></div><div class="ai-card"><div class="line"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg> Dinner on Friday?</div><p>Maya found a place by the river for Friday at 7:30 and is booking a table for six.</p><div class="answers"><span class="pill">I’ll be there</span><span class="pill">I can’t make it</span></div></div></div><div class="words"><h2>What matters</h2><p class="copy">43 unread. 3 things to do.<br>Try a reply to Maya. Nothing will be sent.</p><div class="cost">What matters comes with Terno Pro.</div></div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · 4.5–5 s, then hold.</b> The big count gives way to the feature name. The smaller recap stays for anyone who missed the change. Either answer works.</div></div>
+<div class="step"><div class="phone " ><div data-status></div><div class="barline"><span class="note">Sample mail</span><span>Skip</span></div><div class="stage"><div class="item"><span class="avatar" data-c="2">LE</span><span class="sent">Pay <b>Lumio Energy</b> €184.20</span><span class="w late">Was due yesterday</span></div><div class="item"><span class="avatar" data-c="1">MC</span><span class="sent">Tell <b>Maya</b> if you can make dinner Friday at 7:30</span><span class="w today">Today</span></div><div class="item"><span class="avatar" data-c="7">DO</span><span class="sent">Tell <b>Daniel</b> which launch date works, the 14th or the 21st</span><span class="w ">Since Dec 9</span></div><div class="ai-card"><div class="line"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg> Sample draft to Maya</div><p>Count me in! See you by the river on Friday at 7:30.</p><div class="answers"><span class="legal">Change answer</span></div></div></div><div class="words"><h2>What matters</h2><p class="copy">43 unread. 3 things to do.<br>Review your draft before sending.</p><div class="cost">What matters comes with Terno Pro.</div></div><div class="dock"><div class="pages"><span class="dot "></span><span class="dot here"></span></div><div class="action">Continue</div></div></div><div class="cap"><b>2 · Optional tap.</b> A local example replaces the summary. The other answer politely declines. Maya stays on the list. Nothing is sent or saved.</div></div>
+<div class="step"><div class="phone offer" data-mode="dark"><div data-status></div><div class="barline"><i data-i="chevron-left"></i><span>Skip</span></div><div class="money"><h2>43 unread.<br><span>3 need you.</span></h2><p>Terno Pro reads your mail as it arrives and shows only what needs you, and by when.</p><div class="ai-card">Pay Lumio Energy €184.20<br>Tell Maya if you can make dinner<br>Pick a launch date for Daniel<div class="note">Sample mail</div></div><div class="pain"><b>“I’ll send it tomorrow.”</b>Pro tracks promises on both sides until they’re done.</div><div class="pain"><b>24 messages. What’s left for you?</b>Read the summary at the top.</div></div><div class="dock"><div class="detail">Pro turns on Terno AI. Only the text a feature needs is sent, through Terno’s relay, which keeps none of it.</div><div class="buycycle"><span class="chosen">Monthly</span><span>Yearly</span></div><div class="action">Get Pro · $11.99 a month</div><div class="detail">Terno Pro, $11.99 a month, renews automatically. Cancel anytime in your Apple Account’s subscriptions.</div><div class="free">Continue without Pro</div><div class="legal">Already have Pro? Add your mail first.</div><div class="legal">Restore　 ·　 Terms　 ·　 Privacy</div></div></div><div class="cap"><b>3 · Pro, where offered.</b> One dark page, illustrative price. Continue without Pro or finish purchase, then Add your mail. Sign-in opens the Inbox while mail arrives.</div></div>
+</div></body></html>

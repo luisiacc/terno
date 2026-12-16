@@ -1,0 +1,364 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../../kit.css"><script src="../../../kit.js"></script>
+<style>
+/* The shared frame: a proposal is one .flow, a row of .step (a phone and a caption under it). Keep this block. */
+body { margin: 0; background: #8a8a8a; }
+[data-mode="dark"] body { background: #3a3a3a; }
+.flow { display: flex; gap: 28px; padding: 28px; width: max-content; align-items: flex-start; background: inherit; }
+.flow > header { width: 260px; color: #fff; font: 400 15px/21px var(--font); }
+.flow > header h1 { font: 700 26px/31px var(--font-display); margin: 0 0 10px; }
+.flow > header p { margin: 0 0 10px; }
+.step { display: flex; flex-direction: column; gap: 12px; width: 393px; }
+.step .phone { position: relative; }
+.cap { color: #fff; font: 400 14px/20px var(--font); }
+.cap b { font-weight: 600; }
+/* Terno's AI mark, "Quadrant" (never a sparkle) */
+.aim { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+
+/* Proposal 05: Peek Sheet + Tap-to-Assemble Intent Chips */
+.phone.reader-bg { background: var(--bg); }
+.phone.dark-bg { background: #000; }
+.behind { position: absolute; top: 54px; left: 12px; right: 12px; height: 40px; border-radius: 38px 38px 0 0; background: var(--bg); }
+
+/* Live un-dimmed conversation visible above the half-height peek sheet */
+.rnav { display: flex; align-items: center; justify-content: space-between; padding: 0 16px 4px; height: 42px; }
+.rnav .gbtn { height: 34px; min-width: 34px; border-radius: 17px; font-size: 14px; }
+.rsubj { padding: 2px 20px 6px; font: 700 19px/23px var(--font-display); color: var(--ink); letter-spacing: -0.1px; }
+.rmsg { padding: 2px 20px 10px; }
+.rmh { display: flex; align-items: center; gap: 9px; margin-bottom: 6px; }
+.rmh .avatar { width: 28px; height: 28px; font-size: 10.5px; }
+.rmh b { font: 600 14.5px/18px var(--font); color: var(--ink); }
+.rmh .tm-d { font: 400 13px/16px var(--font); color: var(--ink-2); margin-left: auto; }
+.rmbody { font: 400 14.5px/20px var(--font); letter-spacing: -0.2px; color: var(--ink-read); }
+.rmbody p + p { margin-top: 5px; }
+
+/* Medium-detent Peek Sheet (Steps 1 & 2) */
+.peek { position: absolute; left: 0; right: 0; top: 306px; bottom: 0; background: var(--bg); border-radius: 32px 32px 0 0; z-index: 8; box-shadow: 0 -8px 32px rgb(0 0 0 / .13), 0 -0.5px 0 var(--hair); overflow: hidden; }
+[data-mode="dark"] .peek { background: oklch(0.24 0 0); box-shadow: 0 -10px 36px rgb(0 0 0 / .55); border-top: 0.5px solid rgb(255 255 255 / 0.12); }
+
+/* Full-height Sheet (Steps 3 & 4) */
+.full-sheet { position: absolute; left: 0; right: 0; top: 64px; bottom: 0; background: var(--bg); border-radius: 38px 38px 0 0; z-index: 8; box-shadow: 0 -2px 30px rgb(0 0 0 / .12); overflow: hidden; }
+[data-mode="dark"] .full-sheet { background: oklch(0.24 0 0); border-top: 0.5px solid rgb(255 255 255 / 0.10); }
+
+.sh { display: flex; align-items: center; gap: 8px; padding: 6px 16px 8px; border-bottom: 0.5px solid var(--hair); }
+.sh .xbtn { width: 34px; height: 34px; border-radius: 17px; background: var(--fill); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); flex: none; }
+.sh .t { flex: 1; min-width: 0; text-align: center; }
+.sh .t b { display: inline-flex; align-items: center; gap: 4px; font: 600 15.5px/19px var(--font); color: var(--ink); }
+.sh .t small { display: block; font: 400 12px/15px var(--font); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.sh .rgrp { display: flex; align-items: center; gap: 6px; flex: none; }
+.sh .cbtn { width: 34px; height: 34px; border-radius: 17px; background: var(--fill); display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.sh .send { width: 34px; height: 34px; border-radius: 17px; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+
+/* Plain body: NEVER tinted */
+.body-area { padding: 14px 20px 10px; background: transparent; }
+.body-text { font: 400 17px/24.5px var(--font); letter-spacing: -0.38px; color: var(--ink); }
+.body-text.ph { color: var(--ink-3); }
+.body-text p + p { margin-top: 10px; }
+.caret { display: inline-block; width: 2px; height: 20px; background: var(--accent); vertical-align: -4px; margin-right: 2px; border-radius: 1px; }
+.caret.end { margin-right: 0; margin-left: 2px; }
+
+/* Step 2: Tap-to-Assemble Intent Builder on Whisper (keyboard dismissed!) */
+.intent-wrap { padding: 14px 16px 26px; }
+.whisper { background: var(--tint); border: none; border-radius: 22px; padding: 15px 16px 16px; }
+[data-mode="dark"] .whisper { background: color-mix(in srgb, var(--accent) 11%, oklch(0.24 0 0)); }
+.wh-head { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
+.wh-head .aim { width: 15px; height: 15px; color: var(--accent); }
+.wh-head b { font: 600 14px/18px var(--font); color: var(--ink); flex: 1; }
+.wh-head .x { color: var(--ink-2); display: inline-flex; }
+
+.qgrp { margin-bottom: 14px; }
+.qgrp .qlbl { font: 500 12px/15px var(--font); color: var(--ink-2); margin-bottom: 7px; }
+.qrow { display: flex; flex-wrap: wrap; gap: 7px; }
+.qchip { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px; border-radius: 17px; background: var(--bg); color: var(--ink-read); font: 500 14px/1 var(--font); box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+[data-mode="dark"] .qchip { background: oklch(1 0 0 / 0.08); box-shadow: none; }
+.qchip.on { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); color: var(--accent); font-weight: 600; box-shadow: none; }
+[data-mode="dark"] .qchip.on { background: color-mix(in srgb, var(--accent) 24%, oklch(0.24 0 0)); color: var(--accent); }
+
+.opt-note { height: 38px; border-radius: 19px; background: var(--bg); padding: 0 14px; display: flex; align-items: center; justify-content: space-between; font: 400 14px/1 var(--font); color: var(--ink-3); margin-bottom: 14px; }
+[data-mode="dark"] .opt-note { background: oklch(0.20 0 0); }
+
+.wh-actions { display: flex; align-items: center; gap: 8px; }
+.tone-mini { display: flex; gap: 5px; flex: 1; }
+.tm { height: 32px; padding: 0 10px; border-radius: 16px; background: var(--bg); color: var(--ink-2); font: 500 13px/32px var(--font); }
+[data-mode="dark"] .tm { background: oklch(1 0 0 / 0.08); }
+.tm.on { color: var(--ink); font-weight: 600; }
+.draft-cta { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; border-radius: 19px; background: var(--accent); color: var(--on-accent); font: 600 14.5px/1 var(--font); flex: none; }
+.draft-cta .aim { width: 15px; height: 15px; color: var(--on-accent); }
+
+/* Attachments */
+.atts { display: flex; gap: 7px; flex-wrap: wrap; padding: 6px 20px 0; }
+.att-chip { display: inline-flex; align-items: center; gap: 7px; height: 33px; padding: 0 9px 0 6px; border-radius: 10px; background: var(--fill); font: 500 13px/1 var(--font); color: var(--ink); }
+.att-chip .ft { width: 20px; height: 22px; border-radius: 4px; background: var(--doc); color: #fff; font: 700 7px/22px var(--font); text-align: center; }
+.att-chip .sz { color: var(--ink-2); font-weight: 400; font-size: 12px; }
+.att-chip .rm { color: var(--ink-2); display: inline-flex; }
+
+/* Post-draft choice bar above keyboard bar (Step 3) */
+.choice-rail { position: absolute; left: 0; right: 0; bottom: 384px; height: 42px; display: flex; align-items: center; gap: 6px; padding: 0 16px; border-top: 0.5px solid var(--hair); background: var(--bg); z-index: 9; }
+[data-mode="dark"] .choice-rail { background: oklch(0.24 0 0); }
+.cpill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px; border-radius: 15px; background: var(--fill); font: 500 13px/1 var(--font); color: var(--ink); white-space: nowrap; }
+.cpill .aim { width: 13px; height: 13px; color: var(--accent); }
+
+/* Keyboard bar */
+.kbar { position: absolute; left: 0; right: 0; bottom: 336px; height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 14px; border-top: 0.5px solid var(--hair); background: var(--bg); z-index: 10; }
+[data-mode="dark"] .kbar { background: oklch(0.24 0 0); }
+.kic { width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.kbar .sp { flex: 1; }
+.ai-pill { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 17px; background: var(--fill); color: var(--ink); font: 500 13.5px/1 var(--font); }
+.ai-pill .aim { width: 15px; height: 15px; color: var(--accent); }
+
+/* Step 4: Send Later inline drawer (replaces the old grey "Hold Send" tip!) */
+.sig-line { padding: 16px 20px 0; font: 400 14px/20px var(--font); color: var(--ink-2); }
+.scrim-in { position: absolute; inset: 0; background: rgb(0 0 0 / 0.22); z-index: 11; }
+[data-mode="dark"] .scrim-in { background: rgb(0 0 0 / 0.45); }
+.later-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg); border-radius: 28px 28px 0 0; z-index: 12; padding-bottom: 26px; box-shadow: 0 -4px 24px rgb(0 0 0 / .16); }
+[data-mode="dark"] .later-sheet { background: oklch(0.26 0 0); border-top: 0.5px solid rgb(255 255 255 / 0.10); }
+.later-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px 8px; }
+.later-head b { font: 600 16px/20px var(--font); color: var(--ink); }
+.later-head .x { width: 32px; height: 32px; border-radius: 16px; background: var(--fill); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.lrow { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 20px; position: relative; font: 400 15.5px/20px var(--font); color: var(--ink); }
+.lrow + .lrow::before { content: ""; position: absolute; top: 0; left: 52px; right: 0; height: 0.5px; background: var(--hair); }
+.lrow .lic { width: 22px; display: inline-flex; justify-content: center; color: var(--ink-2); flex: none; }
+.lrow .lm { flex: 1; min-width: 0; }
+.lrow .lm small { display: block; font: 400 12.5px/16px var(--font); color: var(--ink-2); margin-top: 1px; }
+.lrow .lv { font: 400 14px/1 var(--font); color: var(--ink-2); flex: none; }
+.lrow .switch { transform: scale(0.84); transform-origin: right center; }
+
+.kfoot { display: flex; justify-content: space-between; align-items: center; padding: 10px 24px 0; color: var(--ink-2); }
+[data-mode="dark"] .kfoot { color: rgb(255 255 255 / .65); }
+.header-note { opacity: .88; font-size: 13.5px; line-height: 19px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / .22); }
+</style></head><body>
+<div class="flow">
+  <header>
+    <h1>05 · Peek Sheet &amp; Intent Chips</h1>
+    <p>Start replying in a weightless half-height Peek Sheet that leaves Marta's full email live and readable above—then let AI break multi-part emails into tap-to-assemble choice chips.</p>
+    <p>Tap Quadrant, pick your answers to each question Marta asked without typing a prompt, and tap Write reply. The sheet glides full-height with your finished draft, attachments, and one-tap Send Later.</p>
+    <p class="header-note"><b>Without AI:</b> Same half-height Peek Sheet over Marta's live message (drag up anytime for full-height and envelope fields), no "Show quoted message" pill, no "Hold Send" text banner—just Attach, Snippets, and an explicit Clock icon.</p>
+  </header>
+
+  <!-- Step 1 -->
+  <div class="step">
+    <div class="phone reader-bg">
+      <div data-status></div>
+      <div class="rnav">
+        <span class="gbtn" style="padding:0 11px 0 6px"><i data-i="chevron-left" class="s"></i>Inbox</span>
+        <span class="gbtn"><i data-i="more" class="s"></i></span>
+      </div>
+      <div class="rsubj">Handover of Calle Fuencarral 12</div>
+      <div class="rmsg">
+        <div class="rmh"><span class="avatar" data-c="1">MR</span><b>Marta Ruiz</b><span class="tm-d">10:14</span></div>
+        <div class="rmbody">
+          <p>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</p>
+          <p>Thanks, Marta</p>
+        </div>
+      </div>
+
+      <div class="peek">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="xbtn"><i data-i="x" class="xs"></i></span>
+          <div class="t"><b>Reply to Marta<i data-i="chevron-down" class="xs muted"></i></b></div>
+          <div class="rgrp">
+            <span class="cbtn"><i data-i="clock" class="xs"></i></span>
+            <span class="send"><i data-i="send" class="xs"></i></span>
+          </div>
+        </div>
+        <div class="body-area">
+          <div class="body-text ph"><span class="caret"></span>Write your reply…</div>
+        </div>
+      </div>
+
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="ai-pill"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Write with AI</span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>1 · Half-height Peek Sheet.</b> Marta's full message stays live and un-dimmed above the sheet. Type right away (drag up for full height), or tap Write with AI on the keyboard bar.</div>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step">
+    <div class="phone reader-bg">
+      <div data-status></div>
+      <div class="rnav">
+        <span class="gbtn" style="padding:0 11px 0 6px"><i data-i="chevron-left" class="s"></i>Inbox</span>
+        <span class="gbtn"><i data-i="more" class="s"></i></span>
+      </div>
+      <div class="rsubj">Handover of Calle Fuencarral 12</div>
+      <div class="rmsg">
+        <div class="rmh"><span class="avatar" data-c="1">MR</span><b>Marta Ruiz</b><span class="tm-d">10:14</span></div>
+        <div class="rmbody">
+          <p>Hi Luis, the landlord can do the handover Thursday at 10 or Saturday morning. Which works for you? Also, could you send the signed lease and a copy of your ID before then?</p>
+          <p>Thanks, Marta</p>
+        </div>
+      </div>
+
+      <div class="peek">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="xbtn"><i data-i="x" class="xs"></i></span>
+          <div class="t"><b>Reply to Marta<i data-i="chevron-down" class="xs muted"></i></b></div>
+          <div class="rgrp">
+            <span class="cbtn"><i data-i="clock" class="xs"></i></span>
+            <span class="send"><i data-i="send" class="xs"></i></span>
+          </div>
+        </div>
+        <div class="intent-wrap">
+          <div class="whisper">
+            <div class="wh-head">
+              <svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>
+              <b>Choose what to say</b>
+              <span class="x"><i data-i="x" class="xs"></i></span>
+            </div>
+            <div class="qgrp">
+              <div class="qlbl">Handover time</div>
+              <div class="qrow">
+                <span class="qchip on"><i data-i="check" class="xs"></i>Thursday at 10</span>
+                <span class="qchip">Saturday morning</span>
+                <span class="qchip">Another time</span>
+              </div>
+            </div>
+            <div class="qgrp">
+              <div class="qlbl">Lease &amp; ID</div>
+              <div class="qrow">
+                <span class="qchip on"><i data-i="check" class="xs"></i>Attaching now</span>
+                <span class="qchip">Sending later</span>
+              </div>
+            </div>
+            <div class="opt-note"><span>Add anything else…</span><i data-i="mic" class="xs"></i></div>
+            <div class="wh-actions">
+              <div class="tone-mini">
+                <span class="tm on">My voice</span>
+                <span class="tm">Brief</span>
+                <span class="tm">Warm</span>
+              </div>
+              <span class="draft-cta"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Draft</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cap"><b>2 · Tap-to-Assemble Intent Chips.</b> Keyboard drops away; a Whisper card splits Marta's two questions into selectable pills. Pick both answers with two thumb taps—no prompt typing needed.</div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step">
+    <div class="phone dark-bg">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="full-sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="xbtn"><i data-i="x" class="xs"></i></span>
+          <div class="t"><b>Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></b><small>Re: Handover of Calle Fuencarral 12</small></div>
+          <div class="rgrp">
+            <span class="cbtn"><i data-i="clock" class="xs"></i></span>
+            <span class="send"><i data-i="send" class="xs"></i></span>
+          </div>
+        </div>
+        <div class="body-area">
+          <div class="body-text">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then,<br>Luis<span class="caret end"></span></p>
+          </div>
+        </div>
+        <div class="atts">
+          <span class="att-chip"><span class="ft">PDF</span>Lease_signed.pdf <span class="sz">418 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+          <span class="att-chip"><span class="ft">PDF</span>ID_Luis.pdf <span class="sz">290 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+        </div>
+      </div>
+      <div class="choice-rail">
+        <span class="cpill"><i data-i="undo" class="xs"></i>Undo</span>
+        <span class="cpill"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg>Edit choices</span>
+        <span class="cpill">Shorter</span>
+        <span class="cpill">Warmer</span>
+      </div>
+      <div class="kbar">
+        <span class="kic"><i data-i="attach" class="s"></i></span>
+        <span class="kic"><i data-i="photo" class="s"></i></span>
+        <span class="kic"><i data-i="snippet" class="s"></i></span>
+        <span class="sp"></span>
+        <span class="kic"><svg class="aim" viewBox="0 0 24 24"><path d="M4 12A8 8 0 0 1 12 4V12H4Z"/><path d="M12 12H20A8 8 0 0 1 12 20V12Z"/><circle cx="17.5" cy="6.5" r="1.85" fill="currentColor" stroke="none"/></svg></span>
+      </div>
+      <div class="kbd">
+        <div class="krow"><span class="k">q</span><span class="k">w</span><span class="k">e</span><span class="k">r</span><span class="k">t</span><span class="k">y</span><span class="k">u</span><span class="k">i</span><span class="k">o</span><span class="k">p</span></div>
+        <div class="krow"><span class="k">a</span><span class="k">s</span><span class="k">d</span><span class="k">f</span><span class="k">g</span><span class="k">h</span><span class="k">j</span><span class="k">k</span><span class="k">l</span></div>
+        <div class="krow"><span class="k w">⇧</span><span class="k">z</span><span class="k">x</span><span class="k">c</span><span class="k">v</span><span class="k">b</span><span class="k">n</span><span class="k">m</span><span class="k w">⌫</span></div>
+        <div class="krow"><span class="k w">123</span><span class="k w">☺︎</span><span class="k space">space</span><span class="k w">return</span></div>
+        <div class="kfoot"><i data-i="globe" class="s"></i><i data-i="mic" class="s"></i></div>
+      </div>
+    </div>
+    <div class="cap"><b>3 · Full-height draft + reversible choices.</b> The sheet glides full height with the tailored reply in plain ground, attachments below, and "Edit choices" to flip any chip in one tap.</div>
+  </div>
+
+  <!-- Step 4 -->
+  <div class="step">
+    <div class="phone dark-bg">
+      <div data-status style="color:#fff"></div>
+      <div class="behind"></div>
+      <div class="full-sheet">
+        <div class="grabber"></div>
+        <div class="sh">
+          <span class="xbtn"><i data-i="x" class="xs"></i></span>
+          <div class="t"><b>Marta Ruiz<i data-i="chevron-down" class="xs muted"></i></b><small>Re: Handover of Calle Fuencarral 12</small></div>
+          <div class="rgrp">
+            <span class="cbtn"><i data-i="clock" class="xs"></i></span>
+            <span class="send"><i data-i="send" class="xs"></i></span>
+          </div>
+        </div>
+        <div class="body-area">
+          <div class="body-text">
+            <p>Hi Marta,</p>
+            <p>Thursday at 10 works for me. I've attached the signed lease and a copy of my ID.</p>
+            <p>See you then,<br>Luis</p>
+          </div>
+        </div>
+        <div class="atts">
+          <span class="att-chip"><span class="ft">PDF</span>Lease_signed.pdf <span class="sz">418 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+          <span class="att-chip"><span class="ft">PDF</span>ID_Luis.pdf <span class="sz">290 KB</span><span class="rm"><i data-i="x" class="xs"></i></span></span>
+        </div>
+        <div class="sig-line">Sent from Terno</div>
+        <div class="scrim-in"></div>
+        <div class="later-sheet">
+          <div class="grabber"></div>
+          <div class="later-head">
+            <span class="x"><i data-i="x" class="xs"></i></span>
+            <b>Send later</b>
+            <span style="width:32px"></span>
+          </div>
+          <div class="lrow">
+            <span class="lic"><i data-i="reply" class="s"></i></span>
+            <span class="lm">Don't send if Marta replies<small>Cancels automatically if she emails first</small></span>
+            <span class="switch on"></span>
+          </div>
+          <div class="lrow">
+            <span class="lic"><i data-i="sun" class="s"></i></span>
+            <span class="lm">Tomorrow morning</span>
+            <span class="lv">Tue 8:00</span>
+          </div>
+          <div class="lrow">
+            <span class="lic"><i data-i="clock" class="s"></i></span>
+            <span class="lm">Later today</span>
+            <span class="lv">18:00</span>
+          </div>
+          <div class="lrow">
+            <span class="lic"><i data-i="calendar" class="s"></i></span>
+            <span class="lm">Pick date &amp; time…</span>
+            <i data-i="chevron-right" class="xs muted"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="cap"><b>4 · Explicit Send Later, no tip clutter.</b> An explicit Clock button replaces the "Hold Send" text tip—opening a calm bottom sheet while keeping your full draft and files in view.</div>
+  </div>
+</div>
+</body></html>
