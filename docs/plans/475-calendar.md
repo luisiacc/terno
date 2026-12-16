@@ -400,3 +400,35 @@ The MCP tools of §6.7, in `packages/mcp/src/tools/calendar.ts`. Calendar's own 
   - A REPLY is applied when its conversation is read, not when it arrives. Doing it at ingest belongs with stage 2's sync work, to keep risk away from mail sync.
   - An answer to one occurrence alone isn't kept apart.
   - Organizer invitations from Google and Outlook calendars belong to their own stages.
+
+### Revisions after the Astra review of stage 6 (2026-12-16)
+
+12 findings, all fixed. Each has a regression test that fails without its fix (mutation-checked).
+
+1. **A guest taken off got the event's new details.** Cancellations have their own writer. It sends only what that guest was last shown (UID, the time and title they had, the organizer, who it's for), never an edit since. Deleting with "tell guests" does the same.
+2. **Send could go for another event opened while its save was out.** Send acts on the opening it was pressed in, as its save left it.
+3. **A send could carry changes the user never saw, and a stale inspector could put back an old guest list.**
+   - The view carries a revision (what guests see, and who they are). Send names it, and a send for an event that changed since is refused ("This event changed since you opened it…"). The inspector then shows the event again.
+   - A save sends guests only when they were changed in that inspector.
+4. **Mail could be queued while the record of it failed to save, so each retry sent it again.**
+   - What was sent is now a fixed-length fingerprint.
+   - It's written before the mail is queued. If the mail can't be queued, the rows go back to how they were.
+5. **"Only this event" changed the whole series' guests.** One occurrence never changes them. The backend refuses it, and so does `update_event` with scope `this`.
+6. **Importing an organized event's own file wiped its guests and what was sent.**
+   - Those are kept, with the organizer.
+   - A file naming another organizer for it is left out.
+   - Mail never rewrites an event the user organizes. This hardening was found while fixing this one.
+7. **An older reply could overwrite a newer answer.** Each guest keeps the revision of their answer (SEQUENCE, then DTSTAMP), and only a newer reply replaces it.
+8. **A reply with no organizer, or from someone not sent the invitation, counted.** A reply now needs all of these:
+   - exactly one organizer, and it's the user;
+   - a guest the invitation went to, who is still a guest.
+9. **CANCEL didn't follow RFC 5546.**
+   - A CANCEL always moves SEQUENCE on.
+   - Taking guests off has no STATUS.
+   - The whole event's cancellation is one VEVENT with STATUS:CANCELLED, without its overrides.
+10. **A send that failed stayed "Sent".**
+    - The last send's messages are tracked in the outbox. The inspector says Sending…, or that they weren't sent (or might not have been, and to check Sent), with Send again.
+    - Send again resends as it was: the same SEQUENCE, its cancellations too.
+    - The inspector rereads the event when one of those messages leaves the outbox, on the outbox's own event, without polling.
+11. **An unsent event moved to another account kept the old organizer.** It moves with its guests and becomes the new account's.
+12. **With every guest taken off and told, Send update stayed on.** Nobody left to tell means nothing to send, and no "tell guests?" on delete.
