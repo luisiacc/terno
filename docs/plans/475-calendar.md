@@ -1,6 +1,6 @@
 # Plan 475: Calendar, a module of its own inside Terno
 
-- **Status:** planned (2026-12-15), not built. The owner answered §9 the same day ("The owner's answers", which hold over anything above them that differs); stage 0 is approved and comes first. Codex's critique follows the answers.
+- **Status as of 2026-12-16.** Stages 0–6 have implementations. Release checks remain open. See [Integration and verification](#integration-and-verification) for the latest results, which supersede the earlier progress notes. Google and Outlook connections remain in Dev mode pending [provider checks](../calendar-provider-checks.md). Stage 7 is still scheduled for later in §8.
 - **Builds on:** plan 464 and 467 (invitation answers, `answerRoute`, `ics.ts`, `itip.ts`, `zone-clock.ts`), 259 (Outlook over Graph, the Entra app), 99 and 123 (Terno's one Google client), 258 (how a scope is lost in Google's review), 112 (background slices), 255 (shape-only migrations), 267 and 268 (flexible values), 320, 321 and 348 (device sync, Pro), 473 (Back through places), 326 (spaces), 15 (designs), 158 (the UI rating), 370 and 376 (the phone and its engine).
 - **How it was made:** three architects wrote independent proposals from the same brief: Gemini 4 Neon, Codex GPT-6.3 Astra and Claude Fable 5.2. This plan keeps what they agreed on, settles where they differed ("Where the three differed", §10), and verifies the code facts it depends on.
 
@@ -1004,3 +1004,75 @@ round.
   - Esc or × cancels a pending which-occurrences question.
   - Dragging another event saves what's open first.
 - The sidebar's mini-month moves today's dot clear of the number.
+
+
+## Integration and verification
+
+The owner’s instruction to build the stages followed the plan on December 16.
+
+> ok proceed and buld all stages until every stage is done
+
+The desktop and phone use the same calendar editor for changes, occurrence choices and Undo. Calendar stays opt-in per device. The phone tab and Terno-calendar sync are both integrated. Device sync requires Pro. An IMAP invitation that can be answered offers the shared education tip once while Calendar is off, subject to the existing Tips setting, daily limit and focus rules. It points to Settings → Calendar. Enabling Calendar retires the tip. New event from email is available in the command palette while Calendar is on.
+
+Stage 7 in §8 remains future work. The separate Ask and People integrations and a second Calendar window have no implementation in this series. Other people's free/busy is explicitly out of scope in §8. The user can insert their own availability in a draft.
+
+### Revisions after Astra’s verification of device sync
+
+The second review found twelve cases. The recovery suite in `packages/backend/src/sync/kinds/calendar.test.ts` reproduces them with the real stores and simulated device changes. The fixes in `232a48baf` cover the following.
+
+- A choice interrupted before it takes effect is replayed without losing a later offline edit. A conflict involving a deletion remains reachable after an interrupted apply.
+- A stopped pull cannot commit staged records or forget an event waiting on its calendar. An invitation deleted before the first pull stays gone when the receiving device reads the email.
+- Rejoining a new sync epoch respects superseded ancestors even across expired deletion markers.
+- Replacing queued edits preserves their actual parents, retires an oversized predecessor after interruption and ignores late refusals of superseded records.
+- A device’s initial visibility choice cannot overwrite a shared name or color. A new IMAP account also waits for the first pull.
+- A single device can retire its own acknowledged history. Expired markers are swept without waiting for another edit. A full page of descendants cannot indefinitely postpone cleanup of their parent.
+
+### Revisions after the Codex integration review
+
+Codex reviewed the combined editor and device-sync changes through `232a48baf`. All twelve findings have regression coverage.
+
+- **1–3.** An interrupted conflict choice is recovered before processing a later change. Pending retirements run before dispatch and on restart. A predecessor accepted in flight stays tracked until it can be safely compacted.
+- **4–6.** Opening a different event respects a failed save and a pending occurrence choice. Changing spaces hides the old inspector while retaining unsaved input for its space. Undo restores the occurrence key as well as the time. Read-only notes can be selected and copied.
+- **7–9.** A failed engine start can be retried. A push interrupted after acceptance stays replayable. Pull acknowledgements survive a restart, and the work following a pull runs in order.
+- **10–11.** A removed occurrence stays removed even on a device that never saw its override. An absent invitation timestamp survives both stores without writing an infinite number into JSON.
+- **12.** Invitation status is attributed only to addresses on the last send. A newly added guest has no answer until the organizer sends the update.
+
+### Storage and provider release checks
+
+The full test run exposed a shutdown race. IndexedDB could close after loading messages but before the first Calendar write joined its queue. A new regression test creates a calendar, immediately closes the store and checks the record after reopening. Close now joins a pending calendar load without starting one. Verification waits for the calendar tables inside the exclusive queue. Both IndexedDB suites passed, including the existing test for a close during verification.
+
+The [provider checklist](../calendar-provider-checks.md) records additional permission justifications, a test-account walkthrough and the pending approval work. The English and Spanish privacy pages now describe the opt-in scopes. No site deployment, real-account operation, submission or approval is implied. Provider meetings with guests still require the provider for organizer edits. A received meeting can be answered from Mail. Outlook changes to an existing series apply to individual occurrences. Web Outlook sign-in remains outside this plan.
+
+### Device checks
+
+A separate iOS simulator build using the demo mailbox confirmed onboarding, enabling Calendar, paging one week and the Today control. The check did not exercise delivery of system alerts, background hand-off, cross-device conflicts or read-only recovery on a physical device.
+
+### Stage 4 follow-up and final review
+
+The [MCP tool reference](../MCP.md) now includes `list_invitations` and `answer_invitation`. These tools need Calendar enabled. Reading a thread produces a revision for each card. Answering requires Send access, the user's words requesting the response, the thread and message, and the revision. A provider submission and an email queued locally have different outcomes. Neither is proof of delivery.
+
+A follow-up Codex review found six cases. Tests reproduced all six.
+
+1. An agent's answer carries the revision seen in Mail through the final backend check. The IMAP queue compares the reply timestamp from that same read. If someone answers meanwhile, a stale agent request stops. The Google and Outlook adapters check the provider's current answer before sending. Google stops on a version conflict for agents, preserving the existing retry policy for the user's own action.
+2. Previewing a conversation at Read access considers newer invitations and cancellations in memory. It does not mark anything seen, change events, apply guest replies or start provider sync.
+3. The backend checks Calendar and Send access again at the point of dispatch, after looking up a provider event or preparing an IMAP answer.
+4. The answer reports whether the operation was queued, submitted, unchanged, failed or unconfirmed. An unavailable provider mirror after submission cannot turn that submission into a request to send again. The tests cover a hidden Google calendar, an Outlook answer and a repeated IMAP choice.
+5. IndexedDB shutdown joins the entire removal of an account, including the receipt and copy cleanup between loading calendars and committing the removal. The reopen test checks that the account is gone and its local calendar survives unbound.
+6. A full message can coexist with an inert reader underneath. Each mounted invitation has its own tip anchor. Only a visible card outside the inert reader can offer the tip.
+
+The final review suites passed 302 tests across 21 files. The Calendar, dated-item and invitation browser specs passed together on a fresh production build, including the tip's light and dark accessibility checks. The provider suites use synthetic data and loopback transports.
+
+### UI follow-up
+
+The rating fixture now supplies the notification formatter. The combined editor keeps Undo visible and leaves the Day scroll position intact. At narrow widths the open inspector moves the calendar list and mini-month into the toolbar picker. Day lays overlapping appointments side by side. Week retains the indented layout where splitting a column would leave too little room for the title.
+
+The fourth round at `e07e8f107` captured all five designs. Codex scored Lumen 7.5 and the other four styles 7 overall. The gate reported 306 scores below 9 and five missing Claude reports after the weekly usage limit was reached. The rating gate is open.
+
+After that round, the narrow Month layout gives a title its own line and puts time below it where space permits. A very narrow Week block gives its title priority over the repeat icon and inline time. The resize handle is visible on hover. A named new event keeps an Enter to save hint until creation. Light and dark screenshots of the compact month, new event and invitation tip were checked. These final refinements have no new rating.
+
+### Gate results on December 16
+
+- Lint passed. After fixing the missing notification formatter on the demo seed, typechecking all 23 workspaces with concurrency limited to three passed. The standalone web build and its 47 tests passed, including both browser store conformance runs. The full run's original web server timed out before testing.
+- Calendar-specific SQLite, IndexedDB and recurrence performance tests passed. The calendar migration passed its time budget. The packaged older-mailbox migration and memory checks passed.
+- The full `pnpm test:all` run failed. It started before the final fixes, and its browser retry reused the earlier build. The focused runs above cover the updated Calendar code. Five remaining unit failures concern the site's pricing, design counts, preview files and localization scan. The other browser failures were print focus, the Pro offer and multi-selection. Packaged native reload and inline reply timing also failed. Fifteen performance assertions failed on retry across mail and store workloads. The machine was busy, including other checks during parts of the run.
+- The packaged warm-start gate requires under 1,000 ms. Its best time was 1,065 ms and the isolated retry on that package reached 1,042 ms. The package predates the final edits. A comparison against an unchanged build on an idle machine is still needed to attribute the difference.
