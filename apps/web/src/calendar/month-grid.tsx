@@ -1,15 +1,17 @@
 // Plan 475: Month, six weeks of days as hairline cells. Each week's all-day and multi-day events are bars across the
-// days they cover (Week's band, a row each), its timed events lines under them in each day, as many as the cell's
-// height holds, and "N more" that opens the day. A double-click on a day makes an all-day event there.
+// days they cover (Week's band, a row each), its timed events lines under them in each day (right under the bars that
+// day has, not every bar of the week), as many as the cell's height holds, and "N more" that shows the whole day in a
+// popover there. A double-click on a day makes an all-day event there.
 
 import { addDays, bandLayout, dayStart, inBand, onDay, type BandItem } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { CategoryDot, categoryEdge, categorySoft } from "@terno/ui/components/category-dot";
+import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { calendarColor, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { calendar, newEvent, openInstance, useCalendar } from "./state";
+import { calendarColor, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { newEvent, openInstance, useCalendar } from "./state";
 
 /** a line of a cell (an event's 20 px and the 1 px between) */
 const LINE_PX = 21;
@@ -55,59 +57,90 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
 function Week({ week, lines, month, today, instances, color, isSel }: { week: readonly number[]; lines: number; month: number; today: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
   const band = useMemo(() => bandLayout(instances, week), [instances, week]);
   const timed = useMemo(() => week.map((d) => onDay(instances, d).filter((i) => !inBand(i))), [instances, week]);
-  const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
-  // every day holds all of it, or the week's bars keep a line for "N more" and the days show what's left above it
-  const fits = timed.every((list) => bandRows + list.length <= lines);
+  // the bars' lines each day has (its lowest bar's), not the week's
+  const dayBars = week.map((_, index) => band.reduce((n, b) => (b.first <= index && b.last >= index ? Math.max(n, b.row + 1) : n), 0));
+  const bandRows = Math.max(0, ...dayBars);
+  // every day holds all of it, or the bars keep a line for "N more" and each day shows what's left under its own
+  const fits = week.every((_, index) => dayBars[index]! + timed[index]!.length <= lines);
   const barRows = fits ? bandRows : Math.min(bandRows, lines - 1);
   const shownBars = band.filter((b) => b.row < barRows);
   return (
     <div className="relative grid min-h-0 grid-cols-7">
       {week.map((d, index) => {
         const list = timed[index]!;
-        const room = fits ? list.length : Math.max(0, lines - 1 - barRows);
-        const shown = list.slice(0, room);
-        const more = list.length - shown.length + band.filter((b) => b.row >= barRows && b.first <= index && b.last >= index).length;
+        const bars = Math.min(dayBars[index]!, barRows);
+        const hiddenBars = band.filter((b) => b.row >= barRows && b.first <= index && b.last >= index).length;
+        const room = lines - bars;
+        const all = list.length + hiddenBars <= room;
+        const shown = all ? list : list.slice(0, Math.max(0, room - 1));
+        const more = list.length - shown.length + hiddenBars;
+        const outside = new Date(d).getMonth() !== month;
         return (
           <div
             key={d}
             data-testid="calendar-month-day"
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1", index === 0 && "border-l-0")}
+            data-outside={outside || undefined}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container", index === 0 && "border-l-0", outside && "bg-muted/40")}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
             }}
           >
-            <span className={cn("ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs tabular-nums", d === today ? "bg-primary font-medium text-primary-foreground" : new Date(d).getMonth() === month ? "text-foreground" : "text-muted-foreground")}>{dayNumber(d)}</span>
-            {/* the bars' lines, kept clear */}
-            {barRows > 0 && <div aria-hidden className="shrink-0" style={{ height: barRows * LINE_PX - 1 }} />}
-            {shown.map((i) => (
-              <button
-                key={`${i.eventId}:${i.occurrenceKey}`}
-                type="button"
-                data-testid="calendar-event"
-                onClick={() => void openInstance(i)}
-                className={cn(
-                  "flex h-5 min-w-0 shrink-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                  isSel(i) && "bg-muted",
-                  i.myAnswer === "declined" && "text-muted-foreground line-through",
-                )}
-              >
-                <span className="sr-only">{instanceLabel(i)}</span>
-                <CategoryDot color={color(i)} />
-                <span aria-hidden className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
-                <span aria-hidden className="shrink-0 text-muted-foreground tabular-nums">{timeText(i.startMs)}</span>
-              </button>
-            ))}
-            {more > 0 && (
-              <button type="button" className="h-5 shrink-0 rounded-sm px-1 text-left text-xs text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={() => { calendar.goTo(d); calendar.setView("day"); }}>
-                {t("calendar.more", { count: more })}
-              </button>
-            )}
+            <span className={cn("ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs tabular-nums", d === today ? "bg-primary font-medium text-primary-foreground" : outside ? "text-muted-foreground" : "text-foreground")}>{dayNumber(d)}</span>
+            {/* the day's bars' lines, kept clear */}
+            {bars > 0 && <div aria-hidden className="shrink-0" style={{ height: bars * LINE_PX - 1 }} />}
+            {shown.map((i) => <Line key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
+            {more > 0 && <More day={d} count={more} instances={instances} color={color} isSel={isSel} />}
           </div>
         );
       })}
       {shownBars.map((b) => <Bar key={`${b.instance.eventId}:${b.instance.occurrenceKey}`} item={b} color={color(b.instance)} selected={isSel(b.instance)} />)}
     </div>
+  );
+}
+
+/** A timed event's line in a day: its title first, its time when the cell has room for both (the title is what's read). */
+function Line({ instance: i, color, selected, wide, onOpened }: { instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid="calendar-event"
+      onClick={(e) => {
+        onOpened?.();
+        void openInstance(i, { keyboard: e.detail === 0 });
+      }}
+      className={cn(
+        "flex h-5 min-w-0 shrink-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        selected && "bg-muted",
+        i.myAnswer === "declined" && "text-muted-foreground line-through",
+      )}
+    >
+      <span className="sr-only">{instanceLabel(i)}</span>
+      <CategoryDot color={color} />
+      <span aria-hidden className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
+      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "hidden @min-[8.5rem]:inline")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
+    </button>
+  );
+}
+
+/** "N more": the whole day in a popover, where it is (Month stays). */
+function More({ day, count, instances, color, isSel }: { day: number; count: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
+  const [open, setOpen] = useState(false);
+  const all = open ? onDay(instances, day) : [];
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <button type="button" data-testid="calendar-more" className="h-5 shrink-0 rounded-sm px-1 text-left text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            {t("calendar.more", { count })}
+          </button>
+        }
+      />
+      <PopoverContent side="bottom" align="start" sideOffset={4} className="w-64 gap-1.5 p-2" aria-label={dayLong(day)} data-testid="calendar-more-day">
+        <p className="px-1 pt-0.5 pb-1 text-xs font-medium text-muted-foreground">{dayLong(day)}</p>
+        {all.map((i) => <Line key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} wide onOpened={() => setOpen(false)} />)}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -118,7 +151,7 @@ function Bar({ item, color, selected }: { item: BandItem; color: ReturnType<type
     <button
       type="button"
       data-testid="calendar-event"
-      onClick={() => void openInstance(i)}
+      onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
       className={cn(
         "absolute flex h-5 min-w-0 items-center truncate rounded-sm border-l-2 px-1.5 text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
         categorySoft(color),

@@ -1,5 +1,6 @@
-// Plan 475: Day and Week, the hours as hairlines with each day's events side by side where they overlap, the all-day band
-// above, and the now line. A span dragged on a day makes an event; an event dragged moves it (to another day too), its
+// Plan 475: Day and Week, the hours as hairlines with each day's events where they overlap stacked as Apple's are (a later
+// one indented over the one it starts in) or side by side (ones that start together), the all-day band above, and the
+// now line under them. A span dragged on a day makes an event; an event dragged moves it (to another day too), its
 // foot dragged resizes it, all snapped to 15 minutes; a click opens it. Only the days shown are mounted.
 
 import { addDays, bandLayout, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
@@ -9,7 +10,8 @@ import { categoryEdge, categoryInk, categorySoft } from "@terno/ui/components/ca
 import { cn } from "@terno/ui/lib/utils";
 import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { calendarColor, dayNumber, hourText, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { placeBlocks, type Placed } from "./placement";
+import { calendarColor, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
 /** px an hour is tall */
@@ -72,7 +74,9 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   const writable = (i: CalendarInstance) => byId.get(i.calendarId)?.writable === true;
   const band = useMemo(() => bandLayout(instances, days), [instances, days]);
   const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
-  const perDay = useMemo(() => days.map((d) => dayLayout(instances, d)), [instances, days]);
+  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d))), [instances, days]);
+  // Day has the width to say when an event ends and where it is
+  const wide = days.length === 1;
   const today = dayStart(now);
 
   // first shown: the hour before now on a stretch with today, else 8 in the morning
@@ -156,7 +160,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 <button
                   key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
                   type="button"
-                  onClick={() => void openInstance(b.instance)}
+                  onClick={(e) => void openInstance(b.instance, { keyboard: e.detail === 0 })}
                   className={cn("absolute truncate rounded-sm border-l-2 px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border")}
                   style={{ left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
                 >
@@ -186,10 +190,17 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 void newEvent({ startMs: from, endMs: from + 60 * MIN });
               }}>
                 {Array.from({ length: 23 }, (_, h) => <div key={h} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-hairline" style={{ top: (h + 1) * HOUR_PX }} />)}
+                {/* the now line, under the events (never through their words), a dot where the day begins */}
+                {d === today && (
+                  <div aria-hidden className="pointer-events-none absolute inset-x-0 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX - 1 }} data-testid="calendar-now">
+                    <span className="absolute -top-1.25 -left-1 size-2 rounded-full bg-destructive" />
+                  </div>
+                )}
                 {perDay[index]!.map((item) => (
                   <Block
                     key={`${item.instance.eventId}:${item.instance.occurrenceKey}`}
                     item={item}
+                    wide={wide}
                     color={color(item.instance)}
                     selected={isSelected(selected, item.instance)}
                     dragging={drag !== null && drag.kind !== "create" && drag.moved && drag.instance === item.instance}
@@ -197,12 +208,11 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                     onDown={onBlockDown}
                   />
                 ))}
-                {ghostOf && dayLayout([ghostOf], d).map((item) => <Block key="ghost" item={{ ...item, column: 0, columns: 1 }} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
-                {fresh && dayLayout([fresh], d).map((item) => <Block key="fresh" item={{ ...item, column: 0, columns: 1 }} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
+                {ghostOf && dayLayout([ghostOf], d).map((item) => <Block key="ghost" item={whole(item)} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
+                {fresh && dayLayout([fresh], d).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
                 {drag?.kind === "create" && drag.day === index && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
                 )}
-                {d === today && <div aria-hidden className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX }} data-testid="calendar-now" />}
               </div>
             ))}
           </div>
@@ -220,11 +230,14 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   }
 }
 
+const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100, clear: item.height });
+
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
-function Block({ item, color, selected, dragging, ghost, writable, onDown }: { item: HourItem; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+function Block({ item, wide, color, selected, dragging, ghost, writable, onDown }: { item: Placed; wide: boolean; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
-  const tall = item.height >= 40;
+  // two lines while they're in the clear (one stacked over it from half an hour in leaves it one)
+  const tall = item.clear >= 40;
   // a quarter of an hour (12 px): one line, centred in the block, so nothing of it is cut off
   const short = item.height < 30;
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
@@ -239,11 +252,11 @@ function Block({ item, color, selected, dragging, ghost, writable, onDown }: { i
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          void openInstance(i);
+          void openInstance(i, { keyboard: true });
         }
       }}
       className={cn(
-        "absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group/block absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-4 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         short ? "justify-center py-0" : "py-0.5",
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
         outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn("bg-background", categoryInk(color), categoryEdge(color)),
@@ -251,19 +264,22 @@ function Block({ item, color, selected, dragging, ghost, writable, onDown }: { i
         i.myAnswer === "declined" && "line-through",
         dragging && "border border-dashed bg-transparent text-muted-foreground",
         ghost && "pointer-events-none z-20 shadow-menu",
+        // stacked over another: a line of the page's ground keeps the two apart
+        item.left > 0 && "ring-1 ring-background",
         writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
       )}
-      style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${(item.column / item.columns) * 100}% + 2px)`, width: `calc(${100 / item.columns}% - 4px)` }}
+      style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
       {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0", categorySoft(color))} />}
+      {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
       <span aria-hidden className={cn("relative truncate font-medium", !tall && "leading-3.5")}>
         {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px]" />}
         {i.title || t("calendar.untitled")}
-        {!tall && <span className="ml-1 font-normal">{timeText(i.startMs)}</span>}
+        {!tall && <span className="ml-1 font-normal">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}
       </span>
-      {tall && <span aria-hidden className="relative truncate font-normal">{timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
+      {tall && <span aria-hidden className="relative truncate font-normal">{wide ? spanText(i) : timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" onPointerDown={(e) => onDown(e, i, true)} />

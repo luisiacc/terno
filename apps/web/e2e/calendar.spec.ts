@@ -99,7 +99,9 @@ test.describe("calendar", () => {
       for (const [key, testId] of [["d", "calendar-time-grid"], ["m", "calendar-month"], ["l", "calendar-agenda"]] as const) {
         await page.keyboard.press(key);
         await expect(page.getByTestId(testId)).toBeVisible();
-        await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
+        await expect(page.getByTestId(testId).getByTestId("calendar-event").filter({ hasText: "Design review" })).toHaveCount(1);
+        // Day lists the day's events beside its hours
+        if (key === "d") await expect(page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Design review" })).toHaveCount(1);
         if (key !== "d") await shot(page, key === "m" ? "month" : "list");
       }
       await page.keyboard.press("w");
