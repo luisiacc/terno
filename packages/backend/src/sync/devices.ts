@@ -11,7 +11,7 @@ import { RecordListener } from "./live";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
 import type { CallsAccess } from "./calls";
-import { type DecisionResult, RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
+import { type DecisionResult, RecordsEngine, UNRECORDED_KEY, withUnrecorded, type HeldRecord } from "./engine";
 import type { HomesEngine } from "./homes";
 import { HomesLink } from "./homes-link";
 import type { SendsLink } from "./sends-link";
@@ -34,6 +34,15 @@ import { ShareTransport, TimeSync, type MetaListener, type ShareFailure } from "
 
 /** sync_state's key for this Mac's own standing with the account (never synced) */
 const LOCAL_KEY = "devices";
+/**
+ * Plan 475 stage 5: the Terno calendar's records run on an engine of their own, under these sync_state, mirror and outbox
+ * scopes of the account's: their own cursor and queue, so Calendar turned off here suspends them (nothing pulled, pushed or
+ * seeded) without moving the mail engine's cursor past what they missed. `calendarMetaScope`: what the calendar's sync
+ * keeps of its own (the epoch its records are of, marks, conflicts).
+ */
+export const calendarScope = (acct: string) => `${acct}~cal`;
+export const calendarMetaScope = (acct: string) => `${acct}~calm`;
+const CAL_EPOCH_KEY = "epoch";
 /** sync_state's scope for what belongs to no one Terno account: the accounts this Mac is still leaving */
 const DEVICE_SCOPE = "~device";
 const LEAVING = "leaving:";
@@ -142,6 +151,22 @@ export interface DevicesHost {
    */
   away?(): boolean;
   log(level: "info" | "warn", message: string, extra?: unknown): void;
+  /** plan 475 stage 5: the Terno calendar's records (absent: none, as in the mail-only tests) */
+  calendar?: DevicesCalendar;
+}
+
+/** Plan 475 stage 5: what the Terno calendar's sync gives Devices, and hears from it. */
+export interface DevicesCalendar {
+  /** its kinds (`cal`, `calEvent`, `calAck`), never in the mail engine's registry */
+  registry: KindRegistry;
+  /** Settings → Calendar is on here (off: its engine doesn't run, and what it would pull or push waits) */
+  on(): Promise<boolean>;
+  /** its engine started (or null: stopped) */
+  running(engine: RecordsEngine | null): void;
+  /** the records it holds (refused by the server, or too large to send) */
+  held(records: readonly HeldRecord[]): void;
+  /** a pull of its engine finished */
+  pulled(): void;
 }
 
 export class DevicesService {
@@ -158,6 +183,8 @@ export class DevicesService {
   private readonly phone?: PhoneRegistration;
   private listener: RecordListener | null = null;
   private stopped = false;
+  /** plan 475 stage 5: the Terno calendar's engine, while the mail engine runs and Calendar is on here */
+  private calEngine: RecordsEngine | null = null;
   private listed: DevicesListResponse | null = null;
   private names = new Map<string, string>();
   private pairing: PairingView | null = null;
@@ -257,6 +284,26 @@ export class DevicesService {
 
   records(): RecordsEngine | null {
     return this.engine && !this.engine.stopped ? this.engine : null;
+  }
+
+  /** plan 475 stage 5: the Terno calendar's records engine while it runs; null otherwise */
+  calendarRecords(): RecordsEngine | null {
+    return this.calEngine && !this.calEngine.stopped ? this.calEngine : null;
+  }
+
+  /** plan 475 stage 5: the Terno account signed in here (the calendar's scopes are of it); null: none */
+  account(): string | null {
+    return this.acct;
+  }
+
+  /** plan 475 stage 5: the account's devices' install ids, as last listed (null: not listed yet) */
+  memberIds(): string[] | null {
+    return this.listed ? this.listed.devices.flatMap((d) => (d.installId ? [d.installId] : [])) : null;
+  }
+
+  /** plan 475 stage 5: Settings → Calendar was turned on or off here: the calendar's engine starts or stops with it */
+  calendarChanged(): Promise<void> {
+    return this.serial(() => this.startCalendar());
   }
 
   /**
@@ -474,6 +521,7 @@ export class DevicesService {
     if (asked.wake) this.wake();
     if (asked.knock) this.knock();
     this.records()?.changed();
+    this.calendarRecords()?.changed();
   }
 
   /**
@@ -483,6 +531,7 @@ export class DevicesService {
   wake(): void {
     if (this.behind()) return void (this.deferred.wake = true);
     void this.records()?.pull();
+    void this.calendarRecords()?.pull();
     // set up again elsewhere (a lost-or-stolen removal, G4): this Mac rejoins by itself, whatever `others` last said, once
     // its session is confirmed (the Codex review: never on cached access)
     void (this.rejoins() ? this.rejoin() : this.notJoinedYet() ? this.maybeJoin() : this.joiner.wake()).catch(() => {});
@@ -665,6 +714,7 @@ export class DevicesService {
       // this Mac's own record, when it isn't up yet (a device signed in by a code, its session had after a restart: A)
       void this.writeOwnRecord(access, local.epoch, keys).catch(() => {});
     } else if (!local.switches.syncSettings) this.stopEngine();
+    await this.startCalendar();
     return this.become("paired");
   }
 
@@ -759,35 +809,42 @@ export class DevicesService {
 
   // ───────────────────────────── the engine ─────────────────────────────
 
-  private makeEngine(access: ShareAccess, epoch: number, keys: ShareKeys): RecordsEngine {
+  /** `lane`: the Terno calendar's engine (plan 475 stage 5), on its own scope and kinds, account-wide records alone */
+  private makeEngine(access: ShareAccess, epoch: number, keys: ShareKeys, lane?: DevicesCalendar): RecordsEngine {
     const acct = access.accountId;
     const engine: RecordsEngine = new RecordsEngine({
-      acct,
+      acct: lane ? calendarScope(acct) : acct,
       installId: access.installId,
       epoch,
       keys,
       store: this.host.store.syncRecords,
-      registry: this.host.registry,
+      registry: lane?.registry ?? this.host.registry,
       time: this.time,
       transport: () => this.transport((meta) => this.checkEpoch(meta)),
       away: () => this.behind(),
-      heldAccounts: () => this.host.heldAccounts(),
+      heldAccounts: () => (lane ? Promise.resolve([]) : this.host.heldAccounts()),
       stopped: (failure) => void this.engineStopped(engine, failure),
-      homes: (homes) => this.host.homes?.(homes),
-      deviceSeen: (installId, value) => this.deviceSeen(installId, value),
-      renewMail: () => this.host.phoneChanged?.(true),
-      pushChanged: (invalidate) => {
-        if (this.engine !== engine || this.stopped) return;
-        if (invalidate) this.phone?.invalidate();
-        this.updateListener();
-        this.publish();
-      },
-      pulled: () => {
-        this.members = null;
-        this.membersGen++;
-        this.publish();
-        this.host.pulled?.();
-      },
+      ...(lane
+        ? { held: (records: readonly HeldRecord[]) => lane.held(records), pulled: () => lane.pulled() }
+        : {
+            homes: (homes: HomeView[]) => this.host.homes?.(homes),
+            deviceSeen: (installId: string, value: string) => this.deviceSeen(installId, value),
+            renewMail: () => this.host.phoneChanged?.(true),
+            pushChanged: (invalidate: boolean) => {
+              if (this.engine !== engine || this.stopped) return;
+              if (invalidate) this.phone?.invalidate();
+              this.updateListener();
+              this.publish();
+            },
+            pulled: () => {
+              this.members = null;
+              this.membersGen++;
+              this.publish();
+              this.host.pulled?.();
+              // another device's calendar records ride the same `seq`: the calendar's engine pulls when it's behind
+              if (engine === this.engine) this.calendarRecords()?.noteSeq(engine.seq);
+            },
+          }),
       now: () => this.host.now(),
       yieldTurn: () => this.host.yieldTurn(),
       budget: this.host.budget,
@@ -844,8 +901,40 @@ export class DevicesService {
   private stopEngine(): void {
     this.coldEngine = false;
     this.stopListening();
+    this.stopCalendar();
     this.engine?.stop();
     this.engine = null;
+  }
+
+  /**
+   * Plan 475 stage 5: the Terno calendar's engine runs while the mail engine does and Calendar is on here; otherwise it's
+   * stopped, its cursor and queue kept for when it runs again. Records of another epoch than the last it ran in are pulled
+   * from the start, and what the new epoch lacks goes up again (§4.4, as the mail engine's rejoin).
+   */
+  private async startCalendar(): Promise<void> {
+    const lane = this.host.calendar;
+    const access = this.access;
+    const main = this.records();
+    const epoch = this.local.epoch;
+    if (!lane || !access || !main || epoch === null || access.accountId !== this.acct || !(await lane.on())) return this.stopCalendar();
+    if (this.calendarRecords()) return;
+    const keys = await this.keyring.keys(access.accountId, epoch);
+    if (!keys || this.records() !== main) return this.stopCalendar();
+    const engine = this.makeEngine(access, epoch, keys, lane);
+    const meta = calendarMetaScope(access.accountId);
+    const had = await this.host.store.syncRecords.state.get(meta, CAL_EPOCH_KEY);
+    if (had !== null && had !== String(epoch)) await engine.rejoin();
+    if (had !== String(epoch)) await this.host.store.syncRecords.state.set(meta, [{ k: CAL_EPOCH_KEY, v: String(epoch) }]);
+    this.calEngine = engine;
+    lane.running(engine);
+    await engine.start();
+  }
+
+  private stopCalendar(): void {
+    if (!this.calEngine) return;
+    this.calEngine.stop();
+    this.calEngine = null;
+    this.host.calendar?.running(null);
   }
 
   /** a transport as the account signed in now (Pro needed for anything but the reads Devices makes) */
@@ -880,7 +969,9 @@ export class DevicesService {
   }
 
   private async engineStopped(engine: RecordsEngine, failure: ShareFailure): Promise<void> {
-    if (engine !== this.engine) return;
+    // the calendar's engine hears the same refusals about this Mac's standing as the mail engine
+    if (engine === this.calEngine) this.stopCalendar();
+    else if (engine !== this.engine) return;
     this.host.log("info", `records sync stopped (${failure.kind})`);
     return this.refusedWith(failure);
   }
@@ -1683,7 +1774,9 @@ export class DevicesService {
     this.engine = engine;
     await engine.writeLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
     await engine.start();
-    if (!engine.stopped) this.become("paired");
+    if (engine.stopped) return;
+    await this.startCalendar();
+    this.become("paired");
   }
 
   // ───────────────────────────── switches, restore ─────────────────────────────
@@ -1911,10 +2004,13 @@ export class DevicesService {
   }
 
   private async clearRows(acct: string): Promise<void> {
-    for (;;) {
-      const { more } = await this.host.store.syncRecords.clearAccount(acct, CLEAR_PAGE);
-      if (!more) break;
-      await this.host.yieldTurn();
+    // plan 475 stage 5: the calendar's records and what its sync keeps go with the account's
+    for (const scope of [acct, calendarScope(acct), calendarMetaScope(acct)]) {
+      for (;;) {
+        const { more } = await this.host.store.syncRecords.clearAccount(scope, CLEAR_PAGE);
+        if (!more) break;
+        await this.host.yieldTurn();
+      }
     }
   }
 

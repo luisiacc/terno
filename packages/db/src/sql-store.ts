@@ -6,8 +6,8 @@ import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno
 import { calendarStore } from "@terno/store";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { invitationRecords, sqlInvitationRows } from "./invitations";
-import { sameSender, sqlCalendarRows } from "./calendar";
-import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
+import { sqlCalendarRows } from "./calendar";
+import { sameSender, resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
 import { unsubscribeBodyParts, decodeBodyPart } from "@terno/store";

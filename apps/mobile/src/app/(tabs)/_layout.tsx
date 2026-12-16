@@ -33,7 +33,7 @@ export default function Tabs() {
   const boot = useBoot();
   const noAi = boot !== null && aiHidden(boot);
   // plan 475 stage 5: Calendar's tab only while Calendar is on, on this device
-  const calendarOn = useBoot()?.settings.calendarEnabled === true;
+  const calendarOn = boot?.settings.calendarEnabled === true;
   return (
     <NativeTabs
       tintColor={p.tab}

@@ -294,11 +294,11 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   c("pins", "thread_id", "threads"),
   c("invitation_events", "account_id", "accounts"),
   // a removed account leaves its Terno calendar, unbound, with its events (plan 475, Astra review #1)
-  { table: "route_evidence", "account_id", "accounts"),
+  c("route_evidence", "account_id", "accounts"),
   c("routes", "account_id", "accounts"),
   c("route_repairs", "account_id", "accounts"),
   c("route_rereads", "message_id", "messages"),
-  c("cal_calendars", column: "account_id", parent: "accounts", onDelete: "setNull" },
+  { table: "cal_calendars", column: "account_id", parent: "accounts", onDelete: "setNull" },
   c("cal_events", "calendar_id", "cal_calendars"),
   c("cal_instances", "event_id", "cal_events"),
   // (cal_events.source_message_id has no constraint here: the calendar's tables load on demand, so a message deleted

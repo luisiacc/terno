@@ -7,7 +7,8 @@ import { rootName } from "./keys";
 import { DEVICE_KIND, SEED_KIND } from "./kinds";
 import type { SignerPort } from "@terno/sync";
 import { FakeShare } from "./testing/fake-share";
-import { ACCOUNT, cleanup, codeShown, joinWithCode, macOn, memoryKind, noWebCryptoMlDsa, shareKeys, signingWorkers, until } from "./testing/fixtures";
+import { ACCOUNT, cleanup, codeShown, joinWithCode, macOn, memoryCalendar, memoryKind, noWebCryptoMlDsa, shareKeys, signingWorkers, until } from "./testing/fixtures";
+import { calendarMetaScope, calendarScope, type DevicesCalendar } from "./devices";
 
 afterEach(cleanup);
 afterEach(() => vi.restoreAllMocks());
@@ -25,7 +26,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { watchPhone?: WatchPhone; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}) {
+async function paired(nMore: { watchPhone?: WatchPhone; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}, calendars: { o?: DevicesCalendar; n?: DevicesCalendar } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -33,8 +34,8 @@ async function paired(nMore: { watchPhone?: WatchPhone; refreshSignsOut?: boolea
   const nSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   nSet.table.set("theme", "light");
   nSet.table.set("font", "SF");
-  const o = macOn(share, { install: "inst_oooooooo", name: "Studio", kinds: [oSet.adapter] });
-  const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", kinds: [nSet.adapter], ...nMore });
+  const o = macOn(share, { install: "inst_oooooooo", name: "Studio", kinds: [oSet.adapter], ...(calendars.o ? { calendar: calendars.o } : {}) });
+  const n = macOn(share, { install: "inst_nnnnnnnn", name: "Laptop", kinds: [nSet.adapter], ...nMore, ...(calendars.n ? { calendar: calendars.n } : {}) });
   await o.devices.start();
   await n.devices.start();
   share.before = async (route, body, installId) => {
@@ -1055,5 +1056,68 @@ describe("plan 348's code review: Devices", () => {
     await again.devices.state();
     expect(fSet.table.get("theme")).toBe("blue");
     expect(oSet.table.get("theme")).toBe("blue");
+  });
+});
+
+describe("plan 475 stage 5: the Terno calendar's records on an engine of their own", () => {
+  it("Codex revision 6: Calendar off here, an event changed on another device, on again with mail syncing all along: the change arrives", async () => {
+    const oCal = memoryCalendar();
+    const nCal = memoryCalendar({ on: false });
+    const { share, o, n, oSet, nSet } = await paired({}, { o: oCal.calendar, n: nCal.calendar });
+    // O's calendar runs beside its mail engine; N's doesn't while its Calendar is off
+    await until(() => oCal.state.engine, () => oCal.state);
+    expect(n.devices.calendarRecords()).toBeNull();
+    expect(nCal.state.engine).toBeNull();
+    // the other device changes an event, then a setting: N's mail engine pulls past both
+    await o.devices.calendarRecords()!.writeLocal("calEvent", "lunch", { value: { title: "Lunch" } });
+    await vi.waitFor(() => expect(share.ofKind("calEvent")).toHaveLength(1));
+    oSet.table.set("theme", "sepia");
+    await o.devices.records()!.writeLocal("set", "theme", { value: "sepia" });
+    await vi.waitFor(async () => expect(await o.store.syncRecords.outbox.count(ACCOUNT)).toBe(0));
+    n.devices.wake();
+    await vi.waitFor(() => expect(nSet.table.get("theme")).toBe("sepia"));
+    await n.devices.records()!.settled();
+    // nothing of the calendar reached N while off: no pull of its kinds, nothing applied, no cursor of its own
+    expect(nCal.table.size).toBe(0);
+    expect(share.calls.filter((c) => c.route === "records/pull" && c.installId === "inst_nnnnnnnn" && c.kinds?.includes("calEvent"))).toHaveLength(0);
+    // Calendar on: its engine starts from its own cursor and the change arrives
+    nCal.state.on = true;
+    await n.devices.calendarChanged();
+    expect(n.devices.calendarRecords()).not.toBeNull();
+    await vi.waitFor(() => expect(nCal.table.get("lunch")).toEqual({ title: "Lunch" }));
+    // …and the mail engine's kinds never pulled the calendar's, nor the calendar's engine the mail's
+    expect(share.calls.filter((c) => c.route === "records/pull" && c.kinds?.includes("calEvent") && c.kinds.includes("set"))).toHaveLength(0);
+  });
+
+  it("off again stops its engine and keeps its cursor and queue; a change made elsewhere meanwhile arrives when it's on, and a sign-out clears its scopes", async () => {
+    const oCal = memoryCalendar();
+    const nCal = memoryCalendar();
+    const { share, o, n } = await paired({}, { o: oCal.calendar, n: nCal.calendar });
+    await until(() => nCal.state.engine, () => nCal.state);
+    await o.devices.calendarRecords()!.writeLocal("calEvent", "a", { value: { title: "A" } });
+    n.devices.wake();
+    await vi.waitFor(() => expect(nCal.table.get("a")).toEqual({ title: "A" }));
+    nCal.state.on = false;
+    await n.devices.calendarChanged();
+    expect(n.devices.calendarRecords()).toBeNull();
+    expect(nCal.state.engine).toBeNull();
+    const cursor = await n.store.syncRecords.state.get(calendarScope(ACCOUNT), "cursor:");
+    expect(cursor).not.toBeNull();
+    await o.devices.calendarRecords()!.writeLocal("calEvent", "b", { value: { title: "B" } });
+    await vi.waitFor(() => expect(share.ofKind("calEvent")).toHaveLength(2));
+    n.devices.wake();
+    await n.devices.records()!.settled();
+    expect(nCal.table.has("b")).toBe(false);
+    nCal.state.on = true;
+    await n.devices.calendarChanged();
+    await vi.waitFor(() => expect(nCal.table.get("b")).toEqual({ title: "B" }));
+    // the epoch its records are of is kept beside them
+    expect(await n.store.syncRecords.state.get(calendarMetaScope(ACCOUNT), "epoch")).toBe("1");
+    n.signOut();
+    await n.devices.signedOut(ACCOUNT);
+    expect(nCal.state.engine).toBeNull();
+    await vi.waitFor(async () => expect(await n.store.syncRecords.state.all(calendarScope(ACCOUNT))).toEqual(new Map()));
+    expect(await n.store.syncRecords.state.all(calendarMetaScope(ACCOUNT))).toEqual(new Map());
+    expect(await n.store.syncRecords.listByKind(calendarScope(ACCOUNT), "calEvent", null, 10)).toEqual([]);
   });
 });
