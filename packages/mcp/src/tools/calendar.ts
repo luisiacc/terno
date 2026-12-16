@@ -8,6 +8,7 @@ import { CALENDAR_ALERTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDA
 import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal } from "@terno/calendar/wall";
 import { busyStretches, freeSlots, paddedRange, within } from "@terno/calendar/free";
 import { zoneTimeline } from "@terno/calendar/zone-time";
+import { zonedAt } from "@terno/calendar/zoned";
 import { z } from "zod";
 import { AgentMistake, answer, failure, localTime, timeZone, type Session } from "../session";
 import { needs } from "./organize";
@@ -59,16 +60,6 @@ export function instantOfTime(t: CalendarTime, zone: string): number {
   return timeline(t.kind === "zoned" ? t.zone : zone).instantOf(wall);
 }
 
-/**
- * An instant as a stored time in `zone`, to the minute. One its wall time can't name (in the hour the clocks go back,
- * which comes twice) is kept in UTC, so the instant given is the one saved (Astra's stage 4 review #10).
- */
-export function zonedAt(ms: number, zone: string): CalendarTime {
-  const at = Math.floor(ms / MINUTE_MS) * MINUTE_MS;
-  const tl = timeline(zone);
-  const wall = tl.wallAt(at);
-  return tl.instantOf(wall) === at ? { kind: "zoned", local: minuteLocal(wall), zone } : { kind: "zoned", local: minuteLocal(at), zone: "UTC" };
-}
 
 /** An instant as the same kind of time as `like`, in its zone (an end beside its start). */
 const timeLike = (like: CalendarTime, ms: number, zone: string): CalendarTime =>

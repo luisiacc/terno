@@ -6,12 +6,13 @@ import { localDay, type DatedRow } from "@terno/core";
 import type { ReaderItem } from "~/lib/reader-items";
 
 /**
- * The dated item a feed row's task or a reader line is, when it has a day: what "Add to calendar" offers (an ask, an alert
+ * The dated item a reader line (else a feed row's task) is, when it has a day: what "Add to calendar" offers (an ask, an alert
  * that named no day, a promise or a conversation waiting on you: none).
  */
 export function calendarItemOf(o: { task?: TodayTask | null; item?: ReaderItem | null }): number | null {
+  // a reader line in hand is what the palette acts on, never the feed's row behind it (Astra's review #2)
+  if (o.item) return o.item.source === "dated" && o.item.open && o.item.row.dated ? o.item.row.id : null;
   if (o.task?.kind === "dated") return o.task.item.dated ? o.task.item.id : null;
-  if (o.item?.source === "dated") return o.item.open && o.item.row.dated ? o.item.row.id : null;
   return null;
 }
 

@@ -110,15 +110,22 @@ test.describe("calendar", () => {
       await page.getByTestId("palette-input").fill("free times");
       await expect(page.getByRole("option", { selected: true })).toHaveAttribute("data-testid", "palette-draft-free-times");
       await page.keyboard.press("Enter");
-      await expect(page.getByTestId("palette-page")).toContainText("Free this week");
+      await expect(page.getByTestId("palette-page")).toContainText("Free in the next 7 days");
       const first = page.getByTestId("palette-free-0");
       await expect(first).toBeVisible();
       const text = (await first.innerText()).trim();
       await shot(page, "free-times");
       await axeBothModes(page, "[role=dialog]");
-      await first.click();
+      // a search narrows the rows: "All of these" goes, and Enter puts in only the one found (Astra's review #3)
+      await expect(page.getByTestId("palette-free-all")).toBeVisible();
+      const second = (await page.getByTestId("palette-free-1").innerText()).trim();
+      await page.getByTestId("palette-input").fill(text);
+      await expect(page.getByTestId("palette-free-all")).toHaveCount(0);
+      await expect(page.getByRole("option", { selected: true })).toHaveText(text);
+      await page.keyboard.press("Enter");
       await expect(page.getByTestId("palette-input")).toHaveCount(0);
       await expect(body).toContainText(`Could we meet ${text}`);
+      await expect(body).not.toContainText(second);
       await expect(body).toBeFocused();
       await page.keyboard.press("Escape");
       await openRow(page, 1);

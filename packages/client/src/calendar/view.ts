@@ -43,6 +43,9 @@ export function dayDate(dayMs: number): string {
   return `${String(d.getFullYear()).padStart(4, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** An instant in a zone as the editor stores it; the hour the clocks go back keeps the instant (in UTC). */
+export { zonedAt } from "@terno/calendar/zoned";
+
 /** A local instant as a wall time (`YYYY-MM-DDTHH:mm`), the editor's form. */
 export function wallOf(ms: number): string {
   const d = new Date(ms);
