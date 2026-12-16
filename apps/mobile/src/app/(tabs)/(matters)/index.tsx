@@ -8,9 +8,11 @@ import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useClient } from "../../../client-context";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
+import { useClearing } from "../../../lib/clearing";
 import { useSpace } from "../../../lib/space";
 import { checkForMail, usePull } from "../../../lib/use-pull";
 import { useRpc } from "../../../lib/use-rpc";
+import { useShown } from "../../../lib/use-shown";
 import { metrics, usePalette } from "../../../theme";
 import { Loading, Pill } from "../../../ui/kit";
 import { ConnectionLine } from "../../../ui/connection-line";
@@ -38,6 +40,7 @@ const ASK = { held: [], history: { through: null } };
  * Nothing needing you (plan 424): the desktop's clear sky in the lead's place, and with no item drawn under it, it and
  * what's left (the newsletters' row, the pills) sit in the middle of the screen. A pill opening rows there moves the group
  * to the top as one: the sky glides with the rows on their curve (`ROW_MOVE`) and the rows it opened fade in as it lands.
+ * Going clear while you watch (plan 477 §2), the sun comes up and the lead's sentence fades (`useClearing`).
  */
 export default function WhatMatters() {
   const p = usePalette();
@@ -73,6 +76,9 @@ export default function WhatMatters() {
   }, [list, comingOpen, earlierOpen, now, gone]);
   // read once an answer comes, as the desktop's (plan 222)
   const moments = useMemo(() => (list ? momentsOfList(list) : []), [list]);
+  // plan 477 §2: asked on every render, the first answer's too (before the early return below)
+  const inSight = useShown();
+  const rises = useClearing({ space, answer: list ?? null, clear: !!list && todayBadge(list.counts) === 0, shown: inSight });
   const title = (
     <>
       {/* the title beside you in the bar, no large title's band under it (owner, 2026-12-12) */}
@@ -139,13 +145,16 @@ export default function WhatMatters() {
                 <View style={centered ? styles.skyCentered : styles.sky}>
                   {/* leaving the middle (or coming back to it) it glides with the rows under it, never jumping ahead of them */}
                   <Animated.View layout={reduced ? undefined : ROW_MOVE}>
-                    <ClearSky moments={moments} />
+                    <ClearSky moments={moments} rises={rises} />
                   </Animated.View>
                 </View>
               ) : (
-                <Text accessibilityRole="summary" style={[type.subhead, styles.lead, { color: p.sentence }]}>
-                  {[lead.due, lead.waiting].filter(Boolean).join(" ")}
-                </Text>
+                // the sentence fades as the sky takes its place (plan 477 §2)
+                <Animated.View exiting={reduced ? undefined : ROW_OUT}>
+                  <Text accessibilityRole="summary" style={[type.subhead, styles.lead, { color: p.sentence }]}>
+                    {[lead.due, lead.waiting].filter(Boolean).join(" ")}
+                  </Text>
+                </Animated.View>
               )}
             </>
           }
