@@ -10,6 +10,7 @@ import type { CalendarEvent } from "@terno/calendar/model";
 import type { CalendarRecord, EventInput, EventRecord, MailStore } from "@terno/store";
 import { GoogleCalendarError, googleCalendarApi, type GoogleCalendarApi } from "./google-api";
 import type { RemoteAdapter } from "./remote";
+import { pushGoogle } from "./google-push";
 import { writeSeries } from "./family";
 import { importInput } from "./transfer";
 import { instantOf } from "./times";
@@ -26,6 +27,11 @@ export interface GoogleSyncHost {
    * Google rewrites is never extended or edited halfway. Network reads never run inside it.
    */
   write<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * Whether a change made here to these rows (or a delete of this provider event) still waits to be sent (outbox.ts):
+   * the read leaves them as they are, and keeps its place so it reads that change again once they're sent.
+   */
+  held?(rows: readonly Pick<EventRecord, "id">[], calendarId: number, remoteId: string | null): Promise<boolean>;
 }
 
 /** Calendar list pages read at most (250 each): far beyond anyone's list, and never a loop. */
@@ -153,6 +159,13 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
   let defaults = state.defaultReminders ?? [];
   let changed = 0;
   let pages = 0;
+  /** a family left as it is (a change of its own waits to be sent): the token isn't moved past what it skipped */
+  let skipped = false;
+  const held = async (rows: readonly Pick<EventRecord, "id">[], remoteId: string | null) => {
+    if (!(await host.held?.(rows, cal.id, remoteId))) return false;
+    skipped = true;
+    return true;
+  };
   /** changed occurrences whose series isn't here yet (pages come in no documented order), by the series' Google id */
   const waiting = new Map<string, GoogleEvent[]>();
 
@@ -173,6 +186,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
           const row = await store.eventByRemote(cal.id, id);
           if (!row) return 0;
           const family = await store.eventsByUid(cal.id, row.uid);
+          if (await held(family, id)) return 0;
           await store.writeEvents([], family.map((e) => e.id));
           return family.length;
         });
@@ -199,6 +213,11 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
   /** A series (or single event) and the changed occurrences read with it, written over what's stored of it. */
   const writeFamily = async (e: CalendarEvent, g: GoogleEvent, own: readonly GoogleEvent[]): Promise<number> => {
     const stored = await store.eventsByUid(cal.id, e.uid);
+    if (await held(stored, g.id ?? null)) {
+      seen?.add(g.id!);
+      for (const o of own) seen?.add(o.id!);
+      return 0;
+    }
     const master = inputOf(e, g, cal, zone, stored, host);
     if (!master || instantOf(master.start) === null) return 0;
     seen?.add(g.id!);
@@ -221,6 +240,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
 
   const writeOccurrences = async (uid: string, own: readonly GoogleEvent[]): Promise<number> => {
     const stored = await store.eventsByUid(cal.id, uid);
+    if (await held(stored, null)) return 0;
     const overrides = occurrenceInputs(uid, own, stored);
     if (!overrides.length) return 0;
     await writeSeries(host.store, null, overrides, stored, host.now());
@@ -263,6 +283,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
       if (!e) continue;
       changed += await host.write(async () => {
         const stored = await store.eventsByUid(cal.id, e.uid);
+        if (await held(stored, o.id ?? null)) return 0;
         const input = inputOf(e, o, cal, zone, stored, host);
         if (!input) return 0;
         seen?.add(o.id!);
@@ -276,11 +297,13 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
   changed += await host.write(async () => {
     let gone: number[] = [];
     if (full && swept) {
-      gone = (await store.eventKeys(cal.id)).filter((k) => k.remoteId !== null && !swept.has(k.remoteId)).map((k) => k.id);
+      for (const k of await store.eventKeys(cal.id)) if (k.remoteId !== null && !swept.has(k.remoteId) && !(await held([k], null))) gone.push(k.id);
       if (gone.length) await store.writeEvents([], gone);
     }
     const fresh = await store.calendar(cal.id);
-    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, syncToken: nextSyncToken, defaultReminders: defaults }, ...(zone !== cal.zone && { zone }), now: host.now() });
+    // a family skipped keeps the token where it was: what it skipped is read again next time
+    const syncToken = skipped ? (state.syncToken ?? null) : nextSyncToken;
+    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, syncToken, defaultReminders: defaults }, ...(zone !== cal.zone && { zone }), now: host.now() });
     return gone.length;
   });
   return { changed, full, more: false };
@@ -306,6 +329,9 @@ export function googleAdapter(fetch: typeof globalThis.fetch, root?: string): Re
       }
       return { changed, more };
     },
+    push(host, accountId, tokens, outbox, signal) {
+      return pushGoogle(host, accountId, googleCalendarApi({ fetch, tokens, root, now: () => host.now() }), outbox, signal);
+    },
     failure(error) {
       if (!(error instanceof GoogleCalendarError)) return { kind: "other" };
       switch (error.failure) {
@@ -316,4 +342,20 @@ export function googleAdapter(fetch: typeof globalThis.fetch, root?: string): Re
       }
     },
   };
+}
+
+/**
+ * One of Google's events as Google answered a write (remote.ts's push): written over what's stored of it, as a sync
+ * would write it, a series' changed occurrences kept. `uid`: the family it belongs to here (an occurrence's series, or
+ * an event made here whose UID Google renamed). The caller runs it inside `host.write`.
+ */
+export async function adoptGoogleEvent(host: GoogleSyncHost, cal: CalendarRecord, g: GoogleEvent, uid?: string): Promise<void> {
+  const zone = cal.zone ?? "UTC";
+  const e = eventFromGoogle(uid ? { ...g, iCalUID: uid } : g, { calendarId: String(cal.id), calendarZone: zone, defaultReminders: syncOf(cal).defaultReminders ?? [] });
+  if (!e) return;
+  const stored = await host.store.calendar.eventsByUid(cal.id, e.uid);
+  const input = g.status === "cancelled" && e.recurrenceId ? cancelledInput(e, e.uid, cal, zone, stored, host) : inputOf(e, g, cal, zone, stored, host);
+  if (!input) return;
+  if (e.recurrenceId) await writeSeries(host.store, null, [input], stored, host.now());
+  else await writeSeries(host.store, input, [], stored, host.now());
 }

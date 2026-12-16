@@ -117,6 +117,8 @@ export interface CalendarEventView {
   sourceMessageId: number | null;
   sourceThreadId: number | null;
   writable: boolean;
+  /** stages 2–3: changed in its provider's calendar since this edit was made here: Keep mine or Use theirs */
+  conflict: boolean;
 }
 
 /** What the editor saves. */

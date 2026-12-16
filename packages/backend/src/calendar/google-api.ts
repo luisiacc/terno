@@ -138,6 +138,11 @@ export interface GoogleCalendarApi {
    */
   events(calendarId: string, o: { syncToken?: string | null; pageToken?: string | null; signal?: AbortSignal }): Promise<EventsPage>;
   event(calendarId: string, eventId: string, signal?: AbortSignal): Promise<GoogleEvent>;
+  /**
+   * A series' occurrences between two instants (events.instances), each with its own id, etag and `originalStartTime`:
+   * how one occurrence is found to change it on its own. Bounded to one page (the window is a day or two).
+   */
+  instances(calendarId: string, eventId: string, o: { fromMs: number; toMs: number; signal?: AbortSignal }): Promise<GoogleEvent[]>;
   insert(calendarId: string, body: GoogleEvent & { id: string }, sendUpdates: SendUpdates, signal?: AbortSignal): Promise<GoogleEvent>;
   /** a change under the etag read: a 412 throws `conflict` (it changed elsewhere since) */
   patch(calendarId: string, eventId: string, body: GoogleEvent, etag: string | null, sendUpdates: SendUpdates, signal?: AbortSignal): Promise<GoogleEvent>;
@@ -209,6 +214,13 @@ export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens
     },
     event(calendarId, eventId, signal) {
       return call<GoogleEvent>("GET", ev(calendarId, eventId), { signal });
+    },
+    async instances(calendarId, eventId, q) {
+      const r = await call<Record<string, unknown>>("GET", `${ev(calendarId, eventId)}/instances`, {
+        query: { timeMin: new Date(q.fromMs).toISOString(), timeMax: new Date(q.toMs).toISOString(), maxResults: "50", showDeleted: "true" },
+        signal: q.signal,
+      });
+      return list<GoogleEvent>(r.items);
     },
     insert(calendarId, body, sendUpdates, signal) {
       // an insert names its event by `id` or `iCalUID`, never both (events.insert's rule): Terno's id, for retries
