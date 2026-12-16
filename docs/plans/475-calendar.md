@@ -264,6 +264,25 @@ A second Astra pass over the fixes returned 12 findings; 11 are fixed, each with
 11. **A sparse minute- or hour-level rule could stop short** (the step budget ends a walk that found nothing new, and the series reads as finished). Not fixed: real calendars don't send such rules, and the fix means persisting the expander's cursor in the event's detail. Recorded as a known limit; revisit if a provider ever sends one.
 12. **A reader dwell that ended under Calendar was dropped.** It waits, and starts over when Mail shows (if its conversation is still open).
 
+## Revisions after the Astra review, round 3 (2026-12-16)
+
+A third Astra pass, over the invitation and Add to Calendar work, returned 12 findings. All 12 are fixed, each with a test that fails without it (`calendar/scheduling.test.ts` for the plans, `invitations.test.ts` end to end). What an invitation does to the calendar is now a pure plan over the stored rows (`calendar/scheduling.ts`), and the service only writes it.
+
+1. **Reading an invitation again overwrote the user's edits and brought deleted events back.** Each row an invitation wrote keeps the revision it applied (SEQUENCE, then DTSTAMP) in its detail. Read again at the same revision, only that component's answer may change. A deleted family is remembered by UID and revision (the latest 500), so only a newer revision makes it again.
+2. **Another organizer's mail could rewrite an event.** A stored family is touched only by mail from its own organizer. Only cards you're invited to, open or cancelled, reach the calendar.
+3. **An older revision, or a cancellation read before its request, could win.** Each component is compared with its stored revision and an older one is skipped. Only cards still current reach the calendar, and a cancellation never makes an event.
+4. **A cancellation without DTSTART did nothing.** RFC 5546 doesn't ask a cancelled occurrence for its times, so it is read by its RECURRENCE-ID.
+5. **A series' cancellation left its moved occurrences showing.** A whole cancellation cancels every row of the family.
+6. **Invitation cards waited behind calendar imports.** The calendar follows on its own queue (at most 8 conversations waiting), and a card never waits for it.
+7. **A write queued before Calendar went off still happened.** The service checks Calendar is on inside its write queue.
+8. **One occurrence's answer became the whole series'.** Each component keeps its own answer. A newer revision asks again only the components it changes.
+9. **Add to Calendar erased the user's notes, alerts and answer, and a cancellation's file added the event.** The user's fields are kept over the file's copy, and a `METHOD:CANCEL` file cancels what it names.
+10. **A failed change of answer marked the event unanswered.** The answer that went still stands. Only a first answer that never went leaves it unanswered.
+11. **The user's stored detail could hide the organizer's new EXDATEs.** Only notes and alerts are kept from the stored row. Everything else is the organizer's.
+12. **A calendar file was decoded in one go, under a limit that didn't match the reader's.** It decodes in attachment-sized slices, yielding between them, and both limits are 1 MiB.
+
+Known limit, unchanged: a file imported from Settings is still parsed in one step. Its size cap keeps that within a frame or two, and moving the parse onto the slicer belongs with stage 2's sync work.
+
 ## Stage 1 as built (2026-12-16)
 
 - **Accepted invitations on plain IMAP accounts** (`Invitations.followInCalendar` → `CalendarService.fromInvitation`). Accepted or maybe puts the event in the account's Terno calendar, linked to its email. A later revision moves it and sets it back to "needs an answer" unless that revision is answered too. A cancellation cancels it, and a decline marks it. An answer whose send failed leaves it unanswered and never makes one. Trash, Spam, your own copies and accounts that answer through Google's or Microsoft's calendars write nothing. Two changes from revision 9:
