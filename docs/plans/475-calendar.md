@@ -772,3 +772,61 @@ The Terno calendar (`source === "local"`) and its events follow the user between
 4. **A conflict can be answered only while syncing runs.** While it is off, the banner is hidden (the conflict is kept), and a direct resolve is refused with `calendar.deviceConflict.paused`.
 5. **An invitation sent from a Terno event shows its delivery state only on the sending device.** The outbox op ids in `detail.sent` are local.
 6. **Not done yet:** the UI rating (plan 158) for the banner and the held row, and the Codex review of stage 5.
+
+
+## Revisions after the Astra review of stage 5's phone tab (2026-12-16)
+
+Astra reviewed the phone Calendar tab and the editing logic it shares with the desktop, and reproduced several findings with probes in memory. Each was checked against the code first; all twelve held. Each fix has a test that fails without it (mutation-checked).
+
+**The shared editing logic** (`client/calendar/editing.ts`, so the desktop's inspector too):
+
+1. **A whole series could be deleted unasked.** An event opened as one, then made repeating on another device, was deleted whole by a plain Delete. Now:
+   - A read again (the calendars changed) works out the event's place in a series again. One made repeating asks Only this one or All, on the occurrence that was open, found by its time (`calendar.range` near it). One that stopped repeating no longer asks.
+   - The backend refuses a change or delete of a series that names no scope (`STALE`, `calendar.refused.whichOccurrences`). The editor reads the event again after a refused save or delete, so trying again asks.
+   - Every client already names a scope for a series: the editor asks, and the agents' tools require one. One Google test saved a series without a scope and now says `all`, as the editor does.
+   - `instantOfTime` moved from the agents' tools to `@terno/calendar/zoned`, so both use it.
+5. **Undo could close another event.** An Undo now closes only the opening its change was made in. Deleting A, opening B and pressing A's Undo leaves B and what was typed there, even when the Undo is refused as too old.
+6. **A read-only event could trap the sheet.** Its stored title ended in a space, so it looked unsaved. Now both sides are compared with the title trimmed. An event Terno can't change also holds nothing to save: it closes without trying a save the backend would refuse. (`state.test.ts`'s event fixture now says `writable: true`, as the backend does.)
+11. **An all-day event moved over a change of the clocks lost a day.** A start moved now shifts the end by days and minutes as written, counted at UTC, never by time elapsed on this device's clock (`movedStart`, and `endBeforeStart` likewise). The pickers keep `wallMs`, on this device's clock.
+
+**The backend and Hermes:**
+
+7. **Telling guests of a cancellation crashed on the phone.** `inviteWhen` called `formatRange`, which Hermes doesn't have. The guarded formatter moved to `@terno/calendar/span` (`formatSpan`), and the backend and the client's `calendar/format` both use it. The test removes `formatRange` and cancels a timed and an all-day event.
+
+**Alerts handed to the phone's system** (`service.ts`, `host/calendar-alerts.ts`). What was handed is now kept as ids with their moments (`calendar.handedAlerts`, `[id, at][]`, at most 64), never as one moment that reached ahead:
+
+3. **Coming back could lose an alert.** It took iOS's pending alerts away before the mailbox had opened, and the backend then counted everything up to its own clock as shown. Now:
+   - `back` waits for the backend before taking anything away. Until then iOS keeps what it holds.
+   - It then tells `calendar.takeBack` which alerts were still pending and when that was read.
+   - Only an alert that was handed, came due by then, and wasn't pending counts as shown. The rest are said here.
+   - With the sample mail open, iOS keeps them.
+4. **Leaving could lose an alert.** The hand-off read the clock twice, and an alert due between the two reads was neither said nor handed. Now one reading of the clock serves both what is said and what is handed.
+8. **An event made or moved after the hand-off could lose its alert.** The backend no longer holds back anything it didn't hand over:
+   - An alert it wasn't handed (an event a check behind other apps brought in or moved) is said at the backend's next look.
+   - While the app is away, a change to the calendar hands the alerts off again. Changes that arrive together trigger one hand-off. Coming back stops this.
+   - `handOff` clears the previous set: until `handed`, every alert is the backend's, so a failed post means an alert said twice at worst.
+   - The RPCs changed shape: `handOff` returns `{ alerts }`, `handed` takes `{ alerts: {id, at}[] }`, `takeBack` takes `{ at, pending }`. Only the phone calls them.
+
+**The phone tab:**
+
+2. **Swiping crashed.** `swipeStep` was called from a UI-thread worklet but wasn't one. It's now a worklet, and the test runs the worklets Babel plugin on `lib/calendar.ts`, as the build does.
+9. **Another space's events stayed on screen.** They now go at once when the space changes, along with a selection among them, never left while the new space reads or after that read fails. The fix is `rescoped` in the shared engine, used by the phone's `setScope` and by the desktop's space change.
+10. **The event sheet offered calendars outside the space.** Its Calendar now offers only the calendars Terno can change in the space's accounts, and those of no account (`choosableCalendars`), as the desktop's inspector does.
+12. **The tab kept running in the background.**
+    - It now runs only while it's shown with the app on the screen (`useShown`), and so do its midnight and minute timers.
+    - Day's now line stops ticking once the day shown isn't today: one timeout to the next minute, or to midnight at the latest, then none.
+    - The hooks are in `lib/calendar-shown.ts`, with a jsdom test.
+
+**Also:** the phone's worker bundles were built again, because the catalog has a new string.
+
+**Tests run:**
+- Unit tests: `client/calendar`, `web/src/calendar`, `backend/src/calendar`, `backend/sync/kinds/calendar`, `backend/invitations`, `mcp/calendar`, `packages/calendar`, `mobile/src/lib`, `mobile/src/host`, and the worker-bundle check. All 1,310 pass in the last run.
+- Typecheck: core, client, backend, calendar, mcp, i18n, web and mobile.
+- oxlint on every changed file.
+- `i18n/scan.test.ts` fails only on `apps/site/src/copy/en.ts` strings, which this series didn't touch.
+
+**Open:**
+- Not run in a simulator, as the brief said. The swipe, the background behaviour and the alerts on a device are unchecked.
+- Not run: the desktop's e2e (`calendar.spec.ts`), a Codex review of this series, and the UI rating.
+- Switching to the sample mail cancels every pending notification (`port.cancel()`, plan 381). The backend still counts the alerts it handed as iOS's, so an alert that comes due while the sample mail is open goes unsaid. This was the case before this series.
+- A handed alert whose event moved still shows at its old moment on iOS until the next hand-off, which follows the change while the app is away. The backend says the new one.
