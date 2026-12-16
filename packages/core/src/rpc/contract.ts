@@ -13,6 +13,7 @@ import { INBOX_PARTS, type InboxPartsResult } from "../inbox-parts";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
 import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpaceMoved, type SpacesSnapshot } from "../spaces";
+import { CALENDAR_ALERTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX } from "../calendar";
 
 /** plan 443: accounts kept in view while the sidebar's Accounts is collapsed (far more than anyone connects) */
 export const SIDEBAR_PINNED_MAX = 200;
@@ -85,6 +86,34 @@ import {
 } from "../types";
 
 const id = z.number().int().positive();
+
+// plan 475: a time as written (a region's wall time, a floating one, a date), and what the event editor saves
+const calendarLocal = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/);
+const calendarTimeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("zoned"), local: calendarLocal, zone: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal("floating"), local: calendarLocal }),
+  z.object({ kind: z.literal("date"), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+]);
+const calendarRepeatSchema = z.object({
+  freq: z.enum(["daily", "weekly", "monthly", "yearly"]),
+  interval: z.number().int().min(1).max(999),
+  weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  count: z.number().int().min(1).max(9999).optional(),
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+const calendarDraftSchema = z.object({
+  calendarId: id,
+  title: z.string().max(CALENDAR_TITLE_MAX),
+  location: z.string().max(1000).nullable().optional(),
+  notes: z.string().max(CALENDAR_NOTES_MAX).nullable().optional(),
+  start: calendarTimeSchema,
+  end: calendarTimeSchema,
+  allDay: z.boolean(),
+  repeat: calendarRepeatSchema.nullable().optional(),
+  alerts: z.array(z.number().int().min(0).max(40_320)).max(CALENDAR_ALERTS_MAX).optional(),
+  busy: z.boolean().optional(),
+  sourceMessageId: id.nullable().optional(),
+});
 /** plan 249: a dated item's id, or (negative) one the user's words brought */
 const datedId = z.number().int().refine((n) => n !== 0);
 /** plan 210: a history line's key (`HistoryKey`) */
@@ -1298,6 +1327,23 @@ export const contract = {
   /** the account's signature as its provider keeps it, with its pictures (Gmail only); null: it has none */
   "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id, sendAs: senderRef.optional() }), { timeoutMs: 120_000 }),
 
+  /** plan 475: the calendars and whether Calendar is on (off: an empty list) */
+  "calendar.state": m<import("../calendar").CalendarState>()(z.object({})),
+  /** plan 475: the instances overlapping [fromMs, toMs), from the visible calendars or those given */
+  "calendar.range": m<import("../calendar").CalendarInstance[]>()(z.object({ fromMs: z.number().int(), toMs: z.number().int(), calendarIds: z.array(id).max(200).optional() }).refine((r) => r.toMs > r.fromMs && r.toMs - r.fromMs <= CALENDAR_RANGE_MAX_MS)),
+  /** plan 475: one event as the editor shows it (an occurrence's key: that occurrence of a series) */
+  "calendar.event": m<import("../calendar").CalendarEventView | null>()(z.object({ id, occurrenceKey: z.string().max(64).optional() })),
+  /** plan 475: makes an event, or changes one (a series: this occurrence or all of them) */
+  "calendar.save": m<import("../calendar").CalendarEventView>()(z.object({ id: id.optional(), occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional(), draft: calendarDraftSchema })),
+  /** plan 475: deletes an event (a series: this occurrence or all of them) */
+  "calendar.delete": m<void>()(z.object({ id, occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional() })),
+  /** plan 475: a calendar's name, color or whether it shows */
+  "calendar.updateCalendar": m<import("../calendar").CalendarInfo>()(z.object({ id, name: z.string().trim().min(1).max(200).optional(), color: z.string().max(32).nullable().optional(), visible: z.boolean().optional() })),
+  /** plan 475: an .ics file's events added to a calendar (bounded); what was added and skipped */
+  "calendar.import": m<{ added: number; skipped: number }>()(z.object({ calendarId: id, ics: z.string().max(5 * 1024 * 1024) }), { timeoutMs: 60_000 }),
+  /** plan 475: an event as an .ics file */
+  "calendar.export": m<{ filename: string; ics: string }>()(z.object({ id })),
+
   /** plan 464: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),
   /** plan 464: answers one by iTIP email, only as the card showed it (STALE when it changed); the card as it is now */
@@ -2293,6 +2339,8 @@ export interface Events {
   shownSenders: { senders: ShownSender[] };
   /** plan 278: your word on who is a person, newest first (every window's menus and Settings) */
   personRules: { rules: PersonRule[] };
+  /** plan 475: the calendars or their events changed (Calendar on): what's shown reads its range again */
+  calendar: import("../calendar").CalendarState;
   /** plan 234: the learned-filter offers may have changed (an action of the user's kept, an offer answered, a learned filter deleted): never MCP */
   learningChanged: Record<string, never>;
   /** plan 282: something was put away, or the Inbox's line was seen in a window: never MCP */

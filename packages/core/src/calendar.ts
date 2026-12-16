@@ -1,0 +1,117 @@
+// Plan 475: the calendar as the renderer, the phone and agents see it over RPC. The backend's own records are the
+// store's (`@terno/store` calendar); these are what crosses the boundary.
+
+/** A time as written: a wall time in a region, a floating wall time (the device's zone), or a date (all-day). */
+export type CalendarTime = { kind: "zoned"; local: string; zone: string } | { kind: "floating"; local: string } | { kind: "date"; date: string };
+
+export type CalendarSourceKind = "local" | "google" | "graph" | "unknown";
+
+export interface CalendarInfo {
+  id: number;
+  /** the account it belongs to (null: the Terno calendar of no account) */
+  accountId: number | null;
+  source: CalendarSourceKind;
+  name: string;
+  /** one of the palette's category colors (CategoryColor), null: the account's */
+  color: string | null;
+  visible: boolean;
+  primary: boolean;
+  /** events can be made and changed here */
+  writable: boolean;
+}
+
+export type CalendarEventStatus = "confirmed" | "tentative" | "cancelled" | "unknown";
+export type CalendarAnswer = "accepted" | "tentative" | "declined" | "needsAction" | "unknown";
+
+/** One occurrence in a range: what the grid and List paint. All-day instances are dates read at UTC midnight. */
+export interface CalendarInstance {
+  eventId: number;
+  occurrenceKey: string;
+  calendarId: number;
+  startMs: number;
+  endMs: number;
+  allDay: boolean;
+  title: string;
+  location: string | null;
+  status: CalendarEventStatus;
+  myAnswer: CalendarAnswer | null;
+  busy: boolean;
+  recurring: boolean;
+}
+
+/** How an event repeats, as the editor offers it (anything else round-trips as `rrule` text and reads "Custom"). */
+export interface CalendarRepeat {
+  freq: "daily" | "weekly" | "monthly" | "yearly";
+  interval: number;
+  /** weekly: the weekdays, 0 Sunday … 6 Saturday */
+  weekdays?: number[];
+  /** ends after this many, or on this date (YYYY-MM-DD), or never */
+  count?: number;
+  until?: string;
+}
+
+export interface CalendarAttendee {
+  email: string;
+  name: string | null;
+  answer: CalendarAnswer;
+}
+
+export interface CalendarEventView {
+  id: number;
+  calendarId: number;
+  uid: string;
+  /** "" a single event or a series; else this is one occurrence changed on its own */
+  recurrenceId: string;
+  title: string;
+  location: string | null;
+  notes: string | null;
+  start: CalendarTime;
+  end: CalendarTime;
+  allDay: boolean;
+  /** the series' repeat as the editor shows it; null: doesn't repeat, or a rule it can't show (`rrule` set) */
+  repeat: CalendarRepeat | null;
+  rrule: string | null;
+  status: CalendarEventStatus;
+  myAnswer: CalendarAnswer | null;
+  busy: boolean;
+  organizer: string | null;
+  attendees: CalendarAttendee[];
+  /** minutes before the start an alert shows */
+  alerts: number[];
+  /** the email it was made from, when it still exists */
+  sourceMessageId: number | null;
+  sourceThreadId: number | null;
+  writable: boolean;
+}
+
+/** What the editor saves. */
+export interface CalendarEventDraft {
+  calendarId: number;
+  title: string;
+  location?: string | null;
+  notes?: string | null;
+  start: CalendarTime;
+  end: CalendarTime;
+  allDay: boolean;
+  repeat?: CalendarRepeat | null;
+  alerts?: number[];
+  busy?: boolean;
+  sourceMessageId?: number | null;
+}
+
+/** Which occurrences a change to a repeating event reaches. */
+export type CalendarScope = "this" | "all";
+
+export interface CalendarState {
+  enabled: boolean;
+  calendars: CalendarInfo[];
+  /** bumps on every change: a view reads its range again */
+  revision: number;
+}
+
+/** Limits the editor and the backend share. */
+export const CALENDAR_TITLE_MAX = 1000;
+export const CALENDAR_NOTES_MAX = 20_000;
+export const CALENDAR_ALERTS_MAX = 5;
+/** the widest range one read takes (a month view with its edges is ~6 weeks; List reads ahead in pages) */
+export const CALENDAR_RANGE_MAX_MS = 400 * 86_400_000;
