@@ -125,6 +125,12 @@ function EventForm({ calendar, state }: { calendar: PhoneCalendar; state: Editin
             <Pill label={t("calendar.conflict.theirs", { provider })} onPress={() => void edit.resolveConflict(event.id, "theirs")} />
           </Question>
         )}
+        {event?.deviceConflict && (
+          <Question text={t(`calendar.deviceConflict.${event.deviceConflict}`)}>
+            <Pill label={t("calendar.deviceConflict.mine")} onPress={() => void edit.resolveConflict(event.id, "mine")} />
+            <Pill label={t("calendar.deviceConflict.theirs")} onPress={() => void edit.resolveConflict(event.id, "theirs")} />
+          </Question>
+        )}
         {reason && <Text style={[type.footnote, styles.reason, { color: p.ink2 }]}>{reason}</Text>}
         <Section>
           <TextInput

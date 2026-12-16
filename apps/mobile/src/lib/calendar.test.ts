@@ -111,6 +111,7 @@ describe("the phone's Calendar (plan 475 stage 5)", () => {
     const google = cal(1, { source: "google" });
     expect(readonlyReason({ writable: true, calendarId: 1 }, [google])).toBeNull();
     expect(readonlyReason({ writable: false, calendarId: 1 }, [google])).toBe("This event has guests, so it’s changed in Google Calendar.");
+    expect(readonlyReason({ writable: false, calendarId: 1, meeting: true }, [google])).toBe("This is an online meeting, so it’s changed in Google Calendar, which keeps its joining details.");
     expect(readonlyReason({ writable: false, calendarId: 1 }, [cal(1, { source: "graph" })])).toBe("This event has guests, so it’s changed in Outlook.");
     expect(readonlyReason({ writable: false, calendarId: 1 }, [cal(1, { source: "google", writable: false })])).toBe("This calendar can’t be changed from Terno.");
     expect(readonlyReason({ writable: false, calendarId: 1 }, [cal(1)])).toBe("This calendar can’t be changed from Terno.");

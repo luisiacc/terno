@@ -105,11 +105,12 @@ export function providerName(calendar: Pick<CalendarInfo, "source"> | undefined)
  * Why an event can't be changed here, in the desktop's words: a provider's event with guests (or someone else's) is
  * changed in its own calendar; anything else in a calendar Terno can't change says so. Null when it can be changed.
  */
-export function readonlyReason(event: Pick<CalendarEventView, "writable" | "calendarId">, calendars: readonly CalendarInfo[]): string | null {
+export function readonlyReason(event: Pick<CalendarEventView, "writable" | "calendarId" | "meeting">, calendars: readonly CalendarInfo[]): string | null {
   if (event.writable) return null;
   const home = calendars.find((c) => c.id === event.calendarId);
   const provider = providerName(home);
-  return home?.writable && provider ? t("calendar.providerReadonly", { provider }) : t("calendar.refused.readonly");
+  // (an online meeting: its joining details are the provider's to keep)
+  return home?.writable && provider ? t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider }) : t("calendar.refused.readonly");
 }
 
 /** How far a finger goes sideways before a swipe turns the strip or the day (a flick needs less) */
