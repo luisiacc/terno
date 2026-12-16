@@ -11,6 +11,7 @@ import {
   isCalendarPart,
   parseInvitation,
   PARTSTAT_OF,
+  recurrenceInstant,
   shownEvent,
   stampMs,
   type AttachmentInfo,
@@ -50,6 +51,12 @@ export interface InvitationsHost {
     reply(p: { accountId: number; ics: string; from: string }): Promise<void>;
     /** stage 2: an invitation read on an account whose calendar is connected: its calendar now (nothing if it isn't) */
     kick?(accountId: number): void;
+    /** §6.1: the account's invitations are answered in its connected calendar (Google's) */
+    answering?(accountId: number): Promise<boolean>;
+    /** and what its copy there says was answered (null: no copy yet, or no answer) */
+    answerOf?(accountId: number, uid: string, occurrenceMs: number | null): Promise<InvitationAnswer | null>;
+    /** answers there (the calendar tells the organizer); throws what went wrong in plain words */
+    answer?(accountId: number, a: { uid: string; occurrenceMs: number | null; you: string; answer: InvitationAnswer }): Promise<void>;
   };
   log?(level: "warn", message: string, detail?: unknown): void;
 }
@@ -114,6 +121,16 @@ export class Invitations {
       if (view.answer === p.answer && view.delivery !== null && view.delivery !== "failed") return view;
       const event = shownEvent(invitation)!;
       const attendee = event.attendees.find((a) => a.email === view.you?.toLowerCase())!;
+      if (view.route !== "email") {
+        // plan 475 §6.1: answered in the account's connected calendar, which tells the organizer (no email from here)
+        const calendar = this.host.calendar;
+        if (!calendar?.answer) throw new RpcError("BAD_REQUEST", refusal(view));
+        const occurrenceMs = event.recurrenceId === null ? null : recurrenceInstant(event, invitation.zones);
+        if (event.recurrenceId !== null && occurrenceMs === null) throw new RpcError("BAD_REQUEST", L("invitation.refused.cantAnswer"));
+        await calendar.answer(message.accountId, { uid: invitation.uid, occurrenceMs, you: view.you!, answer: p.answer });
+        const after = (await this.load(p.threadId)).find((l) => l.view.messageId === p.messageId);
+        return after?.view ?? view;
+      }
       const record = (await this.host.store.invitations.get(message.accountId, [{ uid: invitation.uid, recurrenceId: event.recurrenceId ?? "" }]))[0] ?? null;
       try {
         await this.send(message, invitation, event, attendee, p.answer, view, record);
@@ -215,12 +232,15 @@ export class Invitations {
     const byAccount = new Map<number, typeof parsed>(seen.map((x) => [x.accountId, []]));
     for (const p of parsed) byAccount.get(p.message.accountId)!.push(p);
     const records = new Map<string, InvitationRecord>();
-    const routes = new Map<number, { email: string; route: ReturnType<typeof answerRoute> }>();
+    const routes = new Map<number, { email: string; route: ReturnType<typeof answerRoute>; viaCalendar: boolean }>();
     for (const [accountId, items] of byAccount) {
       const account = await store.accounts.get(accountId);
       if (!account) continue;
       const imapHost = account.kind === "imap" ? ((await store.accounts.config<ImapAccountConfig>(accountId))?.config.imap?.host ?? null) : null;
-      routes.set(accountId, { email: account.email, route: answerRoute(account.kind, imapHost) });
+      const route = answerRoute(account.kind, imapHost);
+      // plan 475 §6.1: a connected Google calendar is where this account's invitations are answered
+      const viaCalendar = route === "google-calendar" && (await this.host.calendar?.answering?.(accountId)) === true;
+      routes.set(accountId, { email: account.email, route, viaCalendar });
       // what this read shows is seen: an older invitation opened after it knows it's older
       await store.invitations.noteSeen(accountId, seen.filter((x) => x.accountId === accountId).flatMap((x) => invitationRevisions(x.invitation)));
       const keys = items.flatMap((p) => {
@@ -244,6 +264,9 @@ export class Invitations {
       };
       const answerOp = await opState(record?.opId);
       const prevAnswerOp = await opState(record?.prevOpId);
+      const calendar = account.viaCalendar && this.host.calendar?.answerOf
+        ? { answer: await this.host.calendar.answerOf(p.message.accountId, p.invitation.uid, e.recurrenceId === null ? null : recurrenceInstant(e, p.invitation.zones)) }
+        : null;
       const view = invitationView({
         messageId: p.message.id,
         attachmentId: p.part.id,
@@ -254,6 +277,7 @@ export class Invitations {
         ownCopy: p.message.isSent || p.message.isDraft === true,
         record,
         seriesRecord,
+        calendar,
         answerOp,
         prevAnswerOp,
         now,

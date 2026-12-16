@@ -377,6 +377,20 @@ export function recurrenceKey(p: IcsProp | null): string | null {
   return `${tzid ? `${tzid}:` : ""}${p.value.trim()}`;
 }
 
+/**
+ * The instant an instance's RECURRENCE-ID names (plan 475 §6.1: an occurrence matched to a calendar's copy by its
+ * original start): a date is its UTC midnight, a floating time its wall clock read as UTC; null when it isn't an
+ * instance or its zone can't be resolved.
+ */
+export function recurrenceInstant(event: IcsEvent, zones: ReadonlyMap<string, IcsComponent>): number | null {
+  const p = event.recurrenceId === null ? null : prop(event.component, "RECURRENCE-ID");
+  const t = p ? timeOf(p, zones) : null;
+  if (!t) return null;
+  if (t.kind === "date") return Date.parse(`${t.date}T00:00:00Z`);
+  if (t.kind === "instant") return t.ms;
+  return t.kind === "floating" ? t.wall : null;
+}
+
 /** One VEVENT; its times only when `timed` (the event a card shows: resolving a zone is the costly part of a parse). */
 function eventOf(c: IcsComponent, zones: ReadonlyMap<string, IcsComponent>, timed: boolean): IcsEvent {
   const text = (name: string) => {

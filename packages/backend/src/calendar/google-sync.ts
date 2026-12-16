@@ -10,7 +10,7 @@ import type { CalendarEvent } from "@terno/calendar/model";
 import type { CalendarRecord, EventInput, EventRecord, MailStore } from "@terno/store";
 import { GoogleCalendarError, googleCalendarApi, type GoogleCalendarApi } from "./google-api";
 import type { RemoteAdapter } from "./remote";
-import { pushGoogle } from "./google-push";
+import { answerOnGoogle, pushGoogle } from "./google-push";
 import { writeSeries } from "./family";
 import { importInput } from "./transfer";
 import { instantOf } from "./times";
@@ -332,9 +332,18 @@ export function googleAdapter(fetch: typeof globalThis.fetch, root?: string): Re
     push(host, accountId, tokens, outbox, signal) {
       return pushGoogle(host, accountId, googleCalendarApi({ fetch, tokens, root, now: () => host.now() }), outbox, signal);
     },
+    async answer(host, accountId, tokens, a, signal) {
+      // Google keeps an invitation in the account's primary calendar
+      const cal = (await host.store.calendar.calendars()).find((c) => c.source === "google" && c.accountId === accountId && c.primary);
+      if (!cal?.remoteId) throw new GoogleCalendarError("notFound", 404, "calendar");
+      const g = await answerOnGoogle(host, cal, googleCalendarApi({ fetch, tokens, root, now: () => host.now() }), a, signal);
+      // its copy here takes the answer at once (a hidden calendar's events aren't kept: nothing to write)
+      if (cal.visible) await host.write(async () => { if (host.live()) await adoptGoogleEvent(host, cal, g, a.uid); });
+    },
     failure(error) {
       if (!(error instanceof GoogleCalendarError)) return { kind: "other" };
       switch (error.failure) {
+      case "notFound": case "gone": return { kind: "missing" };
       case "refused": return { kind: "refused" };
       case "auth": return { kind: "auth" };
       case "quota": return { kind: "quota", retryAfterMs: error.retryAfterMs };
