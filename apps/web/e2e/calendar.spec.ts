@@ -6,10 +6,15 @@
  * (stage 6), and deleting it then asks whether to tell them. Stage 5: what syncing between devices says shows (its answers
  * stubbed on the backend: a second device's sync is the backend's own tests').
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, test } from "./fixtures";
 
 const SHOTS = process.env.CALENDAR_SHOTS;
+
+const titleInset = (event: Locator) => event.evaluate((el) => {
+  const style = getComputedStyle(el);
+  return parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+});
 
 /** stage 5: the backend's calendar sync, its answers stubbed for a scenario and put back after */
 type SyncStub = Record<"conflictOf" | "info" | "resolve" | "retry", unknown>;
@@ -112,9 +117,20 @@ test.describe("calendar", () => {
       await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
       const block = events.filter({ hasText: "Design review" });
       await expect(block).toHaveCSS("border-width", "0px");
+      const inset = await titleInset(block);
+      // Drag inside the same day and time slot, leaving the appointment in place.
+      await block.hover();
+      const box = (await block.boundingBox())!;
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2);
+      await expect(page.getByTestId("calendar-ghost")).toBeVisible();
+      const draggingInset = await titleInset(block);
+      await page.mouse.up();
+      expect(draggingInset).toBe(inset);
       await block.press("Enter");
       await expect(title).toBeFocused();
       await expect(block).toHaveCSS("border-width", "1px");
+      expect(await titleInset(block)).toBe(inset);
       await title.press("Escape");
       await expect(block).toBeFocused();
     });
@@ -255,15 +271,19 @@ test.describe("calendar", () => {
       const title = page.getByTestId("calendar-title");
       await title.fill("Studio holiday");
       await title.press("Enter");
-      const bar = page.getByTestId("calendar-band").getByRole("button", { name: /Studio holiday/ });
-      await expect(bar).toBeVisible();
+      const holiday = (view: string) => page.getByTestId(view).getByRole("button", { name: /Studio holiday/ });
+      await expect(holiday("calendar-band")).toBeVisible();
       await page.getByTestId("calendar-inspector-close").click();
-      await expect(bar).toHaveCSS("border-width", "0px");
-      await bar.click();
-      await expect(bar).toHaveCSS("border-width", "1px");
-      await page.getByTestId("calendar-inspector-close").click();
-      await page.keyboard.press("m");
-      await expect(page.getByTestId("calendar-month").getByRole("button", { name: /Studio holiday/ })).toHaveCSS("border-width", "0px");
+      for (const view of ["calendar-band", "calendar-month"]) {
+        if (view === "calendar-month") await page.keyboard.press("m");
+        const event = holiday(view);
+        await expect(event).toHaveCSS("border-width", "0px");
+        const inset = await titleInset(event);
+        await event.click();
+        await expect(event).toHaveCSS("border-width", "1px");
+        expect(await titleInset(event)).toBe(inset);
+        await page.getByTestId("calendar-inspector-close").click();
+      }
       await page.keyboard.press("w");
     });
 
