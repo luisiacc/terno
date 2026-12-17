@@ -40,6 +40,25 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
 }
 
 describe("the shared editing logic (plan 475)", () => {
+  it.each([false, true])("blur and Save share the creation and its Undo (repeating %s)", async (recurring) => {
+    const repeat = recurring ? { freq: "weekly" as const, interval: 1 } : null;
+    const f = fixture({
+      "calendar.save": () => ({ event: view(7, { repeat, rrule: repeat && "FREQ=WEEKLY" }), undo: "create", occurrenceKey: null }),
+      "calendar.undo": () => true,
+      "calendar.event": () => null,
+    });
+    await f.edit.newEvent({ startMs: NINE, endMs: NINE + 3_600_000 });
+    f.edit.edit({ title: "E7", repeat });
+    const blur = f.edit.saveEditing();
+    const done = f.edit.saveEditing();
+    expect(await Promise.all([blur, done])).toEqual([true, true]);
+    expect(f.calls.filter(([method]) => method === "calendar.save")).toHaveLength(1);
+    expect(f.editing.get().scopeAsk).toBeNull();
+    await f.said[0]!.undo!();
+    expect(f.calls).toContainEqual(["calendar.undo", { token: "create" }]);
+    expect(f.editing.get().editing).toBeNull();
+  });
+
   it("an event made repeating elsewhere while it's open asks which occurrences a delete reaches, on the one that was open: never the whole series unasked (Astra's review of stage 5's phone tab, #1)", async () => {
     let event = view(7);
     const f = fixture({

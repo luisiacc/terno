@@ -230,6 +230,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       : null;
 
   let saving: Promise<unknown> = Promise.resolve();
+  let queued: { asked: Editing; scope?: CalendarScope; run: Promise<boolean> } | undefined;
   /** The guests each opening last asked a save for, and the event it showed then. */
   const askedGuests = new Map<number, { event: CalendarEventView | null; guests: string }>();
   /** What each opening last saved (its event and occurrence): a save queued behind it goes on from there. */
@@ -245,6 +246,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   const saveEditing = (scope?: CalendarScope): Promise<boolean> => {
     const asked = get().editing;
     if (!asked) return Promise.resolve(false);
+    // Blur and Done can request the very same immutable snapshot before the first save normalizes it.
+    if (queued?.asked === asked && queued.scope === scope) return queued.run;
     // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
     // behind another never takes the list that one brought back for an edit: verification #4), or the list an earlier save
     // of the same event asked for (taking someone back off before it answered is a change: round 3 #7)
@@ -256,7 +259,10 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     if (guestsEdited && (!asked.recurring || scope)) askedGuests.set(asked.session, { event: asked.event, guests });
     if (askedGuests.size > 20) askedGuests.delete(askedGuests.keys().next().value!);
     const run = saving.then(() => saveNow(asked, guestsEdited, scope));
-    saving = run.catch(() => {});
+    queued = { asked, scope, run };
+    saving = run.catch(() => {}).finally(() => {
+      if (queued?.run === run) queued = undefined;
+    });
     return run;
   };
 
