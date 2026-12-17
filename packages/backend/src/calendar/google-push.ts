@@ -30,7 +30,10 @@ export function modelOf(e: EventRecord): CalendarEvent {
   const attendees: Attendee[] = (Array.isArray(e.detail.attendees) ? e.detail.attendees : []).flatMap((a): Attendee[] =>
     isObject(a) && typeof a.email === "string" ? [{ email: a.email, name: typeof a.name === "string" ? a.name : null, answer: (a.answer as Attendee["answer"]) ?? "needs-action", role: (a.role as Attendee["role"]) ?? "required", rsvp: false }] : [],
   );
-  return { ...engineEvent(e), attendees, extra: isObject(e.detail.google) ? e.detail.google : {} };
+  const model = engineEvent(e);
+  const email = Array.isArray(e.detail.emailAlerts) ? e.detail.emailAlerts : [];
+  for (const minutesBefore of email) if (Number.isInteger(minutesBefore)) model.alerts.push({ action: "email", minutesBefore });
+  return { ...model, attendees, extra: { ...(isObject(e.detail.google) && e.detail.google), ...model.extra } };
 }
 
 /** The id an event made here is inserted under: its own, so a retry never makes it twice. */
@@ -99,7 +102,7 @@ export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleC
     },
     identity: (g) => ({ remoteId: g.id ?? null, etag: g.etag ?? null, uid: typeof g.iCalUID === "string" && g.iCalUID ? g.iCalUID : null }),
     cancelled: (g) => g.status === "cancelled",
-    baseline: (cal, g) => ({ googleAlerts: googleAlertsOf(cal, g) }),
+    baseline: googleAlertsOf,
     again: (detail) => ({ ...detail, googleInsertId: googleEventId(host.uuid()) }),
     classify: (error) => {
       const f = failure(error);
@@ -122,7 +125,9 @@ function bodyOf(row: EventRecord, cal: CalendarRecord, patch: boolean, series?: 
   delete body.attendees;
   // an occurrence changed on its own for the first time has its series' reminders (Astra's verification #6)
   const read = row.detail.googleAlerts ?? series?.detail.googleAlerts;
-  if (read !== undefined && JSON.stringify(row.detail.alerts ?? []) === JSON.stringify(read)) delete body.reminders;
+  const email = row.detail.googleEmailAlerts ?? series?.detail.googleEmailAlerts ?? [];
+  if (read !== undefined && JSON.stringify(row.detail.alerts ?? []) === JSON.stringify(read) &&
+      JSON.stringify(row.detail.emailAlerts ?? []) === JSON.stringify(email)) delete body.reminders;
   if (row.recurrenceId === "" && !body.recurrence) body.recurrence = [];
   if (patch) delete body.iCalUID;
   return body;

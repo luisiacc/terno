@@ -109,9 +109,11 @@ export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   allDay: e.allDay,
   repeat: e.rrule && !e.repeat ? undefined : e.repeat,
   alerts: e.alerts,
+  ...(e.emailAlerts && { emailAlerts: e.emailAlerts }),
+  ...(e.visibility && { visibility: e.visibility }),
   busy: e.busy,
   // stage 6: an event of the user's own, its guests as kept (someone else's invitation keeps its own: never sent)
-  ...(e.canInvite && { guests: e.attendees.map((a) => ({ email: a.email, name: a.name })) }),
+  ...(e.canInvite && { guests: e.attendees.map((a) => ({ email: a.email, name: a.name, ...(a.optional && { optional: true }) })) }),
 });
 
 const sameDraft = (a: CalendarEventDraft, b: CalendarEventDraft) => JSON.stringify(a) === JSON.stringify(b);
@@ -512,8 +514,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       await replace(i, () => verifiedInstance(i, action !== "open"), async (place, opening) => {
         if (action === "duplicate") {
           // Copy one occurrence. Its invitations, repeat rule and source email belong to the original.
-          const { calendarId, title, location, notes, start, end, allDay, alerts, busy } = place.event;
-          const draft = { calendarId, title, location, notes, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy };
+          const { calendarId, title, location, notes, start, end, allDay, alerts, busy, visibility, emailAlerts } = place.event;
+          const draft = { calendarId, title, location, notes, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy, ...(visibility && { visibility }), ...(emailAlerts && { emailAlerts }) };
           host.engine.select(null);
           set({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, ...opening }, scopeAsk: null });
           return;
@@ -566,9 +568,10 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         if (!place.event.writable) return;
         const { event, occurrenceKey, recurring } = place;
         const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
+        const endZone = event.end.kind === "zoned" ? event.end.zone : zone;
         const draft: CalendarEventDraft = event.allDay
           ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
-          : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, zone), zone } };
+          : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, endZone), zone: endZone } };
         host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
         set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session }, scopeAsk: null });
         if (await saveEditing() && !wasOpen && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) finishEditing(session);

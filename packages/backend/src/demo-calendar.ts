@@ -5,6 +5,7 @@ import { dayNumber, formatDate, weekdayOf } from "@terno/calendar/wall";
 import { deviceZone } from "./calendar/times";
 import type { BackendCore } from "./core";
 import { demoEditionOf } from "./demo";
+import { seedGoogleExamples } from "./demo-google-calendar";
 import { DEMO_WEEKS } from "./demo-schedule";
 import { readCalendarEnabled, type StoredSettings } from "./settings";
 
@@ -86,9 +87,9 @@ function event(calendarId: number, s: Sample, zone: string): CalendarEvent {
 export async function seedDemoCalendar(b: BackendCore): Promise<void> {
   const { store, calendar } = b;
   let seed = await store.settings.get<Seed>(KEY, null);
-  if (seed === 2) return;
-  const upgrade = seed === true || seed?.upgrade === true;
-  if (upgrade && !(await readCalendarEnabled(store))) return;
+  const complete = seed === 2;
+  const upgrade = seed === true || seed === 2 || seed?.upgrade === true;
+  if (upgrade && !complete && !(await readCalendarEnabled(store))) return;
   const edition = await demoEditionOf(store);
   if (edition !== "demo" && edition !== "corpus") return;
   const accounts = await store.accounts.list();
@@ -98,6 +99,10 @@ export async function seedDemoCalendar(b: BackendCore): Promise<void> {
     if ((await store.accounts.config<{ demo?: boolean }>(a.id))?.config.demo !== true) return;
   }
 
+  if (seed === 2) {
+    await seedGoogleExamples(b, accounts);
+    return;
+  }
   // A retry after midnight or a change of zone must keep the two calendars on the same schedule.
   if (!seed || seed === true) {
     const now = new Date(b.now());
@@ -122,4 +127,5 @@ export async function seedDemoCalendar(b: BackendCore): Promise<void> {
     if (skipped) throw new Error(`Demo calendar skipped ${skipped} events`);
   }
   await store.settings.set(KEY, 2);
+  await seedGoogleExamples(b, accounts, seed);
 }

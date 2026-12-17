@@ -95,6 +95,7 @@ const calendarTimeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("date"), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
 ]);
 const calendarRepeatSchema = z.object({
+  monthly: z.object({ week: z.union([z.literal(-1), z.number().int().min(1).max(5)]), weekday: z.number().int().min(0).max(6) }).optional(),
   freq: z.enum(["daily", "weekly", "monthly", "yearly"]),
   interval: z.number().int().min(1).max(999),
   weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
@@ -110,11 +111,13 @@ const calendarDraftSchema = z.object({
   end: calendarTimeSchema,
   allDay: z.boolean(),
   repeat: calendarRepeatSchema.nullable().optional(),
+  visibility: z.enum(["default", "private", "public", "confidential"]).optional(),
+  emailAlerts: z.array(z.number().int().min(0).max(40_320)).max(CALENDAR_ALERTS_MAX).optional(),
   alerts: z.array(z.number().int().min(0).max(40_320)).max(CALENDAR_ALERTS_MAX).optional(),
   busy: z.boolean().optional(),
   sourceMessageId: id.nullable().optional(),
-  guests: z.array(z.object({ email: z.string().trim().min(3).max(320), name: z.string().max(200).nullable() })).max(CALENDAR_GUESTS_MAX).optional(),
-});
+  guests: z.array(z.object({ optional: z.boolean().optional(), email: z.string().trim().min(3).max(320), name: z.string().max(200).nullable() })).max(CALENDAR_GUESTS_MAX).optional(),
+}).refine((d) => (d.alerts?.length ?? 0) + (d.emailAlerts?.length ?? 0) <= CALENDAR_ALERTS_MAX);
 /** plan 249: a dated item's id, or (negative) one the user's words brought */
 const datedId = z.number().int().refine((n) => n !== 0);
 /** plan 210: a history line's key (`HistoryKey`) */

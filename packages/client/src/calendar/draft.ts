@@ -2,6 +2,7 @@
 // a day and minutes, a start moved keeping the length, All day turned on or off, and the choices Repeat and Alert offer.
 // Times are edited as written: on the event's own zone's clock.
 
+import { instantOfTime, zonedAt } from "@terno/calendar/zoned";
 import type { CalendarEventDraft, CalendarRepeat, CalendarTime } from "@terno/core";
 import { t } from "@terno/i18n";
 import { addDays, dayDate } from "./view";
@@ -64,12 +65,16 @@ const timeAtCivil = (like: CalendarTime, ms: number): CalendarTime => {
  */
 export const movedStart = (draft: Pick<CalendarEventDraft, "start" | "end">, next: CalendarTime): Pick<CalendarEventDraft, "start" | "end"> => ({
   start: next,
-  end: timeAtCivil(draft.end, civilMs(draft.end) + (civilMs(next) - civilMs(draft.start))),
+  end: draft.start.kind === "zoned" && draft.end.kind === "zoned" && draft.start.zone !== draft.end.zone
+    ? zonedAt(instantOfTime(next, "UTC") + instantOfTime(draft.end, "UTC") - instantOfTime(draft.start, "UTC"), draft.end.zone)
+    : timeAtCivil(draft.end, civilMs(draft.end) + (civilMs(next) - civilMs(draft.start))),
 });
 
 /** The end is before the start (an all-day event's end date, exclusive, must be after it): it isn't saved, and says so. */
 export const endBeforeStart = (draft: Pick<CalendarEventDraft, "start" | "end" | "allDay">): boolean =>
-  civilMs(draft.end) < civilMs(draft.start) || (draft.allDay && civilMs(draft.end) <= civilMs(draft.start));
+  draft.start.kind === "zoned" && draft.end.kind === "zoned"
+    ? instantOfTime(draft.end, "UTC") < instantOfTime(draft.start, "UTC")
+    : civilMs(draft.end) < civilMs(draft.start) || (draft.allDay && civilMs(draft.end) <= civilMs(draft.start));
 
 /** The last day an all-day event covers (its stored end date is the day after). */
 export const lastDayOf = (end: CalendarTime): CalendarTime => (end.kind === "date" ? { kind: "date", date: dayDate(addDays(dayOf(end.date).getTime(), -1)) } : end);
@@ -118,9 +123,18 @@ export function repeatChoices(custom: boolean): { value: RepeatChoice; label: st
 export const ALERTS = [-1, 0, 5, 10, 15, 30, 60, 1440] as const;
 
 export const alertLabel = (m: number): string =>
-  m < 0 ? t("calendar.alert.none") : m === 0 ? t("calendar.alert.atTime") : m < 60 ? t("calendar.alert.minutes", { count: m }) : m < 1440 ? t("calendar.alert.hours", { count: m / 60 }) : t("calendar.alert.days", { count: m / 1440 });
+  m < 0 ? t("calendar.alert.none") : m === 0 ? t("calendar.alert.atTime") : m % 60 ? t("calendar.alert.minutes", { count: m }) : m % 1440 ? t("calendar.alert.hours", { count: m / 60 }) : t("calendar.alert.days", { count: m / 1440 });
 
 export const alertChoices = (): { value: number; label: string }[] => ALERTS.map((m) => ({ value: m, label: alertLabel(m) }));
 
 /** The draft's alerts for a choice. */
 export const alertsOfChoice = (m: number): number[] => (m < 0 ? [] : [m]);
+
+/** Elapsed minutes, including any clock change between the two endpoints. */
+export const elapsed = (start: CalendarTime, end: CalendarTime, device: string) =>
+  (instantOfTime(end, device) - instantOfTime(start, device)) / 60_000;
+
+export const afterMinutes = (start: CalendarTime, end: CalendarTime, minutes: number, device: string): CalendarTime => {
+  const result = zonedAt(instantOfTime(start, device) + minutes * 60_000, end.kind === "zoned" ? end.zone : device);
+  return end.kind === "floating" && result.kind === "zoned" ? { kind: "floating", local: result.local } : result;
+};

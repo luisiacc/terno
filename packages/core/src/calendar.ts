@@ -11,6 +11,7 @@ export interface CalendarInfo {
   /** the account it belongs to (null: the Terno calendar of no account) */
   accountId: number | null;
   source: CalendarSourceKind;
+  simulated?: boolean;
   name: string;
   /** one of the palette's category colors (CategoryColor), null: the account's */
   color: string | null;
@@ -41,6 +42,8 @@ export interface CalendarInstance {
 
 /** How an event repeats, as the editor offers it (anything else round-trips as `rrule` text and reads "Custom"). */
 export interface CalendarRepeat {
+  /** Monthly, on the nth (or last) weekday. */
+  monthly?: { week: number; weekday: number };
   freq: "daily" | "weekly" | "monthly" | "yearly";
   interval: number;
   /** weekly: the weekdays, 0 Sunday … 6 Saturday */
@@ -50,7 +53,10 @@ export interface CalendarRepeat {
   until?: string;
 }
 
+export type CalendarVisibility = "default" | "private" | "public" | "confidential";
+
 export interface CalendarAttendee {
+  optional?: boolean;
   email: string;
   name: string | null;
   answer: CalendarAnswer;
@@ -58,6 +64,7 @@ export interface CalendarAttendee {
 
 /** Plan 475 stage 6: a guest the user invites (the editor's list). */
 export interface CalendarGuest {
+  optional?: boolean;
   email: string;
   name: string | null;
 }
@@ -115,6 +122,9 @@ export interface CalendarEventView {
   canInvite: boolean;
   /** minutes before the start an alert shows */
   alerts: number[];
+  emailAlerts?: number[];
+  visibility?: CalendarVisibility;
+  meetLink?: string;
   /** the email it was made from, when it still exists */
   sourceMessageId: number | null;
   sourceThreadId: number | null;
@@ -152,6 +162,8 @@ export interface CalendarEventDraft {
   allDay: boolean;
   repeat?: CalendarRepeat | null;
   alerts?: number[];
+  emailAlerts?: number[];
+  visibility?: CalendarVisibility;
   busy?: boolean;
   sourceMessageId?: number | null;
   /** plan 475 stage 6: the guests (undefined: as they are); saving never tells them */

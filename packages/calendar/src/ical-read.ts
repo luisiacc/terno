@@ -214,7 +214,7 @@ export function eventOf(c: IcsComponent, zones: ReadonlyMap<string, IcsComponent
     stampMs: stamp ? stampMs(stamp) : null,
     remoteId: null,
     etag: null,
-    extra: {},
+    extra: prop(c, "CLASS") ? { visibility: prop(c, "CLASS")!.value.trim().toLowerCase() } : {},
   };
 }
 

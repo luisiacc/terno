@@ -84,6 +84,7 @@ export function ruleOf(repeat: CalendarRepeat, start: EventTimeValue): string {
   const parts = [`FREQ=${FREQ[repeat.freq]}`];
   if (repeat.interval > 1) parts.push(`INTERVAL=${repeat.interval}`);
   if (repeat.freq === "weekly" && repeat.weekdays?.length) parts.push(`BYDAY=${[...new Set(repeat.weekdays)].sort((a, b) => a - b).map((d) => DAYS[d]).join(",")}`);
+  if (repeat.freq === "monthly" && repeat.monthly) parts.push(`BYDAY=${repeat.monthly.week}${DAYS[repeat.monthly.weekday]}`);
   if (repeat.count) parts.push(`COUNT=${repeat.count}`);
   else if (repeat.until) {
     const compactDate = repeat.until.replaceAll("-", "");
@@ -103,9 +104,14 @@ export function repeatOf(rrule: string, start: EventTimeValue): CalendarRepeat |
   if ("kind" in rule) return null;
   const freq = FREQ_BACK[rule.freq];
   if (!freq || rule.bySecond || rule.byMinute || rule.byHour || rule.byMonthDay || rule.byYearDay || rule.byWeekNo || rule.byMonth || rule.bySetPos) return null;
-  if (rule.byDay && (freq !== "weekly" || rule.byDay.some((d) => d.n !== 0))) return null;
   const out: CalendarRepeat = { freq, interval: rule.interval };
-  if (rule.byDay) out.weekdays = rule.byDay.map((d) => d.weekday).sort((a, b) => a - b);
+  if (rule.byDay) {
+    const [day] = rule.byDay;
+    if (freq === "monthly" && rule.byDay.length === 1 && day && [-1, 1, 2, 3, 4, 5].includes(day.n))
+      out.monthly = { week: day.n, weekday: day.weekday };
+    else if (freq === "weekly" && rule.byDay.every((d) => d.n === 0)) out.weekdays = rule.byDay.map((d) => d.weekday).sort((a, b) => a - b);
+    else return null;
+  }
   if (rule.count !== null) out.count = rule.count;
   else if (rule.until) {
     const u = rule.until;

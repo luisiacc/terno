@@ -2,8 +2,10 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
+import { eventVisibility, meetingOf, providerGuests } from "./event-options";
 import { ATTACHMENT_CHUNK, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
+import { parseDate } from "@terno/calendar/wall";
 import { formatSpan } from "@terno/calendar/span";
 import { L, tIn } from "@terno/i18n";
 import type { CalendarRecord, CalendarStore, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
@@ -58,7 +60,7 @@ export interface CalendarDeviceSync {
 /** Alerts read this far ahead (one bounded range read): the next one's timer, or a look again before this runs out. */
 const ALERT_LOOK_MS = 21 * 86_400_000;
 /** An alert's lead considered at most (an imported one further ahead is left out) */
-const ALERT_LEAD_MAX_MS = 7 * 86_400_000;
+const ALERT_LEAD_MAX_MS = 28 * 86_400_000;
 /** An alert late by more than this (the Mac asleep through it) isn't said any more */
 const ALERT_LATE_MS = 30 * 60_000;
 const ALERTED_KEY = "calendar.alertedUpTo";
@@ -108,7 +110,7 @@ const writable = (c: CalendarRecord) => c.source === "local" && (c.access === "o
 
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
 /** A row's detail without what names it at a provider (its fields there, the baselines, the ids it's made under). */
-const stripProvider = (d: Record<string, unknown>): Record<string, unknown> => ({ ...d, google: undefined, googleInsertId: undefined, googleAlerts: undefined, graph: undefined, graphNotes: undefined, graphAlerts: undefined, graphRead: undefined, graphTransaction: undefined });
+const stripProvider = (d: Record<string, unknown>): Record<string, unknown> => ({ ...d, google: undefined, googleInsertId: undefined, googleAlerts: undefined, googleEmailAlerts: undefined, emailAlerts: undefined, graph: undefined, graphNotes: undefined, graphAlerts: undefined, graphRead: undefined, graphTransaction: undefined });
 
 /** An Outlook online meeting (Graph's `isOnlineMeeting`): its join details are in its body, so it's changed in Outlook. */
 const onlineMeeting = (cal: CalendarRecord, family: readonly EventRecord[]) => cal.source === "graph" && family.some((e) => (e.detail.graph as { isOnlineMeeting?: unknown } | undefined)?.isOnlineMeeting === true);
@@ -185,6 +187,12 @@ function inviteWhen(e: Pick<EventRecord, "start" | "end" | "firstMs" | "allDay">
 }
 
 export class CalendarService {
+  // Only populated by the isolated desktop demo seed. Storage stays local, outside the provider outbox.
+  private simulated = new Set<number>();
+  simulateGoogleCalendars(ids: readonly number[]) {
+    this.simulated = new Set(ids);
+  }
+
   private revision = 0;
   private readonly undos = new Map<string, { before: EventRecord[]; places: { calendarId: number; uid: string }[]; after: string }>();
   /** writes run one at a time: a series is never expanded twice at once */
@@ -246,11 +254,12 @@ export class CalendarService {
     if (!(await this.host.enabled())) return { enabled: false, calendars: [], connections: [], revision: this.revision };
     const [calendars, connections] = await Promise.all([this.cal.calendars(), this.remote.connections()]);
     const sync = this.host.sync?.info() ?? null;
-    return { enabled: true, calendars: calendars.map((c) => this.info(c)), connections, revision: this.revision, ...(sync && { sync }) };
+    return { enabled: true, calendars: calendars.map((c) => this.info(c)),
+      connections: connections.filter((a) => !calendars.some((c) => c.accountId === a.accountId && this.simulated.has(c.id))), revision: this.revision, ...(sync && { sync }) };
   }
 
   private info(c: CalendarRecord): CalendarInfo {
-    return { id: c.id, accountId: c.accountId, source: c.source, name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable: this.editable(c) };
+    return { id: c.id, accountId: c.accountId, source: this.simulated.has(c.id) ? "google" : c.source, ...(this.simulated.has(c.id) && { simulated: true }), name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable: this.editable(c) };
   }
 
   /**
@@ -334,7 +343,7 @@ export class CalendarService {
       if (h.status === "cancelled" || h.myAnswer === "declined") continue;
       if (!leads.has(h.eventId)) {
         const e = await store.calendar.event(h.eventId);
-        leads.set(h.eventId, alertsOf(e?.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS));
+        leads.set(h.eventId, e?.detail.demoSample ? [] : alertsOf(e?.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS));
       }
       const start = h.allDay ? localDay(h.startMs) : h.startMs;
       for (const m of leads.get(h.eventId)!) {
@@ -393,7 +402,7 @@ export class CalendarService {
       await store.settings.set(ALERTED_KEY, now);
     }
     if (!current()) return;
-    const wait = Math.max(1000, Math.min(next, until - ALERT_LEAD_MAX_MS) - now);
+    const wait = Math.max(1000, Math.min(next, until) - now);
     this.alertTimer = setTimeout(() => {
       this.alertTimer = null;
       void this.alerts().catch((error: unknown) => this.host.log("warn", "calendar alerts couldn't be read", error instanceof Error ? error.message : error));
@@ -827,7 +836,7 @@ export class CalendarService {
     const parts = sent?.parts ?? [];
     const delivered = await this.deliveries(parts);
     const delivery = overall(parts, delivered);
-    const state = ours ? inviteState(family, delivery) : null;
+    const state = ours && !this.simulated.has(cal.id) ? inviteState(family, delivery) : null;
     return {
       id: e.id,
       calendarId: e.calendarId,
@@ -846,10 +855,15 @@ export class CalendarService {
       myAnswer: e.myAnswer,
       busy: e.busy,
       organizer: e.organizer,
-      attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer })) : [],
+      attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer, ...(g.optional && { optional: true }) })) : providerGuests(e.detail.attendees ?? head.detail.attendees),
       invites: state ? { state, sentTo: sent?.to ?? [], from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
       canInvite: ours && writable(cal),
       alerts: alertsOf(e.detail.alerts),
+      ...(cal.source === "google" || this.simulated.has(cal.id) ? {
+        emailAlerts: alertsOf(e.detail.emailAlerts),
+        meetLink: meetingOf(e.detail.google ?? head.detail.google),
+      } : {}),
+      ...(cal.source !== "graph" && { visibility: eventVisibility(e.detail) }),
       sourceMessageId: source ? e.sourceMessageId : null,
       sourceThreadId: source?.threadId ?? null,
       writable: this.editable(cal) && (await this.providerEventEditable(cal, family)),
@@ -866,7 +880,7 @@ export class CalendarService {
   private async senderOf(cal: CalendarRecord): Promise<Account | null> {
     if (cal.source !== "local" || cal.accountId === null) return null;
     const account = await this.host.store.accounts.get(cal.accountId);
-    return account?.kind === "imap" ? account : null;
+    return account?.kind === "imap" || this.simulated.has(cal.id) ? account : null;
   }
 
   /**
@@ -1040,7 +1054,18 @@ export class CalendarService {
       location: d.location?.trim() || null,
       busy: d.busy !== false,
     };
-    const detailOf = (was: Record<string, unknown>) => ({ ...was, notes: d.notes?.trim() || undefined, alerts: d.alerts ?? alertsOf(was.alerts) });
+    if (d.repeat && ((d.repeat.count && d.repeat.until) || (d.repeat.until && parseDate(d.repeat.until) === null) ||
+        (d.repeat.monthly && d.repeat.freq !== "monthly") || (d.repeat.weekdays && d.repeat.freq !== "weekly"))) throw invalid();
+    const google = cal.source === "google" || this.simulated.has(cal.id);
+    const detailOf = (was: Record<string, unknown>) => {
+      const alerts = d.alerts ?? alertsOf(was.alerts);
+      const emailAlerts = google ? d.emailAlerts ?? alertsOf(was.emailAlerts) : [];
+      if (alerts.length + emailAlerts.length > 5) throw invalid();
+      return { ...was, notes: d.notes?.trim() || undefined, alerts,
+        ...(google && { emailAlerts }),
+        ...(cal.source !== "graph" && d.visibility && (d.visibility !== "default" || eventVisibility(was) !== "default" || !!was.visibility) && { visibility: d.visibility }),
+      };
+    };
     // stage 6: the guests, kept on the series or single event; only of an event the user organizes, from a calendar whose
     // account sends invitations (someone else's invitation keeps its own). Saving tells nobody: Send invitations does.
     const sender = await this.senderOf(cal);
@@ -1065,6 +1090,7 @@ export class CalendarService {
     };
 
     if (p.id === undefined) {
+      if (d.repeat?.until && d.repeat.until < (start.kind === "date" ? start.date : start.local.slice(0, 10))) throw invalid();
       const rrule = d.repeat ? ruleOf(d.repeat, start) : null;
       const invited = withGuests(null, detailOf({}));
       const input: EventInput = { syncId: this.host.uuid(), calendarId: cal.id, uid: `${this.host.uuid()}@terno`, start, end, allDay: d.allDay, firstMs: startMs, rrule, untilMs: rrule ? untilOf(rrule, start) : null, ...fields, organizer: invited.organizer, sourceMessageId: d.sourceMessageId ?? null, detail: invited.detail, now };
@@ -1101,7 +1127,7 @@ export class CalendarService {
       const was = overrides.find((o) => o.recurrenceId === key);
       const recurrenceTime = timeOfKey(key);
       if (!recurrenceTime) throw invalid();
-      const input: EventInput = { ...(was ? inputOf(was, now) : { syncId: this.host.uuid(), calendarId: series.calendarId, uid: series.uid, recurrenceId: key, sourceMessageId: series.sourceMessageId, now }), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf({ ...(was?.detail ?? { notes: series.detail.notes, alerts: series.detail.alerts }), recurrenceTime }), now };
+      const input: EventInput = { ...(was ? inputOf(was, now) : { syncId: this.host.uuid(), calendarId: series.calendarId, uid: series.uid, recurrenceId: key, sourceMessageId: series.sourceMessageId, now }), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf({ ...(was?.detail ?? { notes: series.detail.notes, alerts: series.detail.alerts, visibility: series.detail.visibility, emailAlerts: series.detail.emailAlerts, demoSample: series.detail.demoSample }), recurrenceTime }), now };
       const others = overrides.filter((o) => o.recurrenceId !== key);
       // the guests are the whole series': one occurrence never changes them (Astra's stage 6 review #5)
       const ownSeries = sender !== null && (series.organizer === null || series.organizer.toLowerCase() === sender.email.toLowerCase());
@@ -1123,9 +1149,12 @@ export class CalendarService {
     }
     // the repeat the editor was shown, sent back as it was, keeps the rule as written (its own parts, its end)
     const unchanged = d.repeat === undefined || (base.rrule !== null && d.repeat !== null && sameRepeat(d.repeat, repeatOf(base.rrule, base.start)));
+    if (!unchanged && d.repeat?.until && d.repeat.until < (bStart.kind === "date" ? bStart.date : bStart.local.slice(0, 10))) throw invalid();
     const rrule = unchanged ? base.rrule : d.repeat ? ruleOf(d.repeat, bStart) : null;
     // its occurrences' keys move with its start: what named the old ones (changes, exclusions) no longer means anything
     const moved = !sameTime(bStart, base.start) || (rrule === null && base.rrule !== null);
+    if (!unchanged && rrule && (overrides.length || (Array.isArray(base.detail.exdates) && base.detail.exdates.length)))
+      throw new RpcError("BAD_REQUEST", L("calendar.refused.repeatExceptions"));
     const keep = moved ? [] : overrides;
     const detail: Record<string, unknown> = detailOf(base.detail);
     if (moved) delete detail.exdates;
@@ -1220,6 +1249,7 @@ export class CalendarService {
       const target = await store.event(p.id);
       if (!target) throw gone();
       const cal = await this.writableCalendar(target.calendarId, true);
+      if (this.simulated.has(cal.id)) throw new RpcError("FORBIDDEN", L("calendar.demo.offline"));
       const account = await this.senderOf(cal);
       if (!account) throw new RpcError("BAD_REQUEST", L("calendar.refused.noSender"));
       const family = await store.eventsByUid(cal.id, target.uid);

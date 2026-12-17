@@ -145,6 +145,7 @@ describe("repeating events (plan 475)", () => {
     const o = await t.save({ id: s.id, occurrenceKey: second!.occurrenceKey, scope: "this", draft: await t.draft({ title: "Moved", start: { kind: "zoned", local: "2027-01-12T10:00", zone: "Europe/Madrid" }, end: { kind: "zoned", local: "2027-01-12T11:00", zone: "Europe/Madrid" } }) });
     // (it repeats as its series does: what its editor shows, and what "All" keeps)
     expect(o).toMatchObject({ recurrenceId: second!.occurrenceKey, title: "Moved", repeat: { freq: "weekly" } });
+    await expect(t.save({ id: s.id, scope: "all", draft: await t.draft({ repeat: { freq: "daily", interval: 2 } }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     // the third, deleted on its own
     await t.client.call("calendar.delete", { id: s.id, occurrenceKey: third!.occurrenceKey, scope: "this" });
     expect(await weeks()).toEqual([
@@ -1050,3 +1051,30 @@ describe("Astra's third look at stage 6, in the service", () => {
   });
 });
 
+
+it("stores Google-style scheduling on a Terno calendar and exports its classification", async () => {
+  const t = await setup();
+  const repeat = { freq: "monthly" as const, interval: 2, monthly: { week: 1, weekday: 2 }, count: 3 };
+  const draft = await t.draft({ repeat, busy: false, visibility: "private", alerts: [0, 25, 40_320] });
+  const e = await t.save({ draft });
+  expect(e).toMatchObject({ busy: false, visibility: "private", repeat, alerts: draft.alerts });
+  const slots = await t.range(NOW, NOW + 160 * DAY);
+  expect(slots).toHaveLength(3);
+  expect(slots.every((x) => !x.busy)).toBe(true);
+  const file = await t.client.call("calendar.export", { id: e.id });
+  expect(file.ics).toContain("CLASS:PRIVATE");
+  expect(file.ics).toContain("BYDAY=1TU");
+  for (const until of ["2027-02-30", "2026-12-31"]) {
+    await expect(t.save({ draft: { ...draft, repeat: { ...repeat, count: undefined, until } } })).rejects.toThrow();
+  }
+  await expect(t.save({ draft: { ...draft, repeat: { ...repeat, until: "2027-02-01" } } })).rejects.toThrow();
+});
+
+it("delivers a reminder four weeks before the event without a tight wake loop", async () => {
+  const t = await setup();
+  const start = { kind: "zoned" as const, local: "2027-02-01T13:00", zone: "UTC" };
+  await t.save({ draft: await t.draft({ start, end: { ...start, local: "2027-02-01T14:00" }, alerts: [40_320] }) });
+  const handoff = await t.backend.calendar.handOff(10);
+  expect(handoff.alerts).toHaveLength(1);
+  expect(handoff.alerts[0]).toMatchObject({ at: NOW + H });
+});
