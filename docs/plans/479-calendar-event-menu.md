@@ -28,3 +28,5 @@ Use a targeted editing operation for writes. Save the old editor first, then ver
 ## Verification
 
 Inspected the menu in light and dark. The focused suite passed 315 unit tests and ten end-to-end checks, including axe in both modes, blank grid space, read-only actions, keyboard dismissal, opening in Day and Month overflow, copying, duplicating, deleting and Undo. Web, client and i18n typechecks and lint passed. The repository localization scan still flags 104 entries in each existing site catalog and 20 demo calendar titles, with no findings in this change.
+
+The full Calendar rating on c415bd0f2, before the review fixes, missed the gate with 313 scores under 9. All five Codex reports completed and included hands-on use of the menu. Claude's weekly limit prevented its five reports.
