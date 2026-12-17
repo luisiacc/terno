@@ -11,6 +11,8 @@ import { cn } from "@terno/ui/lib/utils";
 import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { placeBlocks, type Placed } from "./placement";
+import { eventMenuProps } from "./event-menu";
+import { isMac } from "~/lib/select";
 import { calendarColor, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
@@ -104,7 +106,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     setDrag({ kind: "create", y: e.clientY, day, from, to: from + 15 });
   };
   const onBlockDown = (e: ReactPointerEvent, instance: CalendarInstance, resize = false) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || (isMac && e.ctrlKey)) return;
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setDrag(resize ? { kind: "resize", instance, y: e.clientY, minutes: 0, moved: false } : { kind: "move", instance, x: e.clientX, y: e.clientY, dayDelta: 0, minutes: 0, moved: false });
@@ -161,6 +163,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 <button
                   key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
                   type="button"
+                  {...eventMenuProps(b.instance)}
                   onClick={(e) => void openInstance(b.instance, { keyboard: e.detail === 0 })}
                   className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border px-1.25")}
                   style={{ left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
@@ -246,6 +249,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
   return (
     <button
       type="button"
+      {...(!ghost && eventMenuProps(i))}
       tabIndex={ghost ? -1 : undefined}
       aria-hidden={ghost || undefined}
       data-testid={ghost ? "calendar-ghost" : "calendar-event"}

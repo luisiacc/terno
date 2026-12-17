@@ -19,6 +19,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
+import { EventMenu } from "./event-menu";
 import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
@@ -151,24 +152,26 @@ function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
             <IconButton label={t("calendar.new")} shortcut="c" onClick={() => void newEvent()} data-testid="calendar-new"><Plus aria-hidden /></IconButton>
           </div>
         </div>
-        {view === "month" ? (
-          <MonthGrid days={range.days} anchor={anchor} instances={instances} calendars={calendars} accounts={accounts} />
-        ) : view === "list" ? (
-          <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
-        ) : view === "day" ? (
-          // Day: the hours, and the day's events as a list beside them (what's on, where, at a glance); the inspector,
-          // when open, takes that place
-          <div className="flex min-h-0 flex-1">
-            <div className="flex min-h-0 min-w-0 flex-[3] flex-col">
-              <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+        <EventMenu>
+          {view === "month" ? (
+            <MonthGrid days={range.days} anchor={anchor} instances={instances} calendars={calendars} accounts={accounts} />
+          ) : view === "list" ? (
+            <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+          ) : view === "day" ? (
+            // Day: the hours, and the day's events as a list beside them (what's on, where, at a glance); the inspector,
+            // when open, takes that place
+            <div className="flex min-h-0 flex-1">
+              <div className="flex min-h-0 min-w-0 flex-[3] flex-col">
+                <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+              </div>
+              {!open && <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
+                <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
+              </section>}
             </div>
-            {!open && <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
-              <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
-            </section>}
-          </div>
-        ) : (
-          <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
-        )}
+          ) : (
+            <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+          )}
+        </EventMenu>
       </div>
       <SnackDock over="list" />
     </main>

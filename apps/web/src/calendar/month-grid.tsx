@@ -10,6 +10,7 @@ import { CategoryDot, categoryEdge, categorySoft } from "@terno/ui/components/ca
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { EventMenu, eventMenuProps } from "./event-menu";
 import { calendarColor, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { newEvent, openInstance, useCalendar } from "./state";
 
@@ -104,6 +105,7 @@ function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: b
   return (
     <button
       type="button"
+      {...eventMenuProps(i)}
       data-testid="calendar-event"
       title={instanceLabel(i)}
       onClick={(e) => {
@@ -140,7 +142,9 @@ function More({ day, count, instances, color, isSel }: { day: number; count: num
       />
       <PopoverContent side="bottom" align="start" sideOffset={4} className="w-64 gap-1.5 p-2" aria-label={dayLong(day)} data-testid="calendar-more-day">
         <p className="px-1 pt-0.5 pb-1 text-xs font-medium text-muted-foreground">{dayLong(day)}</p>
-        {all.map((i) => <Line key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} wide onOpened={() => setOpen(false)} />)}
+        <EventMenu onAction={() => setOpen(false)}>
+          {all.map((i) => <Line key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} wide onOpened={() => setOpen(false)} />)}
+        </EventMenu>
       </PopoverContent>
     </Popover>
   );
@@ -152,6 +156,7 @@ function Bar({ item, color, selected }: { item: BandItem; color: ReturnType<type
   return (
     <button
       type="button"
+      {...eventMenuProps(i)}
       data-testid="calendar-event"
       onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
       className={cn(

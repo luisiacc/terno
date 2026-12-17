@@ -411,3 +411,77 @@ test("switch hints respect disabled letter keys and Calendar availability preser
     await expect(account).toBeChecked();
   }
 });
+
+test("right-click and keyboard event actions across Calendar views", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  const add = (title: string, hour: number) => rpc.invoke("calendar.save", { draft: {
+    calendarId, title, allDay: false, location: "Studio A",
+    start: { kind: "zoned", local: `2026-10-22T${hour}:00`, zone: "UTC" },
+    end: { kind: "zoned", local: `2026-10-22T${hour + 1}:00`, zone: "UTC" },
+  } }, dev);
+  await add("Site review", 16);
+  await rpc.invoke("calendar.save", { draft: { title: "Festival", calendarId, allDay: true, start: { kind: "date", date: "2026-10-22" }, end: { kind: "date", date: "2026-10-23" } } }, dev);
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (value: string) => { document.body.dataset.copied = value; } },
+  }));
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const menu = page.getByTestId("calendar-event-menu");
+  const item = (name: string) => menu.getByRole("menuitem", { name });
+  const event = (view: string, title: string) => page.getByTestId(view).getByRole("button", { name: new RegExp(title) });
+  const week = event("calendar-time-grid", "Site review");
+  const title = page.getByTestId("calendar-title");
+  const close = page.getByTestId("calendar-inspector-close");
+
+  await week.click({ button: "right" });
+  await expect(menu).toHaveAccessibleName("Site review");
+  await expect(item("Delete event")).toBeEnabled();
+  await expect(title).toHaveCount(0);
+  await shot(page, "event-menu");
+  await axeBothModes(page, "[data-testid=calendar-event-menu]");
+  await page.keyboard.press("Escape");
+  await expect(week).toBeFocused();
+  await week.press("Shift+F10");
+  await item("Copy details").click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", /Site review\n.*2026.*\nStudio A/);
+
+  await event("calendar-band", "Festival").click({ button: "right" });
+  await item("Open event").click();
+  await expect(title).toHaveValue("Festival");
+  await expect(title).toBeFocused();
+  await week.click({ button: "right" });
+  await page.keyboard.press("Delete");
+  await expect(title).toHaveValue("Festival");
+  await item("Duplicate event").click();
+  await expect(title).toHaveValue("Site review");
+  await title.fill("Second review");
+  await title.press("Enter");
+  await expect(event("calendar-time-grid", "Second review")).toBeVisible();
+  await close.click();
+  await page.keyboard.press("l");
+  await event("calendar-agenda", "Second review").click({ button: "right" });
+  await item("Delete event").click();
+  await expect(event("calendar-agenda", "Second review")).toHaveCount(0);
+  await expect(event("calendar-agenda", "Site review")).toBeVisible();
+  await page.keyboard.press("Meta+z");
+  await expect(event("calendar-agenda", "Second review")).toBeVisible();
+
+  await page.keyboard.press("d");
+  await event("calendar-day-list", "Site review").press("ContextMenu");
+  await item("Open event").click();
+  await expect(title).toBeFocused();
+  await close.click();
+  await page.keyboard.press("m");
+  await event("calendar-month", "Festival").click({ button: "right" });
+  await item("Copy details").click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", /Festival\n.*October 22, 2026, All day/);
+  for (let hour = 10; hour < 16; hour++) await add(`Meeting ${hour}`, hour);
+  await page.getByTestId("calendar-more").first().click();
+  await event("calendar-more-day", "Site review").click({ button: "right" });
+  await item("Open event").click();
+  await expect(title).toHaveValue("Site review");
+  await expect(page.getByTestId("calendar-more-day")).toHaveCount(0);
+});

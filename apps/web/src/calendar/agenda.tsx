@@ -10,6 +10,7 @@ import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef } from "react";
+import { eventMenuProps } from "./event-menu";
 import { calendarColor, dayLong, instanceLabel, spanText } from "@terno/client/calendar/format";
 import { client } from "~/rpc/connection";
 import { openInstance, useCalendar } from "./state";
@@ -76,6 +77,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
             <li key={`e${row.day}:${i.eventId}:${i.occurrenceKey}`} className="absolute inset-x-0 px-3" style={{ top: v.start, height: v.size }}>
               <button
                 type="button"
+                {...eventMenuProps(i)}
                 data-testid="calendar-event"
                 onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
                 className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
