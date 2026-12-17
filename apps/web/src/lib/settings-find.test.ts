@@ -69,6 +69,19 @@ describe("findSettings", () => {
     expect(found!.reason).toEqual({ kind: "word", word: "night" });
   });
 
+  it("ranks an exact related phrase above scattered prefixes and below the visible title", () => {
+    const entries = [
+      entry("Mostrar asunto", { words: ["sender"] }),
+      entry("Enviar como", { words: ["Send mail as", "Send as"] }),
+      entry("Always send as"),
+    ];
+    const keys = (query: string) => findSettings(entries, query).map((f) => f.entry.key);
+    expect(keys("SEND-AS")).toEqual(["Always send as", "Enviar como", "Mostrar asunto"]);
+    for (const query of ["send a", "send", "as send", "send send as"]) {
+      expect(keys(query), query).toEqual(["Always send as", "Mostrar asunto", "Enviar como"]);
+    }
+  });
+
   it("shows the description's words around the match", () => {
     const hint = "Blocked by default to prevent tracking; you can load them in each message, one at a time, whenever you like it.";
     const [found] = findSettings([entry("Remote images", { hint })], "tracking");

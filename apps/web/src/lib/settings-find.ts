@@ -161,8 +161,10 @@ function merge(ranges: Range[]): Range[] {
  * FIND_LIMIT. An empty query finds nothing.
  */
 export function findSettings<T>(entries: readonly FindEntry<T>[], query: string, limit = FIND_LIMIT): Found<T>[] {
-  const words = [...new Set(queryWords(query))];
+  const terms = queryWords(query);
+  const words = [...new Set(terms)];
   if (words.length === 0) return [];
+  const phrase = words.length > 1 ? terms.join(" ") : null;
   const found: Found<T>[] = [];
   for (const entry of entries) {
     const matches: WordMatch[] = [];
@@ -182,11 +184,20 @@ export function findSettings<T>(entries: readonly FindEntry<T>[], query: string,
       else if (m.field === "hint") hint.push(m.hit.range);
       else related ??= m.word;
     }
+    // Rank a complete related phrase just below matching every word in the visible name.
+    let score = matches.reduce((s, m) => s + m.score, 0);
+    if (phrase && related) {
+      const exact = entry.words.find((w) => queryWords(w).join(" ") === phrase);
+      if (exact) {
+        related = exact;
+        score = Math.max(score, NAME * words.length - INFIX);
+      }
+    }
     // the description wins over a related word: it says more
     let reason: FindReason | null = null;
     if (hint.length && entry.hint) reason = { kind: "hint", ...excerpt(entry.hint, merge(hint)) };
     else if (related !== null) reason = { kind: "word", word: related };
-    found.push({ entry, score: matches.reduce((s, m) => s + m.score, 0), name: merge(name), place: place.map(merge), reason });
+    found.push({ entry, score, name: merge(name), place: place.map(merge), reason });
   }
   // a stable sort: equal scores keep Settings' order
   return found.sort((a, b) => b.score - a.score).slice(0, limit);

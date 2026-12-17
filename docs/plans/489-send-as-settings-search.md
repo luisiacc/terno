@@ -17,3 +17,9 @@ Exercise actual search results and their explanations, locale fallback, multiple
 ## Revisions after the Codex review
 
 Keep “alias” and “aliases” before longer related phrases so the first matching explanation stays concise. Check that other settings such as Sender name and Default email app retain priority for their own queries. Exercise the second Gmail account in the browser and check focus inside its disclosure.
+
+## Ranking adjustment after testing
+
+The initial tests showed that in Spanish, “send as” came third after two unrelated results. “Mostrar remitente y asunto” matched the beginning of the English “sender” and Spanish “asunto”. “Personas” matched two unrelated synonyms. This changes the original plan to leave scoring alone. When a multiword query matches a complete related phrase, give it the weight of title words and use the exact phrase for the explanation. A title starting with the same words still wins. Keep single-word, partial and mixed matches unchanged. Test the ranking and both locales.
+
+The ranking critique flagged deduplication and ties. Compare folded tokens in their original order before removing duplicates, including punctuation variants such as “send-as”. A trial score above title words broke “iniciar sesión” in Spanish by promoting an account connection keyword over the visible Windows setting. The final score sits half a point below matching all the words in a title and never lowers a result's previous score. The existing stable order still resolves equal scores. Only candidates already matched through a related term on a multiword query need the phrase comparison.
