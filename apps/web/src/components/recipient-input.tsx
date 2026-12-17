@@ -1,6 +1,7 @@
 import type { Address } from "@terno/core";
 import { t } from "@terno/i18n";
 import { fold } from "@terno/store/fold";
+import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { cn } from "@terno/ui/lib/utils";
 import { CircleAlert, X } from "@terno/ui/icons";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -96,7 +97,7 @@ export function RecipientInput({
   const [items, setItems] = useState<Address[]>([]);
   const [active, setActive] = useState(0);
   const [query, setQuery] = useState("");
-  const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const token = useRef<TypedToken | null>(null);
   const caretAfter = useRef<number | null>(null);
@@ -313,13 +314,25 @@ export function RecipientInput({
   // the list follows the field (the reader scrolls, the window resizes) while it is open
   useLayoutEffect(() => {
     if (!open) return;
-    const place = () => {
+    const list = listRef.current;
+    if (!list) return;
+    const place = (event?: Event) => {
+      if (event?.target === list) return;
       const el = inputRef.current;
       const row = el?.closest<HTMLElement>("[data-recipient-row]") ?? el;
       if (!el || !row) return;
       const r = row.getBoundingClientRect();
-      const left = Math.min(el.getBoundingClientRect().left - 8, r.right - 268);
-      setRect({ top: r.bottom + 4, left, width: Math.min(440, Math.max(260, r.right - left - 8)) });
+      const left = Math.max(FLOAT_INSET, Math.min(el.getBoundingClientRect().left - 8, r.right - 268, innerWidth - FLOAT_INSET - 260));
+      const width = Math.min(440, Math.max(260, r.right - left - 8), innerWidth - FLOAT_INSET - left);
+      const below = innerHeight - FLOAT_INSET - r.bottom - 4;
+      const above = r.top - FLOAT_INSET - 4;
+      const flip = below < list.scrollHeight && above > below;
+      const height = Math.min(flip ? above : below, innerHeight - 2 * FLOAT_INSET);
+      Object.assign(list.style, {
+        left: `${left}px`, width: `${width}px`, maxHeight: `${height}px`,
+        top: flip ? "auto" : `${Math.max(FLOAT_INSET, r.bottom + 4)}px`,
+        bottom: flip ? `${Math.max(FLOAT_INSET, innerHeight - r.top + 4)}px` : "auto",
+      });
     };
     place();
     window.addEventListener("scroll", place, true);
@@ -328,7 +341,13 @@ export function RecipientInput({
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };
-  }, [open]);
+  }, [open, items.length]);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list && list.scrollHeight > list.clientHeight)
+      list.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [active, items]);
 
   useEffect(() => () => void seq.current++, []);
 
@@ -640,18 +659,17 @@ export function RecipientInput({
         {announce}
       </span>
       {open &&
-        rect &&
         createPortal(
           <div
+            ref={listRef}
             id={listId}
             role="listbox"
             aria-label={t("compose.suggest.list")}
             data-testid="recipient-suggestions"
             // focus stays in the field: a click must not blur it
             onMouseDown={(e) => e.preventDefault()}
-            style={{ top: rect.top, left: rect.left, width: rect.width }}
             // plan 460: it follows typing, so it's there at once
-            className="fixed z-50 flex flex-col rounded-menu bg-popover p-1.5 text-sm text-popover-foreground shadow-popover outline-hidden"
+            className="fixed z-50 flex flex-col overflow-y-auto overscroll-contain rounded-menu bg-popover p-1.5 text-sm text-popover-foreground shadow-popover outline-hidden"
           >
             {items.map((a, i) => (
               <div
@@ -663,7 +681,7 @@ export function RecipientInput({
                 data-active={i === active || undefined}
                 onMouseMove={() => i !== active && setActive(i)}
                 onClick={() => accept(a)}
-                className="flex h-11 cursor-default items-center gap-2.5 rounded-md px-2 data-active:bg-accent data-active:text-accent-foreground"
+                className="flex h-11 shrink-0 cursor-default items-center gap-2.5 rounded-md px-2 data-active:bg-accent data-active:text-accent-foreground"
               >
                 <SenderAvatar name={a.name} email={a.email} className="size-[26px] text-2xs" />
                 <span className="flex min-w-0 flex-col leading-tight">
