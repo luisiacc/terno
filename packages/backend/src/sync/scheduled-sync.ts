@@ -3,6 +3,7 @@ import { ATTACHMENT_CHUNK, type AttachmentRef, type DevicesStatus } from "@terno
 import { captureError } from "@terno/core/diag";
 import { contract, RpcError, type ScheduledSnapshot } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
+import { sameSchedule } from "@terno/store";
 import type { MailStore, ScheduledRow, ScheduledSend, SendThreading, SharedSendRow } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 import { CHECK_AGAIN_MS, replyAtTime, retryDelay, type ComposeSendParams, type ScheduledShare, type SettledElsewhere, type SharedTurn } from "../scheduled";
@@ -551,7 +552,7 @@ export class ScheduledSync implements ScheduledShare {
     const store = this.host.store;
     const row = await store.scheduled.get(asked.draftId);
     // changed meanwhile (made local, settled, scheduled again): the next look reads it as it is
-    if (!row || row.syncId !== asked.syncId) return { wait: 1_000 };
+    if (!row || !sameSchedule(row, asked)) return { wait: 1_000 };
     const sendId = row.syncId!;
     const link = await this.host.link();
     if (!link) return this.unchecked(row);
@@ -603,7 +604,7 @@ export class ScheduledSync implements ScheduledShare {
     if (current.pubRev !== current.syncRev) {
       await this.publish(current.draftId);
       const after = await store.scheduled.get(current.draftId);
-      if (!after || after.syncId !== sendId) return { wait: 1_000 };
+      if (!after || !sameSchedule(after, row)) return { wait: 1_000 };
       if (after.pubRev !== after.syncRev) {
         const view = this.views.get(sendId);
         return view && view.state !== "scheduled" ? { done: true } : { wait: late };

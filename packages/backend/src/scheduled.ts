@@ -484,7 +484,7 @@ export class ScheduledSends {
 
   private async sendOne(s: ScheduledSend): Promise<void> {
     const store = this.host.store;
-    const row = await store.scheduled.get(s.draftId);
+    let row = await store.scheduled.get(s.draftId);
     // cancelled or moved since the list was read
     if (!row || row.sendAt !== s.sendAt || row.setAt !== s.setAt) return;
     let params: ComposeSendParams;
@@ -502,6 +502,8 @@ export class ScheduledSends {
       if ("wait" in turn) return void this.waits.set(s.draftId, this.host.now() + turn.wait);
       if ("done" in turn) return void this.waits.set(s.draftId, Infinity);
       if ("go" in turn) shared = turn.go;
+      // A local turn retired this exact share. The message, including its sender, must still match.
+      else row = { ...row, syncId: null, syncRev: null };
     }
     try {
       const { threadId, messageId } = await this.host.send({ ...params, scheduled: row, ...(shared && { shared: { sendId: shared.sendId }, messageId: shared.messageId }) });
