@@ -2628,7 +2628,9 @@ export class BackendCore {
           changed: () => this.statusChanged(),
           failed: () => this.log("warn", "Account status could not be saved"),
           admissionChanged: () => {
-            this.connectivity.waitForSignIn(accountId, this.statuses.get(accountId)?.signInRequired ?? false);
+            const signIn = this.statuses.get(accountId)?.signInRequired ?? false;
+            this.connectivity.waitForSignIn(accountId, signIn);
+            if (signIn && this.quickChecks.unregister(accountId)) this.unwatch.delete(accountId);
             this.cooldownChanged();
           },
         });
@@ -3310,7 +3312,7 @@ export class BackendCore {
     void (known ? Promise.resolve(known) : this.provider(accountId)).then((provider) => {
       if (!provider || this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
       if (provider.watch) this.unwatch.set(accountId, provider.watch(() => { if (this.current(life)) this.syncInBackground(accountId); }));
-      else if (provider.quickChecks && this.options.host?.kind === "mobile") this.unwatch.set(accountId, this.quickChecks.register(accountId));
+      else if (provider.quickChecks && this.options.host?.kind === "mobile" && !this.connectivity.signInRequired(accountId)) this.unwatch.set(accountId, this.quickChecks.register(accountId));
     }, () => {}); // a provider that can't be made: the pass reports it (plan 263, code review round 2 #1)
   }
 

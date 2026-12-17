@@ -70,10 +70,13 @@ export class QuickChecks {
   register(accountId: number): () => void {
     this.accounts.add(accountId);
     this.schedule();
-    return () => {
-      this.accounts.delete(accountId);
-      this.schedule();
-    };
+    return () => this.unregister(accountId);
+  }
+
+  unregister(accountId: number): boolean {
+    if (!this.accounts.delete(accountId)) return false;
+    this.schedule();
+    return true;
   }
 
   /** A client's window gained (true) or lost (false) focus. */

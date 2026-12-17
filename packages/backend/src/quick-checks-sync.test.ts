@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb } from "@terno/db";
-import { ProviderError, type MailProvider, type ProviderRegistry, type SyncSink } from "@terno/mail";
+import { ProviderAuthError, ProviderError, type MailProvider, type ProviderRegistry, type SyncSink } from "@terno/mail";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 
@@ -218,4 +218,20 @@ it("on a phone only quick providers keep checking past the minute, in front and 
   await expect.poll(() => t.backend.quickChecks.active).toBe(true);
   t.backend.away(true);
   expect(t.backend.quickChecks.active).toBe(false);
+});
+
+it("plan 488: the last phone mailbox requiring sign-in releases the timer until verification", async () => {
+  const t = await setup(["quick"], { mobile: true });
+  const [id] = t.ids as [number];
+  await t.backend.start();
+  await expect.poll(() => t.state(id).lastSyncAt).not.toBeNull();
+  const provider = t.providers.get(id)!;
+  provider.failWith = () => new ProviderAuthError("sign in again");
+  t.backend.windowFocus("phone", true);
+  await expect.poll(() => t.state(id).status).toBe("error");
+  expect(t.backend.quickChecks.active).toBe(false);
+  provider.failWith = null;
+  t.backend.networkChanged(true, "network");
+  await expect.poll(() => t.state(id).status).toBe("idle");
+  expect(t.backend.quickChecks.active).toBe(true);
 });
