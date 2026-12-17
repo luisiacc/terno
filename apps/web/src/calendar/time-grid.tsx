@@ -1,12 +1,12 @@
-// Plan 475: Day and Week, the hours as hairlines with each day's events where they overlap stacked as Apple's are (a later
-// one indented over the one it starts in) or side by side (ones that start together), the all-day band above, and the
-// now line under them. A span dragged on a day makes an event; an event dragged moves it (to another day too), its
-// foot dragged resizes it, all snapped to 15 minutes; a click opens it. Only the days shown are mounted.
+// Plans 475, 488. Day and Week share collision columns, a band for multi-day events and a clock line.
+// A span dragged on a day makes an event. Drag a block to move it or its foot to resize, snapped to 15 minutes.
 
 import { sameOccurrence } from "@terno/client/calendar/engine";
 import { addDays, bandLayout, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance, CalendarTime } from "@terno/core";
 import { t } from "@terno/i18n";
+import { Button } from "@terno/ui/components/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { categoryEdge, categoryInk, categorySoft } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { Repeat } from "@terno/ui/icons";
@@ -14,8 +14,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { placeBlocks, type Placed } from "./placement";
 import { eventMenuProps } from "./event-menu";
 import { isMac } from "~/lib/select";
-import { calendarColor, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
+import { calendarColor, dayLong, dayNumber, gridTime, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { calendar, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
 /** px an hour is tall */
 export const HOUR_PX = 48;
@@ -79,7 +79,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
   // Day has the width to say when an event ends and where it is
   const wide = days.length === 1;
-  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d), wide)), [instances, days, wide]);
+  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d))), [instances, days]);
   const today = dayStart(now);
 
   // first shown: the hour before now on a stretch with today, else 8 in the morning
@@ -87,7 +87,8 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     const el = scroller.current;
     if (!el) return;
     const start = days.includes(today) ? Math.max(0, minutesOf(Date.now()) / 60 - 1.5) : 8;
-    el.scrollTop = start * HOUR_PX;
+    // Keep the first label off the clip edge, even on an exact hour.
+    el.scrollTop = Math.round(start * 2) * HOUR_PX / 2 - HOUR_PX / 4;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days[0], days.length]);
 
@@ -150,14 +151,22 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     <div className="flex min-h-0 flex-1 flex-col" data-testid="calendar-time-grid">
       {/* the days' heads, and the all-day band under them */}
       <div className="flex shrink-0 border-b border-hairline">
-        <div className={cn(GUTTER, "shrink-0")} />
+        <div className={cn(GUTTER, "shrink-0 pt-10 text-center text-2xs leading-5 text-muted-foreground")}>
+          {bandRows > 0 && t("calendar.allDay")}
+        </div>
         <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
-          {days.map((d) => (
-            <div key={d} className="flex items-baseline justify-center gap-1.5 py-2 text-sm" data-testid="calendar-day-head">
+          {days.map((d) => {
+            const date = <>
               <span className="text-muted-foreground">{weekdayShort(d)}</span>
-              <span className={cn("inline-flex size-6 items-center justify-center rounded-full tabular-nums", d === today ? "bg-primary font-medium text-primary-foreground" : "text-foreground")}>{dayNumber(d)}</span>
-            </div>
-          ))}
+              <span className={cn("inline-flex size-6 items-center justify-center rounded-full font-medium tabular-nums", d === today ? "bg-primary text-primary-foreground" : "text-foreground")}>{dayNumber(d)}</span>
+            </>;
+            return (
+              <div key={d} className="flex h-10 items-center justify-center gap-1.5 text-sm" data-testid="calendar-day-head">
+                {wide ? date : <Button size="sm" variant="ghost" className="h-8 gap-1.5 px-2" aria-description={dayLong(d)}
+                  onClick={() => calendar.goTo(d, "day")}>{date}</Button>}
+              </div>
+            );
+          })}
           {bandRows > 0 && (
             <div className="relative col-span-full mb-1" style={{ height: bandRows * BAND_ROW_PX }} data-testid="calendar-band">
               {band.map((b) => (
@@ -189,7 +198,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
           </div>
           <div ref={columns} className="relative grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
             {days.map((d, index) => (
-              <div key={d} className="relative border-l border-hairline" data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
+              <div key={d} className={cn("relative border-l border-hairline", !wide && d === today && "bg-muted/25")} data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
                 if (e.target !== e.currentTarget) return;
                 const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
                 void newEvent({ startMs: from, endMs: from + 60 * MIN });
@@ -235,19 +244,20 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   }
 }
 
-const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100, clear: item.height });
+const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100 });
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
 function Block({ item, wide, color, selected, dragging, ghost, writable, onDown }: { item: Placed; wide: boolean; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
+  const narrow = !wide && item.width < 100;
   // Reserve whole lines, including padding and the selection border, before letting a title wrap.
-  const lines = Math.floor(((item.clear / 60) * HOUR_PX - 6) / 14);
+  const lines = Math.floor(((item.height / 60) * HOUR_PX - 6) / 14);
   const tall = lines >= 2;
   // a quarter of an hour (12 px): one line, centred in the block, so nothing of it is cut off
   const short = item.height < 30;
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
-  return (
+  const block = (
     <button
       type="button"
       {...(!ghost && eventMenuProps(i))}
@@ -255,7 +265,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       aria-hidden={ghost || undefined}
       data-testid={ghost ? "calendar-ghost" : "calendar-event"}
       data-selected={selected || undefined}
-      title={ghost ? undefined : instanceLabel(i)}
+      title={ghost || narrow ? undefined : instanceLabel(i)}
       onPointerDown={(e) => onDown(e, i)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -266,7 +276,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       className={cn(
         "group/block @container/block absolute flex flex-col overflow-hidden rounded-sm bg-background text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         short ? "justify-center py-0" : "py-px",
-        outlined || selected || dragging ? "border px-1.25" : "px-1.5",
+        outlined || selected || dragging ? (narrow ? "border px-0.5" : "border px-1.25") : (narrow ? "px-0.75" : "px-1.5"),
         categoryEdge(color),
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
         outlined ? "border-dashed" : categoryInk(color),
@@ -274,8 +284,6 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
         i.myAnswer === "declined" && "line-through",
         dragging && "border-dashed bg-transparent text-muted-foreground",
         ghost && "pointer-events-none z-20 shadow-menu",
-        // stacked over another: a line of the page's ground keeps the two apart
-        item.left > 0 && "ring-1 ring-background",
         writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
       )}
       style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
@@ -284,16 +292,30 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2 break-words" : "truncate")}>
+      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2" : "truncate")}>
         {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px] @max-[8rem]/block:hidden" />}
         {i.title || t("calendar.untitled")}
         {!tall && <span className="ml-1 font-normal @max-[8rem]/block:hidden">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}
       </span>
-      {tall && <span aria-hidden className="relative w-full truncate font-normal min-h-0">{wide ? spanText(i) : timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
+      {tall && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs">
+        {wide ? spanText(i) : narrow ? gridTime(i.startMs) : timeText(i.startMs)}
+        {i.location && <span className="@max-[10rem]/block:hidden"> · {i.location}</span>}
+      </span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 after:transition-opacity after:duration-fast pointer-fine:group-hover/block:after:opacity-70" onPointerDown={(e) => onDown(e, i, true)} />
       )}
     </button>
+  );
+  if (!narrow || ghost) return block;
+  return (
+    <Tooltip disabled={dragging}>
+      <TooltipTrigger delay={300} render={block} />
+      <TooltipContent className="flex-col items-start gap-0.5">
+        <span className="break-words">{i.title || t("calendar.untitled")}</span>
+        <span className="font-normal tabular-nums">{spanText(i)}</span>
+        {i.location && <span className="break-words font-normal">{i.location}</span>}
+      </TooltipContent>
+    </Tooltip>
   );
 }

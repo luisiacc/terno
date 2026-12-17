@@ -70,7 +70,7 @@ export interface CalendarEngine {
   start(): () => void;
   setView(view: CalendarView): void;
   /** Shows the stretch holding a day. */
-  goTo(day: number): void;
+  goTo(day: number, view?: CalendarView): void;
   step(direction: 1 | -1): void;
   today(): void;
   select(selection: Selection | null): void;
@@ -195,7 +195,7 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
       };
     },
     setView: (view) => move({ view }),
-    goTo: (day) => move({ anchor: dayStart(day) }),
+    goTo: (day, view = get().view) => move({ anchor: dayStart(day), view }),
     step: (direction) => move({ anchor: stepAnchor(get().view, get().anchor, direction) }),
     today: () => move({ anchor: dayStart(host.now?.() ?? Date.now()) }),
     select: (selected) => set({ selected }),
