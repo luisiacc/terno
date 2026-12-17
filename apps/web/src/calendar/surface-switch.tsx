@@ -1,13 +1,14 @@
 // Plan 477: one title bar for both surfaces. The shell's 4 px top inset puts the pane bar's center 4 px
 // below the Mac's window buttons. Lift the switch alone, including in the compact inspector's toolbar.
-import { isCharacterBinding, shortcutsFor } from "@terno/core";
+import { isCharacterBinding, shortcutsFor, type Surface } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { CalendarDays, Mail } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { motionNow, motionToken } from "~/lib/flash";
 import { isMac } from "~/lib/select";
 import { shownSurface, useApp } from "~/state/app";
 import { setSurface } from "./state";
@@ -33,15 +34,52 @@ export function SidebarTitleBar({ children }: { children?: ReactNode }) {
   );
 }
 
+// Mail stays mounted under Calendar. Carry just the pill's position to the next visible switch.
+// -1 is the left end of the track and 1 the right, even when switching to a narrower toolbar.
+let slide: { to: Surface; position: number } | undefined;
+const center = (el: Element) => {
+  const box = el.getBoundingClientRect();
+  return box.left + box.width / 2;
+};
+
 export function SurfaceSwitch() {
   const surface = useApp(shownSurface);
+  const track = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLSpanElement>(null);
+  const choose = (to: Surface, event: Event) => {
+    const group = track.current;
+    const thumb = pill.current;
+    slide = undefined;
+    if (group && thumb && event instanceof MouseEvent && event.detail > 0 && motionNow()) {
+      const middle = center(group);
+      const travel = Math.abs(center(thumb.parentElement!) - middle);
+      if (travel) slide = { to, position: (center(thumb) - middle) / travel };
+    }
+    setSurface(to);
+  };
+  useLayoutEffect(() => {
+    const group = track.current;
+    const thumb = pill.current;
+    if (!group || !thumb || slide?.to !== surface || group.closest("[inert]")) return;
+    const { position } = slide;
+    slide = undefined;
+    const duration = motionNow();
+    if (!duration) return;
+    const end = center(thumb) - center(group);
+    const dx = position * Math.abs(end) - end;
+    const animation = thumb.animate([{ translate: `${dx}px` }, { translate: "0px" }], {
+      id: "surface-slide", duration, easing: motionToken("--motion-ease"),
+    });
+    return () => animation.cancel();
+  }, [surface]);
   const keys = useApp((s) => s.settings?.characterKeys !== false);
   const spaces = useApp((s) => s.settings?.useSpaces === true);
   return (
     <ToggleGroup
+      ref={track}
       aria-label={t("calendar.surface.switch")}
       value={[surface]}
-      onValueChange={(v: string[]) => v[0] && setSurface(v[0] as "mail" | "calendar")}
+      onValueChange={([next], { event }) => { if (next === "mail" || next === "calendar") choose(next, event); }}
       className="no-drag sidebar-ground @container/switch w-34 max-w-full shrink-0 gap-0.5 rounded-lg bg-sidebar-accent p-0.5 in-[.is-mac]:-translate-y-1"
       data-testid="surface-switch"
     >
@@ -59,13 +97,17 @@ export function SurfaceSwitch() {
                   data-testid={`surface-${value}`}
                   className={cn(
                     "h-7 w-8 min-w-0 gap-1.5 rounded-md px-0 text-sm text-sidebar-muted hover:bg-transparent hover:text-sidebar-accent-foreground",
-                    "aria-pressed:flex-1 aria-pressed:bg-sidebar-primary aria-pressed:text-sidebar-primary-foreground aria-pressed:shadow-(--depth-segment)",
+                    "transition-none aria-pressed:flex-1 aria-pressed:bg-transparent",
                     "@max-[8rem]/switch:w-7 @max-[8rem]/switch:gap-1 @max-[8rem]/switch:text-xs",
                     "@max-[7.25rem]/switch:w-6 @max-[7.25rem]/switch:gap-0.5 @max-[7.25rem]/switch:text-2xs @max-[7.25rem]/switch:tracking-tight",
                   )}
                 >
-                  <Icon aria-hidden className={surface === value ? "size-[1.15em]" : "size-4"} />
-                  {surface === value && <span className="truncate">{label}</span>}
+                  {surface === value ? (
+                    <span ref={pill} className="pointer-events-none relative z-20 flex size-full items-center justify-center gap-[inherit] rounded-[inherit] bg-sidebar-primary text-sidebar-primary-foreground shadow-(--depth-segment)">
+                      <Icon aria-hidden className="size-[1.15em]" />
+                      <span className="truncate">{label}</span>
+                    </span>
+                  ) : <Icon aria-hidden className="size-4" />}
                 </ToggleGroupItem>
               }
             />

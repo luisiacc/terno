@@ -376,7 +376,7 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   expect((await tip.boundingBox())!.y).toBeGreaterThanOrEqual(spaceBox.y + spaceBox.height);
   await other.press("Enter");
   expect(await check("Calendario")).toEqual(mail);
-  expect(await selected.locator("span").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await selected.locator("span.truncate").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const font = await page.addStyleTag({ content: "[data-testid=surface-switch] button { font-family: Menlo, monospace }" });
   await check("Calendario");
   await font.evaluate((el) => el.remove());
@@ -394,6 +394,88 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await group.getByTestId("surface-mail").click();
   await check("Correo");
   await expect(other).toBeFocused();
+});
+
+test("the surface pill slides between Mail and Calendar only on pointer activation", async ({ app: page, server }) => {
+  const dev = { clientId: "setup", origin: "dev" as const };
+  const settings = (motionMs: 0 | 100) => server.backend.server.invoke("settings.update", { calendarEnabled: true, motionMs }, dev);
+  await settings(100);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 980, height: 700 });
+  await fresh(page);
+  await page.evaluate(() => {
+    document.documentElement.classList.add("is-mac");
+    // Freeze just this animation before its first paint, including on the other surface's newly mounted switch.
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const a = animate.call(this, frames, options);
+      if (a.id === "surface-slide") {
+        a.pause();
+        a.currentTime = 0;
+      }
+      return a;
+    };
+  });
+  const group = page.getByTestId("surface-switch").filter({ visible: true });
+  const mail = group.getByTestId("surface-mail");
+  const calendar = group.getByTestId("surface-calendar");
+  const active = group.locator("[aria-pressed=true]");
+  const moving = () => group.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.id === "surface-slide").length);
+  const seek = (fraction: number) => group.evaluate((el, f) => {
+    const a = el.getAnimations({ subtree: true }).find((a) => a.id === "surface-slide")!;
+    const duration = Number(a.effect!.getTiming().duration);
+    if (f === 1) a.finish();
+    else a.currentTime = duration * f;
+    return duration;
+  }, fraction);
+  const x = async (el: Locator) => (await el.boundingBox())!.x;
+  expect(await moving()).toBe(0);
+  const left = await x(active);
+  await calendar.click();
+  await expect(calendar).toHaveAttribute("aria-pressed", "true");
+  expect(await moving()).toBe(1);
+  const pill = active.locator("span").first();
+  expect(await x(pill)).toBeCloseTo(left, 0);
+  const right = await x(active);
+  expect(await seek(0.3)).toBe(100);
+  const between = await x(pill);
+  expect(between).toBeGreaterThan(left);
+  expect(between).toBeLessThan(right);
+  await shot(page, "surface-slide");
+  await mail.click();
+  await expect(mail).toHaveAttribute("aria-pressed", "true");
+  expect(await moving()).toBe(1);
+  expect(await x(pill)).toBeCloseTo(between, 0);
+  await seek(1);
+  expect(await x(pill)).toBeCloseTo(left, 0);
+  await shot(page, "surface-mail");
+
+  await calendar.press("Enter");
+  await expect(calendar).toHaveAttribute("aria-pressed", "true");
+  expect(await moving()).toBe(0);
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("calendar-picker")).toBeVisible();
+  expect(await moving()).toBe(0);
+  await mail.click();
+  expect(await moving()).toBe(1);
+  await seek(1);
+  await calendar.click();
+  expect(await moving()).toBe(1);
+  await seek(1);
+  await shot(page, "surface-compact");
+  await page.getByTestId("calendar-today").press("Meta+1");
+  await expect(mail).toHaveAttribute("aria-pressed", "true");
+  expect(await moving()).toBe(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  await calendar.click();
+  expect(await moving()).toBe(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await settings(0);
+  await fresh(page);
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  await calendar.click();
+  expect(await moving()).toBe(0);
 });
 
 test("switch hints respect disabled letter keys and Calendar availability preserves New Space", async ({ app: page, server }) => {
