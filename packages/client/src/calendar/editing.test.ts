@@ -35,7 +35,7 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
   const shown = cell<CalendarShown>({ ...NO_CALENDAR, state: STATE });
   const said: { text: string; undo: (() => Promise<void>) | null | undefined }[] = [];
   const error = vi.fn();
-  const previewDrop = vi.fn(() => vi.fn());
+  const previewDrop = vi.fn(() => ({ finish: vi.fn() }));
   const edit = calendarEditing({ rpc: rpc as never, cell: editing, shown, engine: { previewDrop, select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
   return { edit, editing, shown, calls, said, error, previewDrop };
 }
@@ -268,7 +268,7 @@ describe("actions on the occurrence under the pointer", () => {
       "calendar.save": () => ({ event: weekly, undo: "u", occurrenceKey: target.occurrenceKey }),
     });
     await f.edit.retime(target, NINE, NINE + 7_200_000);
-    const finish = f.previewDrop.mock.results[0]!.value;
+    const finish = f.previewDrop.mock.results[0]!.value.finish;
     expect(finish).not.toHaveBeenCalled();
     expect(f.editing.get().scopeAsk).toEqual({ action: "save" });
     if (choice === "cancel") f.edit.cancelScope();
@@ -282,9 +282,70 @@ describe("actions on the occurrence under the pointer", () => {
       "calendar.save": () => { throw new Error("Save failed"); },
     });
     await f.edit.retime(first, NINE, NINE + 7_200_000);
-    expect(f.previewDrop.mock.results[0]!.value).toHaveBeenCalledExactlyOnceWith(false);
+    expect(f.previewDrop.mock.results[0]!.value.finish).toHaveBeenCalledExactlyOnceWith(false);
     if (failure === "save") expect(f.editing.get().editing).toMatchObject({ background: false, draft: { end: { local: "2027-03-01T11:00" } } });
     else expect(f.editing.get().editing).toBeNull();
+  });
+
+  it("a resize behind a move follows the single event through its changed time key", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const moved = { ...first, occurrenceKey: "10", startMs: NINE + 3_600_000, endMs: NINE + 7_200_000 };
+    const f = fixture({
+      "calendar.event": () => view(1),
+      "calendar.save": async () => {
+        await slow;
+        f.shown.set({ ...f.shown.get(), instances: [moved] });
+        return { event: view(1), undo: "u", occurrenceKey: null };
+      },
+    });
+    f.shown.set({ ...f.shown.get(), fromMs: NINE, instances: [first] });
+    const move = f.edit.retime(first, moved.startMs, moved.endMs);
+    await vi.waitFor(() => expect(f.calls.some(([m]) => m === "calendar.save")).toBe(true));
+    const resize = f.edit.retime({ ...moved, occurrenceKey: first.occurrenceKey }, moved.startMs, moved.endMs + 3_600_000);
+    release();
+    await Promise.all([move, resize]);
+    const saves = f.calls.filter(([m]) => m === "calendar.save");
+    expect(saves).toHaveLength(2);
+    expect(saves[1]![1]).toMatchObject({ draft: { end: { local: "2027-03-01T12:00" } } });
+    expect(f.editing.get().editing).toBeNull();
+  });
+
+  it("retires the first drop when a second drop overtakes its read, before the first answer arrives", async () => {
+    let release!: (event: CalendarEventView) => void;
+    const slow = new Promise<CalendarEventView>((resolve) => { release = resolve; });
+    const f = fixture({
+      "calendar.event": vi.fn().mockReturnValueOnce(slow).mockReturnValue(view(1)),
+      "calendar.save": () => ({ event: view(1), undo: "u", occurrenceKey: null }),
+    });
+    const old = f.edit.retime(first, NINE, NINE + 7_200_000);
+    await f.edit.retime(first, NINE, NINE + 10_800_000);
+    expect(f.previewDrop.mock.results[0]!.value.finish).toHaveBeenCalledExactlyOnceWith(false);
+    expect(f.previewDrop.mock.results[1]!.value.finish).toHaveBeenCalledExactlyOnceWith(true);
+    release(view(1));
+    await old;
+    expect(f.calls.filter(([m]) => m === "calendar.save")).toHaveLength(1);
+  });
+
+  it("Escape cannot roll back a series drop after its chosen save is in flight", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    const f = fixture({
+      "calendar.event": () => weekly,
+      "calendar.save": async () => {
+        await slow;
+        return { event: weekly, undo: "u", occurrenceKey: target.occurrenceKey };
+      },
+    });
+    await f.edit.retime(target, NINE, NINE + 7_200_000);
+    const saving = f.edit.answerScope("this");
+    await vi.waitFor(() => expect(f.calls.some(([m]) => m === "calendar.save")).toBe(true));
+    f.edit.cancelScope();
+    const finish = f.previewDrop.mock.results[0]!.value.finish;
+    expect(finish).not.toHaveBeenCalled();
+    release();
+    await saving;
+    expect(finish).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it.each(["click", "menu", "drag"])("keeps the saved editor and selection until a %s replacement is ready", async (via) => {

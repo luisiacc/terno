@@ -3,6 +3,7 @@
 // now line under them. A span dragged on a day makes an event; an event dragged moves it (to another day too), its
 // foot dragged resizes it, all snapped to 15 minutes; a click opens it. Only the days shown are mounted.
 
+import { sameOccurrence } from "@terno/client/calendar/engine";
 import { addDays, bandLayout, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance, CalendarTime } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -207,7 +208,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                     wide={wide}
                     color={color(item.instance)}
                     selected={isSelected(selected, item.instance)}
-                    dragging={drag !== null && drag.kind !== "create" && drag.moved && isSelected(drag.instance, item.instance)}
+                    dragging={drag !== null && drag.kind !== "create" && drag.moved && sameOccurrence(drag.instance, item.instance)}
                     writable={writable(item.instance)}
                     onDown={onBlockDown}
                   />

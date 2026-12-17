@@ -686,11 +686,11 @@ test("a dropped event stays at the preview position on every frame until the ran
     await expect(page.getByTestId("snack-message")).toContainText("Drop test");
     // A second write supersedes any pending range read. Wait for its result to reach the actual grid.
     await rpc.invoke("calendar.save", { draft: {
-      calendarId, title: "Range marker", allDay: false,
+      calendarId, title: "Weekly review", allDay: false, repeat: { freq: "weekly", interval: 1 },
       start: { kind: "zoned", local: "2026-10-22T19:00", zone: "UTC" },
       end: { kind: "zoned", local: "2026-10-22T20:00", zone: "UTC" },
     } }, dev);
-    await expect(grid.getByText("Range marker", { exact: true })).toBeVisible();
+    await expect(grid.getByText("Weekly review", { exact: true })).toBeVisible();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     await grid.evaluate((el) => el.setAttribute("data-finished", ""));
     expect(await grid.getAttribute("data-flash")).toBeNull();
@@ -702,6 +702,28 @@ test("a dropped event stays at the preview position on every frame until the ran
   }
   await page.getByTestId("snack-action").click();
   await expect.poll(() => block.boundingBox()).toEqual(before);
+
+  await scenario("Day keeps a resized occurrence and its agenda time until the user cancels", async () => {
+    await page.keyboard.press("d");
+    const weekly = grid.getByTestId("calendar-event").filter({ hasText: "Weekly review" });
+    const agenda = page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Weekly review" });
+    await weekly.hover();
+    const box = (await weekly.boundingBox())!;
+    const previous = await agenda.textContent();
+    const x = box.x + box.width / 2;
+    await page.mouse.move(x, box.y + box.height - 2);
+    await page.mouse.down();
+    await page.mouse.move(x, box.y + box.height + 22, { steps: 3 });
+    const resized = (await grid.getByTestId("calendar-ghost").boundingBox())!;
+    expect(resized.height).toBe(box.height + 24);
+    await page.mouse.up();
+    await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
+    expect(await weekly.boundingBox()).toEqual(resized);
+    expect(await agenda.textContent()).not.toBe(previous);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => weekly.boundingBox()).toEqual(box);
+    expect(await agenda.textContent()).toBe(previous);
+  });
 });
 
 test("Calendar switches events in place, with motion only for pointer input", { tag: "@design" }, async ({ app: page, server }) => {

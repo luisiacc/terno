@@ -3,7 +3,7 @@
 // changed (the `calendar` event) or the connection came back, and drops any answer older than the newest question. It
 // runs only while the surface is up: `start` when it mounts, the returned stop when it goes (nothing read in Mail).
 
-import type { CalendarInstance, CalendarState } from "@terno/core";
+import type { CalendarInstance, CalendarScope, CalendarState } from "@terno/core";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
 import { dayStart, stepAnchor, viewRange, type CalendarView } from "./view";
@@ -51,11 +51,21 @@ export interface CalendarHost {
   error: (message: string) => void;
 }
 
-export type FinishDrop = (saved: boolean) => void;
+export interface CalendarDrop {
+  /** Set once a recurring choice has been submitted. */
+  scope?: CalendarScope;
+  finish(saved: boolean): void;
+}
+
+export type Occurrence = Selection & { recurring: boolean };
+
+// A single event's time-derived key changes on a move. Only a series needs the key to identify a sibling.
+export const sameOccurrence = (a: Occurrence, b: Occurrence) =>
+  a.eventId === b.eventId && ((!a.recurring && !b.recurring) || a.occurrenceKey === b.occurrenceKey);
 
 export interface CalendarEngine {
   /** Place an occurrence immediately. The caller either commits it before refreshing or rolls it back. */
-  previewDrop(instance: CalendarInstance, startMs: number, endMs: number): FinishDrop;
+  previewDrop(instance: CalendarInstance, startMs: number, endMs: number): CalendarDrop;
   /** The surface is up: read and listen until the returned function. */
   start(): () => void;
   setView(view: CalendarView): void;
@@ -90,7 +100,7 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
 
   // A save and the calendar notification it emits can race. Retire the drop only with a range
   // requested after the save, even if a newer read supersedes the save's own refresh.
-  type Drop = Selection & { startMs: number; endMs: number; savedAt?: number };
+  type Drop = Occurrence & CalendarDrop & { startMs: number; endMs: number; savedAt?: number };
   const drops = new Set<Drop>();
   let source: readonly CalendarInstance[] | undefined;
   const project = (range: readonly CalendarInstance[]) => {
@@ -99,7 +109,10 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     return range.map((i) => {
       let latest: Drop | undefined;
       for (const d of drops) {
-        if (d.eventId === i.eventId && (!i.recurring || d.occurrenceKey === i.occurrenceKey)) latest = d;
+        if (!sameOccurrence(d, i)) continue;
+        // Moving a whole series by one interval can reuse this key for the preceding occurrence.
+        if (d.scope === "all" && range.some((other) => other.eventId === d.eventId && other.startMs === d.startMs && other.endMs === d.endMs)) continue;
+        latest = d;
       }
       return latest ? { ...i, startMs: latest.startMs, endMs: latest.endMs } : i;
     });
@@ -148,18 +161,21 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
   };
 
   return {
-    previewDrop({ eventId, occurrenceKey }, startMs, endMs) {
-      const drop: Drop = { eventId, occurrenceKey, startMs, endMs };
+    previewDrop({ eventId, occurrenceKey, recurring }, startMs, endMs) {
+      const drop: Drop = {
+        eventId, occurrenceKey, recurring, startMs, endMs,
+        finish(saved) {
+          if (drop.savedAt !== undefined || !drops.has(drop)) return;
+          if (saved) drop.savedAt = asked;
+          else {
+            drops.delete(drop);
+            set({ instances: project(source!) });
+          }
+        },
+      };
       drops.add(drop);
       set({ instances: project(source ?? get().instances) });
-      return (saved) => {
-        if (drop.savedAt !== undefined || !drops.has(drop)) return;
-        if (saved) drop.savedAt = asked;
-        else {
-          drops.delete(drop);
-          set({ instances: project(source!) });
-        }
-      };
+      return drop;
     },
     start() {
       running = true;
