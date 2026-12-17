@@ -52,7 +52,7 @@ it("adds a week around the demo's local today to existing mail, keeping settings
   await seedDemoCalendar(next);
   expect((await next.calendar.state()).enabled).toBe(false);
   await next.store.settings.set("app", { ...app, calendarEnabled: true });
-  expect((await next.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(3);
+  expect((await next.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(5);
   await seedDemoCalendar(next);
   expect(await week(next)).toEqual(events.filter((e) => e.eventId !== review.eventId));
 });
@@ -73,7 +73,7 @@ it("retries an incomplete import on an already enabled profile without duplicati
   const pickup = after.find((e) => e.title === "Pick up prints")!;
   expect(pickup.startMs - review.startMs).toBe(45 * 60_000);
   expect(after).toEqual(expect.arrayContaining(before));
-  expect(new Set(after.map((e) => e.calendarId)).size).toBe(4);
+  expect(new Set(after.map((e) => e.calendarId)).size).toBe(6);
 });
 
 it("leaves fixtures and mixed profiles alone", async () => {
@@ -121,7 +121,7 @@ it("fills four weeks with distinct appointments, concurrent starts, all-day stac
   const events = await month(b);
   expect(new Set(events.map((e) => e.eventId)).size).toBeGreaterThanOrEqual(100);
   const keys = await Promise.all((await b.store.calendar.calendars()).map((c) => b.store.calendar.eventKeys(c.id)));
-  expect(new Set(keys.flat().map((e) => e.uid)).size).toBe(139);
+  expect(new Set(keys.flat().map((e) => e.uid)).size).toBe(147);
   for (let i = 0; i < 4; i++) {
     const starts = events.filter((e) => {
       const date = (d: number) => e.allDay ? Date.UTC(2027, 1, 28 + d) : new Date(2027, 1, 28 + d).getTime();
@@ -161,12 +161,12 @@ it("upgrades a completed 20-event demo once, respecting disabled Calendar and pr
   await b.store.settings.set("app", { calendarEnabled: true });
   await seedDemoCalendar(b);
   const added = await month(b);
-  expect(added).toHaveLength(143);
+  expect(added).toHaveLength(151);
   expect(added).toContainEqual(partial[0]);
   expect(added.some((e) => e.title === "Brand review")).toBe(false);
   await b.calendar.delete({ id: added[0]!.eventId });
   await seedDemoCalendar(b);
-  expect(await month(b)).toHaveLength(142);
+  expect(await month(b)).toHaveLength(150);
 });
 
 it("can show five simultaneous starts when Tuesday's next-day handoff falls in the Wednesday group", async () => {
@@ -178,7 +178,7 @@ it("can show five simultaneous starts when Tuesday's next-day handoff falls in t
   expect(concurrent.filter((e) => e.startMs === start)).toHaveLength(5);
 });
 
-it("simulates three Gmail calendars offline, keeps one Terno calendar and never sends or alerts", async () => {
+it("simulates three Gmail accounts offline, keeps one Terno calendar and never sends or alerts", async () => {
   const { b, reopen } = await profile();
   const kinds = (await b.store.accounts.list()).map((a) => a.kind);
   await seedDemoCalendar(b);
@@ -189,7 +189,24 @@ it("simulates three Gmail calendars offline, keeps one Terno calendar and never 
   expect(connections).toEqual([]);
   expect((await b.store.accounts.list()).map((a) => a.kind)).toEqual(kinds);
   const slots = await month(b);
-  for (const c of google) {
+  const studio = google.find((c) => c.name === "Acme Studio")!;
+  const siblings = google.filter((c) => c.accountId === studio.accountId);
+  expect(siblings.map((c) => c.name)).toEqual(["Acme Studio", "Projects", "Team calendar"]);
+  expect(new Set(siblings.map((c) => c.color)).size).toBe(3);
+  const [, projects, team] = siblings;
+  expect(projects).toMatchObject({ primary: false, writable: true });
+  expect(team).toMatchObject({ primary: false, shared: true, writable: false });
+  const shared = slots.filter((e) => e.calendarId === team!.id);
+  expect(shared).toHaveLength(4);
+  expect(slots.filter((e) => e.calendarId === projects!.id)).toHaveLength(4);
+  const id = shared[0]!.eventId;
+  expect(await b.calendar.event(id)).toMatchObject({ writable: false, canInvite: false });
+  const draft = { title: "Offsite", calendarId: team!.id, allDay: true, start: { kind: "date" as const, date: "2027-03-10" }, end: { kind: "date" as const, date: "2027-03-11" } };
+  await expect(b.calendar.save({ draft })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(b.calendar.save({ id, draft: { ...draft, calendarId: projects!.id } })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(b.calendar.delete({ id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(b.calendar.importIcs(team!.id, "")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  for (const c of google.filter((c) => c.primary)) {
     const sample = slots.find((e) => e.calendarId === c.id && e.location === "Video call")!;
     const event = await b.calendar.event(sample.eventId);
     expect(event).toMatchObject({ meetLink: expect.stringMatching(/^https:\/\/meet\.google\.com\//), alerts: [10, 60], emailAlerts: [1440], canInvite: true, writable: true,
@@ -201,7 +218,7 @@ it("simulates three Gmail calendars offline, keeps one Terno calendar and never 
   await b.calendar.delete({ id: deleted.eventId });
   const next = await reopen();
   await seedDemoCalendar(next);
-  expect((await next.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(3);
+  expect((await next.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(5);
   expect((await month(next)).some((e) => e.title === deleted.title)).toBe(false);
 });
 
@@ -217,4 +234,43 @@ it("an interruption before Google samples are written keeps the first demo week'
   vi.spyOn(b, "now").mockReturnValue(now + 14 * 86400000);
   await seedDemoCalendar(b);
   expect((await month(b)).some((e) => e.title === "Product workshop" && e.startMs < now)).toBe(true);
+});
+
+it("upgrades a four-calendar demo once, even after an interrupted upgrade and a disabled launch", async () => {
+  const { b, reopen } = await profile();
+  await seedDemoCalendar(b);
+  const removed = (await month(b)).find((e) => e.title === "Product workshop")!;
+  await b.calendar.delete({ id: removed.eventId });
+  for (const c of (await b.calendar.state()).calendars) if (!c.primary) await b.store.calendar.removeCalendar(c.id);
+  const key = "demo.calendar.google";
+  const clock = await b.store.settings.get<{ today: number; zone: string }>(key, { today: 0, zone: "" });
+  await b.store.settings.set(key, { today: clock.today, zone: clock.zone, complete: true });
+  await b.store.settings.set("app", { calendarEnabled: false });
+  const upgraded = await reopen();
+  vi.spyOn(upgraded, "now").mockReturnValue(now + 35 * 86400000);
+  await seedDemoCalendar(upgraded);
+  await upgraded.store.settings.set("app", { calendarEnabled: true });
+  expect((await upgraded.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(3);
+  const create = upgraded.store.calendar.createCalendar.bind(upgraded.store.calendar);
+  const fail = vi.spyOn(upgraded.store.calendar, "createCalendar").mockImplementation(async (input) => {
+    if (input.access === "reader") throw new Error("interrupted");
+    return create(input);
+  });
+  await expect(seedDemoCalendar(upgraded)).rejects.toThrow("interrupted");
+  fail.mockRestore();
+  await seedDemoCalendar(upgraded);
+  const calendars = (await upgraded.calendar.state()).calendars;
+  expect(calendars).toHaveLength(6);
+  const project = calendars.find((c) => c.name === "Projects")!;
+  const team = calendars.find((c) => c.shared)!;
+  const events = await month(upgraded);
+  expect(events.some((e) => e.title === "Product workshop")).toBe(false);
+  const projects = events.filter((e) => e.calendarId === project.id);
+  expect(projects).toHaveLength(4);
+  await upgraded.calendar.delete({ id: projects[0]!.eventId });
+  await upgraded.calendar.updateCalendar(team.id, { visible: false });
+  const next = await reopen();
+  await seedDemoCalendar(next);
+  expect((await next.calendar.state()).calendars.find((c) => c.id === team.id)).toMatchObject({ visible: false, writable: false, simulated: true });
+  expect((await month(next)).filter((e) => e.calendarId === project.id)).toHaveLength(3);
 });

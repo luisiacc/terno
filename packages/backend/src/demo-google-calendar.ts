@@ -1,4 +1,4 @@
-// Plan 482. Convert Google resources locally. No grants, provider ids, outbox entries or live invitations.
+// Plans 482, 484. Convert Google resources locally. No grants, provider ids, outbox entries or live invitations.
 import { eventFromGoogle, type GoogleEvent } from "@terno/calendar/google";
 import { dayNumber, formatDate, weekdayOf } from "@terno/calendar/wall";
 import { instantOfTime } from "@terno/calendar/zoned";
@@ -12,13 +12,29 @@ import { deviceZone } from "./calendar/times";
 
 const KEY = "demo.calendar.google";
 type Clock = { today: number; zone: string };
-type Run = Clock & { complete?: boolean };
+type Run = Clock & { complete?: boolean; grouped?: boolean };
+type SampleSet = number | "projects" | "team";
 
-function examples(index: number, { today, zone }: Clock): GoogleEvent[] {
+function examples(index: SampleSet, { today, zone }: Clock): GoogleEvent[] {
   const first = today - weekdayOf(today) - 7;
   const at = (day: number, clock: string, timeZone = zone) => ({
     dateTime: new Date(instantOfTime({ kind: "zoned", zone, local: `${formatDate(day)}T${clock}` }, zone)).toISOString(), timeZone,
   });
+  if (index === "projects" || index === "team") {
+    const projects = index === "projects";
+    const titles = projects
+      ? ["Research kickoff", "Prototype testing", "Design handoff", "Launch review"]
+      : ["Studio day", "Team offsite", "Volunteer day", "Summer hours"];
+    return titles.map((summary, n) => {
+      const date = first + 7 * n + (projects ? 1 : 4);
+      return {
+        id: `demo${index}${n}`, iCalUID: `terno-google-${index}-${n}@calendar.example`, summary,
+        ...(projects
+          ? { start: at(date, "11:15"), end: at(date, "12:00") }
+          : { start: { date: formatDate(date) }, end: { date: formatDate(date + 1) }, transparency: "transparent" }),
+      };
+    });
+  }
   const names = [
     ["School pickup", "Family catch-up", "Anniversary", "Train to the coast"],
     ["Partner preview", "Product workshop", "Studio holiday", "Prototype review"],
@@ -45,35 +61,56 @@ function examples(index: number, { today, zone }: Clock): GoogleEvent[] {
   return events.map((g, n) => ({ ...g, id: `demo${index}${n}`, iCalUID: `terno-google-${index}-${n}@calendar.example` }));
 }
 
-/** Called only after validating the whole demo mailbox. Keep the existing Freelance calendar and all its edits. */
+async function addSamples(b: BackendCore, id: number, index: SampleSet, clock: Clock) {
+  const rows = [];
+  for (const resource of examples(index, clock)) {
+    const event = eventFromGoogle(resource, { calendarId: String(id), calendarZone: clock.zone })!;
+    if ((await b.store.calendar.eventsByUid(id, event.uid)).length) continue;
+    const input = importInput(event, id, clock.zone, crypto.randomUUID(), b.now())!;
+    input.detail = { ...input.detail, demoSample: true, google: event.extra, emailAlerts: emailLeads(event),
+      guests: event.attendees.map((g) => ({ email: g.email, name: g.name, optional: g.role === "optional", answer: g.answer })) };
+    rows.push(withInstances(input, [], b.now()));
+  }
+  if (rows.length) await b.store.calendar.writeEvents(rows);
+}
+
+/** The completed original Google samples and the two extra calendars upgrade independently. */
 export async function seedGoogleExamples(b: BackendCore, accounts: readonly Account[], anchor?: Clock) {
   const { calendar, store } = b;
   const saved = await store.settings.get<Run | null>(KEY, null);
-  if (!saved?.complete && !(await readCalendarEnabled(store))) return;
+  const upgrade = !saved?.grouped && await readCalendarEnabled(store);
   const now = new Date(b.now());
   const clock = saved ?? anchor ?? { today: dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate()), zone: deviceZone() };
   const group = accounts.filter((a) => !a.email.endsWith("@icloud.com")).sort((a, b) => a.id - b.id).slice(0, 3);
   const calendars = await store.calendar.calendars();
+  let position = calendars.length;
   const ids: number[] = [];
-  if (!saved) await store.settings.set(KEY, { today: clock.today, zone: clock.zone });
-  for (const [index, a] of group.entries()) {
-    const existing = calendars.find((c) => c.source === "local" && c.accountId === a.id);
-    if (saved?.complete && !existing) continue;
-    const cal = existing ?? await store.calendar.createCalendar({ accountId: a.id, syncId: ternoCalendarId(a.email), source: "local",
-      name: a.displayName || a.email, zone: clock.zone, primary: true, position: calendars.length + index, now: b.now() });
-    ids.push(cal.id);
-    if (saved?.complete) continue;
-    const rows = [];
-    for (const resource of examples(index, clock)) {
-      const event = eventFromGoogle(resource, { calendarId: String(cal.id), calendarZone: clock.zone })!;
-      if ((await store.calendar.eventsByUid(cal.id, event.uid)).length) continue;
-      const input = importInput(event, cal.id, clock.zone, crypto.randomUUID(), b.now())!;
-      input.detail = { ...input.detail, demoSample: true, google: event.extra, emailAlerts: emailLeads(event),
-        guests: event.attendees.map((g) => ({ email: g.email, name: g.name, optional: g.role === "optional", answer: g.answer })) };
-      rows.push(withInstances(input, [], b.now()));
+  if (upgrade && !saved) await store.settings.set(KEY, { today: clock.today, zone: clock.zone });
+
+  async function register(account: Account, index: SampleSet, name: string, color?: string) {
+    const primary = typeof index === "number";
+    const base = ternoCalendarId(account.email);
+    const syncId = primary ? base : `demo:${index}:${base}`;
+    const seed = upgrade && (!primary || !saved?.complete);
+    let cal = calendars.find((c) => c.source === "local" && c.accountId === account.id && c.syncId === syncId);
+    if (!cal && seed) {
+      cal = await store.calendar.createCalendar({
+        syncId, accountId: account.id, source: "local", name, color, primary, access: index === "team" ? "reader" : "owner",
+        zone: clock.zone, position: position++, now: b.now(),
+      });
     }
-    if (rows.length) await store.calendar.writeEvents(rows);
+    if (!cal) return;
+    ids.push(cal.id);
+    if (seed) await addSamples(b, cal.id, index, clock);
   }
+
+  for (const [index, a] of group.entries()) await register(a, index, a.displayName || a.email);
+  const studio = group[1];
+  if (studio) {
+    await register(studio, "projects", "Projects", "violet");
+    await register(studio, "team", "Team calendar", "rose");
+  }
+  // Restore the offline routing even when Calendar was turned off after the last launch.
   calendar.simulateGoogleCalendars(ids);
-  if (!saved?.complete) await store.settings.set(KEY, { today: clock.today, zone: clock.zone, complete: true });
+  if (upgrade) await store.settings.set(KEY, { today: clock.today, zone: clock.zone, complete: true, grouped: true });
 }
