@@ -858,6 +858,11 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   const dev = { clientId: "setup", origin: "dev" as const };
   await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 100 }, dev);
   const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  await rpc.invoke("calendar.save", { draft: {
+    calendarId, title: "Stand-up", allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T18:00", zone: "UTC" },
+    end: { kind: "zoned", local: "2026-10-22T18:15", zone: "UTC" },
+  } }, dev);
   for (const title of ["Design session", "Team check-in"]) {
     await rpc.invoke("calendar.save", { draft: {
       calendarId, title, allDay: false,
@@ -871,6 +876,12 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await page.keyboard.press("Meta+2");
   const grid = page.getByTestId("calendar-time-grid");
   const block = (name: string) => grid.getByRole("button", { name: new RegExp(name) });
+  const short = block("Stand-up");
+  await short.scrollIntoViewIfNeeded();
+  expect(await short.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return [box.top - 4, box.bottom + 4].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+  })).toBe(true);
   const first = block("Design session");
   const second = block("Team check-in");
   const left = (await first.boundingBox())!;

@@ -11,14 +11,14 @@ import { categoryEdge, categoryInk, categorySoft } from "@terno/ui/components/ca
 import { cn } from "@terno/ui/lib/utils";
 import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { placeBlocks, type Placed } from "./placement";
+import { HOUR_PX, placeBlocks, type Placed } from "./placement";
 import { eventMenuProps } from "./event-menu";
 import { isMac } from "~/lib/select";
 import { calendarColor, dayLong, dayNumber, gridTime, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { calendar, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
-/** px an hour is tall */
-export const HOUR_PX = 48;
+// A whole line and the gap to its neighbour must fit within the collision bounds.
+const minMinutes = (16 / HOUR_PX) * 60;
 const BAND_ROW_PX = 22;
 const GUTTER = "w-14";
 /** a press that moves less than this is a click */
@@ -79,7 +79,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
   // Day has the width to say when an event ends and where it is
   const wide = days.length === 1;
-  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d))), [instances, days]);
+  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d, minMinutes))), [instances, days]);
   const today = dayStart(now);
 
   // first shown: the hour before now on a stretch with today, else 8 in the morning
@@ -223,8 +223,8 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                     onDown={onBlockDown}
                   />
                 ))}
-                {ghostOf && dayLayout([ghostOf], d).map((item) => <Block key="ghost" item={whole(item)} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
-                {fresh && dayLayout([fresh], d).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
+                {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" item={whole(item)} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
+                {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
                 {drag?.kind === "create" && drag.day === index && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
                 )}
@@ -266,7 +266,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       aria-hidden={ghost || undefined}
       data-testid={ghost ? "calendar-ghost" : "calendar-event"}
       data-selected={selected || undefined}
-      title={ghost || narrow ? undefined : instanceLabel(i)}
+      title={ghost || narrow || short ? undefined : instanceLabel(i)}
       onPointerDown={(e) => onDown(e, i)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -275,7 +275,8 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
         }
       }}
       className={cn(
-        "group/block @container/block absolute flex flex-col overflow-hidden rounded-sm bg-background text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group/block @container/block absolute flex flex-col rounded-sm bg-background text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        item.extraHit && !ghost ? "before:absolute before:inset-x-0 before:-inset-y-1.25" : "overflow-hidden",
         short ? "justify-center py-0" : "py-px",
         outlined || selected || dragging ? (narrow ? "border px-0.5" : "border px-1.25") : (narrow ? "px-0.75" : "px-1.5"),
         categoryEdge(color),
@@ -289,14 +290,15 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       )}
       style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
-      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0", categorySoft(color))} />}
-      {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
+      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit]", categorySoft(color))} />}
+      {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere" : "truncate")}>
-        {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px] @max-[8rem]/block:hidden" />}
-        {i.title || t("calendar.untitled")}
-        {!tall && <span className="ml-1 font-normal @max-[8rem]/block:hidden">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}
+      <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium">
+        {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[8rem]/block:hidden" />}
+        <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere" : "truncate"}>{i.title || t("calendar.untitled")}</span>
+        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[6rem]/block:hidden">{wide ? spanText(i) : gridTime(i.startMs)}</span>}
+        {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>
       {tall && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs">
         {wide ? spanText(i) : narrow ? gridTime(i.startMs) : timeText(i.startMs)}
@@ -308,7 +310,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       )}
     </button>
   );
-  if (!narrow || ghost) return block;
+  if (ghost || (!narrow && !short)) return block;
   return (
     <Tooltip disabled={dragging}>
       <TooltipTrigger delay={300} render={block} />
