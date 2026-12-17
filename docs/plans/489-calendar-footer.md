@@ -35,3 +35,7 @@ Use distinct selectors and a surface-specific command for the same chord. Reuse 
 The targeted unit run passed 256 tests. Type checks for web, core and translations, repository lint and whitespace checks passed. I inspected light and dark screenshots, the narrow Spanish sidebar, the event results and Week captures from five desktop designs. Calendar's sidebar and the search dialog passed the light and dark accessibility scans in all six browser projects.
 
 The combined browser run passed 67 of 68 cases. The Mail Pro offer test measured its old position immediately after shrinking the viewport. All three targeted retries passed unchanged. A separate run had one intermittent Pro rotation animation failure that passed on retry and in the combined run.
+
+The final combined run with two workers passed all 68 cases without further code changes.
+
+The Calendar UI rating ran on the initial footer commit 9acfb0fd3, before the review fixes. The gate failed across the five Calendar screens. All five Codex reports arrived with 309 scores below 9. Claude's weekly limit prevented all five of its reports. This round did not rate the Ask results page separately.
