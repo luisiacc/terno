@@ -5587,6 +5587,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.nextWeek": "Next week",
   "calendar.inTwoWeeks": "In 2 weeks",
   "calendar.nextMonth": "Next month",
+  "calendar.list.previous": "Previous 6 weeks",
+  "calendar.list.next": "Next 6 weeks",
   "calendar.previous": "Previous",
   "calendar.next": "Next",
   "calendar.new": "New event",

@@ -178,8 +178,21 @@ useApp.subscribe((s, prev) => {
 
 export const eventKey = (i: Selection) => `${i.eventId}:${i.occurrenceKey}`;
 
+// Only the most recent List range in this window. Today also resets a list already anchored today.
+export const listPosition = {
+  key: "",
+  offset: 0,
+  current: null as HTMLDivElement | null,
+};
+
 export const calendarCommands = {
-  today: () => calendar.today(),
+  today: () => {
+    if (useCalendar.getState().view === "list") {
+      listPosition.offset = 0;
+      listPosition.current?.scrollTo(0, 0);
+    }
+    calendar.today();
+  },
   next: () => calendar.step(1),
   prev: () => calendar.step(-1),
   view: (view: CalendarView) => calendar.setView(view),

@@ -5516,6 +5516,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.nextWeek": "Próxima semana",
   "calendar.inTwoWeeks": "En 2 semanas",
   "calendar.nextMonth": "Próximo mes",
+  "calendar.list.previous": "6 semanas anteriores",
+  "calendar.list.next": "6 semanas siguientes",
   "calendar.previous": "Anterior",
   "calendar.next": "Siguiente",
   "calendar.new": "Nuevo evento",
