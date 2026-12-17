@@ -61,3 +61,44 @@ Review the implementation from 222f482c1 to 60025ad17. Exercise the boundaries b
 - Check the token used for Gmail's final submission, revocations, malformed identity data, address casing, and the cache after a definitive provider response. Keep transient errors distinct from revocations.
 - Follow the sender through AI prompts, prepared responses and late editor insertion, including the mobile recipient preview. Keep locked follow-ups repairable and show failed settings actions where they happen.
 - Exercise backup, re-export before reconnection, and delayed draft and signature restoration. Imported preferences still cannot verify an address.
+
+### Findings and fixes
+
+- A late claim, failure or cancellation could operate on a replacement scheduled for the same time. SQLite and IndexedDB now compare the complete schedule read by the caller inside the write transaction. The scheduler also discards a late wait decision. A revoked alias cannot start a hold or a schedule, and an alias schedule stays local.
+- A sender chosen before AI routing, a switch while text was generated, and stopping generation could put text under the wrong From. Web and mobile bind the work to both the mailbox and the sender. Recipient history cannot override a chosen alias. The reader drops stale suggestions, mobile excludes all of the user's own addresses, and a recovered new draft starts with the mailbox's default sender.
+- On mobile a quick Send could race the change of sender and signature files. They now change together. On the web a follow-up still belongs to its original account, but the person can choose another verified identity there. The From selector keeps a revoked address visible until an explicit choice, even when Base UI suggests resetting it. The trigger describes the problem to screen readers. Refresh errors appear inside Accounts.
+- Gmail's final check can renew the access token. The submission now uses that renewal. A definitive refusal updates the cached identities even if an older refresh completes later. A pending default, duplicate or malformed data cannot establish authority. Address comparison treats case consistently in Reply-To and backup deduplication.
+- A backup made before reconnecting could lose imported drafts or signature preferences. Pending data survives another export, and reconnect merges preferences by mailbox, address and message kind without verifying any address.
+- A saved draft used to disappear on a definite Gmail alias refusal after enqueue. The send operation keeps the editable fields that differ from the outgoing body. Both stores restore a fresh draft once in the same transaction that records the failure. The snapshot stays local and is excluded from the provider request and mailbox export. Ambiguous delivery does not create a new draft.
+- The recovery review found that a picture removed from the editor could still appear in its Undo history. Reopening a restored draft could send the removed picture as a file, or recovery could fail if cleanup had deleted it. Recovery now uses only the files pinned by the send operation. All four combinations of store and cleanup state failed before this change and passed after it.
+- The full browser run uncovered a Settings search regression. With a Gmail account named Personal, “Counts as a person” could open Send mail as. “Counts” matched inside Accounts and “person” matched Personal. The first fix reduced the score for fragments everywhere. Review found that this moved Font ahead of Newsletter digest for “letter”. Only fragments in the location of a setting now receive the extra half-point discount. The scoring of names, keywords and descriptions is unchanged. The People command and “Personal send as” now both lead to the intended row.
+
+### Follow-up verification
+
+- Typecheck and lint passed. The focused unit runs passed 831 tests in 28 files plus the 31 settings search tests. Both complete store conformance suites passed 2,127 tests with one skipped. The Gmail integration uses a simulated service. It verified that the refused attempt made no submission and returned one editable draft.
+- The two feature scenarios passed across all six browser designs, including keyboard selection, saved sender readback, and light and dark accessibility checks. Inspected both appearances. The separate Settings search and People rules scenarios passed with the ranking fix.
+- The full run started while fixes were in progress. Its build, web gate, typecheck and lint passed. Five shared schedule cases failed during the draft projection move and passed in the final focused unit run. The browser input composition test passed on rerun. The other 19 unit failures in navigation, Review, category index expectations and the website copy scan were reproduced on the starting branch during the initial implementation. SQLite WASM and desktop smoke still expect the previous category index. Account folders and print focus were previously reproduced on the base. The inbox Review scenario timed out on the same search help row on a fresh source copy of 222f482c1 in both the default design and Luma.
+- The performance retry failed 12 checks covering database operations, workloads, RPC and Today. These were not all compared against the base. The inline reply timing failure also reproduced on the base during initial implementation. Warm startup measured 1,016 ms against the 1,000 ms limit.
+- The everyday UI rating froze at d4828dfea before the last refinements. Codex gave the five designs 7–7.5 overall. Claude reached its weekly limit on all five. The 9/10 gate did not pass.
+
+## Standards
+
+The independent review of 60025ad17 identified five violations and one maintainability concern. All were addressed.
+
+1. **High.** A late AI response could insert writing prepared under a different From address. The editor checks the sender before applying the result, including on Stop.
+2. **High.** Mobile prepared replies could include the user's alias as a recipient or land after a sender switch. Mobile now filters every owned identity and checks which sender the response belongs to.
+3. **High.** A follow-up could hide an unavailable From address, leaving no accessible way to fix it. It now offers the sender choices for that account and announces why the current one is invalid.
+4. **Medium.** A new draft created to recover stranded text could ignore the mailbox's default identity. It now uses the same default as a new message.
+5. **Medium.** Settings errors could appear behind the dialog. The affected control now shows the problem inside Accounts.
+6. **Maintainability.** Repeated sender comparisons could drift. Shared draft comparison checks both the account and the address.
+
+## Spec
+
+The independent behavior review of the same revision identified four findings. All were addressed.
+
+1. **High.** Cancelling a previously read schedule could remove a replacement. The write checks the schedule it read, even when the time is unchanged.
+2. **Medium.** The mobile recipient preview treated aliases as other people. It now excludes the same addresses as the reply itself.
+3. **Medium.** Letter case alone could cause a Gmail Reply-To refusal or a duplicate imported draft. Both paths compare addresses consistently.
+4. **Medium.** A pending alias marked as Gmail's default could displace a valid selection. A contradictory response is rejected without replacing the last good list.
+
+Standards had six findings, with wrong-sender writing the most serious. Spec had four, with cancellation of a newer schedule the most serious.
