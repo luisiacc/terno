@@ -2,7 +2,7 @@
 // as the rest of the app). Formatters are made once per language.
 
 import { categoryColor, type CalendarInfo, type CalendarInstance, type CategoryColor, type Account } from "@terno/core";
-import type { CalendarView } from "./view";
+import { dateDay, type CalendarView } from "./view";
 import { getLocale, t } from "@terno/i18n";
 import { formatSpan } from "@terno/calendar/span";
 
@@ -60,6 +60,16 @@ export function calendarColor(c: CalendarInfo | undefined, accounts: readonly Ac
 export function instanceLabel(i: CalendarInstance): string {
   const when = i.allDay ? spanText(i) : `${dayLong(i.startMs)}, ${spanText(i)}`;
   return [i.title || t("calendar.untitled"), when, i.location].filter(Boolean).join(", ");
+}
+
+/** Clipboard text includes both dates for an overnight event. All-day dates have an exclusive end. */
+export function eventDetails(i: Pick<CalendarInstance, "title" | "startMs" | "endMs" | "allDay" | "location">): string {
+  const when = i.allDay
+    ? [formatSpan(fmt("full", { weekday: "long", month: "long", day: "numeric", year: "numeric" }),
+      dateDay(i.startMs), dateDay(Math.max(i.startMs, i.endMs - 86_400_000))), t("calendar.allDay")].join(", ")
+    : formatSpan(fmt("details", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: hour12() }),
+      i.startMs, Math.max(i.startMs, i.endMs));
+  return [i.title || t("calendar.untitled"), when, i.location].filter(Boolean).join("\n");
 }
 
 /** A free stretch as the composer inserts it: "Tue, Mar 2, 11:00 AM – 6:00 PM" / "mar, 2 mar, 11:00–18:00". */

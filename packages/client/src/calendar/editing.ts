@@ -75,6 +75,7 @@ export interface CalendarEditing {
   leaveEditing(): Promise<void>;
   closeEditing(): void;
   retime(i: CalendarInstance, startMs: number, endMs: number): Promise<void>;
+  actOnInstance(i: CalendarInstance, action: "duplicate" | "delete"): Promise<void>;
   deleteEditing(scope?: CalendarScope, tell?: boolean): Promise<void>;
   answerScope(scope: CalendarScope): Promise<unknown>;
   answerTell(tell: boolean): Promise<void>;
@@ -367,7 +368,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       try {
         // (as it was shown: a send or change elsewhere since is refused, and shown here again: verification #9)
         await host.rpc.call("calendar.tellGuests", { id: event.id, cancel: true, revision: event.invites?.revision });
-        closeEditing();
+        if (get().editing?.session === editing.session) closeEditing();
         host.said(t("calendar.invites.cancelled", { title: event.title || t("calendar.untitled") }));
         await host.engine.refresh();
       } catch (e) {
@@ -377,7 +378,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
     try {
       const { undo: token } = await host.rpc.call("calendar.delete", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined });
-      closeEditing();
+      if (get().editing?.session === editing.session) closeEditing();
       host.said(t("calendar.deleted", { title: event.title || t("calendar.untitled") }), undoOf(token, editing.session));
       await host.engine.refresh();
     } catch (e) {
@@ -394,6 +395,42 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     leaveEditing,
     deleteEditing,
 
+    // A menu acts on the occurrence under the pointer, even when the inspector was editing another event.
+    async actOnInstance(i, action) {
+      if (get().scopeAsk) return;
+      if (get().editing) await leaveEditing();
+      if (get().editing) return;
+      const before = sessions;
+      const selected = host.shown.get().selected;
+      try {
+        // A series can still return an event for a key that was removed or moved since the grid loaded.
+        const [place, hits] = await Promise.all([
+          placedInstance(i),
+          host.rpc.call("calendar.range", { fromMs: i.startMs, toMs: i.startMs + 1, calendarIds: [i.calendarId] }),
+        ]);
+        const shown = host.shown.get();
+        if (before !== sessions || get().editing || shown.selected !== selected) return;
+        const home = shown.state.calendars.find((c) => c.id === i.calendarId && c.visible && inScope(c, host.scope?.()));
+        if (!home || !place || place.event.calendarId !== i.calendarId || !hits.some((h) =>
+          h.eventId === i.eventId && h.occurrenceKey === i.occurrenceKey && h.startMs === i.startMs && h.endMs === i.endMs && h.recurring === i.recurring
+        )) return host.error(t("calendar.menu.changed"));
+        if (!home.writable || !place.event.writable) return host.error(t("calendar.refused.readonly"));
+        if (action === "duplicate") {
+          // Copy one occurrence. Its invitations, repeat rule and source email belong to the original.
+          const { calendarId, title, location, notes, start, end, allDay, alerts, busy } = place.event;
+          const draft = { calendarId, title, location, notes, start, end, allDay, alerts, busy };
+          host.engine.select(null);
+          set({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, session: ++sessions }, scopeAsk: null });
+          return;
+        }
+        host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
+        set({ editing: { ...place, draft: draftOf(place.event), fresh: false, session: ++sessions }, scopeAsk: null });
+        await deleteEditing();
+      } catch (e) {
+        host.error(messageOf(e));
+      }
+    },
+
     async openInstance(i, how) {
       if (get().editing) {
         await leaveEditing();
@@ -401,7 +438,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       }
       host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
       const place = await placedInstance(i);
-      if (!place) return;
+      if (!place || get().editing) return;
       // another was opened meanwhile
       const sel = host.shown.get().selected;
       if (sel?.eventId !== i.eventId || sel.occurrenceKey !== i.occurrenceKey) return;
