@@ -54,3 +54,10 @@ Editing Gmail settings on the server, additional SMTP credentials, other provide
 > do a code review here ,looking for possible bugs with this feature, fix the mall
 
 Review the implementation from 222f482c1 to 60025ad17. Exercise the boundaries between sender selection, reply preparation, draft storage, and Gmail submission with synthetic accounts. Keep the existing From and signature controls and the device-local schedule policy. Fix confirmed regressions with targeted tests, including the changed UI flows. Broader redesign, account configuration on Google and changes to unrelated failing gates remain outside this review.
+
+### Revisions after the Codex review
+
+- Carry the schedule snapshot through queueing, retry and cancellation. Recheck the alias in the transaction that accepts the schedule. Test replacements even at the same time in both stores.
+- Check the token used for Gmail's final submission, revocations, malformed identity data, address casing, and the cache after a definitive provider response. Keep transient errors distinct from revocations.
+- Follow the sender through AI prompts, prepared responses and late editor insertion, including the mobile recipient preview. Keep locked follow-ups repairable and show failed settings actions where they happen.
+- Exercise backup, re-export before reconnection, and delayed draft and signature restoration. Imported preferences still cannot verify an address.
