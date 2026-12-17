@@ -17,3 +17,15 @@ Exercise new and saved events, Google demo email reminders, numeric entry, inval
 ## Revisions after the Codex review
 
 Keep valid changes in the same event session. Leave empty, duplicate and out-of-range edits in the picker, displaying the last valid summary and retaining that value on dismissal. Use the number field's commit on blur and Enter, and catch pending input on dismissal. Use stable row identities and preserve the selected units while open. Verify actual saved values, a single write for a typed number, and one recurring scope decision.
+
+## Revisions after the code review
+
+Reproduced each finding in the calendar browser tests before fixing it.
+
+- A refreshed reminder could reuse the text from an unfinished edit in a different unit. Reset the pending rows and number fields when Undo or sync replaces the saved values. A second refresh back to the original value also leaves the unfinished edit behind.
+- Pressing the event editor’s close button could both open and cancel the recurring event question. The click now leaves a newly opened question available so the user can choose which occurrences to update.
+- A pasted negative amount was rounded up to zero before validation. The field now lets validation reject it and preserves the previous reminder on dismissal.
+
+## Verification
+
+Lint, web and worker type checks, 137 targeted unit tests and 51 Calendar browser checks across six designs passed. Checked light and dark screenshots of the local and Google demo pickers. The local reminder picker passed the light and dark accessibility checks.

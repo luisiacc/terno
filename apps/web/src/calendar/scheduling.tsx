@@ -190,10 +190,14 @@ export function Reminders({ id, draft, writable, save, google, graph, finish }: 
   // Keep the user's units and row order while open, even when a save returns the two delivery methods separately.
   const [local, setLocal] = useState<{ rows: Reminder[]; basis: string; pending: boolean } | null>(null);
   const basis = reminderKey(draft);
-  // Undo or an incoming calendar change can replace the reminders while the picker stays open.
-  const current = local?.basis === basis ? local : null;
+  // Undo or sync replaces both the pending edit and the number fields' uncommitted text.
+  const [revision, setRevision] = useState(0);
+  if (local && local.basis !== basis) {
+    setLocal(null);
+    setRevision(revision + 1);
+  }
   const nextKey = useRef(CALENDAR_ALERTS_MAX);
-  const rows = current?.rows ?? [
+  const rows = local?.rows ?? [
     ...(draft.alerts ?? []).map((m, i) => reminder(m, false, i)),
     ...(draft.emailAlerts ?? []).map((m, i) => reminder(m, true, i + (draft.alerts?.length ?? 0))),
   ];
@@ -211,19 +215,19 @@ export function Reminders({ id, draft, writable, save, google, graph, finish }: 
   };
   const toggle = (open: boolean) => {
     if (open) setLocal(null);
-    else if (current && writable) {
+    else if (local && writable) {
       // Escape or an outside press can dismiss the number field before its blur commits.
-      if (current.pending) update(current.rows);
+      if (local.pending) update(local.rows);
       finish();
     }
   };
   return <Picker wide={google} id={id} label={t("calendar.field.alert")} testId="calendar-alert" summary={reminderSummary(draft)} onOpenChange={toggle}>
     {() => <>
       {!rows.length ? <span className="text-muted-foreground">{t("calendar.alert.none")}</span> :
-        <div className="flex flex-col gap-2">
+        <div key={revision} className="flex flex-col gap-2">
           <span className="text-xs text-muted-foreground">{t("calendar.alert.time")}</span>
           {rows.map((r, i) => <div key={r.key} className="flex items-center gap-2">
-            <NumberField className="w-16 shrink-0" steppers={false} format={{ useGrouping: false, maximumFractionDigits: 0 }} aria-label={t("calendar.alert.time")} disabled={!writable} min={0} value={r.amount}
+            <NumberField className="w-16 shrink-0" steppers={false} format={{ useGrouping: false, maximumFractionDigits: 0 }} aria-label={t("calendar.alert.time")} disabled={!writable} min={0} allowOutOfRange value={r.amount}
               commitOnEnter onValueChange={(amount) => patch(r.key, { amount }, false)}
               onUnparsed={() => patch(r.key, { amount: null }, false)}
               onValueCommitted={(amount) => patch(r.key, { amount })} />
