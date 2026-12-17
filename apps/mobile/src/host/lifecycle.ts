@@ -33,8 +33,8 @@ export function installLifecycle(): void {
   const checks = backgroundChecks(port, {
     active,
     // the open one's; while none is open (a cold launch), the one that will be (`mailbox.json`)
-    which: () => (mailbox.get().engine === "ready" ? mailbox.get().which : phoneMailboxFiles.readOpen()),
-    boot: () => mailbox.boot(),
+    which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
+    boot: () => mailbox.boot({ retryFailedMail: true }),
     opened: async () => {
       const open = await mailbox.opened();
       if (!open) return null;

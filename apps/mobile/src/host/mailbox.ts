@@ -62,8 +62,8 @@ export interface Mailboxes<C, E extends OpenEngine = OpenEngine> {
    */
   opened(): Promise<{ which: Which; engine: E } | null>;
   subscribe(listener: () => void): () => void;
-  /** at launch: the old folder gone, the last mailbox opened */
-  boot(): void;
+  /** at launch: the last mailbox opened. A later iOS grant can retry a failed open of yours. */
+  boot(options?: { retryFailedMail: boolean }): void;
   /** Try Again after a failed open: the same mailbox, on a new client */
   retry(): void;
   /** the other mailbox: "switched", "already" (it's open), "busy" (a switch is running) or the reason it stayed */
@@ -109,6 +109,12 @@ export function mailboxes<C extends MailboxClient, E extends OpenEngine = OpenEn
     );
   }
 
+  function retry() {
+    if (state.engine !== "failed" || switching) return;
+    state.client.close();
+    open(state.which, deps.makeClient());
+  }
+
   return {
     get: () => state,
     async opened() {
@@ -124,17 +130,16 @@ export function mailboxes<C extends MailboxClient, E extends OpenEngine = OpenEn
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    boot() {
-      if (booted) return;
+    boot(options) {
+      if (booted) {
+        if (options?.retryFailedMail && state.which === "mail") retry();
+        return;
+      }
       booted = true;
       deps.removeLegacy();
       open(deps.readOpen(), state.client);
     },
-    retry() {
-      if (state.engine !== "failed" || switching) return;
-      state.client.close();
-      open(state.which, deps.makeClient());
-    },
+    retry,
     async switchTo(which) {
       if (switching) return "busy";
       if (state.which === which && state.engine !== "failed") return "already";
