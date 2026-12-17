@@ -323,16 +323,51 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   expect((await spaces.boundingBox())!.y).toBeGreaterThanOrEqual(mail.y + mail.height);
   const other = group.getByTestId("surface-calendar");
   await other.hover();
-  await expect(page.getByRole("tooltip")).toContainText("Calendario");
+  const tip = page.locator("[data-slot=tooltip-content]");
+  await expect(tip).toContainText("Calendario");
+  const spaceBox = (await spaces.boundingBox())!;
+  expect((await tip.boundingBox())!.y).toBeGreaterThanOrEqual(spaceBox.y + spaceBox.height);
   await other.press("Enter");
   expect(await check("Calendario")).toEqual(mail);
+  expect(await selected.locator("span").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const font = await page.addStyleTag({ content: "[data-testid=surface-switch] button { font-family: Menlo, monospace }" });
+  await check("Calendario");
+  await font.evaluate((el) => el.remove());
   await page.keyboard.press("c");
   await expect(page.getByTestId("calendar-picker")).toBeVisible();
   await check("Calendario");
+  await page.evaluate(() => { document.documentElement.dataset.theme = "first-snow-light"; });
+  expect(await selected.evaluate((el) => {
+    const css = getComputedStyle(el);
+    return css.getPropertyValue("--ring") === css.getPropertyValue("--sidebar-ring");
+  })).toBe(true);
   const bar = page.getByTestId("calendar-main");
   const add = bar.getByTestId("calendar-new");
   expect((await add.boundingBox())!.x + (await add.boundingBox())!.width).toBeLessThanOrEqual((await bar.boundingBox())!.width);
   await group.getByTestId("surface-mail").click();
   await check("Correo");
   await expect(other).toBeFocused();
+});
+
+test("switch hints respect disabled letter keys and Calendar availability preserves New Space", async ({ app: page, server }) => {
+  const update = (calendarEnabled: boolean) => server.backend.server.invoke("settings.update", { calendarEnabled, useSpaces: true, characterKeys: false }, { clientId: "setup", origin: "dev" });
+  await update(true);
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "Linux" }));
+  await fresh(page);
+  const calendar = page.getByTestId("surface-calendar").filter({ visible: true });
+  const tip = page.locator("[data-slot=tooltip-content]");
+  await calendar.hover();
+  await expect(tip).toHaveText("Calendar");
+  await page.getByTestId("space-square-new").click();
+  const account = page.locator("[data-testid^=space-new-account-]").first();
+  await account.click();
+  const name = page.getByTestId("space-new-name");
+  await name.fill("Design");
+  for (const enabled of [false, true]) {
+    server.backend.server.emit("settings", await update(enabled));
+    await expect(calendar).toHaveCount(Number(enabled));
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Design");
+    await expect(account).toBeChecked();
+  }
 });
