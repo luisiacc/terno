@@ -96,7 +96,7 @@ test.describe("calendar", () => {
       const title = page.getByTestId("calendar-title");
       await expect(title).toBeFocused();
       await title.fill("Design review");
-      await expect(title).toHaveAccessibleDescription("Enter to save");
+      await expect(title).toHaveAccessibleDescription("Enter or click away to save");
       await shot(page, "new-event");
       await title.press("Enter");
       await expect(title).toHaveAccessibleDescription("");
@@ -881,6 +881,12 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await expect(grid).toHaveAttribute("data-original", "true");
   await expect(inspector).toHaveAttribute("data-original", "true");
   await shot(page, "inspector-swap");
+  await page.getByTestId("calendar-edit").press("Enter");
+  await expect(page.getByTestId("calendar-title")).toBeFocused();
+  await expect(fields).toHaveCSS("transition-duration", "0s");
+  await page.getByTestId("calendar-done").press("Enter");
+  await expect(title).toBeVisible();
+  await expect(fields).toHaveCSS("transition-duration", "0s");
   await page.keyboard.press("Meta+1");
   await expect(inspector).toHaveCount(0);
   await page.keyboard.press("Meta+2");
@@ -1104,6 +1110,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
     await expect(page.getByTestId("calendar-done")).toBeInViewport();
     const last = page.getByTestId("calendar-visibility");
     if (layout === "roomy") await expect(last).toBeInViewport({ ratio: 1 });
+    expect((await last.boundingBox())!.x).toBe((await page.getByTestId("calendar-calendar").boundingBox())!.x);
     await shot(page, `options-${layout}`);
     await expect(options).toBeFocused();
     await page.keyboard.press("Space");
