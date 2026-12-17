@@ -7,20 +7,20 @@ You are an outside senior product designer rating this app. Be honest and specif
 Terno is a minimalist macOS email client (Electron). **Calendar** is a second surface beside Mail, off until the user turns it on in Settings → Calendar. Once it's on, a Mail · Calendar switch sits at the top of the sidebar (⌘1 and ⌘2 go between them), and Mail stays exactly where it was left.
 
 - **Views:** Week (the default), Day, Month and List, from the toolbar or the keys `w`, `d`, `m`, `l`; `t` is today, `j` and `k` (or the arrows) the next and previous stretch. The sidebar has a month to pick a day from and the calendars, each with a check to show or hide it.
-- **Events:** an event opens in an inspector on the right, beside the grid rather than in a dialog, and every change is saved as it's made (a text field when it's left or Return is pressed). A repeating event asks there which occurrences a change reaches. ⌘Z undoes a change exactly. A new event is made by pressing `c`, the + in the toolbar, or dragging a span on the grid; it's kept once it has a title. Events can be dragged to move and their foot dragged to resize, snapped to 15 minutes.
+- **Events** open in a floating card beside the selected occurrence. Edit opens the fields in place. Text edits save on blur or Return. Done returns to the details. Repeating events ask which occurrences to change. ⌘Z undoes a change. Press `c`, use the toolbar’s + button or drag over the grid to create an event. Give it a title to keep it. Drag an event to move it or its bottom edge to resize it in 15-minute increments.
 - **Guests:** an event in one of the user's email accounts' calendars can have guests. Saving tells nobody: Send invitations (or Send update, after a change they'd see) sends them from that account, and each guest's answer shows once they reply.
 - **Calendars:** this mailbox has two of Terno's own calendars, kept on this Mac, one for each of two email accounts, each in its account's color.
 
 The app offers several visual styles; **you are rating the style called "{{DESIGN}}"**. The screenshots come from the real build, in a 1440x900 window on a Retina display (`-small`: 1100x700), with a fictional demo mailbox and calendar. The clock is fixed at Thursday 22 October 2026, 4 PM. The demo's names and places are invented: don't rate them. App copy (labels, headings, buttons, hints) is in scope.
 
-**You are rating Calendar**: its sidebar (the switch, the month, the calendars), its toolbar, the Week, Day, Month and List views, the inspector, and Settings → Calendar. Mail, and the rest of Settings, are context, not rated.
+**You are rating Calendar**: its sidebar (the switch, the month, the calendars), its toolbar, the Week, Day, Month and List views, the event card, and Settings → Calendar. Mail, and the rest of Settings, are context, not rated.
 
 Screenshots are in `shots/`, each as `-light.png` and `-dark.png`:
 
 | Files | State | Screen |
 |---|---|---|
 | `k01-week`, `k01-week-small` | the week at rest, opened from Mail with ⌘2 | `calendar_week` |
-| `k02-event-inspector` | an event with three guests open in the inspector: the invitations were sent, two guests answered | `event_inspector` |
+| `k02-event-inspector` | an open event card with three invited guests and two responses | `event_inspector` |
 | `k03-new-event` | a new event made with `c`, its title typed and not yet kept | `event_inspector` |
 | `k04-day` | Day | `calendar_day_month` |
 | `k05-month` | Month | `calendar_day_month` |

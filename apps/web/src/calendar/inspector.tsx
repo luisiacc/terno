@@ -4,13 +4,15 @@ import { allDayToggled, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStar
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { EventDetails, Meeting } from "./event-details";
 import { EventPopover, type EventOrigin } from "./event-popover";
-import { Choice, Reminders, Repeat, TimeZones } from "./scheduling";
+import { Choice, Reminders, Repeat, TimeZones, repeatSummary, reminderSummary } from "./scheduling";
 import { dayDate } from "@terno/client/calendar/view";
 import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { CategoryDot } from "@terno/ui/components/category-dot";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
+import { IconButton } from "@terno/ui/components/icon-button";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Input } from "@terno/ui/components/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
@@ -20,12 +22,12 @@ import { Textarea } from "@terno/ui/components/textarea";
 import { Time, TimeField } from "@terno/ui/components/time-field";
 import { cn } from "@terno/ui/lib/utils";
 import { CalendarDays, Mail, Pencil, Trash2 } from "@terno/ui/icons";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor } from "@terno/client/calendar/format";
-import { answerScope, answerTell, cancelScope, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
+import { answerScope, answerTell, cancelScope, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, useScopedCalendars, watchInvites } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -40,12 +42,17 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const closeRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
-  const [formSession, setFormSession] = useState(editing?.fresh ? editing.session : null);
-  const form = editing && (editing.fresh || !editing.event || editing.session === formSession || unsavedIn(editing));
+  const editingForm = useEventForm((s) => s.open);
+  const [startComplete, setStartComplete] = useState(true);
+  const [endComplete, setEndComplete] = useState(true);
+  const [invalidGuest, setInvalidGuest] = useState<string | null>(null);
+  const form = editing && (editing.fresh || !editing.event || editingForm || unsavedIn(editing));
   const ops = editing?.event?.invites?.ops.join(" ") ?? "";
   useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
   useEffect(() => {
-    if (editing?.fresh) setFormSession(editing.session);
+    setStartComplete(true);
+    setEndComplete(true);
+    setInvalidGuest(null);
     if (form) titleRef.current?.focus({ preventScroll: true });
     else if (editing?.keyboard) (editRef.current ?? closeRef.current)?.focus({ preventScroll: true });
   }, [editing?.session, form]);
@@ -88,11 +95,19 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const inviteState = event?.invites?.state ?? null;
   const sendable = guestsShown && sender !== null && !!event?.invites && (inviteState === "unsent" || inviteState === "changed" || event.invites.again);
 
+  const guestError = guestsShown && sender !== null && invalidGuest;
+  const incomplete = !draft.allDay && (!startComplete || !endComplete);
   const done = async () => {
+    if (incomplete || guestError) {
+      const field = incomplete ? (startComplete ? "calendar-end-time" : "calendar-start-time") : "calendar-guests-input";
+      const control = document.querySelector<HTMLElement>(`[data-testid="${field}"]`);
+      (control?.querySelector<HTMLElement>("[data-placeholder], input") ?? control)?.focus();
+      return;
+    }
     if (!(await saveEditing())) return;
     const current = useEditing.getState();
     if (current.editing?.session !== editing.session || current.scopeAsk || unsavedIn(current.editing)) return;
-    setFormSession(null);
+    useEventForm.setState({ open: false });
     requestAnimationFrame(() => editRef.current?.focus({ preventScroll: true }));
   };
   const still = editing.byKey !== false || editing.session === restored;
@@ -106,14 +121,16 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {!event && draft.title.trim() && <span id={`${headingId}-save`} className="text-xs text-muted-foreground">{t("calendar.inspector.enter")}</span>}
           {!form && writable && <Button ref={editRef} variant="ghost" size="sm" disabled={!!scopeAsk}
-            onClick={() => setFormSession(editing.session)} data-testid="calendar-edit">
+            onClick={() => useEventForm.setState({ open: true })} data-testid="calendar-edit">
             <Pencil aria-hidden />{t("common.edit")}
           </Button>}
+          {!form && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
+            onClick={() => void deleteEditing()} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
           <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
         </div>
       </div>
       <div
-        key={editing.session}
+        key={editing.session + (form ? "-edit" : "-read")}
         data-testid="calendar-inspector-body"
         className={cn(
           "flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4",
@@ -186,23 +203,21 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             className="h-10 text-lg font-semibold"
           />
           {/* every field on one line: its name in a column of names, its value beside it */}
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="calendar-fields">
+          <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="calendar-fields">
             <Field label={t("calendar.field.allDay")}>
               {(id) => <Switch id={id} checked={draft.allDay} disabled={!writable} onCheckedChange={toggleAllDay} data-testid="calendar-all-day" />}
             </Field>
             <Field label={t("calendar.field.starts")} top>
-              {(id) => <When id={id} time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" onChange={setStart} />}
+              {(id) => <When id={id} time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" complete={startComplete} onCompleteChange={setStartComplete} onChange={setStart} />}
             </Field>
             <Field label={t("calendar.field.ends")} top>
-              {(id) => <When id={id} time={draft.allDay ? lastDayOf(draft.end) : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" invalid={invalid} onChange={(next) => setEnd(endAfterDay(next))} />}
+              {(id) => <When id={id} time={draft.allDay ? lastDayOf(draft.end) : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" complete={endComplete} onCompleteChange={setEndComplete} invalid={invalid} onChange={(next) => setEnd(endAfterDay(next))} />}
             </Field>
+            {incomplete && <p role="alert" className="col-start-2 -mt-1 text-xs text-destructive">{t("calendar.field.incompleteTime")}</p>}
             {invalid && <p role="alert" className="col-start-2 -mt-1 text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
             {!draft.allDay && <Field label={t("calendar.field.zones")}>
               {(id) => <TimeZones id={id} draft={draft} save={set} writable={writable} />}
             </Field>}
-            <Field label={t("calendar.field.repeat")}>
-              {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={set} writable={writable} />}
-            </Field>
             <Field label={t("calendar.field.calendar")}>
               {(id) => (
                 <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !canHaveGuests(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
@@ -219,9 +234,6 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 </Select>
               )}
             </Field>
-            <Field label={t("calendar.field.alert")}>
-              {(id) => <Reminders id={id} draft={draft} save={set} writable={writable} google={google} graph={graph} />}
-            </Field>
             {event?.meetLink && <Field label={t("calendar.field.meeting")}>
               {() => <Meeting link={event.meetLink!} simulated={home?.simulated} />}
             </Field>}
@@ -230,9 +242,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             </Field>
             {guestsShown && sender !== null && (
               <Field label={t("calendar.field.guests")} top>
-                {(id) => <Guests id={id} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
+                {(id) => <Guests id={id} onInvalid={setInvalidGuest} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
               </Field>
             )}
+            {guestError && <p role="alert" className="col-start-2 -mt-1 wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
             {!guestsShown && !!event?.attendees.length && <Field label={t("calendar.field.guests")} top>
               {() => <ul aria-label={t("calendar.invites.answers")} className="min-w-0 flex-1 text-sm">
                 {event.attendees.map((g, i) => <li key={i} className="flex flex-wrap justify-between gap-1 py-1">
@@ -241,21 +254,46 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 </li>)}
               </ul>}
             </Field>}
-            <Field label={t("calendar.field.showAs")}>
-              {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
-                testId="calendar-busy" onChange={(v) => set({ busy: v === "busy" })}
-                options={([ "busy", "free" ] as const).map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
-            </Field>
-            {!graph && <Field label={t("calendar.field.visibility")}>
-              {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
-                testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
-                options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
-            </Field>}
-            {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
             <Field label={t("calendar.field.notes")} top>
               {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
             </Field>
           </div>
+          <Collapsible className="shrink-0 border-t border-hairline pt-2">
+            <CollapsibleTrigger data-testid="calendar-options" className="rounded-md py-1 text-sm">
+              <span className="min-w-0">
+                <span className="font-medium">{t("calendar.details.options")}</span>
+                <span className="block truncate text-xs text-muted-foreground group-data-panel-open/disclosure:hidden">
+                  {[
+                    draft.repeat || (draft.repeat === undefined && event?.rrule) ? repeatSummary(draft, event?.rrule ?? null) : null,
+                    draft.alerts?.length || draft.emailAlerts?.length ? reminderSummary(draft) : null,
+                    t(draft.busy === false ? "calendar.field.free" : "calendar.field.busy"),
+                    !graph && t(`calendar.visibility.${draft.visibility ?? "default"}`),
+                  ].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-1">
+                <Field label={t("calendar.field.repeat")}>
+                  {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={set} writable={writable} />}
+                </Field>
+                <Field label={t("calendar.field.alert")}>
+                  {(id) => <Reminders id={id} draft={draft} save={set} writable={writable} google={google} graph={graph} />}
+                </Field>
+                <Field label={t("calendar.field.showAs")}>
+                  {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
+                    testId="calendar-busy" onChange={(v) => set({ busy: v === "busy" })}
+                    options={([ "busy", "free" ] as const).map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
+                </Field>
+                {!graph && <Field label={t("calendar.field.visibility")}>
+                  {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
+                    testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
+                    options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
+                </Field>}
+                {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
         </>}
         {home?.simulated && <p className="text-xs text-muted-foreground" data-testid="calendar-simulated">{t("calendar.demo.offline")}</p>}
         {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
@@ -271,9 +309,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </button>
         )}
       </div>
-      {(writable || sendable) && (
+      {((form && writable) || sendable) && (
         <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-4 py-2.5">
-          {event && writable && (
+          {form && event && writable && (
             <Button size="sm" variant="ghost" className={GHOST_DANGER_PRESS} onClick={() => void deleteEditing()} data-testid="calendar-delete">
               <Trash2 aria-hidden />
               {t("calendar.delete")}
@@ -281,7 +319,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           )}
           <div className="ml-auto" />
           {sendable && (
-            <Button size="sm" variant={form ? "outline" : "default"} data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
+            <Button size="sm" variant={form ? "outline" : "default"} disabled={!!guestError || incomplete} data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
               {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
             </Button>
           )}
@@ -305,7 +343,7 @@ const guestsOf = (text: string): CalendarGuest[] =>
  * each one told is a line with their answer (and a × to take them off), and the field under them holds who's added since.
  * Saving tells nobody: Send invitations (or Send update, after a change they'd see), in the inspector's foot, does.
  */
-function Guests({ id, simulated, draft, event, accountId, onChange }: { id: string; simulated?: boolean; draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[], commit: boolean) => void }) {
+function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }: { onInvalid: (entry: string | null) => void; id: string; simulated?: boolean; draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[], commit: boolean) => void }) {
   const told = new Set(event?.invites?.sentTo);
   const answers = new Map((event?.attendees ?? []).filter((a) => simulated || told.has(a.email.toLowerCase())).map((a) => [a.email.toLowerCase(), a]));
   const all = draft.guests ?? [];
@@ -344,6 +382,7 @@ function Guests({ id, simulated, draft, event, accountId, onChange }: { id: stri
         <RecipientInput
           id={id}
           testId="calendar-guests-input"
+          onInvalid={onInvalid}
           label={t("calendar.field.guests")}
           value={text}
           onChange={(v) => {
@@ -353,7 +392,7 @@ function Guests({ id, simulated, draft, event, accountId, onChange }: { id: stri
           accountId={accountId}
           others={listed.map((g) => g.email)}
           placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
         />
       </div>
       {all.length > 0 && <Popover>
@@ -385,11 +424,13 @@ function Field({ label, top, children }: { label: string; top?: boolean; childre
 }
 
 /** A day (BoardUI's date picker) and, for a timed event, a time of day (its Time Field). */
-function When({ id, time, label, testId, disabled, invalid, onChange }: { id: string; time: CalendarTime; label: string; testId: string; disabled: boolean; invalid?: boolean; onChange: (next: CalendarTime) => void }) {
+function When({ id, time, label, testId, disabled, invalid, complete, onCompleteChange, onChange }: { complete: boolean; onCompleteChange: (value: boolean) => void; id: string; time: CalendarTime; label: string; testId: string; disabled: boolean; invalid?: boolean; onChange: (next: CalendarTime) => void }) {
   const [open, setOpen] = useState(false);
   const { date, minutes } = partsOf(time);
   const [typed, setTyped] = useState<number | null>(minutes);
   useEffect(() => setTyped(minutes), [minutes]);
+  // React Aria resets a partially typed segment when the controlled Time object changes.
+  const value = useMemo(() => typed === null ? null : new Time(Math.floor(typed / 60), typed % 60), [typed]);
   const day = dayOf(date);
   return (
     <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
@@ -421,7 +462,7 @@ function When({ id, time, label, testId, disabled, invalid, onChange }: { id: st
         <div
           // the time is saved when it's left whole (each segment typed isn't a save of its own)
           onBlur={(e) => {
-            if (e.currentTarget.contains(e.relatedTarget as Node | null) || typed === null || typed === minutes) return;
+            if (e.currentTarget.contains(e.relatedTarget as Node | null) || !complete || typed === null || typed === minutes) return;
             onChange(withParts(time, date, typed));
           }}
         >
@@ -431,8 +472,9 @@ function When({ id, time, label, testId, disabled, invalid, onChange }: { id: st
             locale={getLocale() === "en" ? "en-US" : getLocale()}
             hourCycle={getLocale() === "en" ? 12 : 24}
             isDisabled={disabled}
-            isInvalid={invalid}
-            value={typed === null ? null : new Time(Math.floor(typed / 60), typed % 60)}
+            isInvalid={invalid || !complete}
+            onCompleteChange={onCompleteChange}
+            value={value}
             onChange={(v) => setTyped(v ? v.hour * 60 + v.minute : null)}
             className="w-30 shrink-0"
           />
