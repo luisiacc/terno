@@ -1,4 +1,4 @@
-import { senders } from "@terno/client/compose-fields";
+import { sameDraftSender, senders } from "@terno/client/compose-fields";
 import { draftingOffered } from "@terno/client/ai-offer";
 import { oneButton } from "@terno/client/one-button";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
@@ -408,7 +408,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
    */
   const sendWaits = useRef(false);
   const send = async (asked: { empty?: boolean; note?: boolean } = {}, later?: Later) => {
-    if (held) return;
+    if (held || !sameDraftSender(f, session.fields)) return;
     // every word heard is in before it goes: the recognizer's last final, or the ghost (Codex's code review, 4)
     if (dictation.listening || dictation.state.phase === "finishing") {
       // one Send waits; it goes on only if this composer is still the one open (a pull down meanwhile stores the draft

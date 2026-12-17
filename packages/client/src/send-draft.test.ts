@@ -224,6 +224,18 @@ describe("Astra's code review of plan 385 §5", () => {
     return { rpc, calls, row: () => row };
   }
 
+  it("an alias switch with an old signature image can't leave Send using the previous address", async () => {
+    const { rpc, calls } = store();
+    const image = { assetId: "sig-cccc", filename: "signature.png", mime: "image/png", size: 900, contentId: cid(hash) };
+    const file = { assetId: "f1", filename: "a.pdf", mime: "application/pdf", size: 9, contentId: null };
+    const s = new DraftSession(rpc, fields({ bodyText: "Undone", attachments: [file, image] }));
+    const switching = changeFrom(s, 1, "desk@example.test");
+    expect(s.fields).toMatchObject({ sendAs: "desk@example.test", attachments: [file] });
+    expect(await switching).toBe(true);
+    expect(await sendDraft(rpc, s, { holdSeconds: null, signature: null })).toMatchObject({ kind: "sent" });
+    expect(calls.find(([m]) => m === "compose.send")?.[1]).toMatchObject({ sendAs: "desk@example.test", attachments: [file] });
+  });
+
   // 1: after Undo send, another From made the draft one no store would keep
   it("1: another From after Undo send lets the old signature's pictures go under the old account first, then changes account", async () => {
     const kept = { assetId: "sig-cccc", filename: "signature.png", mime: "image/png", size: 900, contentId: cid(hash) };
@@ -257,6 +269,8 @@ describe("Astra's code review of plan 385 §5", () => {
     await s.flush();
     expect(await changeFrom(s, 1)).toBe(true);
     expect(s.fields.attachments).toHaveLength(2);
+    expect(await changeFrom(s, 2)).toBe(false);
+    expect(s.fields).toMatchObject({ accountId: 1, attachments: [file, expect.anything()] });
   });
 
   // 2: stored HTML went out as it was

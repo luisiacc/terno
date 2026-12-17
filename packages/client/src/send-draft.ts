@@ -137,6 +137,9 @@ export async function changeFrom(session: DraftSession, accountId: number, sendA
   if (session.fields.accountId === accountId && sameSender(session.fields.sendAs, sendAs)) return true;
   const files = session.fields.attachments ?? [];
   const own = files.filter((a) => signatureImageHash(a.contentId ?? "") === null);
+  // In the same mailbox the pictures and From can change together. An immediate Send sees both or neither.
+  if (session.fields.accountId === accountId) return session.edit({ sendAs, ...(own.length !== files.length && { attachments: own }) });
+  if (own.length) return false;
   if (own.length !== files.length && !(session.edit({ attachments: own }) && (await session.flush()))) return false;
   return session.edit({ accountId, sendAs });
 }
