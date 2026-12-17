@@ -739,6 +739,8 @@ describe("Gmail operations", () => {
     const { opId } = await client.call("compose.send", params);
     await backend.runWorker();
     expect((await backend.store.ops.get(opId))?.state).toBe("failed");
+    expect((await backend.store.accounts.get(account.id))?.sendAs).toEqual([]);
+    await expect(client.call("compose.send", params)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(google.sent).toHaveLength(1);
   });
 

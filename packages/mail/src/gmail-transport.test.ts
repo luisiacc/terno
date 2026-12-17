@@ -132,7 +132,7 @@ it("plan 487: Gmail authorizes the alias again on a 401, before the submission f
   let settings: unknown = { sendAs: [primary, alias, { sendAsEmail: "waiting@example.test", verificationStatus: "pending" }] };
   const order: string[] = [];
   const sendAsChanged = vi.fn(async () => {});
-  const ctx = { account: { id: 1, email: primary.sendAsEmail }, store: {}, sendAsChanged, fetch: async (url) => {
+  const ctx = { account: { id: 1, email: primary.sendAsEmail }, store: {}, sendAsChanged, fetch: async (url: Parameters<typeof fetch>[0]) => {
     if (String(url).includes("/settings/sendAs?fields=")) {
       order.push("read");
       return Response.json(settings);
@@ -140,7 +140,7 @@ it("plan 487: Gmail authorizes the alias again on a 401, before the submission f
     order.push("post");
     settings = { sendAs: [primary] };
     return new Response("", { status: 401 });
-  } } as ProviderContext;
+  } } as unknown as ProviderContext;
   const p = createGmailApiProvider(ctx, { tokens: { get: async () => "synthetic", invalidate() {} }, buildRaw: buildRawPortable });
   const payload = { ...sendPayload, replyTo: alias.replyToAddress.toUpperCase() };
   const send = () => p.execute({ id: "send", kind: "send", target: {}, payload, beforeSubmission: async () => { order.push("check"); } });

@@ -223,9 +223,10 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
   const options = senders(accounts);
   const current = options.find((a) => a.id === d.accountId && sameSender(a.sendAs, d.sendAs));
   const severalFrom = options.length > 1 || !current;
-  const fromRow = !d.followup && severalFrom && (fromOpen || !!d.sendAs || threadAccountId === undefined || d.accountId !== threadAccountId);
   // with several accounts the one sending always shows, in a word, in the To row: a reply from the wrong address is a costly, invisible error
   const sender = accounts.find((a) => a.id === d.accountId);
+  const fixedFrom = d.followup && !d.sendAs && !sender?.sendAs?.length;
+  const fromRow = !fixedFrom && severalFrom && (fromOpen || !!d.sendAs || threadAccountId === undefined || d.accountId !== threadAccountId);
   const accountLocked = draftSenderLocked(d);
   const offered = accountLocked ? options.filter((a) => a.id === d.accountId) : options;
   const locked = accountLocked && (!offered.length || (offered.length === 1 && !!current));
@@ -267,7 +268,8 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
     <div data-draft-key={d.key}>
       {fromRow && (
         <Row label={t("compose.from")} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
-          <Select disabled={d.sending || locked} value={current?.value ?? ""} onValueChange={(v) => changeSender(String(v))} items={offered.map((a) => ({ value: a.value, label: a.fullLabel }))}>
+          {/* Only a choice may change From. Base UI can propose the initial value when an item disappears. */}
+          <Select disabled={d.sending || locked} value={current?.value ?? null} onValueChange={(v, details) => { if (v !== null && details.reason === "item-press") changeSender(v); }} items={offered.map((a) => ({ value: a.value, label: a.fullLabel }))}>
             <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${email} · ${t("attachments.senderLocked")}` : email}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
               <SelectValue className="block! min-w-0 truncate">
@@ -293,9 +295,9 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
           {toggle(subject, setSubject, t("compose.subject"), "subject", "compose-show-subject", { tip: t("compose.addSubject"), className: "absolute right-full mr-0.5 bg-(--draft-bg) opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-reveal:opacity-100" })}
           {toggle(cc, setCc, t("compose.cc"), "cc", "compose-show-cc", { tip: t("compose.addCc"), name: t("compose.addCc"), keys: "mod+shift+c" })}
           {toggle(bcc, setBcc, t("compose.bcc"), "bcc", "compose-show-bcc", { tip: t("compose.addBcc"), name: t("compose.addBcc"), keys: "mod+shift+b" })}
-          {d.followup && sender ? (
+          {fixedFrom && sender ? (
             <span className="ml-1 max-w-40 truncate text-xs text-muted-foreground" title={sender.email} data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>
-          ) : severalFrom && toggle(fromRow, setFromOpen, <span className="block truncate" data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>, "from", "compose-show-from", { tip: senderTip, name: senderName === sender?.email ? senderTip : t("compose.fromName", { name: senderName, email: sender?.email ?? "" }), className: "ml-1 max-w-40 min-w-0" })}
+          ) : severalFrom && toggle(fromRow, setFromOpen, <span className="block truncate" data-testid="compose-from-label">{t("compose.fromLabel", { name: senderName })}</span>, "from", "compose-show-from", { tip: senderTip, name: senderName === email ? senderTip : t("compose.fromName", { name: senderName, email }), className: "ml-1 max-w-40 min-w-0" })}
         </span>
       </Row>
       <Row label={t("compose.cc")} htmlFor={`${id}-cc`} hidden={!cc} note={problemNote("cc")} remove={{ label: t("compose.removeCc"), testId: "compose-remove-cc", disabled: d.sending, onRemove: removeRecipients("cc", setCc) }}>

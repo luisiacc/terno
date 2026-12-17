@@ -36,6 +36,11 @@ test("Gmail Send As keeps the selected address and its signature through save an
     await page.getByTestId("alias-signature-reply").last().scrollIntoViewIfNeeded();
     await axeBothModes(page, '[data-testid="account-part-identity"]');
     await shots("accounts");
+    // The demo provider has no identity endpoint. Its refusal belongs in the open Settings panel.
+    await page.getByTestId("account-refresh-send-as").click();
+    await expect(page.getByTestId("send-as-refresh-error")).toContainText("Couldn’t refresh addresses from Gmail");
+    await expect(choice).toHaveText("Studio team");
+    await shots("refresh-error");
     await page.keyboard.press("Escape");
   });
   const from = page.getByTestId("compose-from");

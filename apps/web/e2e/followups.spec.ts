@@ -172,6 +172,29 @@ test.describe("follow-ups (plan 142)", () => {
     await expect(page.getByTestId("composer")).toContainText("Tom Reed");
     await expect(page.getByTestId("compose-from-label")).toBeVisible();
     await expect(page.getByTestId("compose-show-from")).toHaveCount(0);
+    const { store } = server.backend;
+    const accountId = (await store.threads.get(threadId))!.thread.accountId;
+    const alias = { email: "desk@example.test", name: "Desk", isDefault: false };
+    await store.accounts.update(accountId, { sendAs: [alias] });
+    await server.backend.emitAccounts();
+    await page.getByTestId("compose-show-from").click();
+    const from = page.getByTestId("compose-from");
+    await from.click();
+    const choices = page.getByRole("listbox", { name: "", exact: true }).getByRole("option");
+    await expect(choices).toHaveCount(2);
+    await page.getByRole("option", { name: /desk@example.test/ }).click();
+    await expect(from).toHaveText(alias.email);
+    await store.accounts.update(accountId, { sendAs: [] });
+    await server.backend.emitAccounts();
+    await expect(page.getByTestId("composer")).toContainText("This address is no longer available");
+    if (SHOTS) for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: `${SHOTS}/followup-${colorScheme}.png` });
+    }
+    await from.click();
+    await choices.click();
+    await expect(page.getByTestId("compose-show-from")).toHaveCount(0);
+    await expect(page.getByTestId("composer")).not.toContainText(alias.email);
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
   });
 

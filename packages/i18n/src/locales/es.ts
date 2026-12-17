@@ -4530,6 +4530,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.mail.processingTimedOut": "La lectura de este mensaje tardó demasiado. Vuelve a sincronizar o ábrelo en tu proveedor de correo.",
   "errors.mail.processingUnavailable": "No se pudo procesar este mensaje. Reinicia Terno y vuelve a sincronizar.",
   "errors.mail.flagConnection": "Esta conexión no puede actualizar tus cambios locales de forma segura. Restablece la conexión original y vuelve a intentarlo.",
+  "errors.gmail.sendAsRefresh": "No se pudieron actualizar las direcciones de Gmail. Inténtalo de nuevo en un momento.",
   "errors.gmail.sendAs": "Esta dirección ya no está disponible en Gmail. Actualiza las direcciones en Cuentas o elige otro remitente.",
   "errors.gmail.invalidResponse": "Gmail devolvió una respuesta incompleta.",
   "errors.gmail.adminPolicy": "Tu administrador ha bloqueado el acceso a Gmail. Pídele que permita esta aplicación y luego elige Reintentar ahora.",

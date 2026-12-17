@@ -4599,6 +4599,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.mail.processingTimedOut": "Reading this message took too long. Try syncing again or open it in your mail provider.",
   "errors.mail.processingUnavailable": "Couldn’t process this message. Restart Terno and try syncing again.",
   "errors.mail.flagConnection": "This connection cannot safely refresh your local changes. Restore the original connection and try again.",
+  "errors.gmail.sendAsRefresh": "Couldn’t refresh addresses from Gmail. Try again in a moment.",
   "errors.gmail.sendAs": "This address is no longer available in Gmail. Refresh your addresses in Accounts or choose another From address.",
   "errors.gmail.invalidResponse": "Gmail returned an incomplete response.",
   "errors.gmail.adminPolicy": "Your administrator has blocked Gmail access. Ask them to allow this app, then choose Retry now.",

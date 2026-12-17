@@ -194,15 +194,20 @@ function EditSignaturesLink() {
 
 function GmailSendAs({ account }: { account: Account }) {
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
+  const run = async (field: string, save: () => Promise<unknown>) => {
+    setErrors((prev) => ({ ...prev, [field]: null }));
+    try {
+      await save();
+    } catch (e) {
+      const message = errorText(e);
+      setErrors((prev) => ({ ...prev, [field]: message }));
+    }
+  };
   const refresh = async () => {
     setBusy(true);
-    try {
-      await client.call("accounts.refreshSendAs", { id: account.id });
-    } catch (e) {
-      snack.error(errorText(e));
-    } finally {
-      setBusy(false);
-    }
+    await run("refresh", () => client.call("accounts.refreshSendAs", { id: account.id }));
+    setBusy(false);
   };
   const choices = [
     { value: "gmail", label: t("account.sendAs.default") },
@@ -213,13 +218,13 @@ function GmailSendAs({ account }: { account: Account }) {
   const missing = account.defaultSender && !selected;
   if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: account.defaultSender });
   return <>
-    <SettingsRow find="account.sendAs" label={t("account.sendAs")} hint={t("account.sendAs.hint")}>
-      {() => <Button variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
+    <SettingsRow find="account.sendAs" label={t("account.sendAs")} hint={t("account.sendAs.hint")} error={errors.refresh} errorTestId="send-as-refresh-error" errorMarksControl={false}>
+      {(a) => <Button aria-describedby={a["aria-describedby"]} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
     </SettingsRow>
     {(!!account.sendAs?.length || !!account.defaultSender) && (
-      <SettingsRow find={false} label={t("account.sendAs.choose")} error={missing ? t("errors.gmail.sendAs") : null}>
+      <SettingsRow find={false} label={t("account.sendAs.choose")} error={errors.default ?? (missing ? t("errors.gmail.sendAs") : null)}>
         {(a) => (
-          <Select items={choices} value={selected?.value ?? account.defaultSender ?? "gmail"} onValueChange={(v) => void client.call("accounts.update", { id: account.id, defaultSender: v === "gmail" ? null : String(v) }).catch((e: unknown) => snack.error(errorText(e)))}>
+          <Select items={choices} value={selected?.value ?? account.defaultSender ?? "gmail"} onValueChange={(v) => void run("default", () => client.call("accounts.update", { id: account.id, defaultSender: v === "gmail" ? null : String(v) }))}>
             <SelectTrigger {...a} size="sm" className="w-auto max-w-56 min-w-40" data-testid="account-default-sender"><SelectValue /></SelectTrigger>
             <SelectContent>
               {choices.map(({ value, label }) => <SelectItem key={value} value={value} disabled={!!missing && value === account.defaultSender}>{label}</SelectItem>)}
@@ -232,8 +237,8 @@ function GmailSendAs({ account }: { account: Account }) {
       <div key={email} role="group" aria-label={email}>
         <div className="pt-2 text-sm font-medium wrap-anywhere">{email}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</div>
         {(["new", "reply"] as const).map((mode) => (
-          <SettingsRow key={mode} find={false} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
-            {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } })} />}
+          <SettingsRow key={mode} find={false} error={errors[email + mode]} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
+            {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => run(email + mode, () => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } }))} />}
           </SettingsRow>
         ))}
       </div>

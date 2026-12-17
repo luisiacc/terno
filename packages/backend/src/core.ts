@@ -4062,7 +4062,7 @@ export class BackendCore {
     await this.afterFolderChange(id, async () => {
       const provider = await this.provider(id);
       this.assertCurrent(life);
-      if (!provider?.sendAs) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+      if (!provider?.sendAs) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAsRefresh"));
       const pending = this.identityReads.get(provider);
       if (pending) return pending;
       const signal = AbortSignal.any([life.abort.signal, AbortSignal.timeout(30_000)]);
