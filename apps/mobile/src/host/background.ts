@@ -71,18 +71,14 @@ export function backgroundChecks(port: Pick<LifecyclePort, "schedule" | "cancel"
     }
   }
 
-  /** An older read must neither start a check nor change the newer mailbox's schedule. */
-  function beginLookup() {
+  /** Only the latest lookup may change the schedule. A grant still belongs to its mailbox across another leave. */
+  async function inspect() {
     const mine = ++lookup;
     const client = deps.client();
-    return () => mine === lookup && client === deps.client();
-  }
-
-  async function inspect() {
     const open = await deps.opened();
     if (!open) return null;
     const accounts = open.which === "mail" && (await open.mailbox.hasAccounts());
-    return { ...open, accounts };
+    return { ...open, accounts, client, lookup: mine };
   }
 
   function done(id: number, success: boolean) {
@@ -102,26 +98,28 @@ export function backgroundChecks(port: Pick<LifecyclePort, "schedule" | "cancel"
         cancel();
         return done(id, false);
       }
-      if (running) return done(id, await schedule());
-
-      const stop = new AbortController();
-      running = stop;
+      const stop = running ? null : new AbortController();
+      if (stop) running = stop;
       try {
         const until = deps.now() + CHECK_MS - Math.max(0, deps.wall() - at);
         // A failed open, expiry or suspension must leave another opportunity to check.
-        await schedule();
-        if (stop.signal.aborted || deps.now() >= until) return done(id, false);
+        const renewed = await schedule();
+        if (grant !== id || deps.now() >= until) return done(id, false);
         if (deps.active()) return done(id, true);
         if (deps.which() !== "mail") {
           cancel();
           return done(id, false);
         }
+        if (!stop) {
+          // The superseded check may already have posted notices. Give iOS time to take them under this grant.
+          const posted = await deps.posted(until - deps.now());
+          return done(id, renewed && posted);
+        }
         deps.boot();
-        const current = beginLookup();
         const open = await inspect();
-        if (!current() || !open || stop.signal.aborted) return done(id, false);
+        if (!open || open.client !== deps.client() || stop.signal.aborted || !requested) return done(id, false);
         if (!open.accounts) {
-          cancel();
+          if (open.lookup === lookup) cancel();
           return done(id, open.which === "mail");
         }
         if (deps.active()) return done(id, true);
@@ -134,7 +132,7 @@ export function backgroundChecks(port: Pick<LifecyclePort, "schedule" | "cancel"
         deps.log?.("[background] check failed", error);
         done(id, false);
       } finally {
-        running = null;
+        if (stop) running = null;
       }
     },
 
@@ -146,10 +144,9 @@ export function backgroundChecks(port: Pick<LifecyclePort, "schedule" | "cancel"
 
     async left() {
       if (deps.which() !== "mail") return cancel();
-      const current = beginLookup();
       // A failed read says nothing about whether there are accounts. Leave any pending request alone.
       const open = await inspect().catch(() => null);
-      if (!current() || !open) return;
+      if (!open || open.lookup !== lookup || open.client !== deps.client()) return;
       if (open.accounts) await schedule();
       else cancel();
     },

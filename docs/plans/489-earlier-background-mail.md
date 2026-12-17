@@ -13,7 +13,7 @@ There is a second way to go quiet. A failed account read currently counts as an 
 ## Design
 
 - Use the existing lifecycle port with zero seconds on leave and on renewal. This makes each request eligible immediately, including after repeated visits. One request identifier, one bounded pass per grant. Keep the request before a cold open, so a failed or expired check leaves another chance.
-- Cancel for the sample mailbox or a confirmed empty account list. Keep any pending request on a failed open or account lookup. A grant that cannot establish eligibility reports failure and does no mail work. A stale account lookup must not schedule over a switch to sample mail.
+- Cancel for the sample mailbox or a confirmed empty account list. Keep any pending request on a failed open or account lookup. A grant that cannot establish eligibility reports failure and starts no additional background pass. A stale account lookup must not schedule over a switch to sample mail.
 - A grant while a check is still unwinding renews the request without starting another pass. Leave the foreground engine in charge while the app is active. Keep expiry and completion semantics.
 - Keep the existing 25 second budget from the grant, provider limits, retries, send drain and notification handling (plans 381, 387, 451). The foreground checks and What matters reconciliation in plans 487–488 remain in place.
 
@@ -31,3 +31,10 @@ No push relay, new background permissions, extended runtime, background AI or de
 - Use the mailbox client as the identity across asynchronous reads, including a switch away and back. Ignore stale decisions. Reconcile a late native submission if a cancellation overtook it.
 - The native handler completes the previous grant when it receives another. Abort the old JS waits on replacement, renew without a second concurrent pass and only complete the current grant. If renewal is the only work, report whether submission succeeded. A refused submission does not prevent a real check with the time already granted.
 - Recheck foreground ownership, expiry and remaining budget before boot and before starting a pass. Exercise the scheduler as a single replaceable request, including failure and expiry, with literal delays in the assertions. No native API changes.
+
+## Revisions after the Codex code review
+
+Both cases failed in the scheduler tests before the fixes.
+
+- Leaving again during a slow open invalidated the grant along with its older scheduling decision. Only the latest lookup can change the schedule. A valid grant on the same mailbox can still check once.
+- On replacement, the first grant could abort while a notification was still being posted. The replacement now waits for outstanding notifications and badge writes within its remaining time before reporting completion. It starts no second mail pass.

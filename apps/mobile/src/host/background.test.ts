@@ -285,6 +285,42 @@ describe("plan 489: the next iOS mail check", () => {
     expect(t.state.pending).toBe(0);
   });
 
+  it("leaving again during a slow open keeps the grant for the same mailbox", async () => {
+    const opened = Promise.withResolvers<void>();
+    const t = setup();
+    t.deps.opened = vi.fn(async () => {
+      await opened.promise;
+      return { which: t.state.which, mailbox: t.mailbox };
+    });
+    const refreshing = t.grant(1);
+    await vi.waitFor(() => expect(t.deps.opened).toHaveBeenCalledOnce());
+    const leaving = t.checks.left();
+    opened.resolve();
+    await Promise.all([refreshing, leaving]);
+    expect(t.mailbox.check).toHaveBeenCalledOnce();
+    expect(t.port.refreshDone.mock.calls).toEqual([[1, true]]);
+    expect(t.state.pending).toBe(0);
+  });
+
+  it("a replacement grant waits for pending notifications within its own remaining time", async () => {
+    const check = Promise.withResolvers<{ finished: boolean }>();
+    const posted = Promise.withResolvers<boolean>();
+    const t = setup({ check: () => check.promise, posted: () => posted.promise });
+    const first = t.grant(1);
+    await vi.waitFor(() => expect(t.mailbox.check).toHaveBeenCalledOnce());
+    t.deps.wall = () => 54_000;
+    const replacement = t.grant(2);
+    check.resolve({ finished: false });
+    await first;
+    await vi.waitFor(() => expect(t.deps.posted).toHaveBeenCalledWith(CHECK_MS - 4000));
+    expect(t.port.refreshDone).not.toHaveBeenCalled();
+    posted.resolve(false);
+    await replacement;
+    expect(t.port.refreshDone.mock.calls).toEqual([[2, false]]);
+    expect(t.mailbox.check).toHaveBeenCalledOnce();
+    expect(t.state.pending).toBe(0);
+  });
+
   it("a refused submission still uses this grant, but fails a replacement doing only renewal", async () => {
     const t = setup();
     t.port.schedule.mockRejectedValue(new Error("unavailable"));
