@@ -38,13 +38,19 @@ export function draftContents(r: DraftRow): Contents {
 /** Keep the pre-signature version only for queued alias sends. Don't duplicate unchanged bodies in the outbox. */
 export function aliasDraft(r: DraftRow, text: string, html?: string) {
   const draft = draftContents(r);
-  return { ...draft, bodyText: draft.bodyText === text ? undefined : draft.bodyText, bodyHtml: draft.bodyHtml === (html ?? "") ? undefined : draft.bodyHtml };
+  // The editor keeps removed pictures for Undo. Only the outgoing files are pinned by the operation.
+  return { ...draft, attachments: undefined, bodyText: draft.bodyText === text ? undefined : draft.bodyText, bodyHtml: draft.bodyHtml === (html ?? "") ? undefined : draft.bodyHtml };
 }
 
 /** Only Gmail's definitive pre-submission refusal returns a draft. A timeout may have sent the message. */
 export function refusedAliasDraft(payloadJson: string, error: string): DraftInput | null {
   if (decodeText(error).i18n?.key !== "errors.gmail.sendAs") return null;
-  const { aliasDraft: draft, text, html } = JSON.parse(payloadJson) as { aliasDraft?: ReturnType<typeof aliasDraft>; text: string; html?: string };
+  const { aliasDraft: draft, text, html, attachments } = JSON.parse(payloadJson) as {
+    aliasDraft?: ReturnType<typeof aliasDraft>;
+    text: string;
+    html?: string;
+    attachments?: DraftInput["attachments"];
+  };
   if (!draft?.sendAs) return null;
-  return { ...draft, bodyText: draft.bodyText ?? text, bodyHtml: draft.bodyHtml ?? html ?? "" };
+  return { ...draft, attachments: attachments ?? [], bodyText: draft.bodyText ?? text, bodyHtml: draft.bodyHtml ?? html ?? "" };
 }

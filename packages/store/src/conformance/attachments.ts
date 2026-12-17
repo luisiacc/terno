@@ -106,26 +106,37 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
       await expect(create(259200001)).resolves.toMatchObject({ size: 0 });
       await expect(store.attachments.info(a!, ref.assetId)).rejects.toThrow();
     });
-    it("restores an editable draft with its files exactly once when Gmail refuses the queued alias", async () => {
+    it.each([false, true])("restores only sent files once when Gmail refuses the queued alias (cleanup: %s)", async (cleanup) => {
       const [a] = await fresh();
       const file = await upload(a!);
+      // A pasted picture was deleted from the text. The editor kept its file solely for Undo.
+      const removed = await store.attachments.create({ accountId: a!, filename: "removed.png", mime: "image/png", contentId: "terno-img-abcd@terno", size: 3, now: 0 });
+      await store.attachments.append(a!, removed.assetId, 0, "AP+A");
+      await store.attachments.seal(a!, removed.assetId);
       const alias = { email: "desk@brand.test", name: "Team", isDefault: true };
       await store.accounts.update(a!, { sendAs: [alias] });
       const outgoing = { ...send(a!, [file]), sendAs: alias.email };
-      const original = (await store.drafts.save({ ...outgoing, bodyText: "My notes", bodyHtml: "<p>My notes</p>", signature: { id: null } }, 0))!;
+      const original = (await store.drafts.save({ ...outgoing, attachments: [file, removed], bodyText: "My notes", bodyHtml: "<p>My notes</p>", signature: { id: null } }, 0))!;
       const queued = await store.compose.queueSend({ ...outgoing, draftId: original.id, draftRevision: original.revision, draftGeneration: original.generation });
       expect(await store.drafts.list()).toEqual([]);
       await store.accounts.update(a!, { sendAs: [] });
+      if (cleanup) {
+        for (const now of [172800000, 259200001]) await store.attachments.create({ accountId: a!, filename: "cleanup", mime: "text/plain", size: 0, now });
+        await expect(store.attachments.info(a!, removed.assetId)).rejects.toThrow();
+      }
       store = await h.reopen(store);
       await store.ops.claimReady(0, 1);
       const refusal = encodeText({ key: "errors.gmail.sendAs", message: "Sender unavailable" });
-      await store.ops.fail(queued.opId, refusal, false, 1);
-      await store.ops.fail(queued.opId, refusal, false, 2);
+      expect(await store.ops.fail(queued.opId, refusal, false, 259200002)).toBe("failed");
+      await store.ops.fail(queued.opId, refusal, false, 259200003);
+      store = await h.reopen(store);
+      expect((await store.ops.get(queued.opId))!.state).toBe("failed");
       const drafts = await store.drafts.list();
-      expect(drafts).toMatchObject([{ send_as: alias.email, body_text: "My notes", body_html: "<p>My notes</p>", signature_json: original.signature_json, attachments_json: original.attachments_json }]);
+      expect(drafts).toMatchObject([{ send_as: alias.email, body_text: "My notes", body_html: "<p>My notes</p>", signature_json: original.signature_json }]);
+      expect(JSON.parse(drafts[0]!.attachments_json!)).toEqual([file]);
       expect(await store.attachments.read(a!, file.assetId, 0)).toBe("AP+A");
       const saved = drafts[0]!;
-      await expect(store.drafts.save({ ...outgoing, id: saved.id, generation: saved.generation, sendAs: null }, 3)).resolves.toMatchObject({ send_as: null });
+      await expect(store.drafts.save({ ...outgoing, id: saved.id, generation: saved.generation, sendAs: null }, 259200004)).resolves.toMatchObject({ send_as: null });
     });
 
     it.each(["before", "after"] as const)("adopts a Sent copy at quota with exact bytes when markSent is %s ingestion", async (ordering) => {
