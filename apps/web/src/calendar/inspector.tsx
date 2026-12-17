@@ -45,6 +45,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const titleRef = useRef<HTMLInputElement>(null);
   const askRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const scopeAtPress = useRef<typeof scopeAsk>(null);
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
   const editingForm = useEventForm((s) => s.open);
@@ -132,7 +133,13 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </Button>}
           {!form && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
             onClick={() => void deleteEditing()} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
-          <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
+          <CloseButton ref={closeRef} label={t("common.close")} data-testid="calendar-inspector-close"
+            onPointerDown={() => { scopeAtPress.current = scopeAsk; }}
+            onClick={(e) => {
+              // A picker closing on this press can ask which occurrences to save before the click arrives.
+              if (!scopeAsk) void leaveEditing();
+              else if (e.detail === 0 || scopeAtPress.current === scopeAsk) cancelScope();
+            }} />
         </div>
       </div>
       <div

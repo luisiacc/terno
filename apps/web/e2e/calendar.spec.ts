@@ -8,6 +8,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { seedDemo, seedDemoCalendar } from "@terno/backend";
+import { draftOf } from "@terno/client/calendar/editing";
 import { msg } from "@terno/store/conformance";
 import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, test } from "./fixtures";
 
@@ -1450,6 +1451,32 @@ test("reminders autosave complete values and stay with their event", async ({ ap
   await page.getByRole("button", { name: "Remove reminder 1" }).click();
   await expect.poll(() => alerts()).toEqual([]);
   await more.click();
+  await expect.poll(() => alerts()).toEqual([10]);
+  await amount.fill("-5");
+  await amount.press("Tab");
+  await expect(page.getByRole("alert").filter({ hasText: "four weeks" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveCount(0);
+  expect(await alerts()).toEqual([10]);
+
+  await alert.click();
+  await amount.fill("25");
+  const original = (await rpc.invoke("calendar.event", { id: first }, dev))!;
+  await rpc.invoke("calendar.save", { id: first, draft: { ...draftOf(original), alerts: [60] } }, dev);
+  await expect(alert).toHaveText("1 hour before");
+  await expect(amount).toHaveValue("1");
+  await page.getByLabel("Reminder unit").focus();
+  // A second refresh back to the original time must not revive the unfinished 25.
+  await rpc.invoke("calendar.save", { id: first, draft: draftOf(original) }, dev);
+  await expect(alert).toHaveText("10 minutes before");
+  await expect(amount).toHaveValue("10");
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveCount(0);
+  expect(await alerts()).toEqual([10]);
+
+  await alert.click();
+  await page.getByRole("button", { name: "Remove reminder 1" }).click();
+  await more.click();
   await amount.fill("25");
   await grid.getByRole("button", { name: /Wrap up/ }).click();
   await expect(page.getByTestId("calendar-detail-title")).toHaveText("Wrap up");
@@ -1552,6 +1579,12 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await expect(page.getByTestId("calendar-scope-all")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-alert")).toHaveText("2 reminders");
+  await page.getByTestId("calendar-alert").click();
+  await add.click();
+  await page.getByTestId("calendar-inspector-close").click();
+  await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
+  await page.getByTestId("calendar-scope-all").click();
+  await expect.poll(async () => (await rpc.invoke("calendar.event", { id }, dev))?.alerts).toEqual([10, 30, 60]);
   await page.getByTestId("calendar-repeat").click();
   const weekly = frequency.getByRole("radio", { name: "Every week" });
   await expect(weekly).toBeChecked();
