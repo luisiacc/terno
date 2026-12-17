@@ -7,7 +7,7 @@
  * stubbed on the backend: a second device's sync is the backend's own tests').
  */
 import type { Page } from "@playwright/test";
-import { axeBothModes, expect, focusList, openRow, scenario, selectedId, test } from "./fixtures";
+import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, test } from "./fixtures";
 
 const SHOTS = process.env.CALENDAR_SHOTS;
 
@@ -58,11 +58,15 @@ test.describe("calendar", () => {
       await axeBothModes(page, "[data-testid=settings-dialog]");
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("surface-switch")).toBeVisible();
+      await expect(page.getByTestId("surface-mail")).toHaveText("Mail");
+      await expect(page.getByTestId("surface-calendar")).toHaveAccessibleName("Calendar");
     });
 
     await scenario("the switch shows Calendar over Mail; ⌘1 and g c / g m switch; Mail is as it was", async () => {
       await page.getByTestId("surface-calendar").click();
       await expect(surface).toBeVisible();
+      await expect(surface.getByTestId("surface-calendar")).toHaveText("Calendar");
+      await expect(surface.getByTestId("calendar-today")).toBeFocused();
       await expect(page.getByTestId("calendar-time-grid")).toBeVisible();
       // Mail under it paints nothing, not even a part that sets its own visibility (an open fold) through a translucent window
       await expect(page.locator("[data-covered-by-calendar]")).toHaveCSS("opacity", "0");
@@ -288,4 +292,47 @@ test.describe("calendar", () => {
       expect(await selectedId(page)).toBe(opened);
     });
   });
+});
+
+test("Mail and Calendar share the Mac window button line, even with Spaces and a narrow Spanish sidebar", { tag: "@design" }, async ({ app: page, server }) => {
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await server.backend.server.invoke("settings.update", { calendarEnabled: true, useSpaces: true, language: "es" }, dev);
+  await page.setViewportSize({ width: 980, height: 700 });
+  await fresh(page);
+  await page.evaluate(() => document.documentElement.classList.add("is-mac"));
+  const group = page.getByTestId("surface-switch").filter({ visible: true });
+  const selected = group.locator("button[aria-pressed=true]");
+  const check = async (label: string) => {
+    await expect(selected).toHaveText(label);
+    await expect(selected).toHaveAccessibleName(label);
+    const rect = (await group.boundingBox())!;
+    expect(rect.x).toBeGreaterThanOrEqual(84);
+    expect(Math.abs(rect.y + rect.height / 2 - 26)).toBeLessThanOrEqual(0.5);
+    expect(await selected.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return Array.from(el.children).every((child) => {
+        const r = child.getBoundingClientRect();
+        return r.left >= box.left && r.right <= box.right;
+      });
+    })).toBe(true);
+    return rect;
+  };
+  const mail = await check("Correo");
+  const spaces = page.getByTestId("space-square-new");
+  await expect(spaces).toBeVisible();
+  expect((await spaces.boundingBox())!.y).toBeGreaterThanOrEqual(mail.y + mail.height);
+  const other = group.getByTestId("surface-calendar");
+  await other.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Calendario");
+  await other.press("Enter");
+  expect(await check("Calendario")).toEqual(mail);
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("calendar-picker")).toBeVisible();
+  await check("Calendario");
+  const bar = page.getByTestId("calendar-main");
+  const add = bar.getByTestId("calendar-new");
+  expect((await add.boundingBox())!.x + (await add.boundingBox())!.width).toBeLessThanOrEqual((await bar.boundingBox())!.width);
+  await group.getByTestId("surface-mail").click();
+  await check("Correo");
+  await expect(other).toBeFocused();
 });

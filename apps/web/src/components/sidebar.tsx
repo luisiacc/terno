@@ -5,7 +5,7 @@ import { Button } from "@terno/ui/components/button";
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { SurfaceSwitch } from "~/calendar/surface-switch";
+import { SidebarTitleBar } from "~/calendar/surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Send, Settings2, AiMark, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
 import { openCompose } from "~/lib/actions";
@@ -1876,14 +1876,9 @@ export function Sidebar() {
     // chrome, as Mail's: nothing here is text to select, and Chromium keeps a selection through clicks on buttons and
     // unselectable panes (nearly every press in the app), so one started here would stay until a click in mail text
     <aside id="app-sidebar" data-testid="sidebar" className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none">
-      {/* plan 326: the spaces as squares, on the title bar's line beside the window's controls (room kept for them) */}
-      <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 pr-(--sidebar-pad) pl-21">
-        {/* plan 475: Mail · Calendar, where Calendar's sidebar has it too */}
-        <SurfaceSwitch />
-        <div className="ml-auto flex items-center">
-          <SpaceSquares />
-        </div>
-      </div>
+      <SidebarTitleBar>
+        <SpaceSquares />
+      </SidebarTitleBar>
       {/* plan 169: where a moved category or account now is, for a screen reader */}
       <div role="status" aria-live="polite" aria-atomic className="sr-only" data-testid="sidebar-reorder-live" />
       {variant(design.variants.compose, { "list-header": null, "sidebar-outline": <ComposeOutline />, "sidebar-pill": <ComposePill />, "sidebar-row": <ComposeRow /> })}
