@@ -44,3 +44,13 @@ All five findings reproduced in six failing regression cases before these change
 ## Feed read during catch-up
 
 The 50k feed gate missed its budgets. A separate copy of the backend from before this series (49319575d) missed them too. Profiling that copy traced about 11 ms per list or count to plan 470's pending-reply lookup even with zero pending sent messages. On SQLite check the existing mark count before joining messages. IndexedDB already looks up only the selected threads. Never cache that answer. A newly confirmed reply still leaves immediately. Exercise both states through the real commands and repeat the large-mailbox gates. The follow-up code review found that a bill alone paid for an unnecessary count. A regression test saw two queries on the list and badge. Only check the queue when a request could be hidden.
+
+## Verification
+
+Tests used synthetic mailboxes. Typecheck, lint and 968 unit and integration tests in 31 files passed. The two local Worker tests for acts passed. Playwright passed 38 What matters and Follow-ups cases, six repeated after review, plus the confirmed reply case.
+
+On the test Mac the phone's ordering of 12,000 marks took 3.1 ms at p95 (8 ms budget). The 1,000-record pull and 5,000-decision upload and catch-up gates passed. At 50k threads, the SQLite gate passed all scenarios on a quieter rerun. In the spread case the list and count took 19.7 and 13.5 ms at p95. Before the empty-queue change they took 32.7 and 24.0 ms in an isolated run. Load varied. These are backend measurements, not physical iPhone or production timings.
+
+The IndexedDB performance gate is still flaky. The initial baseline and updated runs both failed. In a back-to-back comparison the baseline passed and all updated What matters list/count cases passed, but the People page took 94.6 ms (75 ms limit). A repeat stopped earlier at the 20-rule list (26.6 ms, limit 25). A diagnostic copy collecting all assertions at unchanged limits measured the People page at 63.9 ms but missed the spread count overhead (2.3 ms, limit 2) and linked list (25.9 ms, limit 25). No budgets were changed in the repository.
+
+Plan 487's rollout still applies. While offline or if an outstanding pull takes longer than the shared one-second allowance, a decision that has not reached the device can only take effect when it arrives. Already downloaded matching decisions are applied before publishing. iOS still decides when it grants background time.
