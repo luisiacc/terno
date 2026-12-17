@@ -38,8 +38,9 @@ const NAME = 4;
 const NAME_START = 1;
 const WORDS = 3;
 const HINT = 1;
-/** Downweight fragments by one rank. “counts” in Accounts cannot outrank the People command. */
-const INFIX = 1;
+/** A fragment in a setting's name still beats a related word. A fragment in its location (“counts” in Accounts) counts less. */
+const INFIX = 0.5;
+const PLACE_INFIX = 1;
 /** a query word this long also matches inside a word ("sync" in "resync") */
 const INFIX_MIN = 3;
 
@@ -101,12 +102,12 @@ function bestMatch(entry: FindEntry, word: string): WordMatch | null {
   const consider = (m: WordMatch) => {
     if (!best || m.score > best.score) best = m;
   };
-  const weigh = (weight: number, h: Hit) => weight - (h.start ? 0 : INFIX);
+  const weigh = (weight: number, h: Hit, infix = INFIX) => weight - (h.start ? 0 : infix);
   const n = hit(entry.name, word);
   if (n) consider({ field: "name", hit: n, score: weigh(NAME, n) + (n.start && n.range[0] === 0 ? NAME_START : 0) });
   entry.place.forEach((crumb, i) => {
     const h = hit(crumb.text, word);
-    if (h) consider({ field: "place", crumb: i, hit: h, score: weigh(crumb.weight, h) });
+    if (h) consider({ field: "place", crumb: i, hit: h, score: weigh(crumb.weight, h, PLACE_INFIX) });
   });
   for (const w of entry.words) {
     const h = hit(w, word);

@@ -225,6 +225,8 @@ describe("the entries a search runs on", async () => {
     // nothing of it is left in General or AI
     expect(entries.filter((e) => /^(general|ai)\.(today|firstScreen|keepInboxCount|digest|dated)/.test(e.data.id))).toEqual([]);
     expect(findSettings(entries, "digest")[0]?.entry.data.id).toBe("whatMatters.digest");
+    // “letter” in the row's name (Newsletter digest) still beats Font's related word “letters”.
+    expect(findSettings(entries, "letter")[0]?.entry.data.id).toBe("whatMatters.digest");
     // Codex code review: the left-out senders' list shows only with one; without, a search for it opens the digest's switch
     expect(entries.find((e) => e.data.id === "whatMatters.digestExcluded")?.data.under).toBe("whatMatters.digest");
     expect(findSettings(entries, "finished")[0]?.entry.data.id).toBe("whatMatters.finished");
