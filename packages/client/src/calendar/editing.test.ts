@@ -224,7 +224,7 @@ describe("actions on the occurrence under the pointer", () => {
   });
 
   const first = { ...target, eventId: 1, recurring: false, occurrenceKey: "" };
-  function delayed() {
+  function delayed(extra: Record<string, (p: never) => unknown> = {}) {
     let release!: (value: CalendarEventView | null) => void;
     let started!: () => void;
     const read = new Promise<CalendarEventView | null>((resolve) => { release = resolve; });
@@ -237,6 +237,7 @@ describe("actions on the occurrence under the pointer", () => {
       },
       "calendar.range": () => [target],
       "calendar.save": () => ({ event: view(1, { title: "Saved" }), undo: "u", occurrenceKey: null }),
+      ...extra,
     });
     return { ...f, waiting, release };
   }
@@ -272,6 +273,66 @@ describe("actions on the occurrence under the pointer", () => {
     const expected = { close: undefined, type: "Still typing", another: "E3", new: "", missing: "E1" };
     expect(f.editing.get().editing?.draft.title).toBe(expected[next]);
     expect(f.error).toHaveBeenCalledTimes(next === "missing" ? 1 : 0);
+  });
+
+  it("a drag finishing its save leaves the next click in charge", async () => {
+    let release!: () => void;
+    const saving = new Promise<void>((resolve) => { release = resolve; });
+    let started!: () => void;
+    const waiting = new Promise<void>((resolve) => { started = resolve; });
+    const f = fixture({
+      "calendar.event": ({ id }: { id: number }) => view(id),
+      "calendar.save": async ({ draft }: { draft: ReturnType<typeof draftOf> }) => {
+        started();
+        await saving;
+        return { event: view(1, { start: draft.start, end: draft.end }), occurrenceKey: null, undo: "u" };
+      },
+    });
+    const drag = f.edit.retime(first, NINE, NINE + 7_200_000);
+    await waiting;
+    const click = f.edit.openInstance({ ...first, eventId: 3 });
+    release();
+    await Promise.all([drag, click]);
+    expect(f.editing.get().editing?.event?.id).toBe(3);
+    expect(f.shown.get().selected?.eventId).toBe(3);
+  });
+
+  it.each([true, false])("a deletion landing mid-switch defers cleanup until the new read succeeds or fails (%s)", async (found) => {
+    let finish!: () => void;
+    const deleted = new Promise<void>((resolve) => { finish = resolve; });
+    const f = delayed({ "calendar.delete": async () => { await deleted; return { undo: "u" }; } });
+    await f.edit.openInstance(first);
+    const remove = f.edit.deleteEditing();
+    const click = f.edit.openInstance(target);
+    await f.waiting;
+    finish();
+    await remove;
+    expect(f.editing.get().editing?.event?.id).toBe(1);
+    f.release(found ? weekly : null);
+    await click;
+    expect(f.editing.get().editing?.event?.id).toBe(found ? 7 : undefined);
+  });
+
+  it("a first click cannot open over a different week", async () => {
+    const f = delayed();
+    const click = f.edit.openInstance(target);
+    await f.waiting;
+    f.shown.set({ ...f.shown.get(), anchor: NINE + 7 * 86_400_000, instances: [] });
+    f.release(weekly);
+    await click;
+    expect(f.editing.get().editing).toBeNull();
+  });
+
+  it.each([true, false])("after a range refresh only the requested occurrence matters, still present = %s", async (present) => {
+    const f = delayed();
+    f.shown.set({ ...f.shown.get(), fromMs: NINE, toMs: NINE + 86_400_000, instances: [first, target] });
+    await f.edit.openInstance(first);
+    const click = f.edit.openInstance(target);
+    await f.waiting;
+    f.shown.set({ ...f.shown.get(), selected: null, instances: present ? [target] : [] });
+    f.release(weekly);
+    await click;
+    expect(f.editing.get().editing?.event?.id).toBe(present ? 7 : 1);
   });
 
   it("resuming local input cancels an in-flight menu action, including its error", async () => {

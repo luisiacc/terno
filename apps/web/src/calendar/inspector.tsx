@@ -30,7 +30,7 @@ import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function Inspector() {
+export function Inspector({ restored }: { restored?: number }) {
   const editing = useEditing((s) => s.editing);
   const scopeAsk = useEditing((s) => s.scopeAsk);
   const calendars = useScopedCalendars();
@@ -116,7 +116,7 @@ export function Inspector() {
         data-testid="calendar-inspector-body"
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3",
-          editing.byKey === false && (editing.session === firstSession
+          editing.byKey === false && editing.session !== restored && (editing.session === firstSession
             ? "transition-[opacity,translate] duration-base ease-motion starting:translate-x-0.5 starting:opacity-85"
             : "transition-opacity duration-fast ease-motion starting:opacity-80"),
         )}

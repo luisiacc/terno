@@ -528,10 +528,19 @@ test("Calendar switches events in place, with motion only for pointer input", as
   await page.evaluate(() => {
     document.addEventListener("transitionrun", (e) => {
       const node = e.target;
-      if (node instanceof HTMLElement && node.dataset.testid === "calendar-inspector-body")
+      if (!(node instanceof HTMLElement)) return;
+      if (node.dataset.testid === "calendar-inspector-body")
         node.dataset.started = [node.dataset.started, e.propertyName].filter(Boolean).join(" ");
+      const block = node.closest<HTMLElement>("[data-testid=calendar-event]");
+      if (block && e.propertyName === "opacity") {
+        if (e.pseudoElement === "::after") block.dataset.handle = "true";
+        else block.dataset.tint = "true";
+      }
     });
   });
+  await first.hover();
+  await expect(first).toHaveAttribute("data-tint", "true");
+  await expect(first).toHaveAttribute("data-handle", "true");
   await first.click();
   await expect(title).toHaveValue("Design session");
   await expect(fields).toHaveAttribute("data-started", /translate/);
@@ -564,6 +573,12 @@ test("Calendar switches events in place, with motion only for pointer input", as
   await expect(grid).toHaveAttribute("data-original", "true");
   await expect(inspector).toHaveAttribute("data-original", "true");
   await shot(page, "inspector-swap");
+  await page.keyboard.press("Meta+1");
+  await expect(inspector).toHaveCount(0);
+  await page.keyboard.press("Meta+2");
+  await expect(title).toHaveValue("Team check-in");
+  await expect(fields).toHaveCSS("transition-duration", "0s");
+  await inspector.evaluate((el) => el.setAttribute("data-original", "true"));
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(sidebar).toBeVisible();

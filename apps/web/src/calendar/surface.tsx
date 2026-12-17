@@ -15,7 +15,7 @@ import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group"
 import { SidebarTitleBar, SurfaceSwitch } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Plus } from "@terno/ui/icons";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
@@ -36,6 +36,8 @@ function watchWidth(changed: () => void) {
 
 export function CalendarSurface() {
   useCalendarRunning();
+  // Returning from Mail restores the existing inspector without replaying its entry.
+  const [restored] = useState(() => useEditing.getState().editing?.session);
   const narrow = useSyncExternalStore(watchWidth, () => window.matchMedia(compactQuery).matches);
   const calendars = useScopedCalendars();
   const open = useEditing(({ editing: e }) => !!e && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
@@ -45,7 +47,7 @@ export function CalendarSurface() {
       <div aria-hidden className="shell-drag" />
       {!compact && <CalendarSidebar />}
       <CalendarMain open={open} compact={compact} />
-      {open && <Inspector />}
+      {open && <Inspector restored={restored} />}
     </div>
   );
 }
