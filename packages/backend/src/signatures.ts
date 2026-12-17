@@ -1,3 +1,4 @@
+import { sameSender } from "@terno/core";
 import {
   ATTACHMENT_CHUNK,
   base64Bytes,
@@ -140,7 +141,8 @@ export class SignatureBook {
     this.changed.signatures(this.cached);
   }
 
-  async save(p: SignatureFields & SaveItem, now: number, o: { restore?: boolean; forAccount?: number } = {}): Promise<Signature> {
+  async save(p: SignatureFields & SaveItem, now: number, o: { restore?: boolean; forAccount?: number; forAlias?: string } = {}): Promise<Signature> {
+    if (o.forAlias && (!o.forAccount || !(await this.store.accounts.get(o.forAccount))?.sendAs?.some((a) => sameSender(a.email, o.forAlias)))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
     const missing = await this.missingImages(p.html);
     if (missing) throw new RpcError("BAD_REQUEST", L("signatures.error.imageMissing"));
     const r = await list.save(this.store, p, now, this.sync());
@@ -151,6 +153,14 @@ export class SignatureBook {
       let touched = false;
       for (const a of await this.store.accounts.list()) {
         if (o.forAccount !== undefined ? a.id !== o.forAccount : r.list.length !== 1 || a.signatureNew || a.signatureReply) continue;
+        if (o.forAlias) {
+          for (const mode of ["new", "reply"] as const) {
+            if (a.aliasSignatures?.some((s) => sameSender(s.email, o.forAlias) && s.mode === mode && r.list.some((item) => item.id === s.id))) continue;
+            await this.store.accounts.update(a.id, { aliasSignature: { email: o.forAlias, mode, id: r.item.id } });
+            touched = true;
+          }
+          continue;
+        }
         const patch: AccountPatch = {};
         if (!a.signatureNew) patch.signatureNew = r.item.id;
         if (!a.signatureReply) patch.signatureReply = r.item.id;

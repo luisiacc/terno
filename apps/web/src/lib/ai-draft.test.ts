@@ -1443,6 +1443,26 @@ describe("what the Codex review found", () => {
     expect(last("ai.resolveIntent").params.surface).toEqual({ kind: "draft", recipients: [{ name: "", email: "ana@example.test" }] });
   });
 
+  it("retargeting follows the addressed mailbox until From is chosen explicitly", async () => {
+    const threads = await import("~/state/threads");
+    const { addressReply } = await import("./compose");
+    const alias = { name: "Studio", email: "studio@example.test", isDefault: false };
+    setApp({ accounts: [{ ...getApp().accounts[0]!, sendAs: [alias] }] });
+    const tom = { name: "Tom", email: "tom@example.test" };
+    const ana = { name: "Ana", email: "ana@example.test" };
+    const message = { id: 3, accountId: 1, from: tom, to: [{ name: "", email: "me@example.test" }], cc: [], replyTo: [], isSent: false, bodyText: "Hi", snippet: "Hi", subject: "Contract", date: 1, rfcMessageId: "<3@x>", attachments: [] };
+    const key = createDraft({ ...newFields(1), sendAs: alias.email, mode: "reply", threadId: 7, inReplyToMessageId: 4, toText: ana.email });
+    const target = async (person: typeof tom) => {
+      vi.mocked(threads.loadThread).mockResolvedValueOnce({ thread: { id: 7, accountId: 1, subject: "Contract" }, messages: [message, { ...message, id: 4, from: ana, to: [alias] }] } as never);
+      expect(await addressReply(key, 7, { name: person.name, address: person.email }, { keepBody: true })).toBe(true);
+      return useDrafts.getState().drafts[key]!.sendAs;
+    };
+    expect(await target(tom)).toBeNull();
+    expect(await target(ana)).toBe(alias.email);
+    editDraft(key, { accountId: 1, sendAs: null });
+    expect(await target(ana)).toBeNull();
+  });
+
   it("2: a named participant whose message has a Reply-To: to them alone, not the team it names", async () => {
     const threads = await import("~/state/threads");
     const message = { id: 3, accountId: 1, from: { name: "Tom Reed", email: "tom@acme.test" }, to: [{ name: "", email: "me@example.test" }], cc: [], replyTo: [{ name: "Team", email: "team@acme.test" }, { name: "List", email: "list@acme.test" }], isSent: false, bodyText: "Hi", snippet: "Hi", subject: "Contract", date: 1, rfcMessageId: "<3@x>", attachments: [], attachmentState: "complete" };

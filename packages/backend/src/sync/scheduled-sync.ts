@@ -667,7 +667,7 @@ export class ScheduledSync implements ScheduledShare {
       const messageId = `${globalThis.crypto.randomUUID()}@${account.email.split("@")[1] || "terno.local"}`;
       // kept on the row before anything goes up: a quit after this asks the object, never sends it twice; minted on the
       // server's clock, so the object can tell a first put from one past its history (Astra's review 1)
-      if (!(await store.scheduled.share(draftId, { syncId, syncRev: 1, messageId, acct: engine.acct, mintedAt: engine.serverNow() }))) return;
+      if (!(await store.scheduled.share(draftId, { expected: row, syncId, syncRev: 1, messageId, acct: engine.acct, mintedAt: engine.serverNow() }))) return;
       const kept = await store.scheduled.get(draftId);
       if (!kept || kept.syncId !== syncId) return;
       shared = kept;

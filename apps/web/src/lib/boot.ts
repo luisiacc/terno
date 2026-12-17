@@ -1,3 +1,4 @@
+import { discoverSenders } from "@terno/client/boot";
 import { installActionPreview } from "~/lib/action-preview";
 import { applyPlan } from "~/lib/pro-account";
 import { installAsk } from "~/lib/ask";
@@ -162,6 +163,8 @@ export async function boot(): Promise<void> {
       });
     });
     installQueryRecovery({ covered: listCovered, readerShown });
+    const discover = discoverSenders(client);
+    discover(b.accounts, b.demo);
     client.on("accounts", (accounts) => {
       // plan 106: a rename or color still on its way stays shown
       // plan 169: and an order still on its way stays shown
@@ -171,6 +174,7 @@ export async function boot(): Promise<void> {
       followNewAccounts(accounts);
       // plan 25: an account that works again ends what was said about its sign-in
       accountsChanged(accounts);
+      discover(accounts, b.demo);
     });
     client.on("categories", (categories) => setCategories(withPendingOrder("categories", categories)));
     // plan 103: live sync progress, for the sync card alone

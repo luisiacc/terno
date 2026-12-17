@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { repliesOffered } from "~/lib/ai";
 import { undoAction } from "~/lib/actions";
 import { answerPrepared, commitPrepared, preparedHooks } from "~/lib/ai-draft";
-import { autoRecipients } from "~/lib/compose-fields";
+import { ownAddresses, autoRecipients } from "~/lib/compose-fields";
 import { composeHooks, composeLanding } from "~/lib/compose";
 import { discardIfEmpty, discardListeners, draftHomeThread, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { onExplicitOpen } from "~/lib/open-dwell";
@@ -53,7 +53,7 @@ const timezone = () => {
   }
 };
 
-const mine = (): string[] => getApp().accounts.map((a) => a.email);
+const mine = (): string[] => ownAddresses(getApp().accounts);
 const on = (): boolean => repliesOffered(getApp());
 
 function stopWaitingBody(): void {

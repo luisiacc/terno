@@ -9,7 +9,7 @@ import { Code, Copy, Download, Ellipsis, ExternalLink, FileDown, Forward, Link, 
 import { messageParts } from "@terno/core";
 import { useMemo, useRef, useState, type MouseEvent, type ReactElement } from "react";
 import { composeLanding, type ComposeLanding } from "~/lib/compose";
-import { identitiesIn, reachesSeveral } from "~/lib/compose-fields";
+import { ownAddresses, identitiesIn, reachesSeveral } from "~/lib/compose-fields";
 import { copyThreadText } from "~/lib/copy-thread";
 import { copyMessageLink, copyThreadLink, MAIL_LINKS_OFFERED, messageLink } from "~/lib/copy-mail-link";
 import { linkAt, type MenuLink } from "@terno/reader/menu-link";
@@ -48,7 +48,7 @@ type Respond = "reply" | "replyAll" | "forward";
 /** Would answering everyone on this one message reach more than one other person? */
 function useReachesSeveral(threadId: number, messageId: number | null): boolean {
   const detail = useThread(threadId);
-  const emails = useApp((s) => s.accounts.map((a) => a.email).join("\n"));
+  const emails = useApp((s) => ownAddresses(s.accounts).join("\n"));
   const message = detail?.messages.find((m) => m.id === messageId);
   return Boolean(detail && message && reachesSeveral({ ...detail, messages: [message] }, identitiesIn(detail, emails.split("\n"))));
 }
@@ -56,7 +56,7 @@ function useReachesSeveral(threadId: number, messageId: number | null): boolean 
 /** Plan 194: whom a message's ⋯ offers (messagePerson), for the message the menu is about */
 function useMessagePerson(threadId: number, messageId: number | null): { person: ThreadPerson; offerReplyOnly: boolean } | null {
   const detail = useThread(threadId);
-  const emails = useApp((s) => s.accounts.map((a) => a.email).join("\n"));
+  const emails = useApp((s) => ownAddresses(s.accounts).join("\n"));
   return useMemo(() => (detail && messageId !== null ? messagePerson(detail, messageId, emails.split("\n")) : null), [detail, messageId, emails]);
 }
 

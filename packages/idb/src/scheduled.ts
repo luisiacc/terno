@@ -1,6 +1,6 @@
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { addressKey } from "@terno/core";
+import { sameSender, addressKey } from "@terno/core";
 import type { ScheduledPut, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
 import { own } from "./followups";
 import { T, type Ctx, type R } from "./mail";
@@ -35,7 +35,7 @@ export function getScheduled(c: Ctx, draftId: number): ScheduledRow | null {
  */
 export function putScheduled(c: Ctx, row: ScheduledPut, cap: { count: number; bytes: number }): "ok" | "full" | "stale" {
   const draft = T(c, "drafts").get(row.draftId);
-  if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || (draft.send_as ?? undefined) !== row.sendAs) return "stale";
+  if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || !sameSender(draft.send_as, row.sendAs)) return "stale";
   const table = T(c, "scheduled_sends");
   let count = 0, bytes = 0;
   for (const r of table.all()) if (r.draft_id !== row.draftId) { count++; bytes += r.params_len as number; }
@@ -66,6 +66,9 @@ export function shareScheduled(c: Ctx, draftId: number, shared: ScheduledShareRo
   const table = T(c, "scheduled_sends");
   const r = table.get(draftId);
   if (!r) return false;
+  if (shared && T(c, "drafts").get(draftId)?.send_as != null) return false;
+  const expected = shared?.expected;
+  if (expected && (r.send_at !== expected.sendAt || r.set_at !== expected.setAt || r.params_json !== expected.paramsJson || (r.sync_id ?? null) !== expected.syncId || (r.sync_rev ?? null) !== expected.syncRev)) return false;
   table.update(r, shared ? { sync_id: shared.syncId, sync_rev: shared.syncRev, message_id: shared.messageId, sync_acct: shared.acct, minted_at: shared.mintedAt, pub_rev: null, cancel_at: null } : NOT_SHARED);
   return true;
 }

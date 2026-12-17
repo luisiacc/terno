@@ -32,6 +32,10 @@ export function unhandled(value: never): never {
   throw new Error(`Unhandled: ${String(value)}`);
 }
 
+export function sameSender(a?: string | null, b?: string | null): boolean {
+  return a?.toLowerCase() === b?.toLowerCase();
+}
+
 /** Gmail owns the verified addresses. Signature choices stay local to the account. */
 export interface SendAs extends Address {
   replyTo?: string;
@@ -46,6 +50,7 @@ export interface AliasSignature {
 export interface Account {
   sendAs?: SendAs[];
   aliasSignatures?: AliasSignature[];
+  defaultSender?: string;
   id: AccountId;
   kind: AccountKind;
   email: string;
@@ -81,6 +86,7 @@ export interface AccountPatch {
   /** Provider only. Never accepted by accounts.update. */
   sendAs?: SendAs[];
   aliasSignature?: AliasSignature;
+  defaultSender?: string | null;
   displayName?: string;
   color?: CategoryColor;
   senderName?: string;
@@ -118,6 +124,7 @@ export interface BackfillRequest {
 export interface AccountPrefs {
   sendAs?: SendAs[];
   aliasSignatures?: AliasSignature[];
+  defaultSender?: string;
   senderName?: string;
   /** before plan 351: the one plain-text signature; read once at start into the signatures list, then dropped */
   signature?: string;
@@ -145,12 +152,12 @@ export interface AccountPrefs {
 
 /** Whether a patch changes anything kept in the provider config (the stores' one test, so a new preference can't miss one). */
 export function patchesAccountPrefs(patch: AccountPatch): boolean {
-  return patch.sendAs !== undefined || patch.aliasSignature !== undefined || patch.senderName !== undefined || patch.signatureNew !== undefined || patch.signatureReply !== undefined || patch.dropLegacySignature !== undefined || patch.syncWindowDays !== undefined || patch.separateTabs !== undefined || patch.followups !== undefined || patch.ai !== undefined || patch.feed !== undefined || patch.unified !== undefined || patch.backfill !== undefined;
+  return patch.defaultSender !== undefined || patch.sendAs !== undefined || patch.aliasSignature !== undefined || patch.senderName !== undefined || patch.signatureNew !== undefined || patch.signatureReply !== undefined || patch.dropLegacySignature !== undefined || patch.syncWindowDays !== undefined || patch.separateTabs !== undefined || patch.followups !== undefined || patch.ai !== undefined || patch.feed !== undefined || patch.unified !== undefined || patch.backfill !== undefined;
 }
 
 /** An account's preferences as the renderer sees them, from its stored config. */
-export function accountPrefs(config: AccountPrefs, displayName: string): Pick<Account, "sendAs" | "aliasSignatures" | "senderName" | "signatureNew" | "signatureReply" | "syncWindowDays" | "separateTabs" | "followups" | "ai" | "feed" | "unified" | "backfillSince"> {
-  return { ...(config.sendAs && { sendAs: config.sendAs }), ...(config.aliasSignatures && { aliasSignatures: config.aliasSignatures }), senderName: config.senderName || displayName, signatureNew: config.signatureNew ?? null, signatureReply: config.signatureReply ?? null, syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
+export function accountPrefs(config: AccountPrefs, displayName: string): Pick<Account, "defaultSender" | "sendAs" | "aliasSignatures" | "senderName" | "signatureNew" | "signatureReply" | "syncWindowDays" | "separateTabs" | "followups" | "ai" | "feed" | "unified" | "backfillSince"> {
+  return { ...(config.defaultSender && { defaultSender: config.defaultSender }), ...(config.sendAs && { sendAs: config.sendAs }), ...(config.aliasSignatures && { aliasSignatures: config.aliasSignatures }), senderName: config.senderName || displayName, signatureNew: config.signatureNew ?? null, signatureReply: config.signatureReply ?? null, syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
 }
 
 /** Plan 238: the account's mail is in the all-accounts Inbox and its unread count (unless the user took it out). */
@@ -169,9 +176,11 @@ export const allInboxOffered = (account: { unified?: boolean }, accounts: number
 export function withAccountPrefs<T extends AccountPrefs>(config: T, patch: AccountPatch): T {
   const next = { ...config };
   if (patch.sendAs) next.sendAs = patch.sendAs;
+  if (patch.defaultSender === null) delete next.defaultSender;
+  else if (patch.defaultSender !== undefined) next.defaultSender = patch.defaultSender;
   if (patch.aliasSignature) {
     const choice = patch.aliasSignature;
-    const kept = (config.aliasSignatures ?? []).filter((s) => s.email !== choice.email || s.mode !== choice.mode);
+    const kept = (config.aliasSignatures ?? []).filter((s) => !sameSender(s.email, choice.email) || s.mode !== choice.mode);
     if (choice.id) kept.push(choice);
     next.aliasSignatures = kept.slice(-200);
   }

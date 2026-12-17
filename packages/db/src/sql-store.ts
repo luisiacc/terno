@@ -4,7 +4,7 @@ import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange }
 import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno/store";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { invitationRecords, sqlInvitationRows } from "./invitations";
-import { resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
+import { sameSender, resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
 import { unsubscribeBodyParts, decodeBodyPart } from "@terno/store";
@@ -1209,7 +1209,7 @@ export class SqlMailStore implements MailStore {
         // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
         assertScheduledShare(this.db, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.db, p.shared);
-        if (draft && (draft.account_id !== p.accountId || (draft.send_as ?? undefined) !== p.sendAs || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
+        if (draft && (draft.account_id !== p.accountId || !sameSender(draft.send_as, p.sendAs) || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
         // plan 464: an answer overtaken, or sent already, goes no further
         if (p.invitation) checkAnswer(sqlInvitationRows(this.db), p.accountId, p.invitation.answer);
         const account = getAccount(this.db, p.accountId);
@@ -1222,7 +1222,7 @@ export class SqlMailStore implements MailStore {
         const { inReplyTo, references, providerThreadId, replyThreadId, answered } = p.threading ? { ...p.threading, replyThreadId: null, answered: null } : replyThreading(this.db, p, draft);
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
-        const messageId = p.messageId ?? `${this.db.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
+        const messageId = p.messageId ?? `${this.db.uuid()}@${from.email.split("@")[1] || "terno.local"}`;
         const payload = { ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.db,

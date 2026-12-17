@@ -1,6 +1,8 @@
+import { resolveSignature } from "@terno/client/signature-choice";
+import type { Signature } from "@terno/core";
 import { parseAddressList, type Account, type Address, type MessageDetail, type ThreadDetail } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { newFields, replyFields, convertFields } from "./compose-fields";
+import { senders, ownAddresses, newFields, replyFields, convertFields } from "./compose-fields";
 
 const me = { name: "Me", email: "me@example.test" };
 const alias = { name: "Support", email: "support@example.test" };
@@ -16,11 +18,31 @@ const message = (id: number, fields: Partial<MessageDetail>): MessageDetail => (
 });
 const thread = (...messages: MessageDetail[]) => ({ thread: { id: 7, accountId: 1, subject: "Re: Same subject" }, messages }) as ThreadDetail;
 
+it("identifies each mailbox offering the same alias, including a fourth sender on mobile", () => {
+  const work = { ...account, sendAs: [{ ...alias, isDefault: false }] };
+  const other = { ...work, id: 2, email: "other@example.test" };
+  const options = senders([work, other]);
+  expect(options[1]?.label).toBe("support@example.test · me@example.test");
+  expect(options[3]).toMatchObject({ label: "support@example.test · other@example.test", id: 2, sendAs: alias.email });
+  expect(options[1]?.value).not.toBe(options[3]?.value);
+  expect(ownAddresses([work])).toEqual([me.email, alias.email]);
+  const incoming = thread(message(6, { isSent: false, from: client, to: [alias] }));
+  expect(replyFields("replyAll", incoming, work, { identities: ownAddresses([work]) }).ccText).toBe("");
+});
+
+it("resolves a signature by the owning mailbox and address even after Gmail changes case", () => {
+  const owners = [1, 2].map((id) => ({ ...account, id, aliasSignatures: [{ mode: "new" as const, id: String(id), email: alias.email }] }));
+  const signatures = owners.map(({ id }) => ({ id: String(id), text: "Team " + id, html: "" } as Signature));
+  for (const { id } of owners) expect(resolveSignature({ mode: "new", accountId: id, sendAs: alias.email.toUpperCase() }, owners, signatures)?.text).toBe("Team " + id);
+});
+
 it("uses the exact verified recipient of the answered message, keeps the selected sender and excludes aliases from Reply All", () => {
   const work = { ...account, sendAs: [{ ...alias, isDefault: false }, { ...old, isDefault: true }] };
   const received = (id: number, to: Address[]) => message(id, { isSent: false, from: client, to, cc: [teammate] });
   const detail = thread(received(1, [{ ...alias, email: alias.email.toUpperCase() }]), received(2, [me]));
   expect(newFields(work.id, work).sendAs).toBe(old.email);
+  expect(newFields(work.id, { ...work, defaultSender: work.email }).sendAs).toBeUndefined();
+  expect(newFields(work.id, { ...work, defaultSender: alias.email }).sendAs).toBe(alias.email);
   expect(replyFields("reply", detail, work).sendAs).toBeUndefined();
   const reply = replyFields("replyAll", detail, work, { sourceId: 1 });
   expect(reply.sendAs).toBe(alias.email);

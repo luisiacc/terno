@@ -1,7 +1,22 @@
 import type { Bootstrap } from "@terno/core/rpc";
 import { describe, expect, it } from "vitest";
-import { liveBootstrap } from "./boot";
+import { discoverSenders, liveBootstrap } from "./boot";
 import type { RpcLike } from "./rpc";
+
+it("discovers Gmail identities once per connected account, outside the mail sync loop", () => {
+  const calls: unknown[] = [];
+  const discover = discoverSenders({ call: async (...args: unknown[]) => { calls.push(args); } } as unknown as RpcLike);
+  const accounts = (status = "idle", authRequired = false) => [{ id: 1, kind: "gmail", syncState: { status, authRequired } }, { id: 2, kind: "imap", syncState: { status } }] as Bootstrap["accounts"];
+  discover(accounts(), true);
+  discover(accounts("syncing"), false);
+  expect(calls).toEqual([]);
+  discover(accounts(), false);
+  discover(accounts(), false);
+  discover(accounts("idle", true), false);
+  expect(calls).toEqual([["accounts.refreshSendAs", { id: 1 }]]);
+  discover(accounts(), false);
+  expect(calls).toHaveLength(2);
+});
 
 function fake() {
   const asks: ((b: Bootstrap) => void)[] = [];

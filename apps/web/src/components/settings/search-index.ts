@@ -104,6 +104,7 @@ export const SETTINGS_INDEX = [
   { id: "account.sender", tab: "accounts", label: "account.sender", hint: "account.sender.hint", scope: "account" },
   { id: "account.color", tab: "accounts", label: "settings.color", scope: "account" },
   // plan 351: each account's default signatures (the signatures themselves are their own section)
+  { id: "account.sendAs", tab: "accounts", label: "account.sendAs", hint: "account.sendAs.hint", words: "account.sendAs.words", scope: "account", when: (_c, a) => a?.kind === "gmail" },
   { id: "account.signatureNew", tab: "accounts", label: "account.signatureNew", words: "settings.find.words.signatures", scope: "account" },
   { id: "account.signatureReply", tab: "accounts", label: "account.signatureReply", words: "settings.find.words.signatures", scope: "account" },
   { id: "account.syncWindow", tab: "accounts", label: "account.syncWindow", words: "settings.find.words.syncWindow", scope: "account" },

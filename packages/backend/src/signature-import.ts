@@ -97,9 +97,10 @@ async function fetchImage(transport: IconTransport, url: string, signal: AbortSi
   return null;
 }
 
-export async function fetchSignature(o: { provider: MailProvider; email: string; transport: IconTransport | null; signal: AbortSignal }): Promise<FetchedSignature | null> {
+export async function fetchSignature(o: { provider: MailProvider; email: string; sendAs?: string; transport: IconTransport | null; signal: AbortSignal }): Promise<FetchedSignature | null> {
   if (!o.provider.signatures) throw new RpcError("BAD_REQUEST", L("signatures.error.importUnsupported"));
-  const chosen = pickSignature(await o.provider.signatures({ signal: o.signal }), o.email);
+  const list = await o.provider.signatures({ signal: o.signal });
+  const chosen = o.sendAs ? list.find((s) => !s.primary && s.email.toLowerCase() === o.sendAs!.toLowerCase() && s.html.trim()) : pickSignature(list, o.email);
   if (!chosen) return null;
   // data: pictures are in the HTML already: the renderer reads them (Astra review)
   const urls = imageUrls(chosen.html).filter((u) => !/^data:/i.test(u));

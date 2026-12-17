@@ -1,8 +1,8 @@
 import { attachmentFingerprint, portableAttachmentFingerprint, exportAttachment, importAttachments, validateExportedAttachments } from "./attachments";
 import { RpcError, type ExportedAttachment } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule, type FilterSave } from "@terno/core";
-import { contract, draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch, type AiSettings } from "@terno/core/rpc";
+import { sameSender, attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule, type FilterSave } from "@terno/core";
+import { aliasSignatureSchema, draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch, type AiSettings } from "@terno/core/rpc";
 import type { DraftInput, DraftRow } from "@terno/store";
 import { GAP, textToHtmlChunks } from "@terno/richtext/quote";
 import { forwardingCategoryIds } from "./forwarding";
@@ -218,8 +218,8 @@ async function importSignatures(b: Backend, file: ExportFile, items: readonly Si
     if (typeof d?.email !== "string") continue;
     const pick = (v: unknown) => (typeof v === "string" && ids.has(v) ? v : null);
     const aliases = Array.isArray(d.aliases) ? d.aliases.slice(0, 200).flatMap((aliasSignature: unknown) => {
-      const parsed = contract["accounts.update"].params.safeParse({ id: 1, aliasSignature });
-      const choice = parsed.success && parsed.data.aliasSignature;
+      const parsed = aliasSignatureSchema.safeParse(aliasSignature);
+      const choice = parsed.success && parsed.data;
       return choice && pick(choice.id) ? [choice] : [];
     }) : [];
     wanted.set(d.email.toLowerCase(), { email: d.email, new: pick(d.new), reply: pick(d.reply), aliases });
@@ -228,7 +228,7 @@ async function importSignatures(b: Backend, file: ExportFile, items: readonly Si
   for (const a of await b.store.accounts.list()) {
     const w = wanted.get(a.email.toLowerCase());
     if (a.kind === "gmail") for (const aliasSignature of w?.aliases ?? []) {
-      if (a.aliasSignatures?.some((s) => s.email === aliasSignature.email && s.mode === aliasSignature.mode)) continue;
+      if (a.aliasSignatures?.some((s) => sameSender(s.email, aliasSignature.email) && s.mode === aliasSignature.mode)) continue;
       await b.store.accounts.update(a.id, { aliasSignature });
       touched = true;
     }

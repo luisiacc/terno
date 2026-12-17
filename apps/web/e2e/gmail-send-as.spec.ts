@@ -22,6 +22,13 @@ test("Gmail Send As keeps the selected address and its signature through save an
     await page.keyboard.press("ControlOrMeta+Comma");
     await page.getByTestId("tab-accounts").click();
     await page.getByTestId("account-toggle").first().click();
+    const sender = page.getByTestId("account-default-sender");
+    await sender.click();
+    await page.getByRole("option", { name: other.email, exact: true }).click();
+    await expect(sender).toHaveText(other.email);
+    await sender.click();
+    await page.getByRole("option", { name: "Gmail default" }).click();
+    await expect(sender).toHaveText("Gmail default");
     const choice = page.getByTestId("alias-signature-new").last();
     await choice.click();
     await page.getByRole("option", { name: "Studio team" }).click();

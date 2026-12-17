@@ -1105,7 +1105,11 @@ export async function addressReply(key: string, threadId: number, person: { name
   const source = [...detail.messages].reverse().find((m) => !m.isSent && m.from.email.toLowerCase() === address);
   const fields = replyFields("reply", detail, account, { identities: ownAddresses(accounts), ...(source ? { sourceId: source.id } : {}) });
   const to = { name: source?.from.name || person.name, email: source?.from.email ?? person.address };
-  const patch: Partial<DraftFields> = { ...fields, showSourceContext: true, toText: formatAddressList([to]), ccText: "", auto: { to: [to.email], cc: [], bcc: [] } };
+  const patch: Partial<DraftFields> = { ...fields, sendAs: fields.sendAs ?? null, showSourceContext: true, toText: formatAddressList([to]), ccText: "", auto: { to: [to.email], cc: [], bcc: [] } };
+  if (d.senderChosen) {
+    delete patch.accountId;
+    delete patch.sendAs;
+  }
   // the body is left alone: it holds what they typed
   if (o.keepBody) {
     delete patch.bodyText;

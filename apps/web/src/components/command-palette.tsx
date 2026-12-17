@@ -54,7 +54,7 @@ import { arrange, itemValue, namesCommand, words, type PaletteCommand, type Pale
 import { noteUse, readUsage, type Usage } from "~/lib/palette-usage";
 import { focusSearchField, reply } from "~/lib/keyboard";
 import { listDate } from "~/lib/format";
-import { reachesSeveral } from "~/lib/compose-fields";
+import { ownAddresses, reachesSeveral } from "~/lib/compose-fields";
 import { draftIndex, useDrafts } from "~/lib/drafts";
 import { openThread as openConversation, usePage } from "~/lib/page";
 import { client } from "~/rpc/connection";
@@ -591,7 +591,7 @@ export function CommandPalette() {
       add({ id: "thread.trash", group: inHand, label: t("palette.trash"), icon: <Trash2 />, destructive: true, shortcut: keysOf("thread.trash"), ...withEnglish(english("palette.trash"), "palette.alias.trash"), run: () => void act("trash") });
       // Reply all: beside Reply where it reaches several people, as in the row menu and the toolbar (plan 158), else further down
       const replyAll = () => add({ id: "compose.replyAll", group: inHand, label: t("palette.replyAll"), icon: <ReplyAll />, shortcut: keysOf("compose.replyAll"), testId: "palette-reply-all", keywords: english("palette.replyAll"), takesFocus: true, run: () => reply("replyAll") });
-      const several = replyable && openThread !== undefined && reachesSeveral(openThread, accounts.map((a) => a.email));
+      const several = replyable && openThread !== undefined && reachesSeveral(openThread, ownAddresses(accounts));
       if (replyable) {
         add({ id: "compose.reply", group: inHand, label: t("palette.reply"), icon: <Reply />, shortcut: keysOf("compose.reply"), testId: "palette-reply", ...synonyms("palette.alias.reply", english("palette.reply")), takesFocus: true, run: () => reply("reply") });
         if (several) replyAll();

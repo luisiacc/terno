@@ -127,6 +127,28 @@ async function published(share: FakeShare, A: Mac, B: Mac) {
 }
 
 describe("plan 371: Send later kept by every device, a SQLite Mac and an IndexedDB one", () => {
+  it("plan 487: a publisher overtaken by an alias replacement cannot share the earlier primary message", async () => {
+    const { A, share } = await pair();
+    const alias = { name: "Help", email: "help@example.test", isDefault: false };
+    await A.store.accounts.update(A.gmail.id, { sendAs: [alias] });
+    const threading = A.store.compose.threading;
+    vi.spyOn(A.store.compose, "threading").mockImplementationOnce(async (p) => {
+      const result = await threading(p);
+      const id = p.draftId!;
+      const row = (await A.store.scheduled.get(id))!;
+      const params = JSON.parse(row.paramsJson) as ComposeSendParams;
+      await A.store.scheduled.delete(id);
+      const d = (await A.store.drafts.save({ id, generation: params.draftGeneration, baseRevision: params.draftRevision, accountId: A.gmail.id, sendAs: alias.email, to: [bob], cc: [], subject: "Lunch", bodyText: "Friday?" }, NOW))!;
+      const paramsJson = JSON.stringify({ ...params, sendAs: alias.email, draftRevision: d.revision });
+      await A.store.scheduled.put({ ...row, paramsJson, sendAs: alias.email, accountId: A.gmail.id, revision: d.revision, generation: d.generation! }, { count: 10, bytes: 10000 });
+      return result;
+    });
+    const id = await A.schedule(NOW + HOUR);
+    await A.backend.scheduledSync.scheduled(id);
+    expect(await A.store.scheduled.get(id)).toMatchObject({ syncId: null, paramsJson: expect.stringContaining(alias.email) });
+    expect(share.sends.size).toBe(0);
+  });
+
   it("plan 487: an alias schedule stays here and queues the verified sender at its time", async () => {
     const { share, clock, A } = await pair();
     const alias = { name: "Help", email: "help@example.test", isDefault: false };

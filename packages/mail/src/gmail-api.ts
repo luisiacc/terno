@@ -194,8 +194,12 @@ export function gmailAliases(raw: unknown, primary: string): SendAs[] {
   const seen = new Set<string>();
   const aliases: SendAs[] = [];
   let owner = false;
+  let defaults = 0;
   for (const item of raw.sendAs) {
     if (!isRecord(item) || !addressOk(item.sendAsEmail)) throw invalidResponse();
+    if (item.isPrimary !== undefined && typeof item.isPrimary !== "boolean") throw invalidResponse();
+    if (item.isDefault !== undefined && typeof item.isDefault !== "boolean") throw invalidResponse();
+    if (item.isDefault && ++defaults > 1) throw invalidResponse();
     const email = item.sendAsEmail;
     const key = email.toLowerCase();
     if (seen.has(key)) throw invalidResponse();
@@ -212,7 +216,7 @@ export function gmailAliases(raw: unknown, primary: string): SendAs[] {
     const name = typeof item.displayName === "string" ? item.displayName.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 200) : "";
     aliases.push({ email, name, isDefault: item.isDefault === true, ...(replyTo && { replyTo }) });
   }
-  if (!owner || aliases.filter((a) => a.isDefault).length > 1) throw invalidResponse();
+  if (!owner) throw invalidResponse();
   return aliases;
 }
 

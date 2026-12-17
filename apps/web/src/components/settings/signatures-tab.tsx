@@ -1,4 +1,5 @@
-import { signaturePreview, type Account, type Signature } from "@terno/core";
+import { senders } from "@terno/client/compose-fields";
+import { signaturePreview, type Signature } from "@terno/core";
 import { t } from "@terno/i18n";
 import { usedFor } from "@terno/client/signature-list";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
@@ -47,14 +48,14 @@ function SignatureRow({ signature }: { signature: Signature }) {
  */
 function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolean } | null) => void }) {
   const all = useApp((s) => s.accounts);
-  const accounts = all.filter((a) => a.kind === "gmail");
+  const accounts = senders(all.filter((a) => a.kind === "gmail"));
   const [busy, setBusy] = useState(false);
   if (!accounts.length) return null;
-  const run = async (account: Account) => {
+  const run = async (account: (typeof accounts)[number]) => {
     setBusy(true);
     onSaid(null);
     try {
-      const r = await importSignature(account, accounts.length > 1 ? account.email : t("signatures.import.name"));
+      const r = await importSignature({ id: account.id, email: account.email, alias: account.sendAs ?? undefined }, accounts.length > 1 ? account.label : t("signatures.import.name"));
       if (r === "none") return onSaid({ text: t("signatures.import.none"), error: false });
       // the editor opens on it; what couldn't come is said there
       useSignatureEditor.setState({ said: r.skipped ? t("signatures.import.skipped", { count: r.skipped }) : t("signatures.import.done") });
@@ -80,8 +81,8 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-56">
         {accounts.map((a) => (
-          <DropdownMenuItem key={a.id} onClick={() => void run(a)} data-testid="settings-signature-import-account">
-            {t("signatures.importFrom", { email: a.email })}
+          <DropdownMenuItem key={a.id + ":" + a.email} onClick={() => void run(a)} data-testid="settings-signature-import-account">
+            {t("signatures.importFrom", { email: a.label })}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

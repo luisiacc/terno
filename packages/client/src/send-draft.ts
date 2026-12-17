@@ -1,4 +1,4 @@
-import { signatureImageHash, signatureImages, type AttachmentRef, type UndoSendSeconds } from "@terno/core";
+import { sameSender, signatureImageHash, signatureImages, type AttachmentRef, type UndoSendSeconds } from "@terno/core";
 import { t } from "@terno/i18n";
 import { textToHtml } from "@terno/richtext/quote";
 import { mergeAttachmentRefs } from "./compose-fields";
@@ -134,7 +134,7 @@ async function stagePictures(rpc: RpcLike, session: DraftSession, sig: SentSigna
  * before this (the composer's rule).
  */
 export async function changeFrom(session: DraftSession, accountId: number, sendAs: string | null = null): Promise<boolean> {
-  if (session.fields.accountId === accountId && (session.fields.sendAs ?? null) === sendAs) return true;
+  if (session.fields.accountId === accountId && sameSender(session.fields.sendAs, sendAs)) return true;
   const files = session.fields.attachments ?? [];
   const own = files.filter((a) => signatureImageHash(a.contentId ?? "") === null);
   if (own.length !== files.length && !(session.edit({ attachments: own }) && (await session.flush()))) return false;

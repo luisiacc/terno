@@ -2363,10 +2363,10 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
 
       it("plan 487: the verified sender survives reopen and fences the hold, schedule and queue", async () => {
         let store = await fresh();
-        const alias = { name: "Support", email: "help@example.test", isDefault: true, replyTo: "desk@example.test" };
+        const alias = { name: "", email: "help@brand.test", isDefault: true, replyTo: "desk@example.test" };
         const { account } = await store.accounts.create({ kind: "gmail", email: "user@example.test", displayName: "Me", color: "brown", now: NOW });
         const accountId = account.id;
-        await store.accounts.update(accountId, { sendAs: [alias] });
+        await store.accounts.update(accountId, { senderName: account.email, sendAs: [alias] });
         const fields = { accountId, to: [{ name: "", email: "client@example.test" }], cc: [], bcc: [], subject: "Test", bodyText: "Hello" };
         const d = (await store.drafts.save({ ...fields, sendAs: alias.email }, NOW))!;
         store = await harness.reopen(store);
@@ -2376,12 +2376,13 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         const cap = { count: 10, bytes: 1000 };
         expect(await store.scheduled.put(row, cap)).toBe("stale");
         expect(await store.scheduled.put({ ...row, sendAs: alias.email, accountId: accountId + 1 }, cap)).toBe("stale");
-        expect(await store.scheduled.put({ ...row, sendAs: alias.email }, cap)).toBe("ok");
+        expect(await store.scheduled.put({ ...row, sendAs: alias.email.toUpperCase() }, cap)).toBe("ok");
+        expect(await store.scheduled.share(d.id, { syncId: "old", acct: "test", syncRev: 1, messageId: "old@example.test", mintedAt: NOW })).toBe(false);
         const send = { ...fields, draftId: d.id, draftGeneration: d.generation!, draftRevision: d.revision, recordReply: true, now: NOW + 1000 };
         await expect(store.compose.queueSend(send)).rejects.toMatchObject({ code: "STALE" });
         await expect(store.compose.queueSend({ ...fields, sendAs: "other@example.test", recordReply: true, now: NOW })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-        const queued = await store.compose.queueSend({ ...send, sendAs: alias.email });
-        expect(JSON.parse((await store.ops.get(queued.opId))!.payload_json)).toMatchObject({ from: { name: alias.name, email: alias.email }, replyTo: alias.replyTo });
+        const queued = await store.compose.queueSend({ ...send, sendAs: alias.email.toUpperCase() });
+        expect(JSON.parse((await store.ops.get(queued.opId))!.payload_json)).toMatchObject({ from: { name: alias.name, email: alias.email }, messageId: expect.stringMatching(/@brand\.test$/), replyTo: alias.replyTo });
         expect((await store.threads.get(queued.threadId))!.messages[0]!.from.email).toBe(alias.email);
       });
 

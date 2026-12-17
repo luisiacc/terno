@@ -57,6 +57,26 @@ const imap = (email: string) => ({
 const sig = (id: string, name: string, text: string, html = `<div>${text}</div>`) => ({ id, base: null, name, html, text });
 
 describe("plan 351: signatures", () => {
+  it("plan 487: a pending identity lookup leaves primary mail delivery available", async () => {
+    let release!: () => void;
+    let started!: () => void;
+    const reading = new Promise<void>((resolve) => { started = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { backend, client } = start(undefined, { identities: async () => { started(); await held; return []; } });
+    await backend.ready;
+    const { account } = await backend.store.accounts.create({ email: "work@example.test", kind: "gmail", displayName: "Work", color: "brown", now: NOW });
+    const refresh = client.call("accounts.refreshSendAs", { id: account.id });
+    await reading;
+    try {
+      await client.call("compose.send", { accountId: account.id, to: [{ name: "", email: "reader@example.test" }], subject: "Test", bodyText: "Hi" });
+      await backend.runWorker();
+      expect((await backend.store.ops.recent(10)).find((op) => op.kind === "send")?.state).toBe("succeeded");
+    } finally {
+      release();
+      await refresh;
+    }
+  });
+
   it("plan 487: refresh owns the verified list, preserves choices and blocks a revoked alias without deleting its draft", async () => {
     const alias = { email: "support@example.test", isDefault: false, name: "Support" };
     let list = [alias];
@@ -74,10 +94,33 @@ describe("plan 351: signatures", () => {
     await client.call("accounts.refreshSendAs", { id });
     await expect(client.call("compose.send", { ...body, draftId: d.id, draftRevision: d.revision, draftGeneration: d.generation })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect((await backend.store.drafts.list())[0]?.send_as).toBe(alias.email);
-    list = [alias];
+    list = [{ ...alias, email: alias.email.toUpperCase() }];
     await client.call("accounts.refreshSendAs", { id });
+    await client.call("accounts.update", { id, aliasSignature: choice });
+    await backend.assertGmailSendable(id, [], alias.email);
     expect((await backend.store.accounts.get(id))?.aliasSignatures).toEqual([choice]);
     expect((await client.call("drafts.save", { ...body, id: d.id, generation: d.generation, sendAs: null }))?.sendAs).toBeNull();
+  });
+
+  it("plan 487: an alias import never fills the primary signature or falls back to it, and default choices require a verified address", async () => {
+    const alias = { name: "Studio", email: "studio@example.test", isDefault: false };
+    const primary = { email: "me@example.test", primary: true, html: "Personal" };
+    const sendAs = [primary, { email: alias.email, primary: false, html: "Studio" }];
+    const { backend, client } = start(undefined, { sendAs });
+    await backend.ready;
+    const { account: { id } } = await backend.store.accounts.create({ email: primary.email, kind: "gmail", displayName: "Me", color: "brown", now: NOW });
+    await backend.store.accounts.update(id, { sendAs: [alias] });
+    await expect(client.call("accounts.update", { id, defaultSender: "missing@example.test" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect((await client.call("accounts.update", { id, defaultSender: alias.email })).defaultSender).toBe(alias.email);
+    expect((await client.call("accounts.update", { id, defaultSender: null })).defaultSender).toBeUndefined();
+    const fetch = () => client.call("signatures.fetchFrom", { accountId: id, sendAs: alias.email });
+    expect((await fetch())?.html).toBe("Studio");
+    const saved = await client.call("signatures.save", { ...sig("g_studio01", "Studio", "Studio"), forAccount: id, forAlias: alias.email });
+    const account = await backend.store.accounts.get(id);
+    expect(account).toMatchObject({ signatureNew: null, signatureReply: null });
+    expect(account?.aliasSignatures).toEqual(["new", "reply"].map((mode) => ({ email: alias.email, mode, id: saved.id })));
+    sendAs.pop();
+    expect(await fetch()).toBeNull();
   });
 
   it("the first one made is every account's (new and replies); later ones aren't; defaults name only signatures there are", async () => {

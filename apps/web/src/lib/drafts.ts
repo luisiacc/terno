@@ -70,6 +70,7 @@ export interface LocalDraft {
   savedRev: number;
   accountId: number;
   sendAs?: string | null;
+  senderChosen?: boolean;
   threadId: number | null;
   mode: DraftMode;
   /** recipients as typed (comma-separated); `auto` remembers, per field, which addresses Terno filled in there */
@@ -211,6 +212,7 @@ export { signatureBlock };
 export function fromServer(d: Draft): LocalDraft {
   return {
     ...draftFields(d),
+    senderChosen: true,
     key: `srv-${d.id}`,
     id: d.id,
     revision: d.revision,
@@ -755,6 +757,7 @@ function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: b
   const next: LocalDraft = {
     ...d,
     ...patch,
+    ...(patch.accountId !== undefined && patch.mode === undefined && { senderChosen: true }),
     ...(resetContext ? { departedThreadId: undefined, presentationThreadId: patch.showSourceContext && patch.threadId === null ? draftPresentationThread(d) ?? undefined : undefined, sourceContextThreadId: undefined, presentationExpired: false, presentationEpoch: (d.presentationEpoch ?? 0) + 1 } : {}),
     ...((sourceChanged || patch.threadId === null || mode === "new") && patch.showSourceContext === undefined ? { showSourceContext: false } : {}),
     ...(patch.attachments?.length === 0 && d.recovery && (d.recovery.state === "missing" || d.recovery.state === "refused") ? { attachmentOwner: false } : {}),

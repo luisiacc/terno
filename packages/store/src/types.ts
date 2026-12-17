@@ -510,6 +510,8 @@ export interface ScheduledReply {
 
 /** Plan 371 (Astra's review 1, 5): what a scheduled send is shared as, kept on its row before anything goes up. */
 export interface ScheduledShareRow {
+  /** Only attach the identity to the schedule whose message was encoded. */
+  expected?: Pick<ScheduledRow, "sendAt" | "setAt" | "paramsJson" | "syncId" | "syncRev">;
   syncId: string;
   syncRev: number;
   messageId: string;

@@ -7,7 +7,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { isAccountKind, isOAuthKind, hasRecipient, syncFacts, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
+import { sameSender, isAccountKind, isOAuthKind, hasRecipient, syncFacts, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type SyncDetails, type Transport } from "@terno/core/rpc";
 import { hasKey, L } from "@terno/i18n";
@@ -368,7 +368,7 @@ export class BackendCore {
   private cooldownTimer: ReturnType<typeof setTimeout> | null = null;
   /** when the cooldown timer is due (performance.now(), the timers' monotonic clock) */
   private cooldownDue = 0;
-  private readonly identitiesRead = new WeakSet<MailProvider>();
+  private readonly identityReads = new WeakMap<MailProvider, Promise<void>>();
   private readonly providers = new Map<number, Promise<MailProvider | null>>();
   private readonly lifetimes = new Map<number, AccountLifetime>();
   private readonly statuses = new Map<number, AccountStatus>();
@@ -2294,7 +2294,7 @@ export class BackendCore {
   async assertGmailSendable(accountId: number, attachments: ComposeSendParams["attachments"], sendAs?: string): Promise<void> {
     if (sendAs) {
       const account = await this.store.accounts.get(accountId);
-      if (account?.kind !== "gmail" || !account.sendAs?.some((a) => a.email === sendAs)) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+      if (account?.kind !== "gmail" || !account.sendAs?.some((a) => sameSender(a.email, sendAs))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
     }
     return assertGmailSendable(this.store, accountId, attachments, () => this.yieldTurn());
   }
@@ -3708,20 +3708,13 @@ export class BackendCore {
           await provider.sync(sink);
           checkCurrent();
           traced.step("folders");
-          // Optional metadata reads fail independently. A quick pass leaves both to the ordinary pass.
-          if (!o.quick) {
-            const optional = (error: unknown) => {
-              // An offline or malformed response waits. A sign-in, cooldown or store failure cannot.
-              if (!(error instanceof ProviderError) || error instanceof ProviderAuthError || error instanceof ProviderCooldownError || (this.requests.has(accountId) && (error.httpResponse?.status === 429 || (error.httpResponse?.status === 403 && (error.retryable || this.requests.get(accountId)?.paused))))) throw error;
-            };
-            await provider.folders?.(sink).catch(optional);
-            if (provider.sendAs && !this.identitiesRead.has(provider)) {
-              checkCurrent();
-              await this.refreshSendAs(accountId, provider, sink.signal, (work) => {
-                checkCurrent();
-                return this.accountWrite(life, work);
-              }).catch(optional);
-            }
+          // plan 68: the account's own folders (Gmail's labels), only when they may have changed; a failure waits for the next pass
+          try {
+            // plan 176: a quick check leaves the folders (labels met and unknown) to the ordinary pass
+            if (!o.quick) await provider.folders?.(sink);
+          } catch (error) {
+            // the provider's own failure (offline, a malformed answer) waits; a sign-in to redo or a store failure doesn't
+            if (!(error instanceof ProviderError) || error instanceof ProviderAuthError || error instanceof ProviderCooldownError || (this.requests.has(accountId) && (error.httpResponse?.status === 429 || (error.httpResponse?.status === 403 && (error.retryable || this.requests.get(accountId)?.paused))))) throw error;
           }
         } finally {
           arrivals.end();
@@ -4058,16 +4051,28 @@ export class BackendCore {
     });
   }
 
-  async refreshSendAs(id: number, provider: MailProvider, signal: AbortSignal, write: <T>(work: () => Promise<T>) => Promise<T>): Promise<void> {
-    const account = await this.store.accounts.get(id);
-    if (!provider.sendAs || account?.kind !== "gmail") throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
-    const sendAs = await provider.sendAs(signal);
-    signal.throwIfAborted();
-    if (JSON.stringify(account.sendAs ?? []) !== JSON.stringify(sendAs)) {
-      await write(() => this.store.accounts.update(id, { sendAs }));
-      await this.emitAccounts();
-    }
-    this.identitiesRead.add(provider);
+  /** A metadata read can overlap a send or body read. Windows opening together share the same lookup. */
+  async refreshSendAs(id: number): Promise<void> {
+    const life = this.lifetime(id);
+    const credentials = this.credentialsOf(id);
+    await this.afterFolderChange(id, async () => {
+      const provider = await this.provider(id);
+      this.assertCurrent(life);
+      if (!provider?.sendAs) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+      const pending = this.identityReads.get(provider);
+      if (pending) return pending;
+      const signal = AbortSignal.any([life.abort.signal, AbortSignal.timeout(30_000)]);
+      const read = provider.sendAs(signal).then(async (sendAs) => {
+        const account = await this.accountRead(life, () => this.store.accounts.get(id));
+        signal.throwIfAborted();
+        if (credentials !== this.credentialsOf(id) || account?.kind !== "gmail") throw new RpcError("NOT_FOUND", L("errors.accountGone"));
+        if (JSON.stringify(account.sendAs ?? []) === JSON.stringify(sendAs)) return;
+        await this.accountWrite(life, () => this.store.accounts.update(id, { sendAs }));
+        await this.emitAccounts();
+      });
+      this.identityReads.set(provider, read);
+      try { await read; } finally { this.identityReads.delete(provider); }
+    });
   }
 
   async runForAccount<T>(accountId: number, change: (provider: MailProvider, account: { write<W>(work: () => Promise<W>): Promise<W>; check(): void }) => Promise<T>): Promise<T> {

@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group"
 import { PenLine, Reply, ReplyAll } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useState } from "react";
-import { autoRecipients, reachesSeveral } from "~/lib/compose-fields";
+import { ownAddresses, autoRecipients, reachesSeveral } from "~/lib/compose-fields";
 import { shownDraftKey, useDrafts } from "~/lib/drafts";
 import { answerReply, chooseReplyAll, dismissReply, stopReply, useReplies, useReply, type Shown } from "~/lib/replies";
 import { useApp } from "~/state/app";
@@ -56,7 +56,7 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
   // owner's decisions (2): Reply or Reply all, offered where the reply bar offers Reply all; Reply first, as there
   const detail = useThreads((s) => s.details.get(threadId));
   const accounts = useApp((s) => s.accounts);
-  const everyone = detail ? replyAllTo(detail, accounts.map((a) => a.email)) : null;
+  const everyone = detail ? replyAllTo(detail, ownAddresses(accounts)) : null;
   const toAll = useReplies((s) => s.all === threadId) && everyone !== null;
   if (!shown || drafted) return null;
   return <ReplyReadyView shown={shown} everyone={everyone} toAll={toAll} all={all} onAll={setAll} />;

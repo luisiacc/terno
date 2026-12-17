@@ -125,11 +125,16 @@ it("plan 487: Gmail authorizes the alias again on a 401, before the submission f
     expect(await p.sendAs!(new AbortController().signal)).toEqual([{ ...sendPayload.from, isDefault: true, replyTo: alias.replyToAddress }]);
     await expect(send()).rejects.toMatchObject({ retryable: false, ambiguous: false });
     expect(order).toEqual(["read", "read", "check", "post", "read"]);
-    for (const raw of [{}, { sendAs: [alias] }, { sendAs: [primary, { ...alias, replyToAddress: "a@x.test\\r\\nBcc: evil@x.test" }] }]) {
+    for (const raw of [{}, { sendAs: [alias] }, { sendAs: [{ ...primary, isDefault: true }, alias] }, { sendAs: [primary, { ...alias, isPrimary: "false" }] }, { sendAs: [primary, { ...alias, isDefault: 1 }] }, { sendAs: [primary, { ...alias, replyToAddress: "a@x.test\\r\\nBcc: evil@x.test" }] }]) {
       settings = raw;
       await expect(send()).rejects.toMatchObject({ retryable: true, ambiguous: false });
     }
     expect(order.filter((s) => s === "post")).toHaveLength(1);
+    const bare = { ...payload, from: { name: "", email: "alias@brand.test" }, messageId: "unique@brand.test" };
+    for (const raw of [await buildRaw(bare), await buildRawPortable(bare)]) {
+      expect((await parseRaw(raw)).from.email).toBe(bare.from.email);
+      expect(new TextDecoder().decode(raw)).not.toContain(primary.sendAsEmail);
+    }
     for (const raw of [await buildRaw(payload), await buildRawPortable(payload)]) {
       const parsed = await parseRaw(raw);
       expect(parsed.from).toEqual(payload.from);

@@ -9,7 +9,7 @@ import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/sig
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
 import { formatBytes } from "@terno/client/format";
 import { derive, serialize, type FieldState } from "@terno/client/recipient-field";
-import { BODY_GLANCE_MAX, readBody, signatureImageHash, type Snippet } from "@terno/core";
+import { sameSender, BODY_GLANCE_MAX, readBody, signatureImageHash, type Snippet } from "@terno/core";
 import { localeTag, t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, ActionSheetIOS, ActivityIndicator, Alert, AppState, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type HostInstance, type ScrollViewInstance, type TextInputInstance } from "react-native";
@@ -480,11 +480,12 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const fromLocked = adding > 0 || picking;
   // in a space, its accounts (and the draft's own): Astra's review, 7
   const froms = senders(fromChoices(accounts, open.within, f.accountId).filter((a) => !files.length || a.id === f.accountId));
+  const currentFrom = froms.find((a) => a.id === f.accountId && sameSender(a.sendAs, f.sendAs));
   const canChooseFrom = froms.length > 1 || Boolean(f.sendAs && froms.length);
   const pickFrom = () => {
     if (!canChooseFrom) return;
     if (fromLocked) return setProblem(t("mobile.compose.fromFiles", { email: account?.email ?? "" }));
-    choose(froms.map((a) => ({ label: a.email, run: () => void switchFrom(a.id, a.sendAs) })));
+    pick(t("compose.from"), froms.map((a) => ({ key: a.value, label: a.label, checked: a === currentFrom, onPress: () => void switchFrom(a.id, a.sendAs) })));
   };
   /** a signature's pictures a send undone left go first, under the account they were made for (Astra's code review of §5, 1) */
   const switchFrom = async (accountId: number, sendAs: string | null) => {
@@ -635,6 +636,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
             editable={!sending && !writing}
             wrong={wrong}
             refs={{ to: toRef, cc: ccRef, bcc: bccRef }}
+            fromLabel={currentFrom?.label}
             canPickFrom={canChooseFrom && !fromLocked}
             onPickFrom={pickFrom}
             onEdit={edit}

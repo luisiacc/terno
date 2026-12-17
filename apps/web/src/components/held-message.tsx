@@ -1,4 +1,4 @@
-import { messageParts, type AttachmentInfo, type MessageDetail } from "@terno/core";
+import { sameSender, messageParts, type AttachmentInfo, type MessageDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Spinner } from "@terno/ui/components/spinner";
 import { cn } from "@terno/ui/lib/utils";
@@ -43,8 +43,8 @@ export function HeldMessage({ held, icons }: { held: HeldSend; icons: boolean })
   const files = useMemo<AttachmentInfo[]>(() => held.attachments.map((a, i) => ({ id: -(i + 1), assetId: a.assetId, contentId: a.contentId ?? null, filename: a.filename, mime: a.mime, size: a.size })), [held.attachments]);
   const listed = useMemo(() => messageParts(held.bodyHtml, files).files, [held.bodyHtml, files]);
   // the name on mail sent from it (From:), as its copy will carry it
-  const alias = account?.sendAs?.find((a) => a.email === held.sendAs);
-  const from = { name: alias?.name || account?.senderName || "", email: held.sendAs ?? account?.email ?? "" };
+  const alias = account?.sendAs?.find((a) => sameSender(a.email, held.sendAs));
+  const from = { name: held.sendAs ? alias?.name ?? "" : account?.senderName ?? "", email: held.sendAs ?? account?.email ?? "" };
   // said once as it changes (never each second), through the app's one voice (plan 188: a region that arrives with its
   // words is read unreliably): that it hasn't gone, how long there is and how to take it back, then that it's going
   useEffect(() => {

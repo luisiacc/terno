@@ -92,7 +92,7 @@ import { copyThreadLink, MAIL_LINKS_OFFERED } from "~/lib/copy-mail-link";
 import { listScroller } from "./thread-list";
 import { acceptLabel, rejectLabel, useAlwaysOffers } from "./review-actions";
 import { clearReminder, openRemind, presetLabel, presetWhen, reminderWhen, setReminder, useReminders } from "~/lib/reminders";
-import { reachesSeveral } from "~/lib/compose-fields";
+import { ownAddresses, reachesSeveral } from "~/lib/compose-fields";
 import { loadThread, useThreads } from "~/state/threads";
 import { useToday, useTodayTask } from "~/state/today";
 import { laterChoices } from "~/lib/dated";
@@ -730,7 +730,7 @@ function useReplyAllOffered(id: number | undefined): boolean {
     };
   }, [id, detail]);
   if (id === undefined) return false;
-  return detail ? reachesSeveral(detail, accounts.map((a) => a.email)) : unread === id;
+  return detail ? reachesSeveral(detail, ownAddresses(accounts)) : unread === id;
 }
 
 function MenuItems() {

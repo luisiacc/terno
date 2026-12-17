@@ -723,7 +723,13 @@ describe("Gmail operations", () => {
     const sendAs = "support@example.test";
     google.aliases = [{ sendAsEmail: sendAs, displayName: "Support", verificationStatus: "accepted", replyToAddress: "desk@example.test" }];
     await backend.syncAccount(account.id);
+    await client.call("accounts.refreshSendAs", { id: account.id });
     expect((await backend.store.accounts.get(account.id))?.sendAs?.[0]?.email).toBe(sendAs);
+    const valid = google.aliases;
+    google.aliases = [{ ...valid[0]!, verificationStatus: "unexpected" }];
+    await expect(backend.refreshSendAs(account.id)).rejects.toBeDefined();
+    expect((await backend.store.accounts.get(account.id))?.sendAs?.[0]?.email).toBe(sendAs);
+    google.aliases = valid;
     const params = { accountId: account.id, sendAs, to: [{ name: "", email: "ana@example.com" }], subject: "Hello", bodyText: "Hi" };
     await client.call("compose.send", params);
     await backend.runWorker();

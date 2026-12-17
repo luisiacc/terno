@@ -1,4 +1,4 @@
-import { attachmentMessageBudget, personKey, type AttachmentRef, formatAddressList, forwardQuote, forwardSubject, type ForwardWording, parseAddressList, repairAddress, repairAddresses, type Account, type Address, type MessageDetail, type ThreadDetail } from "@terno/core";
+import { sameSender, attachmentMessageBudget, personKey, type AttachmentRef, formatAddressList, forwardQuote, forwardSubject, type ForwardWording, parseAddressList, repairAddress, repairAddresses, type Account, type Address, type MessageDetail, type ThreadDetail } from "@terno/core";
 import type { DraftMode } from "@terno/core/rpc";
 import { formatList, t } from "@terno/i18n";
 import type { DraftFields } from "./draft-fields";
@@ -14,10 +14,22 @@ const uuid = (): string => (globalThis as unknown as { crypto: { randomUUID(): s
 
 /** An address may be offered by several mailboxes. Its account still owns the draft and files. */
 export function senders(accounts: readonly Account[]) {
-  return accounts.flatMap((a) => [
+  const options = accounts.flatMap((a) => [
     { id: a.id, email: a.email, name: a.displayName, sendAs: null, value: String(a.id) },
-    ...(a.sendAs ?? []).map((s) => ({ id: a.id, email: s.email, name: s.name || a.senderName, sendAs: s.email, value: String(a.id) + ":" + s.email })),
+    ...(a.sendAs ?? []).map((s) => ({ id: a.id, email: s.email, name: s.name, sendAs: s.email, value: String(a.id) + ":" + s.email })),
   ]);
+  const owners = new Map(accounts.map((a) => [a.id, a.email]));
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { email } of options) {
+    const key = email.toLowerCase();
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  return options.map((a) => {
+    const label = a.sendAs && duplicates.has(a.email.toLowerCase()) ? `${a.email} · ${owners.get(a.id)}` : a.email;
+    return { ...a, label, fullLabel: a.name && a.name !== a.email ? `${a.name} · ${label}` : label };
+  });
 }
 
 export const ownAddresses = (accounts: readonly Account[]) => accounts.flatMap((a) => [a.email, ...(a.sendAs ?? []).map((s) => s.email)]);
@@ -25,14 +37,15 @@ export const ownAddresses = (accounts: readonly Account[]) => accounts.flatMap((
 /** Never use personKey for authorization. Dots and plus tags may have separate Gmail identities. */
 export function replySender(account: Account, message?: MessageDetail): string | undefined {
   const aliases = account.sendAs;
-  if (!aliases?.length) return;
-  if (message) {
+  if (message && aliases?.length) {
     const addresses = message.isSent ? [message.from] : [...message.to, ...message.cc];
     const seen = new Set(addresses.map((a) => a.email.toLowerCase()));
     const hits = aliases.filter((a) => seen.has(a.email.toLowerCase()));
     if (hits.length + Number(seen.has(account.email.toLowerCase())) === 1) return hits[0]?.email;
   }
-  return aliases.find((a) => a.isDefault)?.email;
+  // A local preference survives a revocation. The composer shows the unavailable sender until explicitly replaced.
+  if (account.defaultSender) return sameSender(account.defaultSender, account.email) ? undefined : account.defaultSender;
+  return aliases?.find((a) => a.isDefault)?.email;
 }
 
 /** Is an address mine? */

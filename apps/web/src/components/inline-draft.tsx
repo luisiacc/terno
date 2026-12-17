@@ -5,7 +5,7 @@ import { accountLabels } from "~/lib/account-labels";
 import { hideFocusRing } from "~/lib/focus-ring";
 import { windowAccountList } from "~/state/space-scope";
 import { senders } from "~/lib/compose-fields";
-import { signatureImageHash } from "@terno/core";
+import { sameSender, signatureImageHash } from "@terno/core";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -221,15 +221,15 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
       </Tooltip>
     );
   const options = senders(accounts);
-  const current = options.find((a) => a.id === d.accountId && a.sendAs === (d.sendAs ?? null));
+  const current = options.find((a) => a.id === d.accountId && sameSender(a.sendAs, d.sendAs));
   const severalFrom = options.length > 1 || !current;
   const fromRow = !d.followup && severalFrom && (fromOpen || !!d.sendAs || threadAccountId === undefined || d.accountId !== threadAccountId);
   // with several accounts the one sending always shows, in a word, in the To row: a reply from the wrong address is a costly, invisible error
   const sender = accounts.find((a) => a.id === d.accountId);
   const accountLocked = draftSenderLocked(d);
   const offered = accountLocked ? options.filter((a) => a.id === d.accountId) : options;
-  const locked = accountLocked && offered.length <= 1 && !!current;
-  const email = d.sendAs ?? sender?.email ?? "";
+  const locked = accountLocked && (!offered.length || (offered.length === 1 && !!current));
+  const email = current?.label ?? d.sendAs ?? sender?.email ?? "";
   const changeSender = (value: string) => {
     const next = offered.find((a) => a.value === value);
     if (!next || next === current) return;
@@ -267,7 +267,7 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
     <div data-draft-key={d.key}>
       {fromRow && (
         <Row label={t("compose.from")} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
-          <Select disabled={d.sending || locked} value={current?.value ?? ""} onValueChange={(v) => changeSender(String(v))} items={offered.map((a) => ({ value: a.value, label: `${a.name} · ${a.email}` }))}>
+          <Select disabled={d.sending || locked} value={current?.value ?? ""} onValueChange={(v) => changeSender(String(v))} items={offered.map((a) => ({ value: a.value, label: a.fullLabel }))}>
             <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${email} · ${t("attachments.senderLocked")}` : email}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
               <SelectValue className="block! min-w-0 truncate">
@@ -278,7 +278,7 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
             <SelectContent>
               {offered.map((a) => (
                 <SelectItem key={a.value} value={a.value}>
-                  {a.name} · {a.email}
+                  {a.fullLabel}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -656,7 +656,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
           <button type="button" onClick={() => void openCompose("reply", threadId)} title={me ? t("compose.bar.from", { name: me }) : undefined} data-testid="quick-reply" className="group/qr flex h-full min-w-0 flex-1 items-center gap-[7px] rounded-xl pl-[7px] text-left text-sm text-foreground-soft outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             <span aria-hidden className="flex size-6 shrink-0 items-center justify-center text-muted-foreground group-hover/qr:text-foreground"><Reply className="size-4" /></span>
             <span className="truncate">{replyTo ? t("compose.bar.reply", { name: replyTo }) : t("actions.reply")}</span>
-            {me && (accounts.length > 1 || !!account?.sendAs?.length) && <span data-testid="quick-reply-from" className="shrink-[3] truncate text-muted-foreground">{t("compose.fromLabel", { name: me })}</span>}
+            {me && (accounts.length > 1 || !!replyFrom || !!account?.sendAs?.length) && <span data-testid="quick-reply-from" className="shrink-[3] truncate text-muted-foreground">{t("compose.fromLabel", { name: me })}</span>}
             {/* plan 161, pass 2: while a reply is ready, R uses it, and the card says so: one R on screen */}
             {!replyWaiting && <span aria-hidden data-testid="quick-reply-key" className="inline-flex @max-[560px]:hidden"><Shortcut keys="r" /></span>}
           </button>

@@ -1,5 +1,5 @@
 import type { ScheduledPut, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
-import { addressKey } from "@terno/core";
+import { sameSender, addressKey } from "@terno/core";
 import { ownAddresses } from "./facts";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -65,7 +65,7 @@ export function getScheduled(db: Db, draftId: number): ScheduledRow | null {
 export function putScheduled(db: Db, row: ScheduledPut, cap: { count: number; bytes: number }): "ok" | "full" | "stale" {
   return db.tx(() => {
     const draft = db.get<{ generation: string | null; revision: number; thread_id: number | null; account_id: number; send_as: string | null }>("SELECT generation, revision, thread_id, account_id, send_as FROM drafts WHERE id = ?", row.draftId);
-    if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || (draft.send_as ?? undefined) !== row.sendAs) return "stale";
+    if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || !sameSender(draft.send_as, row.sendAs)) return "stale";
     const others = db.get<{ n: number; bytes: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(params_len), 0) AS bytes FROM scheduled_sends WHERE draft_id <> ?", row.draftId)!;
     if (others.n >= cap.count || others.bytes + row.paramsJson.length > cap.bytes) return "full";
     const had = db.get<Stored>("SELECT * FROM scheduled_sends WHERE draft_id = ?", row.draftId);
@@ -97,15 +97,19 @@ export function rescheduleScheduled(db: Db, draftId: number, sendAt: number): bo
 
 /** plan 371: shared with the account's other devices, or local again (null: every shared column cleared) */
 export function shareScheduled(db: Db, draftId: number, shared: ScheduledShareRow | null): boolean {
+  const expected = shared?.expected;
+  const primary = shared ? " AND EXISTS (SELECT 1 FROM drafts WHERE id = scheduled_sends.draft_id AND send_as IS NULL)" : "";
+  const unchanged = expected ? " AND send_at = ? AND set_at = ? AND params_json = ? AND sync_id IS ? AND sync_rev IS ?" : "";
   return (
     db.run(
-      "UPDATE scheduled_sends SET sync_id = ?, sync_rev = ?, message_id = ?, sync_acct = ?, minted_at = ?, pub_rev = NULL, cancel_at = NULL WHERE draft_id = ?",
+      "UPDATE scheduled_sends SET sync_id = ?, sync_rev = ?, message_id = ?, sync_acct = ?, minted_at = ?, pub_rev = NULL, cancel_at = NULL WHERE draft_id = ?" + primary + unchanged,
       shared?.syncId ?? null,
       shared?.syncRev ?? null,
       shared?.messageId ?? null,
       shared?.acct ?? null,
       shared?.mintedAt ?? null,
       draftId,
+      ...(expected ? [expected.sendAt, expected.setAt, expected.paramsJson, expected.syncId, expected.syncRev] : []),
     ).changes > 0
   );
 }

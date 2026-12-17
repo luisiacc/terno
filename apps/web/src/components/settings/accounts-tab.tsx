@@ -1,7 +1,7 @@
 import { SentCopies } from "./sent-copies";
 import { AccountRoutes } from "./account-routes";
 import { RecipientReceipts } from "./recipient-receipts";
-import { allInboxOffered, inAllInbox, separatesTabs, signInMethod, unhandled, type Account, type SignInMethod } from "@terno/core";
+import { sameSender, allInboxOffered, inAllInbox, separatesTabs, signInMethod, unhandled, type Account, type SignInMethod } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { Accordion, AccordionItem, AccordionPanel, AccordionTrigger } from "@terno/ui/components/accordion";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
@@ -204,16 +204,36 @@ function GmailSendAs({ account }: { account: Account }) {
       setBusy(false);
     }
   };
+  const choices = [
+    { value: "gmail", label: t("account.sendAs.default") },
+    { value: account.email, label: account.email },
+    ...(account.sendAs ?? []).map(({ email }) => ({ value: email, label: email })),
+  ];
+  const selected = choices.find((c) => sameSender(c.value, account.defaultSender));
+  const missing = account.defaultSender && !selected;
+  if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: account.defaultSender });
   return <>
-    <SettingsRow find={false} label={t("account.sendAs")} hint={t("account.sendAs.hint")}>
+    <SettingsRow find="account.sendAs" label={t("account.sendAs")} hint={t("account.sendAs.hint")}>
       {() => <Button variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
     </SettingsRow>
+    {(!!account.sendAs?.length || !!account.defaultSender) && (
+      <SettingsRow find={false} label={t("account.sendAs.choose")} error={missing ? t("errors.gmail.sendAs") : null}>
+        {(a) => (
+          <Select items={choices} value={selected?.value ?? account.defaultSender ?? "gmail"} onValueChange={(v) => void client.call("accounts.update", { id: account.id, defaultSender: v === "gmail" ? null : String(v) }).catch((e: unknown) => snack.error(errorText(e)))}>
+            <SelectTrigger {...a} size="sm" className="w-auto max-w-56 min-w-40" data-testid="account-default-sender"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {choices.map(({ value, label }) => <SelectItem key={value} value={value} disabled={!!missing && value === account.defaultSender}>{label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+      </SettingsRow>
+    )}
     {account.sendAs?.map(({ email, isDefault }) => (
       <div key={email} role="group" aria-label={email}>
         <div className="pt-2 text-sm font-medium wrap-anywhere">{email}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</div>
         {(["new", "reply"] as const).map((mode) => (
           <SettingsRow key={mode} find={false} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
-            {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => s.email === email && s.mode === mode)?.id ?? null} onChange={(id) => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } })} />}
+            {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } })} />}
           </SettingsRow>
         ))}
       </div>

@@ -2,7 +2,7 @@ import { captureError, log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
 import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
-import { accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftChecks, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { sameSender, accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftChecks, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
@@ -1281,7 +1281,7 @@ export function createHandlers(b: Backend): Handlers {
     "counts.inboxParts": (p) => inboxPartCounts(b, p),
 
     "signatures.list": () => b.signatures.list(),
-    "signatures.save": ({ id, base, force, name, html, text, restore, forAccount }) => b.signatures.save({ id, base, force, name, html, text }, b.now(), { restore, forAccount }),
+    "signatures.save": ({ id, base, force, name, html, text, restore, forAccount, forAlias }) => b.signatures.save({ id, base, force, name, html, text }, b.now(), { restore, forAccount, forAlias }),
     "signatures.delete": async ({ id }) => ({ cleared: await b.signatures.remove(id) }),
     "signatures.putImage": ({ dataBase64 }) => b.signatures.putImage(dataBase64),
     "signatures.image": async ({ hash }) => {
@@ -1289,11 +1289,12 @@ export function createHandlers(b: Backend): Handlers {
       return img && { mime: img.mime, dataBase64: img.data };
     },
     "signatures.attach": ({ accountId, hash }) => b.signatures.attach(accountId, hash, b.now()),
-    "signatures.fetchFrom": async ({ accountId }) => {
+    "signatures.fetchFrom": async ({ accountId, sendAs }) => {
       const account = await store.accounts.get(accountId);
       if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
+      if (sendAs && !account.sendAs?.some((a) => sameSender(a.email, sendAs))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
       const signal = AbortSignal.timeout(100_000);
-      return b.runForAccount(accountId, (provider) => fetchSignature({ provider, email: account.email, transport: b.options.iconTransport ?? null, signal }));
+      return b.runForAccount(accountId, (provider) => fetchSignature({ provider, email: account.email, sendAs, transport: b.options.iconTransport ?? null, signal }));
     },
 
     "snippets.list": () => listSnippets(store),
@@ -1883,7 +1884,7 @@ export function createHandlers(b: Backend): Handlers {
     "accounts.reconnect": async ({ id, password }) => (await b.accountViews([await reconnectAccount(b, id, password)]))[0]!,
 
     "accounts.refreshSendAs": async ({ id }) => {
-      await b.runForAccount(id, (provider, account) => b.refreshSendAs(id, provider, AbortSignal.timeout(90_000), account.write));
+      await b.refreshSendAs(id);
       return { ok: true as const };
     },
 

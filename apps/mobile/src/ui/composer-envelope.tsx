@@ -16,9 +16,10 @@ import { type } from "./type";
  * (its diamond and address, ⌄); tapping that unfolds Cc, Bcc, From and, for a reply, Subject under To. A new message
  * and a forward show Subject always (it's theirs to write). Send unfolds what it found wrong, as before.
  */
-export function ComposerEnvelope({ f, account, folded, onFold, editable, wrong, refs, canPickFrom, onPickFrom, onEdit, liveState, onSubjectDone }: {
+export function ComposerEnvelope({ f, account, fromLabel, folded, onFold, editable, wrong, refs, canPickFrom, onPickFrom, onEdit, liveState, onSubjectDone }: {
   f: DraftFields;
   account: Account | undefined;
+  fromLabel?: string;
   folded: boolean;
   onFold: (folded: boolean) => void;
   editable: boolean;
@@ -33,7 +34,7 @@ export function ComposerEnvelope({ f, account, folded, onFold, editable, wrong, 
 }) {
   const p = usePalette();
   const subjectFolds = f.mode === "reply" || f.mode === "replyAll";
-  const from = f.sendAs ?? account?.email ?? "";
+  const from = fromLabel ?? f.sendAs ?? account?.email ?? "";
   const subject = (
     <View style={[styles.field, { borderBottomColor: p.hair }]}>
       <Text style={[type.body, { color: p.ink2 }]}>{t("compose.subject")}:</Text>

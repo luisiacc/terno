@@ -33,8 +33,29 @@ export interface LiveBootstrap {
   stop(): void;
 }
 
+/** Plan 487: once per mailbox as it becomes available to the open app. Never delay a mail pass or a composer. */
+export function discoverSenders(rpc: RpcLike) {
+  const asked = new Set<number>();
+  return (accounts: Bootstrap["accounts"], demo: boolean) => {
+    if (demo || !accounts) return;
+    for (const id of asked) if (!accounts.some((a) => a.id === id)) asked.delete(id);
+    for (const a of accounts) {
+      if (a.kind !== "gmail") continue;
+      if (a.syncState?.authRequired) {
+        asked.delete(a.id);
+        continue;
+      }
+      if (asked.has(a.id) || a.syncState?.status !== "idle") continue;
+      asked.add(a.id);
+      // Keep the offline choices after a failed read. Settings offers an explicit retry.
+      void rpc.call("accounts.refreshSendAs", { id: a.id }).catch(() => {});
+    }
+  };
+}
+
 export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, failed: (error: string) => void = () => {}, wait: (ms: number, then: () => void) => () => void = defaultWait): LiveBootstrap {
   let boot: Bootstrap | null = null;
+  const discover = discoverSenders(rpc);
   let live = true;
   let asking = false;
   /** events heard while an ask was on its way, the latest of each */
@@ -78,6 +99,7 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
         boot = { ...answer, ...late };
         if (lateAi) boot = { ...boot, settings: { ...boot.settings, ai: lateAi } };
         publish();
+        discover(boot.accounts, boot.demo);
         if ((Object.keys(late).length || lateAi) && !checked) {
           checked = true;
           ask();
@@ -107,6 +129,7 @@ export function liveBootstrap(rpc: RpcLike, push: (boot: Bootstrap) => void, fai
     if (!boot) return;
     boot = { ...boot, [key]: value };
     publish();
+    if (key === "accounts") discover(boot.accounts, boot.demo);
   };
   const offs = PATCHED.map((key) => rpc.on(key, (value: unknown) => hear(key, value)));
   const takeSpaces = (snapshot: SpacesSnapshot) => {

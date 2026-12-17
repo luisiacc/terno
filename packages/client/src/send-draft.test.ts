@@ -1,3 +1,5 @@
+import { senders } from "./compose-fields";
+import type { Account } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -12,6 +14,16 @@ import type { ResolvedSignature } from "./signature-choice";
 const fields = (over: Partial<DraftFields> = {}): DraftFields => ({
   accountId: 1, threadId: null, mode: "new", toText: "ana@example.com", ccText: "", bccText: "", auto: NO_AUTO, subject: "Hi", subjectEdited: true,
   bodyText: "", bodyHtml: "", quotedText: "", includeQuote: false, inReplyToMessageId: null, forwardOfMessageId: null, uiState: "open", ...over,
+});
+
+it("saves and sends from the fourth sender in one mailbox", async () => {
+  const { rpc, calls } = store();
+  const account = { id: 1, email: "owner@example.test", sendAs: ["a", "b", "c"].map((name) => ({ name, email: name + "@example.test", isDefault: false })) } as Account;
+  const choice = senders([account])[3]!;
+  const session = new DraftSession(rpc, fields({ bodyText: "Hi" }));
+  expect(await changeFrom(session, choice.id, choice.sendAs)).toBe(true);
+  expect(await sendDraft(rpc, session, { holdSeconds: null, signature: null })).toEqual({ kind: "sent" });
+  for (const method of ["drafts.save", "compose.send"]) expect(calls.find(([m]) => m === method)?.[1]).toMatchObject({ accountId: 1, sendAs: "c@example.test" });
 });
 
 const raw = (text: string, html = "", images: string[] = []): ResolvedSignature => ({ id: "g_sig000000001", text, html, images, edited: false });

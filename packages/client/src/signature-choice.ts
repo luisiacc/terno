@@ -1,4 +1,4 @@
-import { signatureImageCid, signatureImageHash, signatureImages, signatureKind, SIGNATURE_IMAGES_PER, type Account, type AttachmentRef, type DraftSignature, type Signature } from "@terno/core";
+import { sameSender, signatureImageCid, signatureImageHash, signatureImages, signatureKind, SIGNATURE_IMAGES_PER, type Account, type AttachmentRef, type DraftSignature, type Signature } from "@terno/core";
 import { linksIn, spelledHref } from "@terno/richtext/links";
 import { IMAGE_STYLE, SIGNATURE_PICTURE_WIDTH } from "@terno/richtext/quote";
 
@@ -24,7 +24,7 @@ export function resolveSignature(d: { sendAs?: string | null; signature?: DraftS
   else {
     const account = accounts.find((a) => a.id === d.accountId);
     const mode = signatureKind(d.mode);
-    id = d.sendAs ? account?.aliasSignatures?.find((s) => s.email === d.sendAs && s.mode === mode)?.id ?? null
+    id = d.sendAs ? account?.aliasSignatures?.find((s) => sameSender(s.email, d.sendAs) && s.mode === mode)?.id ?? null
       : account ? (mode === "new" ? account.signatureNew : account.signatureReply) : null;
   }
   // one deleted since resolves to none (§2.4: sending another one quietly would be worse)

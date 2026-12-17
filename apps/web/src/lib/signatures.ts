@@ -166,8 +166,8 @@ export async function prepareSignatureImage(file: Blob): Promise<PreparedPicture
  * pictures prepared and kept here, its HTML read with a paste's rules. "none" when the provider has none; how many
  * pictures couldn't come.
  */
-export async function importSignature(account: Pick<Account, "id" | "email">, name: string): Promise<{ signature: Signature; skipped: number } | "none"> {
-  const fetched = await client.call("signatures.fetchFrom", { accountId: account.id });
+export async function importSignature(account: Pick<Account, "id" | "email"> & { alias?: string }, name: string): Promise<{ signature: Signature; skipped: number } | "none"> {
+  const fetched = await client.call("signatures.fetchFrom", { accountId: account.id, ...(account.alias && { sendAs: account.alias }) });
   if (!fetched) return "none";
   let skipped = fetched.skipped;
   const sources = fetched.images.map((img) => ({ url: img.url, blob: new Blob([base64Bytes(img.dataBase64, IMPORT_PICTURE_MAX) as Uint8Array<ArrayBuffer>], { type: img.mime }) }));
@@ -194,7 +194,7 @@ export async function importSignature(account: Pick<Account, "id" | "email">, na
   const doc = parseImportedHtml(fetched.html, pictures);
   const html = toEmailHtml(doc), text = signatureText(doc);
   // its account's defaults where empty (Codex code review 11), never others'; a name within the editor's limit (Astra review)
-  const signature = await client.call("signatures.save", { id: newSignatureId(), base: null, name: name.slice(0, 80), html, text, forAccount: account.id });
+  const signature = await client.call("signatures.save", { id: newSignatureId(), base: null, name: name.slice(0, 80), html, text, forAccount: account.id, ...(account.alias && { forAlias: account.alias }) });
   signatures.put(signature);
   return { signature, skipped };
 }

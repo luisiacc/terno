@@ -104,6 +104,7 @@ const searchCursor = cursor.extend({
 });
 // core's own check (plan 34): zod's email() refuses RFC-valid local parts (a/b, a=b) and Unicode domains, which the builders send as punycode
 const address = z.object({ name: z.string().max(300), email: z.string().max(320).refine(isValidEmail, "Invalid email address") });
+export const aliasSignatureSchema = z.object({ email: address.shape.email, mode: z.enum(["new", "reply"]), id: signatureIdSchema.nullable() });
 /** a draft keeps recipients as typed, unfinished ones too ("bob@"); addresses are validated when it is sent */
 export const attachmentRefSchema = z.object({
   assetId: z.string().uuid(), filename: z.string().min(1).max(180), mime: z.string().max(120), size: z.number().int().min(0).max(18 * 1024 * 1024), contentId: z.string().max(300).nullable().optional(),
@@ -627,8 +628,8 @@ export interface Draft {
   updatedAt: number;
   /** plan 210 (iteration 4): a forward that hands an item of What matters to its recipient (null: none) */
   handoff?: Handoff | null;
-  /** plan 351: the draft's own signature choice; null follows its account's default */
   sendAs?: string | null;
+  /** plan 351: the draft's own signature choice; null follows its account's default */
   signature?: DraftSignature | null;
   /** plan 433: what its before-you-send line was told already (the app's composer only) */
   checks?: DraftChecks | null;
@@ -1253,7 +1254,7 @@ export const contract = {
    * A new one becomes defaults (§2.2): every account's with none when it's the first, else none; `forAccount` (an
    * import) that account's empty slots only; `restore` (Undo of a delete) none (Undo puts back its own).
    */
-  "signatures.save": m<Signature>()(signatureFieldsSchema.extend({ id: signatureIdSchema, base: z.number().int().min(0).nullable(), force: z.boolean().optional(), restore: z.boolean().optional(), forAccount: id.optional() })),
+  "signatures.save": m<Signature>()(signatureFieldsSchema.extend({ id: signatureIdSchema, base: z.number().int().min(0).nullable(), force: z.boolean().optional(), restore: z.boolean().optional(), forAccount: id.optional(), forAlias: address.shape.email.optional() })),
   /** deletes it; the defaults it was, now none (Undo puts back those still empty) */
   "signatures.delete": m<{ cleared: { accountId: number; kind: "new" | "reply" }[] }>()(z.object({ id: signatureIdSchema })),
   /** keeps a picture (PNG, JPEG, GIF or WebP by its bytes, already prepared); its hash */
@@ -1263,7 +1264,7 @@ export const contract = {
   /** a picture as an attachment of this account's (content id terno-sig-<hash>@terno), for a draft about to go */
   "signatures.attach": m<AttachmentRef>()(z.object({ accountId: id, hash: signatureImageHashSchema })),
   /** the account's signature as its provider keeps it, with its pictures (Gmail only); null: it has none */
-  "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id }), { timeoutMs: 120_000 }),
+  "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id, sendAs: address.shape.email.optional() }), { timeoutMs: 120_000 }),
 
   /** plan 464: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),
@@ -1582,7 +1583,8 @@ export const contract = {
       /** plan 351: the signature its new messages get, and its replies and forwards (null: none) */
       signatureNew: signatureIdSchema.nullable().optional(),
       signatureReply: signatureIdSchema.nullable().optional(),
-      aliasSignature: z.object({ email: address.shape.email, mode: z.enum(["new", "reply"]), id: signatureIdSchema.nullable() }).optional(),
+      defaultSender: address.shape.email.nullable().optional(),
+      aliasSignature: aliasSignatureSchema.optional(),
       /** null: the general setting */
       syncWindowDays: syncWindow.nullable().optional(),
       /** plan 86 (Gmail): Promotions and Social apart from the Inbox */
