@@ -9,7 +9,7 @@ import { dayDate } from "@terno/client/calendar/view";
 import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
-import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
+import { EventDatePicker } from "./event-date-picker";
 import { CategoryDot } from "@terno/ui/components/category-dot";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -435,18 +435,13 @@ function When({ id, time, label, testId, disabled, invalid, complete, onComplete
             </Button>
           }
         />
-        <PopoverContent side="bottom" align="start" sideOffset={6} className="w-auto rounded-[calc(var(--radius-md)+var(--spacing)*2.5)] p-2.5">
-          <Calendar
-            mode="single"
-            required
-            selected={day}
-            defaultMonth={day}
-            locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
-            onSelect={(d) => {
-              setOpen(false);
-              onChange(withParts(time, dayDate(d.getTime()), minutes));
-            }}
-          />
+        <PopoverContent side="bottom" align="start" sideOffset={6} data-own-keys data-testid={`${testId}-picker`} aria-label={label}
+          className="max-h-(--available-height) w-auto max-w-(--available-width) flex-row gap-2.5 overflow-auto rounded-[calc(var(--radius-md)+var(--spacing)*2.5)] p-2.5">
+          <EventDatePicker time={time} selected={day} onSelect={(d) => {
+            setOpen(false);
+            const next = dayDate(d.getTime());
+            if (next !== date) onChange(withParts(time, next, minutes));
+          }} />
         </PopoverContent>
       </Popover>
       {minutes !== null && (
