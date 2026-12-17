@@ -37,6 +37,7 @@ const bulkTab = (tab: DatedSource["tab"]) => tab === "social" || tab === "promot
 const SCAN_WALK = 3000;
 
 export interface DatedHost {
+  readonly newestLiveFirst: boolean;
   readonly store: MailStore;
   now(): number;
   settings(): Promise<AppSettings>;
@@ -1164,6 +1165,7 @@ export class DatedWorker {
   private again = false;
   /** plan 239: woken while a pass ran: new mail may be behind its cursor */
   private woken = false;
+  private liveRead = 0;
   private generation = new AbortController();
   private paused: { kind: AiErrorKind; message: string } | null = null;
   /** a day stopped by the guard or the monthly ceiling, and why (plan 239: said in its status) */
@@ -1332,6 +1334,7 @@ export class DatedWorker {
       return;
     }
     this.running = true;
+    this.liveRead = 0;
     try {
       do {
         this.again = false;
@@ -1423,7 +1426,7 @@ export class DatedWorker {
   }
 
   /**
-   * New mail first, oldest first within it and within the rest (plan 239, `markPage`); a message waiting for its body holds
+   * New mail first, oldest first within a chain (plans 239 and 488). A message waiting for its body holds
    * later ones from its thread and its sender (revision 5). The queue is ordered once a pass (ordering it costs a read of the
    * whole queue: Codex review 5) and walked as read; a mark gone meanwhile is consumed already or cleared with the generation.
    */
@@ -1468,6 +1471,8 @@ export class DatedWorker {
       const next = await this.consider(mark, generation, heldSenders);
       this.host.looked?.(mark.messageId);
       if (next === "stop") return;
+      // The first live reading can unblock a reply or a show rule. On a long phone catch-up wake them in batches.
+      if (this.host.newestLiveFirst && mark.source === "live" && next === "next" && this.liveRead++ % 8 === 0 && (this.again || seen.size < order.length)) this.host.caughtUp();
       if (typeof next === "object") {
         heldThreads.add(mark.threadId);
         heldSenders.add(next.hold);
@@ -1480,8 +1485,14 @@ export class DatedWorker {
    * since it began, or one an arrival joined to new mail, behind its cursor (Codex review 3).
    */
   private async newMailBefore(next: DatedMark, seen: ReadonlySet<number>, queued: ReadonlySet<number>): Promise<boolean> {
+    const order = await this.ordered();
+    if (this.host.newestLiveFirst) {
+      // A new connection can reorder a whole chain. Body wakes alone leave its first unseen mark unchanged.
+      const first = order.find((m) => m.lane === 0 && !seen.has(m.messageId));
+      return !!first && (first.messageId !== next.messageId || order.some((m) => m.lane === 0 && !queued.has(m.messageId)));
+    }
     const before = (m: DatedMark) => m.lane < next.lane || (m.lane === next.lane && (m.arrivedAt < next.arrivedAt || (m.arrivedAt === next.arrivedAt && m.messageId < next.messageId)));
-    return (await this.ordered()).some((m) => m.lane === 0 && !seen.has(m.messageId) && (!queued.has(m.messageId) || before(m)));
+    return order.some((m) => m.lane === 0 && !seen.has(m.messageId) && (!queued.has(m.messageId) || before(m)));
   }
 
   /**
@@ -1495,7 +1506,7 @@ export class DatedWorker {
       const chunk = await this.host.store.dated.marks.raw(after, MARKS_CHUNK);
       raw.push(...chunk);
       const last = chunk.at(-1);
-      if (chunk.length < MARKS_CHUNK || !last) return markOrder(raw);
+      if (chunk.length < MARKS_CHUNK || !last) return markOrder(raw, this.host.newestLiveFirst ? "newest-live" : "oldest");
       after = { arrivedAt: last.arrivedAt, messageId: last.messageId };
     }
   }

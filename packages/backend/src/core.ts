@@ -734,6 +734,7 @@ export class BackendCore {
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.dated = new DatedWorker({
+      newestLiveFirst: options.host?.kind === "mobile",
       store: this.store,
       now: () => this.now(),
       settings: () => readSettings(this.store),

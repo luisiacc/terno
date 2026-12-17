@@ -62,6 +62,7 @@ describe("plan 239: the dated reader's queue", () => {
       const mid = raw[Math.floor(raw.length / 2)]!;
       await gate("dated marks: a chunk of 1,000 from the middle of 12,000", 8, () => store.dated.marks.raw({ arrivedAt: mid.arrivedAt, messageId: mid.messageId }, 1000));
       await gate("dated marks: 12,000 in reading order (markOrder)", 8, async () => markOrder(raw));
+      await gate("dated marks: 12,000 in phone reading order", 8, async () => markOrder(raw, "newest-live"));
     } finally {
       store.db.run("DELETE FROM ai_dated_mail");
     }

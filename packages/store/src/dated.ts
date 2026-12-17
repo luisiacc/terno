@@ -60,7 +60,7 @@ export interface RawMarkKey {
  * an item is still read after it (revision 5); then the rest of a check. `marks` come oldest first (the stores read them by
  * their date index), so each lane keeps that order: linear, no sort (the Codex code review: a queue of tens of thousands).
  */
-export function markOrder(marks: readonly RawMark[]): DatedMark[] {
+export function markOrder(marks: readonly RawMark[], order: "oldest" | "newest-live" = "oldest"): DatedMark[] {
   // one set per chain: a mark's conversation and its sender are joined (union-find over numbered nodes), each address read once
   const node = new Map<string, number>();
   const parent: number[] = [];
@@ -88,14 +88,23 @@ export function markOrder(marks: readonly RawMark[]): DatedMark[] {
     }
     return t;
   });
+  // Plan 488: the phone walks the complete queue. Visit chains by their newest live mail, retaining chronological
+  // order inside each one. A paged walk always needs the original chronological order within each lane.
+  const chains = order === "newest-live" ? new Map<number, DatedMark[]>() : null;
   const fresh = new Set<number>();
-  marks.forEach((m, i) => m.source === "live" && fresh.add(root(threadOf[i]!)));
+  for (let i = marks.length - 1; i >= 0; i--) {
+    if (marks[i]!.source === "live") fresh.add(root(threadOf[i]!));
+  }
+  if (chains) for (const id of fresh) chains.set(id, []);
   const first: DatedMark[] = [];
   const rest: DatedMark[] = [];
   marks.forEach((m, i) => {
-    const lane = fresh.has(root(threadOf[i]!)) ? 0 : 1;
-    (lane === 0 ? first : rest).push({ messageId: m.messageId, threadId: m.threadId, arrivedAt: m.arrivedAt, queuedAt: m.queuedAt, source: m.source, lane });
+    const id = root(threadOf[i]!);
+    const lane = fresh.has(id) ? 0 : 1;
+    const queue = lane === 0 ? chains?.get(id) ?? first : rest;
+    queue.push({ messageId: m.messageId, threadId: m.threadId, arrivedAt: m.arrivedAt, queuedAt: m.queuedAt, source: m.source, lane });
   });
+  if (chains) for (const chain of chains.values()) for (const mark of chain) first.push(mark);
   return first.concat(rest);
 }
 
