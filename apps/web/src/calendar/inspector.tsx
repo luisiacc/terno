@@ -1,6 +1,6 @@
 // Plans 475, 483. Read an occurrence first. Edit the same session in place with the existing autosave and scope rules.
 import { draftOf, strandedIn, unsavedIn } from "@terno/client/calendar/editing";
-import { allDayToggled, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, partsOf, withParts } from "@terno/client/calendar/draft";
+import { allDayToggled, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, partsOf, withDate, withParts } from "@terno/client/calendar/draft";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { EventDetails, Meeting } from "./event-details";
 import { EventPopover, type EventOrigin } from "./event-popover";
@@ -436,11 +436,14 @@ function When({ id, time, label, testId, disabled, invalid, complete, onComplete
           }
         />
         <PopoverContent side="bottom" align="start" sideOffset={6} data-own-keys data-testid={`${testId}-picker`} aria-label={label}
+          onKeyDown={(e) => {
+            if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+          }}
           className="max-h-(--available-height) w-auto max-w-(--available-width) flex-row gap-2.5 overflow-auto rounded-[calc(var(--radius-md)+var(--spacing)*2.5)] p-2.5">
           <EventDatePicker time={time} selected={day} onSelect={(d) => {
             setOpen(false);
             const next = dayDate(d.getTime());
-            if (next !== date) onChange(withParts(time, next, minutes));
+            if (next !== date) onChange(withDate(time, next));
           }} />
         </PopoverContent>
       </Popover>

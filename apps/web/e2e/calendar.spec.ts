@@ -393,6 +393,13 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await expect(page.getByTestId("calendar-inspector")).toBeVisible();
   await expect(page.getByTestId("calendar-sidebar")).toBeVisible();
   await check("Calendario");
+  await page.getByTestId("calendar-end-date").click();
+  const dates = page.getByTestId("calendar-end-picker");
+  await expect(dates.getByRole("button", { name: /^Próxima semana/ })).toBeInViewport({ ratio: 1 });
+  expect(await dates.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  await shot(page, "event-date-es");
+  await dates.getByRole("button", { name: /^Próximo mes/ }).click();
+  await expect(page.getByTestId("calendar-end-date")).toContainText("22 nov");
   await page.evaluate(() => { document.documentElement.dataset.theme = "first-snow-light"; });
   expect(await selected.evaluate((el) => {
     const css = getComputedStyle(el);
@@ -870,6 +877,7 @@ test("event date shortcuts choose dates from today in Starts and Ends", async ({
   await expect(start).toBeFocused();
   await start.click();
   await shot(page, "event-date");
+  await axeBothModes(page, "[data-testid=calendar-start-picker]");
   await picker.getByRole("button", { name: /^Next week.*Oct 29/ }).press("Enter");
   await expect(start).toBeFocused();
   await expect(start).toHaveText("Thu, Oct 29");
@@ -891,6 +899,7 @@ test("event date shortcuts choose dates from today in Starts and Ends", async ({
   await expect(end).toHaveText("Sun, Nov 22");
   await end.click();
   await expect(endPicker.locator('button[data-selected]')).toHaveAttribute("data-day", "2026-11-22");
+  await expect(endPicker.getByRole("button", { name: /^Next month/ })).not.toHaveAttribute("aria-current", "date");
   await endPicker.locator('button[data-day="2026-11-23"]').click();
   await expect(end).toHaveText("Mon, Nov 23");
   await page.getByTestId("calendar-all-day").click();
@@ -903,6 +912,37 @@ test("event date shortcuts choose dates from today in Starts and Ends", async ({
   const fromMs = Date.parse("2026-10-22T00:00Z");
   const events = await rpc.invoke("calendar.range", { fromMs, toMs: fromMs + 7 * 86400000 }, dev);
   expect(events.find((e) => e.title === "Team day")).toMatchObject({ allDay: true, startMs: fromMs + 86400000, endMs: fromMs + 2 * 86400000 });
+
+  await scenario("recurring shortcuts preserve wall times and hand keyboard focus to the scope question", async () => {
+    await page.getByTestId("calendar-inspector-close").click();
+    const calendarId = events.find((e) => e.title === "Team day")!.calendarId;
+    const { event } = await rpc.invoke("calendar.save", { draft: {
+      calendarId, title: "Weekly catch-up", allDay: false, repeat: { freq: "weekly", interval: 1 },
+      start: { kind: "zoned", local: "2026-10-22T11:15:45", zone: "America/Mexico_City" },
+      end: { kind: "zoned", local: "2026-10-22T12:00:15", zone: "America/Mexico_City" },
+    } }, dev);
+    await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Weekly catch-up/ }).click();
+    await page.getByTestId("calendar-edit").click();
+    await start.press("Enter");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("m");
+    await page.keyboard.press("c");
+    await expect(page.getByTestId("calendar-time-grid")).toBeVisible();
+    await expect(picker).toBeVisible();
+    await picker.getByRole("button", { name: /^Today.*Oct 22/ }).press("Enter");
+    await expect(start).toBeFocused();
+    await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
+    await start.press("Enter");
+    await picker.getByRole("button", { name: /^Tomorrow/ }).press("Enter");
+    const one = page.getByTestId("calendar-scope-this");
+    await expect(one).toBeFocused();
+    await one.press("Enter");
+    await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
+    const range = await rpc.invoke("calendar.range", { fromMs, toMs: fromMs + 7 * 86400000 }, dev);
+    const moved = range.filter((e) => e.title === event.title);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({ startMs: Date.parse("2026-10-23T17:15:45Z"), endMs: Date.parse("2026-10-23T18:00:15Z") });
+  });
 });
 
 test("Done keeps incomplete times and invalid guests in the event editor", async ({ app: page, server }) => {

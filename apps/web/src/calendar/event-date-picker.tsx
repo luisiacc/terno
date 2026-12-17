@@ -26,7 +26,7 @@ export function EventDatePicker({ time, selected, onSelect }: { time: CalendarTi
       <div className="flex flex-col gap-0.5 border-r border-hairline pr-2">
         {(Object.keys(dates) as (keyof typeof dates)[]).map((key) => (
           <Button key={key} type="button" variant="ghost" className="h-auto flex-col items-start gap-0 rounded-md px-2 py-1.5"
-            aria-current={dates[key].getTime() === selected.getTime() ? "date" : undefined}
+            aria-current={key === "today" ? "date" : undefined}
             onClick={() => onSelect(dates[key])}>
             <span>{t(`calendar.${key}`)}</span>
             <span className="text-xs font-normal text-muted-foreground">{dayText(dates[key])}</span>
