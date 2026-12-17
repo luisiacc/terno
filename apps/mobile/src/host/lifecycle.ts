@@ -34,6 +34,7 @@ export function installLifecycle(): void {
     active,
     // the open one's; while none is open (a cold launch), the one that will be (`mailbox.json`)
     which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
+    client: () => mailbox.get().client,
     boot: () => mailbox.boot({ retryFailedMail: true }),
     opened: async () => {
       const open = await mailbox.opened();
@@ -102,7 +103,7 @@ export function installLifecycle(): void {
     if (engine !== "ready" || which === shown) return;
     shown = which;
     if (which === "demo") {
-      port.cancel();
+      checks.cancel();
       void attention.clear();
     }
   });
