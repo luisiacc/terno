@@ -9,11 +9,11 @@ import { Button } from "@terno/ui/components/button";
 import { CategoryDot } from "@terno/ui/components/category-dot";
 import { cn } from "@terno/ui/lib/utils";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { eventMenuProps } from "./event-menu";
 import { calendarColor, dayLong, instanceLabel, spanText } from "@terno/client/calendar/format";
 import { client } from "~/rpc/connection";
-import { openInstance, useCalendar } from "./state";
+import { listPosition, openInstance, useCalendar } from "./state";
 
 type Row = { kind: "day"; day: number } | { kind: "event"; day: number; instance: CalendarInstance };
 const DAY_PX = 40;
@@ -37,8 +37,24 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
   const now = Date.now();
   const today = dayStart(now);
   const scroller = useRef<HTMLDivElement>(null);
-  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: (i) => (rows[i]!.kind === "day" ? DAY_PX : besideDay ? 52 : EVENT_PX), overscan: 8 });
-  if (rows.length === 0) {
+  const start = days[0]!;
+  const key = useMemo(() => [start, ...calendars.filter((c) => c.visible).map((c) => c.id)].join(":"), [start, calendars]);
+  const ready = useCalendar((s) => !besideDay && s.fromMs === start && s.toMs === addDays(start, days.length));
+  const populated = rows.length > 0;
+  const virtual = useVirtualizer({ initialOffset: !besideDay && listPosition.key === key ? listPosition.offset : 0, count: rows.length, getScrollElement: () => scroller.current, estimateSize: (i) => (rows[i]!.kind === "day" ? DAY_PX : besideDay ? 52 : EVENT_PX), overscan: 8 });
+  // On a view change the first frame can still have only a day's events. Wait for the full range.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!ready || !el) return;
+    listPosition.current = el;
+    el.scrollTop = listPosition.key === key ? listPosition.offset : 0;
+    return () => {
+      listPosition.key = key;
+      listPosition.offset = el.scrollTop;
+      listPosition.current = null;
+    };
+  }, [key, ready, populated]);
+  if (!populated) {
     // nothing because every calendar is hidden: said so, with the way back
     const hidden = calendars.length > 0 && calendars.every((c) => !c.visible);
     return (

@@ -1323,6 +1323,20 @@ test.describe("Google Calendar demo", () => {
     await expect(places.nth(1)).toBeVisible();
     expect((await places.first().boundingBox())!.x).toBe((await places.nth(1).boundingBox())!.x);
     await shot(page, "busy-list");
+    const list = page.getByTestId("calendar-agenda");
+    await expect(page.getByTestId("calendar-next")).toHaveAccessibleName("Next 6 weeks");
+    await list.evaluate((el) => { el.scrollTop = 870; });
+    await expect(list).toHaveJSProperty("scrollTop", 870);
+    await page.keyboard.press("Meta+1");
+    await expect(list).toHaveCount(0);
+    await page.keyboard.press("Meta+2");
+    await expect(list).toHaveJSProperty("scrollTop", 870);
+    await page.keyboard.press("w");
+    await expect(list).toHaveCount(0);
+    await page.keyboard.press("l");
+    await expect(list).toHaveJSProperty("scrollTop", 870);
+    await page.getByTestId("calendar-today").click();
+    await expect(list).toHaveJSProperty("scrollTop", 0);
   });
 
   test("same-named destinations stay distinct and a long selected name fits beside the chevron", async ({ app: page, server }) => {

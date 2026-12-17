@@ -29,7 +29,7 @@ import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
-import { calendar, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, weekStart } from "./state";
+import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, weekStart } from "./state";
 import { TimeGrid } from "./time-grid";
 
 export function CalendarSurface() {
@@ -198,9 +198,9 @@ function CalendarMain() {
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
         <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1">
           <div className="no-drag flex items-center gap-1">
-            <Button size="sm" variant="outline" onClick={calendar.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
-            <IconButton label={t("calendar.previous")} shortcut="k" onClick={(e) => navigate(-1, e.detail)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
-            <IconButton label={t("calendar.next")} shortcut="j" onClick={(e) => navigate(1, e.detail)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
+            <Button size="sm" variant="outline" onClick={calendarCommands.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
+            <IconButton label={t(view === "list" ? "calendar.list.previous" : "calendar.previous")} shortcut="k" onClick={(e) => navigate(-1, e.detail)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
+            <IconButton label={t(view === "list" ? "calendar.list.next" : "calendar.next")} shortcut="j" onClick={(e) => navigate(1, e.detail)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
           </div>
           <h1 className="min-w-0 flex-1 truncate text-base font-semibold tabular-nums" aria-live="polite" data-testid="calendar-range">
             <span key={title} className={cn("block truncate", step !== 0 && "transition-[translate,opacity] duration-base ease-motion starting:opacity-70",
