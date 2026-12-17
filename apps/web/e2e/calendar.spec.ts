@@ -1474,6 +1474,7 @@ test.describe("Google Calendar demo", () => {
     await expect(page.getByTestId("calendar-detail-title")).toHaveText("Prototype testing");
     await page.getByTestId("calendar-inspector-close").click();
     await projects.click();
+    await expect(projects).not.toBeChecked();
     await expect(projectEvent).toBeVisible();
 
     await page.getByTestId("calendar-view-month").click();
@@ -1500,10 +1501,10 @@ test.describe("Google Calendar demo", () => {
     await list.evaluate((el) => { el.scrollTop = 870; });
     await expect(list).toHaveJSProperty("scrollTop", 870);
     await projects.click();
-    await expect(projects).not.toBeChecked();
+    await expect(projects).toBeChecked();
     await expect(list).toHaveJSProperty("scrollTop", 870);
     await projects.click();
-    await expect(projects).toBeChecked();
+    await expect(projects).not.toBeChecked();
     await expect(list).toHaveJSProperty("scrollTop", 870);
     await page.keyboard.press("Meta+1");
     await expect(list).toHaveCount(0);
