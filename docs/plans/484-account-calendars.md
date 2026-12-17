@@ -21,3 +21,16 @@ Verify both editions, upgrades, offline behavior, partial imports, writable dest
 ## Revisions after the Codex review
 
 Restore simulated IDs even on a disabled launch and defer seed writes. Resolve each simulated calendar by its stable sync ID. Keep the original completion flag separate from the child upgrade. Mark the shared child as a reader and test server-side write refusals. Use one shared and subscribed section for non-owner provider access, since the store cannot distinguish those two cases. Expose that classification separately from writability. Resolve colors before filtering for display or eligible destinations. Preserve the default calendar order for creation. Exercise duplicate names, keyboard collapse, visibility and picker permissions in addition to the two editions and their existing counts.
+
+## Revisions after the code review
+
+- Resolve demo roles by the fixture addresses for both editions and both corpora. Removing Personal no longer redirects Acme Studio’s children to Freelance. A legacy profile with Calendar disabled keeps its original local access until an enabled launch.
+- Give same-named siblings distinct labels, including collisions with the generated primary label. Keep the selected value clear of the picker chevron for long names. Keep a single owned calendar in one row when its name already identifies the account.
+- Reuse the event destination list while typing unless eligibility changes. A test covers 100 calendars.
+- The calendar suite also exposed a timing issue when Done commits an invalid guest on blur. Report validity in the layout phase so the event form keeps the address. The existing regression test failed eight consecutive runs before this fix and passed eight after it.
+
+## Verification
+
+161 focused unit tests, 32 Calendar browser tests and 9 mail recipient browser tests passed. Typechecks for core, backend, web and i18n and repository lint passed. Inspected the sidebar and picker in light and dark. Verified three calendars and independent event visibility in isolated Electron profiles with the demo and demoai clocks. These checks did not use real profiles or paid AI.
+
+The existing localization scan still reports 228 strings in unchanged site copy and demo-calendar.ts. The Calendar rating run on the initial grouped UI used the standard single-calendar fixtures. Codex rated the five styles 7–7.5 overall, below 9, citing issues including truncation in narrow week views. Claude’s quota prevented all five reports. The UI gate remains open. The multi-calendar examples were checked separately in the desktop and browser runs.
