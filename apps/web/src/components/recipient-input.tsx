@@ -217,9 +217,12 @@ export function RecipientInput({
         }, 400);
         return;
       }
+      // What a request couldn't carry (more than 600 in the draft) is left out here.
+      const matches = r.items.filter((a) => !excluded.has(a.email.toLowerCase()));
+      // The optimistic result is already painted. An empty answer to an empty list needs no second render.
+      if (!matches.length && !narrowed.length) return;
       setQuery(tok.query);
-      // what a request couldn't carry (more than 600 in the draft) is left out here (Codex review 10)
-      setItems(r.items.filter((a) => !excluded.has(a.email.toLowerCase())));
+      setItems(matches);
       setActive(0);
     });
   };
@@ -326,7 +329,8 @@ export function RecipientInput({
       const width = Math.min(440, Math.max(260, r.right - left - 8), innerWidth - FLOAT_INSET - left);
       const below = innerHeight - FLOAT_INSET - r.bottom - 4;
       const above = r.top - FLOAT_INSET - 4;
-      const flip = below < list.scrollHeight && above > below;
+      // Stay on the same side while typing, even as the number of matches changes.
+      const flip = above > below;
       const height = Math.min(flip ? above : below, innerHeight - 2 * FLOAT_INSET);
       Object.assign(list.style, {
         left: `${left}px`, width: `${width}px`, maxHeight: `${height}px`,
@@ -341,13 +345,13 @@ export function RecipientInput({
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };
-  }, [open, items.length]);
+  }, [open]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list && list.scrollHeight > list.clientHeight)
       list.children[active]?.scrollIntoView({ block: "nearest" });
-  }, [active, items]);
+  }, [active]);
 
   useEffect(() => () => void seq.current++, []);
 
