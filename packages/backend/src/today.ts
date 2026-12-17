@@ -727,7 +727,11 @@ export class TodayService {
    * while nothing is left out, and the same one while the same are, so the caches built on it hold.
    */
   private async withoutAwaiting(rows: readonly DatedRow[], promises: readonly FollowupRow[]): Promise<readonly DatedRow[]> {
-    if (!this.b.followups.readsReplies) return rows;
+    if (!rows.length || !this.b.followups.readsReplies) return rows;
+    // SQLite can walk messages for the trust check even with no pending replies. Its count is cheap. IndexedDB
+    // already probes by thread and counting there would copy the queue.
+    const { store } = this.b;
+    if (store.capabilities.engine.startsWith("sqlite-") && !(await store.followups.marks.count())) return rows;
     const linked = new Set<string>();
     for (const r of rows) if (r.sameAs != null) linked.add(r.sameAs);
     for (const p of promises) {
@@ -735,7 +739,7 @@ export class TodayService {
       if (p.answers != null && (p.state === "open" || p.state === "due")) linked.add(refKey({ source: "dated", id: p.answers }));
     }
     const answerable = rows.filter((r) => r.id > 0 && r.sameAs == null && !linked.has(refKey({ source: "dated", id: r.id })) && awaitsReplyVerdict(r, Infinity));
-    const replied = answerable.length ? await this.b.store.followups.marks.yoursIn([...new Set(answerable.map((r) => r.threadId))]) : null;
+    const replied = answerable.length ? await store.followups.marks.yoursIn([...new Set(answerable.map((r) => r.threadId))]) : null;
     const waiting = replied?.size ? answerable.filter((r) => awaitsReplyVerdict(r, replied.get(r.threadId))) : [];
     // the account's own follow-ups switch: off, its replies are never read (the worker drops their marks)
     if (!waiting.length) return rows;

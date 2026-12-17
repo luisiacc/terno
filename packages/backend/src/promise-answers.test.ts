@@ -12,7 +12,7 @@ import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg, threadOf } from "@terno/store/conformance";
 import type { IncomingMessage } from "@terno/store";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { checkSentMail, onlyHolds, yourWords } from "./followups";
 
@@ -480,6 +480,10 @@ describe("plan 470: an answered request leaves as the reply is sent", () => {
 
   it("Terno's confirmed send: gone from the list and the count as it's confirmed, before any reading; the reading settles it", async () => {
     const { backend, client, account, req, release, shown, told, followupsDone } = await asked();
+    // Plan 488: an empty queue skips the per-conversation lookup. The very next read must see a new mark.
+    const yours = vi.spyOn(backend.store.followups.marks, "yoursIn");
+    expect(await shown()).toEqual({ rows: [slip.text], count: 1 });
+    expect(yours).not.toHaveBeenCalled();
     const before = told();
     await client.call("compose.send", { accountId: account.id, to: [school], subject: "Re: Field trip", bodyText: "Here's the signed slip.", inReplyToMessageId: req.messageId });
     await backend.runWorker();
