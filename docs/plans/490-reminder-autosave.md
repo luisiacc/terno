@@ -29,3 +29,5 @@ Reproduced each finding in the calendar browser tests before fixing it.
 ## Verification
 
 Lint, web and worker type checks, 137 targeted unit tests and 51 Calendar browser checks across six designs passed. Checked light and dark screenshots of the local and Google demo pickers. The local reminder picker passed the light and dark accessibility checks.
+
+The Calendar rating round on c0c3d4d52 did not pass the gate. Across five screens, 301 scores were below 9 and all five Claude reports were missing because of the weekly limit. The Lumen review flagged that an open reminder picker can cover the event footer. This change keeps the existing picker placement.
