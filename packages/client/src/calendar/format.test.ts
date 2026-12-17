@@ -2,7 +2,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterAll, describe, expect, it } from "vitest";
-import { eventDetails, weekdayNarrow } from "./format";
+import { eventDetails, eventWhen, weekdayNarrow } from "./format";
 
 /** Plan 475 stage 5: the phone's week strip names each day by its letter, in the app's language. */
 describe("weekdayNarrow", () => {
@@ -31,4 +31,16 @@ describe("details copied from Calendar", () => {
     expect(eventDetails({ title: "Flight", allDay: false, startMs: +new Date(2027, 2, 1, 23), endMs: +new Date(2027, 2, 2, 2), location: null }))
       .toMatch(/Flight\n.*Mar 1, 2027.*11:00.*Mar 2, 2027.*2:00/);
   });
+});
+
+it("shows the grid time first, retains the original zone and ends all-day ranges inclusively", () => {
+  setLocale("en", en);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone === "UTC" ? "Asia/Tokyo" : "UTC";
+  const start = { kind: "zoned" as const, local: "2027-03-01T16:00", zone };
+  const trip = eventWhen({ start, end: { ...start, local: "2027-03-01T17:00" }, allDay: false });
+  expect(trip.scheduled).toMatch(/4:00.*5:00/);
+  expect(trip.time).toContain(new Date(Date.UTC(2027, 2, 1, zone === "UTC" ? 16 : 7)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).split(" ")[0]);
+  const festival = eventWhen({ start: { kind: "date", date: "2027-03-01" }, end: { kind: "date", date: "2027-03-03" }, allDay: true });
+  expect(festival.date).toMatch(/March 1.*March 2/);
+  expect(festival.time).toBe("All day");
 });

@@ -5536,6 +5536,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.menu.copy": "Copiar detalles",
   "calendar.menu.copyFailed": "No se pudieron copiar los detalles del evento. Revisa el acceso al portapapeles e inténtalo de nuevo.",
   "calendar.menu.changed": "Este evento cambió. Revisa el calendario e inténtalo de nuevo.",
+  "calendar.details.organizer": "Organizador",
+  "calendar.details.done": "Listo",
   "calendar.inspector.title": "Evento",
   "calendar.inspector.enter": "Intro para guardar",
   "calendar.inspector.new": "Nuevo evento",

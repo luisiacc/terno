@@ -1,8 +1,10 @@
 // Plan 475: the Calendar's words for times and days, on both clients, in the app's language (12-hour in English, 24 in Spanish,
 // as the rest of the app). Formatters are made once per language.
 
-import { categoryColor, type CalendarInfo, type CalendarInstance, type CategoryColor, type Account } from "@terno/core";
-import { dateDay, type CalendarView } from "./view";
+import { categoryColor, type CalendarEventDraft, type CalendarInfo, type CalendarInstance, type CategoryColor, type Account } from "@terno/core";
+import { instantOfTime } from "@terno/calendar/zoned";
+import { dayOf, lastDayOf, partsOf } from "./draft";
+import { dateDay, dayDate, type CalendarView } from "./view";
 import { getLocale, t } from "@terno/i18n";
 import { formatSpan } from "@terno/calendar/span";
 
@@ -46,6 +48,28 @@ export function spanText(i: Pick<CalendarInstance, "startMs" | "endMs" | "allDay
     return formatSpan(fmt("md", { month: "short", day: "numeric" }), utc(i.startMs), utc(i.endMs - 86_400_000));
   }
   return formatSpan(fmt("span", { hour: "numeric", minute: "2-digit", hour12: hour12() }), i.startMs, Math.max(i.startMs, i.endMs));
+}
+
+/** Lead with the grid's clock. Keep the dates and times as scheduled too, including trips across zones. */
+export function eventWhen({ start, end, allDay }: Pick<CalendarEventDraft, "start" | "end" | "allDay">) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const first = partsOf(start);
+  const last = partsOf(allDay ? lastDayOf(end) : end);
+  if (allDay) {
+    const date = dayLong(+dayOf(first.date));
+    return { date: first.date === last.date ? date : date + " – " + dayLong(+dayOf(last.date)), time: t("calendar.allDay") };
+  }
+  const from = instantOfTime(start, zone), to = instantOfTime(end, zone);
+  const date = dayLong(from);
+  const time = dayDate(from) === dayDate(to) ? spanText({ startMs: from, endMs: to, allDay }) : timeText(from) + " – " + dayLong(to) + ", " + timeText(to);
+  const a = start.kind === "zoned" ? start.zone : zone;
+  const b = end.kind === "zoned" ? end.zone : zone;
+  if (a === zone && b === zone) return { date, time };
+  const original = (at: number, tz: string, showDate: boolean) => new Intl.DateTimeFormat(tag(), {
+    timeZone: tz, hour: "numeric", minute: "2-digit", hour12: hour12(), timeZoneName: "short",
+    ...(showDate && { month: "short", day: "numeric" }),
+  }).format(at);
+  return { date, time, scheduled: original(from, a, first.date !== dayDate(from)) + " – " + original(to, b, last.date !== first.date) };
 }
 
 /** A calendar's color: its own, else its account's, else slate. */

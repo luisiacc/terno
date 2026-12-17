@@ -1,12 +1,9 @@
-// Plan 475: the inspector, an event's details beside the grid (as the reader sits beside the list), never a modal. A change
-// is saved as it's made (a text field when it's left or Enter is pressed); a new event once it has a title. A repeating
-// event asks, here, which occurrences a change reaches. Times are edited as written: on the event's own zone's clock,
-// which is named when it isn't this device's.
-
-import { draftOf, strandedIn } from "@terno/client/calendar/editing";
+// Plans 475, 483. Read an occurrence first. Edit the same session in place with the existing autosave and scope rules.
+import { draftOf, strandedIn, unsavedIn } from "@terno/client/calendar/editing";
 import { allDayToggled, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, partsOf, withParts } from "@terno/client/calendar/draft";
 import { Checkbox } from "@terno/ui/components/checkbox";
-import { snack } from "~/lib/snack";
+import { EventDetails, Meeting } from "./event-details";
+import { EventPopover, type EventOrigin } from "./event-popover";
 import { Choice, Reminders, Repeat, TimeZones } from "./scheduling";
 import { dayDate } from "@terno/client/calendar/view";
 import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
@@ -22,18 +19,18 @@ import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { Time, TimeField } from "@terno/ui/components/time-field";
 import { cn } from "@terno/ui/lib/utils";
-import { CalendarDays, Mail, Trash2 } from "@terno/ui/icons";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { CalendarDays, Mail, Pencil, Trash2 } from "@terno/ui/icons";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor } from "@terno/client/calendar/format";
-import { answerScope, answerTell, cancelScope, cancelSwitch, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
+import { answerScope, answerTell, cancelScope, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function Inspector({ restored }: { restored?: number }) {
+export function Inspector({ restored, origin }: { restored?: number; origin: RefObject<EventOrigin | null> }) {
   const editing = useEditing((s) => s.editing);
   const scopeAsk = useEditing((s) => s.scopeAsk);
   const calendars = useScopedCalendars();
@@ -42,15 +39,16 @@ export function Inspector({ restored }: { restored?: number }) {
   const askRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
-  const [firstSession] = useState(editing?.session);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const [formSession, setFormSession] = useState(editing?.fresh ? editing.session : null);
+  const form = editing && (editing.fresh || !editing.event || editing.session === formSession || unsavedIn(editing));
+  const ops = editing?.event?.invites?.ops.join(" ") ?? "";
+  useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
   useEffect(() => {
-    if (editing?.fresh) titleRef.current?.focus();
-  }, [editing?.fresh, editing?.session]);
-  // opened from the keyboard (Enter on an event): the caret goes into it, to its title (its × when it can't be changed)
-  useEffect(() => {
-    if (!editing?.keyboard) return;
-    (titleRef.current && !titleRef.current.readOnly ? titleRef.current : closeRef.current)?.focus();
-  }, [editing?.session]);
+    if (editing?.fresh) setFormSession(editing.session);
+    if (form) titleRef.current?.focus({ preventScroll: true });
+    else if (editing?.keyboard) (editRef.current ?? closeRef.current)?.focus({ preventScroll: true });
+  }, [editing?.session, form]);
   // a question asked here (which occurrences, tell the guests) takes the focus to its first answer
   useEffect(() => {
     if (scopeAsk) askRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -90,40 +88,36 @@ export function Inspector({ restored }: { restored?: number }) {
   const inviteState = event?.invites?.state ?? null;
   const sendable = guestsShown && sender !== null && !!event?.invites && (inviteState === "unsent" || inviteState === "changed" || event.invites.again);
 
+  const done = async () => {
+    if (!(await saveEditing())) return;
+    const current = useEditing.getState();
+    if (current.editing?.session !== editing.session || current.scopeAsk || unsavedIn(current.editing)) return;
+    setFormSession(null);
+    requestAnimationFrame(() => editRef.current?.focus({ preventScroll: true }));
+  };
+  const still = editing.byKey !== false || editing.session === restored;
   return (
-    <aside aria-labelledby={headingId} className="pane-card relative flex min-h-0 flex-col" data-testid="calendar-inspector"
-      data-own-keys
-      onPointerDownCapture={cancelSwitch}
-      onKeyDownCapture={cancelSwitch}
-      onInputCapture={cancelSwitch}
-      onKeyDown={(e) => {
-        // a text field keeps Esc from the keys' table (it types there): here it leaves, saved; with a question asked it's
-        // "not now". A menu portaled out of the inspector (a picker, a select) handles its own Esc, so only what's inside
-        // the aside counts
-        if (e.key !== "Escape" || e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
-        if (scopeAsk) {
-          e.preventDefault();
-          return cancelScope();
-        }
-        if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
-        e.preventDefault();
-        void leaveEditing();
-      }}
-    >
-      <div className="flex h-(--pane-bar) shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
-        <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2>
-        {!event && draft.title.trim() && <span id={`${headingId}-save`} className="ml-auto text-xs text-muted-foreground">{t("calendar.inspector.enter")}</span>}
-        <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
+    <EventPopover editing={editing} origin={origin} still={still} labelledBy={headingId} initialFocus={() => titleRef.current ?? editRef.current ?? closeRef.current}>
+      <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
+        {form ? <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2> :
+          <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+            <CategoryDot color={calendarColor(home, accounts)} /><span className="truncate">{home?.name}</span>
+          </span>}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {!event && draft.title.trim() && <span id={`${headingId}-save`} className="text-xs text-muted-foreground">{t("calendar.inspector.enter")}</span>}
+          {!form && writable && <Button ref={editRef} variant="ghost" size="sm" disabled={!!scopeAsk}
+            onClick={() => setFormSession(editing.session)} data-testid="calendar-edit">
+            <Pencil aria-hidden />{t("common.edit")}
+          </Button>}
+          <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
+        </div>
       </div>
-      {/* Reset local time input, pickers and scroll for a new opening without moving the pane or its header. */}
       <div
         key={editing.session}
         data-testid="calendar-inspector-body"
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3",
-          editing.byKey === false && editing.session !== restored && (editing.session === firstSession
-            ? "transition-[opacity,translate] duration-base ease-motion starting:translate-x-0.5 starting:opacity-85"
-            : "transition-opacity duration-fast ease-motion starting:opacity-80"),
+          "flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4",
+          !still && "transition-opacity duration-fast ease-motion starting:opacity-80",
         )}
       >
         {scopeAsk?.action === "tell" && (
@@ -162,8 +156,6 @@ export function Inspector({ restored }: { restored?: number }) {
             </div>
           </div>
         )}
-        {home?.simulated && <p className="text-xs text-muted-foreground" data-testid="calendar-simulated">{t("calendar.demo.offline")}</p>}
-        {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div ref={askRef} role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
             <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : "calendar.scope.question")}</span>
@@ -174,101 +166,104 @@ export function Inspector({ restored }: { restored?: number }) {
             </div>
           </div>
         )}
-        <Input
-          ref={titleRef}
-          aria-label={t("calendar.field.title")}
-          aria-describedby={!event && draft.title.trim() ? `${headingId}-save` : undefined}
-          placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
-          data-testid="calendar-title"
-          readOnly={!writable}
-          value={draft.title}
-          onChange={(e) => set({ title: e.target.value }, false)}
-          onBlur={() => void saveEditing()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void saveEditing();
-            }
-          }}
-          className="h-10 text-lg font-semibold"
-        />
-        {/* every field on one line: its name in a column of names, its value beside it */}
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="calendar-fields">
-          <Field label={t("calendar.field.allDay")}>
-            {(id) => <Switch id={id} checked={draft.allDay} disabled={!writable} onCheckedChange={toggleAllDay} data-testid="calendar-all-day" />}
-          </Field>
-          <Field label={t("calendar.field.starts")} top>
-            {(id) => <When id={id} time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" onChange={setStart} />}
-          </Field>
-          <Field label={t("calendar.field.ends")} top>
-            {(id) => <When id={id} time={draft.allDay ? lastDayOf(draft.end) : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" invalid={invalid} onChange={(next) => setEnd(endAfterDay(next))} />}
-          </Field>
-          {invalid && <p role="alert" className="col-start-2 -mt-1 text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
-          {!draft.allDay && <Field label={t("calendar.field.zones")}>
-            {(id) => <TimeZones id={id} draft={draft} save={set} writable={writable} />}
-          </Field>}
-          <Field label={t("calendar.field.repeat")}>
-            {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={set} writable={writable} />}
-          </Field>
-          <Field label={t("calendar.field.calendar")}>
-            {(id) => (
-              <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !canHaveGuests(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
-                <SelectTrigger id={id} size="sm" className="w-full" data-testid="calendar-calendar">
-                  <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(calendars.find((c) => c.id === draft.calendarId), accounts)} /><SelectValue /></span>
-                </SelectTrigger>
-                <SelectContent>
-                  {writableCalendars.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(c, accounts)} /><span className="truncate">{c.name}</span></span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
-          <Field label={t("calendar.field.alert")}>
-            {(id) => <Reminders id={id} draft={draft} save={set} writable={writable} google={google} graph={graph} />}
-          </Field>
-          {event?.meetLink && <Field label={t("calendar.field.meeting")}>
-            {() => home?.simulated ? <span className="text-sm">{t("calendar.field.meetingDemo")}</span> :
-              <Button size="sm" variant="outline" onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(event.meetLink!);
-                  snack.success(t("calendar.field.copiedMeeting"));
-                } catch { snack.error(t("calendar.menu.copyFailed")); }
-              }}>{t("calendar.field.copyMeeting")}</Button>}
-          </Field>}
-          <Field label={t("calendar.field.location")}>
-            {(id) => <Input id={id} readOnly={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void saveEditing())} className="h-8" data-testid="calendar-location" />}
-          </Field>
-          {guestsShown && sender !== null && (
-            <Field label={t("calendar.field.guests")} top>
-              {(id) => <Guests id={id} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
+        {!form && event ? <EventDetails event={event} draft={draft} headingId={headingId} simulated={home?.simulated} /> : <>
+          <Input
+            ref={titleRef}
+            aria-label={t("calendar.field.title")}
+            aria-describedby={!event && draft.title.trim() ? `${headingId}-save` : undefined}
+            placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
+            data-testid="calendar-title"
+            readOnly={!writable}
+            value={draft.title}
+            onChange={(e) => set({ title: e.target.value }, false)}
+            onBlur={() => void saveEditing()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void saveEditing();
+              }
+            }}
+            className="h-10 text-lg font-semibold"
+          />
+          {/* every field on one line: its name in a column of names, its value beside it */}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="calendar-fields">
+            <Field label={t("calendar.field.allDay")}>
+              {(id) => <Switch id={id} checked={draft.allDay} disabled={!writable} onCheckedChange={toggleAllDay} data-testid="calendar-all-day" />}
             </Field>
-          )}
-          {!guestsShown && !!event?.attendees.length && <Field label={t("calendar.field.guests")} top>
-            {() => <ul aria-label={t("calendar.invites.answers")} className="min-w-0 flex-1 text-sm">
-              {event.attendees.map((g, i) => <li key={i} className="flex flex-wrap justify-between gap-1 py-1">
-                <span className="truncate" title={g.email}>{g.name || g.email}</span>
-                <span className="text-muted-foreground">{g.optional && t("calendar.field.optional") + " · "}{t(`calendar.invites.answer.${g.answer === "unknown" ? "needsAction" : g.answer}`)}</span>
-              </li>)}
-            </ul>}
-          </Field>}
-          <Field label={t("calendar.field.showAs")}>
-            {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
-              testId="calendar-busy" onChange={(v) => set({ busy: v === "busy" })}
-              options={([ "busy", "free" ] as const).map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
-          </Field>
-          {!graph && <Field label={t("calendar.field.visibility")}>
-            {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
-              testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
-              options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
-          </Field>}
-          {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
-          <Field label={t("calendar.field.notes")} top>
-            {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
-          </Field>
-        </div>
+            <Field label={t("calendar.field.starts")} top>
+              {(id) => <When id={id} time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" onChange={setStart} />}
+            </Field>
+            <Field label={t("calendar.field.ends")} top>
+              {(id) => <When id={id} time={draft.allDay ? lastDayOf(draft.end) : draft.end} disabled={!writable} label={t("calendar.field.ends")} testId="calendar-end" invalid={invalid} onChange={(next) => setEnd(endAfterDay(next))} />}
+            </Field>
+            {invalid && <p role="alert" className="col-start-2 -mt-1 text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
+            {!draft.allDay && <Field label={t("calendar.field.zones")}>
+              {(id) => <TimeZones id={id} draft={draft} save={set} writable={writable} />}
+            </Field>}
+            <Field label={t("calendar.field.repeat")}>
+              {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={set} writable={writable} />}
+            </Field>
+            <Field label={t("calendar.field.calendar")}>
+              {(id) => (
+                <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !canHaveGuests(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
+                  <SelectTrigger id={id} size="sm" className="w-full" data-testid="calendar-calendar">
+                    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(calendars.find((c) => c.id === draft.calendarId), accounts)} /><SelectValue /></span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {writableCalendars.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(c, accounts)} /><span className="truncate">{c.name}</span></span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            <Field label={t("calendar.field.alert")}>
+              {(id) => <Reminders id={id} draft={draft} save={set} writable={writable} google={google} graph={graph} />}
+            </Field>
+            {event?.meetLink && <Field label={t("calendar.field.meeting")}>
+              {() => <Meeting link={event.meetLink!} simulated={home?.simulated} />}
+            </Field>}
+            <Field label={t("calendar.field.location")}>
+              {(id) => <Input id={id} readOnly={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void saveEditing())} className="h-8" data-testid="calendar-location" />}
+            </Field>
+            {guestsShown && sender !== null && (
+              <Field label={t("calendar.field.guests")} top>
+                {(id) => <Guests id={id} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
+              </Field>
+            )}
+            {!guestsShown && !!event?.attendees.length && <Field label={t("calendar.field.guests")} top>
+              {() => <ul aria-label={t("calendar.invites.answers")} className="min-w-0 flex-1 text-sm">
+                {event.attendees.map((g, i) => <li key={i} className="flex flex-wrap justify-between gap-1 py-1">
+                  <span className="truncate" title={g.email}>{g.name || g.email}</span>
+                  <span className="text-muted-foreground">{g.optional && t("calendar.field.optional") + " · "}{t(`calendar.invites.answer.${g.answer === "unknown" ? "needsAction" : g.answer}`)}</span>
+                </li>)}
+              </ul>}
+            </Field>}
+            <Field label={t("calendar.field.showAs")}>
+              {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
+                testId="calendar-busy" onChange={(v) => set({ busy: v === "busy" })}
+                options={([ "busy", "free" ] as const).map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
+            </Field>
+            {!graph && <Field label={t("calendar.field.visibility")}>
+              {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
+                testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
+                options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
+            </Field>}
+            {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
+            <Field label={t("calendar.field.notes")} top>
+              {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
+            </Field>
+          </div>
+        </>}
+        {home?.simulated && <p className="text-xs text-muted-foreground" data-testid="calendar-simulated">{t("calendar.demo.offline")}</p>}
+        {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
+        {inviteState && event?.invites && (
+          <p className="text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : undefined}>
+            {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
+          </p>
+        )}
         {event?.sourceThreadId != null && (
           <button type="button" className="flex items-center gap-2 self-start rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => openThreadFromCalendar(event.sourceThreadId!)} data-testid="calendar-source">
             <Mail aria-hidden className="size-[1.15em]" />
@@ -276,8 +271,7 @@ export function Inspector({ restored }: { restored?: number }) {
           </button>
         )}
       </div>
-      {((event && writable) || sendable) && (
-        // what ends an edit stays in view below the fields: Delete, and Send when there's something to tell the guests
+      {(writable || sendable) && (
         <div className="flex shrink-0 items-center gap-2 border-t border-hairline px-4 py-2.5">
           {event && writable && (
             <Button size="sm" variant="ghost" className={GHOST_DANGER_PRESS} onClick={() => void deleteEditing()} data-testid="calendar-delete">
@@ -285,14 +279,18 @@ export function Inspector({ restored }: { restored?: number }) {
               {t("calendar.delete")}
             </Button>
           )}
+          <div className="ml-auto" />
           {sendable && (
-            <Button size="sm" className="ml-auto" data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
+            <Button size="sm" variant={form ? "outline" : "default"} data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
               {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
             </Button>
           )}
+          {form && writable && <Button size="sm" disabled={!!scopeAsk || invalid || (!event && !draft.title.trim())} data-testid="calendar-done" onClick={() => void done()}>
+            {event ? t("calendar.details.done") : t("common.save")}
+          </Button>}
         </div>
       )}
-    </aside>
+    </EventPopover>
   );
 }
 
@@ -308,7 +306,6 @@ const guestsOf = (text: string): CalendarGuest[] =>
  * Saving tells nobody: Send invitations (or Send update, after a change they'd see), in the inspector's foot, does.
  */
 function Guests({ id, simulated, draft, event, accountId, onChange }: { id: string; simulated?: boolean; draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[], commit: boolean) => void }) {
-  const state = event?.invites?.state ?? null;
   const told = new Set(event?.invites?.sentTo);
   const answers = new Map((event?.attendees ?? []).filter((a) => simulated || told.has(a.email.toLowerCase())).map((a) => [a.email.toLowerCase(), a]));
   const all = draft.guests ?? [];
@@ -320,9 +317,6 @@ function Guests({ id, simulated, draft, event, accountId, onChange }: { id: stri
   useEffect(() => {
     setText((was) => (JSON.stringify(guestsOf(was)) === kept ? was : formatAddressList((JSON.parse(kept) as CalendarGuest[]).map((g) => ({ name: g.name ?? "", email: g.email })))));
   }, [kept]);
-  // a send in the outbox: shown as it goes or fails, no polling (the outbox says when)
-  const ops = event?.invites?.ops.join(" ") ?? "";
-  useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5" data-testid="calendar-guests">
       {listed.length > 0 && (
@@ -375,11 +369,7 @@ function Guests({ id, simulated, draft, event, accountId, onChange }: { id: stri
           </label>)}
         </PopoverContent>
       </Popover>}
-      {state && event?.invites && (
-        <p className="text-xs text-muted-foreground" data-testid="calendar-invites" data-state={state} role={state === "failed" || state === "uncertain" || state === "partial" ? "alert" : undefined}>
-          {state === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${state}`)}
-        </p>
-      )}
+
     </div>
   );
 }
