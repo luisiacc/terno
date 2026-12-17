@@ -81,7 +81,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
     onSaid(null);
     try {
       const r = await importSignature({ id: account.id, email: account.email, alias: account.sendAs ?? undefined }, sources.length > 1 ? account.label : t("signatures.import.name"));
-      if (r === "none") return onSaid({ text: t("signatures.import.none"), error: false });
+      if (r === "none") return onSaid({ text: t("signatures.import.none", { email: account.email }), error: false });
       // the editor opens on it; what couldn't come is said there
       useSignatureEditor.setState({ said: r.skipped ? t("signatures.import.skipped", { count: r.skipped }) : t("signatures.import.done") });
       openSignatureEditor(r.signature.id);
@@ -94,7 +94,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
   const label = t("signatures.import");
   if (sources.length === 1)
     return (
-      <Button variant="ghost" size="sm" className="-mx-2" aria-busy={busy} disabled={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(sources[0]!)}>
+      <Button variant="ghost" size="sm" className="-mx-2" loading={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(sources[0]!)}>
         <Download /> {label}
       </Button>
     );
@@ -108,7 +108,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="-mx-2" aria-busy={busy} disabled={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="-mx-2" loading={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" />}>
         <Download /> {label}
         <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
@@ -184,7 +184,7 @@ export function SignaturesTab() {
           <ImportButton onSaid={setSaid} />
         </div>
         {said && (
-          <p role={said.error ? "alert" : "status"} className={cn("pb-2 text-xs", said.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="settings-signature-import-said">
+          <p role={said.error ? "alert" : "status"} className={cn("pb-2 text-xs [overflow-wrap:anywhere]", said.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="settings-signature-import-said">
             {said.text}
           </p>
         )}

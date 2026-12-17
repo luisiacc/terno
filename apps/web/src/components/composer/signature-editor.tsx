@@ -92,8 +92,8 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
   // leaving (back, another tab, Settings closing) saves what's waiting now
   useEffect(() => () => flushSave(id), [id]);
   useEffect(() => {
-    if (fresh) nameRef.current?.focus();
-  }, [fresh]);
+    if (fresh || said) nameRef.current?.focus();
+  }, [fresh, said]);
 
   const save = () => {
     const view = viewRef.current;

@@ -13,12 +13,17 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   await accounts.update(personal!.id, { sendAs: [support, studio] });
   // The menu geometry and contrast vary by design. Fetching and saving a signature run once.
   const checkImport = design === "macos";
+  let resume!: () => void;
+  const ready = new Promise<void>((resolve) => { resume = resolve; });
   if (checkImport) for (const owner of [personal!, work!]) {
     const provider = (await backend.provider(owner.id))!;
-    provider.signatures = async () => [
-      { primary: true, email: owner.email, html: "<div>" + owner.displayName + " primary</div>" },
-      { primary: false, email: support.email, html: "<div>" + owner.displayName + " support</div>" },
-    ];
+    provider.signatures = async () => {
+      await ready;
+      return [
+        { primary: true, email: owner.email, html: "<div>" + owner.displayName + " primary</div>" },
+        { primary: false, email: support.email, html: "<div>" + owner.displayName + " support</div>" },
+      ];
+    };
   }
   await freshStart(page);
   await page.keyboard.press("ControlOrMeta+Comma");
@@ -64,6 +69,25 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await expect(trigger).toBeFocused();
   });
 
+  if (checkImport) await scenario("the busy trigger keeps focus when the chosen address has no signature", async () => {
+    try {
+      await trigger.press("ArrowDown");
+      await expect(items.first()).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await expect(items.nth(2)).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(trigger).toHaveAttribute("aria-busy", "true");
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(menu).toHaveCount(0);
+    } finally {
+      resume();
+    }
+    await expect(page.getByTestId("settings-signature-import-said")).toContainText(studio.email);
+    await expect(trigger).toBeFocused();
+  });
+
   await scenario("a shared alias and a long address in a smaller window", async () => {
     await page.setViewportSize({ width: 1100, height: 700 });
     const long = "production-and-client-services@international.example.test";
@@ -87,6 +111,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     if (!checkImport) return;
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("signature-body")).toContainText(work!.displayName + " support");
+    await expect(page.getByTestId("signature-name")).toBeFocused();
     const [saved] = await backend.server.invoke("signatures.list", {}, dev);
     expect(saved!.name).toBe(support.email + " · " + work!.email);
     expect((await accounts.get(work!.id))!.aliasSignatures).toEqual(expect.arrayContaining([
