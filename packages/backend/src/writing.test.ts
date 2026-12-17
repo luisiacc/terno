@@ -18,6 +18,20 @@ const done = async <T extends { status: string }>(p: Promise<T>) => {
 };
 
 describe("ai.compose: what goes in", () => {
+  it("binds the prompt and refinement cache to a verified From address", async () => {
+    const t = await setup();
+    const alias = { email: "help@brand.test", name: "Studio", isDefault: true };
+    await t.backend.store.accounts.update(t.account.id, { sendAs: [alias], senderName: "Private Name" });
+    await done(t.compose());
+    expect(textOf(last(t))).toContain("Private Name");
+    await done(t.compose({ sendAs: alias.email }));
+    expect(textOf(last(t))).toContain(alias.email);
+    expect(textOf(last(t))).toContain(alias.name);
+    expect(textOf(last(t))).not.toContain("Private Name");
+    await t.backend.store.accounts.update(t.account.id, { sendAs: [] });
+    await expect(t.compose({ sendAs: alias.email })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("someone new still gets the user's voice, this account's and their company's; nothing from other people's mail in words", async () => {
     const t = await setup();
     await t.sentMany(20, (i) => ({ to: [{ name: "Ana", email: i % 2 ? "ana@acme.test" : "bea@acme.test" }], bodyText: `The canary-ana-${i} thing is sorted, thanks.` }));
@@ -949,8 +963,8 @@ describe("plan 211: drafting and an account with AI off", () => {
     const { thread } = await t.received({ accountId: b!.id, to: [{ name: b!.displayName, email: b!.email }] });
     await t.client.call("accounts.update", { id: b!.id, ai: false });
     const before = t.model.requests.length;
-    for (const asked of [t.compose({ accountId: b!.id }), t.compose({ accountId: a!.id, kind: "reply", threadId: thread })]) {
-      expect(await errorOf(asked)).toMatchObject({ message: "AI is off for this account. Turn it on in Settings → Accounts.", details: { aiErrorKind: "not_configured" } });
+    for (const asked of [{ accountId: b!.id }, { accountId: a!.id, kind: "reply" as const, threadId: thread }]) {
+      expect(await errorOf(t.compose(asked))).toMatchObject({ message: "AI is off for this account. Turn it on in Settings → Accounts.", details: { aiErrorKind: "not_configured" } });
     }
     expect(t.model.requests).toHaveLength(before);
     // its own conversations aside, another account drafts as before

@@ -1,3 +1,4 @@
+import { ownAddresses, sameDraftSender } from "@terno/client/compose-fields";
 import { nothingTyped, type DraftFields } from "@terno/client/draft-fields";
 import type { RpcLike } from "@terno/client/rpc";
 import type { Account, ReplyAnswerOffer, ThreadDetail } from "@terno/core";
@@ -36,11 +37,11 @@ export async function landReply(o: {
     const open = composer.current();
     if (!open) return;
     const opened = open.session.fields;
-    const used = await card.take(row, o.detail, o.accounts.map((a) => a.email));
+    const used = await card.take(row, o.detail, ownAddresses(o.accounts), opened.sendAs);
     const here = composer.current()?.session === open.session;
     if (!used) {
       o.stale();
-      if (here && nothingTyped(open.session.fields)) void composer.close(open);
+      if (here && unchanged(opened, open.session.fields) && nothingTyped(open.session.fields)) void composer.close(open);
       return;
     }
     // the composer went meanwhile: nothing lands, and the card is offered again
@@ -56,4 +57,4 @@ export async function landReply(o: {
   });
 }
 
-const unchanged = (a: DraftFields, b: DraftFields): boolean => a.accountId === b.accountId && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.bodyText === b.bodyText;
+const unchanged = (a: DraftFields, b: DraftFields): boolean => sameDraftSender(a, b) && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.bodyText === b.bodyText;

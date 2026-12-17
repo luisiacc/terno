@@ -1,6 +1,6 @@
 import { BODY_READ_MAX, bodyAction, type AskTaskHandoff, FILL_GAPS_MAX, formatAddressList, parseAddressList, readBody, settleBody, WRITING_ONE_OFF_MAX, type BodyGap, type BodyRead, type BodyVerdict, type AiComposeResult, type AiErrorKind, type PreparedReply, type ReplyAnswerOffer, type AiIntentResult, type IntentPerson, type IntentQuestion } from "@terno/core";
 import { SHORTER, WARMER } from "@terno/client/ai-write";
-import { askAudienceMismatch } from "@terno/client/compose-fields";
+import { askAudienceMismatch, replySender, sameDraftSender } from "@terno/client/compose-fields";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { controllerFor, focusBody } from "~/components/composer/controller";
@@ -58,6 +58,7 @@ export interface AiBinding {
   id: number | null;
   generation: string | undefined;
   accountId: number;
+  sendAs?: string | null;
   to: string;
   cc: string;
   subject: string;
@@ -248,7 +249,7 @@ export interface AiSession {
   run: Run | null;
   lastSpec: RunSpec | null;
   choice: AiChoice | null;
-  held: { how: "replace" | "below"; result: Extract<AiComposeResult, { status: "done" }>; spec: RunSpec; prior: AiStrip | undefined; needsSubject: boolean } | null;
+  held: { binding: AiBinding; how: "replace" | "below"; result: Extract<AiComposeResult, { status: "done" }>; spec: RunSpec; prior: AiStrip | undefined; needsSubject: boolean } | null;
   error: AiError | null;
   strip: AiStrip | null;
   /** a send was stopped here: the row offers the choice; `later` is what it was asked to do; `gaps`: the model's gaps still in the text (plan 161) */
@@ -856,7 +857,7 @@ async function resolve(key: string, instruction: string, d: LocalDraft) {
   update(key, { phase: "resolving", lookingUp: false, intentRequest: requestId });
   const accountId = surface.kind === "list" ? getApp().accountId ?? undefined : d.accountId;
   // who it's on now: a decision is about these, and someone typing a name meanwhile has answered part of it
-  const on = `${d.accountId}|${addresses(d.toText)}|${addresses(d.ccText)}`;
+  const on = `${addresses(d.toText)}|${addresses(d.ccText)}`;
   let result: AiIntentResult;
   try {
     result = await client.call("ai.resolveIntent", { requestId, instruction, surface, ...(accountId !== undefined ? { accountId } : {}) });
@@ -876,7 +877,7 @@ async function resolve(key: string, instruction: string, d: LocalDraft) {
   const current = materialize(key);
   if (!current) return;
   update(key, { intentRequest: null, lookingUp: false, confirmFailed: result.confirmFailed, fromAccountId: result.fromAccountId });
-  if (`${current.accountId}|${addresses(current.toText)}|${addresses(current.ccText)}` !== on) return resolve(key, instruction, current);
+  if (!sameDraftSender(current, d) || `${addresses(current.toText)}|${addresses(current.ccText)}` !== on) return resolve(key, instruction, current);
   // plan 163 (Codex review 4): the instruction is the body: changed meanwhile, it starts over on what's there now
   const s0 = session(key);
   if (s0?.fromBody && typedNow(key) !== instruction) {
@@ -925,7 +926,8 @@ function addRecipient(key: string, person: IntentPerson) {
 
 function useFrom(key: string, accountId: number | null) {
   const d = draftOf(key);
-  if (accountId !== null && d && d.accountId !== accountId && getApp().accounts.some((a) => a.id === accountId)) editDraft(key, { accountId });
+  const account = getApp().accounts.find((a) => a.id === accountId);
+  if (account && d && d.accountId !== account.id) editDraft(key, { accountId: account.id, sendAs: replySender(account) ?? null });
 }
 
 export type AiAnswer = "forward" | "new" | "reply" | "add" | "justWrite";
@@ -1067,12 +1069,12 @@ const addresses = (text: string) => parseAddressList(text).map((a) => a.email.to
 
 function bind(key: string, d: LocalDraft): AiBinding {
   const c = controllerFor(key);
-  return { id: d.id, generation: d.generation, accountId: d.accountId, to: addresses(d.toText), cc: addresses(d.ccText), subject: d.subject, mode: d.mode, inReplyToMessageId: d.inReplyToMessageId, forwardOfMessageId: d.forwardOfMessageId, files: filesOf(d), doc: c?.docToken() ?? null, text: bodyNow(key), who: firstName(d.toText) };
+  return { id: d.id, generation: d.generation, accountId: d.accountId, sendAs: d.sendAs, to: addresses(d.toText), cc: addresses(d.ccText), subject: d.subject, mode: d.mode, inReplyToMessageId: d.inReplyToMessageId, forwardOfMessageId: d.forwardOfMessageId, files: filesOf(d), doc: c?.docToken() ?? null, text: bodyNow(key), who: firstName(d.toText) };
 }
 
 /** To, Cc, From, the subject, where it's answering or the files: what it was written for isn't this any more. */
 export function fieldsMoved(b: AiBinding, d: LocalDraft): boolean {
-  return b.accountId !== d.accountId || b.to !== addresses(d.toText) || b.cc !== addresses(d.ccText) || b.subject !== d.subject || b.mode !== d.mode || b.inReplyToMessageId !== d.inReplyToMessageId || b.forwardOfMessageId !== d.forwardOfMessageId || b.files !== filesOf(d);
+  return !sameDraftSender(b, d) || b.to !== addresses(d.toText) || b.cc !== addresses(d.ccText) || b.subject !== d.subject || b.mode !== d.mode || b.inReplyToMessageId !== d.inReplyToMessageId || b.forwardOfMessageId !== d.forwardOfMessageId || b.files !== filesOf(d);
 }
 
 function firstName(toText: string): string {
@@ -1147,6 +1149,7 @@ function startRun(key: string, spec: RunSpec): void {
     requestId,
     session: sessionId(key),
     accountId: d.accountId,
+    ...(d.sendAs && { sendAs: d.sendAs }),
     kind: d.mode === "new" || d.mode === "forward" ? "new" : "reply",
     // plan 351 (Codex critique 10): the signature this draft goes with (its own choice, a forward's too), apart from the kind
     signature: signatureTextFor(d),
@@ -1411,7 +1414,9 @@ function commit(key: string, how: "replace" | "below", result: Extract<AiCompose
   const c = controllerFor(key);
   if (!c) {
     // pinning, collapsing or another thread took the editor: it goes in when one is there
-    update(key, { phase: "held", held: { how, result, spec, prior, needsSubject }, run: null, live: "" });
+    const d = draftOf(key);
+    if (!d) return false;
+    update(key, { phase: "held", held: { binding: bind(key, d), how, result, spec, prior, needsSubject }, run: null, live: "" });
     return true;
   }
   if (spec.kind === "fill" && spec.fill) return commitFills(key, c, result, spec.fill, prior, o);
@@ -1556,7 +1561,9 @@ export function commitHeld(key: string) {
   if (s?.phase !== "held" || !s.held || !c) return;
   // plan 339 (Astra's review): a pill's reply waited for its editor; something put in meanwhile (an image) is never
   // replaced: it's offered beside it, as at the end of a run
-  if (s.held.spec.decision && s.held.spec.kind === "draft" && !c.empty()) {
+  const d = draftOf(key);
+  if (!d) return;
+  if (fieldsMoved(s.held.binding, d) || ((s.held.spec.decision || s.held.spec.prepared) && s.held.spec.kind === "draft" && !c.empty())) {
     const { result } = s.held;
     return update(key, { phase: "choice", held: null, choice: { reason: "typed", writtenFor: null, result }, live: t("aiDraft.live.ready", { count: wordCount(result.text) }) });
   }

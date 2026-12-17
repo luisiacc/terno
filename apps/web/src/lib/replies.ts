@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { repliesOffered } from "~/lib/ai";
 import { undoAction } from "~/lib/actions";
 import { answerPrepared, commitPrepared, preparedHooks } from "~/lib/ai-draft";
-import { ownAddresses, autoRecipients } from "~/lib/compose-fields";
+import { ownAddresses, autoRecipients, sameDraftSender, preparedSender } from "~/lib/compose-fields";
 import { composeHooks, composeLanding } from "~/lib/compose";
 import { discardIfEmpty, discardListeners, draftHomeThread, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { onExplicitOpen } from "~/lib/open-dwell";
@@ -83,7 +83,8 @@ async function ask(threadId: number): Promise<void> {
   newestShown = detail.messages.at(-1)?.id ?? null;
   const { to, cc } = autoRecipients("reply", detail, mine());
   reading = threadId;
-  const r = await client.call("ai.prepareReply", { threadId, accountId: detail.thread.accountId, to, cc, timezone: timezone() }).catch(() => ({ status: "none" as const }));
+  const sendAs = preparedSender(detail, getApp().accounts);
+  const r = await client.call("ai.prepareReply", { threadId, accountId: detail.thread.accountId, ...(sendAs && { sendAs }), to, cc, timezone: timezone() }).catch(() => ({ status: "none" as const }));
   if (reading !== threadId) return;
   if (composedOn === threadId) return void client.call("ai.replyLeave", { threadId }).catch(() => {});
   // plan 215: and the conversation still waits as this window has it now (marked Done meanwhile: nothing shown)
@@ -216,20 +217,22 @@ async function landing(threadId: number, mode: Mode): Promise<{ key: string; row
   if (landing.kind === "none") return null;
   // the words were written for Reply's people: the backend holds Use to them, and Reply all adds the rest in Cc
   const { to, cc } = autoRecipients("reply", detail, mine());
-  const used = await client.call("ai.replyAct", { threadId, rowId: row.rowId, revision: row.revision, action: "use", to, cc, timezone: timezone() }).catch(() => null);
+  const opened = useDrafts.getState().drafts[landing.key];
+  const used = await client.call("ai.replyAct", { threadId, rowId: row.rowId, revision: row.revision, action: "use", ...(opened?.sendAs && { sendAs: opened.sendAs }), to, cc, timezone: timezone() }).catch(() => null);
   // only the card that was pressed: another conversation's may be showing by now (Astra's review)
   const now = useReplies.getState().shown;
   if (now?.threadId === threadId && now.row?.rowId === row.rowId) useReplies.setState({ shown: null });
+  const d = useDrafts.getState().drafts[landing.key];
+  const sameFrom = opened && d && sameDraftSender(opened, d);
   if (!used) {
     // the reply it opened is nobody's: it goes, unless something was written in it meanwhile (Fable's review)
-    if (landing.kind === "created") void discardIfEmpty(landing.key);
+    if (landing.kind === "created" && sameFrom) void discardIfEmpty(landing.key);
     snack.error(t(row.body ? "replies.stale" : "replies.staleAnswers"));
     return null;
   }
   // Codex review of the owner's decision 3: the composer went, or became a forward, while that was out: nothing lands,
   // and the card is offered again
-  const d = useDrafts.getState().drafts[landing.key];
-  if (!d || d.mode === "forward" || d.mode === "new") {
+  if (!d || !sameFrom || d.mode === "forward" || d.mode === "new") {
     void giveBack({ threadId, rowId: used.rowId, revision: used.revision });
     return null;
   }

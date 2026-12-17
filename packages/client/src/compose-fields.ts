@@ -32,6 +32,9 @@ export function senders(accounts: readonly Account[]) {
   });
 }
 
+type DraftSender = Pick<DraftFields, "accountId" | "sendAs">;
+export const sameDraftSender = (a: DraftSender, b: DraftSender) => a.accountId === b.accountId && sameSender(a.sendAs, b.sendAs);
+
 export const ownAddresses = (accounts: readonly Account[]) => accounts.flatMap((a) => [a.email, ...(a.sendAs ?? []).map((s) => s.email)]);
 
 /** Never use personKey for authorization. Dots and plus tags may have separate Gmail identities. */
@@ -46,6 +49,11 @@ export function replySender(account: Account, message?: MessageDetail): string |
   // A local preference survives a revocation. The composer shows the unavailable sender until explicitly replaced.
   if (account.defaultSender) return sameSender(account.defaultSender, account.email) ? undefined : account.defaultSender;
   return aliases?.find((a) => a.isDefault)?.email;
+}
+
+export function preparedSender(detail: ThreadDetail, accounts: readonly Account[]): string | undefined {
+  const account = accounts.find((a) => a.id === detail.thread.accountId);
+  return account && replySender(account, answered(detail, identitiesIn(detail, ownAddresses(accounts))));
 }
 
 /** Is an address mine? */

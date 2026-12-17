@@ -30,6 +30,7 @@ export interface ReplyContext {
   composing: boolean;
   /** the user's own addresses */
   mine: readonly string[];
+  sendAs?: string;
 }
 
 /**
@@ -131,11 +132,11 @@ export class ReplyCard {
    * Use or a pill: the row marked used, so it's this draft's, and the card goes. Null when it can't be (another press
    * under way, or the row moved on: out of date).
    */
-  async take(row: PreparedReply, detail: ThreadDetail, mine: readonly string[]): Promise<PreparedReply | null> {
+  async take(row: PreparedReply, detail: ThreadDetail, mine: readonly string[], sendAs?: string | null): Promise<PreparedReply | null> {
     if (this.closed) return null;
     // the words were written for Reply's people: the backend holds Use to them
     const { to, cc } = autoRecipients("reply", detail, [...mine]);
-    const used = await this.rpc.call("ai.replyAct", { threadId: this.threadId, rowId: row.rowId, revision: row.revision, action: "use", to, cc, timezone: this.timezone() }).catch(() => null);
+    const used = await this.rpc.call("ai.replyAct", { threadId: this.threadId, rowId: row.rowId, revision: row.revision, action: "use", ...(sendAs && { sendAs }), to, cc, timezone: this.timezone() }).catch(() => null);
     if (this.shown?.phase === "ready" && this.shown.row.rowId === row.rowId) this.show(null);
     return used;
   }
@@ -176,7 +177,7 @@ export class ReplyCard {
     this.reading = true;
     this.listen();
     const { to, cc } = autoRecipients("reply", detail, [...c.mine]);
-    const r = await this.rpc.call("ai.prepareReply", { threadId: this.threadId, accountId: detail.thread.accountId, to, cc, timezone: this.timezone() }).catch(() => ({ status: "none" as const }));
+    const r = await this.rpc.call("ai.prepareReply", { threadId: this.threadId, accountId: detail.thread.accountId, ...(c.sendAs && { sendAs: c.sendAs }), to, cc, timezone: this.timezone() }).catch(() => ({ status: "none" as const }));
     if (this.closed || !this.reading || seq !== this.asks) return;
     if (r.status === "ready") this.show(r.row.state === "ready" ? { phase: "ready", row: r.row } : null);
     else if (r.status === "waitingBody") {

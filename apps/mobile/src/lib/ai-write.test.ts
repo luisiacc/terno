@@ -77,6 +77,17 @@ describe("Write with AI in the composer (plan 380 §5)", () => {
     expect(runs()[1]).toMatchObject({ accounts: [2], sourceMessageIds: [8] });
   });
 
+  it("a change of sender while writing keeps the original words", async () => {
+    const s = setup({ bodyText: "notes", sendAs: "help@example.test" });
+    s.write.write(said(""), on());
+    expect(s.calls.find((c) => c.method === "ai.compose")!.params).toMatchObject({ sendAs: "help@example.test" });
+    s.draft.edit({ sendAs: null });
+    s.answer(done("From support"));
+    await s.drain();
+    expect(s.draft.fields.bodyText).toBe("notes");
+    expect(s.write.state.notice).toBe(en["aiDraft.senderChanged"]);
+  });
+
   it("the answer replaces the body and fills an empty subject; one Undo brings back what the user wrote, and it's recorded as written", async () => {
     const s = setup({ mode: "new", threadId: null, subject: "", bodyText: "my notes", inReplyToMessageId: null });
     s.write.write(said(""), on());

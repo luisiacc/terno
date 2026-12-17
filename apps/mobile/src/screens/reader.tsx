@@ -13,7 +13,7 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { actHold, type ActHold } from "../lib/act-hold";
 import { openAttachment } from "../lib/attachment-open";
-import { identitiesIn } from "@terno/client/compose-fields";
+import { identitiesIn, ownAddresses } from "@terno/client/compose-fields";
 import { offersReplyAll } from "../lib/compose-open";
 import { composer } from "../lib/composer";
 import { outsideSpace, readOnOpen } from "../lib/read-on-open";
@@ -255,7 +255,7 @@ function Conversation({ data, at, personTab, inert, bare, drafts, draftsRead, dr
   const { ids } = useSpace();
   const { thread, messages } = data;
   // yours, however it's spelled, and any alias the conversation shows you sending as (Reply's rule: Astra's review of plan 422, 3)
-  const mine = useMemo(() => identitiesIn(data, (boot?.accounts ?? []).map((a) => a.email)), [data, boot]);
+  const mine = useMemo(() => identitiesIn(data, ownAddresses(boot?.accounts ?? [])), [data, boot]);
   const last = messages[messages.length - 1];
   // plan 467: its invitations read when it's really opened and in front, again as it comes back into view (Codex's critique 3, 4)
   const inFront = useShown();

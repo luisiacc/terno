@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { shallow } from "zustand/shallow";
 import { windowAccountList } from "~/state/space-scope";
-import { sameSender, formatAddressList, MAX_RECIPIENTS, mergeHandoffs, UNDO_SEND_DEFAULT, type Address, type AttachmentRef, type Handoff, type ThreadDetail } from "@terno/core";
+import { formatAddressList, MAX_RECIPIENTS, mergeHandoffs, UNDO_SEND_DEFAULT, type Address, type AttachmentRef, type Handoff, type ThreadDetail } from "@terno/core";
 import { attachmentUploading, draftAttachmentBudget } from "./attachments";
 import { breadcrumb, captureUi } from "~/lib/diag";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
@@ -17,7 +17,7 @@ import { revealSent } from "./sent-reveal";
 import { chooseOpenThread, getApp, getSelectionWriteRevision, markSelectionIntent, setApp, subscribeComposeSelectionIntent, useApp } from "~/state/app";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { registerUndo, snack, useSnack } from "./snack";
-import { ownAddresses, answered, convertFields, forwardAccountMismatch, newFields, replyFields, mergeAttachmentRefs, subjectFor } from "./compose-fields";
+import { sameDraftSender, ownAddresses, answered, convertFields, forwardAccountMismatch, newFields, replyFields, mergeAttachmentRefs, subjectFor } from "./compose-fields";
 import { sentRefs, withSentImages } from "./inline-images";
 import { draftSignatureNow, signatureParts, signatureStamp } from "./signatures";
 import { signatureAttachments } from "@terno/client/signature-list";
@@ -247,7 +247,7 @@ async function keepStrandedWords(threadId: number): Promise<void> {
     const accountId = accounts.find((a) => a.id === (detail?.thread.accountId ?? stranded.accountId))?.id ?? getApp().accountId ?? accounts[0]?.id;
     if (accountId === undefined) return retryStrandedOnChange(threadId);
     const subject = detail?.thread.subject ?? stranded.subject;
-    key = createDraft({ ...newFields(accountId), ...(subject ? { subject: subjectFor("reply", subject), subjectEdited: true } : {}), uiState: "collapsed", bodyText: stranded.words });
+    key = createDraft({ ...newFields(accountId, accounts.find((a) => a.id === accountId)), ...(subject ? { subject: subjectFor("reply", subject), subjectEdited: true } : {}), uiState: "collapsed", bodyText: stranded.words });
   }
   strandedWords.delete(threadId);
   editDraft(key, {});
@@ -1387,7 +1387,7 @@ function forwardFilesForSend(key: string, d: LocalDraft, later: Later | undefine
 
 /** (Codex code review #2) what Send was pressed on: a draft made into something else meanwhile never goes by that Send */
 const sameSend = (a: LocalDraft, b: LocalDraft | undefined) =>
-  !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && a.accountId === b.accountId && sameSender(a.sendAs, b.sendAs) && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject;
+  !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && sameDraftSender(a, b) && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject;
 
 async function waitForForwardFiles(key: string, pressed: LocalDraft, later: Later | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
   const stop = new AbortController();

@@ -107,6 +107,7 @@ export function composeRequest(d: DraftFields, ask: ComposeAsk): ParamsOf<"ai.co
     requestId: ask.requestId,
     session: ask.session,
     accountId: d.accountId,
+    ...(d.sendAs && { sendAs: d.sendAs }),
     kind,
     signature: ask.signature,
     ...(d.threadId !== null ? { threadId: d.threadId } : {}),

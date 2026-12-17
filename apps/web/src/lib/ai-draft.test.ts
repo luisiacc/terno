@@ -356,6 +356,7 @@ describe("§10.4: binding and races", () => {
   it.each([
     ["To", (key: string) => editDraftRecipients(key, "to", "Tom <tom@example.test>", ["tom@example.test"]), "Ana"],
     ["From", (key: string) => editDraft(key, { accountId: 2 }), null],
+    ["From alias", (key: string) => editDraft(key, { accountId: 1, sendAs: "help@example.test" }), null],
     ["the subject", (key: string) => editDraft(key, { subject: "Other", subjectEdited: true }), null],
   ])("%s changed: same, and it says who it was for when that's what moved", async (_what, change, writtenFor) => {
     const { key, c } = await writing();
@@ -390,6 +391,19 @@ describe("§10.4: binding and races", () => {
     store.commitHeld(key);
     expect(again.c.text).toBe("Back.");
     expect(session(key)!.phase).toBe("strip");
+  });
+
+  it("a result waiting for its editor cannot overwrite a draft after switching aliases", async () => {
+    const { key, unmount } = await writing();
+    unmount();
+    last("ai.compose").resolve(done("Back.", { subject: null }));
+    await tick();
+    expect(session(key)!.phase).toBe("held");
+    editDraft(key, { sendAs: "other@example.test" });
+    const { c } = editor(key);
+    store.commitHeld(key);
+    expect(c.text).toBe("");
+    expect(session(key)!.phase).toBe("choice");
   });
 
   it("what waited for the draft to open again keeps its subject", async () => {

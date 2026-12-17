@@ -2306,6 +2306,7 @@ const es = {
   "aiDraft.undo.fill": "Deshacer: devolver los huecos",
   "aiDraft.live.reading": "Leyendo lo que escribiste",
   "aiDraft.live.filled": { one: "# hueco completado", other: "# huecos completados" },
+  "aiDraft.senderChanged": "Cambiaste la dirección del remitente. Pídele a la IA que escriba de nuevo con la nueva dirección.",
   "aiDraft.fill.changed": "Tu borrador cambió mientras la IA lo completaba, así que no se completó nada. Completa de nuevo cuando quieras.",
   "aiDraft.fill.none": { one: "La conversación no dice qué va en este hueco, así que está como lo escribiste.", other: "La conversación no dice qué va en estos huecos, así que están como los escribiste." },
   "aiDraft.fill.title": "Completó los huecos que dejaste",

@@ -48,7 +48,7 @@ import {
 import { captureError } from "@terno/core/diag";
 import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { GENERATIONS_MAX_ROWS, PROFILES_MAX_ROWS, SearchCancelledError, summaryBlocked, type MailStore, type SummarySourceMessage, type ThreadContextMessage, type WritingProfileRow } from "@terno/store";
+import { senderOf, GENERATIONS_MAX_ROWS, PROFILES_MAX_ROWS, SearchCancelledError, summaryBlocked, type MailStore, type SummarySourceMessage, type ThreadContextMessage, type WritingProfileRow } from "@terno/store";
 import type { BackendCore as Backend } from "./core";
 import { aiAllowed, readSettings, type SyncedWrite } from "./settings";
 import { toRpcError } from "./ai-service";
@@ -533,14 +533,15 @@ export class WritingService {
    * Plan 351: the signature the text goes above: the draft's own (the renderer sends it, null for none), else the
    * account's default for the kind (a prepared reply's).
    */
-  private signatureOf(p: Pick<ComposeParams, "signature" | "kind">, account: Account): Promise<string> {
-    return p.signature !== undefined ? Promise.resolve(p.signature ?? "") : this.b.signatures.textFor(account, p.kind === "new" ? "new" : "reply");
+  private signatureOf(p: Pick<ComposeParams, "signature" | "kind" | "sendAs">, account: Account): Promise<string> {
+    return p.signature !== undefined ? Promise.resolve(p.signature ?? "") : this.b.signatures.textFor(account, p.kind === "new" ? "new" : "reply", p.sendAs);
   }
 
   private async assemble(p: ComposeParams, ai: AiTasks, account: Account, prefs: WritingPrefs, key: string, refs: readonly Reference[]): Promise<Snapshot | { waiting: number }> {
     const { store } = this.b;
     const scope = scopeOf(p);
     const signature = await this.signatureOf(p, account);
+    const { from } = senderOf(account, p.sendAs);
     // every signature of the user's comes off their sent mail before it is read
     const signatures = await this.b.signatures.texts();
     const useMail = usesSentMail(prefs, account.id);
@@ -632,7 +633,7 @@ export class WritingService {
     const general = voice.filter((v) => v.scope === "you" || v.scope === "account");
     const specific = voice.filter((v) => v.scope === "domain" || v.scope === "person");
     // plan 163 (Codex review): a fill's own rules and its marked draft, not a draft's
-    const fixedText = [p.fill ? FILL_RULES : WRITING_RULES, account.senderName, signature, ...instructions, p.instruction, p.decision?.label ?? "", p.fill ? `${p.fill.text}${'<gap n="20"></gap>'.repeat(p.fill.gaps.length)}` : "", p.draft ?? "", p.previousDraft ?? "", ...addressesOf(p.to), ...addressesOf(p.cc)].join("\n");
+    const fixedText = [p.fill ? FILL_RULES : WRITING_RULES, from.name, signature, ...instructions, p.instruction, p.decision?.label ?? "", p.fill ? `${p.fill.text}${'<gap n="20"></gap>'.repeat(p.fill.gaps.length)}` : "", p.draft ?? "", p.previousDraft ?? "", ...addressesOf(p.to), ...addressesOf(p.cc)].join("\n");
     const fitted = fitDraftBudget(
       {
         fixedTokens: estimateTokens(fixedText),
@@ -651,7 +652,7 @@ export class WritingService {
     if (answering && fitted.inbound !== null) (thread as ComposeInput["thread"][number][]).splice(before, 0, { from: nameOf(answering), date: dayIn(answering.date, p.timezone), own: answering.own, text: fitted.inbound });
 
     const input: Omit<ComposeInput, "task"> = {
-      sender: { name: account.senderName || account.displayName, address: account.email },
+      sender: { name: p.sendAs ? from.name : from.name || account.displayName, address: from.email },
       signature: signature || null,
       instructions,
       voice: [...general.slice(0, fitted.voiceGeneral.length), ...specific.slice(0, fitted.voiceSpecific.length)],
@@ -682,7 +683,7 @@ export class WritingService {
     };
     // plan 446: what reference mail says and who wrote it, and a forward's senders, may be named in the draft
     const forwarded = p.kind === "new" && context ? thread.map((t) => t.from) : [];
-    const authorized = [...thread.map((t) => t.text), ...forwarded, ...input.messagesToPerson.map((m) => m.text), ...(input.mentions ?? []).map((m) => m.text), ...(input.references ?? []).flatMap((r) => [r.text, r.from, r.subject]), ...instructions, signature, account.email, account.senderName, context?.subject ?? ""];
+    const authorized = [...thread.map((t) => t.text), ...forwarded, ...input.messagesToPerson.map((m) => m.text), ...(input.mentions ?? []).map((m) => m.text), ...(input.references ?? []).flatMap((r) => [r.text, r.from, r.subject]), ...instructions, signature, from.email, from.name, context?.subject ?? ""];
     return { key, input, used, authorized, maxTokens: outputTokens, mentionSources: mentions.slice(0, fitted.mentions.length).map(({ threadId, stamp }) => ({ threadId, stamp })) };
   }
 
@@ -751,7 +752,7 @@ export class WritingService {
         to: addressesOf(p.to),
         cc: addressesOf(p.cc),
         subject: p.subject,
-        account: { id: account.id, sender: account.senderName, signature: await this.signatureOf(p, account) },
+        account: { id: account.id, sender: p.sendAs ? senderOf(account, p.sendAs).from : account.senderName, signature: await this.signatureOf(p, account) },
         prefs: { global: prefs.global, account: prefs.accounts[String(account.id)] ?? null },
         target: { provider: ai.providerId, model: ai.model, endpoint: ai.endpoint, capacity: ai.contextTokens },
         zone: p.timezone,

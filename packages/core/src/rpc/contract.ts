@@ -1914,13 +1914,13 @@ export const contract = {
    * Plan 144: a conversation that waits for an answer stayed open. It reads the switch, the thread and what's stored
    * again, whatever the window thought, and goes on in `aiReply`. Never MCP. Nothing is ever sent from here.
    */
-  "ai.prepareReply": m<AiPrepareReply>()(z.object({ threadId: id, accountId: id, to: z.array(address).max(MAX_RECIPIENTS), cc: z.array(address).max(MAX_RECIPIENTS).default([]), answeringMessageId: id.optional(), timezone: z.string().min(1).max(100) })),
+  "ai.prepareReply": m<AiPrepareReply>()(z.object({ threadId: id, accountId: id, sendAs: address.shape.email.optional(), to: z.array(address).max(MAX_RECIPIENTS), cc: z.array(address).max(MAX_RECIPIENTS).default([]), answeringMessageId: id.optional(), timezone: z.string().min(1).max(100) })),
   /** the window went elsewhere: before the first word it stops, after it it finishes and is kept */
   "ai.replyLeave": m<{ ok: true }>()(z.object({ threadId: id })),
   /** Stop, or the person asked for something else */
   "ai.replyStop": m<{ ok: true }>()(z.object({ threadId: id, dismiss: z.boolean() })),
   /** Conditional on the row as it was seen. Null: refused, and the row isn't what it was. `to` and `cc`: who a reply goes to now. */
-  "ai.replyAct": m<PreparedReply | null>()(z.object({ threadId: id, rowId: z.string().min(1).max(64), revision: z.number().int().min(0), action: z.enum(["use", "restore", "dismiss", "undismiss"]), to: z.array(address).max(MAX_RECIPIENTS).default([]), cc: z.array(address).max(MAX_RECIPIENTS).default([]), timezone: z.string().min(1).max(100).default("UTC") })),
+  "ai.replyAct": m<PreparedReply | null>()(z.object({ threadId: id, sendAs: address.shape.email.optional(), rowId: z.string().min(1).max(64), revision: z.number().int().min(0), action: z.enum(["use", "restore", "dismiss", "undismiss"]), to: z.array(address).max(MAX_RECIPIENTS).default([]), cc: z.array(address).max(MAX_RECIPIENTS).default([]), timezone: z.string().min(1).max(100).default("UTC") })),
   "ai.replyStatus": m<{ blockedBy: { kind: AiErrorKind } | null }>()(empty),
   /**
    * Plan 161: which phrases of a sentence (after "from" or "de") name someone who has written to you, from the
@@ -1962,6 +1962,7 @@ export const contract = {
       requestId,
       session: z.string().min(1).max(64),
       accountId: id,
+      sendAs: address.shape.email.optional(),
       kind: z.enum(["reply", "new"]),
       threadId: id.optional(),
       /** the message being answered, or a forward's; default: the thread's newest not from the user */

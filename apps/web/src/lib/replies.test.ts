@@ -155,6 +155,20 @@ describe("plan 339 (the owner): a pill lands as Use does and writes that answer 
     expect(useReplies.getState().shown).toBeNull();
   });
 
+  it("gives the prepared row back if From changes within its mailbox during Use", async () => {
+    const key = "alias-reply";
+    composeLanding.mockResolvedValueOnce({ kind: "created", key } as never);
+    drafted(key, "reply");
+    call.mockImplementationOnce(async () => {
+      useDrafts.setState(({ drafts }) => ({ drafts: { ...drafts, [key]: { ...drafts[key]!, sendAs: "desk@example.test" } } }));
+      return { rowId: "r", revision: 1, state: "used", answers: [yes] };
+    });
+    choosing();
+    await answerReply(7, yes);
+    expect(answerPrepared).not.toHaveBeenCalled();
+    expect(call).toHaveBeenCalledWith("ai.replyAct", expect.objectContaining({ action: "restore", rowId: "r" }));
+  });
+
   it("Codex review of the owner's decision 3: the composer gone (or a forward now) while the row was claimed: nothing lands, and the card is offered again", async () => {
     composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d9" }) as never);
     call.mockImplementationOnce(async () => ({ rowId: "r", revision: 1, state: "used", body: null, to: [], answers: [yes] }));
@@ -202,6 +216,7 @@ describe("plan 339 (the owner): a pill lands as Use does and writes that answer 
 
   it("Fable's review: a stale card says so for answers, and the reply it opened goes unless something was written in it", async () => {
     composeLanding.mockImplementationOnce(async () => ({ kind: "created", key: "d7" }) as never);
+    drafted("d7", "reply");
     call.mockImplementationOnce(async () => null);
     discardIfEmpty.mockClear();
     choosing();

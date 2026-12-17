@@ -1,5 +1,5 @@
-import { sameSender } from "@terno/core";
 import {
+  sameSender,
   ATTACHMENT_CHUNK,
   base64Bytes,
   bytesBase64,
@@ -125,8 +125,8 @@ export class SignatureBook {
   }
 
   /** The text an account's mail of this kind gets ("" for none): the AI's prompt, an agent's send, a forward. */
-  async textFor(account: Pick<Account, "signatureNew" | "signatureReply">, kind: Kind): Promise<string> {
-    const id = defaultOf(account, kind);
+  async textFor(account: Pick<Account, "signatureNew" | "signatureReply" | "aliasSignatures">, kind: Kind, sendAs?: string): Promise<string> {
+    const id = sendAs ? account.aliasSignatures?.find((s) => sameSender(s.email, sendAs) && s.mode === kind)?.id : defaultOf(account, kind);
     if (!id) return "";
     return (await this.list()).find((s) => s.id === id)?.text ?? "";
   }

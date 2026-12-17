@@ -174,6 +174,16 @@ describe("Use and a pill land in the reply composer (plan 339 on the phone)", ()
     return { ...c, go, stale: () => stale, changed: () => changed };
   };
 
+  it("uses the same recipients as the draft when Reply-To contains a verified alias", async () => {
+    const alias = { name: "Studio", email: "studio@example.test", isDefault: false };
+    const owners = [{ ...accounts[0]!, sendAs: [alias] }];
+    const incoming = detail();
+    incoming.messages[0]!.replyTo = [alias, yuki];
+    const c = await land({ "ai.replyAct": () => ({ ...row(), revision: 2, state: "used" }) }, row());
+    await landReply({ rpc: c.rpc, card: c.card, detail: incoming, accounts: owners, answer: null, now: () => ({ offered: true, signature: null }), stale: () => {}, changed: () => {} });
+    expect(c.calls.find((x) => x.method === "ai.replyAct")!.params.to).toEqual([yuki]);
+  });
+
   it("Use marks the row used, the card goes, and its words are the reply's body", async () => {
     const c = await land({ "ai.replyAct": (p) => ({ ...row(), revision: 2, state: "used", ...(p.action === "restore" ? { state: "ready", revision: 3 } : {}) }) }, row());
     await c.go(null);
@@ -210,17 +220,17 @@ describe("Use and a pill land in the reply composer (plan 339 on the phone)", ()
     expect(composer.current()).toBeNull();
   });
 
-  it("a composer written in while the row was being taken gets none of it, and the card is offered again (Astra's review, 2)", async () => {
+  it.each([{ toText: "someone@else.com" }, { sendAs: "studio@example.test" }])("changing %o while taking a prepared reply gives the card back", async (patch) => {
     let act!: (v: unknown) => void;
     const c = await land({ "ai.replyAct": (p) => (p.action === "use" ? new Promise((r) => (act = r)) : { ...row(), revision: 3, state: "ready" }) }, row());
     const going = c.go(null);
     await settle();
     const open = composer.current()!;
-    open.session.edit({ toText: "someone@else.com" });
+    open.session.edit(patch);
     act({ ...row(), revision: 2, state: "used" });
     await going;
     await settle();
-    expect(open.session.fields).toMatchObject({ toText: "someone@else.com", bodyText: "" });
+    expect(open.session.fields).toMatchObject({ ...patch, bodyText: "" });
     expect(c.changed()).toBe(1);
     expect(c.calls.at(-1)!.params).toMatchObject({ action: "restore", revision: 2 });
     expect(c.card.state).toMatchObject({ phase: "ready", row: { revision: 3 } });

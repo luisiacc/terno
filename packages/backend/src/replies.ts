@@ -98,12 +98,12 @@ export class ReplyService {
     return prefs.global.enabled && prefs.accounts[String(accountId)]?.prepareReplies !== false;
   }
 
-  private composeParams(p: Pick<Prepare, "threadId" | "accountId" | "to" | "cc" | "answeringMessageId" | "timezone">): ParsedParamsOf<"ai.compose"> {
-    return { requestId: "prepared", session: `prepared-${p.threadId}`, accountId: p.accountId, kind: "reply", threadId: p.threadId, ...(p.answeringMessageId !== undefined ? { answeringMessageId: p.answeringMessageId } : {}), to: p.to, cc: p.cc, subject: "", needsSubject: false, instruction: PREPARED_INSTRUCTION, timezone: p.timezone } as ParsedParamsOf<"ai.compose">;
+  private composeParams(p: Pick<Prepare, "threadId" | "accountId" | "sendAs" | "to" | "cc" | "answeringMessageId" | "timezone">): ParsedParamsOf<"ai.compose"> {
+    return { requestId: "prepared", session: `prepared-${p.threadId}`, accountId: p.accountId, ...(p.sendAs && { sendAs: p.sendAs }), kind: "reply", threadId: p.threadId, ...(p.answeringMessageId !== undefined ? { answeringMessageId: p.answeringMessageId } : {}), to: p.to, cc: p.cc, subject: "", needsSubject: false, instruction: PREPARED_INSTRUCTION, timezone: p.timezone } as ParsedParamsOf<"ai.compose">;
   }
 
   /** The answered message is the newest inbound, which the stamp already holds: asked for the same way at both ends. */
-  private async generationKey(p: Pick<Prepare, "threadId" | "accountId" | "to" | "cc" | "answeringMessageId" | "timezone">, ai: AiTasks): Promise<{ key: string; waiting: number | null }> {
+  private async generationKey(p: Pick<Prepare, "threadId" | "accountId" | "sendAs" | "to" | "cc" | "answeringMessageId" | "timezone">, ai: AiTasks): Promise<{ key: string; waiting: number | null }> {
     const { store } = this.b;
     const account = await store.accounts.get(p.accountId);
     if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
@@ -306,7 +306,7 @@ export class ReplyService {
         if (!row.body) return summary.waitingSince === null || summary.waitingSince === undefined ? null : row;
         const ai = await this.b.aiService.forTask("reply").catch(() => null);
         if (!ai) return null;
-        const { key } = await this.generationKey({ threadId: p.threadId, accountId, to: p.to, cc: p.cc, timezone: p.timezone }, ai);
+        const { key } = await this.generationKey({ threadId: p.threadId, accountId, sendAs: p.sendAs, to: p.to, cc: p.cc, timezone: p.timezone }, ai);
         if (key !== row.generationKey) return null;
         return this.transition(row, "used");
       }

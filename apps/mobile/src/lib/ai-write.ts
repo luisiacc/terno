@@ -1,5 +1,6 @@
 import { localized } from "@terno/client/account-status";
 import { composeRequest, localTimezone, type ComposeOp, type WriteScope, type WriteTone } from "@terno/client/ai-write";
+import { sameDraftSender } from "@terno/client/compose-fields";
 import { validRecipients, type DraftFields } from "@terno/client/draft-fields";
 import type { DraftSession } from "@terno/client/draft-session";
 import { oneButton } from "@terno/client/one-button";
@@ -144,7 +145,7 @@ export class WriteSession {
   /** the body as the last ask was made over it: Try Again over other words asks again from them (Codex's code review, 6) */
   private askedOver: string | null = null;
   /** the body Improve's suggestion was written for: Use over other words is refused (Codex's code review, 6) */
-  private suggestionFor: string | null = null;
+  private suggestionFor: Pick<DraftFields, "bodyText" | "accountId" | "sendAs"> | null = null;
   /** bodies read as a note for the AI (the fast model's verdict, or written from as one): Send asks before sending one (Codex's code review, 2) */
   private readonly notes = new Set<string>();
   /** an edited Undo's words, until the draft moves on */
@@ -301,6 +302,7 @@ export class WriteSession {
         }
         if (op.kind === "fill") {
           this.finish();
+          if (!sameDraftSender(fields, this.draft.fields)) return this.set({ ...this.base(), notice: t("aiDraft.fill.changed") });
           return this.landFill(op.text, result.fills ?? [], ask);
         }
         if (!result.text.trim()) {
@@ -311,8 +313,9 @@ export class WriteSession {
         this.landing = {
           done: { text: result.text, subject: result.subject, cutOff: result.stop === "length" },
           land: (done) => {
+            if (!sameDraftSender(fields, this.draft.fields)) return this.set({ ...this.base(), suggestion: null, notice: t("aiDraft.senderChanged") });
             if (into === "suggestion") {
-              if (op.kind === "improve") this.suggestionFor = fields.bodyText;
+              if (op.kind === "improve") this.suggestionFor = { bodyText: fields.bodyText, accountId: fields.accountId, sendAs: fields.sendAs };
               return this.set({ ...this.base(), suggestion: done.text, cutOff: done.cutOff });
             }
             if (!this.put(done.text, done.subject)) return this.fail(t("errors.ai.draftFailed"));
@@ -388,7 +391,7 @@ export class WriteSession {
     const text = this.s.suggestion;
     if (text === null || this.writing || this.ended) return false;
     // written for other words than the body's now: it goes, and nothing is overwritten
-    if (this.suggestionFor !== null && this.draft.fields.bodyText !== this.suggestionFor) {
+    if (this.suggestionFor !== null && (this.draft.fields.bodyText !== this.suggestionFor.bodyText || !sameDraftSender(this.suggestionFor, this.draft.fields))) {
       this.set({ ...this.base(), suggestion: null });
       return false;
     }

@@ -1,5 +1,6 @@
 import { draftingOffered, repliesOffered, summariesOffered } from "@terno/client/ai-offer";
 import { summarizable, nextShownUnread, summarySources, type ShownUnread } from "@terno/client/summaries";
+import { ownAddresses, preparedSender } from "@terno/client/compose-fields";
 import { resolveSignature } from "@terno/client/signature-choice";
 import type { ReplyAnswerOffer, ThreadDetail } from "@terno/core";
 import type { Draft } from "@terno/core/rpc";
@@ -93,7 +94,7 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
     cards.summary.open(sources);
     cards.summary.changed(sources);
   }, [cards, sources]);
-  const mine = (boot?.accounts ?? []).map((a) => a.email);
+  const mine = ownAddresses(boot?.accounts ?? []);
   // a composer opening, closing, or still storing its draft draws this again
   useSyncExternalStore(composer.subscribe, composer.generation);
   const closing = useSyncExternalStore(composer.subscribe, composer.closing);
@@ -102,7 +103,7 @@ export function useReaderAi(detail: ThreadDetail, drafts: readonly Draft[] | nul
   const drafted = drafts === null ? null : drafts.some((d) => d.id !== open?.session.stored?.id);
   const composing = open?.session.fields.threadId === thread.id;
   useEffect(() => {
-    cards?.reply?.shows(detail, { offered: replies, preview: false, drafted, composing, mine });
+    cards?.reply?.shows(detail, { offered: replies, preview: false, drafted, composing, mine, sendAs: preparedSender(detail, boot?.accounts ?? []) });
   });
   const { summary, growing } = useSummaryShown(cards?.summary ?? null, () => motion.inFront && !motion.holds());
   // only a ready reply shows (the chips): one being written, every ~30 ms, draws nothing here (Codex's code review, 12)
