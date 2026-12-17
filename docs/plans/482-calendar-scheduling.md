@@ -21,3 +21,19 @@ Use the existing JSON detail and bounded range expansion, no migration or additi
 ## Revisions after the Codex review
 
 Keep the original 124 UIDs in place. Add only new samples, silence their alarms and keep simulated accounts separate from grants and sends. Bound combined email and display reminders and align the delivery horizon. Compare timed endpoints by instant. Preserve complex recurrence and refuse a rule change that would orphan existing exceptions. Include optional roles in invitation revisions and send updates.
+
+## Revisions after the code review
+
+Each of the seven findings had a failing regression test before the fix.
+
+- Renaming a series from a public exception keeps the master's privacy, availability and reminders when those fields were untouched. A move to Graph that would lose visibility is refused. Google-to-Google moves keep email reminders while shedding the old comparison baselines.
+- A scope question keeps the pending guest edit. Guest roles and rules offer only a whole-series change. The editor keeps an unknown rule intact.
+- New weekly and ordinal monthly patterns start on a matching day. The editor previews the first matching date. Recompute a supported rule's inclusive end when changing zones. Refuse changes to a rule or zone that would discard saved exceptions.
+- Complete the Google sample step before retiring the original clock and zone. Register existing simulated accounts even when Calendar is off on launch.
+- A fresh seeded demo in Playwright exercises the workshop, guest roles, mixed reminders and a saved email reminder changed from one day to one week. Reminders use individual units. Meeting links come only from recognized Google Meet URLs. A simulated meeting has no copy or join action.
+
+## Verification and limits
+
+The affected unit suites passed (490 tests), as did the recurrence performance gate, Calendar browser flows and typechecks for web, desktop, mobile, backend-dev and the shared packages. Inspected light and dark editor captures. The demo accessibility check ran in both modes. Live Google calendars and real mailboxes were not used. The expanded inspector is shared by desktop and web. Mobile keeps its existing controls.
+
+The Calendar rating of 661fd0f51 did not pass the gate. The five Codex reports had 314 scores below 9. Claude's weekly usage limit blocked all five other reports. Feedback led to paired dates and times, location and guests above the availability controls, wrapping names, stronger placeholder contrast, and a regression test for Escape from a focused time-zone picker. The post-review layout has no full rating. Narrow Week and Month layouts remain a concern. The repository localization scan reports existing English and Spanish site catalog entries and the original demo appointments. The new demo note is English fixture content.

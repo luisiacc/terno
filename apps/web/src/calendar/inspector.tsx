@@ -3,7 +3,7 @@
 // event asks, here, which occurrences a change reaches. Times are edited as written: on the event's own zone's clock,
 // which is named when it isn't this device's.
 
-import { strandedIn } from "@terno/client/calendar/editing";
+import { draftOf, strandedIn } from "@terno/client/calendar/editing";
 import { allDayToggled, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, partsOf, withParts } from "@terno/client/calendar/draft";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { snack } from "~/lib/snack";
@@ -70,7 +70,8 @@ export function Inspector({ restored }: { restored?: number }) {
     set({ end: next }, !bad);
   };
   const toggleAllDay = (on: boolean) => set(allDayToggled(draft, on, deviceZone()));
-  const seriesOnly = scopeAsk?.action === "save" && draft.repeat !== undefined && JSON.stringify(draft.repeat) !== JSON.stringify(event?.repeat);
+  const guestChange = scopeAsk?.action === "save" && event && JSON.stringify(draft.guests) !== JSON.stringify(draftOf(event).guests);
+  const seriesOnly = guestChange || (scopeAsk?.action === "save" && draft.repeat !== undefined && JSON.stringify(draft.repeat) !== JSON.stringify(event?.repeat));
   // stage 6: guests on an event of the user's own in a plain IMAP account's calendar (a new one: by its calendar's account)
   const canHaveGuests = (id: number) => {
     const cal = calendars.find((c) => c.id === id);
@@ -82,7 +83,7 @@ export function Inspector({ restored }: { restored?: number }) {
   const google = home?.source === "google";
   const graph = home?.source === "graph";
   const writableCalendars = calendars.filter((c) => c.writable && (!draft.guests?.length || canHaveGuests(c.id))
-    && (!draft.emailAlerts?.length || c.source === "google") && (c.source !== "graph" || (draft.alerts?.length ?? 0) <= 1));
+    && (!draft.emailAlerts?.length || c.source === "google") && (c.source !== "graph" || ((draft.alerts?.length ?? 0) <= 1 && (draft.visibility ?? "default") === "default")));
   const provider = home?.source === "google" ? t("calendar.provider.google") : home?.source === "graph" ? t("calendar.provider.outlook") : null;
   const sender = calendars.find((c) => c.id === draft.calendarId)?.accountId ?? null;
   // stage 6: Send invitations (or Send update) while there's something its guests haven't been sent
@@ -165,7 +166,7 @@ export function Inspector({ restored }: { restored?: number }) {
         {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div ref={askRef} role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
-            <span>{t(seriesOnly ? "calendar.repeat.seriesOnly" : "calendar.scope.question")}</span>
+            <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : "calendar.scope.question")}</span>
             <div className="flex flex-wrap gap-2">
               {!seriesOnly && <Button size="sm" variant="outline" data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}
               <Button size="sm" variant="outline" data-testid="calendar-scope-all" onClick={() => void answerScope("all")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteAll" : "calendar.scope.all")}</Button>
@@ -228,17 +229,6 @@ export function Inspector({ restored }: { restored?: number }) {
           <Field label={t("calendar.field.alert")}>
             {(id) => <Reminders id={id} draft={draft} save={set} writable={writable} google={google} graph={graph} />}
           </Field>
-          <Field label={t("calendar.field.showAs")}>
-            {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
-              testId="calendar-busy" onChange={(v) => set({ busy: v === "busy" })}
-              options={([ "busy", "free" ] as const).map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
-          </Field>
-          {!graph && <Field label={t("calendar.field.visibility")}>
-            {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
-              testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
-              options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
-          </Field>}
-          {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
           {event?.meetLink && <Field label={t("calendar.field.meeting")}>
             {() => home?.simulated ? <span className="text-sm">{t("calendar.field.meetingDemo")}</span> :
               <Button size="sm" variant="outline" onClick={async () => {
@@ -264,6 +254,17 @@ export function Inspector({ restored }: { restored?: number }) {
               </li>)}
             </ul>}
           </Field>}
+          <Field label={t("calendar.field.showAs")}>
+            {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
+              testId="calendar-busy" onChange={(v) => set({ busy: v === "busy" })}
+              options={([ "busy", "free" ] as const).map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
+          </Field>
+          {!graph && <Field label={t("calendar.field.visibility")}>
+            {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
+              testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
+              options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
+          </Field>}
+          {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
           <Field label={t("calendar.field.notes")} top>
             {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
           </Field>
@@ -329,8 +330,8 @@ function Guests({ id, simulated, draft, event, accountId, onChange }: { id: stri
           {listed.map((g) => {
             const answer = answers.get(g.email.toLowerCase())!.answer;
             return (
-              <li key={g.email} className="flex h-8 min-w-0 items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate" title={g.email}>{g.name || g.email}</span>
+              <li key={g.email} className="flex min-h-8 min-w-0 items-center gap-1.5 text-sm">
+                <span className="min-w-0 flex-1 wrap-anywhere py-1" title={g.email}>{g.name || g.email}</span>
                 <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
                 <CloseButton label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
               </li>
@@ -358,7 +359,7 @@ function Guests({ id, simulated, draft, event, accountId, onChange }: { id: stri
           accountId={accountId}
           others={listed.map((g) => g.email)}
           placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
       {all.length > 0 && <Popover>
@@ -406,7 +407,7 @@ function When({ id, time, label, testId, disabled, invalid, onChange }: { id: st
         <PopoverTrigger
           disabled={disabled}
           render={
-            <Button type="button" id={id} variant="outline" data-testid={`${testId}-date`} aria-label={`${label}: ${dayText(day)}`} aria-invalid={invalid || undefined} className="h-8 min-w-32 flex-1 justify-start gap-2 rounded-md px-2 text-sm font-normal text-foreground [&_svg]:text-muted-foreground">
+            <Button type="button" id={id} variant="outline" data-testid={`${testId}-date`} aria-label={`${label}: ${dayText(day)}`} aria-invalid={invalid || undefined} className="h-8 min-w-28 flex-1 justify-start gap-1.5 rounded-md px-2 text-sm font-normal text-foreground [&_svg]:text-muted-foreground">
               <CalendarDays className="size-[1.15em]" aria-hidden />
               <span className="truncate">{dayText(day)}</span>
             </Button>
