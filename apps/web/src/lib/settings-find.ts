@@ -38,8 +38,8 @@ const NAME = 4;
 const NAME_START = 1;
 const WORDS = 3;
 const HINT = 1;
-/** a match inside a word, not at its start, is worth a little less */
-const INFIX = 0.5;
+/** Downweight fragments by one rank. “counts” in Accounts cannot outrank the People command. */
+const INFIX = 1;
 /** a query word this long also matches inside a word ("sync" in "resync") */
 const INFIX_MIN = 3;
 

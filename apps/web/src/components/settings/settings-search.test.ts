@@ -131,6 +131,12 @@ describe("the entries a search runs on", async () => {
     expect(findSettings(entries, "receipts color")[0]?.entry.key).toBe("category.color:7");
   });
 
+  it("keeps the People command ahead of Send mail as under Accounts → Personal", () => {
+    const entries = findEntries(ctx, [{ ...accounts[0]!, displayName: "Personal" }], categories);
+    expect(findSettings(entries, "counts as a person")[0]?.entry.key).toBe("general.people");
+    expect(findSettings(entries, "personal send as")[0]?.entry.key).toBe("account.sendAs:1");
+  });
+
   it("plan 313: the default email app only where Terno can be one, found by mailto and email links in both languages", () => {
     const first = (c: typeof ctx, q: string) => findSettings(findEntries(c, accounts, []), q)[0]?.entry.data.id;
     expect(findEntries(ctx, accounts, []).some((e) => e.data.id === "general.defaultMail")).toBe(false);
