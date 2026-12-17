@@ -129,6 +129,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
       </div>
       <div
         key={editing.session + (form ? "-edit" : "-read")}
+        ref={expansion.body}
         data-testid="calendar-inspector-body"
         className={cn(
           "flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4",

@@ -1034,20 +1034,76 @@ test("scheduling options grow below the trigger without moving the editor", { ta
     const last = page.getByTestId("calendar-visibility");
     if (layout === "roomy") await expect(last).toBeInViewport({ ratio: 1 });
     await shot(page, `options-${layout}`);
-    await options.press("Space");
+    await expect(options).toBeFocused();
+    await page.keyboard.press("Space");
     await expect(options).toHaveAttribute("aria-expanded", "false");
     await settle();
     expect(await watch.evaluate((stop) => stop())).toEqual([]);
-    if (layout !== "roomy") {
+    const notes = page.getByTestId("calendar-notes");
+    if (layout === "roomy") await notes.fill("One\nTwo\nThree\nFour\nFive");
+    await options.click();
+    await settle();
+    if (layout === "roomy") {
+      const top = (await card.boundingBox())!.y;
+      await page.setViewportSize({ width: 1430, height: 1100 });
+      await settle();
+      expect((await card.boundingBox())!.y).toBe(top);
+      await notes.fill("");
+      await settle();
+      const beforeCollapse = (await card.boundingBox())!.y;
       await options.click();
       await settle();
-      await last.scrollIntoViewIfNeeded();
-      await expect(last).toBeInViewport({ ratio: 1 });
-      await options.click();
+      expect((await card.boundingBox())!.y).toBe(beforeCollapse);
+    } else {
+      const fields = ["repeat", "alert", "busy", "visibility"];
+      for (const id of fields) {
+        await page.keyboard.press("Tab");
+        const control = page.getByTestId(`calendar-${id}`);
+        await expect(control).toBeFocused();
+        await expect(control).toBeInViewport();
+      }
+      for (const _ of fields) await page.keyboard.press("Shift+Tab");
+      await expect(options).toBeFocused();
+      await page.keyboard.press("Space");
       await settle();
       await expect(options).toBeInViewport({ ratio: 1 });
     }
+    if (layout === "bottom") {
+      await options.click();
+      await settle();
+      const hour = page.getByTestId("calendar-start-time").getByRole("spinbutton").first();
+      for (let i = 0; i < 6; i++) await hour.press("ArrowDown");
+      await page.keyboard.press("Tab");
+      await page.getByTestId("calendar-notes").click();
+      await expect(last).toBeInViewport({ ratio: 1 });
+    }
     await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+  }
+
+  // A List row with room for the form on both sides, but only the upper side fits every option.
+  const dev = { clientId: "setup", origin: "dev" as const };
+  const rpc = server.backend.server;
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  await rpc.invoke("calendar.save", { draft: {
+    calendarId, title: "Daily review", allDay: false, repeat: { freq: "daily", interval: 1 },
+    start: { kind: "zoned", local: "2026-10-22T16:00", zone: "UTC" },
+    end: { kind: "zoned", local: "2026-10-22T17:00", zone: "UTC" },
+  } }, dev);
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.keyboard.press("l");
+  const rows = page.getByTestId("calendar-agenda").getByRole("button", { name: /Daily review/ });
+  for (const [index, side] of [[9, "bottom"], [15, "top"]] as const) {
+    await rows.nth(index).click();
+    await page.getByTestId("calendar-edit").click();
+    await expect(options).toBeVisible();
+    await settle();
+    await expect(card).toHaveAttribute("data-side", side);
+    const top = (await card.boundingBox())!.y;
+    await options.click();
+    await settle();
+    expect((await card.boundingBox())!.y).toBe(top);
+    await page.getByTestId("calendar-inspector-close").click();
     await expect(card).toHaveCount(0);
   }
 });

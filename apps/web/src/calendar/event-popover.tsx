@@ -44,28 +44,31 @@ function anchorFor(origin: EventOrigin | null, editing: Editing) {
   };
 }
 
-// Plan 487. Measure before the first expanding frame. Keep the same origin until the
-// panel unmounts, including its closing transition and any reversal mid-transition.
+// Plan 487. Grow down from the resting card until its body needs to scroll.
 export function useEventExpansion() {
   const popup = useRef<HTMLDivElement>(null);
-  const [bounds, setBounds] = useState<{ height: number; limit: number } | null>(null);
-  const panelRef = useCallback((panel: HTMLDivElement | null) => {
-    if (!panel) setBounds(null);
+  const body = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState<string>();
+  const panelRef = useCallback((node: HTMLDivElement | null) => {
+    panel.current = node;
+    if (!node) setLimit(undefined);
   }, []);
   const onOpenChange = (open: boolean) => {
     const card = popup.current;
-    if (!open || !card || bounds) return;
+    if (!open || !card || panel.current) return;
     const { top, height } = card.getBoundingClientRect();
-    const limit = card.dataset.side === "top" ? height : window.innerHeight - top - FLOAT_INSET;
-    setBounds({ height, limit });
+    // Base UI flips just before the collision boundary. Allow for that bias and pixel rounding.
+    const inset = FLOAT_INSET + 2;
+    setLimit(card.dataset.side === "top" ? `${height}px` : `max(${height}px, 100dvh - ${top + inset}px)`);
   };
-  useLayoutEffect(() => {
-    if (!bounds) return;
-    const reset = () => setBounds(null);
-    window.addEventListener("resize", reset);
-    return () => window.removeEventListener("resize", reset);
-  }, [bounds]);
-  return { popup, bounds, panelRef, onOpenChange };
+  // Only the part that grew the card needs compensating. Notes and other fields can resize independently.
+  const growth = () => {
+    if (!panel.current || !body.current) return 0;
+    const overflow = body.current.scrollHeight - body.current.clientHeight;
+    return Math.max(0, panel.current.getBoundingClientRect().height - overflow);
+  };
+  return { popup, body, limit, setLimit, growth, panelRef, onOpenChange };
 }
 
 export function EventPopover({ origin, editing, expansion, still, labelledBy, initialFocus, children }: {
@@ -80,8 +83,12 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     // Saving replaces the preview. Changing view or refreshing can replace the occurrence button.
     setPlacement(anchorFor(origin.current, editing));
   }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view]);
+  // A move can replace the preview with a different anchor in the same form.
+  useLayoutEffect(() => {
+    expansion.setLimit(undefined);
+  }, [view, editing.draft.start, editing.draft.end]);
   if (!placement) return null;
-  const { popup, bounds } = expansion;
+  const { popup, limit, growth } = expansion;
   const dismiss = (escape: boolean) => {
     const current = useEditing.getState();
     if (current.scopeAsk) {
@@ -110,9 +117,8 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     }}>
       <PopoverContent {...placement} sideOffset={12} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
         ref={popup}
-        alignOffset={({ side, positioner }) => bounds && (side === "left" || side === "right")
-          ? Math.max(0, positioner.height - bounds.height) / 2 : 0}
-        style={bounds ? { maxHeight: `min(90dvh, var(--available-height), ${bounds.limit}px)` } : undefined}
+        alignOffset={({ side }) => side === "left" || side === "right" ? growth() / 2 : 0}
+        style={limit ? { maxHeight: `min(90dvh, var(--available-height), ${limit})` } : undefined}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
         className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none">
