@@ -858,7 +858,7 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await expect(fields).toHaveCSS("transition-duration", "0s");
 });
 
-test("event date shortcuts choose dates from today in Starts and Ends", async ({ app: page, server }) => {
+test("event date shortcuts choose dates from today in Starts and Ends", { tag: "@design" }, async ({ app: page, server }) => {
   const rpc = server.backend.server;
   const dev = { clientId: "setup", origin: "dev" as const };
   await rpc.invoke("settings.update", { calendarEnabled: true }, dev);

@@ -424,7 +424,10 @@ function When({ id, time, label, testId, disabled, invalid, complete, onComplete
   const value = useMemo(() => typed === null ? null : new Time(Math.floor(typed / 60), typed % 60), [typed]);
   const day = dayOf(date);
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+    <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" onKeyDown={(e) => {
+      // Cover both the trigger and its portal while focus moves into the picker.
+      if (open && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+    }}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           disabled={disabled}
@@ -436,9 +439,6 @@ function When({ id, time, label, testId, disabled, invalid, complete, onComplete
           }
         />
         <PopoverContent side="bottom" align="start" sideOffset={6} data-own-keys data-testid={`${testId}-picker`} aria-label={label}
-          onKeyDown={(e) => {
-            if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
-          }}
           className="max-h-(--available-height) w-auto max-w-(--available-width) flex-row gap-2.5 overflow-auto rounded-[calc(var(--radius-md)+var(--spacing)*2.5)] p-2.5">
           <EventDatePicker time={time} selected={day} onSelect={(d) => {
             setOpen(false);
