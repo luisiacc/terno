@@ -148,3 +148,47 @@ describe("QuickChecks watches (plan 191: an agent waiting for one account's mail
     expect(q.covers(1)).toBe(false);
   });
 });
+
+describe("phone checks while in front (plan 488)", () => {
+  function phone() {
+    const zero = Date.now();
+    const checks: [number, number[]][] = [];
+    const q = new QuickChecks({ check: () => { checks.push([Date.now() - zero, [1, 2, 3].filter((id) => q.covers(id))]); } }, { steadyMs: 10_000 });
+    q.focus("phone", true);
+    return { q, checks };
+  }
+
+  it("only runs with a provider, keeps the minute, then checks every ten seconds until blur or offline", () => {
+    const { q, checks } = phone();
+    expect(q.active).toBe(false);
+    const off = q.register(1);
+    vi.advanceTimersByTime(80_000);
+    expect(checks.map(([at]) => at)).toEqual([...Array.from({ length: 13 }, (_, i) => i * 5_000), 70_000, 80_000]);
+    expect(checks.at(-1)).toEqual([80_000, [1]]);
+    off();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(20_000);
+    q.register(2);
+    vi.advanceTimersByTime(0);
+    expect(checks.at(-1)).toEqual([100_000, [2]]);
+    q.focus("phone", false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(q.covers(2)).toBe(false);
+  });
+
+  it("brings the one timer forward for a watch or refocus without speeding up other accounts during a watch", () => {
+    const { q, checks } = phone();
+    q.register(1);
+    q.register(2);
+    vi.advanceTimersByTime(71_000);
+    q.watch("code", 1, 15_000);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(24_000);
+    expect(checks.slice(-4)).toEqual([[75_000, [1]], [80_000, [1, 2]], [85_000, [1]], [90_000, [1, 2]]]);
+    q.focus("phone", true);
+    vi.advanceTimersByTime(0);
+    expect(checks.at(-1)).toEqual([95_000, [1, 2]]);
+    q.disconnected("phone");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

@@ -27,7 +27,7 @@ const EVERY = 40;
 const FOR = 400;
 
 /** `kinds`: per account, "quick" (a provider that takes quick checks, like Gmail) or "push" (one with watch, like IMAP) */
-async function setup(kinds: ("quick" | "push")[], o: { autoSync?: boolean } = {}) {
+async function setup(kinds: ("quick" | "push")[], o: { autoSync?: boolean; mobile?: boolean } = {}) {
   const providers = new Map<number, Scripted>();
   const byEmail = new Map<string, "quick" | "push">();
   const registry: ProviderRegistry = {
@@ -64,7 +64,8 @@ async function setup(kinds: ("quick" | "push")[], o: { autoSync?: boolean } = {}
     autoSync: o.autoSync ?? true,
     syncIntervalMs: 3_600_000,
     connectivity: { delays: [60_000], settleMs: 30, offlineRetryMs: 60_000 },
-    quickChecks: { everyMs: EVERY, forMs: FOR },
+    ...(o.mobile && { host: { kind: "mobile" as const, capabilities: { imap: true, agents: false, backgroundSync: true, network: "browser" as const } } }),
+    quickChecks: { everyMs: EVERY, forMs: o.mobile ? 0 : FOR, ...(o.mobile && { steadyMs: EVERY * 2 }) },
   });
   await backend.store.ready;
   const ids = kinds.map((kind, i) => {
@@ -201,4 +202,20 @@ describe("plan 176: quick checks after a focus", () => {
     expect(t.providers.size).toBe(0);
     expect(t.backend.quickChecks.active).toBe(false);
   });
+});
+
+it("on a phone only quick providers keep checking past the minute, in front and online", async () => {
+  const t = await setup(["quick", "push"], { mobile: true });
+  await t.backend.start();
+  const [gmail, imap] = t.ids as [number, number];
+  await expect.poll(() => t.state(gmail).lastSyncAt).not.toBeNull();
+  t.backend.windowFocus("phone", true);
+  await expect.poll(() => t.quick(gmail)).toBeGreaterThanOrEqual(2);
+  expect(t.quick(imap)).toBe(0);
+  t.backend.networkChanged(false, "offline");
+  expect(t.backend.quickChecks.active).toBe(false);
+  t.backend.networkChanged(true, "online");
+  await expect.poll(() => t.backend.quickChecks.active).toBe(true);
+  t.backend.away(true);
+  expect(t.backend.quickChecks.active).toBe(false);
 });

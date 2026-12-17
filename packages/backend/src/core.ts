@@ -198,7 +198,7 @@ export interface BackendCoreOptions {
   /** tests: the retry schedule, the offline probe and the settle delay (see connectivity.ts) */
   connectivity?: Pick<ConnectivityOptions, "delays" | "offlineRetryMs" | "settleMs" | "random">;
   /** tests: how often and how long accounts without push are checked after a focus (plan 176, quick-checks.ts) */
-  quickChecks?: Pick<QuickCheckOptions, "everyMs" | "forMs">;
+  quickChecks?: Pick<QuickCheckOptions, "everyMs" | "forMs" | "steadyMs">;
   /** plan 22: how website icons are fetched (Node: node-transport.ts); none: this host shows no website icons (the web) */
   iconTransport?: IconTransport | null;
   /** plan 96: how a one-click unsubscribe is POSTed (Node: unsubscribe-node.ts; the web: a no-cors fetch); null: never, its page opens instead */
@@ -1035,7 +1035,7 @@ export class BackendCore {
       },
       { online: options.online, now: () => this.now(), retries: options.autoSync !== false, ...options.connectivity },
     );
-    this.quickChecks = new QuickChecks({ check: () => void this.quickCheck() }, { now: () => this.now(), ...options.quickChecks });
+    this.quickChecks = new QuickChecks({ check: () => void this.quickCheck() }, { now: () => this.now(), ...(options.host?.kind === "mobile" && { steadyMs: 10_000 }), ...options.quickChecks });
     this.agentWaits = new AgentMailWaits({
       watch: (key, accountId, forMs) => this.quickChecks.watch(key, accountId, forMs),
       unwatch: (key) => this.quickChecks.unwatch(key),
@@ -3294,8 +3294,9 @@ export class BackendCore {
     // plan 387: push only in front (a background check's passes connect, check and leave)
     if (this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
     void (known ? Promise.resolve(known) : this.provider(accountId)).then((provider) => {
-      if (!provider?.watch || this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
-      this.unwatch.set(accountId, provider.watch(() => { if (this.current(life)) this.syncInBackground(accountId); }));
+      if (!provider || this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
+      if (provider.watch) this.unwatch.set(accountId, provider.watch(() => { if (this.current(life)) this.syncInBackground(accountId); }));
+      else if (provider.quickChecks && this.options.host?.kind === "mobile") this.unwatch.set(accountId, this.quickChecks.register(accountId));
     }, () => {}); // a provider that can't be made: the pass reports it (plan 263, code review round 2 #1)
   }
 
