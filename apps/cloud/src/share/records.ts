@@ -2,7 +2,7 @@
  * Plan 320 §5: the records layer as the object keeps it. One value per record, newest clock wins per id; a pull reads
  * one index range per `holds` cursor (records_holds_seq, never `holds IN (…)`, which sorts in a temporary B-tree).
  */
-import { compareHlc, hlcTooFar, PULL_PAGE_BYTES, PULL_PAGE_RECORDS, RECORD_MAX_BYTES, SHARE_BOUNDS, type PullCursor, type WireRecord } from "@terno/cloud-protocol";
+import { compareHlc, hlcTooFar, liveRecord, PULL_PAGE_BYTES, PULL_PAGE_RECORDS, RECORD_MAX_BYTES, SHARE_BOUNDS, type PullCursor, type WireRecord } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { homeViews } from "./homes";
 import { pullQuery } from "./queries";
@@ -101,7 +101,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
       if (ct.byteLength > RECORD_MAX_BYTES) throw new Refusal("too_large", 413);
       seq++;
       written++;
-      if (r.kind === "act" || r.kind === "needsYou" || r.kind === "reminder") notify = true;
+      if (liveRecord(r.kind)) notify = true;
       const values = [r.kind, blob(r.holds), r.hlc, seq, r.expires ?? null, r.thread ?? 0, ct] as const;
       if (old) {
         core.sql.exec("UPDATE records SET kind = ?, holds = ?, hlc = ?, seq = ?, expires = ?, thread = ?, ct = ? WHERE id = ?", ...values, id);

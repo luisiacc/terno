@@ -2,6 +2,7 @@ import {
   formatHlc,
   fromBase64Url,
   hlcTooFar,
+  liveRecord,
   parseHlc,
   PULL_MAX_ADDRS,
   PULL_MAX_HOLDS,
@@ -59,6 +60,8 @@ export const PULL_FRESH_MS = 30_000;
 export const PULL_BEFORE_MS = 1_000;
 /** a change pushes this long after it's made (a burst is one push) */
 export const PUSH_DEBOUNCE_MS = 250;
+/** Batch a quick group of What matters decisions without holding the first for a quarter second. */
+const LIVE_PUSH_MS = 50;
 /** a push that couldn't go is tried again after this, doubling up to the max */
 export const PUSH_RETRY_MS = 2_000;
 export const PUSH_RETRY_MAX_MS = 5 * 60_000;
@@ -563,8 +566,8 @@ export class RecordsEngine implements SendsLink {
   }
 
   /** A store command wrote a change's outbox row: it's pushed shortly. */
-  changed(): void {
-    this.kick();
+  changed(change?: SyncChange): void {
+    this.kick(change?.outbox?.some((row) => liveRecord(row.kind)) ? LIVE_PUSH_MS : PUSH_DEBOUNCE_MS);
   }
 
   /**
@@ -1606,7 +1609,7 @@ export class RecordsEngine implements SendsLink {
 
   // ───────────────────────────── push ─────────────────────────────
 
-  private kick(): void {
+  private kick(delay = PUSH_DEBOUNCE_MS): void {
     if (this.halted) return;
     if (this.pushing) {
       this.pushAgain = true;
@@ -1616,7 +1619,7 @@ export class RecordsEngine implements SendsLink {
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null;
       void this.push();
-    }, PUSH_DEBOUNCE_MS);
+    }, delay);
   }
 
   private retry(ms: number): void {

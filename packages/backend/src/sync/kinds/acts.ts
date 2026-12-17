@@ -675,7 +675,7 @@ export class AiActsSync {
 
   /** a command committed a change: it's pushed shortly */
   written(change: SyncChange | null): void {
-    if (change) this.deps.engine()?.changed();
+    if (change) this.deps.engine()?.changed(change);
   }
 
   adapter(): KindAdapter {

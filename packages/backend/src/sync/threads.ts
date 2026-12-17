@@ -317,7 +317,7 @@ export class SyncThreads {
 
   /** a command committed a change: it's pushed shortly */
   written(change: SyncChange | null): void {
-    if (change) this.host.engine()?.changed();
+    if (change) this.host.engine()?.changed(change);
   }
 
   /** a turn of the event loop (the slicer's), for a kind's long walk */

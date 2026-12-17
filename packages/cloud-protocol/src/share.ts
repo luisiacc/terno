@@ -236,6 +236,7 @@ const b64 = (maxBytes: number) => z.string().max(Math.ceil(maxBytes / 3) * 4).re
 /** 32 bytes (an HMAC, a key, a token), base64url */
 const b32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 /** Plan 487: the live records channel only carries a decimal sequence. */
+export const liveRecord = (kind: string) => kind === "act" || kind === "needsYou" || kind === "reminder";
 export const LIVE_PATH = "/v1/share/live";
 export const LIVE_PROTOCOL = "terno-live-v1";
 export const liveTicket = b32;

@@ -137,6 +137,26 @@ describe("plan 320 §5: the records engine", () => {
     expect(pages).toBe(4);
   });
 
+  it("plan 487: a burst of decisions goes in one push in the short window", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("act", null).adapter] });
+    await A.engine.load();
+    const change = (await A.engine.change("act", "one", { value: "done" }))!;
+    await A.store.syncRecords.writeLocal(change);
+    const push = vi.spyOn(A.engine, "push").mockResolvedValue();
+    vi.useFakeTimers();
+    try {
+      A.engine.changed(change);
+      A.engine.changed(change);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(push).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("plan 487: reconnect releases a failed push but respects a server's retry time", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();
