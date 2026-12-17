@@ -478,6 +478,22 @@ describe("plan 470: an answered request leaves as the reply is sent", () => {
     return { ...t, asked, req: req!, release, shown, told: () => told };
   }
 
+  it("plan 488: a bill alone needs no sent-queue lookup even with a reply pending elsewhere", async () => {
+    const t = await setup();
+    t.model.dated = () => dated([{ kind: "pay", text: "Pay the electricity bill", quote: "Amount due $96.40 by November 20", due: "2026-11-20", time: null }]);
+    await t.ingest({ from: { name: "City Power", email: "billing@citypower.test" }, to: [me], isSent: false, inInbox: true, subject: "Your statement", bodyText: "Amount due $96.40 by November 20." });
+    await t.datedDone();
+    await t.reply({ rfc: "elsewhere@mail.test" }, "", { bodyState: "none", bodyText: null });
+    const { marks } = t.backend.store.followups;
+    expect(await marks.count()).toBe(1);
+    const count = vi.spyOn(marks, "count");
+    const yours = vi.spyOn(marks, "yoursIn");
+    expect((await t.rows()).map((r) => r.why.text)).toContain("Pay the electricity bill");
+    await t.client.call("counts.get", {});
+    expect(count).not.toHaveBeenCalled();
+    expect(yours).not.toHaveBeenCalled();
+  });
+
   it("Terno's confirmed send: gone from the list and the count as it's confirmed, before any reading; the reading settles it", async () => {
     const { backend, client, account, req, release, shown, told, followupsDone } = await asked();
     // Plan 488: an empty queue skips the per-conversation lookup. The very next read must see a new mark.
