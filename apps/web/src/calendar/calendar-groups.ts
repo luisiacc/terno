@@ -1,5 +1,5 @@
 // Plan 484. Resolve siblings before visibility or destination filters so that hiding a calendar never recolors another.
-import { categoryColor, nextColor, type Account, type CalendarInfo } from "@terno/core";
+import { CATEGORY_COLORS, categoryColor, nextColor, type Account, type CalendarInfo } from "@terno/core";
 
 type Owner = Pick<Account, "id" | "email" | "displayName" | "color">;
 export type DisplayCalendar = CalendarInfo & { accountName?: string; label: string };
@@ -17,9 +17,10 @@ export function presentCalendars(calendars: readonly CalendarInfo[], accounts: r
   }
   return calendars.map((c) => {
     const owner = c.accountId === null ? undefined : owners.get(c.accountId);
-    if (!owner) return { ...c, label: c.name };
+    if (!owner) return { ...c, color: c.color || "cyan", label: c.name };
     const accountName = owner.displayName && names.get(owner.displayName) === 1 ? owner.displayName : owner.email;
     const taken = colors.get(owner.id)!;
+    if (taken.size === CATEGORY_COLORS.length) taken.clear();
     const color = c.color || (c.primary ? owner.color : nextColor([...taken]));
     taken.add(color);
     const label = c.name === accountName ? c.name : `${c.name} · ${accountName}`;
@@ -35,7 +36,9 @@ export function calendarGroups(calendars: readonly DisplayCalendar[]) {
     groups.set(c.accountId, group);
   }
   return Array.from(groups, ([id, rows]) => ({
-    id, name: rows[0]!.accountName,
+    id,
+    // A single calendar named after its account already identifies it.
+    name: rows.length === 1 && rows[0]!.accountName === rows[0]!.name && !rows[0]!.shared ? undefined : rows[0]!.accountName,
     calendars: rows.sort((a, b) => Number(b.primary) - Number(a.primary) || Number(!!a.shared) - Number(!!b.shared)),
   }));
 }

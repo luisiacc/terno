@@ -846,6 +846,58 @@ test("scheduling options save together and repeat changes apply to the whole ser
 test.describe("Google Calendar demo", () => {
   test.use({ backendOptions: { empty: true } });
 
+  test("one account groups owned and shared calendars without changing visibility on collapse", { tag: "@design" }, async ({ app: page, server }) => {
+    await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
+    await seedDemoCalendar(server.backend);
+    await fresh(page);
+    await page.keyboard.press("Meta+2");
+    const sidebar = page.getByTestId("calendar-sidebar");
+    const studio = sidebar.getByTestId("calendar-account").filter({ hasText: "Acme Studio" });
+    const heading = studio.getByRole("button", { name: /Acme Studio/ });
+    const projects = studio.getByRole("checkbox", { name: /Projects/ });
+    const team = studio.getByRole("checkbox", { name: /Team calendar.*Read only/ });
+    const grid = page.getByTestId("calendar-time-grid");
+    const projectEvent = grid.getByRole("button", { name: /Prototype testing/ });
+    const sharedEvent = grid.getByRole("button", { name: /Team offsite/ });
+    await expect(studio.getByRole("checkbox")).toHaveCount(3);
+    await expect(projects).toBeChecked();
+    await expect(team).toBeChecked();
+    await expect(projectEvent).toBeVisible();
+    await expect(sharedEvent).toBeVisible();
+    await shot(page, "accounts");
+    await axeBothModes(page, "[data-testid=calendar-sidebar]");
+    await heading.press("Space");
+    await expect(projects).toBeHidden();
+    await expect(sharedEvent).toBeVisible();
+    await heading.press("Enter");
+    await projects.click();
+    await expect(projectEvent).toHaveCount(0);
+    await expect(sharedEvent).toBeVisible();
+    await expect(grid.getByRole("button", { name: /Product workshop/ })).toBeVisible();
+    await projects.click();
+    await sharedEvent.click();
+    await expect(page.getByTestId("calendar-detail-title")).toHaveText("Team offsite");
+    await expect(page.getByTestId("calendar-edit")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-delete")).toHaveCount(0);
+    await page.getByTestId("calendar-inspector-close").click();
+    await projectEvent.click();
+    await page.getByTestId("calendar-edit").click();
+    const picker = page.getByTestId("calendar-calendar");
+    await expect(picker).toContainText("Projects · Acme Studio");
+    await picker.click();
+    const group = page.getByRole("group", { name: "Acme Studio" });
+    await expect(group.getByRole("option")).toHaveCount(2);
+    await expect(page.getByRole("option", { name: "Team calendar" })).toHaveCount(0);
+    await shot(page, "account-picker");
+    await group.getByRole("option", { name: "Primary calendar" }).click();
+    await expect(picker).toHaveText("Acme Studio");
+    await page.getByTestId("calendar-done").click();
+    await expect(page.getByTestId("calendar-detail-title")).toHaveText("Prototype testing");
+    await page.getByTestId("calendar-inspector-close").click();
+    await projects.click();
+    await expect(projectEvent).toBeVisible();
+  });
+
   test("opens a simulated meeting with optional guests and mixed reminder types offline", async ({ app: page, server }) => {
     await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
     await seedDemoCalendar(server.backend);
