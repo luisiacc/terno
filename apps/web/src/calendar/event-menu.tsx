@@ -9,10 +9,9 @@ import { replayMenu } from "~/lib/menu-origin";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { setApp } from "~/state/app";
-import { actOnInstance, openInstance, useCalendar } from "./state";
+import { actOnInstance, eventKey, useCalendar, useEditing } from "./state";
 
-const keyOf = (i: CalendarInstance) => `${i.eventId}:${i.occurrenceKey}`;
-export const eventMenuProps = (i: CalendarInstance) => ({ "data-calendar-instance": keyOf(i), "aria-haspopup": "menu" as const });
+export const eventMenuProps = (i: CalendarInstance) => ({ "data-calendar-instance": eventKey(i), "aria-haspopup": "menu" as const });
 
 const eventButton = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLButtonElement>("[data-calendar-instance]") : null;
 
@@ -40,7 +39,7 @@ export function EventMenu({ children, onAction }: { children: ReactNode; onActio
       onOpenChange={(open, details) => {
         if (!open) return setTarget(null);
         const button = eventButton(details.event?.target ?? null);
-        const instance = button && useCalendar.getState().instances.find((i) => keyOf(i) === button.dataset.calendarInstance);
+        const instance = button && useCalendar.getState().instances.find((i) => eventKey(i) === button.dataset.calendarInstance);
         if (!instance) return details.cancel();
         opener.current = button;
         setTarget(instance);
@@ -65,7 +64,7 @@ export function EventMenu({ children, onAction }: { children: ReactNode; onActio
         aria-label={target?.title || t("calendar.untitled")}
         finalFocus={() => opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>("[data-testid=calendar-today]")}
       >
-        {target && <Actions key={keyOf(target)} instance={target} onAction={onAction} />}
+        {target && <Actions key={eventKey(target)} instance={target} onAction={onAction} />}
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -73,6 +72,7 @@ export function EventMenu({ children, onAction }: { children: ReactNode; onActio
 
 function Actions({ instance: i, onAction }: { instance: CalendarInstance; onAction?: () => void }) {
   const [writable, setWritable] = useState(false);
+  const asking = useEditing((s) => s.scopeAsk !== null);
   useEffect(() => {
     let active = true;
     void client.call("calendar.event", { id: i.eventId, occurrenceKey: i.recurring ? i.occurrenceKey : undefined }).then((event) => {
@@ -83,16 +83,15 @@ function Actions({ instance: i, onAction }: { instance: CalendarInstance; onActi
 
   const act = (action: "open" | "duplicate" | "delete") => {
     onAction?.();
-    const run = action === "open" ? openInstance(i, { keyboard: true }) : actOnInstance(i, action);
-    void run.catch(() => snack.error(t("calendar.menu.changed")));
+    void actOnInstance(i, action);
   };
   return (
     <>
-      <ContextMenuItem onClick={() => act("open")}><CalendarDays />{t("calendar.menu.open")}</ContextMenuItem>
-      <ContextMenuItem disabled={!writable} onClick={() => act("duplicate")}><Layers />{t("calendar.menu.duplicate")}</ContextMenuItem>
+      <ContextMenuItem disabled={asking} onClick={() => act("open")}><CalendarDays />{t("calendar.menu.open")}</ContextMenuItem>
+      <ContextMenuItem disabled={asking || !writable} onClick={() => act("duplicate")}><Layers />{t("calendar.menu.duplicate")}</ContextMenuItem>
       <ContextMenuItem onClick={() => void copyDetails(i)}><Copy />{t("calendar.menu.copy")}</ContextMenuItem>
       <ContextMenuSeparator />
-      <ContextMenuItem variant="destructive" disabled={!writable} onClick={() => act("delete")}><Trash2 />{t("calendar.delete")}</ContextMenuItem>
+      <ContextMenuItem variant="destructive" disabled={asking || !writable} onClick={() => act("delete")}><Trash2 />{t("calendar.delete")}</ContextMenuItem>
     </>
   );
 }

@@ -17,3 +17,14 @@ Exercise right-click and keyboard, focus, copy, duplicate, deletion and undo, an
 ## Revisions after the Codex review
 
 Use a targeted editing operation for writes. Save the old editor first, then verify that the occurrence is still in the range at the shown time, belongs to the same writable calendar and has not been superseded. Delete goes through the existing questions. Duplicate uses the resolved occurrence's own time zone, notes, location and alerts. Format clipboard dates explicitly, accounting for UTC all-day dates and exclusive ends. Handle the keyboard locally in Calendar, including the portaled overflow list, and release the menu keyboard lock on unmount.
+
+## Revisions after the code review
+
+- After dismissing a menu over a different occurrence, Delete no longer acts on the inspector behind it. Reproduced the earlier deletion and added the keyboard sequence to the end-to-end test.
+- Menu actions reserve their turn before saving the previous editor. Tested both response orders for a slow Delete followed by Duplicate.
+- Open checks that the occurrence is still present. Delete rechecks the target when answering series and guest questions. Tested an excluded occurrence and a series that becomes a standalone event while the question is open.
+- A duplicate preserves the actual instant across a repeated hour. A save test reproduced and fixed a one-hour discrepancy for New York's second 1:30 AM.
+
+## Verification
+
+Inspected the menu in light and dark. The focused suite passed 315 unit tests and ten end-to-end checks, including axe in both modes, blank grid space, read-only actions, keyboard dismissal, opening in Day and Month overflow, copying, duplicating, deleting and Undo. Web, client and i18n typechecks and lint passed. The repository localization scan still flags 104 entries in each existing site catalog and 20 demo calendar titles, with no findings in this change.

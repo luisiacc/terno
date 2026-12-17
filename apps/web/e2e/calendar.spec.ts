@@ -213,6 +213,13 @@ test.describe("calendar", () => {
         expect(await notes.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe("Bring the slides");
         await page.getByTestId("calendar-inspector-close").click();
         await expect(stranded).toBeVisible();
+        await events.filter({ hasText: "Design review" }).click({ button: "right" });
+        const menu = page.getByTestId("calendar-event-menu");
+        await expect(menu.getByRole("menuitem", { name: "Delete event" })).toBeDisabled();
+        await expect(menu.getByRole("menuitem", { name: "Duplicate event" })).toBeDisabled();
+        await expect(menu.getByRole("menuitem", { name: "Copy details" })).toBeEnabled();
+        await page.keyboard.press("Escape");
+        await expect(notes).toHaveValue("Bring the slides");
         await shot(page, "calendar-stranded");
         await axeBothModes(page, "[data-testid=calendar-inspector]");
         await page.getByTestId("calendar-stranded-discard").click();
@@ -436,6 +443,8 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   const title = page.getByTestId("calendar-title");
   const close = page.getByTestId("calendar-inspector-close");
 
+  await page.getByTestId("calendar-day-column").first().click({ button: "right", position: { x: 8, y: 600 } });
+  await expect(menu).toHaveCount(0);
   await week.click({ button: "right" });
   await expect(menu).toHaveAccessibleName("Site review");
   await expect(item("Delete event")).toBeEnabled();
@@ -452,6 +461,11 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await item("Open event").click();
   await expect(title).toHaveValue("Festival");
   await expect(title).toBeFocused();
+  await week.click({ button: "right" });
+  await page.keyboard.press("Escape");
+  await expect(week).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(title).toHaveValue("Festival");
   await week.click({ button: "right" });
   await page.keyboard.press("Delete");
   await expect(title).toHaveValue("Festival");
