@@ -30,3 +30,7 @@ Give the group a consistent width independent of the selected name. At the narro
 ## Checks
 
 The web build, typecheck, lint, 307 focused unit tests and all nine Calendar and Spaces end-to-end cases passed. Inspected Electron screenshots of Mail and Calendar in light and dark, English and Spanish, with the sidebar and the compact inspector at 980 px. The macOS window controls and switch center at y = 26 px. The design source check exposed an existing guest placeholder using a different ink, corrected separately. The repository localization scan also flags the existing two site catalogs and twenty demo appointment titles.
+
+The separate add-from-email end-to-end case also passed. An Electron sweep of every whole switch width from 108 to 136 px found no clipping of Calendario in the six built-in styles.
+
+The Calendar rating on e19a9b4a8 did not pass. Across five screens, 311 scores were below 9. Claude's weekly limit left five reports missing. The Lumen and Relief reviews preferred less emphasis on the active switch. After looking at the small-window shots, we kept the label and contrasting fill to make the current view immediately identifiable. The selected segment is 28 px high like Today. The other findings concern the wider Calendar experience, including event readability and focus restoration.
