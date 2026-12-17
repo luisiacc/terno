@@ -126,6 +126,6 @@ export async function seedDemoCalendar(b: BackendCore): Promise<void> {
     const { skipped } = await calendar.importIcs(local.id, ics);
     if (skipped) throw new Error(`Demo calendar skipped ${skipped} events`);
   }
-  await store.settings.set(KEY, 2);
   await seedGoogleExamples(b, accounts, seed);
+  await store.settings.set(KEY, 2);
 }

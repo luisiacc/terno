@@ -2,6 +2,8 @@
 // a day and minutes, a start moved keeping the length, All day turned on or off, and the choices Repeat and Alert offer.
 // Times are edited as written: on the event's own zone's clock.
 
+import { firstRepeatDay } from "@terno/calendar/recurrence";
+import { formatDate, parseDate } from "@terno/calendar/wall";
 import { instantOfTime, zonedAt } from "@terno/calendar/zoned";
 import type { CalendarEventDraft, CalendarRepeat, CalendarTime } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -97,6 +99,8 @@ export function allDayToggled(draft: Pick<CalendarEventDraft, "start" | "end">, 
 
 /** The zone an event's times are written in, when it isn't this device's (named under them). */
 export const otherZone = (draft: Pick<CalendarEventDraft, "start">, deviceZone: string): string | null => (draft.start.kind === "zoned" && draft.start.zone !== deviceZone ? draft.start.zone : null);
+
+export const firstRepeatDate = (date: string, rule: CalendarRepeat) => formatDate(firstRepeatDay(parseDate(date)!, rule));
 
 export type RepeatChoice = "never" | CalendarRepeat["freq"] | "custom";
 

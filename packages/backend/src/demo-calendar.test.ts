@@ -204,3 +204,17 @@ it("simulates three Gmail calendars offline, keeps one Terno calendar and never 
   expect((await next.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(3);
   expect((await month(next)).some((e) => e.title === deleted.title)).toBe(false);
 });
+
+it("an interruption before Google samples are written keeps the first demo week's anchor", async () => {
+  const { b } = await profile();
+  const set = b.store.settings.set.bind(b.store.settings);
+  const fail = vi.spyOn(b.store.settings, "set").mockImplementation(async (key, value) => {
+    if (key === "demo.calendar.google") throw new Error("interrupted");
+    return set(key, value);
+  });
+  await expect(seedDemoCalendar(b)).rejects.toThrow("interrupted");
+  fail.mockRestore();
+  vi.spyOn(b, "now").mockReturnValue(now + 14 * 86400000);
+  await seedDemoCalendar(b);
+  expect((await month(b)).some((e) => e.title === "Product workshop" && e.startMs < now)).toBe(true);
+});

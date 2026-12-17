@@ -1078,3 +1078,46 @@ it("delivers a reminder four weeks before the event without a tight wake loop", 
   expect(handoff.alerts).toHaveLength(1);
   expect(handoff.alerts[0]).toMatchObject({ at: NOW + H });
 });
+
+it("a series rename from an exception keeps the master's privacy and reminders", async () => {
+  const t = await setup();
+  const draft = await t.draft({ repeat: { freq: "daily", interval: 1 }, visibility: "private", alerts: [30], emailAlerts: [60] });
+  t.backend.calendar.simulateGoogleCalendars([draft.calendarId]);
+  const master = await t.save({ draft });
+  const first = (await t.range(NOW, NOW + 5 * DAY))[0]!;
+  const special = { ...draft, visibility: "public" as const, alerts: [15], emailAlerts: [20] };
+  const exception = await t.save({ id: master.id, occurrenceKey: first.occurrenceKey, scope: "this", draft: special });
+  await t.save({ id: exception.id, scope: "all", draft: { ...special, title: "Renamed" } });
+  expect(await t.client.call("calendar.event", { id: master.id })).toMatchObject({ title: "Renamed", visibility: "private", alerts: [30], emailAlerts: [60] });
+});
+
+it("keeps email reminders when moving between simulated Google calendars", async () => {
+  const t = await setup({ kinds: ["imap", "imap"] });
+  const calendars = (await t.client.call("calendar.state", {})).calendars;
+  t.backend.calendar.simulateGoogleCalendars(calendars.map((c) => c.id));
+  const draft = await t.draft({ alerts: [10], emailAlerts: [60] });
+  const e = await t.save({ draft });
+  const moved = await t.save({ id: e.id, draft: { ...draft, calendarId: calendars[1]!.id } });
+  expect(moved).toMatchObject({ alerts: [10], emailAlerts: [60] });
+});
+
+it("starts on the first matching day when setting weekly or monthly patterns", async () => {
+  const t = await setup();
+  const mondays = await t.save({ draft: await t.draft({ repeat: { freq: "weekly", interval: 1, weekdays: [1], count: 3 } }) });
+  expect(mondays.start).toMatchObject({ local: "2027-01-11T09:00:00" });
+  expect((await t.range(NOW, NOW + 30 * DAY)).map((e) => new Date(e.startMs).getUTCDay())).toEqual([1, 1, 1]);
+  const last = await t.save({ draft: await t.draft({ repeat: { freq: "monthly", interval: 1, monthly: { week: -1, weekday: 2 } } }) });
+  expect(last.start).toMatchObject({ local: "2027-01-26T09:00:00" });
+});
+
+it("a change of time zone preserves the inclusive last day of a series", async () => {
+  const t = await setup();
+  const inZone = (zone: string) => t.draft({
+    start: { kind: "zoned", local: "2027-01-05T10:00", zone },
+    end: { kind: "zoned", local: "2027-01-05T11:00", zone },
+    repeat: { freq: "daily", interval: 1, until: "2027-01-10" },
+  });
+  const e = await t.save({ draft: await inZone("Asia/Tokyo") });
+  await t.save({ id: e.id, scope: "all", draft: await inZone("America/New_York") });
+  expect(await t.range(NOW, NOW + 10 * DAY)).toHaveLength(6);
+});
