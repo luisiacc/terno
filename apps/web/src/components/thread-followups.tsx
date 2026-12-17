@@ -6,7 +6,8 @@ import { Popover, PopoverContent } from "@terno/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { ArrowRight, CalendarClock, ChevronDown, Clock } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { focusReader } from "~/lib/pane-focus";
 import { useOpenedByKey } from "~/lib/input-way";
 import { followupsOffered } from "~/lib/ai";
 import { useCanDraft } from "~/lib/ai-draft-state";
@@ -69,6 +70,13 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
   const target = [arrived === "notice" ? row.arrivedHint : null, row.movedBy, row.messageId].find((id) => id != null && messages.some((m) => m.id === id)) ?? row.messageId;
   const source = messageSource(messages, target, mine);
   const laterRef = useRef<HTMLButtonElement>(null);
+  // Later can put the wait out of view. Keep focus in the conversation if the trigger still owns it.
+  useLayoutEffect(() => {
+    const button = laterRef.current;
+    return () => {
+      if (button && button === document.activeElement) focusReader(button.closest("[data-testid=reader]"));
+    };
+  }, []);
   // its own moment starts where the reminder's own picker does (plan 87): the next sensible moment, never one already past
   const [picking, setPicking] = useState(false);
   // plan 460: "Pick date & time…" chosen by Enter opens its picker at once
@@ -182,26 +190,25 @@ function readerFollowups(rows: readonly FollowupRow[] | undefined, list: boolean
 }
 
 export interface FollowupCards {
-  shown: readonly FollowupRow[] | undefined;
+  tip: FollowupRow | undefined;
   waits: readonly FollowupRow[];
 }
 
-/**
- * The conversation's follow-ups the reader may show (`shown`: none while they're off for its account, or it's in Trash or
- * Spam), and the ones with a card of their own here (`waits`): a wait, and (plan 280) what's owed to you. Plan 296: the
- * reader's count reads the same, resolved once in `Thread`.
- */
+/** The reader's cards and header count share one selection. Only a fresh, visible follow-up can supply the tip. */
 export function useFollowupCards(detail: ThreadDetail): FollowupCards {
   const enabled = useApp((s) => followupsOffered(s, detail.thread.accountId));
   const rows = useFollowups((s) => s.byThread.get(detail.thread.id));
   const list = useApp((s) => s.followups);
   const active = enabled && !detail.thread.inTrash && !detail.thread.inSpam ? rows : undefined;
-  const [tick, wake] = useReducer((n: number) => n + 1, 0);
-  const { shown, next } = useMemo(() => readerFollowups(active, list, Date.now()), [active, list, tick]);
+  // A new snapshot (including Undo) needs its own reading, even if the old wait never woke.
+  const [clock, setClock] = useState(() => ({ rows: active, now: Date.now() }));
+  if (clock.rows !== active) setClock({ rows: active, now: Date.now() });
+  const { shown, next } = readerFollowups(active, list, clock.now);
 
   // A conversation can stay open across the boundary, even with its cards collapsed. Later can be months away.
   useEffect(() => {
     if (next === Infinity) return;
+    const wake = () => setClock({ rows: active, now: Date.now() });
     const timer = setTimeout(wake, Math.min(2 ** 31 - 1, Math.max(0, next - Date.now())));
     window.addEventListener("focus", wake);
     document.addEventListener("visibilitychange", wake);
@@ -210,8 +217,8 @@ export function useFollowupCards(detail: ThreadDetail): FollowupCards {
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [next, tick]);
-  return { shown, waits: shown?.filter((r) => r.kind === "awaiting" || r.kind === "theirs") ?? NO_ROWS };
+  }, [next, active, clock]);
+  return { tip: shown?.find((r) => !r.fromScan), waits: shown?.filter((r) => r.kind === "awaiting" || r.kind === "theirs") ?? NO_ROWS };
 }
 
 /**
@@ -220,13 +227,13 @@ export function useFollowupCards(detail: ThreadDetail): FollowupCards {
  * nudge (waiting on their reply) isn't a task, and keeps its card here.
  */
 export default function ThreadFollowups({ detail, cards }: { detail: ThreadDetail; cards: FollowupCards }) {
-  const { shown, waits } = cards;
+  const { waits } = cards;
   const tipFor = usePendingTip("followups-first");
-  const fresh = shown?.some((r) => !r.fromScan);
+  const fresh = cards.tip !== undefined;
   useEffect(() => {
     if (fresh) offerTip("followups-first", detail.thread.id);
   }, [fresh, detail.thread.id]);
-  const tip = tipFor === detail.thread.id ? shown?.[0] : undefined;
+  const tip = tipFor === detail.thread.id ? cards.tip : undefined;
   if (!waits.length && !tip) return null;
   return (
     // no hairline of its own: the message's divider under it would make two

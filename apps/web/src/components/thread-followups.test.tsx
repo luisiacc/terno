@@ -43,7 +43,7 @@ it("reveals each wait at the same local time the previous day, leaving both kind
   const mine = { ...wait(3, 15), kind: "promise" } as const;
   const theirs = { ...wait(4, 15), kind: "theirs" } as const;
   snapshot(second, first, mine, theirs);
-  expect(cards.shown).toEqual([mine, theirs]);
+  expect(cards.tip).toBe(mine);
   expect(cards.waits).toEqual([theirs]);
   expect(vi.getTimerCount()).toBe(1);
   act(() => { vi.advanceTimersByTime(1); });
@@ -80,4 +80,12 @@ it("rechecks a far-off wait on return, and only shows it early in Follow-ups", (
   act(() => { window.dispatchEvent(new Event("focus")); });
   expect(cards.waits).toEqual([later]);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("an earlier scanned promise never supplies the tip for a newly visible reply wait", () => {
+  const reply = wait(1, 8);
+  snapshot({ ...wait(2, 7), kind: "promise", fromScan: true }, reply);
+  expect(cards.tip).toBeUndefined();
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(cards.tip).toBe(reply);
 });

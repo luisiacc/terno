@@ -234,6 +234,29 @@ test.describe("follow-ups (plan 142)", () => {
       await page.getByTestId("followup-go").click();
       await expect.poll(() => mine.evaluate(ring)).toBe('""');
 
+      await scenario("a collapsed reader updates its count when a wait reaches the day before", async () => {
+        const toggle = page.getByTestId("followups-toggle");
+        await toggle.click();
+        await page.locator(`[data-testid=thread-row][data-thread-id="${early}"]`).click();
+        await expect(page.getByTestId("reader-subject")).toHaveText("Dates for the trip");
+        await expect(toggle).toHaveCount(0);
+        await page.clock.setFixedTime(new Date(E2E_NOW + 4 * 86_400_000));
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(toggle).toHaveText("Show follow-ups (1)");
+        await expect(page.getByTestId("thread-followups")).toHaveCount(0);
+        await toggle.click();
+        await expect(page.getByTestId("followup-nudge")).toBeVisible();
+      });
+
+      await scenario("Later beyond tomorrow returns focus to the reader as the wait disappears", async () => {
+        await page.getByTestId("followup-later").press("Enter");
+        await page.getByTestId("followup-later-pick").press("Enter");
+        await page.getByTestId("followup-later-in-count").press("5");
+        await page.getByTestId("followup-later-set").press("Enter");
+        await expect(page.getByTestId("followups-toggle")).toHaveCount(0);
+        await expect(page.getByTestId("reader")).toBeFocused();
+      });
+
       await scenario("Follow-ups still lets you manage the upcoming wait early", async () => {
         await page.keyboard.press("ControlOrMeta+k");
         await page.getByTestId("palette-input").fill("Follow-ups");
