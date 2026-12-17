@@ -23,7 +23,7 @@ vi.mock("~/rpc/connection", () => ({
   },
 }));
 
-const { deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendInvites, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
+const { calendarCommands, deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendInvites, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
 const { useApp } = await import("~/state/app");
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
@@ -57,6 +57,17 @@ beforeEach(() => {
 });
 
 describe("the inspector's saves (plan 475)", () => {
+  it("Delete cannot target a hidden drag save after the original button unmounts", async () => {
+    const remove = vi.fn(async () => ({ undo: "u" }));
+    fake.handlers["calendar.delete"] = remove;
+    const event = { ...view(7, "Moving"), invites: null };
+    useEditing.setState({ editing: {
+      event, draft: await draftOfView(event), recurring: false, occurrenceKey: null, fresh: false, session: 1, background: true,
+    } });
+    calendarCommands.delete();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it("an occurrence whose series isn't here (Outlook's) is changed on its own, without asking this one or all; one of a series here asks", async () => {
     const own = { ...view(7, "Daily"), recurrenceId: "20270301T090000Z", seriesId: null } as unknown as CalendarEventView;
     fake.handlers["calendar.event"] = async () => own;
