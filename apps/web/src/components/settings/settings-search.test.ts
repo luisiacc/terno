@@ -170,6 +170,23 @@ describe("the entries a search runs on", async () => {
     expect(findSettings(entries, "personal send as")[0]?.entry.key).toBe("account.sendAs:1");
   });
 
+  it("distinguishes adding mail from adding an alias and explains alias phrases in either locale", () => {
+    try {
+      for (const locale of ["en", "es"] as const) {
+        setLocale(locale, locale === "en" ? en : es);
+        const entries = findEntries(ctx, accounts, categories);
+        expect.soft(findSettings(entries, "add mail")[0]?.entry.data.id, locale).toBe("accounts.add");
+        for (const query of ["add alias", "Gmail aliases"]) {
+          const [result] = findSettings(entries, query);
+          expect(result?.entry.key, query).toBe("account.sendAs:1");
+          expect.soft(result?.reason, query).toEqual({ kind: "word", word: query });
+        }
+      }
+    } finally {
+      setLocale("en", en);
+    }
+  });
+
   it("plan 313: the default email app only where Terno can be one, found by mailto and email links in both languages", () => {
     const first = (c: typeof ctx, q: string) => findSettings(findEntries(c, accounts, []), q)[0]?.entry.data.id;
     expect(findEntries(ctx, accounts, []).some((e) => e.data.id === "general.defaultMail")).toBe(false);
