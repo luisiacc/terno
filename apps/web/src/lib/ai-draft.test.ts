@@ -440,6 +440,15 @@ describe("§10.4: binding and races", () => {
     expect(c.text).toBe("");
   });
 
+  it("Stop keeps the body when the streamed reply was for another sender", async () => {
+    const { key, c } = await writing();
+    delta(key, "From my other address");
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    editDraft(key, { sendAs: "other@example.test" });
+    store.stop(key);
+    expect(c.text).toBe("");
+  });
+
   it("plan 161, pass 3: Esc mid-stream stops and keeps what came, as a stopped write, before the form's collapse; Esc on the strip is the form's", async () => {
     const { key, c } = await writing();
     store.setInstruction(key, "");
@@ -1137,8 +1146,9 @@ describe("existing text, and what goes wrong", () => {
 });
 
 describe("§5.2: a sentence's decision", () => {
-  const asked = async (decision: unknown, o: { to?: string; fromAccountId?: number | null } = {}) => {
+  const asked = async (decision: unknown, o: { to?: string; fromAccountId?: number | null; sendAs?: string } = {}) => {
     const key = createDraft({ ...newFields(1), toText: o.to ?? "ana@example.test", ...(o.to === "" ? {} : {}) });
+    if (o.sendAs) editDraft(key, { accountId: 1, sendAs: o.sendAs });
     editor(key);
     await store.openRow({ key });
     store.setInstruction(key, "tell tom that this is just fine");
@@ -1166,6 +1176,13 @@ describe("§5.2: a sentence's decision", () => {
     await store.answer(key, "add");
     expect(useDrafts.getState().drafts[key]!.toText).toContain("tom@acme.test");
     expect(last("ai.compose").params.to).toEqual([{ name: "", email: "ana@example.test" }, { name: "Tom Reed", email: "tom@acme.test" }]);
+  });
+
+  it("a manually chosen alias wins over the last account to contact a recipient", async () => {
+    const sendAs = "desk@example.test";
+    const key = await asked({ kind: "route", route: { type: "fill-draft", to: tom } }, { fromAccountId: 2, sendAs });
+    expect(useDrafts.getState().drafts[key]).toMatchObject({ accountId: 1, sendAs });
+    expect(last("ai.compose").params).toMatchObject({ accountId: 1, sendAs });
   });
 
   it("a new message goes to them, from the account that last wrote to them", async () => {
@@ -1956,6 +1973,15 @@ describe("plan 163: ⌘J on what's written in the body", () => {
     expect(other.c.text).toBe("Hi Arjun, see you [day]");
     expect(session(other.key)!.phase).toBe("error");
     expect(session(other.key)!.strip).toBeNull();
+  });
+
+  it("Stop leaves completed fills untouched after switching sender", async () => {
+    const { key, c } = reply("Hi Arjun, see you [day] at [place]");
+    await store.act(key);
+    fill(key, 1, "Friday", true);
+    editDraft(key, { sendAs: "other@example.test" });
+    store.stop(key);
+    expect(c.text).toBe("Hi Arjun, see you [day] at [place]");
   });
 
   it("stopped part-way, the fills that finished go in and the rest stay as typed", async () => {

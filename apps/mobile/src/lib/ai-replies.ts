@@ -1,7 +1,7 @@
 import { localTimezone, waitsForReply } from "@terno/client/ai-write";
 import { autoRecipients } from "@terno/client/compose-fields";
 import type { RpcLike } from "@terno/client/rpc";
-import type { PreparedReply, ThreadDetail } from "@terno/core";
+import { sameSender, type PreparedReply, type ThreadDetail } from "@terno/core";
 
 /**
  * Plan 380 §4 (plan 144, plan 339; the web's lib/replies.ts): the reply prepared for a conversation the phone's reader
@@ -100,11 +100,12 @@ export class ReplyCard {
     if (this.closed) return;
     const newest = detail.messages.at(-1)?.id ?? null;
     this.latest = newest;
+    const senderChanged = this.last && !sameSender(this.last.c.sendAs, c.sendAs);
     this.last = { detail, c };
     if (this.reading) {
       // another message came in, or it no longer waits: what's shown answered the last one, and nothing starts again. A
       // draft saved here is the reply: one prepared beside it goes (Astra's review of plan 380 steps 3 and 4, 5)
-      if ((this.newest !== null && newest !== this.newest) || !waitsForReply(detail.thread, this.now()) || !c.offered || c.drafted === true) this.leave();
+      if (senderChanged || (this.newest !== null && newest !== this.newest) || !waitsForReply(detail.thread, this.now()) || !c.offered || c.drafted === true) this.leave();
       else this.bodyCame();
       return;
     }

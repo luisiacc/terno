@@ -50,6 +50,17 @@ describe("what a window shows of a prepared reply (plan 144)", () => {
     setApp({ devAi: null });
   });
 
+  it("a different default From takes down the prepared card, including its late events", async () => {
+    await opened();
+    const event = listeners.get("aiReply")!;
+    const ready = { threadId: 7, phase: "ready", row: { rowId: "r", state: "ready", body: "Hi" } };
+    event(ready);
+    expect(useReplies.getState().shown?.text).toBe("Hi");
+    setApp({ accounts: [{ id: 1, email: "me@x.test", sendAs: [{ name: "Team", email: "team@x.test", isDefault: true }] }] as never });
+    event(ready);
+    expect(useReplies.getState().shown).toBeNull();
+  });
+
   it("new mail during the stream ends it: the next word doesn't bring back what's out of date", async () => {
     await opened();
     const event = listeners.get("aiReply")!;

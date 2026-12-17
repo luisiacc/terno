@@ -353,8 +353,9 @@ describe("plan 462: the one button", () => {
     // nothing saved or recorded for a suggestion
     expect(s.methods()).not.toContain("writing.commitGeneration");
     // Shorter on the card rewrites the suggestion, still on the card
+    s.draft.edit({ sendAs: "desk@example.test" });
     s.write.refine("brief", on());
-    expect(composeCalls(s)[1]).toMatchObject({ previousDraft: "Hi Marta, Thursday at 10 works. I'll send the signed lease and my ID." });
+    expect(composeCalls(s)[1]).toMatchObject({ sendAs: "desk@example.test", previousDraft: "Hi Marta, Thursday at 10 works. I'll send the signed lease and my ID." });
     expect(s.write.state.into).toBe("suggestion");
     s.answer(done("Thursday at 10 works. Lease and ID coming."));
     await s.drain();

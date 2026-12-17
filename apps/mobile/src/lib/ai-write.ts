@@ -315,7 +315,7 @@ export class WriteSession {
           land: (done) => {
             if (!sameDraftSender(fields, this.draft.fields)) return this.set({ ...this.base(), suggestion: null, notice: t("aiDraft.senderChanged") });
             if (into === "suggestion") {
-              if (op.kind === "improve") this.suggestionFor = { bodyText: fields.bodyText, accountId: fields.accountId, sendAs: fields.sendAs };
+              this.suggestionFor = { bodyText: this.suggestionFor && op.kind === "refine" ? this.suggestionFor.bodyText : fields.bodyText, accountId: fields.accountId, sendAs: fields.sendAs };
               return this.set({ ...this.base(), suggestion: done.text, cutOff: done.cutOff });
             }
             if (!this.put(done.text, done.subject)) return this.fail(t("errors.ai.draftFailed"));

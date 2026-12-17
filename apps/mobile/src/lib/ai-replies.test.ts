@@ -94,6 +94,17 @@ describe("the reader's reply answers (plan 380 §4)", () => {
     expect(e.methods()).toEqual([]);
   });
 
+  it("withdraws a prepared reply on revocation and ignores its late events", async () => {
+    const c = card({ "ai.prepareReply": () => ({ status: "ready", row: row() }) });
+    c.card.shows(detail(), { ...ctx(), sendAs: "desk@example.test" });
+    await settle();
+    expect(c.card.state?.phase).toBe("ready");
+    c.card.shows(detail(), ctx());
+    c.emit("aiReply", { threadId: 7, phase: "ready", row: row() });
+    expect(c.card.state).toBeNull();
+    expect(c.methods()).toContain("ai.replyLeave");
+  });
+
   it("Reply opened by hand while it writes stops it (not dismissed); a ready one stays", async () => {
     const c = card({ "ai.prepareReply": () => ({ status: "started" }) });
     c.card.shows(detail(), ctx());

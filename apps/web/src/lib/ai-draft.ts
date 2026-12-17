@@ -927,7 +927,7 @@ function addRecipient(key: string, person: IntentPerson) {
 function useFrom(key: string, accountId: number | null) {
   const d = draftOf(key);
   const account = getApp().accounts.find((a) => a.id === accountId);
-  if (account && d && d.accountId !== account.id) editDraft(key, { accountId: account.id, sendAs: replySender(account) ?? null });
+  if (account && d && !d.senderChosen && d.accountId !== account.id) editDraft(key, { accountId: account.id, sendAs: replySender(account) ?? null });
 }
 
 export type AiAnswer = "forward" | "new" | "reply" | "add" | "justWrite";
@@ -1347,9 +1347,11 @@ export function stop(key: string) {
   const prior = s.run?.prior;
   const c = controllerFor(key);
   const fill = s.run?.spec.kind === "fill" ? s.run.spec.fill : undefined;
+  const current = draftOf(key);
+  const keep = s.run && current && sameDraftSender(s.run.binding, current);
   // plan 163: a first fill stopped: the gaps whose fill had finished are filled, the rest stay as typed
   if (fill && !fill.base && c && s.phase === "writing") {
-    const done = c.fillsSoFar(fill.run);
+    const done = keep ? c.fillsSoFar(fill.run) : [];
     if (done.some(Boolean)) {
       const result: Extract<AiComposeResult, { status: "done" }> = { status: "done", text: "", subject: null, stop: "end", used: emptyUsed(), checks: { specifics: [], placeholders: [] }, fills: done };
       if (commit(key, "replace", result, s.run!.spec, prior, false, { stopped: true })) return focusEditor(key);
@@ -1376,10 +1378,10 @@ export function stop(key: string) {
   const read = s.run?.read;
   const spec: RunSpec | undefined = read?.state === "instruction" ? { kind: "body", instruction: read.text } : s.run?.spec;
   // a whole answer waiting on the read: it goes in as it came, checks and all, below their words (Codex review 1)
-  if (read?.held && c && s.phase === "writing" && commit(key, "below", read.held, s.run!.spec, undefined, false)) return focusEditor(key);
+  if (keep && read?.held && c && s.phase === "writing" && commit(key, "below", read.held, s.run!.spec, undefined, false)) return focusEditor(key);
   const text = previewText(key).trim();
   // a rewrite keeps the text it rewrites where it is, and its own words aren't a draft: only a first write's are kept
-  if (spec && spec.kind !== "refine" && spec.kind !== "fill" && text && c && s.phase === "writing") {
+  if (keep && spec && spec.kind !== "refine" && spec.kind !== "fill" && text && c && s.phase === "writing") {
     // over the instruction it was written from, or an empty body; below the user's notes (or an image) as Insert puts
     // what came before a failure
     const result: Extract<AiComposeResult, { status: "done" }> = { status: "done", text, subject: null, stop: "end", used: emptyUsed(), checks: { specifics: [], placeholders: [] } };

@@ -1,5 +1,5 @@
 import { waitsForReply } from "@terno/client/ai-write";
-import { type PreparedReply, type ReplyAnswerOffer, type ThreadDetail } from "@terno/core";
+import { sameSender, type PreparedReply, type ReplyAnswerOffer, type ThreadDetail } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { repliesOffered } from "~/lib/ai";
@@ -141,6 +141,10 @@ export function installReplies(): void {
     if (s.selectedId !== prev.selectedId && reading !== null && s.selectedId !== reading) leave();
     // List's Back or Esc: the conversation isn't on screen any more, though it's still the one selected
     if (reading !== null && s.readerOpen !== prev.readerOpen && !readerShown()) leave();
+    if (reading !== null && s.accounts !== prev.accounts) {
+      const detail = useThreads.getState().details.get(reading);
+      if (detail && !sameSender(preparedSender(detail, prev.accounts), preparedSender(detail, s.accounts))) leave();
+    }
     // the switch went off: every window stops showing it
     if (repliesOffered(prev) && !repliesOffered(s)) leave();
   });
