@@ -1,7 +1,7 @@
-import { addVerifiedSenders } from "@terno/store";
+import { addVerifiedSenders, sameSchedule, senderOf } from "@terno/store";
 import type { ScheduledPut, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
 import { sameSender, addressKey } from "@terno/core";
-import { listAccounts } from "./repos";
+import { getAccount, listAccounts } from "./repos";
 import { ownAddresses } from "./facts";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -68,13 +68,18 @@ export function putScheduled(db: Db, row: ScheduledPut, cap: { count: number; by
   return db.tx(() => {
     const draft = db.get<{ generation: string | null; revision: number; thread_id: number | null; account_id: number; send_as: string | null }>("SELECT generation, revision, thread_id, account_id, send_as FROM drafts WHERE id = ?", row.draftId);
     if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || !sameSender(draft.send_as, row.sendAs)) return "stale";
+    if (row.sendAs) {
+      const account = getAccount(db, draft.account_id);
+      if (!account) return "stale";
+      senderOf(account, row.sendAs);
+    }
     const others = db.get<{ n: number; bytes: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(params_len), 0) AS bytes FROM scheduled_sends WHERE draft_id <> ?", row.draftId)!;
     if (others.n >= cap.count || others.bytes + row.paramsJson.length > cap.bytes) return "full";
     const had = db.get<Stored>("SELECT * FROM scheduled_sends WHERE draft_id = ?", row.draftId);
     const after = row.unlessReply && draft.thread_id !== null ? (db.get<{ at: number | null }>("SELECT MAX(date) AS at FROM messages INDEXED BY messages_thread WHERE thread_id = ? AND is_draft = 0 AND is_spam = 0", draft.thread_id)?.at ?? 0) : null;
     const afterId = after === null ? null : (db.get<{ id: number | null }>("SELECT MAX(id) AS id FROM messages")?.id ?? 0);
     // plan 435: a send shared as one kind (conditional or not) is never another: its cancel is kept and it's shared anew
-    const keep = !!had?.sync_id && (had.unless_after === null) === (after === null);
+    const keep = !row.sendAs && !!had?.sync_id && (had.unless_after === null) === (after === null);
     if (had?.sync_id && !keep) keepCancel(db, row.draftId);
     const shared = keep ? [had!.sync_id, (had!.sync_rev ?? 0) + 1, had!.message_id, had!.sync_acct, had!.minted_at, had!.pub_rev, had!.cancel_at] : [null, null, null, null, null, null, null];
     db.run(
@@ -143,13 +148,17 @@ export function settleScheduled(db: Db, draftId: number, syncId: string, outcome
   });
 }
 
-export function failScheduled(db: Db, draftId: number, sendAt: number, error: string, retryAt: number): boolean {
-  return db.run("UPDATE scheduled_sends SET error = ?, retry_at = ? WHERE draft_id = ? AND send_at = ?", error, retryAt, draftId, sendAt).changes > 0;
+export function failScheduled(db: Db, expected: ScheduledRow, error: string, retryAt: number): boolean {
+  return db.tx(() => {
+    if (!sameSchedule(getScheduled(db, expected.draftId), expected)) return false;
+    return db.run("UPDATE scheduled_sends SET error = ?, retry_at = ? WHERE draft_id = ?", error, retryAt, expected.draftId).changes > 0;
+  });
 }
 
 /** plan 371 (Astra's review 6): a shared one leaves its cancel for the server */
-export function deleteScheduled(db: Db, draftId: number): boolean {
+export function deleteScheduled(db: Db, draftId: number, expected?: ScheduledRow): boolean {
   return db.tx(() => {
+    if (expected && !sameSchedule(getScheduled(db, draftId), expected)) return false;
     keepCancel(db, draftId);
     return db.run("DELETE FROM scheduled_sends WHERE draft_id = ?", draftId).changes > 0;
   });
@@ -174,9 +183,9 @@ export function assertScheduledShare(db: Db, draftId: number | undefined, shared
   if (row?.sync_id && (shared?.sendId !== row.sync_id || row.cancel_at !== null)) throw new RpcError("STALE", L("errors.scheduledShared"), { reason: "shared" });
 }
 
-/** queueSend's fence: still scheduled for exactly this moment */
-export function stillScheduled(db: Db, draftId: number | undefined, sendAt: number): boolean {
-  return draftId !== undefined && db.get<{ send_at: number }>("SELECT send_at FROM scheduled_sends WHERE draft_id = ?", draftId)?.send_at === sendAt;
+/** queueSend's fence, in the same transaction that consumes the draft. */
+export function stillScheduled(db: Db, draftId: number | undefined, expected: ScheduledRow): boolean {
+  return draftId !== undefined && sameSchedule(getScheduled(db, draftId), expected);
 }
 
 /** what a look hands back at most (the app looks for the first real reply among them), and the rows it reads per thread */

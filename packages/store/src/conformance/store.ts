@@ -2376,6 +2376,10 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         const cap = { count: 10, bytes: 1000 };
         expect(await store.scheduled.put(row, cap)).toBe("stale");
         expect(await store.scheduled.put({ ...row, sendAs: alias.email, accountId: accountId + 1 }, cap)).toBe("stale");
+        await store.accounts.update(accountId, { sendAs: [] });
+        await expect(store.scheduled.put({ ...row, sendAs: alias.email }, cap)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        expect(await store.scheduled.get(d.id)).toBeNull();
+        await store.accounts.update(accountId, { sendAs: [alias] });
         expect(await store.scheduled.put({ ...row, sendAs: alias.email.toUpperCase() }, cap)).toBe("ok");
         expect(await store.scheduled.share(d.id, { syncId: "old", acct: "test", syncRev: 1, messageId: "old@example.test", mintedAt: NOW })).toBe(false);
         const send = { ...fields, draftId: d.id, draftGeneration: d.generation!, draftRevision: d.revision, recordReply: true, now: NOW + 1000 };

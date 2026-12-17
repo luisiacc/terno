@@ -109,7 +109,8 @@ export function defineSharedSendsConformance(fresh: () => Promise<MailStore>, re
       const d = (await store.drafts.save({ accountId: a, to: [ANA], cc: [], subject: "Lunch", bodyText: "Friday?" }, NOW))!;
       await store.scheduled.put({ draftId: d.id, generation: d.generation ?? "", revision: d.revision, sendAt: NOW, setAt: NOW, paramsJson: "{}" }, CAP);
       await store.scheduled.share(d.id, shareAs(1, "own@friends.com"));
-      const go = () => send(store, a, { draftId: d.id, draftGeneration: d.generation, draftRevision: d.revision, scheduledAt: NOW, shared: { sendId: SEND }, messageId: "own@friends.com" });
+      const scheduled = (await store.scheduled.get(d.id))!;
+      const go = () => send(store, a, { draftId: d.id, draftGeneration: d.generation, draftRevision: d.revision, scheduled, shared: { sendId: SEND }, messageId: "own@friends.com" });
       await expect(go()).rejects.toMatchObject({ code: "STALE", details: { reason: "unscheduled" } });
       await store.sharedSends.reports.begin({ sendId: SEND, acct: ACCT, accountId: a, revision: 1, attempt: "x", at: NOW });
       const q = await go();
@@ -157,7 +158,7 @@ export function defineSharedSendsConformance(fresh: () => Promise<MailStore>, re
       const d = await scheduledShared(store, a);
       const plain = { draftId: d.id, draftGeneration: d.generation, draftRevision: d.revision };
       await expect(send(store, a, plain)).rejects.toMatchObject({ code: "STALE", details: { reason: "shared" } });
-      await expect(send(store, a, { ...plain, scheduledAt: NOW + HOUR })).rejects.toMatchObject({ code: "STALE", details: { reason: "shared" } });
+      await expect(send(store, a, { ...plain, scheduled: (await store.scheduled.get(d.id))! })).rejects.toMatchObject({ code: "STALE", details: { reason: "shared" } });
       await store.sharedSends.reports.begin({ sendId: "BBBBBBBBBBBBBBBBBBBBBB", acct: ACCT, accountId: a, revision: 1, attempt: "y", at: NOW });
       await expect(send(store, a, { ...plain, shared: { sendId: "BBBBBBBBBBBBBBBBBBBBBB" } })).rejects.toMatchObject({ code: "STALE", details: { reason: "shared" } });
       await store.sharedSends.reports.begin({ sendId: SEND, acct: ACCT, accountId: a, revision: 1, attempt: "x", at: NOW });
@@ -224,7 +225,7 @@ export function defineSharedSendsConformance(fresh: () => Promise<MailStore>, re
       expect(await store.sharedSends.cancels.list()).toEqual([]);
       // sent under its claim: no cancel
       await store.sharedSends.reports.begin({ sendId: SEND, acct: ACCT, accountId: a, revision: 1, attempt: "x", at: NOW });
-      await send(store, a, { draftId: kept.id, draftGeneration: kept.generation, draftRevision: kept.revision, scheduledAt: NOW + HOUR, shared: { sendId: SEND }, messageId: "own@friends.com" });
+      await send(store, a, { draftId: kept.id, draftGeneration: kept.generation, draftRevision: kept.revision, scheduled: (await store.scheduled.get(kept.id))!, shared: { sendId: SEND }, messageId: "own@friends.com" });
       expect(await store.scheduled.get(kept.id)).toBeNull();
       expect(await store.sharedSends.cancels.list()).toEqual([]);
       // taken back to send alone: none

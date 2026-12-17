@@ -1204,7 +1204,7 @@ export class SqlMailStore implements MailStore {
         // a draft is sent once: sending deletes it, so a second send of the same draft finds nothing
         const draft = p.draftId === undefined ? undefined : this.db.get<{ account_id: number; revision: number; generation: string; send_as: string | null; attachments_json: string; reply_context_json: string | null; in_reply_to_message_id: number | null; mode: string; subject: string; handoff_json: string | null }>("SELECT account_id, revision, generation, send_as, attachments_json, reply_context_json, in_reply_to_message_id, mode, subject, handoff_json FROM drafts WHERE id = ?", p.draftId);
         if (p.draftId !== undefined && (!draft || (draft.generation ?? "") !== (p.draftGeneration ?? ""))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
-        if (p.scheduledAt !== undefined && !stillScheduled(this.db, p.draftId, p.scheduledAt)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
+        if (p.scheduled !== undefined && !stillScheduled(this.db, p.draftId, p.scheduled)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
         if (p.forward && !forwardSendOpen(this.db, p.forward)) throw new RpcError("STALE", L("errors.forwardGone"), { reason: "forwardGone" });
         // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
         assertScheduledShare(this.db, p.draftId, p.shared);
@@ -1873,8 +1873,8 @@ export class SqlMailStore implements MailStore {
     get: async (draftId) => getScheduled(this.db, draftId),
     put: async (row, cap) => putScheduled(this.db, row, cap),
     reschedule: async (draftId, sendAt) => rescheduleScheduled(this.db, draftId, sendAt),
-    fail: async (draftId, sendAt, error, retryAt) => failScheduled(this.db, draftId, sendAt, error, retryAt),
-    delete: async (draftId) => deleteScheduled(this.db, draftId),
+    fail: async (expected, error, retryAt) => failScheduled(this.db, expected, error, retryAt),
+    delete: async (draftId, expected) => deleteScheduled(this.db, draftId, expected),
     share: async (draftId, shared) => shareScheduled(this.db, draftId, shared),
     published: async (draftId, syncId, revision) => publishedScheduled(this.db, draftId, syncId, revision),
     cancelLater: async (draftId, syncId, at) => cancelLaterScheduled(this.db, draftId, syncId, at),

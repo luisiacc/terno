@@ -216,8 +216,8 @@ export interface SendCommand {
   attachments?: import("@terno/core").AttachmentRef[];
   /** explicit user replies feed learned filters; agents' don't */
   recordReply: boolean;
-  /** plan 94: a scheduled send: only while the draft is still scheduled for exactly this moment (STALE "unscheduled" otherwise) */
-  scheduledAt?: number;
+  /** plan 94: a scheduled send: only while this schedule is current (STALE "unscheduled" otherwise) */
+  scheduled?: ScheduledRow;
   /** plan 116: one send of a claimed forward: only while that send isn't queued yet (STALE "forwardGone" otherwise) */
   forward?: { id: number; chunk: number };
   /** plan 371 revision 5: the Message-ID minted when it was scheduled, so every device sends the same message (`MESSAGE_ID_RE`) */
@@ -859,10 +859,10 @@ export interface MailStore {
     put(row: import("./types").ScheduledPut, cap: { count: number; bytes: number }): Promise<"ok" | "full" | "stale">;
     /** a new moment; a failure noted before is forgotten */
     reschedule(draftId: number, sendAt: number): Promise<boolean>;
-    /** it couldn't go yet: why, and when to try again (only if still scheduled for `sendAt`) */
-    fail(draftId: number, sendAt: number, error: string, retryAt: number): Promise<boolean>;
+    /** it couldn't go yet: why, and when to try again (only for the schedule that was tried) */
+    fail(expected: ScheduledRow, error: string, retryAt: number): Promise<boolean>;
     /** plan 371 (Astra's review 6): a shared one leaves a cancel for the server (`sharedSends.cancels`), in the same transaction */
-    delete(draftId: number): Promise<boolean>;
+    delete(draftId: number, expected?: ScheduledRow): Promise<boolean>;
     /**
      * plan 371: the send shared with the account's other devices (its sync id, revision, Message-ID, Terno account and
      * when its id was minted), or local again (null: every shared column cleared); false: it isn't scheduled. A new

@@ -1,10 +1,10 @@
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { sameSender, addressKey } from "@terno/core";
-import { addVerifiedSenders } from "@terno/store";
+import { addVerifiedSenders, sameSchedule, senderOf } from "@terno/store";
 import type { ScheduledPut, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
 import { own } from "./followups";
-import { listAccounts, T, type Ctx, type R } from "./mail";
+import { getAccount, listAccounts, T, type Ctx, type R } from "./mail";
 
 /** Plan 94: drafts scheduled to send, like SQL's `scheduled_sends` (packages/db/src/scheduled.ts). */
 
@@ -37,6 +37,11 @@ export function getScheduled(c: Ctx, draftId: number): ScheduledRow | null {
 export function putScheduled(c: Ctx, row: ScheduledPut, cap: { count: number; bytes: number }): "ok" | "full" | "stale" {
   const draft = T(c, "drafts").get(row.draftId);
   if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || !sameSender(draft.send_as, row.sendAs)) return "stale";
+  if (row.sendAs) {
+    const account = getAccount(c, draft.account_id);
+    if (!account) return "stale";
+    senderOf(account, row.sendAs);
+  }
   const table = T(c, "scheduled_sends");
   let count = 0, bytes = 0;
   for (const r of table.all()) if (r.draft_id !== row.draftId) { count++; bytes += r.params_len as number; }
@@ -45,7 +50,7 @@ export function putScheduled(c: Ctx, row: ScheduledPut, cap: { count: number; by
   const unless_after = row.unlessReply && draft.thread_id != null ? newest(c, draft.thread_id as number) : null;
   const unless_id = unless_after === null ? null : T(c, "messages").highestKey();
   // plan 435: as SQL's, a send shared as one kind (conditional or not) is never another
-  const keep = !!had?.sync_id && ((had.unless_after ?? null) === null) === (unless_after === null);
+  const keep = !row.sendAs && !!had?.sync_id && ((had.unless_after ?? null) === null) === (unless_after === null);
   if (had?.sync_id && !keep) keepCancel(c, row.draftId);
   const shared = keep && had
     ? { sync_id: had.sync_id, sync_rev: (had.sync_rev ?? 0) + 1, message_id: had.message_id ?? null, sync_acct: had.sync_acct ?? null, minted_at: had.minted_at ?? null, pub_rev: had.pub_rev ?? null, cancel_at: had.cancel_at ?? null }
@@ -107,16 +112,17 @@ export function settleScheduled(c: Ctx, draftId: number, syncId: string, outcome
   return true;
 }
 
-export function failScheduled(c: Ctx, draftId: number, sendAt: number, error: string, retryAt: number): boolean {
+export function failScheduled(c: Ctx, expected: ScheduledRow, error: string, retryAt: number): boolean {
   const table = T(c, "scheduled_sends");
-  const r = table.get(draftId);
-  if (!r || r.send_at !== sendAt) return false;
+  const r = table.get(expected.draftId);
+  if (!r || !sameSchedule(toRow(r), expected)) return false;
   table.update(r, { error, retry_at: retryAt });
   return true;
 }
 
 /** as SQL's: a shared one leaves its cancel for the server (Astra's review 6) */
-export function deleteScheduled(c: Ctx, draftId: number): boolean {
+export function deleteScheduled(c: Ctx, draftId: number, expected?: ScheduledRow): boolean {
+  if (expected && !sameSchedule(getScheduled(c, draftId), expected)) return false;
   keepCancel(c, draftId);
   return T(c, "scheduled_sends").delete(draftId) !== undefined;
 }
@@ -134,9 +140,9 @@ export function assertScheduledShare(c: Ctx, draftId: number | undefined, shared
   if (r?.sync_id && (shared?.sendId !== r.sync_id || (r.cancel_at ?? null) !== null)) throw new RpcError("STALE", L("errors.scheduledShared"), { reason: "shared" });
 }
 
-/** queueSend's fence: still scheduled for exactly this moment */
-export function stillScheduled(c: Ctx, draftId: number | undefined, sendAt: number): boolean {
-  return draftId !== undefined && T(c, "scheduled_sends").get(draftId)?.send_at === sendAt;
+/** queueSend's fence, in the same transaction that consumes the draft. */
+export function stillScheduled(c: Ctx, draftId: number | undefined, expected: ScheduledRow): boolean {
+  return draftId !== undefined && sameSchedule(getScheduled(c, draftId), expected);
 }
 
 /** plan 435: the newest date a conversation holds (drafts and Spam aside); 0 with none */

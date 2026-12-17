@@ -481,6 +481,13 @@ export interface ScheduledRow {
   unlessId: number | null;
 }
 
+/** A schedule can be replaced under the same draft and time while its send is being prepared. */
+export function sameSchedule(current: ScheduledRow | null, expected: ScheduledRow): boolean {
+  return current !== null && current.draftId === expected.draftId && current.sendAt === expected.sendAt && current.setAt === expected.setAt &&
+    current.paramsJson === expected.paramsJson && current.syncId === expected.syncId && current.syncRev === expected.syncRev &&
+    current.cancelAt === expected.cancelAt && current.unlessAfter === expected.unlessAfter && current.unlessId === expected.unlessId;
+}
+
 /**
  * Plan 94: what scheduling a draft writes (only the draft as it was prepared: its generation and revision). Plan 435:
  * `unlessReply`, it goes only if nobody replies (the store keeps the line, its conversation's newest date now).

@@ -883,8 +883,8 @@ export class BackendCore {
       store: this.store,
       now: () => this.now(),
       emit: (snapshot) => this.server.emit("scheduled", snapshot),
-      send: async ({ scheduledAt, shared, messageId: rfc, ...p }) => {
-        const { threadId, messageId } = await this.queueComposeSend(p, { renderer: true, scheduledAt, ...(shared && rfc && { shared, messageId: rfc }) });
+      send: async ({ scheduled, shared, messageId: rfc, ...p }) => {
+        const { threadId, messageId } = await this.queueComposeSend(p, { renderer: true, scheduled, ...(shared && rfc && { shared, messageId: rfc }) });
         return { threadId, messageId };
       },
       sent: (info) => this.server.emit("scheduledSent", info, { origins: ["renderer", "dev"] }),
@@ -2299,7 +2299,7 @@ export class BackendCore {
     return assertGmailSendable(this.store, accountId, attachments, () => this.yieldTurn());
   }
 
-  async queueComposeSend(p: ComposeSendParams, o: { renderer: boolean; scheduledAt?: number; /** plan 371: a shared send, under this Mac's claim */ shared?: { sendId: string; revision?: number }; messageId?: string; threading?: import("@terno/store").SendThreading }): Promise<{ opId: string; threadId: number; messageId: number }> {
+  async queueComposeSend(p: ComposeSendParams, o: { renderer: boolean; scheduled?: import("@terno/store").ScheduledRow; /** plan 371: a shared send, under this Mac's claim */ shared?: { sendId: string; revision?: number }; messageId?: string; threading?: import("@terno/store").SendThreading }): Promise<{ opId: string; threadId: number; messageId: number }> {
     // plan 392: somebody in To, Cc or Bcc (the schema says so too; a scheduled row is parsed again at its time)
     if (!hasRecipient(p)) throw new RpcError("BAD_REQUEST", L("compose.noRecipient"));
     // plan 293 (CASA 5.2.1): never queue for Gmail what Gmail won't send (a send now, Undo Send's fallback, a scheduled send's turn)
@@ -2320,7 +2320,7 @@ export class BackendCore {
       draftGeneration: p.draftGeneration,
       attachments: p.attachments,
       recordReply: o.renderer,
-      ...(o.scheduledAt !== undefined && { scheduledAt: o.scheduledAt }),
+      ...(o.scheduled !== undefined && { scheduled: o.scheduled }),
       ...(o.shared && { shared: o.shared }),
       ...(o.messageId !== undefined && { messageId: o.messageId }),
       ...(o.threading && { threading: o.threading }),

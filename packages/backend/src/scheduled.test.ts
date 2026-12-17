@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createMemoryTransportPair, RpcClient, type ScheduledSnapshot } from "@terno/core/rpc";
+import { createMemoryTransportPair, RpcClient, RpcError, type ScheduledSnapshot } from "@terno/core/rpc";
 import { SCHEDULED_BYTES_MAX, SCHEDULED_MAX, UNDO_SEND_DEFAULT } from "@terno/core";
 
 const UNDO_SEND_MS = UNDO_SEND_DEFAULT * 1000;
@@ -203,7 +203,7 @@ describe("scheduled sends (plan 94)", () => {
       await settle();
       clock.now += UNDO_SEND_MS;
       // what starting up does, with nothing of the hold in memory (a new ScheduledSends over the same store)
-      const restarted = new ScheduledSends({ store: backend.store, now: () => clock.now, emit: () => {}, send: (p) => backend.queueComposeSend(p, { renderer: true, scheduledAt: p.scheduledAt }), sent: () => {}, draftsBack: () => {}, mailCheckedAt: () => null, checkMail: () => {}, log: () => {} });
+      const restarted = new ScheduledSends({ store: backend.store, now: () => clock.now, emit: () => {}, send: (p) => backend.queueComposeSend(p, { renderer: true, scheduled: p.scheduled }), sent: () => {}, draftsBack: () => {}, mailCheckedAt: () => null, checkMail: () => {}, log: () => {} });
       await restarted.refresh();
       await restarted.refresh();
       await backend.scheduled.refresh();
@@ -325,6 +325,21 @@ describe("scheduled sends (plan 94)", () => {
     expect(await sends()).toEqual([]);
     expect((await client.call("drafts.list", {})).map((x) => x.id)).toEqual([d.id]);
     expect((await client.call("scheduled.list", {})).failed).toEqual([]);
+  });
+
+  it.each([true, false])("a late failure cannot cancel or delay a same-time replacement (permanent: %s)", async (permanent) => {
+    const { backend, draft, schedule, advance } = await setup();
+    const d = await draft();
+    await schedule(d, NOW + HOUR);
+    await settle();
+    vi.spyOn(backend.store.compose, "queueSend").mockImplementationOnce(async () => {
+      const db = sqlDb(backend.store);
+      db.run("UPDATE scheduled_sends SET params_json = ? WHERE draft_id = ?", JSON.stringify({ sendAs: "new@example.com" }), d.id);
+      throw permanent ? new RpcError("STALE", "Changed", { reason: "draftRevision" }) : new Error("disk full");
+    });
+    await advance(HOUR);
+    expect(await backend.store.scheduled.get(d.id)).toMatchObject({ paramsJson: JSON.stringify({ sendAs: "new@example.com" }), error: null, retryAt: null });
+    expect(await backend.store.settings.get(FAILED_KEY, [])).toEqual([]);
   });
 
   it("a draft that changed or went is given back, and the failure is kept until it's seen", async () => {

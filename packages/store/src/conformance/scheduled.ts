@@ -79,22 +79,32 @@ export function defineScheduledConformance(fresh: () => Promise<MailStore>, reop
       const { store, draft } = await setup();
       const d = await draft("One");
       await store.scheduled.put(row(d, NOW), CAP);
-      expect(await store.scheduled.fail(d.id, NOW + 1, "nope", NOW + HOUR)).toBe(false);
-      expect(await store.scheduled.fail(d.id, NOW, "Sent folder full", NOW + HOUR)).toBe(true);
+      const tried = (await store.scheduled.get(d.id))!;
+      expect(await store.scheduled.fail({ ...tried, sendAt: NOW + 1 }, "nope", NOW + HOUR)).toBe(false);
+      expect(await store.scheduled.fail(tried, "Sent folder full", NOW + HOUR)).toBe(true);
       expect(await store.scheduled.list()).toMatchObject([{ draftId: d.id, sendAt: NOW, error: "Sent folder full", retryAt: NOW + HOUR }]);
       await store.scheduled.reschedule(d.id, NOW + 2 * HOUR);
       expect(await store.scheduled.list()).toMatchObject([{ draftId: d.id, sendAt: NOW + 2 * HOUR, error: null, retryAt: null }]);
     });
 
-    it("queueSend with scheduledAt sends only a draft still scheduled for that moment, and takes its row with the draft", async () => {
+    it("queueSend sends only the schedule it prepared, and takes its row with the draft", async () => {
       const { store, a, draft } = await setup();
       const d = await draft("One");
-      const send = (scheduledAt: number) => store.compose.queueSend({ accountId: a, to: [{ name: "Ana", email: "ana@friends.com" }], cc: [], bcc: [], subject: "One", bodyText: "hola", draftId: d.id, draftGeneration: d.generation, draftRevision: d.revision, recordReply: true, scheduledAt, now: NOW });
-      await expect(send(NOW)).rejects.toMatchObject({ code: "STALE", details: { reason: "unscheduled" } });
+      await store.scheduled.put(row(d, NOW), CAP);
+      const old = (await store.scheduled.get(d.id))!;
+      await store.scheduled.delete(d.id);
+      const send = (scheduled: typeof old) => store.compose.queueSend({ accountId: a, to: [{ name: "Ana", email: "ana@friends.com" }], cc: [], bcc: [], subject: "One", bodyText: "hola", draftId: d.id, draftGeneration: d.generation, draftRevision: d.revision, recordReply: true, scheduled, now: NOW });
+      await expect(send(old)).rejects.toMatchObject({ code: "STALE", details: { reason: "unscheduled" } });
       await store.scheduled.put(row(d, NOW + HOUR), CAP);
-      await expect(send(NOW)).rejects.toMatchObject({ code: "STALE", details: { reason: "unscheduled" } });
+      await expect(send(old)).rejects.toMatchObject({ code: "STALE", details: { reason: "unscheduled" } });
       expect((await store.drafts.list()).map((x) => x.id)).toEqual([d.id]);
-      await expect(send(NOW + HOUR)).resolves.toMatchObject({ opId: expect.any(String) });
+      const current = (await store.scheduled.get(d.id))!;
+      const replaced = { ...old, sendAt: current.sendAt, paramsJson: JSON.stringify({ sendAs: "old@example.test" }) };
+      await expect(send(replaced)).rejects.toMatchObject({ code: "STALE", details: { reason: "unscheduled" } });
+      expect(await store.scheduled.fail(replaced, "Old failure", NOW + HOUR)).toBe(false);
+      expect(await store.scheduled.delete(d.id, replaced)).toBe(false);
+      expect(await store.scheduled.get(d.id)).toEqual(current);
+      await expect(send(current)).resolves.toMatchObject({ opId: expect.any(String) });
       expect(await store.drafts.list()).toEqual([]);
       expect(await store.scheduled.list()).toEqual([]);
       expect(await store.scheduled.get(d.id)).toBeNull();

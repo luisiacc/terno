@@ -1899,7 +1899,7 @@ export class IdbMailStore implements MailStore {
         // a draft is sent once: sending deletes it, so a second send of the same draft finds nothing
         const draft = p.draftId === undefined ? undefined : T(this.c, "drafts").get(p.draftId);
         if (p.draftId !== undefined && (!draft || (draft.generation ?? "") !== (p.draftGeneration ?? ""))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
-        if (p.scheduledAt !== undefined && !stillScheduled(this.c, p.draftId, p.scheduledAt)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
+        if (p.scheduled !== undefined && !stillScheduled(this.c, p.draftId, p.scheduled)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
         if (p.forward && !forwardSendOpen(this.c, p.forward)) throw new RpcError("STALE", L("errors.forwardGone"), { reason: "forwardGone" });
         // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
         assertScheduledShare(this.c, p.draftId, p.shared);
@@ -2797,8 +2797,8 @@ export class IdbMailStore implements MailStore {
     // plan 435: a conditional one reads its conversation (late tables) for its lines
     put: (row, cap) => this.command(() => putScheduled(this.c, row, cap), { early: !row.unlessReply }),
     reschedule: (draftId, sendAt) => this.command(() => rescheduleScheduled(this.c, draftId, sendAt), { early: true }),
-    fail: (draftId, sendAt, error, retryAt) => this.command(() => failScheduled(this.c, draftId, sendAt, error, retryAt), { early: true }),
-    delete: (draftId) => this.command(() => deleteScheduled(this.c, draftId), { early: true }),
+    fail: (expected, error, retryAt) => this.command(() => failScheduled(this.c, expected, error, retryAt), { early: true }),
+    delete: (draftId, expected) => this.command(() => deleteScheduled(this.c, draftId, expected), { early: true }),
     share: (draftId, shared) => this.command(() => shareScheduled(this.c, draftId, shared), { early: true }),
     published: (draftId, syncId, revision) => this.command(() => publishedScheduled(this.c, draftId, syncId, revision), { early: true }),
     cancelLater: (draftId, syncId, at) => this.command(() => cancelLaterScheduled(this.c, draftId, syncId, at), { early: true }),

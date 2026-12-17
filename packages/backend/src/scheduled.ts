@@ -125,7 +125,7 @@ export interface ScheduledHost {
   now(): number;
   emit(snapshot: ScheduledSnapshot): void;
   /** compose.send's durable part (throws when nothing was queued) and its effects: the queued copy */
-  send(params: ComposeSendParams & { scheduledAt: number; shared?: { sendId: string }; messageId?: string }): Promise<{ threadId: number; messageId: number }>;
+  send(params: ComposeSendParams & { scheduled: ScheduledRow; shared?: { sendId: string }; messageId?: string }): Promise<{ threadId: number; messageId: number }>;
   /** plan 182: it went: which copy it became, for the window that held it (its card gives way to that copy) */
   sent(info: ScheduledSent): void;
   /** a draft is a draft again: the windows load it */
@@ -486,12 +486,12 @@ export class ScheduledSends {
     const store = this.host.store;
     const row = await store.scheduled.get(s.draftId);
     // cancelled or moved since the list was read
-    if (!row || row.sendAt !== s.sendAt) return;
+    if (!row || row.sendAt !== s.sendAt || row.setAt !== s.setAt) return;
     let params: ComposeSendParams;
     try {
       params = contract["compose.send"].params.parse(JSON.parse(row.paramsJson));
     } catch (error) {
-      return this.giveBack(s, error);
+      return this.giveBack(s, row, error);
     }
     // plan 435: only if nobody replied, known from mail checked since its time
     if (row.unlessAfter !== null && this.sendNow.get(s.draftId) !== row.sendAt && !(await this.mayGo(s, row))) return;
@@ -504,7 +504,7 @@ export class ScheduledSends {
       if ("go" in turn) shared = turn.go;
     }
     try {
-      const { threadId, messageId } = await this.host.send({ ...params, scheduledAt: row.sendAt, ...(shared && { shared: { sendId: shared.sendId }, messageId: shared.messageId }) });
+      const { threadId, messageId } = await this.host.send({ ...params, scheduled: row, ...(shared && { shared: { sendId: shared.sendId }, messageId: shared.messageId }) });
       this.host.log("info", "scheduled send queued");
       // queued: nothing after this can fail the send
       try { this.host.sent({ draftId: s.draftId, threadId, messageId }); } catch (error) { captureError(error, { code: "scheduled.failed" }); }
@@ -517,12 +517,11 @@ export class ScheduledSends {
       if (reason === "unscheduled") return;
       // plan 371: shared meanwhile, or its cancel waits: it goes (or doesn't) through its claim, at the next look (Astra's review 2)
       if (reason === "shared") return void this.waits.set(s.draftId, this.host.now() + 1_000);
-      if (permanent(error)) return this.giveBack(s, error);
+      if (permanent(error)) return this.giveBack(s, row, error);
       const now = this.host.now();
       const message = error instanceof Error ? error.message : String(error);
       captureError(error, { code: "scheduled.send_failed", expected: error instanceof RpcError });
-      await store.scheduled.fail(s.draftId, row.sendAt, message, now + retryDelay(now - row.sendAt));
-      this.holds.delete(s.draftId);
+      if (await store.scheduled.fail(row, message, now + retryDelay(now - row.sendAt))) this.holds.delete(s.draftId);
     }
   }
 
@@ -584,7 +583,7 @@ export class ScheduledSends {
         return false;
       }
     }
-    if (!(await this.host.store.scheduled.delete(s.draftId))) return false;
+    if (!(await this.host.store.scheduled.delete(s.draftId, row))) return false;
     this.ids.delete(s.draftId);
     this.unchecked.delete(s.draftId);
     await this.noteReplied(s, reply);
@@ -606,7 +605,7 @@ export class ScheduledSends {
       }
       return;
     }
-    if (!(await this.host.store.scheduled.delete(s.draftId))) return;
+    if (!(await this.host.store.scheduled.delete(s.draftId, row))) return;
     this.ids.delete(s.draftId);
     await this.noteFailure(s, new Error(L("errors.scheduledNoCheck").message), { kind: "unchecked" });
     this.host.draftsBack();
@@ -618,8 +617,8 @@ export class ScheduledSends {
   }
 
   /** It won't go: the row goes, the draft (if any) is a draft again, and the user is told until they saw it. */
-  private async giveBack(s: ScheduledSend, error: unknown): Promise<void> {
-    await this.host.store.scheduled.delete(s.draftId);
+  private async giveBack(s: ScheduledSend, row: ScheduledRow, error: unknown): Promise<void> {
+    if (!(await this.host.store.scheduled.delete(s.draftId, row))) return;
     await this.noteFailure(s, error);
     this.host.draftsBack();
   }
