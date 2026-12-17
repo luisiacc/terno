@@ -8,6 +8,7 @@ import { CloseButton } from "@terno/ui/components/close-button";
 import { Input } from "@terno/ui/components/input";
 import { NumberField } from "@terno/ui/components/number-field";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
+import { Radio, RadioGroup } from "@terno/ui/components/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { ChevronDown, Plus } from "@terno/ui/icons";
@@ -109,8 +110,13 @@ function RepeatEditor({ draft, apply, writable }: { draft: CalendarEventDraft; a
   const monthly = [pattern, { ...pattern, week: -1 }];
   if (r?.monthly && !monthly.some((m) => m.week === r.monthly!.week && m.weekday === r.monthly!.weekday)) monthly.push(r.monthly);
   return <>
-    <Choice<RepeatChoice> label={t("calendar.field.repeat")} value={r?.freq ?? "never"} options={repeatChoices(false)}
-      disabled={!writable} testId="calendar-frequency" onChange={(v) => { if (v !== r?.freq) set(repeatOfChoice(v) ?? null); }} />
+    <RadioGroup aria-label={t("calendar.field.repeat")} value={r?.freq ?? "never"} disabled={!writable}
+      className="grid grid-cols-2 gap-y-1" data-testid="calendar-frequency"
+      onValueChange={(v) => { if (v !== r?.freq) set(repeatOfChoice(v as RepeatChoice) ?? null); }}>
+      {repeatChoices(false).map(({ value, label }) => (
+        <Radio key={value} value={value} className="min-h-7 first:col-span-2">{label}</Radio>
+      ))}
+    </RadioGroup>
     {r && <>
       <div className="flex items-center gap-2">
         <span>{t("calendar.repeat.every")}</span>

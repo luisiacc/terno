@@ -1269,7 +1269,9 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.getByLabel("Optional attendance for ana@example.org").click();
   await page.keyboard.press("Escape");
   await page.getByTestId("calendar-repeat").click();
-  await choose("frequency", "Every week");
+  const frequency = page.getByTestId("calendar-frequency");
+  await expect(frequency.getByRole("radio", { name: "Never" })).toBeChecked();
+  await frequency.getByRole("radio", { name: "Every week" }).click();
   await page.getByRole("button", { name: "Monday", exact: true, pressed: false }).click();
   await choose("repeat-end", "After");
   await page.getByLabel("Occurrences", { exact: true }).fill("8");
@@ -1287,7 +1289,10 @@ test("scheduling options save together and repeat changes apply to the whole ser
     attendees: [{ email: "ana@example.org", optional: true }], repeat: { freq: "weekly", weekdays: [1, 4], count: 8 },
   });
   await page.getByTestId("calendar-repeat").click();
-  await choose("frequency", "Every month");
+  const weekly = frequency.getByRole("radio", { name: "Every week" });
+  await expect(weekly).toBeChecked();
+  await weekly.press("ArrowRight");
+  await expect(frequency.getByRole("radio", { name: "Every month" })).toBeChecked();
   await apply.click();
   await expect(page.getByTestId("calendar-scope-this")).toHaveCount(0);
   // 10 AM Madrid is above the visible hours. The decision must still be fully reachable.
