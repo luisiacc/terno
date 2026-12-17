@@ -413,6 +413,57 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await expect(other).toBeFocused();
 });
 
+test("Calendar moves just the active view and date heading on pointer navigation", { tag: "@design" }, async ({ app: page, server }) => {
+  const settings = (motionMs: 0 | 100) => server.backend.server.invoke("settings.update", { calendarEnabled: true, motionMs }, { clientId: "setup", origin: "dev" });
+  await settings(100);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const thumb = page.getByTestId("calendar-view-thumb");
+  const range = page.getByTestId("calendar-range");
+  const aligned = async (view: string) => {
+    const button = page.getByTestId(`calendar-view-${view}`);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    const box = (await button.boundingBox())!;
+    await expect.poll(async () => Math.abs((await thumb.boundingBox())!.x - box.x)).toBeLessThan(1);
+    expect(Math.abs((await thumb.boundingBox())!.width - box.width)).toBeLessThan(1);
+  };
+  await aligned("week");
+  await page.evaluate(() => {
+    document.addEventListener("transitionrun", (e) => {
+      if (e.propertyName !== "translate" || !(e.target instanceof HTMLElement)) return;
+      const item = e.target.closest<HTMLElement>("[data-testid=calendar-view-thumb], [data-testid=calendar-range]");
+      if (item) item.dataset.moves = String(Number(item.dataset.moves || 0) + 1);
+    });
+  });
+  await page.getByTestId("calendar-view-month").click();
+  await expect(thumb).toHaveAttribute("data-moves", "1");
+  await aligned("month");
+  await page.getByTestId("calendar-next").click();
+  await expect(range).toHaveAttribute("data-moves", "1");
+  await page.keyboard.press("k");
+  await page.keyboard.press("w");
+  await aligned("week");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  await page.getByTestId("calendar-view-day").click();
+  await aligned("day");
+  await page.getByTestId("calendar-view-list").click();
+  await aligned("list");
+  await page.getByTestId("calendar-prev").click();
+  await shot(page, "toolbar-list");
+  await expect(thumb).toHaveAttribute("data-moves", "1");
+  await expect(range).toHaveAttribute("data-moves", "1");
+  await settings(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  await page.getByTestId("calendar-view-month").click();
+  await aligned("month");
+  await expect(thumb).toHaveCSS("transition-duration", "0s");
+});
+
 test("the surface pill slides between Mail and Calendar only on pointer activation", { tag: "@design" }, async ({ app: page, server }) => {
   const dev = { clientId: "setup", origin: "dev" as const };
   const settings = (motionMs: 0 | 100) => server.backend.server.invoke("settings.update", { calendarEnabled: true, motionMs }, dev);

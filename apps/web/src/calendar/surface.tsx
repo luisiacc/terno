@@ -12,11 +12,13 @@ import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { categoryEdge } from "@terno/ui/components/category-dot";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { IconButton } from "@terno/ui/components/icon-button";
+import { Shortcut } from "@terno/ui/components/shortcut";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Lock, Plus } from "@terno/ui/icons";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
@@ -88,7 +90,7 @@ function CalendarPicker() {
           const shared = rows.filter((c) => c.shared);
           return (
             <Collapsible key={id} defaultOpen className="mb-1" data-testid="calendar-account">
-              <CollapsibleTrigger className="h-8 gap-2 rounded-md px-2 text-sm font-medium hover:bg-sidebar-accent" title={name}>
+              <CollapsibleTrigger className="h-8 gap-2 rounded-md px-2 text-sm font-medium transition-colors pointer-fine:hover:bg-sidebar-accent" title={name}>
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate">{name}</span>
                   {rows.some((c) => c.simulated) && <DemoLabel />}
@@ -116,7 +118,7 @@ function DemoLabel() {
 function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar; nested: boolean; color: ReturnType<typeof calendarColor> }) {
   const name = c.rowName;
   return (
-    <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-sidebar-accent" data-testid={`calendar-row-${c.id}`}>
+    <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-colors pointer-fine:hover:bg-sidebar-accent" data-testid={`calendar-row-${c.id}`}>
       <Checkbox
         aria-label={[name, c.accountName !== name && c.accountName, !c.writable && t("calendar.readOnly")].filter(Boolean).join(" · ")}
         checked={c.visible}
@@ -142,6 +144,36 @@ const COLOR_CHECK: Record<ReturnType<typeof calendarColor>, string> = {
   slate: "data-checked:bg-cat-slate dark:data-checked:bg-cat-slate",
 };
 
+// One thumb, independent of the labels. CSS can reverse the trip from its current position.
+function ViewPicker({ view }: { view: CalendarView }) {
+  const thumb = useRef<HTMLSpanElement>(null);
+  const pointer = useRef(false);
+  useLayoutEffect(() => {
+    const el = thumb.current!;
+    el.style.transitionProperty = pointer.current ? "translate" : "none";
+    el.style.translate = `${100 * CALENDAR_VIEWS.indexOf(view)}%`;
+    pointer.current = false;
+  }, [view]);
+  return (
+    <ToggleGroup variant="segmented" size="sm" aria-label={t("calendar.view")} value={[view]}
+      className="relative isolate grid grid-cols-4 gap-0" data-testid="calendar-views"
+      onValueChange={([next], { event }) => {
+        if (!next || next === view) return;
+        pointer.current = event instanceof MouseEvent && event.detail > 0;
+        calendar.setView(next as CalendarView);
+      }}>
+      <span ref={thumb} aria-hidden data-testid="calendar-view-thumb"
+        className="pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-var(--spacing))/4)] rounded-md bg-card shadow-(--depth-segment) duration-base ease-motion dark:bg-field dark:shadow-(--depth-segment-dark)" />
+      {CALENDAR_VIEWS.map((v) => (
+        <ToggleGroupItem key={v} value={v} data-testid={`calendar-view-${v}`}
+          className="transition-none aria-pressed:bg-transparent aria-pressed:bg-none aria-pressed:shadow-none dark:aria-pressed:bg-transparent dark:aria-pressed:shadow-none max-[1120px]:px-1.5 max-[1120px]:text-xs">
+          {t(`calendar.view.${v}`)}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
 function CalendarMain() {
   const view = useCalendar((s) => s.view);
   const anchor = useCalendar((s) => s.anchor);
@@ -150,23 +182,38 @@ function CalendarMain() {
   const accounts = useApp((s) => s.accounts);
   const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
   const title = rangeTitle(view, range.days, anchor);
+  const [page, setPage] = useState<{ view: CalendarView; anchor: number; direction: number }>();
+  const step = page?.view === view && page.anchor === anchor ? page.direction : 0;
+  if (page && !step) setPage(undefined);
+  const navigate = (direction: 1 | -1, detail: number) => {
+    calendar.step(direction);
+    if (detail) setPage({ view, anchor: useCalendar.getState().anchor, direction });
+  };
   return (
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
         <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1">
           <div className="no-drag flex items-center gap-1">
             <Button size="sm" variant="outline" onClick={calendar.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
-            <IconButton label={t("calendar.previous")} shortcut="k" onClick={() => calendar.step(-1)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
-            <IconButton label={t("calendar.next")} shortcut="j" onClick={() => calendar.step(1)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
+            <IconButton label={t("calendar.previous")} shortcut="k" onClick={(e) => navigate(-1, e.detail)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
+            <IconButton label={t("calendar.next")} shortcut="j" onClick={(e) => navigate(1, e.detail)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
           </div>
-          <h1 className="min-w-0 flex-1 truncate text-base font-medium" aria-live="polite" data-testid="calendar-range">{title}</h1>
+          <h1 className="min-w-0 flex-1 truncate text-base font-semibold tabular-nums" aria-live="polite" data-testid="calendar-range">
+            <span key={title} className={cn("block truncate", step !== 0 && "transition-[translate,opacity] duration-base ease-motion starting:opacity-70",
+              step > 0 && "starting:translate-x-1", step < 0 && "starting:-translate-x-1")}>{title}</span>
+          </h1>
           <div className="no-drag flex items-center gap-2">
-            <ToggleGroup className="max-[1120px]:gap-0.5" aria-label={t("calendar.view")} value={[view]} onValueChange={(v: string[]) => v[0] && calendar.setView(v[0] as CalendarView)} data-testid="calendar-views">
-              {CALENDAR_VIEWS.map((v) => (
-                <ToggleGroupItem key={v} value={v} size="sm" className="max-[1120px]:px-1.5 max-[1120px]:text-xs" data-testid={`calendar-view-${v}`}>{t(`calendar.view.${v}`)}</ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <IconButton label={t("calendar.new")} shortcut="c" onClick={() => void newEvent()} data-testid="calendar-new"><Plus aria-hidden /></IconButton>
+            <ViewPicker view={view} />
+            <Tooltip>
+              <TooltipTrigger render={
+                <Button size="sm" aria-label={t("calendar.new")} data-testid="calendar-new" data-shortcut="c"
+                  className="h-8 gap-1.5 max-[1120px]:w-8 max-[1120px]:px-0" onClick={() => void newEvent()}>
+                  <Plus aria-hidden className="size-[1.15em]" />
+                  <span className="max-[1120px]:hidden">{t("calendar.new")}</span>
+                </Button>
+              } />
+              <TooltipContent>{t("calendar.new")}<Shortcut keys="c" /></TooltipContent>
+            </Tooltip>
           </div>
         </div>
         <EventMenu>
