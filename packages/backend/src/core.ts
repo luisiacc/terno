@@ -631,6 +631,8 @@ export class BackendCore {
       // plan 320 §4.7: the Pro mailbox's connection here, when its provider can hide a join message; a window in front
       joinMailbox: (email) => this.joinMailboxOf(email),
       inFront: () => this.inFront.size > 0,
+      recordsSocket: this.net.recordsSocket,
+      online: () => this.connectivity.online,
       // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
       away: () => this.front.away,
       now: () => this.now(),
@@ -1522,6 +1524,7 @@ export class BackendCore {
   windowFocus(clientId: string, focused: boolean): void {
     if (focused) this.inFront.add(clientId);
     else this.inFront.delete(clientId);
+    this.devices.updateListener();
     if (this.options.autoSync !== false) this.quickChecks.focus(clientId, focused);
     // plan 328: back in front, access to Contacts may have been taken away in System Settings meanwhile
     if (focused) void this.photos.recheck();
@@ -1537,6 +1540,7 @@ export class BackendCore {
    */
   away(away: boolean): void {
     this.front.set(away && !this.stopped);
+    this.devices.updateListener();
     if (away && !this.stopped) return void this.suspendBehind();
     if (this.stopped) return;
     // a background check left the ops quiet as it ended: in front they run
@@ -2040,6 +2044,8 @@ export class BackendCore {
     if (this.stopped) return;
     log.info("net.changed", { netReason: reason, online: true });
     this.options.onNetworkReset?.();
+    // A phone wake follows its focus event, which just opened the socket.
+    this.devices.reconnected(reason !== "wake" || this.options.host?.kind !== "mobile");
     this.icons.network(true);
     for (const [id, p] of this.providers) {
       const life = this.lifetimes.get(id)!;
@@ -2060,6 +2066,7 @@ export class BackendCore {
   private async wentOffline(): Promise<void> {
     if (this.stopped) return;
     log.info("net.changed", { netReason: "offline", online: false });
+    this.devices.updateListener();
     this.icons.network(false);
     for (const off of this.unwatch.values()) off();
     this.unwatch.clear();

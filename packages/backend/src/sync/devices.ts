@@ -5,6 +5,8 @@ import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import type { DeviceIntent, ShareAccess } from "../cloud/pro";
+import type { NetworkPolicy } from "../net-policy";
+import { RecordListener } from "./live";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
 import type { CallsAccess } from "./calls";
@@ -126,6 +128,9 @@ export interface DevicesHost {
   signingWorker?(): SignerPort;
   /** §4.7 item 6: the Pro account's mailbox here, when it can hide a join message (null: none, a code instead) */
   joinMailbox?(email: string): Promise<JoinBox | null>;
+  /** Plan 487: host support for live hints, and its last word on connectivity. */
+  recordsSocket?: NetworkPolicy["recordsSocket"];
+  online?(): boolean;
   /** §4.7 item 5: a window of this Mac's is in front (a code prompt opens only there) */
   inFront?(): boolean;
   /**
@@ -146,6 +151,7 @@ export class DevicesService {
   private settled: { pro: boolean; accountId: string; session: string } | null = null;
   private status: DevicesStatus = "unavailable";
   private engine: RecordsEngine | null = null;
+  private listener: RecordListener | null = null;
   private listed: DevicesListResponse | null = null;
   private names = new Map<string, string>();
   private pairing: PairingView | null = null;
@@ -405,6 +411,30 @@ export class DevicesService {
     return this.records()?.beforeBodyFilters(hasBodyFilters) ?? Promise.resolve();
   }
 
+  /** Only the active engine listens. Pairing and device-only reads also make short-lived engines. */
+  updateListener(): void {
+    const engine = this.records();
+    const access = this.access;
+    const open = this.host.recordsSocket;
+    if (!open || !engine || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
+    if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
+    this.stopListening();
+    this.listener = new RecordListener(engine, access, open);
+    this.listener.start();
+  }
+
+  private stopListening(): void {
+    this.listener?.stop();
+    this.listener = null;
+  }
+
+  /** The old route may have left a socket looking open. The replacement hears the latest sequence on connect. */
+  reconnected(renewSocket = true): void {
+    if (renewSocket) this.stopListening();
+    this.updateListener();
+    if (!this.behind()) void this.records()?.reconnected();
+  }
+
   /** plan 381: the phone is behind other apps; nothing here reaches Terno's server until the front */
   private behind(): boolean {
     return this.host.away?.() === true;
@@ -619,6 +649,7 @@ export class DevicesService {
 
   private become(status: DevicesStatus): void {
     this.status = status;
+    this.updateListener();
     this.publish();
     // A8: a member here again: a Clear AI data kept from before goes now
     if (status === "paired" || status === "lapsed") this.host.sharingSettled?.();
@@ -728,6 +759,7 @@ export class DevicesService {
   }
 
   private stopEngine(): void {
+    this.stopListening();
     this.engine?.stop();
     this.engine = null;
   }

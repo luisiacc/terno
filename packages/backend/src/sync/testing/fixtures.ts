@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import type { DevicesState } from "@terno/core";
 import type { MailStore } from "@terno/store";
 import { deriveShareKeys, mlDsaWorkerMain, newRoot, type ShareKeys, type SignerPort } from "@terno/sync";
+import { createNetworkPolicy } from "../../net-policy";
 import { CloudClient } from "../../cloud/client";
 import type { ShareAccess } from "../../cloud/pro";
 import type { SecretCipher } from "../../core";
@@ -122,6 +123,7 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
 }
 
 export interface TestMacHost {
+  live?: boolean;
   store: MailStore;
   name: string;
   /** the Terno account as signed in here now (null: signed out) */
@@ -208,6 +210,7 @@ export function testMac(o: TestMacHost) {
     log: () => {},
     ...(o.joinMailbox ? { joinMailbox: o.joinMailbox } : {}),
     inFront: o.inFront ?? (() => true),
+    recordsSocket: o.live ? createNetworkPolicy({}).recordsSocket : undefined,
     ...(o.away ? { away: o.away } : {}),
     ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}),
   });

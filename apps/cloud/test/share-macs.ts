@@ -21,7 +21,7 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
 /** plan 320 §4.7: each test file's mailboxes, by address (a join's hidden messages), shared by its Macs */
 export const joinBoxes: MemoryJoinBoxes = new Map();
 
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown>; inFront?: () => boolean; signedOut?: true; deviceFaults?: { loseSession?: number } }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; live?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown>; inFront?: () => boolean; signedOut?: true; deviceFaults?: { loseSession?: number } }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -41,7 +41,7 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   const ip = `198.19.${Math.floor(++networks / 250)}.${networks % 250}`;
   // this Mac's network, for tests: the share routes it sent, and a request or a response lost (as the network fails)
   const net: { sent: string[]; heard: { route: string; status: number }[]; lose: ((route: string, at: "request" | "response") => boolean) | null } = { sent: [], heard: [], lose: null };
-  const client = new CloudClient(ORIGIN, async (input, init) => {
+  const client = new CloudClient(o.live ? h.origin : ORIGIN, async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const route = url.pathname.replace(/^\/v1\/share\//, "");
     if (url.pathname.startsWith("/v1/share/")) net.sent.push(route);
@@ -97,6 +97,7 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
   };
   const host: TestMacHost = {
     store,
+    live: o.live,
     name: o.name,
     kinds: [notes.adapter, ...(o.choices ? choices.kinds : []), ...(o.settings ? settings.kinds : []), ...(o.threads ? threads.kinds : []), ...(o.categories ? categories.kinds : []), ...(o.acts ? acts.kinds : []), ...(o.kinds ?? [])],
     held: gmail ? [{ kind: gmail.kind, email: gmail.email }] : undefined,
