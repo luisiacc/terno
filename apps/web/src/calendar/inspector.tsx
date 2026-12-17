@@ -188,6 +188,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         {!form && event ? <EventDetails event={event} draft={draft} headingId={headingId} simulated={home?.simulated} /> : <>
           <Input
             ref={titleRef}
+            autoFocus
             aria-label={t("calendar.field.title")}
             aria-describedby={!event && draft.title.trim() ? `${headingId}-save` : undefined}
             placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}

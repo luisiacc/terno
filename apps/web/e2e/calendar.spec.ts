@@ -92,10 +92,24 @@ test.describe("calendar", () => {
     });
 
     await scenario("c makes an event: named, saved with Enter, shown in the week", async () => {
+      const focusedOnMount = await page.evaluateHandle(() => {
+        let focused = false;
+        const observer = new MutationObserver(() => {
+          const field = document.querySelector("[data-testid=calendar-title]");
+          if (!field) return;
+          observer.disconnect();
+          focused = document.activeElement === field;
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        return () => focused;
+      });
       await page.keyboard.press("c");
       const title = page.getByTestId("calendar-title");
+      await title.waitFor();
+      await page.keyboard.type("Design review");
+      expect.soft(await focusedOnMount.evaluate((read) => read())).toBe(true);
       await expect(title).toBeFocused();
-      await title.fill("Design review");
+      await expect(title).toHaveValue("Design review");
       await expect(title).toHaveAccessibleDescription("Enter or click away to save");
       await shot(page, "new-event");
       await title.press("Enter");
@@ -132,6 +146,21 @@ test.describe("calendar", () => {
       const draggingInset = await titleInset(block);
       await page.mouse.up();
       expect(draggingInset).toBe(inset);
+      // The first real move after creating and closing an event must survive the save and reread.
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await block.hover();
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 24, { steps: 4 });
+      const ghost = page.getByTestId("calendar-ghost");
+      await expect(ghost).toBeInViewport();
+      const target = (await ghost.boundingBox())!;
+      await page.mouse.up();
+      await expect(surface.getByTestId("snack-message")).toHaveText("Saved “Design review”");
+      await expect.poll(async () => (await block.boundingBox())?.y).toBe(target.y);
+      await page.keyboard.press("Meta+z");
+      await expect.poll(async () => (await block.boundingBox())?.y).toBe(box.y);
+      await page.emulateMedia({ colorScheme: "light" });
       await block.press("Enter");
       await expect(page.getByTestId("calendar-edit")).toBeFocused();
       await page.keyboard.press("Enter");
