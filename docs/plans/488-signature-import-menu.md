@@ -55,3 +55,7 @@ The follow-up code review found three more problems, reproduced in the browser b
 Codex scored the menu at c04537d94 at 9 overall in Lumen, macOS and Graphite and 8.5 in Atelier and Relief. UX reached at least 9 across these five styles. The gate still had 18 scores below 9 and all five Claude reports missing.
 
 All five reviewers associated import with the individual signature instead of the collection. This repeated finding changed the earlier decision to retain the action row in the card. Put New signature and Import from Gmail together in the settings group's footer, clear of the existing signatures and their Edit/Delete buttons. Keep the group searchable and the explanatory text below the actions. The regression caught the old position with one existing signature. The dark menu now uses the deeper popover shadow and a more distinct edge. Account headings lead each group in semibold and the secondary lines step down one size. Plan 54 keeps the Tab-only focus ring.
+
+## Preserving import feedback
+
+A final review caught feedback disappearing when an editor replaced the action row during an import. The pending request and its outcome now belong to Signatures. Going into an editor and back while Gmail is still responding leaves the trigger busy. Failures, skipped pictures and empty results are reported on the list without replacing the active editor. All three regressions failed against the earlier version before passing with the change.

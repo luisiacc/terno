@@ -13,6 +13,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   await accounts.update(personal!.id, { sendAs: [support, studio] });
   // The menu geometry and contrast vary by design. Fetching and saving a signature run once.
   const checkImport = design === "macos";
+  let failImport = false;
   let ready = Promise.resolve();
   const withSlowGmail = async (step: () => Promise<void>) => {
     let resume!: () => void;
@@ -23,8 +24,10 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     const provider = (await backend.provider(owner.id))!;
     provider.signatures = async () => {
       await ready;
+      if (failImport) throw new Error("Gmail unavailable");
+      const picture = owner === personal ? '<img src="cid:missing">' : "";
       return [
-        { primary: true, email: owner.email, html: "<div>" + owner.displayName + " primary</div>" },
+        { primary: true, email: owner.email, html: "<div>" + owner.displayName + " primary</div>" + picture },
         ...(owner === work ? [{ primary: false, email: support.email, html: "<div>" + owner.displayName + " support</div>" }] : []),
       ];
     };
@@ -156,10 +159,30 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     // Both actions create new entries, even with one existing signature in the list.
     await expect(page.getByTestId("settings-signature")).toHaveCount(1);
     await expect(page.getByTestId("signatures-tab").locator(".card-group button").filter({ hasText: /New signature|Import from Gmail/ })).toHaveCount(0);
-    await trigger.click();
-    await items.nth(1).click();
+    await withSlowGmail(async () => {
+      await trigger.click();
+      await items.nth(1).click();
+      await page.getByTestId("settings-signature-edit").click();
+      await page.getByTestId("signature-done").click();
+      await expect(trigger).toHaveAttribute("aria-busy", "true");
+    });
     await expect(page.getByTestId("settings-signature-import-said")).toContainText(support.email + " in " + personal!.email);
     await capture("empty");
+  });
+
+  if (checkImport) await scenario("a failed import is reported after leaving the editor", async () => {
+    failImport = true;
+    try {
+      await withSlowGmail(async () => {
+        await trigger.click();
+        await items.first().click();
+        await page.getByTestId("settings-signature-edit").click();
+        await page.getByTestId("signature-done").click();
+      });
+      await expect(page.getByTestId("settings-signature-import-said")).toHaveAttribute("role", "alert");
+    } finally {
+      failImport = false;
+    }
   });
 
   if (checkImport) await scenario("typing in Settings search during import stays in search", async () => {
@@ -192,6 +215,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await expect(page.getByTestId("signature-name")).toHaveValue("My draft");
     await expect(page.getByTestId("signature-name")).toBeFocused();
     await page.getByTestId("signature-done").click();
+    await expect(page.getByTestId("settings-signature-import-said")).toContainText("1 picture");
   });
 
   await scenario("the last row scrolls into view and a single source still imports directly", async () => {

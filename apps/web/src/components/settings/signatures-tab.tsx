@@ -45,6 +45,8 @@ function SignatureRow({ signature }: { signature: Signature }) {
 }
 
 type ImportSource = ReturnType<typeof senders>[number];
+type ImportStatus = "busy" | { text: string; error: boolean } | null;
+type ImportProps = { status: ImportStatus; onChange: (status: ImportStatus) => void };
 
 /** A shared address keeps its mailbox inside the target, even when its group heading has scrolled away. */
 function ImportOption({ source, grouped, onChoose }: { source: ImportSource; grouped: boolean; onChoose: (source: ImportSource) => void }) {
@@ -73,33 +75,30 @@ function ImportOption({ source, grouped, onChoose }: { source: ImportSource; gro
  * §2.8: Import from Gmail: one button with one address, a menu with several. What happened is said under it
  * (a snack would sit under Settings).
  */
-function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolean } | null) => void }) {
+function ImportButton({ status, onChange }: ImportProps) {
   const all = useApp((s) => s.accounts);
   const gmail = all.filter((a) => a.kind === "gmail");
   const sources = senders(gmail);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [busy, setBusy] = useState(false);
+  const busy = status === "busy";
   if (!sources.length) return null;
   const run = async (account: ImportSource) => {
-    setBusy(true);
-    onSaid(null);
+    onChange("busy");
     try {
       const r = await importSignature({ id: account.id, email: account.email, alias: account.sendAs ?? undefined }, sources.length > 1 ? account.label : t("signatures.import.name"));
-      // The signature is saved even if the user left the list and started editing another one.
-      if (!trigger.current) return;
       if (r === "none") {
         const text = account.via
           ? t("signatures.import.noneShared", { email: account.email, mailbox: account.via })
           : t("signatures.import.none", { email: account.email });
-        return onSaid({ text, error: false });
+        return onChange({ text, error: false });
       }
-      // the editor opens on it; what couldn't come is said there
       const notice = r.skipped ? t("signatures.import.skipped", { count: r.skipped }) : t("signatures.import.done");
+      // If another editor took the place of the list, leave it alone and report the result on return.
+      if (!trigger.current) return onChange({ text: notice, error: false });
+      onChange(null);
       openSignatureEditor(r.signature.id, false, notice);
     } catch (error) {
-      if (trigger.current) onSaid({ text: [t("signatures.import.failed"), error instanceof Error ? error.message : ""].filter(Boolean).join(" "), error: true });
-    } finally {
-      setBusy(false);
+      onChange({ text: [t("signatures.import.failed"), error instanceof Error ? error.message : ""].filter(Boolean).join(" "), error: true });
     }
   };
   const label = t("signatures.import");
@@ -156,15 +155,15 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
   );
 }
 
-function SignatureActions({ hasSignatures }: { hasSignatures: boolean }) {
-  const [said, setSaid] = useState<{ text: string; error: boolean } | null>(null);
+function SignatureActions({ hasSignatures, ...props }: ImportProps & { hasSignatures: boolean }) {
+  const said = props.status === "busy" ? null : props.status;
   return (
     <>
       <div className="flex flex-wrap gap-x-4 text-foreground">
         <Button variant="ghost" size="sm" className="-mr-2 -ml-3" data-testid="settings-signature-new" onClick={() => openSignatureEditor(newSignatureId(), true)}>
           <Plus /> {t("signatures.new")}
         </Button>
-        <ImportButton onSaid={setSaid} />
+        <ImportButton {...props} />
       </div>
       {said && (
         <p role={said.error ? "alert" : "status"} className={cn("mt-1.5 [overflow-wrap:anywhere]", said.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="settings-signature-import-said">
@@ -183,11 +182,12 @@ export function SignaturesTab() {
   // a new one whose first save failed stays here, to open and save again
   const unsaved = useUnsaved();
   const notStored = Object.entries(unsaved).filter(([id]) => list && !list.some((s) => s.id === id));
+  const [status, setStatus] = useState<ImportStatus>(null);
   useEffect(loadSignatures, []);
   if (editor.editing) return <SignatureEditor key={editor.editing} id={editor.editing} fresh={editor.fresh} />;
   return (
     <div data-testid="signatures-tab">
-      <SettingsGroup find="signatures.list" title={t("signatures.yours")} footer={<SignatureActions hasSignatures={!!list?.length} />}>
+      <SettingsGroup find="signatures.list" title={t("signatures.yours")} footer={<SignatureActions hasSignatures={!!list?.length} status={status} onChange={setStatus} />}>
         {list?.map((s) => <SignatureRow key={s.id} signature={s} />)}
         {notStored.map(([id, f]) => (
           <div key={id} className="flex min-h-11 items-center gap-3 py-2" data-testid="settings-signature-unsaved">
