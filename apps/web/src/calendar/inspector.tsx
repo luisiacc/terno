@@ -3,7 +3,7 @@ import { draftOf, strandedIn, unsavedIn } from "@terno/client/calendar/editing";
 import { allDayToggled, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, partsOf, withDate, withParts } from "@terno/client/calendar/draft";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { EventDetails, Meeting } from "./event-details";
-import { EventPopover, type EventOrigin } from "./event-popover";
+import { EventPopover, useEventExpansion, type EventOrigin } from "./event-popover";
 import { Choice, Reminders, Repeat, TimeZones, repeatSummary, reminderSummary } from "./scheduling";
 import { dayDate } from "@terno/client/calendar/view";
 import { formatAddressList, isValidEmail, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
@@ -40,6 +40,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const { destinations, items, guestCalendars } = useEventDestinations(calendars, accounts, editing?.draft);
+  const expansion = useEventExpansion();
   const titleRef = useRef<HTMLInputElement>(null);
   const askRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -109,7 +110,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   };
   const still = editing.byKey !== false || editing.session === restored;
   return (
-    <EventPopover editing={editing} origin={origin} still={still} labelledBy={headingId} initialFocus={() => titleRef.current ?? editRef.current ?? closeRef.current}>
+    <EventPopover editing={editing} expansion={expansion} origin={origin} still={still} labelledBy={headingId} initialFocus={() => titleRef.current ?? editRef.current ?? closeRef.current}>
       <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
         {form ? <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2> :
           <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
@@ -131,6 +132,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         data-testid="calendar-inspector-body"
         className={cn(
           "flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4",
+          form && "[scrollbar-gutter:stable] [overflow-anchor:none]",
           !still && "transition-opacity duration-fast ease-motion starting:opacity-80",
         )}
       >
@@ -197,7 +199,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 void saveEditing();
               }
             }}
-            className="h-10 text-lg font-semibold"
+            className="h-10 shrink-0 text-lg font-semibold"
           />
           {/* every field on one line: its name in a column of names, its value beside it */}
           <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="calendar-fields">
@@ -249,11 +251,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
             </Field>
           </div>
-          <Collapsible className="shrink-0 border-t border-hairline pt-2">
+          <Collapsible onOpenChange={expansion.onOpenChange} className="shrink-0 border-t border-hairline pt-2">
             <CollapsibleTrigger data-testid="calendar-options" className="rounded-md py-1 text-sm">
               <span className="min-w-0">
                 <span className="font-medium">{t("calendar.details.options")}</span>
-                <span className="block truncate text-xs text-muted-foreground group-data-panel-open/disclosure:hidden">
+                <span className="block truncate text-xs text-muted-foreground">
                   {[
                     draft.repeat || (draft.repeat === undefined && event?.rrule) ? repeatSummary(draft, event?.rrule ?? null) : null,
                     draft.alerts?.length || draft.emailAlerts?.length ? reminderSummary(draft) : null,
@@ -263,7 +265,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 </span>
               </span>
             </CollapsibleTrigger>
-            <CollapsiblePanel>
+            <CollapsiblePanel ref={expansion.panelRef}>
               <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-1">
                 <Field label={t("calendar.field.repeat")}>
                   {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={set} writable={writable} />}
