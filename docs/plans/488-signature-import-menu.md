@@ -65,3 +65,7 @@ A final review caught feedback disappearing when an editor replaced the action r
 At 1fcc11897, Codex rated Lumen 9 overall, 8.5 for UI and 9 for UX, with placement at 9.5 and feedback at 9.5. This is the last rated revision. The focused run had four scores below 9, including app UI, hierarchy, density and clarity. The two-rater gate remains open. Claude had reached its weekly limit, so the later checks used Codex alone.
 
 In response, the two creation targets are both 32 px tall and the heading and divider take less vertical space. The owner on a highlighted row is brighter in dark mode. The connected address now carries a localized Primary label in each group. This identifies the account while keeping the address selectable, without repeating the same address in the heading, first row and shared alias. Tests reproduced the previous 28 px trigger and missing primary designation. The final mock mailbox was captured again in the real Electron app in light and dark modes at both sizes.
+
+## Verification
+
+At 35cae8561, all 153 focused unit tests and 30 Playwright cases passed. The browser run covered the signature picker, Send As, signature editing, Settings search and follow-ups in all six designs, including light and dark axe checks of the menu. Workspace typechecking and lint passed. Provider responses were simulated. No live inbox was used. The last refinements were checked with the standalone capture and regression tests and have no independent score of their own.
