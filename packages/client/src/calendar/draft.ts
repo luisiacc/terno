@@ -19,6 +19,10 @@ export function partsOf(time: CalendarTime): { date: string; minutes: number | n
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** A date-only edit keeps the full clock value, including seconds on imported events. */
+export const withDate = (time: CalendarTime, date: string): CalendarTime =>
+  time.kind === "date" ? { kind: "date", date } : { ...time, local: date + time.local.slice(10) };
+
 /** A time with another day and minutes, of the same kind (a date stays a date). */
 export const withParts = (time: CalendarTime, date: string, minutes: number | null): CalendarTime => {
   if (time.kind === "date" || minutes === null) return { kind: "date", date };
@@ -52,7 +56,8 @@ export const dayOf = (date: string): Date => {
 const civilMs = (time: CalendarTime): number => {
   const { date, minutes } = partsOf(time);
   const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
-  return Date.UTC(y, mo - 1, d, 0, minutes ?? 0);
+  const seconds = time.kind === "date" ? 0 : Number(time.local.slice(17));
+  return Date.UTC(y, mo - 1, d, 0, minutes ?? 0, seconds);
 };
 
 /** A wall time like `like` (its kind and zone) at a `civilMs` number. */
@@ -65,12 +70,18 @@ const timeAtCivil = (like: CalendarTime, ms: number): CalendarTime => {
  * A start moved keeps the event's length, in days and minutes as written: an all-day event moved over a change of the
  * clocks covers as many days (Astra's review of stage 5's phone tab, #11).
  */
-export const movedStart = (draft: Pick<CalendarEventDraft, "start" | "end">, next: CalendarTime): Pick<CalendarEventDraft, "start" | "end"> => ({
-  start: next,
-  end: draft.start.kind === "zoned" && draft.end.kind === "zoned" && draft.start.zone !== draft.end.zone
-    ? zonedAt(instantOfTime(next, "UTC") + instantOfTime(draft.end, "UTC") - instantOfTime(draft.start, "UTC"), draft.end.zone)
-    : timeAtCivil(draft.end, civilMs(draft.end) + (civilMs(next) - civilMs(draft.start))),
-});
+export function movedStart(draft: Pick<CalendarEventDraft, "start" | "end">, next: CalendarTime): Pick<CalendarEventDraft, "start" | "end"> {
+  const { start, end } = draft;
+  const zones = start.kind === "zoned" && end.kind === "zoned" && start.zone !== end.zone;
+  const ms = zones
+    ? instantOfTime(next, "UTC") + instantOfTime(end, "UTC") - instantOfTime(start, "UTC")
+    : civilMs(end) + (civilMs(next) - civilMs(start));
+  const shifted = zones ? zonedAt(ms, end.zone) : timeAtCivil(end, ms);
+  // Both converters produce the minute shown in the editor.
+  const seconds = new Date(ms).getUTCSeconds();
+  if (shifted.kind !== "date" && seconds) shifted.local += `:${pad(seconds)}`;
+  return { start: next, end: shifted };
+}
 
 /** The end is before the start (an all-day event's end date, exclusive, must be after it): it isn't saved, and says so. */
 export const endBeforeStart = (draft: Pick<CalendarEventDraft, "start" | "end" | "allDay">): boolean =>

@@ -257,7 +257,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   const saveEditing = (scope?: CalendarScope): Promise<boolean> => {
     const asked = get().editing;
     // Dismissal and blur can also request a save while the form is waiting for a valid end.
-    if (!asked || (!asked.drop && endBeforeStart(asked.draft))) return Promise.resolve(false);
+    if (!asked || (!asked.drop && endBeforeStart(asked.draft) && unsavedIn(asked))) return Promise.resolve(false);
     // Blur and Done can request the very same immutable snapshot before the first save normalizes it.
     if (queued?.asked === asked && queued.scope === scope) return queued.run;
     // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
