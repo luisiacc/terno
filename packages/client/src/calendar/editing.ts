@@ -9,6 +9,7 @@ import { t } from "@terno/i18n";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
 import { inScope, sameOccurrence, type CalendarDrop, type CalendarEngine, type CalendarShown, type Occurrence } from "./engine";
+import { endBeforeStart } from "./draft";
 import { dayStart, snapped, wallOf, zonedAt } from "./view";
 
 /** The open event: one being made (no id yet), or one opened (its occurrence, for a series). */
@@ -255,7 +256,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
    */
   const saveEditing = (scope?: CalendarScope): Promise<boolean> => {
     const asked = get().editing;
-    if (!asked) return Promise.resolve(false);
+    // Dismissal and blur can also request a save while the form is waiting for a valid end.
+    if (!asked || (!asked.drop && endBeforeStart(asked.draft))) return Promise.resolve(false);
     // Blur and Done can request the very same immutable snapshot before the first save normalizes it.
     if (queued?.asked === asked && queued.scope === scope) return queued.run;
     // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
