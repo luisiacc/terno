@@ -2207,7 +2207,7 @@ export interface Events {
   bulkProgress: { jobId: string; done: number; total: number };
   /** drafts were added outside this window (an import, a scheduled send given back): reload them */
   /** plan 299: `agent`, a draft an agent saved or deleted (`removed`: the ids it deleted) */
-  drafts: { reason: "import" | "scheduled" | "agent"; removed?: number[] };
+  drafts: { reason: "import" | "scheduled" | "agent" | "sender"; removed?: number[] };
   /** the engine filed new mail on its own (coalesced per category, at most every 30 s) */
   categorized: { categoryId: number; threadIds: number[]; by: "auto" };
   /**

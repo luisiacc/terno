@@ -1,4 +1,4 @@
-import { senderOf } from "@terno/store";
+import { aliasDraft, refusedAliasDraft, senderOf } from "@terno/store";
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { idbInvitationRows, invitationRecords } from "./invitations";
@@ -189,6 +189,7 @@ import {
   ruleAwaitsBody,
   ruleReadsBody,
   saveDraft,
+  draftRow,
   saveFilter,
   setMessageBody,
   setSetting,
@@ -1648,7 +1649,11 @@ export class IdbMailStore implements MailStore {
         // plan 17 (Codex R8): a send that failed answered nobody; its thread and what it replied to count again
         const op = state === "failed" ? T(this.c, "ops").get(id) : undefined;
         // plan 371 (Astra's review 9): as SQL's
-        if (op?.kind === "send") settleOpReport(this.c, id, "givenBack", error);
+        if (op?.kind === "send") {
+          settleOpReport(this.c, id, "givenBack", error);
+          const draft = refusedAliasDraft(op.payload_json, error);
+          if (draft) saveDraft(this.c, draft, now);
+        }
         const localId = op?.kind === "send" ? (JSON.parse(op.target_json) as { messageIds?: number[] }).messageIds?.[0] : undefined;
         if (localId !== undefined) {
           const m = T(this.c, "messages").get(localId);
@@ -1918,7 +1923,8 @@ export class IdbMailStore implements MailStore {
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.c.uuid()}@${from.email.split("@")[1] || "terno.local"}`;
-        const payload = { ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const recovery = p.sendAs && draft ? aliasDraft(draftRow(draft), p.bodyText, p.bodyHtml) : undefined;
+        const payload = { aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.c,
           [

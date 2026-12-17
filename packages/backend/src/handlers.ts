@@ -1,10 +1,10 @@
 import { captureError, log } from "@terno/core/diag";
 import { costAt, priceOf } from "@terno/ai";
-import { RpcError, type CallContext, type Draft, type DraftAddress, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
+import { RpcError, type CallContext, type Draft, type Handlers, type ParsedParamsOf, type ContactsAccess } from "@terno/core/rpc";
 import { planState } from "./plan";
-import { sameSender, accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, parseHandoff, parseDraftChecks, parseDraftSignature, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
+import { sameSender, accountScope, emailDomain, inAccountScope, SPACE_ACCOUNTS_MAX, SPACES_MAX, hasTab, agentsMaySend, proOfferEligible, nextColor, signatureBlock, capFilterName, categoryRule, folderRule, isFilterable, similarValue, COUNT_CAP, type AlwaysScope, LEARNED_FILTER_NAME, messageOf, proposeLearnedFilters, listFilterOf, LIST_FILTERS, matchExcerpt, parseSearch, resolveSearch, rowMatchOf, unshownNeedles, searchWithFilter, type MatchNeedle, type ThreadAction, type AccountPrefs, PINS_MAX, REMINDERS_MAX, SCHEDULED_MAX, FORWARD_ADDRESSES_MAX_CHARS, ruleHash, type PutAwayDetail } from "@terno/core";
 import { L } from "@terno/i18n";
-import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
+import { draftContents, CLASSIFY_SENDER, UNCLASSIFY_SENDER, type SenderClassificationPayload, movedNothing, SearchCancelledError, StaleCursorError, wantedAsDated, type AddedBy, type DraftRow, type FolderMoved, type MessageState, type PutAwayMembership, type PutAwayWithdrawn } from "@terno/store";
 import type { GmailAccountConfig, ImapAccountConfig, OutlookAccountConfig } from "@terno/mail";
 import { BackendCore as Backend } from "./core";
 import { DEMO_CORPUS_REVISION_KEY } from "./demo";
@@ -68,33 +68,9 @@ function toDraft(r: DraftRow): Draft {
     generation: r.generation ?? "",
     revision: r.revision,
     format: r.format === 1 ? 1 : 2,
-    accountId: r.account_id,
-    threadId: r.thread_id,
-    mode: r.mode,
-    to: JSON.parse(r.to_json) as DraftAddress[],
-    cc: JSON.parse(r.cc_json) as DraftAddress[],
-    bcc: JSON.parse(r.bcc_json) as DraftAddress[],
-    subject: r.subject,
-    subjectEdited: r.subject_edited === 1,
-    bodyText: r.body_text,
-    bodyHtml: r.body_html,
-    attachments: JSON.parse(r.attachments_json ?? "[]"),
-    quotedText: r.quoted_text,
-    includeQuote: r.include_quote === 1,
-    replyContext: r.reply_context_json ? JSON.parse(r.reply_context_json) : null,
-    inReplyToMessageId: r.in_reply_to_message_id,
-    forwardOfMessageId: r.forward_of_message_id,
-    showSourceContext: r.show_source_context === 1,
     presentationThreadId: r.presentation_thread_id ?? null,
-    uiState: r.ui_state,
     updatedAt: r.updated_at,
-    // plan 210 (iteration 4): a forward's hand-off, as stored (only a forward keeps one)
-    handoff: parseHandoff(r.handoff_json ?? null),
-    // plan 351: its own signature choice (null: its account's default)
-    sendAs: r.send_as ?? null,
-    signature: parseDraftSignature(r.signature_json ?? null),
-    // plan 433: what the composer's before-you-send line was told already
-    checks: parseDraftChecks(r.checks_json ?? null),
+    ...draftContents(r),
   };
 }
 

@@ -168,6 +168,7 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
   for (const o of await store.ops.recent(100_000)) {
     if (o.state === "succeeded") continue;
     const payload = JSON.parse(o.payload_json);
+    if (o.kind === "send") delete payload.aliasDraft;
     if (o.kind === "send" && payload.attachments?.length) payload.attachments = await exportParts(o.account_id, payload.attachments);
     ops.push({ accountEmail: emailOf(o.account_id), kind: o.kind, state: o.state, createdAt: o.created_at, lastError: o.last_error === null ? null : decodeText(o.last_error).message, target: JSON.parse(o.target_json), payload });
     await b.yieldTurn();

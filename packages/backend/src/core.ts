@@ -4392,6 +4392,7 @@ export class BackendCore {
       let recovery: import("@terno/mail").ProviderOp["recovery"];
       try {
         payload = JSON.parse(op.payload_json);
+        if (sending) delete (payload as { aliasDraft?: unknown }).aliasDraft;
         if (sending && target.recoveryParentId) {
           const parentId = target.recoveryParentId;
           const header = await this.store.recipientReceipts.get(parentId);
@@ -4540,6 +4541,7 @@ export class BackendCore {
         }
         // A permanently failed send answered nobody: recomputed lists and counts follow. So do a folder move's (plan 127).
         if (state === "failed" && (sending || isFolderOp(op.kind))) this.notifyChanged([]);
+        if (state === "failed" && sending && pe?.i18n?.key === "errors.gmail.sendAs") this.server.emit("drafts", { reason: "sender" });
       };
       await recovery.record();
     }

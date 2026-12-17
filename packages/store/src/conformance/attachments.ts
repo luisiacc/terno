@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { ATTACHMENT_ACCOUNT_BYTES, ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, bytesBase64, type AttachmentRef } from "@terno/core";
+import { encodeText, ATTACHMENT_ACCOUNT_BYTES, ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, bytesBase64, type AttachmentRef } from "@terno/core";
 import type { MailStore } from "../mail-store";
 import type { StoreHarness } from "./store";
 import { ingest, msg, threadOf, withAccounts } from "./fixtures";
@@ -106,6 +106,28 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
       await expect(create(259200001)).resolves.toMatchObject({ size: 0 });
       await expect(store.attachments.info(a!, ref.assetId)).rejects.toThrow();
     });
+    it("restores an editable draft with its files exactly once when Gmail refuses the queued alias", async () => {
+      const [a] = await fresh();
+      const file = await upload(a!);
+      const alias = { email: "desk@brand.test", name: "Team", isDefault: true };
+      await store.accounts.update(a!, { sendAs: [alias] });
+      const outgoing = { ...send(a!, [file]), sendAs: alias.email };
+      const original = (await store.drafts.save({ ...outgoing, bodyText: "My notes", bodyHtml: "<p>My notes</p>", signature: { id: null } }, 0))!;
+      const queued = await store.compose.queueSend({ ...outgoing, draftId: original.id, draftRevision: original.revision, draftGeneration: original.generation });
+      expect(await store.drafts.list()).toEqual([]);
+      await store.accounts.update(a!, { sendAs: [] });
+      store = await h.reopen(store);
+      await store.ops.claimReady(0, 1);
+      const refusal = encodeText({ key: "errors.gmail.sendAs", message: "Sender unavailable" });
+      await store.ops.fail(queued.opId, refusal, false, 1);
+      await store.ops.fail(queued.opId, refusal, false, 2);
+      const drafts = await store.drafts.list();
+      expect(drafts).toMatchObject([{ send_as: alias.email, body_text: "My notes", body_html: "<p>My notes</p>", signature_json: original.signature_json, attachments_json: original.attachments_json }]);
+      expect(await store.attachments.read(a!, file.assetId, 0)).toBe("AP+A");
+      const saved = drafts[0]!;
+      await expect(store.drafts.save({ ...outgoing, id: saved.id, generation: saved.generation, sendAs: null }, 3)).resolves.toMatchObject({ send_as: null });
+    });
+
     it.each(["before", "after"] as const)("adopts a Sent copy at quota with exact bytes when markSent is %s ingestion", async (ordering) => {
       const [a] = await fresh();
       const ref = await upload(a!);

@@ -2304,7 +2304,7 @@ export function loadUserActions(c: Ctx, since: number) {
 
 // ───────────────────────────── drafts ─────────────────────────────
 
-const draftRow = (r: R): DraftRow => ({
+export const draftRow = (r: R): DraftRow => ({
   id: r.id,
   generation: r.generation ?? "",
   account_id: r.account_id,

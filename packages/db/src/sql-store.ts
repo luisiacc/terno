@@ -1,4 +1,4 @@
-import { senderOf } from "@terno/store";
+import { aliasDraft, refusedAliasDraft, senderOf } from "@terno/store";
 import { bodyPrefix, bodyTestKey, bodyPartRange, CORPUS_TEXTS_MAX, finishBodyClose, readPassages, readThreadContext } from "@terno/store";
 import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange } from "@terno/store";
 import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno/store";
@@ -986,7 +986,11 @@ export class SqlMailStore implements MailStore {
         // plan 17 (Codex R8): a send that failed answered nobody; its thread and what it replied to count again
         const op = state === "failed" ? getOp(this.db, id) : null;
         // plan 371 (Astra's review 9): a shared send's claim knows it won't go, in the commit that says so
-        if (op?.kind === "send") settleOpReport(this.db, id, "givenBack", error);
+        if (op?.kind === "send") {
+          settleOpReport(this.db, id, "givenBack", error);
+          const draft = refusedAliasDraft(op.payload_json, error);
+          if (draft) saveDraft(this.db, draft, now);
+        }
         const localId = op?.kind === "send" ? (JSON.parse(op.target_json) as { messageIds?: number[] }).messageIds?.[0] : undefined;
         if (localId !== undefined) {
           const row = this.db.get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE id = ?", localId);
@@ -1223,7 +1227,8 @@ export class SqlMailStore implements MailStore {
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.db.uuid()}@${from.email.split("@")[1] || "terno.local"}`;
-        const payload = { ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const recovery = p.sendAs && draft ? aliasDraft(this.db.get<import("@terno/store").DraftRow>("SELECT * FROM drafts WHERE id = ?", p.draftId!)!, p.bodyText, p.bodyHtml) : undefined;
+        const payload = { aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.db,
           [

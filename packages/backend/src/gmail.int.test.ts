@@ -736,10 +736,12 @@ describe("Gmail operations", () => {
     expect(google.sent[0]?.raw).toMatch(/^From: Support <support@example\.test>/m);
     expect(google.sent[0]?.raw).toMatch(/^Reply-To: desk@example\.test/m);
     google.aliases = [];
-    const { opId } = await client.call("compose.send", params);
+    const draft = (await client.call("drafts.save", params))!;
+    const { opId } = await client.call("compose.send", { ...params, draftId: draft.id, draftGeneration: draft.generation, draftRevision: draft.revision });
     await backend.runWorker();
     expect((await backend.store.ops.get(opId))?.state).toBe("failed");
     expect((await backend.store.accounts.get(account.id))?.sendAs).toEqual([]);
+    expect(await client.call("drafts.list", {})).toMatchObject([{ sendAs, bodyText: params.bodyText }]);
     await expect(client.call("compose.send", params)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(google.sent).toHaveLength(1);
   });

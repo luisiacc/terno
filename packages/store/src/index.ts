@@ -7,6 +7,7 @@ export * from "./list";
 export * from "./threading";
 export * from "./mail-store";
 export * from "./sender";
+export * from "./draft-contents";
 export * from "./put-away";
 export * from "./invitations";
 export * from "./registry";
