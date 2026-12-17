@@ -2,7 +2,7 @@
 import { useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
 import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popover";
 import { getApp } from "~/state/app";
-import { cancelScope, cancelSwitch, eventKey, leaveEditing, useCalendar, useEditing, type Editing } from "./state";
+import { cancelScope, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, type Editing } from "./state";
 
 export type EventOrigin = { button: HTMLElement; key: string; rect: DOMRect };
 
@@ -12,16 +12,16 @@ export function rememberEvent(origin: RefObject<EventOrigin | null>, target: Eve
 }
 
 function anchorFor(origin: EventOrigin | null, editing: Editing) {
-  const selected = useCalendar.getState().selected;
-  const key = selected && eventKey(selected);
+  const key = editingKey(editing);
   const captured = key && origin?.key === key ? origin : null;
-  const target = captured?.button ?? (key
+  const target = captured?.button.isConnected && captured.button.dataset.calendarInstance === key ? captured.button : key
     ? document.querySelector<HTMLElement>(`[data-calendar-instance="${CSS.escape(key)}"]`)
-    : document.querySelector<HTMLElement>("[data-testid=calendar-ghost]"));
-  const rect = captured?.rect ?? target?.getBoundingClientRect();
+    : document.querySelector<HTMLElement>("[data-testid=calendar-ghost]");
+  const rect = target?.getBoundingClientRect() ?? captured?.rect;
   const toolbar = document.querySelector<HTMLElement>("[data-testid=calendar-new]");
   const fallback = !rect || (!editing.event && (rect.y > innerHeight || rect.bottom < 0));
   const element = fallback ? toolbar : target;
+  const scroller = element?.closest("[data-testid=calendar-hours], [data-testid=calendar-agenda]");
   let last = fallback ? toolbar?.getBoundingClientRect() ?? new DOMRect(innerWidth / 2, 0) : rect;
   // A full List row has no room at either side. Stand just below it and let the positioner flip up.
   const vertical = fallback || last.width > innerWidth / 2;
@@ -31,6 +31,12 @@ function anchorFor(origin: EventOrigin | null, editing: Editing) {
       contextElement: element ?? undefined,
       getBoundingClientRect() {
         if (element?.isConnected && (!key || element.dataset.calendarInstance === key)) last = element.getBoundingClientRect();
+        // A zone change or scroll can take the occurrence out of sight. Keep all actions reachable.
+        const bounds = scroller?.isConnected ? scroller.getBoundingClientRect() : null;
+        const top = Math.max(0, bounds?.top ?? 0);
+        const bottom = Math.min(innerHeight, bounds?.bottom ?? innerHeight);
+        if (last.bottom < top || last.top > bottom)
+          return new DOMRect(last.x, last.bottom < top ? top : bottom, last.width, 0);
         return last;
       },
     },
@@ -42,10 +48,12 @@ export function EventPopover({ origin, editing, still, labelledBy, initialFocus,
 }) {
   // Only retarget after a successful swap. A pending read must not move the old event's details.
   const [placement, setPlacement] = useState<ReturnType<typeof anchorFor> | null>(null);
+  const instances = useCalendar((s) => s.instances);
+  const view = useCalendar((s) => s.view);
   useLayoutEffect(() => {
-    // New timed drafts render their preview in the same commit.
+    // Saving replaces the preview. Changing view or refreshing can replace the occurrence button.
     setPlacement(anchorFor(origin.current, editing));
-  }, [editing.session]);
+  }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view]);
   if (!placement) return null;
   const dismiss = (escape: boolean) => {
     const current = useEditing.getState();
@@ -55,7 +63,8 @@ export function EventPopover({ origin, editing, still, labelledBy, initialFocus,
     }
     if (current.editing?.session !== editing.session) return;
     const at = document.activeElement;
-    if (at instanceof HTMLElement && at.closest("[data-testid=calendar-inspector] [data-slot=time-field]")) at.blur();
+    if (at?.closest("[data-slot=time-field]"))
+      at.closest<HTMLElement>("[data-testid=calendar-inspector]")?.focus({ preventScroll: true });
     void leaveEditing();
   };
   return (
@@ -73,7 +82,7 @@ export function EventPopover({ origin, editing, still, labelledBy, initialFocus,
       dismiss(false);
     }}>
       <PopoverContent {...placement} sideOffset={12} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
-        aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
+        tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
         className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0">
         <PopoverArrow />

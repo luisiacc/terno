@@ -2,7 +2,7 @@
 // shown, the event being edited, the surface switch, and the commands the keys, the palette and the toolbar run. Every
 // change is one RPC; each that can be taken back registers an exact Undo (the event as it was, saved again).
 
-import { calendarEditing, NOT_EDITING, type EditingState } from "@terno/client/calendar/editing";
+import { calendarEditing, NOT_EDITING, type Editing, type EditingState } from "@terno/client/calendar/editing";
 import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown, type Selection } from "@terno/client/calendar/engine";
 import { weekStartFor, type CalendarView } from "@terno/client/calendar/view";
 import type { CalendarInfo, CalendarState } from "@terno/core";
@@ -87,10 +87,23 @@ export { wallOfZone } from "@terno/client/calendar/editing";
 /** The inspector's event, as the shared editing logic keeps it (`@terno/client/calendar/editing`). */
 export const useEditing = create<EditingState>(() => NOT_EDITING);
 
+// The web form stays open across a detour to Mail, including after the first autosave.
+export const useEventForm = create<{ open: boolean }>(() => ({ open: false }));
+
+// A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
+export function editingKey(editing: Editing) {
+  const { selected, instances } = useCalendar.getState();
+  const matches = (i: Selection) => i.eventId === editing.event?.id
+    && (editing.occurrenceKey === null || editing.occurrenceKey === i.occurrenceKey);
+  const instance = editing.event && (instances.find(matches) ?? (selected && matches(selected) ? selected : null));
+  return instance && eventKey(instance);
+}
+
 // Restore focus only when closing the inspector removed the focused control.
 let opener: HTMLElement | null = null;
 useEditing.subscribe(({ editing }, previous) => {
   if (editing?.session === previous.editing?.session || typeof document === "undefined") return;
+  useEventForm.setState({ open: !!editing?.fresh });
   const at = document.activeElement;
   const inside = at?.closest("[data-testid=calendar-inspector]");
   if (editing) {
@@ -100,7 +113,10 @@ useEditing.subscribe(({ editing }, previous) => {
   const back = opener;
   opener = null;
   if (inside && back) requestAnimationFrame(() => {
-    if (back.isConnected && document.activeElement === document.body) back.focus({ preventScroll: true });
+    if (document.activeElement !== document.body || useEditing.getState().editing) return;
+    const key = !back.isConnected && back.dataset.calendarInstance && previous.editing && editingKey(previous.editing);
+    const replacement = key && document.querySelector<HTMLElement>(`[data-calendar-instance="${CSS.escape(key)}"]`);
+    (replacement || back).focus({ preventScroll: true });
   });
 });
 

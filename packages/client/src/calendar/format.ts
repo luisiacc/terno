@@ -4,7 +4,7 @@
 import { categoryColor, type CalendarEventDraft, type CalendarInfo, type CalendarInstance, type CategoryColor, type Account } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
 import { dayOf, lastDayOf, partsOf } from "./draft";
-import { dateDay, dayDate, type CalendarView } from "./view";
+import { dateDay, dayDate, wallOf, type CalendarView } from "./view";
 import { getLocale, t } from "@terno/i18n";
 import { formatSpan } from "@terno/calendar/span";
 
@@ -65,6 +65,8 @@ export function eventWhen({ start, end, allDay }: Pick<CalendarEventDraft, "star
   const a = start.kind === "zoned" ? start.zone : zone;
   const b = end.kind === "zoned" ? end.zone : zone;
   if (a === zone && b === zone) return { date, time };
+  // Different zones can share the same clock on the event date.
+  if (start.kind === "zoned" && end.kind === "zoned" && start.local.slice(0, 16) === wallOf(from) && end.local.slice(0, 16) === wallOf(to)) return { date, time };
   const original = (at: number, tz: string, showDate: boolean) => new Intl.DateTimeFormat(tag(), {
     timeZone: tz, hour: "numeric", minute: "2-digit", hour12: hour12(), timeZoneName: "short",
     ...(showDate && { month: "short", day: "numeric" }),

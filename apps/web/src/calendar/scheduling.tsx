@@ -149,11 +149,16 @@ type Unit = keyof typeof factors;
 type Reminder = { email: boolean; minutes: number; unit: Unit };
 const bestUnit = (m: number): Unit => !m || m % 60 ? "minutes" : m % 1440 ? "hours" : m % 10080 ? "days" : "weeks";
 const reminder = (minutes: number, email: boolean): Reminder => ({ minutes, email, unit: bestUnit(minutes) });
+export function reminderSummary(draft: CalendarEventDraft) {
+  const count = (draft.alerts?.length ?? 0) + (draft.emailAlerts?.length ?? 0);
+  if (count > 1) return t("calendar.alert.summary", { count });
+  if (draft.emailAlerts?.length) return t("calendar.alert.email") + " · " + alertLabel(draft.emailAlerts[0]!);
+  return alertLabel(draft.alerts?.[0] ?? -1);
+}
+
 export function Reminders({ id, draft, writable, save, google, graph }: Props & { google: boolean; graph: boolean }) {
   const rows = [...(draft.alerts ?? []).map((m) => reminder(m, false)), ...(draft.emailAlerts ?? []).map((m) => reminder(m, true))];
-  const summary = rows.length > 1 ? t("calendar.alert.summary", { count: rows.length })
-    : (rows[0]?.email ? t("calendar.alert.email") + " · " : "") + alertLabel(rows[0]?.minutes ?? -1);
-  return <Picker wide={google} id={id} label={t("calendar.field.alert")} testId="calendar-alert" summary={summary} save={save}>
+  return <Picker wide={google} id={id} label={t("calendar.field.alert")} testId="calendar-alert" summary={reminderSummary(draft)} save={save}>
     {(apply) => <ReminderEditor initial={rows} google={google} max={graph ? 1 : CALENDAR_ALERTS_MAX} writable={writable} apply={apply} />}
   </Picker>;
 }
