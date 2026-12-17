@@ -50,14 +50,14 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
       </div>
       <div ref={grid} className="grid min-h-0 flex-1" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
         {weeks.map((week) => (
-          <Week key={week[0]} week={week} lines={lines} month={month} today={today} instances={instances} color={color} isSel={isSel} />
+          <Week key={week[0]} week={week} anchor={dayStart(anchor)} lines={lines} month={month} today={today} instances={instances} color={color} isSel={isSel} />
         ))}
       </div>
     </div>
   );
 }
 
-function Week({ week, lines, month, today, instances, color, isSel }: { week: readonly number[]; lines: number; month: number; today: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
+function Week({ week, anchor, lines, month, today, instances, color, isSel }: { week: readonly number[]; anchor: number; lines: number; month: number; today: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
   const band = useMemo(() => bandLayout(instances, week), [instances, week]);
   const timed = useMemo(() => week.map((d) => onDay(instances, d).filter((i) => !inBand(i))), [instances, week]);
   // the bars' lines each day has (its lowest bar's), not the week's
@@ -84,7 +84,8 @@ function Week({ week, lines, month, today, instances, color, isSel }: { week: re
             key={d}
             data-testid="calendar-month-day"
             data-outside={outside || undefined}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container", index === 0 && "border-l-0", outside && "bg-muted/40")}
+            data-selected={d === anchor || undefined}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container", index === 0 && "border-l-0", outside && "bg-muted/40", d === anchor && "bg-primary/5")}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });

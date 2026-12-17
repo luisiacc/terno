@@ -223,7 +223,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                     onDown={onBlockDown}
                   />
                 ))}
-                {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" item={whole(item)} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
+                {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" item={whole(item)} resizing={drag?.kind === "resize"} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
                 {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
                 {drag?.kind === "create" && drag.day === index && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
@@ -249,7 +249,7 @@ const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100 });
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
-function Block({ item, wide, color, selected, dragging, ghost, writable, onDown }: { item: Placed; wide: boolean; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+function Block({ item, wide, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 100;
   // Reserve whole lines, including padding and the selection border, before letting a title wrap.
@@ -294,13 +294,16 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium">
+      {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[8rem]/block:hidden" />}
         <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere" : "truncate"}>{i.title || t("calendar.untitled")}</span>
         {!tall && <span className="shrink-0 font-normal tabular-nums @max-[6rem]/block:hidden">{wide ? spanText(i) : gridTime(i.startMs)}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
-      </span>
-      {tall && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs">
+      </span>}
+      {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">
+        {timeText(i.endMs)} · {t("calendar.field.elapsed", { count: Math.round((i.endMs - i.startMs) / MIN) })}
+      </span>}
+      {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs">
         {wide ? spanText(i) : narrow ? gridTime(i.startMs) : timeText(i.startMs)}
         {i.location && <span className="@max-[10rem]/block:hidden"> · {i.location}</span>}
       </span>}
