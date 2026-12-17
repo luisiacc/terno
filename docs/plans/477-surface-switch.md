@@ -19,3 +19,14 @@ Exercise click and keyboard navigation, visible text, pressed state, narrow layo
 ## Revisions after the Codex review
 
 Give the group a consistent width independent of the selected name. At the narrow end, reduce the icon-only segment's padding and label size. Test Spanish with the sidebar at 200 px and the compact toolbar at the 980 px window minimum. Give Spaces a separate scrollable row when both features are on. Keep the tooltip trigger and toggle a single button. Scope focus and selection checks to the visible surface because Mail stays mounted behind Calendar.
+
+## Revisions after the code review
+
+- Move Mail's tooltips below the optional Spaces row. Keep the row mounted across Calendar availability changes so an unfinished Space keeps its name, account choices and focus.
+- Tighten the narrow layout and bound custom-font overflow. Check that the built-in labels fit in all six designs and that even a wide monospace font stays inside the selection.
+- Apply the sidebar focus token in the compact toolbar too. Test the First Snow theme with different page and sidebar inks.
+- Respect disabled character shortcuts in the hints. Test a non-Mac platform with letter keys turned off.
+
+## Checks
+
+The web build, typecheck, lint, 307 focused unit tests and all nine Calendar and Spaces end-to-end cases passed. Inspected Electron screenshots of Mail and Calendar in light and dark, English and Spanish, with the sidebar and the compact inspector at 980 px. The macOS window controls and switch center at y = 26 px. The design source check exposed an existing guest placeholder using a different ink, corrected separately. The repository localization scan also flags the existing two site catalogs and twenty demo appointment titles.
