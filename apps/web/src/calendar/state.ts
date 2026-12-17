@@ -9,6 +9,7 @@ import type { CalendarInfo, CalendarState } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
+import { openedByKey } from "~/lib/input-way";
 import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
@@ -105,6 +106,7 @@ useEditing.subscribe(({ editing }, previous) => {
 
 const editing = calendarEditing({
   rpc: client,
+  openedByKey,
   cell: { get: () => useEditing.getState(), set: (next) => useEditing.setState(next, true) },
   shown: { get: () => useCalendar.getState(), set: (next) => useCalendar.setState(next, true) },
   engine: calendar,
@@ -115,7 +117,7 @@ const editing = calendarEditing({
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
 
-export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
+export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, cancelSwitch, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
 
 // Keep a question or unsaved draft for its own space. Other spaces can open their own events meanwhile.
 const suspended: EditingState[] = [];
@@ -176,6 +178,6 @@ export const calendarCommands = {
   close: () => {
     if (outsideSpace(useEditing.getState())) return;
     if (useEditing.getState().scopeAsk) return cancelScope();
-    if (useEditing.getState().editing) return void leaveEditing();
+    void leaveEditing();
   },
 };

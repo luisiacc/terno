@@ -280,7 +280,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
       {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0", categorySoft(color))} />}
-      {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 group-hover/block:opacity-100" />}
+      {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
       <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2 break-words" : "truncate")}>
@@ -291,7 +291,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       {tall && <span aria-hidden className="relative w-full truncate font-normal min-h-0">{wide ? spanText(i) : timeText(i.startMs)}{i.location ? ` · ${i.location}` : ""}</span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
-        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 group-hover/block:after:opacity-70" onPointerDown={(e) => onDown(e, i, true)} />
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 after:transition-opacity after:duration-fast pointer-fine:group-hover/block:after:opacity-70" onPointerDown={(e) => onDown(e, i, true)} />
       )}
     </button>
   );

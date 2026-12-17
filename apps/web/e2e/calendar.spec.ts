@@ -499,3 +499,91 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await expect(title).toHaveValue("Site review");
   await expect(page.getByTestId("calendar-more-day")).toHaveCount(0);
 });
+
+test("Calendar switches events in place, with motion only for pointer input", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 100 }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  for (const title of ["Design session", "Team check-in"]) {
+    await rpc.invoke("calendar.save", { draft: {
+      calendarId, title, allDay: false,
+      start: { kind: "zoned", local: "2026-10-22T16:00", zone: "UTC" },
+      end: { kind: "zoned", local: "2026-10-22T17:00", zone: "UTC" },
+    } }, dev);
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  await page.keyboard.press("d");
+  const grid = page.getByTestId("calendar-time-grid");
+  const block = (name: string) => grid.getByRole("button", { name: new RegExp(name) });
+  const first = block("Design session");
+  const second = block("Team check-in");
+  const title = page.getByTestId("calendar-title");
+  const fields = page.getByTestId("calendar-inspector-body");
+  const inspector = page.getByTestId("calendar-inspector");
+  const sidebar = page.getByTestId("calendar-sidebar");
+  await page.evaluate(() => {
+    document.addEventListener("transitionrun", (e) => {
+      const node = e.target;
+      if (node instanceof HTMLElement && node.dataset.testid === "calendar-inspector-body")
+        node.dataset.started = [node.dataset.started, e.propertyName].filter(Boolean).join(" ");
+    });
+  });
+  await first.click();
+  await expect(title).toHaveValue("Design session");
+  await expect(fields).toHaveAttribute("data-started", /translate/);
+  await inspector.evaluate((el) => el.setAttribute("data-original", "true"));
+  await grid.evaluate((el) => el.setAttribute("data-original", "true"));
+
+  // Hold the backend read open. Even a single frame with no editor would bring the sidebar and Day list back.
+  const service = (server.backend as { calendar: { event: (...args: unknown[]) => Promise<unknown> } }).calendar;
+  const read = service.event;
+  let release!: () => void;
+  const delay = new Promise<void>((resolve) => { release = resolve; });
+  let waiting = false;
+  service.event = async (...args) => {
+    waiting = true;
+    await delay;
+    return read.apply(service, args);
+  };
+  try {
+    await second.click();
+    await expect.poll(() => waiting).toBe(true);
+    await expect(title).toHaveValue("Design session");
+    await expect(sidebar).toHaveCount(0);
+    await expect(page.getByTestId("calendar-day-list")).toHaveCount(0);
+  } finally {
+    service.event = read;
+    release();
+  }
+  await expect(title).toHaveValue("Team check-in");
+  await expect(fields).toHaveAttribute("data-started", "opacity");
+  await expect(grid).toHaveAttribute("data-original", "true");
+  await expect(inspector).toHaveAttribute("data-original", "true");
+  await shot(page, "inspector-swap");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(sidebar).toBeVisible();
+  await first.press("Enter");
+  await expect(title).toHaveValue("Design session");
+  await expect(title).toBeFocused();
+  await expect(fields).toHaveCSS("transition-duration", "0s");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await second.click();
+  await expect(title).toHaveValue("Team check-in");
+  await expect(fields).toHaveCSS("transition-duration", "0s");
+  await expect(inspector).toHaveAttribute("data-original", "true");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await rpc.invoke("settings.update", { motionMs: 0 }, dev);
+  await fresh(page);
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  await page.keyboard.press("Meta+2");
+  await second.click();
+  await expect(title).toHaveValue("Team check-in");
+  await first.click();
+  await expect(title).toHaveValue("Design session");
+  await expect(fields).toHaveCSS("transition-duration", "0s");
+});
