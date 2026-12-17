@@ -69,6 +69,11 @@ describe("plan 320 §6: the person's acts on AI rows between two Macs against th
     }, SLOW);
     const oi2 = await read(O, o2, "Pay the water bill");
     expect(await O.store.dated.get(oi2)).toMatchObject({ state: "open", deferredUntil: later });
+    // A Wi-Fi to cellular handoff replaces a socket even if the old route never reported a disconnect.
+    const subscriptions = () => N.net.heard.filter((r) => r.route === "live" && r.status === 200).length;
+    const before = subscriptions();
+    N.devices.reconnected();
+    await vi.waitFor(() => expect(subscriptions()).toBe(before + 1), SLOW);
     // The first live pull is lost. The outstanding change still arrives with no further activity.
     let lost = false;
     N.net.lose = (route, at) => {
