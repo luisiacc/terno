@@ -8,6 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { CalendarDays, Mail } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useAppearance } from "~/lib/appearance";
 import { motionNow, motionToken } from "~/lib/flash";
 import { isMac } from "~/lib/select";
 import { shownSurface, useApp } from "~/state/app";
@@ -55,7 +56,10 @@ export function SurfaceSwitch() {
       const travel = Math.abs(center(thumb.parentElement!) - middle);
       if (travel) slide = { to, position: (center(thumb) - middle) / travel };
     }
+    const pending = slide;
     setSurface(to);
+    // A render error can leave the destination without a switch. A later retry opens at rest.
+    if (pending) queueMicrotask(() => { if (slide === pending) slide = undefined; });
   };
   useLayoutEffect(() => {
     const group = track.current;
@@ -70,6 +74,9 @@ export function SurfaceSwitch() {
     const animation = thumb.animate([{ translate: `${dx}px` }, { translate: "0px" }], {
       id: "surface-slide", duration, easing: motionToken("--motion-ease"),
     });
+    // Script animations are outside the global CSS motion override.
+    const stop = useAppearance.subscribe(() => { if (!motionNow()) animation.cancel(); });
+    void animation.finished.then(stop, stop);
     return () => animation.cancel();
   }, [surface]);
   const keys = useApp((s) => s.settings?.characterKeys !== false);
