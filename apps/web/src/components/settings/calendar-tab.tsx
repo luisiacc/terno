@@ -13,7 +13,7 @@ import { Switch } from "@terno/ui/components/switch";
 import { Upload } from "@terno/ui/icons";
 import { presentCalendars, type DisplayCalendar } from "~/calendar/calendar-groups";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { calendarColor } from "@terno/client/calendar/format";
+import { calendarColor, importFeedback } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
 import { retireTip } from "~/lib/tips";
 import { snack } from "~/lib/snack";
@@ -114,7 +114,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
     <span className="flex min-w-0 items-center gap-2"><CategoryDot color={color} /><span className="truncate" title={c.label}>{c.primary ? c.name : c.rowName}</span></span>
   );
   return (
-    <SettingsRow find={false} label={label} hint={<span className="pl-4">{hint}</span>} testId={`calendar-item-${c.id}`}>
+    <SettingsRow find={false} label={label} hint={<span className="block pl-4 wrap-anywhere">{hint}</span>} testId={`calendar-item-${c.id}`}>
       {(a) => (
         <>
           {c.writable && !renaming && (
@@ -122,7 +122,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
               {t("settings.calendar.rename")}
             </Button>
           )}
-          <Switch {...a} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
+          <Switch {...a} aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
         </>
       )}
     </SettingsRow>
@@ -131,6 +131,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
 
 /** An .ics file's events, added to the calendar picked beside it (the first that takes events, to begin with). */
 function ImportRow({ calendars }: { calendars: readonly DisplayCalendar[] }) {
+  const accounts = useApp((s) => s.accounts);
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
@@ -138,34 +139,34 @@ function ImportRow({ calendars }: { calendars: readonly DisplayCalendar[] }) {
   if (!target) return null;
   const pick = async (file: File | undefined) => {
     if (!file) return;
+    if (input.current) input.current.value = "";
     if (file.size > ICS_MAX) return void snack.error(t("settings.calendar.importTooBig"));
     setBusy(true);
     try {
-      const { added, skipped } = await client.call("calendar.import", { calendarId: target.id, ics: await file.text() });
-      snack(skipped ? t("settings.calendar.importedSome", { added, skipped }) : t("settings.calendar.imported", { count: added, name: target.name }));
+      const result = await client.call("calendar.import", { calendarId: target.id, ics: await file.text() });
+      snack(importFeedback(result, target.label));
     } catch (e) {
       snack.error(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
-      if (input.current) input.current.value = "";
     }
   };
   return (
-    <SettingsRow find={false} label={t("settings.calendar.import")} hint={t("settings.calendar.importHint")} testId="calendar-import-row">
+    <SettingsRow stacked find={false} label={t("settings.calendar.import")} hint={t("settings.calendar.importHint")} testId="calendar-import-row">
       {() => (
-        <>
+        <div className="flex items-center gap-2">
           <input ref={input} type="file" accept=".ics,text/calendar" hidden onChange={(e) => void pick(e.target.files?.[0])} data-testid="calendar-import-file" />
-          {calendars.length > 1 && (
-            <Select value={target.id} onValueChange={(v) => setPicked(Number(v))} items={calendars.map((c) => ({ value: c.id, label: c.label }))}>
-              <SelectTrigger size="sm" className="w-44" aria-label={t("settings.calendar.importInto")} data-testid="calendar-import-target" title={target.label}><SelectValue /></SelectTrigger>
-              <CalendarOptions calendars={calendars} />
-            </Select>
-          )}
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()} data-testid="calendar-import">
+          <Select disabled={busy || calendars.length === 1} value={target.id} onValueChange={(v) => setPicked(Number(v))} items={calendars.map((c) => ({ value: c.id, label: c.label }))}>
+            <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label={t("settings.calendar.importInto")} data-testid="calendar-import-target" title={target.label}>
+              <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(target, accounts)} /><SelectValue className="truncate" /></span>
+            </SelectTrigger>
+            <CalendarOptions calendars={calendars} />
+          </Select>
+          <Button size="sm" variant="outline" loading={busy} onClick={() => input.current?.click()} data-testid="calendar-import">
             <Upload aria-hidden />
             {t("settings.calendar.importButton")}
           </Button>
-        </>
+        </div>
       )}
     </SettingsRow>
   );

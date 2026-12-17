@@ -1,3 +1,4 @@
+import { importFeedback } from "@terno/client/calendar/format";
 import { client } from "~/rpc/connection";
 import { useEffect, useMemo, useRef, useState, type ReactElement, type SyntheticEvent } from "react";
 import { CalendarDays, Download, ExternalLink, Paperclip } from "@terno/ui/icons";
@@ -168,8 +169,8 @@ const fileLabel = (a: AttachmentInfo, how: FileAction) => t(how === "open" ? "at
 /** A message's calendar file added to Calendar (the account's own calendar, else the first that takes events). */
 async function addToCalendar(accountId: number, assetId: string): Promise<void> {
   try {
-    const { added, skipped, calendar } = await client.call("calendar.importFile", { accountId, assetId });
-    snack(skipped ? t("settings.calendar.importedSome", { added, skipped }) : t("settings.calendar.imported", { count: added, name: calendar }));
+    const result = await client.call("calendar.importFile", { accountId, assetId });
+    snack(importFeedback(result, result.calendar));
   } catch (error) {
     snack.error(error instanceof Error ? error.message : t("calendar.import.unreadable"));
   }
