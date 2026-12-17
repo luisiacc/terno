@@ -25,7 +25,7 @@ import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor } from "@terno/client/calendar/format";
-import { answerScope, answerTell, cancelScope, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
+import { answerScope, answerTell, cancelScope, cancelSwitch, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useScopedCalendars, watchInvites } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -39,9 +39,10 @@ export function Inspector() {
   const askRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
+  const [firstSession] = useState(editing?.session);
   useEffect(() => {
     if (editing?.fresh) titleRef.current?.focus();
-  }, [editing?.fresh, editing?.draft.start]);
+  }, [editing?.fresh, editing?.session]);
   // opened from the keyboard (Enter on an event): the caret goes into it, to its title (its × when it can't be changed)
   useEffect(() => {
     if (!editing?.keyboard) return;
@@ -87,6 +88,9 @@ export function Inspector() {
   return (
     <aside aria-labelledby={headingId} className="pane-card relative flex min-h-0 flex-col" data-testid="calendar-inspector"
       data-own-keys
+      onPointerDownCapture={cancelSwitch}
+      onKeyDownCapture={cancelSwitch}
+      onInputCapture={cancelSwitch}
       onKeyDown={(e) => {
         // a text field keeps Esc from the keys' table (it types there): here it leaves, saved; with a question asked it's
         // "not now". A menu portaled out of the inspector (a picker, a select) handles its own Esc, so only what's inside
@@ -106,7 +110,17 @@ export function Inspector() {
         {!event && draft.title.trim() && <span id={`${headingId}-save`} className="ml-auto text-xs text-muted-foreground">{t("calendar.inspector.enter")}</span>}
         <CloseButton ref={closeRef} label={t("common.close")} onClick={() => (scopeAsk ? cancelScope() : void leaveEditing())} data-testid="calendar-inspector-close" />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+      {/* Reset local time input, pickers and scroll for a new opening without moving the pane or its header. */}
+      <div
+        key={editing.session}
+        data-testid="calendar-inspector-body"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3",
+          editing.byKey === false && (editing.session === firstSession
+            ? "transition-[opacity,translate] duration-base ease-motion starting:translate-x-0.5 starting:opacity-85"
+            : "transition-opacity duration-fast ease-motion starting:opacity-80"),
+        )}
+      >
         {scopeAsk?.action === "tell" && (
           <div ref={askRef} role="group" aria-label={t("calendar.invites.tellQuestion")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-tell">
             <span>{t("calendar.invites.tellQuestion")}</span>
@@ -226,7 +240,7 @@ export function Inspector() {
           </Field>
           {guestsShown && sender !== null && (
             <Field label={t("calendar.field.guests")} top>
-              {(id) => <Guests key={editing.session} id={id} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
+              {(id) => <Guests id={id} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
             </Field>
           )}
           <Field label={t("calendar.field.notes")} top>
