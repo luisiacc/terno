@@ -700,3 +700,62 @@ test("Calendar switches events in place, with motion only for pointer input", as
   await expect(title).toHaveValue("Design session");
   await expect(fields).toHaveCSS("transition-duration", "0s");
 });
+
+test("scheduling options save together and repeat changes apply to the whole series", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  await expect(page.getByTestId("calendar-time-grid")).toBeVisible();
+  await page.keyboard.press("c");
+  const choose = async (field: string, name: string) => {
+    await page.getByTestId("calendar-" + field).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  const apply = page.getByTestId("calendar-apply");
+  await choose("busy", "Free");
+  await choose("visibility", "Private");
+  await page.getByTestId("calendar-zones").click();
+  const zone = page.getByLabel("Start time zone");
+  await zone.fill("Madrid");
+  await page.getByRole("option", { name: "Europe/Madrid" }).click();
+  await page.getByLabel("Duration", { exact: true }).fill("75");
+  await shot(page, "scheduling-zones");
+  await apply.click();
+  await expect(page.getByTestId("calendar-zones")).toContainText("Madrid · 75 min");
+  await page.getByTestId("calendar-alert").click();
+  const add = page.getByRole("button", { name: "Add reminder" });
+  await add.click();
+  await add.click();
+  await apply.click();
+  await page.getByTestId("calendar-guests-input").click();
+  await page.keyboard.type("ana@example.org,");
+  await page.getByTestId("calendar-roles").click();
+  await page.getByLabel("Optional attendance for ana@example.org").click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("calendar-repeat").click();
+  await choose("frequency", "Every week");
+  await page.getByRole("button", { name: "Monday", exact: true, pressed: false }).click();
+  await choose("repeat-end", "After");
+  await page.getByLabel("Occurrences", { exact: true }).fill("8");
+  await shot(page, "scheduling-repeat");
+  await apply.click();
+  const title = page.getByTestId("calendar-title");
+  await title.fill("Planning break");
+  await title.press("Enter");
+  await expect(page.getByTestId("calendar-delete")).toBeVisible();
+  const fromMs = Date.parse("2026-10-17T00:00Z");
+  const range = await rpc.invoke("calendar.range", { fromMs, toMs: fromMs + 35 * 86400000 }, dev);
+  const id = range.find((i) => i.title === "Planning break")!.eventId;
+  expect(await rpc.invoke("calendar.event", { id }, dev)).toMatchObject({
+    busy: false, visibility: "private", start: { zone: "Europe/Madrid" }, alerts: [10, 30],
+    attendees: [{ email: "ana@example.org", optional: true }], repeat: { freq: "weekly", weekdays: [1, 4], count: 8 },
+  });
+  await page.getByTestId("calendar-repeat").click();
+  await choose("frequency", "Every month");
+  await apply.click();
+  await expect(page.getByTestId("calendar-scope-this")).toHaveCount(0);
+  await page.getByTestId("calendar-scope-all").click();
+  await expect.poll(async () => (await rpc.invoke("calendar.event", { id }, dev))?.repeat?.freq).toBe("monthly");
+});
