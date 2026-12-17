@@ -1,3 +1,4 @@
+import { senderOf } from "@terno/store";
 import { bodyPrefix, bodyTestKey, bodyPartRange, CORPUS_TEXTS_MAX, finishBodyClose, readPassages, readThreadContext } from "@terno/store";
 import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange } from "@terno/store";
 import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno/store";
@@ -1201,20 +1202,19 @@ export class SqlMailStore implements MailStore {
       return this.db.tx(() => {
         check();
         // a draft is sent once: sending deletes it, so a second send of the same draft finds nothing
-        const draft = p.draftId === undefined ? undefined : this.db.get<{ account_id: number; revision: number; generation: string; attachments_json: string; reply_context_json: string | null; in_reply_to_message_id: number | null; mode: string; subject: string; handoff_json: string | null }>("SELECT account_id, revision, generation, attachments_json, reply_context_json, in_reply_to_message_id, mode, subject, handoff_json FROM drafts WHERE id = ?", p.draftId);
+        const draft = p.draftId === undefined ? undefined : this.db.get<{ account_id: number; revision: number; generation: string; send_as: string | null; attachments_json: string; reply_context_json: string | null; in_reply_to_message_id: number | null; mode: string; subject: string; handoff_json: string | null }>("SELECT account_id, revision, generation, send_as, attachments_json, reply_context_json, in_reply_to_message_id, mode, subject, handoff_json FROM drafts WHERE id = ?", p.draftId);
         if (p.draftId !== undefined && (!draft || (draft.generation ?? "") !== (p.draftGeneration ?? ""))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftMissing" });
         if (p.scheduledAt !== undefined && !stillScheduled(this.db, p.draftId, p.scheduledAt)) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
         if (p.forward && !forwardSendOpen(this.db, p.forward)) throw new RpcError("STALE", L("errors.forwardGone"), { reason: "forwardGone" });
         // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
         assertScheduledShare(this.db, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.db, p.shared);
-        if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
+        if (draft && (draft.account_id !== p.accountId || (draft.send_as ?? undefined) !== p.sendAs || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
         // plan 464: an answer overtaken, or sent already, goes no further
         if (p.invitation) checkAnswer(sqlInvitationRows(this.db), p.accountId, p.invitation.answer);
         const account = getAccount(this.db, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
-        const cfg = getAccountConfig<{ senderName?: string }>(this.db, p.accountId)!;
-        const from: Address = { name: cfg.config.senderName || account.displayName, email: account.email };
+        const { from, replyTo } = senderOf(account, p.sendAs);
         if (draft && p.attachments === undefined && JSON.parse(draft.attachments_json ?? "[]").length) throw assetError();
         const attachments = validateAssets(sqlAssets(this.db), p.accountId, p.attachments ?? []);
         // plan 371 revision 5: another device's send comes with its threading worked out where it was scheduled
@@ -1223,7 +1223,7 @@ export class SqlMailStore implements MailStore {
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.db.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
-        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.db,
           [
@@ -1236,6 +1236,7 @@ export class SqlMailStore implements MailStore {
               references,
               from,
               to: p.to,
+              ...(replyTo && { replyTo: [{ name: "", email: replyTo }] }),
               cc: p.cc,
               bcc: p.bcc,
               subject: p.subject,
@@ -1272,7 +1273,7 @@ export class SqlMailStore implements MailStore {
         // plan 321 §5: a forward's send names its forward, so the ops worker checks this device may send it
         const opId = enqueueOp(this.db, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now, undefined, payloadJson)!;
         if (account.kind === "imap") { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(sqlRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
-        if (account.kind === "imap") reserveSendCopy(sqlSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!(cfg.config as { appendToSent?: boolean }).appendToSent);
+        if (account.kind === "imap") reserveSendCopy(sqlSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!getAccountConfig<{ appendToSent?: boolean }>(this.db, p.accountId)!.config.appendToSent);
         linkAssets(sqlAssets(this.db), "op", opId, attachments);
         if (p.draftId) transferGeneration(this.db, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
         // sent: its scheduled row goes with it (no cancel kept: it went under its claim, or was never shared)

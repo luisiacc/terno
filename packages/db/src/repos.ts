@@ -885,6 +885,7 @@ export function saveDraft(db: Db, d: DraftInput, now = Date.now()): DraftRow | n
     ui_state: d.uiState ?? row?.ui_state ?? "open",
     // plan 210 (iteration 4): a hand-off rides only on a forward (a draft turned into a reply, or whose message went, drops it)
     handoff_json: mode !== "forward" ? null : d.handoff !== undefined ? draftHandoff(d.handoff) : (row?.handoff_json ?? null),
+    send_as: d.sendAs !== undefined ? d.sendAs : row?.account_id === d.accountId ? row.send_as ?? null : null,
     signature_json: d.signature !== undefined ? draftSignatureJson(d.signature) : (row?.signature_json ?? null),
     checks_json: d.checks !== undefined ? draftChecksJson(d.checks) : (row?.checks_json ?? null),
   };

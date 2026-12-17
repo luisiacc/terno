@@ -368,6 +368,7 @@ export class BackendCore {
   private cooldownTimer: ReturnType<typeof setTimeout> | null = null;
   /** when the cooldown timer is due (performance.now(), the timers' monotonic clock) */
   private cooldownDue = 0;
+  private readonly identitiesRead = new WeakSet<MailProvider>();
   private readonly providers = new Map<number, Promise<MailProvider | null>>();
   private readonly lifetimes = new Map<number, AccountLifetime>();
   private readonly statuses = new Map<number, AccountStatus>();
@@ -2290,7 +2291,11 @@ export class BackendCore {
    * it can fail the send: the announcing is logged instead.
    */
   /** Plan 293: refuses a Gmail message carrying a file Gmail won't send, in plain words (the composer's own). */
-  assertGmailSendable(accountId: number, attachments: ComposeSendParams["attachments"]): Promise<void> {
+  async assertGmailSendable(accountId: number, attachments: ComposeSendParams["attachments"], sendAs?: string): Promise<void> {
+    if (sendAs) {
+      const account = await this.store.accounts.get(accountId);
+      if (account?.kind !== "gmail" || !account.sendAs?.some((a) => a.email === sendAs)) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+    }
     return assertGmailSendable(this.store, accountId, attachments, () => this.yieldTurn());
   }
 
@@ -2301,6 +2306,7 @@ export class BackendCore {
     await this.assertGmailSendable(p.accountId, p.attachments);
     const { opId, threadId, messageId, deltas, read } = await this.store.compose.queueSend({
       accountId: p.accountId,
+      sendAs: p.sendAs,
       to: p.to,
       cc: p.cc,
       bcc: p.bcc,
@@ -3702,13 +3708,20 @@ export class BackendCore {
           await provider.sync(sink);
           checkCurrent();
           traced.step("folders");
-          // plan 68: the account's own folders (Gmail's labels), only when they may have changed; a failure waits for the next pass
-          try {
-            // plan 176: a quick check leaves the folders (labels met and unknown) to the ordinary pass
-            if (!o.quick) await provider.folders?.(sink);
-          } catch (error) {
-            // the provider's own failure (offline, a malformed answer) waits; a sign-in to redo or a store failure doesn't
-            if (!(error instanceof ProviderError) || error instanceof ProviderAuthError || error instanceof ProviderCooldownError || (this.requests.has(accountId) && (error.httpResponse?.status === 429 || (error.httpResponse?.status === 403 && (error.retryable || this.requests.get(accountId)?.paused))))) throw error;
+          // Optional metadata reads fail independently. A quick pass leaves both to the ordinary pass.
+          if (!o.quick) {
+            const optional = (error: unknown) => {
+              // An offline or malformed response waits. A sign-in, cooldown or store failure cannot.
+              if (!(error instanceof ProviderError) || error instanceof ProviderAuthError || error instanceof ProviderCooldownError || (this.requests.has(accountId) && (error.httpResponse?.status === 429 || (error.httpResponse?.status === 403 && (error.retryable || this.requests.get(accountId)?.paused))))) throw error;
+            };
+            await provider.folders?.(sink).catch(optional);
+            if (provider.sendAs && !this.identitiesRead.has(provider)) {
+              checkCurrent();
+              await this.refreshSendAs(accountId, provider, sink.signal, (work) => {
+                checkCurrent();
+                return this.accountWrite(life, work);
+              }).catch(optional);
+            }
           }
         } finally {
           arrivals.end();
@@ -4043,6 +4056,18 @@ export class BackendCore {
       await provider.fetchHits?.(hits, sink);
       this.evictions.passDone(accountId, pass);
     });
+  }
+
+  async refreshSendAs(id: number, provider: MailProvider, signal: AbortSignal, write: <T>(work: () => Promise<T>) => Promise<T>): Promise<void> {
+    const account = await this.store.accounts.get(id);
+    if (!provider.sendAs || account?.kind !== "gmail") throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+    const sendAs = await provider.sendAs(signal);
+    signal.throwIfAborted();
+    if (JSON.stringify(account.sendAs ?? []) !== JSON.stringify(sendAs)) {
+      await write(() => this.store.accounts.update(id, { sendAs }));
+      await this.emitAccounts();
+    }
+    this.identitiesRead.add(provider);
   }
 
   async runForAccount<T>(accountId: number, change: (provider: MailProvider, account: { write<W>(work: () => Promise<W>): Promise<W>; check(): void }) => Promise<T>): Promise<T> {

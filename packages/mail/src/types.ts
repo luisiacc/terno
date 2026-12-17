@@ -7,6 +7,7 @@ import type { FlagUpdate, IncomingMessage, ProviderFolder, ProviderStore } from 
 export type { FlagUpdate } from "@terno/store";
 
 export interface SendPayload {
+  replyTo?: string;
   from: Address;
   to: Address[];
   cc: Address[];
@@ -360,6 +361,7 @@ export interface MailProvider {
   /** Plan 320 §4.7 item 6: the hidden join messages' place (absent: this provider can't keep one; the join uses a code) */
   joinMailbox?: JoinMailbox;
   /** Plan 351: the signatures the provider keeps, read on a person's click (Gmail only: Graph and IMAP document none). */
+  sendAs?(signal: AbortSignal): Promise<import("@terno/core").SendAs[]>;
   signatures?(input: { signal: AbortSignal }): Promise<ProviderSignature[]>;
   /**
    * Plan 141: asks the server, on a person's click, which older messages match. Reads no body and stores nothing.

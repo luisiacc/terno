@@ -91,6 +91,7 @@ function toDraft(r: DraftRow): Draft {
     // plan 210 (iteration 4): a forward's hand-off, as stored (only a forward keeps one)
     handoff: parseHandoff(r.handoff_json ?? null),
     // plan 351: its own signature choice (null: its account's default)
+    sendAs: r.send_as ?? null,
     signature: parseDraftSignature(r.signature_json ?? null),
     // plan 433: what the composer's before-you-send line was told already
     checks: parseDraftChecks(r.checks_json ?? null),
@@ -1418,6 +1419,7 @@ export function createHandlers(b: Backend): Handlers {
     },
 
     "compose.send": async (p, ctx) => {
+      if (ctx.origin === "mcp" && p.sendAs !== undefined) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
       // plan 351 (Codex critique 11): an agent's send gets the account's signature here, as the composer adds it at Send
       if (ctx.origin === "mcp") {
         const account = await store.accounts.get(p.accountId);
@@ -1430,13 +1432,14 @@ export function createHandlers(b: Backend): Handlers {
       return r;
     },
     "compose.hold": async (p, ctx) => {
+      if (ctx.origin === "mcp" && p.sendAs !== undefined) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
       const { holdSeconds, ...rest } = p;
       const params = ctx.origin === "renderer" ? rest : { ...rest, bodyHtml: undefined, authoredText: undefined };
       // plan 188: the window the renderer's countdown shows (it read the setting once for both, so a change mid-call can't
       // split them); from elsewhere, the user's setting
       const seconds = holdSeconds ?? (await readSettings(store)).undoSendSeconds;
       // plan 293: refused now, not when Undo's window closes
-      await b.assertGmailSendable(p.accountId, p.attachments);
+      await b.assertGmailSendable(p.accountId, p.attachments, p.sendAs);
       const r = await b.scheduled.schedule(params, b.now() + seconds * 1000, true);
       if (r === "stale") throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
       if (r === "ok") return { held: true as const };
@@ -1445,13 +1448,14 @@ export function createHandlers(b: Backend): Handlers {
       return { held: false as const, threadId, messageId };
     },
     "compose.schedule": async ({ sendAt, unlessReply, ...p }, ctx) => {
+      if (ctx.origin === "mcp" && p.sendAs !== undefined) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
       const params = ctx.origin === "renderer" ? p : { ...p, bodyHtml: undefined, authoredText: undefined };
       // plan 435: only a reply waits on one (a new message or a forward has nobody to wait on)
       if (unlessReply && p.inReplyToMessageId === undefined) throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyNeedsReply"));
       // …and from the account its conversation is in: sent from another, the reply would never be seen (Codex code review #1)
       if (unlessReply && (await b.store.drafts.sourceContext(p.inReplyToMessageId!))?.accountId !== p.accountId) throw new RpcError("BAD_REQUEST", L("errors.scheduledUnlessReplyOtherAccount"));
       // plan 293: refused now, not at its time
-      await b.assertGmailSendable(p.accountId, p.attachments);
+      await b.assertGmailSendable(p.accountId, p.attachments, p.sendAs);
       const r = await b.scheduled.schedule(params, sendAt, false, unlessReply === true);
       if (r === "stale") throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
       if (r === "full") throw new RpcError("BAD_REQUEST", L("errors.scheduledFull", { max: SCHEDULED_MAX }));
@@ -1568,6 +1572,7 @@ export function createHandlers(b: Backend): Handlers {
     "attachments.discard": (p, ctx) => attachmentCall(ctx.origin, async () => { await store.attachments.discard(p.accountId, p.assetId); return { ok: true as const }; }),
 
     "drafts.save": async (p, ctx) => {
+      if (ctx.origin === "mcp" && p.sendAs !== undefined) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
       // a rich body only from the renderer (an agent's save is plain text, and rewrites the body)
       // (plan 210, iteration 4: a hand-off is set only by Hand to… in the app; an agent's save keeps what's stored)
       // (plan 351: and a signature is chosen only in the app's composer)
@@ -1876,6 +1881,11 @@ export function createHandlers(b: Backend): Handlers {
     },
 
     "accounts.reconnect": async ({ id, password }) => (await b.accountViews([await reconnectAccount(b, id, password)]))[0]!,
+
+    "accounts.refreshSendAs": async ({ id }) => {
+      await b.runForAccount(id, (provider, account) => b.refreshSendAs(id, provider, AbortSignal.timeout(90_000), account.write));
+      return { ok: true as const };
+    },
 
     "accounts.update": async ({ id, ...patch }) => {
       const result = await updateAccountSettings(b, id, patch);

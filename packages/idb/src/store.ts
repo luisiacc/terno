@@ -1,3 +1,4 @@
+import { senderOf } from "@terno/store";
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { idbInvitationRows, invitationRecords } from "./invitations";
@@ -1903,13 +1904,12 @@ export class IdbMailStore implements MailStore {
         // plan 371: a shared send goes only under this device's claim, and another device's only while it's held here as claimed
         assertScheduledShare(this.c, p.draftId, p.shared);
         if (p.shared) assertSharedOpen(this.c, p.shared);
-        if (draft && (draft.account_id !== p.accountId || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
+        if (draft && (draft.account_id !== p.accountId || (draft.send_as ?? undefined) !== p.sendAs || (p.draftRevision !== undefined && p.draftRevision !== draft.revision))) throw new RpcError("STALE", L("errors.draftGone"), { reason: "draftRevision" });
         // plan 464: an answer overtaken, or sent already, goes no further
         if (p.invitation) checkAnswer(idbInvitationRows(this.c), p.accountId, p.invitation.answer);
         const account = getAccount(this.c, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
-        const cfg = getAccountConfig<{ senderName?: string }>(this.c, p.accountId)!;
-        const from: Address = { name: cfg.config.senderName || account.displayName, email: account.email };
+        const { from, replyTo } = senderOf(account, p.sendAs);
         if (draft && p.attachments === undefined && JSON.parse(draft.attachments_json ?? "[]").length) throw assetError();
         const attachments = validateAssets(idbAssets(this.db), p.accountId, p.attachments ?? []);
         // plan 371 revision 5: another device's send comes with its threading worked out where it was scheduled
@@ -1918,7 +1918,7 @@ export class IdbMailStore implements MailStore {
         // i18n-ignore: a caller's mistake, never shown
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.c.uuid()}@${account.email.split("@")[1] || "terno.local"}`;
-        const payload = { ...(attachments.length ? { attachments } : {}), from, to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.c,
           [
@@ -1931,6 +1931,7 @@ export class IdbMailStore implements MailStore {
               references,
               from,
               to: p.to,
+              ...(replyTo && { replyTo: [{ name: "", email: replyTo }] }),
               cc: p.cc,
               bcc: p.bcc,
               subject: p.subject,
@@ -1964,7 +1965,7 @@ export class IdbMailStore implements MailStore {
         // plan 321 §5: a forward's send names its forward, so the ops worker checks this device may send it
         const opId = enqueueOp(this.c, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now)!;
         if (account.kind === "imap") { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(idbRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
-        if (account.kind === "imap") reserveSendCopy(idbSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!(cfg.config as { appendToSent?: boolean }).appendToSent);
+        if (account.kind === "imap") reserveSendCopy(idbSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!getAccountConfig<{ appendToSent?: boolean }>(this.c, p.accountId)!.config.appendToSent);
         linkAssets(idbAssets(this.db), "op", opId, attachments);
         if (p.draftId) transferGeneration(this.c, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
         // sent: its scheduled row goes with it (no cancel kept: it went under its claim, or was never shared)

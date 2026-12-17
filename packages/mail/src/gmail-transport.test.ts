@@ -1,3 +1,5 @@
+import { buildRaw } from "./compose";
+import { parseRaw } from "./mime";
 import { expect, it, vi } from "vitest";
 import { createGmailApiProvider } from "./gmail-api";
 import { buildRawPortable } from "./compose-portable";
@@ -101,6 +103,40 @@ const sendPayload: SendPayload = {
   subject: "Synthetic send", text: "Exact body", messageId: "send@example.test",
   references: [], inReplyTo: null, providerThreadId: "thread-original",
 };
+
+it("plan 487: Gmail authorizes the alias again on a 401, before the submission fence, and never posts on revocation", async () => {
+  const primary = { sendAsEmail: "me@example.test", isPrimary: true };
+  const alias = { sendAsEmail: sendPayload.from.email, displayName: "Sender", verificationStatus: "accepted", replyToAddress: "desk@example.test", isDefault: true };
+  let settings: unknown = { sendAs: [primary, alias, { sendAsEmail: "waiting@example.test", verificationStatus: "pending" }] };
+  const order: string[] = [];
+  const ctx = { account: { id: 1, email: primary.sendAsEmail }, store: {}, fetch: async (url) => {
+    if (String(url).includes("/settings/sendAs?fields=")) {
+      order.push("read");
+      return Response.json(settings);
+    }
+    order.push("post");
+    settings = { sendAs: [primary] };
+    return new Response("", { status: 401 });
+  } } as ProviderContext;
+  const p = createGmailApiProvider(ctx, { tokens: { get: async () => "synthetic", invalidate() {} }, buildRaw: buildRawPortable });
+  const payload = { ...sendPayload, replyTo: alias.replyToAddress };
+  const send = () => p.execute({ id: "send", kind: "send", target: {}, payload, beforeSubmission: async () => { order.push("check"); } });
+  try {
+    expect(await p.sendAs!(new AbortController().signal)).toEqual([{ ...sendPayload.from, isDefault: true, replyTo: alias.replyToAddress }]);
+    await expect(send()).rejects.toMatchObject({ retryable: false, ambiguous: false });
+    expect(order).toEqual(["read", "read", "check", "post", "read"]);
+    for (const raw of [{}, { sendAs: [alias] }, { sendAs: [primary, { ...alias, replyToAddress: "a@x.test\\r\\nBcc: evil@x.test" }] }]) {
+      settings = raw;
+      await expect(send()).rejects.toMatchObject({ retryable: true, ambiguous: false });
+    }
+    expect(order.filter((s) => s === "post")).toHaveLength(1);
+    for (const raw of [await buildRaw(payload), await buildRawPortable(payload)]) {
+      const parsed = await parseRaw(raw);
+      expect(parsed.from).toEqual(payload.from);
+      expect(parsed.replyTo?.[0]?.email).toBe(payload.replyTo);
+    }
+  } finally { await p.close(); }
+});
 
 function sendProvider(response: Response) {
   const requests: { url: string; init?: RequestInit }[] = [];

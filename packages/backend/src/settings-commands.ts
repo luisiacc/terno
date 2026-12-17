@@ -147,7 +147,8 @@ export async function updateAccountSettings(b: Backend, id: number, patch: Accou
   if (!current) return null;
   // plan 351: a default names a signature there is (one deleted meanwhile resolves to none anyway). Another device's may
   // name one that hasn't arrived yet: kept, it resolves to none until it does
-  if (!o.remote) for (const sig of [patch.signatureNew, patch.signatureReply]) if (sig !== undefined && !(await b.signatures.exists(sig))) throw new RpcError("BAD_REQUEST", L("signatures.error.gone"));
+  if (!o.remote) for (const sig of [patch.signatureNew, patch.signatureReply, patch.aliasSignature?.id]) if (sig !== undefined && !(await b.signatures.exists(sig))) throw new RpcError("BAD_REQUEST", L("signatures.error.gone"));
+  if (patch.aliasSignature && !current.sendAs?.some((a) => a.email === patch.aliasSignature!.email)) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
   const before = patch.syncWindowDays !== undefined ? current : null;
   const change = o.remote ? null : await b.personal.writes.change(accountEdits(current, patch));
   // plan 211: a switch turned off records when (the store keeps the first moment while it stays off)

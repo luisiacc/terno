@@ -19,13 +19,14 @@ afterEach(async () => {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6]);
 const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
 
-function start(dir = mkdtempSync(join(tmpdir(), "terno-signatures-")), o: { sendAs?: ProviderSignature[] } = {}) {
+function start(dir = mkdtempSync(join(tmpdir(), "terno-signatures-")), o: { sendAs?: ProviderSignature[]; identities?: MailProvider["sendAs"] } = {}) {
   const registry: ProviderRegistry = {
     create: (): MailProvider => ({
       async verify() {},
       async sync() {},
       async execute() {},
       async close() {},
+      ...(o.identities && { sendAs: o.identities }),
       ...(o.sendAs ? { signatures: async () => o.sendAs! } : {}),
     }),
     async verifyImap() {},
@@ -56,6 +57,29 @@ const imap = (email: string) => ({
 const sig = (id: string, name: string, text: string, html = `<div>${text}</div>`) => ({ id, base: null, name, html, text });
 
 describe("plan 351: signatures", () => {
+  it("plan 487: refresh owns the verified list, preserves choices and blocks a revoked alias without deleting its draft", async () => {
+    const alias = { email: "support@example.test", isDefault: false, name: "Support" };
+    let list = [alias];
+    const { backend, client } = start(undefined, { identities: async () => list });
+    await backend.ready;
+    const { account: { id } } = await backend.store.accounts.create({ email: "work@example.test", kind: "gmail", displayName: "Work", color: "brown", now: NOW });
+    await client.call("accounts.refreshSendAs", { id });
+    const s = sig("g_work0001", "Work", "Regards");
+    await client.call("signatures.save", s);
+    const choice = { email: alias.email, mode: "new" as const, id: s.id };
+    expect((await client.call("accounts.update", { id, aliasSignature: choice })).aliasSignatures).toEqual([choice]);
+    const body = { accountId: id, sendAs: alias.email, to: [{ name: "Reader", email: "reader@example.test" }], subject: "Example", bodyText: "Hi" };
+    const d = (await client.call("drafts.save", body))!;
+    list = [];
+    await client.call("accounts.refreshSendAs", { id });
+    await expect(client.call("compose.send", { ...body, draftId: d.id, draftRevision: d.revision, draftGeneration: d.generation })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect((await backend.store.drafts.list())[0]?.send_as).toBe(alias.email);
+    list = [alias];
+    await client.call("accounts.refreshSendAs", { id });
+    expect((await backend.store.accounts.get(id))?.aliasSignatures).toEqual([choice]);
+    expect((await client.call("drafts.save", { ...body, id: d.id, generation: d.generation, sendAs: null }))?.sendAs).toBeNull();
+  });
+
   it("the first one made is every account's (new and replies); later ones aren't; defaults name only signatures there are", async () => {
     const { client } = start();
     const a = await client.call("accounts.addImap", imap("luis@work.test"));

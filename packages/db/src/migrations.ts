@@ -2273,6 +2273,7 @@ CREATE TABLE route_rereads (
 CREATE TABLE route_backfill (before_id INTEGER NOT NULL);
 INSERT INTO route_backfill (before_id) SELECT id + 1 FROM messages ORDER BY id DESC LIMIT 1;
 ` },
+  { version: 104, name: "Gmail sender on drafts (plan 487)", sql: "ALTER TABLE drafts ADD COLUMN send_as TEXT;" },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -35,7 +35,7 @@ export function getScheduled(c: Ctx, draftId: number): ScheduledRow | null {
  */
 export function putScheduled(c: Ctx, row: ScheduledPut, cap: { count: number; bytes: number }): "ok" | "full" | "stale" {
   const draft = T(c, "drafts").get(row.draftId);
-  if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision) return "stale";
+  if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || (draft.send_as ?? undefined) !== row.sendAs) return "stale";
   const table = T(c, "scheduled_sends");
   let count = 0, bytes = 0;
   for (const r of table.all()) if (r.draft_id !== row.draftId) { count++; bytes += r.params_len as number; }

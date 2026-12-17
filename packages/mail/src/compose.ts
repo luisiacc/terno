@@ -34,6 +34,7 @@ export async function buildRaw(p: SendPayload, options: { keepBcc?: boolean; now
   const composer = new MailComposer({
     ...(options.smtp ? { newline: "windows" } : {}),
     from: fmt(p.from),
+    ...(p.replyTo && { replyTo: fmt({ email: p.replyTo, name: "" }) }),
     to: p.to.map(fmt),
     cc: p.cc.length ? p.cc.map(fmt) : undefined,
     bcc: p.bcc.length ? p.bcc.map(fmt) : undefined,

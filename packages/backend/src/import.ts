@@ -2,7 +2,7 @@ import { attachmentFingerprint, portableAttachmentFingerprint, exportAttachment,
 import { RpcError, type ExportedAttachment } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule, type FilterSave } from "@terno/core";
-import { draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch, type AiSettings } from "@terno/core/rpc";
+import { contract, draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch, type AiSettings } from "@terno/core/rpc";
 import type { DraftInput, DraftRow } from "@terno/store";
 import { GAP, textToHtmlChunks } from "@terno/richtext/quote";
 import { forwardingCategoryIds } from "./forwarding";
@@ -152,6 +152,7 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
       forwardOf: await ref(d.forward_of_message_id),
       uiState: d.ui_state,
       updatedAt: d.updated_at,
+      sendAs: d.send_as ?? null,
       signature: parseDraftSignature(d.signature_json ?? null),
     });
   }
@@ -197,7 +198,7 @@ async function exportedSignatures(b: Backend, drafts: readonly { signature?: Dra
     const img = await b.signatures.image(hash);
     if (img) signatureImagesOut[hash] = img;
   }
-  const signatureDefaults = (await b.store.accounts.list()).map((a) => ({ email: a.email, new: a.signatureNew, reply: a.signatureReply }));
+  const signatureDefaults = (await b.store.accounts.list()).map((a) => ({ email: a.email, new: a.signatureNew, reply: a.signatureReply, ...(a.aliasSignatures?.length && { aliases: a.aliasSignatures }) }));
   return { signatures: list, signatureImages: signatureImagesOut, signatureDefaults };
 }
 
@@ -211,16 +212,26 @@ async function importSignatures(b: Backend, file: ExportFile, items: readonly Si
   }
   const added = items.length ? await b.signatures.importItems(items) : 0;
   const ids = new Set((await b.signatures.list()).map((s) => s.id));
-  const wanted = new Map<string, { new: string | null; reply: string | null }>();
+  const wanted = new Map<string, MailboxExport["signatureDefaults"][number]>();
   for (const raw of file.signatureDefaults) {
-    const d = raw as { email?: unknown; new?: unknown; reply?: unknown } | null;
+    const d = raw as { email?: unknown; new?: unknown; reply?: unknown; aliases?: unknown } | null;
     if (typeof d?.email !== "string") continue;
     const pick = (v: unknown) => (typeof v === "string" && ids.has(v) ? v : null);
-    wanted.set(d.email.toLowerCase(), { new: pick(d.new), reply: pick(d.reply) });
+    const aliases = Array.isArray(d.aliases) ? d.aliases.slice(0, 200).flatMap((aliasSignature: unknown) => {
+      const parsed = contract["accounts.update"].params.safeParse({ id: 1, aliasSignature });
+      const choice = parsed.success && parsed.data.aliasSignature;
+      return choice && pick(choice.id) ? [choice] : [];
+    }) : [];
+    wanted.set(d.email.toLowerCase(), { email: d.email, new: pick(d.new), reply: pick(d.reply), aliases });
   }
   let touched = false;
   for (const a of await b.store.accounts.list()) {
     const w = wanted.get(a.email.toLowerCase());
+    if (a.kind === "gmail") for (const aliasSignature of w?.aliases ?? []) {
+      if (a.aliasSignatures?.some((s) => s.email === aliasSignature.email && s.mode === aliasSignature.mode)) continue;
+      await b.store.accounts.update(a.id, { aliasSignature });
+      touched = true;
+    }
     if (!w || a.signatureNew || a.signatureReply || (!w.new && !w.reply)) continue;
     await b.signatures.setDefaults(a, { signatureNew: w.new, signatureReply: w.reply });
     touched = true;
@@ -358,9 +369,9 @@ async function draftKey(b: Backend, d: DraftInput | DraftRow, portableKeys?: unk
   const norm = (list: unknown) => (list as DraftAddress[]).map((a) => [a.name, a.email, a.auto === true]);
   const contextKey = (c: import("@terno/core/rpc").ReplyContext | null | undefined) => c ? [c.subject, c.sourceId, c.sourceAccountId] : null;
   if ("account_id" in d) {
-    return JSON.stringify([d.account_id, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
+    return JSON.stringify([d.account_id, d.send_as ?? null, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
   }
-  return JSON.stringify([d.accountId, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
+  return JSON.stringify([d.accountId, d.sendAs ?? null, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
 }
 
 /**
@@ -374,7 +385,7 @@ async function draftFrom(b: Backend, accountId: number, d: ExportDraft, sourceAc
   const cc = addresses.safeParse(d.cc);
   const bcc = addresses.safeParse(d.bcc ?? []);
   if (!to.success || !cc.success || !bcc.success) return null;
-  const base = { accountId, to: to.data, cc: cc.data, bcc: bcc.data, subject: d.subject, subjectEdited: d.subjectEdited, uiState: d.uiState, signature: d.signature ?? null };
+  const base = { accountId, sendAs: d.sendAs ?? null, to: to.data, cc: cc.data, bcc: bcc.data, subject: d.subject, subjectEdited: d.subjectEdited, uiState: d.uiState, signature: d.signature ?? null };
   const ref = d.mode === "forward" ? d.forwardOf : d.mode === "new" ? null : d.replyContext?.rfcMessageId ?? d.inReplyTo;
   const original = ref ? await b.store.drafts.findMessage(sourceAccountId, ref) : null;
   if (original) {

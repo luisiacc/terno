@@ -65,6 +65,7 @@ class FakeGoogle {
   historyPageSize: number | null = null;
   expireHistoryPage: string | null = null;
   sent: { raw: string; threadId?: string }[] = [];
+  aliases: { sendAsEmail: string; displayName: string; verificationStatus: string; replyToAddress: string }[] = [];
   truncateSendResponse = false;
   /** the Google account the consent screen signs in with */
   email = "luis@gmail.com";
@@ -165,6 +166,7 @@ class FakeGoogle {
       return json(403, { error: { code: 403, errors: [{ reason }] } });
     }
     const path = url.pathname.replace(/^\/gmail/, "");
+    if (path === "/settings/sendAs") return json(200, { sendAs: [{ sendAsEmail: this.email, isPrimary: true }, ...this.aliases] });
     if (path === "/profile") return json(200, { emailAddress: this.email, historyId: String(this.historyId) });
     if (path === "/messages" && req.method === "GET") {
       const all = this.listSnapshot ?? [...this.messages.keys()];
@@ -714,6 +716,24 @@ describe("Gmail operations", () => {
     await backend.runWorker();
     const [op] = await client.call("ops.list", {});
     expect(op).toMatchObject({ state: "queued", lastError: expect.stringContaining("429") });
+  });
+
+  it("plan 487: discovers a verified Gmail identity, sends through the same account and refuses a revoked retry", async () => {
+    const { google, backend, client, account } = await freshMailbox();
+    const sendAs = "support@example.test";
+    google.aliases = [{ sendAsEmail: sendAs, displayName: "Support", verificationStatus: "accepted", replyToAddress: "desk@example.test" }];
+    await backend.syncAccount(account.id);
+    expect((await backend.store.accounts.get(account.id))?.sendAs?.[0]?.email).toBe(sendAs);
+    const params = { accountId: account.id, sendAs, to: [{ name: "", email: "ana@example.com" }], subject: "Hello", bodyText: "Hi" };
+    await client.call("compose.send", params);
+    await backend.runWorker();
+    expect(google.sent[0]?.raw).toMatch(/^From: Support <support@example\.test>/m);
+    expect(google.sent[0]?.raw).toMatch(/^Reply-To: desk@example\.test/m);
+    google.aliases = [];
+    const { opId } = await client.call("compose.send", params);
+    await backend.runWorker();
+    expect((await backend.store.ops.get(opId))?.state).toBe("failed");
+    expect(google.sent).toHaveLength(1);
   });
 
   it("keeps Bcc recipients in the message Gmail receives", async () => {

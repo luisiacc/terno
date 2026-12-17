@@ -154,7 +154,7 @@ const toInfo = (s: ScheduledSend): ScheduledInfo => ({
 const dueAt = (s: ScheduledSend, skew: number): number => s.retryAt ?? (s.syncId ? s.sendAt - skew : s.sendAt);
 
 /** refusals that a later try would meet again: what it answers is gone, it's too large, a file is missing */
-const NEVER_GOES = new Set(["errors.replySourceGone", "attachments.tooLarge", "attachments.unavailable"]);
+const NEVER_GOES = new Set(["errors.gmail.sendAs", "errors.replySourceGone", "attachments.tooLarge", "attachments.unavailable"]);
 
 /** never sent again: the draft changed or went (or its account), or the message itself can't go as it is */
 function permanent(error: unknown): boolean {
@@ -263,7 +263,7 @@ export class ScheduledSends {
 
   async schedule(params: ComposeSendParams & { draftId: number; draftGeneration: string; draftRevision: number }, sendAt: number, hold = false, unlessReply = false): Promise<"ok" | "full" | "stale"> {
     const r = await this.host.store.scheduled.put(
-      { draftId: params.draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt, setAt: this.host.now(), paramsJson: JSON.stringify(params), ...(unlessReply && { unlessReply }) },
+      { accountId: params.accountId, sendAs: params.sendAs, draftId: params.draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt, setAt: this.host.now(), paramsJson: JSON.stringify(params), ...(unlessReply && { unlessReply }) },
       // a full list of scheduled sends doesn't stop a plain Send: holds have room of their own, and past that it isn't held
       hold ? { count: SCHEDULED_MAX * 2, bytes: SCHEDULED_BYTES_MAX * 2 } : { count: SCHEDULED_MAX, bytes: SCHEDULED_BYTES_MAX },
     );
@@ -352,7 +352,7 @@ export class ScheduledSends {
     } else if (!same(await store.get(draftId))) return "gone";
     // already counted: it replaces itself, so the cap it was put under holds it
     const r = await store.put(
-      { draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt: row.sendAt, setAt: this.host.now(), paramsJson: row.paramsJson, ...(on && { unlessReply: true }) },
+      { accountId: params.accountId, sendAs: params.sendAs, draftId, generation: params.draftGeneration, revision: params.draftRevision, sendAt: row.sendAt, setAt: this.host.now(), paramsJson: row.paramsJson, ...(on && { unlessReply: true }) },
       { count: SCHEDULED_MAX * 2, bytes: SCHEDULED_BYTES_MAX * 2 },
     );
     if (r === "stale") return "stale";

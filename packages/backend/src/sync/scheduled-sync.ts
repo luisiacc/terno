@@ -646,7 +646,8 @@ export class ScheduledSync implements ScheduledShare {
     const params = contract["compose.send"].params.parse(JSON.parse(row.paramsJson)) as ComposeSendParams;
     const account = await store.accounts.get(params.accountId);
     if (!account) return;
-    const message = await this.message(params);
+    // Older peers reconstruct the primary sender. Keep alias schedules on the originating device.
+    const message = params.sendAs ? null : await this.message(params);
     const encoded = message && (await encodeMessage(message));
     if (!encoded) {
       // too large (or a file is missing): it sends from here alone, and a shared one before is made local first

@@ -64,8 +64,8 @@ export function getScheduled(db: Db, draftId: number): ScheduledRow | null {
  */
 export function putScheduled(db: Db, row: ScheduledPut, cap: { count: number; bytes: number }): "ok" | "full" | "stale" {
   return db.tx(() => {
-    const draft = db.get<{ generation: string | null; revision: number; thread_id: number | null }>("SELECT generation, revision, thread_id FROM drafts WHERE id = ?", row.draftId);
-    if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision) return "stale";
+    const draft = db.get<{ generation: string | null; revision: number; thread_id: number | null; account_id: number; send_as: string | null }>("SELECT generation, revision, thread_id, account_id, send_as FROM drafts WHERE id = ?", row.draftId);
+    if (!draft || (draft.generation ?? "") !== row.generation || draft.revision !== row.revision || (row.accountId !== undefined && draft.account_id !== row.accountId) || (draft.send_as ?? undefined) !== row.sendAs) return "stale";
     const others = db.get<{ n: number; bytes: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(params_len), 0) AS bytes FROM scheduled_sends WHERE draft_id <> ?", row.draftId)!;
     if (others.n >= cap.count || others.bytes + row.paramsJson.length > cap.bytes) return "full";
     const had = db.get<Stored>("SELECT * FROM scheduled_sends WHERE draft_id = ?", row.draftId);

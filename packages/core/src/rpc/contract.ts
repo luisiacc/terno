@@ -509,6 +509,7 @@ export interface ExportedDraft {
   uiState: "open" | "collapsed";
   updatedAt: number;
   /** plan 351: its own signature choice (absent or null: its account's default) */
+  sendAs?: string | null;
   signature?: DraftSignature | null;
 }
 
@@ -530,7 +531,7 @@ export interface MailboxExport {
   /** plan 351: the signatures, the pictures they (and the drafts' own copies) name, and each account's defaults by address */
   signatures: Signature[];
   signatureImages: Record<string, { mime: string; data: string }>;
-  signatureDefaults: { email: string; new: string | null; reply: string | null }[];
+  signatureDefaults: { email: string; new: string | null; reply: string | null; aliases?: import("../types").AliasSignature[] }[];
   /** provider operations not yet done (sends included, with their message) */
   ops: { accountEmail: string | null; kind: string; state: string; createdAt: number; lastError: string | null; target: unknown; payload: unknown }[];
 }
@@ -627,6 +628,7 @@ export interface Draft {
   /** plan 210 (iteration 4): a forward that hands an item of What matters to its recipient (null: none) */
   handoff?: Handoff | null;
   /** plan 351: the draft's own signature choice; null follows its account's default */
+  sendAs?: string | null;
   signature?: DraftSignature | null;
   /** plan 433: what its before-you-send line was told already (the app's composer only) */
   checks?: DraftChecks | null;
@@ -774,6 +776,7 @@ export const exportDraftSchema = z.object({
   uiState: z.enum(["open", "collapsed"]).default("open"),
   // plan 351 (files from before carry none: the account's default)
   signature: draftSignatureSchema.nullable().optional(),
+  sendAs: address.shape.email.nullable().optional(),
 });
 export type ExportCategory = z.output<typeof exportCategorySchema>;
 export type ExportFilter = z.output<typeof exportFilterSchema>;
@@ -982,6 +985,7 @@ const peopleFilter = z
 
 /** compose.send's parameters (plan 94's compose.schedule adds the moment and requires the draft); `withRecipient` refines each */
 const composeSendFields = z.object({
+  sendAs: address.shape.email.optional(),
   accountId: id,
   to: z.array(address).max(MAX_RECIPIENTS),
   cc: z.array(address).max(MAX_RECIPIENTS).default([]),
@@ -1522,6 +1526,7 @@ export const contract = {
       handoff: handoff.nullable().optional(),
       // plan 351: absent keeps what's stored, null clears it (the account's default again)
       signature: draftSignatureSchema.nullable().optional(),
+      sendAs: address.shape.email.nullable().optional(),
       // plan 433: likewise (the app's composer only)
       checks: draftChecksSchema.nullable().optional(),
     }),
@@ -1567,6 +1572,7 @@ export const contract = {
    * With `accountId` (plan 25: signing that account in again) the token must be that account's, else nothing changes.
    */
   "accounts.connectGmailToken": m<Account>()(z.object({ accessToken: z.string().min(1).max(4096), expiresIn: z.number().int().min(60).max(86_400), accountId: id.optional(), syncWindowDays: syncWindow.optional() }), { timeoutMs: 60_000 }),
+  "accounts.refreshSendAs": m<{ ok: true }>()(z.object({ id }).strict(), { timeoutMs: 120_000 }),
   "accounts.update": m<Account>()(
     z.object({
       id,
@@ -1576,6 +1582,7 @@ export const contract = {
       /** plan 351: the signature its new messages get, and its replies and forwards (null: none) */
       signatureNew: signatureIdSchema.nullable().optional(),
       signatureReply: signatureIdSchema.nullable().optional(),
+      aliasSignature: z.object({ email: address.shape.email, mode: z.enum(["new", "reply"]), id: signatureIdSchema.nullable() }).optional(),
       /** null: the general setting */
       syncWindowDays: syncWindow.nullable().optional(),
       /** plan 86 (Gmail): Promotions and Social apart from the Inbox */

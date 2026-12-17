@@ -393,6 +393,7 @@ export function checkOwnerClaim(claim: OwnerClaim): void {
 }
 
 export interface DraftRow {
+  send_as?: string | null;
   id: number;
   /** Immutable target fence; empty/omitted only for drafts created before schema 20. */
   generation?: string;
@@ -484,7 +485,7 @@ export interface ScheduledRow {
  * Plan 94: what scheduling a draft writes (only the draft as it was prepared: its generation and revision). Plan 435:
  * `unlessReply`, it goes only if nobody replies (the store keeps the line, its conversation's newest date now).
  */
-export type ScheduledPut = Pick<ScheduledRow, "draftId" | "sendAt" | "setAt" | "paramsJson"> & { generation: string; revision: number; unlessReply?: boolean };
+export type ScheduledPut = Pick<ScheduledRow, "draftId" | "sendAt" | "setAt" | "paramsJson"> & { generation: string; revision: number; accountId?: number; sendAs?: string; unlessReply?: boolean };
 
 /** Plan 435: where to look for a reply: the thread, or (another device's send, `threadId` null) the threads holding `refs` */
 export interface ScheduledReplies {
@@ -518,6 +519,7 @@ export interface ScheduledShareRow {
 
 /** What drafts.save writes. Omitted fields keep their stored value on an update, their default on an insert. */
 export interface DraftInput {
+  sendAs?: string | null;
   id?: number;
   /** Immutable target fence; empty/omitted only for drafts created before schema 20. */
   generation?: string;

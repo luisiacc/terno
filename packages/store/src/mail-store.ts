@@ -200,6 +200,7 @@ export interface CategorizeOutcome {
 }
 
 export interface SendCommand {
+  sendAs?: string;
   accountId: number;
   to: Address[];
   cc: Address[];

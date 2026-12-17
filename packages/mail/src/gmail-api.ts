@@ -3,7 +3,7 @@ import { gmailSendBody } from "./outgoing-wire";
 import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 import { LEAVE_FOLDER, MOVE_TO_FOLDER, type IncomingMessage, type LeaveFolderPayload, type MoveToFolderPayload, type ProviderFolder } from "@terno/store";
-import { CATEGORY_ACTIONS, CATEGORY_LABELS, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, JOIN_HEADER, decodeEncodedWords, isJoinEnvelope, isValidEmail, parseAddressHeader } from "@terno/core";
+import { type SendAs, CATEGORY_ACTIONS, CATEGORY_LABELS, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, JOIN_HEADER, decodeEncodedWords, isJoinEnvelope, isValidEmail, parseAddressHeader } from "@terno/core";
 import { createGmailJoinMailbox } from "./gmail-join";
 import { oneHeader, parseRaw, type ParsedMessage } from "./mime";
 import { cancelResponse, readResponseText, ResponseBodyLimitError, untilAborted } from "./http-body";
@@ -184,6 +184,37 @@ function readBackfill(value: unknown, request: { since: number; until: number })
  * (Codex R15: 7,000 CJK names were over the 4 MiB this was)
  */
 export const LABELS_BYTES = (FOLDERS_PER_ACCOUNT_MAX + 100) * (FOLDER_NAME_MAX * 6 + 512);
+
+// Ask only for identity fields, never signatures or SMTP configuration (plan 487).
+const IDENTITIES = "/settings/sendAs?fields=sendAs(sendAsEmail,displayName,isPrimary,isDefault,replyToAddress,verificationStatus)";
+const addressOk = (value: unknown): value is string => typeof value === "string" && value.length <= 320 && !/[\s\p{Cc}]/u.test(value) && isValidEmail(value);
+
+export function gmailAliases(raw: unknown, primary: string): SendAs[] {
+  if (!isRecord(raw) || !Array.isArray(raw.sendAs) || raw.sendAs.length > 100) throw invalidResponse();
+  const seen = new Set<string>();
+  const aliases: SendAs[] = [];
+  let owner = false;
+  for (const item of raw.sendAs) {
+    if (!isRecord(item) || !addressOk(item.sendAsEmail)) throw invalidResponse();
+    const email = item.sendAsEmail;
+    const key = email.toLowerCase();
+    if (seen.has(key)) throw invalidResponse();
+    seen.add(key);
+    if (item.isPrimary === true) {
+      if (key !== primary.toLowerCase()) throw invalidResponse();
+      owner = true;
+      continue;
+    }
+    if (item.verificationStatus === "pending" || item.verificationStatus === "verificationStatusUnspecified") continue;
+    if (item.verificationStatus !== "accepted") throw invalidResponse();
+    const replyTo = item.replyToAddress;
+    if (replyTo !== undefined && replyTo !== "" && !addressOk(replyTo)) throw invalidResponse();
+    const name = typeof item.displayName === "string" ? item.displayName.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 200) : "";
+    aliases.push({ email, name, isDefault: item.isDefault === true, ...(replyTo && { replyTo }) });
+  }
+  if (!owner || aliases.filter((a) => a.isDefault).length > 1) throw invalidResponse();
+  return aliases;
+}
 
 /** Plan 351: /settings/sendAs read bounded: a few hundred addresses, each signature 10,000 characters at most as JSON */
 export const SEND_AS_BYTES = 8 * 1024 * 1024;
@@ -693,6 +724,7 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
         if (path === "/profile" || path === "/messages/send") return JSON.parse(await readResponseText(res, 65_536, deadline.signal, yieldPage)) as T;
         if (path === "/labels") return JSON.parse(await readResponseText(res, LABELS_BYTES, deadline.signal, yieldPage)) as T;
         // plan 351: every address's signature, each at most 10,000 characters by Gmail's own limit
+        if (path === IDENTITIES) return JSON.parse(await readResponseText(res, 256 * 1024, deadline.signal, yieldPage)) as T;
         if (path === "/settings/sendAs") return JSON.parse(await readResponseText(res, SEND_AS_BYTES, deadline.signal, yieldPage)) as T;
         if (path.startsWith("/history?") || path.startsWith("/messages?")) return JSON.parse(await readResponseText(res, HISTORY_BYTES, deadline.signal, yieldPage)) as T;
         if (path.startsWith("/messages/") && path.endsWith("?format=minimal")) return JSON.parse(await readResponseText(res, 65_536, deadline.signal, yieldPage)) as T;
@@ -1558,6 +1590,9 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
      * Plan 141: Google documents `q` as the search box's own format and that `includeSpamTrash` defaults to false. The
      * list isn't documented to have an order, so each new id's date is read from its metadata (no body).
      */
+    async sendAs(signal) {
+      return gmailAliases(await api(IDENTITIES, { signal, preparationSignal: signal }), ctx.account.email);
+    },
     /** Plan 351: Gmail's sendAs list (gmail.modify reads it): each address and its HTML signature. */
     async signatures({ signal }) {
       ctx.requests?.check({ endpoint: "gmail-api", purpose: "mail" });
@@ -1802,7 +1837,12 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
           ambiguousOnFailure: true,
           // the last moment's check, as SMTP's and Graph's sends make it (plan 321 §5: a forward's home, a sign-in), made
           // right before each POST: after the token, and again before a 401's retry
-          beforeSubmission: op.beforeSubmission,
+          beforeSubmission: payload.from && ctx.account.email && payload.from.email.toLowerCase() !== ctx.account.email.toLowerCase() ? async () => {
+            const list = gmailAliases(await api(IDENTITIES, { admission: "send", requestRun: op.requestRun }), ctx.account.email);
+            const alias = list.find((a) => a.email.toLowerCase() === payload.from.email.toLowerCase());
+            if (!alias || alias.replyTo !== payload.replyTo) throw new ProviderError(L("errors.gmail.sendAs"), false);
+            await op.beforeSubmission?.();
+          } : op.beforeSubmission,
           admission: "send",
           requestRun: op.requestRun,
         });

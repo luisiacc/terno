@@ -2333,6 +2333,7 @@ const draftRow = (r: R): DraftRow => ({
   // plan 210 (iteration 4): a draft stored before it has none
   handoff_json: r.handoff_json ?? null,
   // plan 351: a draft stored before it follows its account's default
+  send_as: r.send_as ?? null,
   signature_json: r.signature_json ?? null,
   // plan 433: a draft stored before has dismissed nothing
   checks_json: r.checks_json ?? null,
@@ -2418,6 +2419,7 @@ export function saveDraft(c: Ctx, d: DraftInput, now: number): DraftRow | null {
     ui_state: d.uiState ?? row?.ui_state ?? "open",
     // plan 210 (iteration 4): as SQL's: a hand-off rides only on a forward
     handoff_json: mode !== "forward" ? null : d.handoff !== undefined ? draftHandoff(d.handoff) : (row?.handoff_json ?? null),
+    send_as: d.sendAs !== undefined ? d.sendAs : row?.account_id === d.accountId ? row.send_as ?? null : null,
     signature_json: d.signature !== undefined ? draftSignatureJson(d.signature) : (row?.signature_json ?? null),
     checks_json: d.checks !== undefined ? draftChecksJson(d.checks) : (row?.checks_json ?? null),
     updated_at: now,

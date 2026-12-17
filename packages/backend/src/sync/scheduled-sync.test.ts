@@ -83,7 +83,7 @@ async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>
   };
   /** a draft scheduled as Send later does (compose.schedule's own path) */
   const schedule = async (sendAt: number, over: Partial<ComposeSendParams> = {}) => {
-    const d = (await store.drafts.save({ accountId: gmail.id, to: [bob], cc: [], subject: "Lunch", bodyText: "Friday?" }, clock.now))!;
+    const d = (await store.drafts.save({ accountId: gmail.id, sendAs: over.sendAs, to: [bob], cc: [], subject: "Lunch", bodyText: "Friday?" }, clock.now))!;
     const params = { accountId: gmail.id, to: [bob], cc: [], bcc: [], subject: "Lunch", bodyText: "Friday?", draftId: d.id, draftGeneration: d.generation ?? "", draftRevision: d.revision, ...over } as ComposeSendParams & { draftId: number; draftGeneration: string; draftRevision: number };
     expect(await backend.scheduled.schedule(params, sendAt)).toBe("ok");
     return d.id;
@@ -127,6 +127,20 @@ async function published(share: FakeShare, A: Mac, B: Mac) {
 }
 
 describe("plan 371: Send later kept by every device, a SQLite Mac and an IndexedDB one", () => {
+  it("plan 487: an alias schedule stays here and queues the verified sender at its time", async () => {
+    const { share, clock, A } = await pair();
+    const alias = { name: "Help", email: "help@example.test", isDefault: false };
+    await A.store.accounts.update(A.gmail.id, { sendAs: [alias] });
+    const draftId = await A.schedule(NOW + HOUR, { sendAs: alias.email });
+    await A.backend.scheduledSync.scheduled(draftId);
+    expect(share.sends.size).toBe(0);
+    expect((await A.store.scheduled.get(draftId))!.syncId).toBeNull();
+    clock.now += HOUR;
+    await A.backend.scheduled.refresh();
+    const [sent] = await A.sends();
+    expect(JSON.parse(sent!.payload_json).from.email).toBe(alias.email);
+  });
+
   it("both awake at its time, the scheduling Mac first: it alone sends, with its Message-ID; the other drops its copy; one put and one claim", async () => {
     const { share, clock, A, B } = await pair();
     const draftId = await A.schedule(NOW + HOUR);

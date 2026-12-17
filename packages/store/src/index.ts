@@ -6,6 +6,7 @@ export * from "./flag-protocol";
 export * from "./list";
 export * from "./threading";
 export * from "./mail-store";
+export * from "./sender";
 export * from "./put-away";
 export * from "./invitations";
 export * from "./registry";
