@@ -23,3 +23,7 @@ Use the ToggleGroup's click detail to distinguish pointer input. Ignore its empt
 Reproduced and fixed two edge cases. A failed Calendar mount left an unused starting position that animated a later keyboard retry. The handoff now expires after the switch commit. A change to reduced motion while the pill was moving left the script animation running. It now listens only during playback and cancels on a motion override.
 
 The reversal check now clicks while the moving pill still covers the other button's center. The animation probe survives reload for Motion Off, and the narrow Spanish check measures the icon and label inside the pill in both fonts. All 18 Calendar, add-from-mail and Spaces browser checks passed, including both switch tests across six browser projects. The 365 focused unit tests, typechecks and lint passed. Inspected the moving and resting switch in light and dark, including the compact inspector toolbar.
+
+## Calendar rating
+
+The Calendar rating ran on 81e010fad before the review fixes. All five Codex reports completed. The gate missed its target with 310 scores under 9 and five Claude reports missing due to the weekly limit. The macOS and Relief reports again found the switch's selected color prominent compared with the view selector. Kept plan 477's existing contrast and label for this motion change.
