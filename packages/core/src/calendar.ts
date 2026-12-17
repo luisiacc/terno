@@ -12,6 +12,8 @@ export interface CalendarInfo {
   accountId: number | null;
   source: CalendarSourceKind;
   simulated?: boolean;
+  /** A non-primary calendar the provider lists with non-owner access. Shared writers may still edit. */
+  shared?: boolean;
   name: string;
   /** one of the palette's category colors (CategoryColor), null: the account's */
   color: string | null;

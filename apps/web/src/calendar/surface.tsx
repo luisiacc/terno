@@ -4,7 +4,8 @@
 
 import { SnackDock } from "~/components/snack-dock";
 import { CALENDAR_VIEWS, viewRange, type CalendarView } from "@terno/client/calendar/view";
-import type { CalendarInfo } from "@terno/core";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
+import { calendarGroups, type DisplayCalendar } from "./calendar-groups";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
@@ -13,7 +14,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
-import { ChevronLeft, ChevronRight, Plus } from "@terno/ui/icons";
+import { ChevronLeft, ChevronRight, Lock, Plus } from "@terno/ui/icons";
 import { useMemo, useRef, useState } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
@@ -58,7 +59,11 @@ function CalendarPicker() {
   const anchor = useCalendar((s) => s.anchor);
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
+  const groups = useMemo(() => calendarGroups(calendars), [calendars]);
+  const grouped = groups.some((g) => g.name && (g.calendars.length > 1 || g.calendars[0]!.name !== g.name));
   const day = new Date(anchor);
+  const row = (c: DisplayCalendar, nested: boolean) =>
+    <CalendarRow key={c.id} calendar={c} nested={nested} color={calendarColor(c, accounts)} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
       {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit; today's dot
@@ -78,22 +83,47 @@ function CalendarPicker() {
       </div>
       <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
         <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
-        {calendars.map((c) => <CalendarRow key={c.id} calendar={c} color={calendarColor(c, accounts)} />)}
+        {groups.map(({ id, name, calendars: rows }) => {
+          if (!grouped || !name) return rows.map((c) => row(c, false));
+          const shared = rows.filter((c) => c.shared);
+          return (
+            <Collapsible key={id} defaultOpen className="mb-1" data-testid="calendar-account">
+              <CollapsibleTrigger className="h-8 gap-2 rounded-md px-2 text-sm font-medium hover:bg-sidebar-accent" title={name}>
+                <span className="truncate">{name}</span>
+                {rows.some((c) => c.simulated) && <DemoLabel />}
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <div className="flex flex-col gap-0.5 ps-3">
+                  {rows.filter((c) => !c.shared).map((c) => row(c, true))}
+                  {shared.length > 0 && <h3 className="px-2 pt-1 text-xs text-sidebar-muted">{t("calendar.shared")}</h3>}
+                  {shared.map((c) => row(c, true))}
+                </div>
+              </CollapsiblePanel>
+            </Collapsible>
+          );
+        })}
       </section>
     </div>
   );
 }
 
-function CalendarRow({ calendar: c, color }: { calendar: CalendarInfo; color: ReturnType<typeof calendarColor> }) {
+function DemoLabel() {
+  return <span className="ml-auto shrink-0 text-xs font-normal text-sidebar-muted" title={t("calendar.demo.name")}>{t("calendar.demo.short")}</span>;
+}
+
+function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar; nested: boolean; color: ReturnType<typeof calendarColor> }) {
+  const name = nested && c.primary && c.accountName === c.name ? t("calendar.primary") : c.name;
   return (
     <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-sidebar-accent" data-testid={`calendar-row-${c.id}`}>
       <Checkbox
+        aria-label={[name, c.accountName !== name && c.accountName, !c.writable && t("calendar.readOnly")].filter(Boolean).join(" · ")}
         checked={c.visible}
         onCheckedChange={(on) => void client.call("calendar.updateCalendar", { id: c.id, visible: on === true })}
         className={cn("data-checked:border-transparent", COLOR_CHECK[color])}
       />
-      <span className="min-w-0 truncate">{c.name}</span>
-      {c.simulated && <span className="ml-auto truncate text-xs text-muted-foreground" title={t("calendar.demo.name")}>{t("calendar.demo.short")}</span>}
+      <span className="min-w-0 truncate" title={c.label}>{name}</span>
+      {!c.writable && <span className="ml-auto text-sidebar-muted" title={t("calendar.readOnly")}><Lock aria-hidden className="size-[1.15em]" /></span>}
+      {!nested && c.simulated && <DemoLabel />}
     </label>
   );
 }

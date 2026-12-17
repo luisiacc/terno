@@ -5,10 +5,11 @@
 import { calendarEditing, NOT_EDITING, type Editing, type EditingState } from "@terno/client/calendar/editing";
 import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown, type Selection } from "@terno/client/calendar/engine";
 import { weekStartFor, type CalendarView } from "@terno/client/calendar/view";
-import type { CalendarInfo, CalendarState } from "@terno/core";
+import type { CalendarState } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
+import { presentCalendars, type DisplayCalendar } from "./calendar-groups";
 import { openedByKey } from "~/lib/input-way";
 import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
@@ -52,14 +53,15 @@ export function useCalendarRunning(): void {
 }
 
 /** The calendars this window shows: a space's accounts' and those of no account (Astra review #11). */
-export function useScopedCalendars(): readonly CalendarInfo[] {
+export function useScopedCalendars(): readonly DisplayCalendar[] {
   const calendars = useCalendar((s) => s.state.calendars);
   // (the window's accounts, as they are: another space, or an account taken out of this one)
-  const accounts = useApp(spaceKey);
+  const space = useApp(spaceKey);
+  const accounts = useApp((s) => s.accounts);
   return useMemo(() => {
     const scope = windowAccounts();
-    return calendars.filter((c) => inScope(c, scope));
-  }, [calendars, accounts]);
+    return presentCalendars(calendars.filter((c) => inScope(c, scope)), accounts);
+  }, [calendars, accounts, space]);
 }
 
 /** Settings → Calendar's list: the calendars, read while the section shows (and kept current by the event). */

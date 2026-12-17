@@ -259,7 +259,13 @@ export class CalendarService {
   }
 
   private info(c: CalendarRecord): CalendarInfo {
-    return { id: c.id, accountId: c.accountId, source: this.simulated.has(c.id) ? "google" : c.source, ...(this.simulated.has(c.id) && { simulated: true }), name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable: this.editable(c) };
+    const simulated = this.simulated.has(c.id);
+    const shared = !c.primary && (simulated || c.source === "google" || c.source === "graph") && c.access !== "owner" && c.access !== "unknown";
+    return {
+      id: c.id, accountId: c.accountId, source: simulated ? "google" : c.source,
+      ...(simulated && { simulated }), ...(shared && { shared }),
+      name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable: this.editable(c),
+    };
   }
 
   /**
