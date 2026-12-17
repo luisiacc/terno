@@ -14,6 +14,13 @@ describe("Week and Day collision columns", () => {
     expect(placeBlocks(items).map((p) => [p.left, p.width, p.height])).toEqual([[0, 50, 60], [50, 50, 60]]);
   });
 
+  it("enlarges isolated short targets without intercepting the next meeting", () => {
+    const events = [event(1, at(8), at(8, 15)), event(2, at(9), at(9, 15)), event(3, at(9, 15), at(9, 30))];
+    const blocks = placeBlocks(dayLayout(events, DAY, 20));
+    expect(blocks.map((b) => b.extraHit)).toEqual([true, false, false]);
+    expect(blocks.map((b) => b.width)).toEqual([100, 50, 50]);
+  });
+
   it("a lone event has the whole width", () => {
     expect(placed(event(1, at(9), at(10)))).toEqual({ 1: [0, 100, 60] });
   });
