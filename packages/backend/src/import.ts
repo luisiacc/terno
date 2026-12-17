@@ -230,7 +230,18 @@ async function importSignatures(b: Backend, file: ExportFile, items: readonly Si
 type Defaults = MailboxExport["signatureDefaults"];
 
 function mergeDefaults(older: Defaults = [], newer: Defaults = []): Defaults {
-  return [...new Map([...older, ...newer].map((d) => [d.email.toLowerCase(), d])).values()].slice(-1000);
+  const byAccount = new Map<string, Defaults[number]>();
+  for (const next of [...older, ...newer]) {
+    const key = next.email.toLowerCase();
+    const prev = byAccount.get(key);
+    if (!prev) byAccount.set(key, next);
+    else {
+      const choices = [...(prev.aliases ?? []), ...(next.aliases ?? [])];
+      const aliases = [...new Map(choices.map((choice) => [choice.mode + ":" + choice.email.toLowerCase(), choice])).values()].slice(-200);
+      byAccount.set(key, { email: next.email, new: next.new ?? prev.new, reply: next.reply ?? prev.reply, ...(aliases.length && { aliases }) });
+    }
+  }
+  return [...byAccount.values()].slice(-1000);
 }
 
 async function restoreDefaults(b: Backend, defaults: Defaults): Promise<Defaults> {

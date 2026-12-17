@@ -85,17 +85,22 @@ describe("plan 351: signatures", () => {
 
   it("a confirmed revocation supersedes a slow address refresh", async () => {
     const alias = { email: "help@example.test", isDefault: true, name: "Desk" };
-    const started = Promise.withResolvers<void>();
-    const slow = Promise.withResolvers<typeof alias[]>();
-    const { backend, providerContext } = start(undefined, { identities: () => { started.resolve(); return slow.promise; } });
+    let started!: () => void;
+    let release!: () => void;
+    const reading = new Promise<void>((resolve) => { started = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { backend, providerContext } = start(undefined, { identities: async () => { started(); await held; return [alias]; } });
     await backend.ready;
     const { account: { id } } = await backend.store.accounts.create({ email: "work@example.test", kind: "gmail", displayName: "Work", color: "brown", now: NOW });
     await backend.store.accounts.update(id, { sendAs: [alias] });
     const read = backend.refreshSendAs(id);
-    await started.promise;
-    await providerContext().sendAsChanged!([]);
-    slow.resolve([alias]);
-    await read;
+    await reading;
+    try {
+      await providerContext().sendAsChanged!([]);
+    } finally {
+      release();
+      await read;
+    }
     expect((await backend.store.accounts.get(id))?.sendAs).toEqual([]);
   });
 
@@ -276,11 +281,16 @@ describe("plan 351: signatures", () => {
     expect(backup.drafts).toHaveLength(2);
     expect(backup.drafts.find((d) => d.sendAs)?.sendAs).toBe(alias.email);
     expect(backup.signatureDefaults).toEqual(data.signatureDefaults);
+    const sales = { email: "sales@brand.test", mode: "new" as const, id: "g_teamsig1" };
+    const additional = { ...data, signatureDefaults: [{ email: gmail.email, new: null, reply: null, aliases: [sales] }] };
+    await later.client.call("app.import", { data: additional });
+    const combined = [...restored!.aliasSignatures!, sales];
+    expect((await later.client.call("app.export", {})).signatureDefaults[0]?.aliases).toEqual(combined);
     const { account: linked } = await later.backend.store.accounts.create(gmail);
     await restorePending(later.backend);
     expect((await later.backend.store.drafts.list()).map((d) => d.send_as)).toEqual(expect.arrayContaining([null, alias.email]));
     const after = await later.backend.store.accounts.get(linked.id);
-    expect(after?.aliasSignatures).toEqual(restored?.aliasSignatures);
+    expect(after?.aliasSignatures).toEqual(combined);
     expect(after?.sendAs ?? []).toEqual([]);
   });
 
