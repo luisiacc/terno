@@ -1,0 +1,98 @@
+// Plan 479: one menu for the grid or virtualized list. Only the open menu reads the event's permissions.
+import { eventDetails } from "@terno/client/calendar/format";
+import type { CalendarInstance } from "@terno/core";
+import { t } from "@terno/i18n";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@terno/ui/components/context-menu";
+import { CalendarDays, Copy, Layers, Trash2 } from "@terno/ui/icons";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { replayMenu } from "~/lib/menu-origin";
+import { snack } from "~/lib/snack";
+import { client } from "~/rpc/connection";
+import { setApp } from "~/state/app";
+import { actOnInstance, openInstance, useCalendar } from "./state";
+
+const keyOf = (i: CalendarInstance) => `${i.eventId}:${i.occurrenceKey}`;
+export const eventMenuProps = (i: CalendarInstance) => ({ "data-calendar-instance": keyOf(i), "aria-haspopup": "menu" as const });
+
+const eventButton = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLButtonElement>("[data-calendar-instance]") : null;
+
+async function copyDetails(i: CalendarInstance) {
+  try {
+    await navigator.clipboard.writeText(eventDetails(i));
+    snack.success(t("common.copied"));
+  } catch {
+    snack.error(t("calendar.menu.copyFailed"));
+  }
+}
+
+export function EventMenu({ children, onAction }: { children: ReactNode; onAction?: () => void }) {
+  const [target, setTarget] = useState<CalendarInstance | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!target) return;
+    setApp({ menuOpen: true });
+    return () => setApp({ menuOpen: false });
+  }, [target]);
+
+  return (
+    <ContextMenu
+      open={target !== null}
+      onOpenChange={(open, details) => {
+        if (!open) return setTarget(null);
+        const button = eventButton(details.event?.target ?? null);
+        const instance = button && useCalendar.getState().instances.find((i) => keyOf(i) === button.dataset.calendarInstance);
+        if (!instance) return details.cancel();
+        opener.current = button;
+        setTarget(instance);
+      }}
+    >
+      <ContextMenuTrigger
+        className="contents"
+        onKeyDown={(e) => {
+          if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
+          const button = eventButton(e.target);
+          if (!button) return;
+          e.preventDefault();
+          const r = button.getBoundingClientRect();
+          replayMenu(button, button, r.left + Math.min(24, r.width / 2), r.top + r.height / 2, true);
+        }}
+      >
+        {children}
+      </ContextMenuTrigger>
+      <ContextMenuContent
+        className="w-52"
+        data-testid="calendar-event-menu"
+        aria-label={target?.title || t("calendar.untitled")}
+        finalFocus={() => opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>("[data-testid=calendar-today]")}
+      >
+        {target && <Actions key={keyOf(target)} instance={target} onAction={onAction} />}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function Actions({ instance: i, onAction }: { instance: CalendarInstance; onAction?: () => void }) {
+  const [writable, setWritable] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void client.call("calendar.event", { id: i.eventId, occurrenceKey: i.recurring ? i.occurrenceKey : undefined }).then((event) => {
+      if (active) setWritable(event?.calendarId === i.calendarId && event.writable);
+    }, () => { if (active) snack.error(t("calendar.menu.changed")); });
+    return () => { active = false; };
+  }, [i]);
+
+  const act = (action: "open" | "duplicate" | "delete") => {
+    onAction?.();
+    const run = action === "open" ? openInstance(i, { keyboard: true }) : actOnInstance(i, action);
+    void run.catch(() => snack.error(t("calendar.menu.changed")));
+  };
+  return (
+    <>
+      <ContextMenuItem onClick={() => act("open")}><CalendarDays />{t("calendar.menu.open")}</ContextMenuItem>
+      <ContextMenuItem disabled={!writable} onClick={() => act("duplicate")}><Layers />{t("calendar.menu.duplicate")}</ContextMenuItem>
+      <ContextMenuItem onClick={() => void copyDetails(i)}><Copy />{t("calendar.menu.copy")}</ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem variant="destructive" disabled={!writable} onClick={() => act("delete")}><Trash2 />{t("calendar.delete")}</ContextMenuItem>
+    </>
+  );
+}

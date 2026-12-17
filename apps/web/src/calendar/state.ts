@@ -115,7 +115,7 @@ const editing = calendarEditing({
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
 
-export const { defaultCalendarId, openInstance, newEvent, edit, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
+export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
 
 // Keep a question or unsaved draft for its own space. Other spaces can open their own events meanwhile.
 const suspended: EditingState[] = [];
