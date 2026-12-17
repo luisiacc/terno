@@ -3,7 +3,7 @@
 // one after another, each for the opening it was asked in; a repeating event asks which occurrences a change reaches, and
 // a delete of an event whose guests were told asks whether to tell them. The host gives the cells and the words.
 
-import type { CalendarEventDraft, CalendarEventView, CalendarInstance, CalendarScope } from "@terno/core";
+import type { CalendarEventDraft, CalendarEventView, CalendarInstance, CalendarScope, CalendarTime } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
 import { t } from "@terno/i18n";
 import type { Cell } from "../autosaved-list";
@@ -35,7 +35,7 @@ export interface Editing {
 type Placed = Pick<Editing, "recurring" | "occurrenceKey"> & { event: CalendarEventView };
 
 /** A repeating event's change or delete waits on which occurrences it reaches (asked where the event shows). */
-export type ScopeAsk = { action: "save" | "delete" } | { action: "tell"; scope?: CalendarScope };
+export type ScopeAsk = { action: "save" } | { action: "delete"; target?: CalendarInstance } | { action: "tell"; scope?: CalendarScope; target?: CalendarInstance };
 
 export interface EditingState {
   editing: Editing | null;
@@ -75,7 +75,7 @@ export interface CalendarEditing {
   leaveEditing(): Promise<void>;
   closeEditing(): void;
   retime(i: CalendarInstance, startMs: number, endMs: number): Promise<void>;
-  actOnInstance(i: CalendarInstance, action: "duplicate" | "delete"): Promise<void>;
+  actOnInstance(i: CalendarInstance, action: "open" | "duplicate" | "delete"): Promise<void>;
   deleteEditing(scope?: CalendarScope, tell?: boolean): Promise<void>;
   answerScope(scope: CalendarScope): Promise<unknown>;
   answerTell(tell: boolean): Promise<void>;
@@ -171,6 +171,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     host.cell.set({ ...s, ...(typeof patch === "function" ? patch(s) : patch) });
   };
   let sessions = 0;
+  let menuAction = 0;
   const now = () => host.now?.() ?? Date.now();
 
   const defaultCalendarId = (): number | null => {
@@ -355,15 +356,48 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     return read ? placed(read, key, i.startMs ?? instantOfTime(read.start, host.zone())) : null;
   };
 
-  const deleteEditing = async (scope?: CalendarScope, tell?: boolean): Promise<void> => {
-    const { editing } = get();
+  // A series can project an event for a key that was excluded or moved since the grid loaded.
+  const verifiedInstance = async (i: CalendarInstance, write: boolean): Promise<Placed> => {
+    const [place, hits] = await Promise.all([
+      placedInstance(i),
+      host.rpc.call("calendar.range", { fromMs: i.startMs, toMs: i.startMs + 1, calendarIds: [i.calendarId] }),
+    ]);
+    const home = host.shown.get().state.calendars.find((c) => c.id === i.calendarId && c.visible && inScope(c, host.scope?.()));
+    const present = hits.some((h) => h.eventId === i.eventId && h.occurrenceKey === i.occurrenceKey &&
+      h.startMs === i.startMs && h.endMs === i.endMs && h.recurring === i.recurring);
+    if (!home || !present || !place || place.event.id !== i.eventId || place.event.calendarId !== i.calendarId)
+      throw new Error(t("calendar.menu.changed"));
+    if (write && (!home.writable || !place.event.writable)) throw new Error(t("calendar.refused.readonly"));
+    return place;
+  };
+
+  // A wall time in the repeated hour can identify the wrong instant. Keep the occurrence's actual time.
+  const copiedTime = (time: CalendarTime, ms: number) =>
+    time.kind === "zoned" && instantOfTime(time, time.zone) !== ms ? zonedAt(ms, time.zone) : time;
+
+  const deleteEditing = async (scope?: CalendarScope, tell?: boolean, target?: CalendarInstance): Promise<void> => {
+    const { editing, scopeAsk } = get();
     if (!editing?.event) return closeEditing();
     const event = editing.event;
-    if (editing.recurring && !scope) return void set({ scopeAsk: { action: "delete" } });
+    // While the user considers a question a sync can change the series, its guests or this occurrence.
+    if (scopeAsk && scopeAsk.action !== "save" && scopeAsk.target) {
+      target = scopeAsk.target;
+      try {
+        const current = await verifiedInstance(target, true);
+        if (get().scopeAsk !== scopeAsk || get().editing !== editing) return;
+        if (current.recurring !== editing.recurring || current.occurrenceKey !== editing.occurrenceKey ||
+            current.event.invites?.revision !== event.invites?.revision) throw new Error(t("calendar.menu.changed"));
+      } catch (e) {
+        if (get().scopeAsk !== scopeAsk) return;
+        set({ scopeAsk: null });
+        return host.error(messageOf(e));
+      }
+    }
+    if (editing.recurring && !scope) return void set({ scopeAsk: { action: "delete", target } });
     // stage 6: the whole of an event whose invitations went out: tell its guests it's cancelled, or only delete it here (one
     // occurrence deleted is a change the next Send update carries)
     const whole = !editing.recurring || scope === "all";
-    if (whole && invited(event) && tell === undefined) return void set({ scopeAsk: { action: "tell", scope } });
+    if (whole && invited(event) && tell === undefined) return void set({ scopeAsk: { action: "tell", scope, target } });
     if (whole && tell) {
       try {
         // (as it was shown: a send or change elsewhere since is refused, and shown here again: verification #9)
@@ -398,40 +432,32 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     // A menu acts on the occurrence under the pointer, even when the inspector was editing another event.
     async actOnInstance(i, action) {
       if (get().scopeAsk) return;
+      const request = ++menuAction;
       if (get().editing) await leaveEditing();
-      if (get().editing) return;
+      if (request !== menuAction || get().editing) return;
       const before = sessions;
       const selected = host.shown.get().selected;
       try {
-        // A series can still return an event for a key that was removed or moved since the grid loaded.
-        const [place, hits] = await Promise.all([
-          placedInstance(i),
-          host.rpc.call("calendar.range", { fromMs: i.startMs, toMs: i.startMs + 1, calendarIds: [i.calendarId] }),
-        ]);
-        const shown = host.shown.get();
-        if (before !== sessions || get().editing || shown.selected !== selected) return;
-        const home = shown.state.calendars.find((c) => c.id === i.calendarId && c.visible && inScope(c, host.scope?.()));
-        if (!home || !place || place.event.calendarId !== i.calendarId || !hits.some((h) =>
-          h.eventId === i.eventId && h.occurrenceKey === i.occurrenceKey && h.startMs === i.startMs && h.endMs === i.endMs && h.recurring === i.recurring
-        )) return host.error(t("calendar.menu.changed"));
-        if (!home.writable || !place.event.writable) return host.error(t("calendar.refused.readonly"));
+        const place = await verifiedInstance(i, action !== "open");
+        if (request !== menuAction || before !== sessions || get().editing || host.shown.get().selected !== selected) return;
         if (action === "duplicate") {
           // Copy one occurrence. Its invitations, repeat rule and source email belong to the original.
           const { calendarId, title, location, notes, start, end, allDay, alerts, busy } = place.event;
-          const draft = { calendarId, title, location, notes, start, end, allDay, alerts, busy };
+          const draft = { calendarId, title, location, notes, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy };
           host.engine.select(null);
           set({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, session: ++sessions }, scopeAsk: null });
           return;
         }
         host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
-        set({ editing: { ...place, draft: draftOf(place.event), fresh: false, session: ++sessions }, scopeAsk: null });
-        await deleteEditing();
+        set({ editing: { ...place, draft: draftOf(place.event), fresh: false, keyboard: action === "open", session: ++sessions }, scopeAsk: null });
+        if (action === "delete") await deleteEditing(undefined, undefined, i);
       } catch (e) {
-        host.error(messageOf(e));
+        if (request === menuAction) host.error(messageOf(e));
       }
     },
 
     async openInstance(i, how) {
+      menuAction++;
       if (get().editing) {
         await leaveEditing();
         if (get().editing) return;

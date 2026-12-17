@@ -3,7 +3,7 @@
 // change is one RPC; each that can be taken back registers an exact Undo (the event as it was, saved again).
 
 import { calendarEditing, NOT_EDITING, type EditingState } from "@terno/client/calendar/editing";
-import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown } from "@terno/client/calendar/engine";
+import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown, type Selection } from "@terno/client/calendar/engine";
 import { weekStartFor, type CalendarView } from "@terno/client/calendar/view";
 import type { CalendarInfo, CalendarState } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -156,13 +156,23 @@ useApp.subscribe((s, prev) => {
 
 // ———————————————————— the keys' and palette's commands ————————————————————
 
+export const eventKey = (i: Selection) => `${i.eventId}:${i.occurrenceKey}`;
+
 export const calendarCommands = {
   today: () => calendar.today(),
   next: () => calendar.step(1),
   prev: () => calendar.step(-1),
   view: (view: CalendarView) => calendar.setView(view),
   new: () => void newEvent(),
-  delete: () => { if (!outsideSpace(useEditing.getState())) void deleteEditing(); },
+  delete: () => {
+    const editor = useEditing.getState();
+    if (outsideSpace(editor) || editor.scopeAsk || !editor.editing?.event?.writable) return;
+    // Dismissing a context menu can leave focus on a different occurrence than the inspector's.
+    const focused = document.activeElement?.closest<HTMLElement>("[data-calendar-instance]")?.dataset.calendarInstance;
+    const selected = useCalendar.getState().selected;
+    if (focused && (!selected || eventKey(selected) !== focused)) return;
+    void deleteEditing();
+  },
   close: () => {
     if (outsideSpace(useEditing.getState())) return;
     if (useEditing.getState().scopeAsk) return cancelScope();

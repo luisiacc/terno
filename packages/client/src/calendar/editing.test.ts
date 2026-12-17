@@ -1,5 +1,6 @@
 import type { CalendarEventView, CalendarInstance, CalendarState } from "@terno/core";
 import { setLocale } from "@terno/i18n";
+import { instantOfTime } from "@terno/calendar/zoned";
 import en from "@terno/i18n/locales/en";
 import { describe, expect, it, vi } from "vitest";
 import { cell } from "../autosaved-list";
@@ -236,9 +237,9 @@ describe("actions on the occurrence under the pointer", () => {
   it("uses the scope and guest questions before deleting a series", async () => {
     const f = fixture({ "calendar.event": () => weekly, "calendar.range": () => [target] });
     await f.edit.actOnInstance(target, "delete");
-    expect(f.editing.get().scopeAsk).toEqual({ action: "delete" });
+    expect(f.editing.get().scopeAsk).toMatchObject({ action: "delete" });
     await f.edit.answerScope("all");
-    expect(f.editing.get().scopeAsk).toEqual({ action: "tell", scope: "all" });
+    expect(f.editing.get().scopeAsk).toMatchObject({ action: "tell", scope: "all" });
     expect(f.calls.some(([m]) => m === "calendar.delete" || m === "calendar.tellGuests")).toBe(false);
   });
 
@@ -261,5 +262,61 @@ describe("actions on the occurrence under the pointer", () => {
       expect(f.editing.get()).toEqual(NOT_EDITING);
       expect(f.calls.some(([m]) => m === "calendar.delete")).toBe(false);
     }
+  });
+
+  it("opens read-only events but never an excluded occurrence", async () => {
+    const f = fixture({ "calendar.event": () => ({ ...weekly, writable: false }), "calendar.range": () => [target] });
+    await f.edit.actOnInstance({ ...target, occurrenceKey: "removed" }, "open");
+    expect(f.editing.get().editing).toBeNull();
+    await f.edit.actOnInstance(target, "open");
+    expect(f.editing.get().editing?.event?.writable).toBe(false);
+  });
+
+  it("rechecks a deletion when an occurrence disappears before confirmation", async () => {
+    let recurring = true;
+    const f = fixture({
+      "calendar.event": () => recurring ? weekly : view(7),
+      "calendar.range": () => recurring ? [target] : [],
+    });
+    await f.edit.actOnInstance(target, "delete");
+    recurring = false;
+    await f.edit.rereadOpen();
+    await f.edit.answerScope("this");
+    expect(f.calls.some(([m]) => m === "calendar.delete")).toBe(false);
+    expect(f.editing.get().scopeAsk).toBeNull();
+    expect(f.error).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])("a later menu action supersedes the first, first responds first = %s", async (first) => {
+    const a = { ...target, recurring: false, occurrenceKey: "" };
+    const b = { ...a, eventId: 8 };
+    const pending = new Map<number, () => void>();
+    const f = fixture({
+      "calendar.event": ({ id }: { id: number }) => new Promise((resolve) => pending.set(id, () => resolve(view(id)))),
+      "calendar.range": () => [a, b],
+    });
+    const earlier = f.edit.actOnInstance(a, "delete");
+    const later = f.edit.actOnInstance(b, "duplicate");
+    pending.get(first ? 7 : 8)!();
+    await (first ? earlier : later);
+    pending.get(first ? 8 : 7)!();
+    await Promise.all([earlier, later]);
+    expect(f.calls.some(([m]) => m === "calendar.delete")).toBe(false);
+    expect(f.editing.get().editing?.draft.title).toBe("E8");
+  });
+
+  it("preserves both instants when the end falls in the second 1:30 AM", async () => {
+    const zone = "America/New_York";
+    const day = { ...target, startMs: Date.UTC(2026, 10, 1, 4, 30), endMs: Date.UTC(2026, 10, 1, 6, 30) };
+    const f = fixture({
+      "calendar.range": () => [day],
+      "calendar.event": () => ({ ...weekly, start: { kind: "zoned", zone, local: "2026-11-01T00:30" }, end: { kind: "zoned", zone, local: "2026-11-01T01:30" } }),
+      "calendar.save": () => ({ event: view(8), undo: "u", occurrenceKey: null }),
+    });
+    await f.edit.actOnInstance(day, "duplicate");
+    await f.edit.saveEditing();
+    const { draft } = f.calls.find(([m]) => m === "calendar.save")![1] as { draft: ReturnType<typeof draftOf> };
+    expect(instantOfTime(draft.start, zone)).toBe(day.startMs);
+    expect(instantOfTime(draft.end, zone)).toBe(day.endMs);
   });
 });
