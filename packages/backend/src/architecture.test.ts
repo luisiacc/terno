@@ -53,6 +53,7 @@ const ALLOWED: Record<string, { patterns: string[]; why: string }> = {
   "apps/site/src/worker/index.ts": { patterns: ["global fetch"], why: "plan 97: the site Worker's own fetch handler (a method, not a request)" },
   // plan 298: Terno's server, on Cloudflare, not the mail client on the user's machine: the app's policy governs what reaches it
   "apps/cloud/src/index.ts": { patterns: ["global fetch"], why: "plan 298: the Pro Worker's own fetch handler (a method, not a request)" },
+  "apps/cloud/src/share/object.ts": { patterns: ["global fetch"], why: "plan 487: the Durable Object’s incoming WebSocket upgrade handler" },
   "apps/cloud/src/creem.ts": { patterns: ["global fetch"], why: "plan 298: the Worker's calls to Creem's API, a fixed origin (test-api.creem.io while local)" },
   "apps/cloud/src/relay/index.ts": { patterns: ["global fetch"], why: "plan 298: the relay's calls to the AI providers' fixed endpoints, with the Worker's own keys" },
   "apps/cloud/src/provider.ts": { patterns: ["global fetch"], why: "plan 320: the Worker reads Google's and Microsoft's published sign-in keys (JWKS), fixed HTTPS URLs, never request data" },

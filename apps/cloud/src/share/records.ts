@@ -86,6 +86,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
   if (body.records.some((r) => hlcTooFar(r.hlc, now))) throw new Refusal("clock", 409, undefined, now);
   let expiring = false;
   let written = 0;
+  let notify = false;
   core.storage.transactionSync(() => {
     if (body.seedFamily !== undefined && core.meta.get(`seeded:${body.seedFamily}`) !== null) throw new Refusal("already_seeded", 409);
     let count = core.meta.num("records");
@@ -100,6 +101,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
       if (ct.byteLength > RECORD_MAX_BYTES) throw new Refusal("too_large", 413);
       seq++;
       written++;
+      if (r.kind === "act" || r.kind === "needsYou" || r.kind === "reminder") notify = true;
       const values = [r.kind, blob(r.holds), r.hlc, seq, r.expires ?? null, r.thread ?? 0, ct] as const;
       if (old) {
         core.sql.exec("UPDATE records SET kind = ?, holds = ?, hlc = ?, seq = ?, expires = ?, thread = ?, ct = ? WHERE id = ?", ...values, id);
@@ -118,6 +120,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
     if (body.seedFamily !== undefined) core.meta.set(`seeded:${body.seedFamily}`, now);
   });
   if (expiring) core.armAlarm();
+  if (notify) core.recordsChanged(call.installId, core.meta.num("seq"));
   return ok(core, { written });
 }
 

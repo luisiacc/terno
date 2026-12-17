@@ -13,6 +13,7 @@ import { DAY, HOUR, initialized, isMember, Meta, requireMember, requireStepUp, W
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
+import { LiveRecords } from "./live";
 import * as pairing from "./pairing";
 import { grantSession, grantStands, preCall, preJoin, sweepGrants, type PreJoinArgs } from "./presession";
 import { pull, push } from "./records";
@@ -69,6 +70,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
   readonly pairs = new Waiters<true>(this.waiting);
   readonly joinWaiters = new Waiters<true>(this.waiting);
   readonly limits = { calls: new Window(SHARE_BOUNDS.callsPerHour, HOUR), puts: new Window(SHARE_BOUNDS.putsPerDay, DAY) };
+  private readonly live: LiveRecords;
   /** when the alarm is set for (null: none), read once on wake */
   private alarmAt: number | null = null;
   /** tests only (`debug`): moves the object's clock */
@@ -81,10 +83,24 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.storage = ctx.storage;
     this.sql = ctx.storage.sql;
     this.meta = new Meta(this.sql);
+    this.live = new LiveRecords(ctx, env.DB, this);
     void ctx.blockConcurrencyWhile(async () => {
       migrate(this.storage);
       this.alarmAt = await this.storage.getAlarm();
     });
+  }
+
+  override fetch(request: Request): Response {
+    this.ready();
+    return this.live.accept(request);
+  }
+
+  override webSocketMessage(socket: WebSocket): void { socket.close(1008); }
+  override webSocketClose(socket: WebSocket, code: number): void { if (code !== 1006) socket.close(); }
+  override webSocketError(socket: WebSocket): void { socket.close(); }
+
+  recordsChanged(writer: string, seq: number): void {
+    this.live.changed(writer, seq);
   }
 
   now(): number {
@@ -110,7 +126,15 @@ export class AccountShare extends DurableObject<Env> implements Core {
       // a device without a session: its own join's routes only, none of them signed (the Worker sends nothing else)
       if (call.pre) return await preCall(this, call as ShareCall & { pre: { joinId: string } });
       if (SIGNED.has(call.route)) await this.verify(call);
-      return await ROUTES[call.route](this, call);
+      const reply = await ROUTES[call.route](this, call);
+      if (reply.status === 200) {
+        if (call.route === "start-over") this.live.close();
+        if (call.route === "devices/remove") {
+          const body = call.body as { installId: string; lostOrStolen?: unknown };
+          this.live.close(body.lostOrStolen ? undefined : body.installId);
+        }
+      }
+      return reply;
     } catch (error) {
       if (error instanceof Refusal) return { status: error.status, body: error.body() };
       throw error;
@@ -203,10 +227,12 @@ export class AccountShare extends DurableObject<Env> implements Core {
   async unpair(installId: string): Promise<void> {
     this.ready();
     devices.unpair(this, installId);
+    this.live.close(installId);
   }
 
   /** the cron (§3.3): Pro ended over 180 days ago; nothing is kept */
   async wipe(): Promise<void> {
+    this.live.close();
     this.answers.wakeAll(null);
     this.pairs.wakeAll(null);
     this.joinWaiters.wakeAll(null);

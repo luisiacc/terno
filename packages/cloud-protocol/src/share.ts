@@ -235,6 +235,11 @@ export const hlcTooFar = (hlc: string, serverTime: number): boolean => (parseHlc
 const b64 = (maxBytes: number) => z.string().max(Math.ceil(maxBytes / 3) * 4).regex(/^[A-Za-z0-9_-]*$/);
 /** 32 bytes (an HMAC, a key, a token), base64url */
 const b32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** Plan 487: the live records channel only carries a decimal sequence. */
+export const LIVE_PATH = "/v1/share/live";
+export const LIVE_PROTOCOL = "terno-live-v1";
+export const liveTicket = b32;
+export const liveTicketResponse = z.object({ ticket: liveTicket });
 /** an epoch's hybrid verify key (`SHARE_VERIFY_KEY_BYTES`), base64url */
 const verifyKeyB64 = z.string().length(Math.ceil((SHARE_VERIFY_KEY_BYTES * 4) / 3)).regex(/^[A-Za-z0-9_-]*$/);
 const id = z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);

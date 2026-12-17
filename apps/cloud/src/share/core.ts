@@ -122,6 +122,7 @@ export interface Core {
   now(): number;
   /** one alarm, armed while something can expire (§3.3) */
   armAlarm(): void;
+  recordsChanged(writer: string, seq: number): void;
   readonly answers: Waiters<{ ct: string }>;
   readonly pairs: Waiters<true>;
   /** §4.7: a join's changes (by its id) and new joins ("~pending") */

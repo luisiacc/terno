@@ -3,7 +3,7 @@
  * entitlements and the AI relay. It runs locally (`pnpm --filter @terno/cloud dev`) and on staging against Creem's test
  * mode, and in production (plan 340) against its live mode; it refuses every request when configured otherwise.
  */
-import { DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
+import { LIVE_PATH, DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { appleClaim, appleNotifications, appleTransactions } from "./apple/routes";
@@ -24,6 +24,7 @@ import { relay, relayRoute } from "./relay";
 import { reportError } from "./report";
 import { providerNonce, providerSignIn } from "./provider";
 import { sweepShareObjects } from "./share/cron";
+import { issueTicket, subscribe } from "./share/live";
 import { share } from "./share/routes";
 
 // plan 320: the account's share object, bound as SHARE (wrangler.jsonc)
@@ -60,6 +61,8 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   // plan 320 §3.4
   "POST /v1/auth/step-up/verify": stepUpVerify,
   "POST /v1/auth/signout-others": signOutOthers,
+  [`POST ${LIVE_PATH}`]: issueTicket,
+  [`GET ${LIVE_PATH}`]: subscribe,
   ...Object.fromEntries(SHARE_ROUTES.map((r) => [`POST ${sharePath(r)}`, (c: Ctx) => share(c, r)])),
   // plan 320, the one-code design (A): a device without a session, by its install credential
   "POST /v1/auth/device": deviceSession,
@@ -107,6 +110,7 @@ export default {
       }
     }
     logRequest({ rid, route, status: res.status, ms: Date.now() - started, ...(c.notes.length ? { notes: [...new Set(c.notes)] } : {}) });
+    if (res.webSocket) return res;
     const headers = new Headers(res.headers);
     headers.set("x-request-id", rid);
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
