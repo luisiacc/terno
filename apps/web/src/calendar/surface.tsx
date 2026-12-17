@@ -100,6 +100,7 @@ function CalendarRow({ calendar: c, color }: { calendar: CalendarInfo; color: Re
         className={cn("data-checked:border-transparent", COLOR_CHECK[color])}
       />
       <span className="min-w-0 truncate">{c.name}</span>
+      {c.simulated && <span className="ml-auto truncate text-xs text-muted-foreground" title={t("calendar.demo.name")}>{t("calendar.demo.short")}</span>}
     </label>
   );
 }

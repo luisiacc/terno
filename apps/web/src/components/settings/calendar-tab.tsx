@@ -83,7 +83,7 @@ function HeldRow({ sync }: { sync: CalendarSyncInfo }) {
 function CalendarItem({ calendar: c, color, account }: { calendar: CalendarInfo; color: ReturnType<typeof calendarColor>; account: Account | null }) {
   const [renaming, setRenaming] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
-  const where = c.source === "google" ? t("calendar.provider.google") : c.source === "graph" ? t("calendar.provider.outlook") : t("settings.calendar.keptHere");
+  const where = c.simulated ? t("calendar.demo.name") : c.source === "google" ? t("calendar.provider.google") : c.source === "graph" ? t("calendar.provider.outlook") : t("settings.calendar.keptHere");
   const hint = [account && account.email !== c.name ? account.email : null, where].filter(Boolean).join(" · ");
   const done = () => {
     setRenaming(false);
