@@ -90,7 +90,7 @@ export { wallOfZone } from "@terno/client/calendar/editing";
 export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
-export const useEventForm = create<{ open: boolean }>(() => ({ open: false }));
+export const useEventForm = create<{ open: boolean; byKey?: boolean }>(() => ({ open: false }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -105,7 +105,7 @@ export function editingKey(editing: Editing) {
 let opener: HTMLElement | null = null;
 useEditing.subscribe(({ editing }, previous) => {
   if (editing?.session === previous.editing?.session || typeof document === "undefined") return;
-  useEventForm.setState({ open: !!editing?.fresh });
+  useEventForm.setState({ open: !!editing?.fresh, byKey: undefined });
   const at = document.activeElement;
   const inside = at?.closest("[data-testid=calendar-inspector]");
   if (editing) {

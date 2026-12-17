@@ -47,7 +47,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const closeRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
-  const editingForm = useEventForm((s) => s.open);
+  const { open: editingForm, byKey } = useEventForm();
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
   const [invalidGuest, setInvalidGuest] = useState<string | null>(null);
@@ -96,7 +96,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
 
   const guestError = guestsShown && sender !== null && invalidGuest;
   const incomplete = !draft.allDay && (!startComplete || !endComplete);
-  const done = async () => {
+  const done = async (byKey: boolean) => {
     if (incomplete || guestError) {
       const field = incomplete ? (startComplete ? "calendar-end-time" : "calendar-start-time") : "calendar-guests-input";
       const control = document.querySelector<HTMLElement>(`[data-testid="${field}"]`);
@@ -106,10 +106,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     if (!(await saveEditing())) return;
     const current = useEditing.getState();
     if (current.editing?.session !== editing.session || current.scopeAsk || unsavedIn(current.editing)) return;
-    useEventForm.setState({ open: false });
+    useEventForm.setState({ open: false, byKey });
     requestAnimationFrame(() => editRef.current?.focus({ preventScroll: true }));
   };
   const still = editing.byKey !== false || editing.session === restored;
+  const fieldGrid = cn("grid items-center gap-x-3 gap-y-1.5", getLocale() === "es" ? "grid-cols-[6.25rem_minmax(0,1fr)]" : "grid-cols-[5rem_minmax(0,1fr)]");
   return (
     <EventPopover editing={editing} expansion={expansion} origin={origin} still={still} labelledBy={headingId} initialFocus={() => titleRef.current ?? editRef.current ?? closeRef.current}>
       <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
@@ -118,9 +119,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             <CategoryDot color={calendarColor(home, accounts)} /><span className="truncate" title={home?.label}>{home?.label}</span>
           </span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {!event && draft.title.trim() && <span id={`${headingId}-save`} className="text-xs text-muted-foreground">{t("calendar.inspector.enter")}</span>}
+          {!event && draft.title.trim() && <span id={`${headingId}-save`} className="text-xs text-muted-foreground">{t("calendar.inspector.autosave")}</span>}
           {!form && writable && <Button ref={editRef} variant="ghost" size="sm" disabled={!!scopeAsk}
-            onClick={() => useEventForm.setState({ open: true })} data-testid="calendar-edit">
+            onClick={(e) => useEventForm.setState({ open: true, byKey: e.detail === 0 })} data-testid="calendar-edit">
             <Pencil aria-hidden />{t("common.edit")}
           </Button>}
           {!form && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
@@ -134,8 +135,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         data-testid="calendar-inspector-body"
         className={cn(
           "flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4",
-          form && "[scrollbar-gutter:stable] [overflow-anchor:none]",
-          !still && "transition-opacity duration-fast ease-motion starting:opacity-80",
+          form && "gap-2 pb-3 [scrollbar-gutter:stable] [overflow-anchor:none]",
+          !(byKey ?? still) && "transition-opacity duration-fast ease-motion starting:opacity-80",
         )}
       >
         {scopeAsk?.action === "tell" && (
@@ -201,10 +202,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 void saveEditing();
               }
             }}
-            className="h-10 shrink-0 text-lg font-semibold"
+            className="h-9 shrink-0 font-semibold md:text-base"
           />
           {/* every field on one line: its name in a column of names, its value beside it */}
-          <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2" data-testid="calendar-fields">
+          <div className={cn(fieldGrid, "shrink-0")} data-testid="calendar-fields">
             <Field label={t("calendar.field.allDay")}>
               {(id) => <Switch id={id} checked={draft.allDay} disabled={!writable} onCheckedChange={toggleAllDay} data-testid="calendar-all-day" />}
             </Field>
@@ -236,7 +237,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               {(id) => <Input id={id} readOnly={!writable} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)} onBlur={() => void saveEditing()} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void saveEditing())} className="h-8" data-testid="calendar-location" />}
             </Field>
             {guestsShown && sender !== null && (
-              <Field label={t("calendar.field.guests")} top>
+              <Field label={t(event?.attendees.length ? "calendar.field.guests" : "calendar.field.addGuests")} top>
                 {(id) => <Guests id={id} onInvalid={setInvalidGuest} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />}
               </Field>
             )}
@@ -250,7 +251,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               </ul>}
             </Field>}
             <Field label={t("calendar.field.notes")} top>
-              {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
+              {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={1} className="min-h-9 py-1.5" data-testid="calendar-notes" />}
             </Field>
           </div>
           <CalendarDisclosure onOpenChange={expansion.onOpenChange} className="shrink-0 border-t border-hairline pt-2">
@@ -268,7 +269,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               </span>
             </CollapsibleTrigger>
             <CollapsiblePanel ref={expansion.panelRef}>
-              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-1">
+              <div className={cn(fieldGrid, "py-1")}>
                 <Field label={t("calendar.field.repeat")}>
                   {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={set} writable={writable} />}
                 </Field>
@@ -318,7 +319,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
             </Button>
           )}
-          {form && writable && <Button size="sm" disabled={!!scopeAsk || invalid || (!event && !draft.title.trim())} data-testid="calendar-done" onClick={() => void done()}>
+          {form && writable && <Button size="sm" disabled={!!scopeAsk || invalid || (!event && !draft.title.trim())} data-testid="calendar-done" onClick={(e) => void done(e.detail === 0)}>
             {event ? t("calendar.details.done") : t("common.save")}
           </Button>}
         </div>
@@ -357,8 +358,8 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           {listed.map((g) => {
             const answer = answers.get(g.email.toLowerCase())!.answer;
             return (
-              <li key={g.email} className="flex min-h-8 min-w-0 items-center gap-1.5 text-sm">
-                <span className="min-w-0 flex-1 wrap-anywhere py-1" title={g.email}>{g.name || g.email}</span>
+              <li key={g.email} className="flex min-h-6 min-w-0 items-center gap-1.5 text-sm">
+                <span className="min-w-0 flex-1 wrap-anywhere py-0.5" title={g.email}>{g.name || g.email}</span>
                 <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
                 <CloseButton label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
               </li>
@@ -378,7 +379,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           id={id}
           testId="calendar-guests-input"
           onInvalid={onInvalid}
-          label={t("calendar.field.guests")}
+          label={t(event?.attendees.length ? "calendar.field.guests" : "calendar.field.addGuests")}
           value={text}
           onChange={(v) => {
             setText(v);
@@ -391,7 +392,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
         />
       </div>
       {all.length > 0 && <Popover>
-        <PopoverTrigger render={<Button size="sm" variant="ghost" className="self-start" data-testid="calendar-roles" />}>
+        <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 self-start" data-testid="calendar-roles" />}>
           {t("calendar.field.optionalGuests")} · {all.filter((g) => g.optional).length}
         </PopoverTrigger>
         <PopoverContent align="end" className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">

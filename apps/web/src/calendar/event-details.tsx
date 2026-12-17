@@ -4,7 +4,7 @@ import { eventWhen } from "@terno/client/calendar/format";
 import type { CalendarEventDraft, CalendarEventView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
-import { AlarmClock, Link2, NotepadText, Pin, Repeat, UserRound, Users } from "@terno/ui/icons";
+import { AlarmClock, Check, Link2, NotepadText, Pin, Repeat, UserRound, Users } from "@terno/ui/icons";
 import type { ReactNode } from "react";
 import { snack } from "~/lib/snack";
 import { repeatSummary } from "./scheduling";
@@ -33,7 +33,7 @@ export function EventDetails({ event, draft, simulated, headingId }: {
   const alerts = [...event.alerts.map(alertLabel), ...(event.emailAlerts ?? []).map((m) => t("calendar.alert.email") + " · " + alertLabel(m))];
   const status = [!event.busy && t("calendar.field.free"), event.visibility && event.visibility !== "default" && t(`calendar.visibility.${event.visibility}`)].filter(Boolean);
   return <>
-    <div className="flex flex-col gap-1 wrap-anywhere">
+    <div className="flex flex-col gap-1 border-b border-hairline pb-3 wrap-anywhere">
       <h2 id={headingId} className="text-xl font-semibold" data-testid="calendar-detail-title">{draft.title || t("calendar.untitled")}</h2>
       <p className="font-medium">{date}</p>
       <p className="text-muted-foreground tabular-nums">{[time, ...status].join(" · ")}</p>
@@ -49,7 +49,10 @@ export function EventDetails({ event, draft, simulated, headingId }: {
       <ul aria-label={t("calendar.invites.answers")} className="flex flex-col gap-2" data-testid="calendar-guest-answers">
         {event.attendees.map((g) => <li key={g.email} className="flex items-baseline justify-between gap-3">
           <span className="min-w-0" title={g.email}>{g.name || g.email}{g.optional && <span className="text-xs text-muted-foreground"> · {t("calendar.field.optional")}</span>}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{t(`calendar.invites.answer.${g.answer === "unknown" ? "needsAction" : g.answer}`)}</span>
+          <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
+            {g.answer === "accepted" && <Check aria-hidden className="size-[1.15em]" />}
+            {t(`calendar.invites.answer.${g.answer === "unknown" ? "needsAction" : g.answer}`)}
+          </span>
         </li>)}
       </ul>
     </Row>}
