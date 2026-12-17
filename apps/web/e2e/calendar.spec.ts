@@ -7,6 +7,7 @@
  * stubbed on the backend: a second device's sync is the backend's own tests').
  */
 import type { Locator, Page } from "@playwright/test";
+import { seedDemo, seedDemoCalendar } from "@terno/backend";
 import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, test } from "./fixtures";
 
 const SHOTS = process.env.CALENDAR_SHOTS;
@@ -718,6 +719,11 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await choose("visibility", "Private");
   await page.getByTestId("calendar-zones").click();
   const zone = page.getByLabel("Start time zone");
+  await expect(zone).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("calendar-zones")).toBeFocused();
+  await expect(zone).toHaveCount(0);
+  await page.getByTestId("calendar-zones").click();
   await zone.fill("Madrid");
   await page.getByRole("option", { name: "Europe/Madrid" }).click();
   await page.getByLabel("Duration", { exact: true }).fill("75");
@@ -758,4 +764,39 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await expect(page.getByTestId("calendar-scope-this")).toHaveCount(0);
   await page.getByTestId("calendar-scope-all").click();
   await expect.poll(async () => (await rpc.invoke("calendar.event", { id }, dev))?.repeat?.freq).toBe("monthly");
+});
+
+test.describe("Google Calendar demo", () => {
+  test.use({ backendOptions: { empty: true } });
+
+  test("opens a simulated meeting with optional guests and mixed reminder types offline", async ({ app: page, server }) => {
+    await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
+    await seedDemoCalendar(server.backend);
+    await fresh(page);
+    await page.keyboard.press("Meta+2");
+    await expect(page.getByText("Gmail demo", { exact: true })).toHaveCount(3);
+    await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Product workshop/ }).click();
+    await expect(page.getByTestId("calendar-simulated")).toBeVisible();
+    await expect(page.getByText("Simulated Google Meet call")).toBeVisible();
+    await expect(page.getByTestId("calendar-roles")).toContainText("1");
+    await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-alert")).toContainText("3 reminders");
+    await shot(page, "google-demo");
+    await axeBothModes(page, "[data-testid=calendar-inspector]");
+    await page.getByTestId("calendar-alert").click();
+    await expect(page.getByLabel("Reminder type").last()).toHaveText("Email");
+    await expect(page.getByLabel("Reminder unit").last()).toHaveText("day");
+    await page.getByLabel("Reminder unit").last().click();
+    await page.getByRole("option", { name: "week", exact: true }).click();
+    await shot(page, "google-reminders");
+    await page.getByRole("button", { name: "Add reminder" }).click();
+    await page.getByTestId("calendar-apply").click();
+    await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
+    await page.getByTestId("calendar-inspector-close").click();
+    await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Product workshop/ }).click();
+    await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
+    await page.getByTestId("calendar-alert").click();
+    await expect(page.getByLabel("Reminder unit").last()).toHaveText("week");
+    await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
+  });
 });
