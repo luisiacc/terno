@@ -119,7 +119,8 @@ export function RecipientInput({
 
   const invalid = field.chips.find((c) => !c.valid);
   const invalidEntry = invalid ? invalid.address.email || invalid.address.name : null;
-  useEffect(() => onInvalid?.(invalidEntry), [invalidEntry]);
+  // Blur commits the last chip. The click that caused it (such as Calendar’s Done) needs the result immediately.
+  useLayoutEffect(() => onInvalid?.(invalidEntry), [invalidEntry]);
 
   // a change from elsewhere (a draft loaded, a mode converted): read it again; this field's history starts over
   useLayoutEffect(() => {
