@@ -4,7 +4,7 @@ import { MessageSquareReply, Paperclip, TextQuoted } from "@terno/ui/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ago } from "~/lib/ago";
 import { useFilesOnTheirWay } from "~/lib/attachments";
-import { identitiesIn } from "~/lib/compose-fields";
+import { ownAddresses, identitiesIn } from "~/lib/compose-fields";
 import { draftCommands } from "~/lib/draft-commands";
 import { removeQuotedText } from "~/lib/compose";
 import { setDraftChecks, type LocalDraft } from "~/lib/drafts";
@@ -76,7 +76,7 @@ export function useBeforeSend(d: LocalDraft, threadId: number | null, o: { reade
   const source = d.inReplyToMessageId;
   const checks = d.checks;
   // the conversation's and the recipients' work, again only when they change: never per keystroke in the text
-  const mine = useMemo(() => (detail ? identitiesIn(detail, accounts.map((a) => a.email)) : null), [detail, accounts]);
+  const mine = useMemo(() => (detail ? identitiesIn(detail, ownAddresses(accounts)) : null), [detail, accounts]);
   const replied = useMemo(() => (o.reader && detail && mine ? repliedSince(detail, source, mine, checks?.replied) : null), [o.reader, detail, mine, source, checks?.replied]);
   const quoted = reply && d.includeQuote && d.quotedText !== "";
   // the entry still being typed isn't anyone yet (plan 209's rule): "bob@" says nothing until it's committed

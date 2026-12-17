@@ -90,6 +90,7 @@ export function sendParts(d: DraftFields, sig: SentSignature | null): { bodyText
 export function sendParams(d: DraftFields, signature: SentSignature | null) {
   return {
     accountId: d.accountId,
+    ...(d.sendAs && { sendAs: d.sendAs }),
     to: validRecipients(d.toText),
     cc: validRecipients(d.ccText),
     bcc: validRecipients(d.bccText),
@@ -132,12 +133,12 @@ async function stagePictures(rpc: RpcLike, session: DraftSession, sig: SentSigna
  * signature's). False when that couldn't be stored: the draft stays as it was, From included. Files of its own lock From
  * before this (the composer's rule).
  */
-export async function changeFrom(session: DraftSession, accountId: number): Promise<boolean> {
-  if (session.fields.accountId === accountId) return true;
+export async function changeFrom(session: DraftSession, accountId: number, sendAs: string | null = null): Promise<boolean> {
+  if (session.fields.accountId === accountId && (session.fields.sendAs ?? null) === sendAs) return true;
   const files = session.fields.attachments ?? [];
   const own = files.filter((a) => signatureImageHash(a.contentId ?? "") === null);
   if (own.length !== files.length && !(session.edit({ attachments: own }) && (await session.flush()))) return false;
-  return session.edit({ accountId });
+  return session.edit({ accountId, sendAs });
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

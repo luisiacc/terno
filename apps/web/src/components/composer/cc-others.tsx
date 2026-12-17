@@ -4,7 +4,7 @@ import { Button } from "@terno/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { useEffect, useMemo } from "react";
 import { ccOthers } from "~/lib/compose";
-import { replyAllAdds } from "~/lib/compose-fields";
+import { ownAddresses, replyAllAdds } from "~/lib/compose-fields";
 import { firstNames, fullName } from "~/lib/people-label";
 import type { LocalDraft } from "~/lib/drafts";
 import { useApp } from "~/state/app";
@@ -28,7 +28,7 @@ export function useReplyAllAdds(d: LocalDraft | undefined, threadId: number | nu
   }, [load, id, detail, busy]);
   return useMemo(() => {
     if (id === null || busy || !detail) return NONE;
-    const adds = replyAllAdds({ mode: "reply", toText: to, ccText: cc, bccText: bcc, inReplyToMessageId: source }, detail, accounts.map((a) => a.email));
+    const adds = replyAllAdds({ mode: "reply", toText: to, ccText: cc, bccText: bcc, inReplyToMessageId: source }, detail, ownAddresses(accounts));
     return adds.length ? adds : NONE;
   }, [id, to, cc, bcc, source, busy, detail, accounts]);
 }

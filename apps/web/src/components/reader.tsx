@@ -45,7 +45,7 @@ import { closeFeedConversation } from "~/lib/feed-pane";
 import { closePersonConversation } from "~/lib/people";
 import { PersonPage } from "./people/person-page";
 import { comingHomeKey, shownDraftKey, useDrafts } from "~/lib/drafts";
-import { reachesSeveral, replyName } from "~/lib/compose-fields";
+import { answered, ownAddresses, replySender, reachesSeveral, replyName } from "~/lib/compose-fields";
 import { composeFocusPending, composeLanding, registerReaderFocusDestination, returnDraftsTo, subscribeComposeFocus } from "~/lib/compose";
 import { act, openCompose, toggleStar } from "~/lib/actions";
 import { useReadOnShow } from "~/lib/read-on-show";
@@ -1509,7 +1509,7 @@ function ReaderContent() {
   // what the fit itself resizes is skipped
   const toolbarRowRef = useRef<HTMLDivElement>(null);
   const listTitle = useListTitle();
-  const myEmails = accounts.map((a) => a.email);
+  const myEmails = ownAddresses(accounts);
   const replyAll = detail ? reachesSeveral(detail, myEmails) : false;
   // plan 209: Reply's chevron comes and goes with Reply all
   const toolbarSet = `${page}|${design.id}|${replyAll}|${t("actions.archive")}|${detail?.thread.inTrash || detail?.thread.inSpam}|${!!detail && inSeparateTab(detail.thread, accounts)}|${summarizeOffered && summarizable(detail?.thread)}|${listTitle}`;
@@ -1649,7 +1649,7 @@ function ReaderContent() {
               <ScheduledReplyLine threadId={detail.thread.id} />
               {/* plan 162 (after ai162-r01): Reply ready is the reply, in the reply bar's place while it shows (two reply surfaces
                   were stacked); Dismiss brings the bar back, and the toolbar keeps Reply and Forward */}
-              <DraftSlot key={detail.thread.id} threadId={detail.thread.id} draftKey={draftKey} replyTo={replyName(detail, myEmails)} replyAll={replyAll} account={account} stepAside={repliesOn && readyHere} />
+              <DraftSlot key={detail.thread.id} threadId={detail.thread.id} draftKey={draftKey} replyFrom={account?.sendAs?.length ? replySender(account, answered(detail, myEmails)) : undefined} replyTo={replyName(detail, myEmails)} replyAll={replyAll} account={account} stepAside={repliesOn && readyHere} />
             </>
           )}
         </div>

@@ -69,6 +69,7 @@ export interface LocalDraft {
   localRev: number;
   savedRev: number;
   accountId: number;
+  sendAs?: string | null;
   threadId: number | null;
   mode: DraftMode;
   /** recipients as typed (comma-separated); `auto` remembers, per field, which addresses Terno filled in there */
@@ -230,8 +231,8 @@ export function fromServer(d: Draft): LocalDraft {
 /** A draft's content, without its identity or save state (its body as the editor has it now). */
 export function fieldsOf(d: LocalDraft): DraftFields {
   const cur = materialize(d.key) ?? d;
-  const { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff, signature, checks } = cur;
-  return { showSourceContext, attachments, accountId, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null, signature: signature ?? null, checks: checks ?? null };
+  const { showSourceContext, attachments, accountId, sendAs, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff, signature, checks } = cur;
+  return { showSourceContext, attachments, accountId, sendAs, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null, signature: signature ?? null, checks: checks ?? null };
 }
 
 // ───────────────────────────── the editor's body ─────────────────────────────
@@ -743,6 +744,7 @@ function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: b
   // nothing changes under a send in flight (it is sending what is there now), but its own files
   if (!d || (d.sending && !sendFiles)) return false;
   if (patch.accountId !== undefined && patch.accountId !== d.accountId && draftSenderLocked(d)) return false;
+  if (patch.accountId !== undefined && patch.accountId !== d.accountId && patch.sendAs === undefined) patch = { ...patch, sendAs: null };
   changeVersion++;
   const mode = patch.mode ?? d.mode;
   const sourceChanged = mode !== d.mode || (mode === "forward" ? patch.forwardOfMessageId !== undefined && patch.forwardOfMessageId !== d.forwardOfMessageId : patch.inReplyToMessageId !== undefined && patch.inReplyToMessageId !== d.inReplyToMessageId);
@@ -894,6 +896,7 @@ function save(key: string, copy = false, persistNew = false): Promise<void> {
     // plan 210 (iteration 4): only a forward keeps one (the store drops it from anything else, so nothing else says it)
     ...(d.mode === "forward" && { handoff: d.handoff ?? null }),
     // plan 351: the draft's own signature choice (null: its account's default)
+    sendAs: d.sendAs ?? null,
     signature: d.signature ?? null,
     // plan 433: what its before-you-send line was told already
     checks: d.checks ?? null,

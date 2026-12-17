@@ -16,14 +16,16 @@ export interface ResolvedSignature {
   edited: boolean;
 }
 
-export function resolveSignature(d: { signature?: DraftSignature | null; accountId: number; mode: "new" | "reply" | "replyAll" | "forward" }, accounts: readonly Account[], list: readonly Signature[] | null): ResolvedSignature | null {
+export function resolveSignature(d: { sendAs?: string | null; signature?: DraftSignature | null; accountId: number; mode: "new" | "reply" | "replyAll" | "forward" }, accounts: readonly Account[], list: readonly Signature[] | null): ResolvedSignature | null {
   const choice = d.signature ?? null;
   if (choice && choice.html !== undefined && choice.text !== undefined) return { id: choice.id, html: choice.html, text: choice.text, images: signatureImages(choice.html), edited: true };
   let id: string | null;
   if (choice) id = choice.id;
   else {
     const account = accounts.find((a) => a.id === d.accountId);
-    id = account ? (signatureKind(d.mode) === "new" ? account.signatureNew : account.signatureReply) : null;
+    const mode = signatureKind(d.mode);
+    id = d.sendAs ? account?.aliasSignatures?.find((s) => s.email === d.sendAs && s.mode === mode)?.id ?? null
+      : account ? (mode === "new" ? account.signatureNew : account.signatureReply) : null;
   }
   // one deleted since resolves to none (§2.4: sending another one quietly would be worse)
   const s = id ? list?.find((x) => x.id === id) : undefined;

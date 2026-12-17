@@ -33,7 +33,7 @@ export function ComposerEnvelope({ f, account, folded, onFold, editable, wrong, 
 }) {
   const p = usePalette();
   const subjectFolds = f.mode === "reply" || f.mode === "replyAll";
-  const from = account?.email ?? "";
+  const from = f.sendAs ?? account?.email ?? "";
   const subject = (
     <View style={[styles.field, { borderBottomColor: p.hair }]}>
       <Text style={[type.body, { color: p.ink2 }]}>{t("compose.subject")}:</Text>

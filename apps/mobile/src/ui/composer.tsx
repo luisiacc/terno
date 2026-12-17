@@ -1,3 +1,4 @@
+import { senders } from "@terno/client/compose-fields";
 import { draftingOffered } from "@terno/client/ai-offer";
 import { oneButton } from "@terno/client/one-button";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
@@ -476,18 +477,19 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   };
 
   // files belong to the account they came to: another From can't carry them (the desktop's rule; review, 10)
-  const fromLocked = files.length > 0 || adding > 0 || picking;
+  const fromLocked = adding > 0 || picking;
   // in a space, its accounts (and the draft's own): Astra's review, 7
-  const froms = fromChoices(accounts, open.within, f.accountId);
+  const froms = senders(fromChoices(accounts, open.within, f.accountId).filter((a) => !files.length || a.id === f.accountId));
+  const canChooseFrom = froms.length > 1 || Boolean(f.sendAs && froms.length);
   const pickFrom = () => {
-    if (froms.length < 2) return;
+    if (!canChooseFrom) return;
     if (fromLocked) return setProblem(t("mobile.compose.fromFiles", { email: account?.email ?? "" }));
-    choose(froms.map((a) => ({ label: a.email, run: () => void switchFrom(a.id) })));
+    choose(froms.map((a) => ({ label: a.email, run: () => void switchFrom(a.id, a.sendAs) })));
   };
   /** a signature's pictures a send undone left go first, under the account they were made for (Astra's code review of §5, 1) */
-  const switchFrom = async (accountId: number) => {
+  const switchFrom = async (accountId: number, sendAs: string | null) => {
     if (write.writing) return;
-    const changed = await changeFrom(session, accountId);
+    const changed = await changeFrom(session, accountId, sendAs);
     setF(session.fields);
     setProblem(changed ? null : t("mobile.compose.fromUnsaved"));
   };
@@ -633,7 +635,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
             editable={!sending && !writing}
             wrong={wrong}
             refs={{ to: toRef, cc: ccRef, bcc: bccRef }}
-            canPickFrom={froms.length > 1 && !fromLocked}
+            canPickFrom={canChooseFrom && !fromLocked}
             onPickFrom={pickFrom}
             onEdit={edit}
             liveState={liveState}

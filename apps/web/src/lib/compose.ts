@@ -17,7 +17,7 @@ import { revealSent } from "./sent-reveal";
 import { chooseOpenThread, getApp, getSelectionWriteRevision, markSelectionIntent, setApp, subscribeComposeSelectionIntent, useApp } from "~/state/app";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { registerUndo, snack, useSnack } from "./snack";
-import { answered, convertFields, forwardAccountMismatch, newFields, replyFields, mergeAttachmentRefs, subjectFor } from "./compose-fields";
+import { ownAddresses, answered, convertFields, forwardAccountMismatch, newFields, replyFields, mergeAttachmentRefs, subjectFor } from "./compose-fields";
 import { sentRefs, withSentImages } from "./inline-images";
 import { draftSignatureNow, signatureParts, signatureStamp } from "./signatures";
 import { signatureAttachments } from "@terno/client/signature-list";
@@ -241,7 +241,7 @@ async function keepStrandedWords(threadId: number): Promise<void> {
   const accounts = getApp().accounts;
   const account = detail && accounts.find((a) => a.id === detail.thread.accountId);
   let key: string;
-  if (detail && account) key = createDraft({ ...replyFields("reply", detail, account, { identities: accounts.map((a) => a.email) }), showSourceContext: true, uiState: "collapsed", bodyText: stranded.words });
+  if (detail && account) key = createDraft({ ...replyFields("reply", detail, account, { identities: ownAddresses(accounts) }), showSourceContext: true, uiState: "collapsed", bodyText: stranded.words });
   else {
     // the conversation can't be read (gone, or the backend didn't answer): they're kept as a new message, which needs nothing from it
     const accountId = accounts.find((a) => a.id === (detail?.thread.accountId ?? stranded.accountId))?.id ?? getApp().accountId ?? accounts[0]?.id;
@@ -784,7 +784,7 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
   if (mode === "new" || threadId === null) {
     // a new message takes the reader pane; a bulk selection steps aside for it
     // (List: the new message is the page, and leaving it lands on the list, not on the conversation it was opened over; plan 24, R1)
-    const key = createDraft(newFields(defaultAccount));
+    const key = createDraft(newFields(defaultAccount, s.accounts.find((a) => a.id === defaultAccount)));
     // a snippet's content is written content: saved like typing, kept when the message is closed (Codex code review 1)
     const filled = prefill?.(defaultAccount);
     if (filled) editDraft(key, filled);
@@ -929,10 +929,10 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
   if (!currentIntent()) {
     if (mode === "forward" && mine === intent && destinationAvailable(lease) && (!lease || (lease.valid && focusLease === lease)) && getSelectionWriteRevision() === selectionRevision && getApp().selectedId === selected && shownDraftKey(useDrafts.getState().drafts, threadId, getApp().draftShown) === existingKey) {
       const current = existingKey ? useDrafts.getState().drafts[existingKey] : undefined, accounts = getApp().accounts;
-      const message = detail.messages.find((m) => m.id === chosenSource) ?? answered(detail, accounts.map((a) => a.email)), source = accounts.find((a) => a.id === detail.thread.accountId);
+      const message = detail.messages.find((m) => m.id === chosenSource) ?? answered(detail, ownAddresses(accounts)), source = accounts.find((a) => a.id === detail.thread.accountId);
       if (current && message.attachmentState === "complete" && message.attachments.length && message.attachments.every((a) => a.assetId)) {
         if (!source) snack.error(t("errors.accountGone"));
-        else if (forwardAccountMismatch(current.accountId, detail, accounts.map((a) => a.email))) snack.error(t("compose.forwardAccountMismatch", { account: source.email }));
+        else if (forwardAccountMismatch(current.accountId, detail, ownAddresses(accounts))) snack.error(t("compose.forwardAccountMismatch", { account: source.email }));
       }
     }
     return;
@@ -944,7 +944,7 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
   const accounts = getApp().accounts;
   const source = accounts.find((a) => a.id === detail.thread.accountId);
   // none of my addresses is replied to, whichever account the conversation is in (plan 34)
-  const identities = accounts.map((a) => a.email);
+  const identities = ownAddresses(accounts);
   let forwardRefs: AttachmentRef[] | undefined, forwardSource: { threadId: number; messageId: number; accountId: number } | undefined;
   if (mode === "forward") {
     const message = detail.messages.find((m) => m.id === chosenSource) ?? answered(detail, identities);
@@ -1001,7 +1001,7 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
       if (await loadThread(threadId) !== detail || !currentIntent()) return;
       takeFocus = takeFocus && (typeof document === "undefined" || document.activeElement === active);
       if (!getApp().accounts.some((a) => a.id === source!.id)) { snack.error(t("errors.accountGone")); return; }
-      if (forwardAccountMismatch(existing.accountId, detail, getApp().accounts.map((a) => a.email))) {
+      if (forwardAccountMismatch(existing.accountId, detail, ownAddresses(getApp().accounts))) {
         snack.error(t("compose.forwardAccountMismatch", { account: source!.email }));
         return;
       }
@@ -1103,7 +1103,7 @@ export async function addressReply(key: string, threadId: number, person: { name
   if (!account) return false;
   const address = person.address.toLowerCase();
   const source = [...detail.messages].reverse().find((m) => !m.isSent && m.from.email.toLowerCase() === address);
-  const fields = replyFields("reply", detail, account, { identities: accounts.map((a) => a.email), ...(source ? { sourceId: source.id } : {}) });
+  const fields = replyFields("reply", detail, account, { identities: ownAddresses(accounts), ...(source ? { sourceId: source.id } : {}) });
   const to = { name: source?.from.name || person.name, email: source?.from.email ?? person.address };
   const patch: Partial<DraftFields> = { ...fields, showSourceContext: true, toText: formatAddressList([to]), ccText: "", auto: { to: [to.email], cc: [], bcc: [] } };
   // the body is left alone: it holds what they typed
@@ -1527,6 +1527,7 @@ async function send(key: string, later?: Later): Promise<boolean> {
     const bodyHtml = html === null ? undefined : sendHtml(withSentImages(html, attachments), d, sig.html);
     const params = {
       accountId: d.accountId,
+      ...(d.sendAs && { sendAs: d.sendAs }),
       to,
       cc,
       bcc,
@@ -1574,6 +1575,7 @@ async function send(key: string, later?: Later): Promise<boolean> {
         holdSend({
           draftId,
           accountId: d.accountId,
+          ...(d.sendAs && { sendAs: d.sendAs }),
           threadId: d.mode === "new" ? null : d.threadId,
           mode: d.mode,
           subject: d.subject,

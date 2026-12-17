@@ -12,6 +12,29 @@ import { fullDate } from "./format";
 /** every host has one (the phone by expo-crypto's polyfill); this package has no DOM or Node types */
 const uuid = (): string => (globalThis as unknown as { crypto: { randomUUID(): string } }).crypto.randomUUID();
 
+/** An address may be offered by several mailboxes. Its account still owns the draft and files. */
+export function senders(accounts: readonly Account[]) {
+  return accounts.flatMap((a) => [
+    { id: a.id, email: a.email, name: a.displayName, sendAs: null, value: String(a.id) },
+    ...(a.sendAs ?? []).map((s) => ({ id: a.id, email: s.email, name: s.name || a.senderName, sendAs: s.email, value: String(a.id) + ":" + s.email })),
+  ]);
+}
+
+export const ownAddresses = (accounts: readonly Account[]) => accounts.flatMap((a) => [a.email, ...(a.sendAs ?? []).map((s) => s.email)]);
+
+/** Never use personKey for authorization. Dots and plus tags may have separate Gmail identities. */
+export function replySender(account: Account, message?: MessageDetail): string | undefined {
+  const aliases = account.sendAs;
+  if (!aliases?.length) return;
+  if (message) {
+    const addresses = message.isSent ? [message.from] : [...message.to, ...message.cc];
+    const seen = new Set(addresses.map((a) => a.email.toLowerCase()));
+    const hits = aliases.filter((a) => seen.has(a.email.toLowerCase()));
+    if (hits.length + Number(seen.has(account.email.toLowerCase())) === 1) return hits[0]?.email;
+  }
+  return aliases.find((a) => a.isDefault)?.email;
+}
+
 /** Is an address mine? */
 export type Mine = (email: string) => boolean;
 
@@ -121,14 +144,16 @@ export function subjectFor(mode: DraftMode, subject: string): string {
 /** `identities`: every account's address (plan 34: none of them is replied to); the draft's account's alone by default. */
 /** `forwardRefs`: the original's files a forward carries (plan 60: those confirmed on this device); every stored part by default. */
 export function replyFields(mode: Exclude<DraftMode, "new">, detail: ThreadDetail, account: Account, opts: { quoteInBody?: boolean; identities?: readonly string[]; forwardRefs?: readonly AttachmentRef[]; sourceId?: number } = {}): DraftFields {
-  const mine = identitiesIn(detail, [account.email, ...(opts.identities ?? [])]);
+  const mine = identitiesIn(detail, [...ownAddresses([account]), ...(opts.identities ?? [])]);
   const source = opts.sourceId === undefined ? undefined : detail.messages.find((message) => message.id === opts.sourceId);
   const sourceDetail = source ? { ...detail, messages: [source] } : detail;
   const { to, cc } = autoRecipients(mode, sourceDetail, mine);
   const quote = quoteFor(mode, sourceDetail, mine);
   const last = answered(sourceDetail, mine);
+  const sendAs = replySender(account, mode === "forward" ? undefined : last);
   return {
     accountId: account.id,
+    ...(sendAs && { sendAs }),
     threadId: detail.thread.id,
     mode,
     toText: formatAddressList(to),
@@ -160,8 +185,9 @@ export function askAudienceMismatch(d: Pick<DraftFields, "toText" | "ccText">, p
   return went.length === 1 && went[0]!.email.toLowerCase() === meant ? null : formatAddressList(went) || "?";
 }
 
-export function newFields(accountId: number): DraftFields {
-  return { accountId, threadId: null, mode: "new", toText: "", ccText: "", bccText: "", auto: { to: [], cc: [], bcc: [] }, subject: "", subjectEdited: false, bodyText: "", bodyHtml: "", quotedText: "", includeQuote: false, inReplyToMessageId: null, forwardOfMessageId: null, uiState: "open" };
+export function newFields(accountId: number, account?: Account): DraftFields {
+  const sendAs = account?.id === accountId ? replySender(account) : undefined;
+  return { accountId, ...(sendAs && { sendAs }), threadId: null, mode: "new", toText: "", ccText: "", bccText: "", auto: { to: [], cc: [], bcc: [] }, subject: "", subjectEdited: false, bodyText: "", bodyHtml: "", quotedText: "", includeQuote: false, inReplyToMessageId: null, forwardOfMessageId: null, uiState: "open" };
 }
 
 

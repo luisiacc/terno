@@ -1,6 +1,6 @@
 import { parseAddressList, type Account, type Address, type MessageDetail, type ThreadDetail } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { replyFields } from "./compose-fields";
+import { newFields, replyFields, convertFields } from "./compose-fields";
 
 const me = { name: "Me", email: "me@example.test" };
 const alias = { name: "Support", email: "support@example.test" };
@@ -15,6 +15,21 @@ const message = (id: number, fields: Partial<MessageDetail>): MessageDetail => (
   hasAttachments: false, rfcMessageId: `source-${id}@example.test`, references: [], listId: null, attachments: [], ...fields,
 });
 const thread = (...messages: MessageDetail[]) => ({ thread: { id: 7, accountId: 1, subject: "Re: Same subject" }, messages }) as ThreadDetail;
+
+it("uses the exact verified recipient of the answered message, keeps the selected sender and excludes aliases from Reply All", () => {
+  const work = { ...account, sendAs: [{ ...alias, isDefault: false }, { ...old, isDefault: true }] };
+  const received = (id: number, to: Address[]) => message(id, { isSent: false, from: client, to, cc: [teammate] });
+  const detail = thread(received(1, [{ ...alias, email: alias.email.toUpperCase() }]), received(2, [me]));
+  expect(newFields(work.id, work).sendAs).toBe(old.email);
+  expect(replyFields("reply", detail, work).sendAs).toBeUndefined();
+  const reply = replyFields("replyAll", detail, work, { sourceId: 1 });
+  expect(reply.sendAs).toBe(alias.email);
+  expect(parseAddressList(reply.ccText)).toEqual([teammate]);
+  expect(convertFields(reply, "reply", detail, work).sendAs).toBe(alias.email);
+  for (const to of [[alias, me], [{ ...alias, email: "support+tag@example.test" }], []]) {
+    expect(replyFields("reply", thread(received(3, to)), work).sendAs).toBe(old.email);
+  }
+});
 
 const own = thread(
   message(10, { from: alias, to: [old] }),

@@ -1,4 +1,4 @@
-import { answered, identitiesIn, newFields, reachesSeveral, replyFields } from "@terno/client/compose-fields";
+import { ownAddresses, answered, identitiesIn, newFields, reachesSeveral, replyFields } from "@terno/client/compose-fields";
 import { draftFields, type DraftFields } from "@terno/client/draft-fields";
 import { attachmentFilename, inAllInbox, messageParts, type Account, type ThreadDetail } from "@terno/core";
 import type { Draft } from "@terno/core/rpc";
@@ -53,7 +53,7 @@ export function composeStart(req: ComposeRequest, accounts: readonly Account[], 
     if (!account) return null;
     const to = req.to?.trim() ?? "";
     return {
-      fields: { ...newFields(account.id), toText: to, subject: req.subject ?? "", subjectEdited: !!req.subject, bodyText: req.body ?? "" },
+      fields: { ...newFields(account.id, account), toText: to, subject: req.subject ?? "", subjectEdited: !!req.subject, bodyText: req.body ?? "" },
       stored: null,
       missing: [],
       within,
@@ -65,7 +65,7 @@ export function composeStart(req: ComposeRequest, accounts: readonly Account[], 
   // a pinned message that isn't in the thread read answers nothing: never the thread's newest in its place (Codex 3)
   const pinned = req.sourceId === undefined ? undefined : req.detail.messages.find((m) => m.id === req.sourceId);
   if (req.sourceId !== undefined && !pinned) return null;
-  const identities = accounts.map((a) => a.email);
+  const identities = ownAddresses(accounts);
   const fields = replyFields(req.kind, req.detail, account, { identities, ...(pinned ? { sourceId: pinned.id } : {}) });
   if (req.kind !== "forward") return { fields, stored: null, missing: [], within };
   if (req.to?.trim()) fields.toText = req.to.trim();
@@ -77,5 +77,5 @@ export function composeStart(req: ComposeRequest, accounts: readonly Account[], 
 
 /** Whether Reply all is worth offering: it reaches someone Reply doesn't (plan 173) */
 export function offersReplyAll(detail: ThreadDetail, accounts: readonly Account[]): boolean {
-  return reachesSeveral(detail, identitiesIn(detail, accounts.map((a) => a.email)));
+  return reachesSeveral(detail, identitiesIn(detail, ownAddresses(accounts)));
 }

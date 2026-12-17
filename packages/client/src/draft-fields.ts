@@ -17,6 +17,7 @@ export interface AutoRecipients {
 export const NO_AUTO: AutoRecipients = { to: [], cc: [], bcc: [] };
 
 export interface DraftFields {
+  sendAs?: string | null;
   showSourceContext?: boolean;
   attachments?: AttachmentRef[];
   accountId: number;
@@ -53,6 +54,7 @@ export function draftFields(d: Draft): DraftFields {
   const auto = (list: DraftAddress[]) => list.filter((a) => a.auto).map((a) => a.email);
   return {
     accountId: d.accountId,
+    ...(d.sendAs && { sendAs: d.sendAs }),
     threadId: d.threadId,
     showSourceContext: d.showSourceContext ?? false,
     mode: d.mode,

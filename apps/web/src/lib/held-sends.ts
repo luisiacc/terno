@@ -19,6 +19,7 @@ import { getApp, setApp, useApp } from "~/state/app";
  */
 
 export interface HeldSend {
+  sendAs?: string;
   draftId: number;
   accountId: number;
   /** the conversation it shows in; null: a new message, shown in the pane (`heldView`) */

@@ -192,6 +192,35 @@ function EditSignaturesLink() {
   );
 }
 
+function GmailSendAs({ account }: { account: Account }) {
+  const [busy, setBusy] = useState(false);
+  const refresh = async () => {
+    setBusy(true);
+    try {
+      await client.call("accounts.refreshSendAs", { id: account.id });
+    } catch (e) {
+      snack.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <>
+    <SettingsRow find={false} label={t("account.sendAs")} hint={t("account.sendAs.hint")}>
+      {() => <Button variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
+    </SettingsRow>
+    {account.sendAs?.map(({ email, isDefault }) => (
+      <div key={email} role="group" aria-label={email}>
+        <div className="pt-2 text-sm font-medium wrap-anywhere">{email}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</div>
+        {(["new", "reply"] as const).map((mode) => (
+          <SettingsRow key={mode} find={false} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
+            {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => s.email === email && s.mode === mode)?.id ?? null} onChange={(id) => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } })} />}
+          </SettingsRow>
+        ))}
+      </div>
+    ))}
+  </>;
+}
+
 function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: Account; generalWindow: number; isOwner: boolean; /** the account's name in its row: each part is named by it too */ nameId: string }) {
   const [removing, setRemoving] = useState(false);
   // the text fields keep what was typed and say a failure under it: the account changes once the backend has it
@@ -222,6 +251,7 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
         <SettingsRow find="account.signatureReply" label={t("account.signatureReply")} hint={<EditSignaturesLink />}>
           {(a) => <SignatureSelect a11y={a} testId="account-signature-reply" value={account.signatureReply} onChange={(id) => save({ signatureReply: id })} />}
         </SettingsRow>
+        {account.kind === "gmail" && <GmailSendAs account={account} />}
       </AccountPart>
       <AccountPart title={t("account.part.mailbox")} nameId={nameId} testId="account-part-mailbox">
         <SettingsRow find="account.syncWindow" labelFor label={t("account.syncWindow")} hint={t("account.syncWindow.hint", { days: generalWindow })}>
