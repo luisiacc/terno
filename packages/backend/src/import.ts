@@ -156,8 +156,8 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
       signature: parseDraftSignature(d.signature_json ?? null),
     });
   }
-  for (const pending of (await pendingOf(store)).drafts) {
-    if (!pending.replyContext) continue;
+  const waiting = await pendingOf(store);
+  for (const pending of waiting.drafts) {
     const to = addresses.safeParse(pending.to), cc = addresses.safeParse(pending.cc), bcc = addresses.safeParse(pending.bcc ?? []);
     if (!to.success || !cc.success || !bcc.success) throw new RpcError("BAD_REQUEST", L("errors.replySourceGone"));
     for (const part of pending.attachments ?? []) attachmentBytes += part.size;
@@ -184,13 +184,13 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
     settings: await exportedSettings(store),
     drafts,
     snippets: await listSnippets(store),
-    ...(await exportedSignatures(b, drafts)),
+    ...(await exportedSignatures(b, drafts, waiting.signatureDefaults)),
     ops,
   };
 }
 
 /** Plan 351: the signatures, the pictures they and the drafts' own copies name, and each account's defaults by address. */
-async function exportedSignatures(b: Backend, drafts: readonly { signature?: DraftSignature | null }[]): Promise<Pick<MailboxExport, "signatures" | "signatureImages" | "signatureDefaults">> {
+async function exportedSignatures(b: Backend, drafts: readonly { signature?: DraftSignature | null }[], waiting: MailboxExport["signatureDefaults"] = []): Promise<Pick<MailboxExport, "signatures" | "signatureImages" | "signatureDefaults">> {
   const list = await b.signatures.list();
   const named = new Set([...list.map((s) => s.html), ...drafts.map((d) => d.signature?.html ?? "")].flatMap((html) => signatureImages(html)));
   const signatureImagesOut: Record<string, { mime: string; data: string }> = {};
@@ -199,11 +199,11 @@ async function exportedSignatures(b: Backend, drafts: readonly { signature?: Dra
     if (img) signatureImagesOut[hash] = img;
   }
   const signatureDefaults = (await b.store.accounts.list()).map((a) => ({ email: a.email, new: a.signatureNew, reply: a.signatureReply, ...(a.aliasSignatures?.length && { aliases: a.aliasSignatures }) }));
-  return { signatures: list, signatureImages: signatureImagesOut, signatureDefaults };
+  return { signatures: list, signatureImages: signatureImagesOut, signatureDefaults: mergeDefaults(waiting, signatureDefaults) };
 }
 
 /** Plan 351: a file's signatures (as snippets: one whose id or name is here stays as it is), pictures first, then defaults. */
-async function importSignatures(b: Backend, file: ExportFile, items: readonly Signature[]): Promise<number> {
+async function importSignatures(b: Backend, file: ExportFile, items: readonly Signature[]): Promise<{ added: number; defaults: MailboxExport["signatureDefaults"] }> {
   for (const value of Object.values(file.signatureImages ?? {})) {
     const img = signatureImageSchema.safeParse(value);
     // each picture is checked again by its bytes; one that won't go in leaves its signature without it
@@ -215,7 +215,7 @@ async function importSignatures(b: Backend, file: ExportFile, items: readonly Si
   const wanted = new Map<string, MailboxExport["signatureDefaults"][number]>();
   for (const raw of file.signatureDefaults) {
     const d = raw as { email?: unknown; new?: unknown; reply?: unknown; aliases?: unknown } | null;
-    if (typeof d?.email !== "string") continue;
+    if (typeof d?.email !== "string" || d.email.length > 320) continue;
     const pick = (v: unknown) => (typeof v === "string" && ids.has(v) ? v : null);
     const aliases = Array.isArray(d.aliases) ? d.aliases.slice(0, 200).flatMap((aliasSignature: unknown) => {
       const parsed = aliasSignatureSchema.safeParse(aliasSignature);
@@ -224,20 +224,37 @@ async function importSignatures(b: Backend, file: ExportFile, items: readonly Si
     }) : [];
     wanted.set(d.email.toLowerCase(), { email: d.email, new: pick(d.new), reply: pick(d.reply), aliases });
   }
+  return { added, defaults: [...wanted.values()] };
+}
+
+type Defaults = MailboxExport["signatureDefaults"];
+
+function mergeDefaults(older: Defaults = [], newer: Defaults = []): Defaults {
+  return [...new Map([...older, ...newer].map((d) => [d.email.toLowerCase(), d])).values()].slice(-1000);
+}
+
+async function restoreDefaults(b: Backend, defaults: Defaults): Promise<Defaults> {
+  const wanted = new Map(defaults.map((d) => [d.email.toLowerCase(), d]));
+  const ids = new Set((await b.signatures.list()).map((s) => s.id));
   let touched = false;
   for (const a of await b.store.accounts.list()) {
     const w = wanted.get(a.email.toLowerCase());
-    if (a.kind === "gmail") for (const aliasSignature of w?.aliases ?? []) {
+    if (!w) continue;
+    wanted.delete(a.email.toLowerCase());
+    if (a.kind === "gmail") for (const aliasSignature of w.aliases ?? []) {
+      if (!aliasSignature.id || !ids.has(aliasSignature.id)) continue;
       if (a.aliasSignatures?.some((s) => sameSender(s.email, aliasSignature.email) && s.mode === aliasSignature.mode)) continue;
       await b.store.accounts.update(a.id, { aliasSignature });
       touched = true;
     }
-    if (!w || a.signatureNew || a.signatureReply || (!w.new && !w.reply)) continue;
-    await b.signatures.setDefaults(a, { signatureNew: w.new, signatureReply: w.reply });
+    const signatureNew = w.new && ids.has(w.new) ? w.new : null;
+    const signatureReply = w.reply && ids.has(w.reply) ? w.reply : null;
+    if (a.signatureNew || a.signatureReply || (!signatureNew && !signatureReply)) continue;
+    await b.signatures.setDefaults(a, { signatureNew, signatureReply });
     touched = true;
   }
   if (touched) await b.emitAccounts();
-  return added;
+  return [...wanted.values()].filter((w) => w.aliases?.length);
 }
 
 type ExportDraft = ExportDraftItem;
@@ -251,6 +268,7 @@ interface PendingFilter {
   accountEmails: Record<string, string>;
 }
 interface Pending {
+  signatureDefaults?: Defaults;
   drafts: ExportDraft[];
   filters: PendingFilter[];
 }
@@ -261,7 +279,7 @@ const savePending = (store: Backend["store"], p: Pending) => store.settings.set(
 /** Both lists, each item once. */
 function mergePending(a: Pending, b: Pending): Pending {
   const uniq = <T,>(xs: T[]) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()];
-  return { drafts: uniq([...a.drafts, ...b.drafts]), filters: uniq([...a.filters, ...b.filters]) };
+  return { signatureDefaults: mergeDefaults(a.signatureDefaults, b.signatureDefaults), drafts: uniq([...a.drafts, ...b.drafts]), filters: uniq([...a.filters, ...b.filters]) };
 }
 
 /**
@@ -358,8 +376,9 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
  */
 export async function restorePending(b: Backend, final: number | false = false): Promise<void> {
   const pending = await pendingOf(b.store);
-  if (!pending.drafts.length && !pending.filters.length) return;
+  if (!pending.drafts.length && !pending.filters.length && !pending.signatureDefaults?.length) return;
   const r = await restoreInto(b, pending, { final });
+  if (pending.signatureDefaults?.length) r.left.signatureDefaults = await restoreDefaults(b, pending.signatureDefaults);
   await savePending(b.store, r.left);
   if (r.drafts) b.server.emit("drafts", { reason: "import" });
 }
@@ -369,9 +388,9 @@ async function draftKey(b: Backend, d: DraftInput | DraftRow, portableKeys?: unk
   const norm = (list: unknown) => (list as DraftAddress[]).map((a) => [a.name, a.email, a.auto === true]);
   const contextKey = (c: import("@terno/core/rpc").ReplyContext | null | undefined) => c ? [c.subject, c.sourceId, c.sourceAccountId] : null;
   if ("account_id" in d) {
-    return JSON.stringify([d.account_id, d.send_as ?? null, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
+    return JSON.stringify([d.account_id, d.send_as?.toLowerCase() ?? null, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
   }
-  return JSON.stringify([d.accountId, d.sendAs ?? null, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
+  return JSON.stringify([d.accountId, d.sendAs?.toLowerCase() ?? null, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
 }
 
 /**
@@ -517,14 +536,15 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
   const waiting = await pendingOf(store);
   // mailboxes here have synced what they have: a draft whose original isn't among it comes in as a new message
   const restored = await restoreInto(b, { filters: waitingFilters, drafts: data.drafts }, { final: true });
-  await savePending(store, mergePending(waiting, restored.left));
+  const { added: signatures, defaults } = await importSignatures(b, file, data.signatures);
+  const pending = mergePending(waiting, restored.left);
+  pending.signatureDefaults = await restoreDefaults(b, mergeDefaults(waiting.signatureDefaults, defaults));
+  await savePending(store, pending);
   const left = mergePending(emptyPending, restored.left);
   if (restored.drafts) b.server.emit("drafts", { reason: "import" });
 
   // plan 93: snippets whose id and name aren't here (yours win), within the budget
   const snippets = data.snippets.length ? await importSnippets(store, data.snippets, b.personal.writes) : 0;
-  // plan 351: signatures likewise, their pictures, and each account's defaults where it has none
-  const signatures = await importSignatures(b, file, data.signatures);
 
   // settings: never secrets; an AI part that's refused (a bad endpoint) is left out, the rest applies
   let settings = false;

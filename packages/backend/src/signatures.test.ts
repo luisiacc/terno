@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import type { IconRequest, IconResponse, IconTransport } from "./icons/transport";
 import { fetchSignature, imageUrls, pickSignature } from "./signature-import";
+import { restorePending } from "./import";
 import { legacyId, sniffImage } from "./signatures";
 
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -260,12 +261,27 @@ describe("plan 351: signatures", () => {
     await one.client.call("drafts.save", { ...draft, sendAs: alias.email });
     const data = await one.client.call("app.export", {});
     expect((await two.client.call("app.import", { data })).drafts).toBe(2);
-    expect((await two.client.call("app.import", { data })).drafts).toBe(0);
+    const recased = { ...data, drafts: data.drafts.map((d) => ({ ...d, sendAs: d.sendAs?.toUpperCase() })) };
+    expect((await two.client.call("app.import", { data: recased })).drafts).toBe(0);
     expect((await two.backend.store.drafts.list()).map((d) => d.send_as)).toEqual(expect.arrayContaining([null, alias.email]));
     const restored = await two.backend.store.accounts.get(dest.id);
     expect(restored?.aliasSignatures).toContainEqual({ email: alias.email, mode: "new", id: "g_teamsig1" });
     expect(restored?.sendAs ?? []).toEqual([]);
     await expect(two.client.call("compose.send", { ...draft, accountId: dest.id, sendAs: alias.email })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    const later = start();
+    const waiting = await later.client.call("app.import", { data });
+    expect(waiting.pending.drafts).toBe(2);
+    const backup = await later.client.call("app.export", {});
+    expect(backup.drafts).toHaveLength(2);
+    expect(backup.drafts.find((d) => d.sendAs)?.sendAs).toBe(alias.email);
+    expect(backup.signatureDefaults).toEqual(data.signatureDefaults);
+    const { account: linked } = await later.backend.store.accounts.create(gmail);
+    await restorePending(later.backend);
+    expect((await later.backend.store.drafts.list()).map((d) => d.send_as)).toEqual(expect.arrayContaining([null, alias.email]));
+    const after = await later.backend.store.accounts.get(linked.id);
+    expect(after?.aliasSignatures).toEqual(restored?.aliasSignatures);
+    expect(after?.sendAs ?? []).toEqual([]);
   });
 
   it("export carries the signatures, their pictures and the defaults; an import adds them where they aren't", async () => {
