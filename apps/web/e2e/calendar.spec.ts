@@ -718,8 +718,10 @@ test("a dropped event stays at the preview position on every frame until the ran
     expect(resized.height).toBe(box.height + 24);
     await page.mouse.up();
     await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
+    await expect(page.getByTestId("calendar-detail-title")).toHaveText("Weekly review");
     expect(await weekly.boundingBox()).toEqual(resized);
     expect(await agenda.textContent()).not.toBe(previous);
+    await shot(page, "drop-scope");
     await page.keyboard.press("Escape");
     await expect.poll(() => weekly.boundingBox()).toEqual(box);
     expect(await agenda.textContent()).toBe(previous);
