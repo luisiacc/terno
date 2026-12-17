@@ -17,3 +17,9 @@ Check the switch in both directions, a fast reversal, compact toolbar, keyboard 
 ## Revisions after the Codex review
 
 Use the ToggleGroup's click detail to distinguish pointer input. Ignore its empty selection. The covered Mail tree must never consume Calendar's incoming animation. Disable inherited button color transitions and translate only the non-interactive pill. Reuse motionNow and motionToken. Pause the slide during a browser test so the direction reversal is deterministic.
+
+## Revisions after the code review
+
+Reproduced and fixed two edge cases. A failed Calendar mount left an unused starting position that animated a later keyboard retry. The handoff now expires after the switch commit. A change to reduced motion while the pill was moving left the script animation running. It now listens only during playback and cancels on a motion override.
+
+The reversal check now clicks while the moving pill still covers the other button's center. The animation probe survives reload for Motion Off, and the narrow Spanish check measures the icon and label inside the pill in both fonts. All 18 Calendar, add-from-mail and Spaces browser checks passed, including both switch tests across six browser projects. The 365 focused unit tests, typechecks and lint passed. Inspected the moving and resting switch in light and dark, including the compact inspector toolbar.

@@ -357,7 +357,7 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
     expect(Math.abs(rect.y + rect.height / 2 - 26)).toBeLessThanOrEqual(0.5);
     expect(await selected.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      return Array.from(el.children).every((child) => {
+      return Array.from(el.querySelectorAll("span, svg")).every((child) => {
         const r = child.getBoundingClientRect();
         return r.left >= box.left && r.right <= box.right;
       });
@@ -396,26 +396,27 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await expect(other).toBeFocused();
 });
 
-test("the surface pill slides between Mail and Calendar only on pointer activation", async ({ app: page, server }) => {
+test("the surface pill slides between Mail and Calendar only on pointer activation", { tag: "@design" }, async ({ app: page, server }) => {
   const dev = { clientId: "setup", origin: "dev" as const };
   const settings = (motionMs: 0 | 100) => server.backend.server.invoke("settings.update", { calendarEnabled: true, motionMs }, dev);
   await settings(100);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize({ width: 980, height: 700 });
-  await fresh(page);
-  await page.evaluate(() => {
-    document.documentElement.classList.add("is-mac");
+  await page.addInitScript(() => {
     // Freeze just this animation before its first paint, including on the other surface's newly mounted switch.
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (frames, options) {
       const a = animate.call(this, frames, options);
       if (a.id === "surface-slide") {
+        document.documentElement.dataset.slideStarted = "true";
         a.pause();
         a.currentTime = 0;
       }
       return a;
     };
   });
+  await fresh(page);
+  await page.evaluate(() => document.documentElement.classList.add("is-mac"));
   const group = page.getByTestId("surface-switch").filter({ visible: true });
   const mail = group.getByTestId("surface-mail");
   const calendar = group.getByTestId("surface-calendar");
@@ -437,11 +438,13 @@ test("the surface pill slides between Mail and Calendar only on pointer activati
   const pill = active.locator("span").first();
   expect(await x(pill)).toBeCloseTo(left, 0);
   const right = await x(active);
-  expect(await seek(0.3)).toBe(100);
+  expect(await seek(0.05)).toBe(100);
   const between = await x(pill);
   expect(between).toBeGreaterThan(left);
   expect(between).toBeLessThan(right);
-  await shot(page, "surface-slide");
+  const button = (await mail.boundingBox())!;
+  // The moving pill still covers the other button's center but must not intercept its click.
+  expect(between).toBeLessThan(button.x + button.width / 2);
   await mail.click();
   await expect(mail).toHaveAttribute("aria-pressed", "true");
   expect(await moving()).toBe(1);
@@ -461,13 +464,25 @@ test("the surface pill slides between Mail and Calendar only on pointer activati
   await seek(1);
   await calendar.click();
   expect(await moving()).toBe(1);
+  await seek(0.3);
+  await shot(page, "surface-slide");
   await seek(1);
   await shot(page, "surface-compact");
   await page.getByTestId("calendar-today").press("Meta+1");
   await expect(mail).toHaveAttribute("aria-pressed", "true");
   expect(await moving()).toBe(0);
+
+  // A failed mount cannot leave a slide waiting for an unrelated retry.
+  await page.evaluate("window.__terno.throwIn('calendar')");
+  await calendar.click();
+  await page.getByTestId("calendar-boundary-retry").press("Enter");
+  await expect(calendar).toHaveAttribute("aria-pressed", "true");
+  expect(await moving()).toBe(0);
+  await mail.click();
+  await seek(0.3);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  expect(await moving()).toBe(0);
   await calendar.click();
   expect(await moving()).toBe(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -475,7 +490,8 @@ test("the surface pill slides between Mail and Calendar only on pointer activati
   await fresh(page);
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
   await calendar.click();
-  expect(await moving()).toBe(0);
+  await expect(calendar).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).not.toHaveAttribute("data-slide-started", "true");
 });
 
 test("switch hints respect disabled letter keys and Calendar availability preserves New Space", async ({ app: page, server }) => {
