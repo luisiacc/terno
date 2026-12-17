@@ -4,14 +4,16 @@ import { axeBothModes, expect, freshStart, scenario, test } from "./fixtures";
 const dev = { clientId: "setup", origin: "dev" as const };
 const shots = process.env.SIGNATURE_IMPORT_SHOTS;
 
-test("Gmail signature sources stay readable and import from the chosen mailbox", async ({ app: page, server }) => {
+test("Gmail signature sources stay readable and import from the chosen mailbox", { tag: "@design" }, async ({ app: page, server, design }) => {
   const { backend } = server;
   const { accounts } = backend.store;
   const [personal, work] = (await accounts.list()).filter((a) => a.kind === "gmail");
   const support = { email: "support@example.test", name: "Support", isDefault: false };
   const studio = { ...support, email: "studio@example.test", name: "Studio" };
   await accounts.update(personal!.id, { sendAs: [support, studio] });
-  for (const owner of [personal!, work!]) {
+  // The menu geometry and contrast vary by design. Fetching and saving a signature run once.
+  const checkImport = design === "macos";
+  if (checkImport) for (const owner of [personal!, work!]) {
     const provider = (await backend.provider(owner.id))!;
     provider.signatures = async () => [
       { primary: true, email: owner.email, html: "<div>" + owner.displayName + " primary</div>" },
@@ -82,6 +84,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await page.keyboard.press("ArrowUp");
     await expect(items.nth(4)).toBeFocused();
     await axeBothModes(page, '[data-slot="dropdown-menu-content"]');
+    if (!checkImport) return;
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("signature-body")).toContainText(work!.displayName + " support");
     const [saved] = await backend.server.invoke("signatures.list", {}, dev);
@@ -114,6 +117,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await expect(items.last()).toHaveText(wide);
     await fits();
     await page.keyboard.press("Escape");
+    if (!checkImport) return;
     await backend.server.invoke("accounts.remove", { id: work!.id }, dev);
     await accounts.update(personal!.id, { sendAs: [] });
     await backend.emitAccounts();

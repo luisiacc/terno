@@ -31,7 +31,7 @@ const keys = ai === "real" ? readKeys(envFile()) : null;
  * Plan 214: What matters' set starts every launch from a seed (harness.mjs `seedProfile`): the demo mailbox's database after
  * `pnpm dev:demo-ai` prepared it, its readers' queues emptied. Frozen with the round and hashed into round.json.
  */
-const SEEDS = { signatures: "/tmp/terno-scratch/rating/signatures-seed", whatmatters: "/tmp/terno-scratch/rating/wm-seed", putaway: "/tmp/terno-scratch/rating/pa-seed", council: "/tmp/terno-scratch/rating/council-seed" };
+const SEEDS = { signatures: SETS.signatures.seed, whatmatters: "/tmp/terno-scratch/rating/wm-seed", putaway: "/tmp/terno-scratch/rating/pa-seed", council: "/tmp/terno-scratch/rating/council-seed" };
 const seed = SEEDS[set] ? flag("seed", SEEDS[set]) : null;
 if (seed && !existsSync(join(seed, "terno.db"))) throw new Error(`--seed ${seed} holds no terno.db: this set rates a prepared mailbox (see docs/ui-rating.md)`);
 /** Put away's and the council's launches read the clock at the rating's instant, so their seeded mail is always this week */

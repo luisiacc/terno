@@ -52,6 +52,7 @@ const ASKTASK_SHOTS = ["t01-progress", "t02-choice-person", "t03-choice-from", "
 export const SETS = {
   signatures: {
     brief: "brief-signatures.md",
+    seed: "/tmp/terno-scratch/rating/signatures-seed",
     screens: ["signature_import"],
     shots: ["s01-signatures", "s02-import", "s03-import-small"],
   },
@@ -91,6 +92,20 @@ export const SETS = {
     shots: ASKTASK_SHOTS.flatMap((s) => (ASKTASK_SMALL.includes(s) ? [s, `${s}-small`] : [s])),
   },
 };
+
+/** Plan 488. The keyboard shot visits the first shared alias. Check both source order and ownership. */
+export function signatureSourcesMatch(labels) {
+  const expected = [
+    ["luis.cordero@gmail.com"],
+    ["support@example.test", "luis.cordero@gmail.com"],
+    ["studio@example.test"],
+    ["luis@acme.studio"],
+    ["support@example.test", "luis@acme.studio"],
+    ["production-and-client-services@international.example.test"],
+  ];
+  return labels.length === expected.length && labels.every((label, i) =>
+    label.split(/\s+/).filter((word) => word.includes("@")).join(" ") === expected[i].join(" "));
+}
 
 /** Whether a set's app runs AI (the AI set, What matters, People and Ask's tasks): its capture and its raters launch with `ai`. */
 export const usesAi = (set) => set === "ai" || set === "whatmatters" || set === "people" || set === "asktask";

@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { launch, resize, runRecord, setLayout, shot } from "./harness.mjs";
 import { redact } from "./keys.mjs";
-import { AI_SMALL, ASKTASK_SMALL, aiFlag, screensFlag, shotFiles } from "./sets.mjs";
+import { AI_SMALL, ASKTASK_SMALL, SETS, aiFlag, screensFlag, shotFiles, signatureSourcesMatch } from "./sets.mjs";
 
 /** What matters' rows and its feed's scroller (plan 210) */
 const WM_ITEM = "[data-testid=wm-feed] [data-testid=wm-item]";
@@ -937,7 +937,8 @@ async function askTaskPass(design, mode, dir) {
 
 /** Plan 488. The same six signature sources by pointer and keyboard, on a copy of the demo seed. */
 async function signaturesPass(design, mode, dir) {
-  const { app, page, close } = await launch({ design, dark: mode === "dark" });
+  const seed = process.env.UI_RATING_SEED || SETS.signatures.seed;
+  const { app, page, close } = await launch({ design, dark: mode === "dark", seed });
   const capture = (name) => shot(page, `${name}-${mode}`, dir);
   try {
     await page.keyboard.press("Meta+,");
@@ -949,8 +950,7 @@ async function signaturesPass(design, mode, dir) {
     await capture("s01-signatures");
     await trigger.click();
     await choices.nth(5).waitFor();
-    if (await choices.count() !== 6 || await choices.filter({ hasText: "support@example.test" }).count() !== 2 ||
-        await choices.filter({ hasText: "production-and-client-services@international.example.test" }).count() !== 1) throw new Error("Expected the six signature sources from signatures-seed.ts");
+    if (!signatureSourcesMatch(await choices.allTextContents())) throw new Error("Expected the six signature sources from signatures-seed.ts");
     await page.mouse.move(0, 0);
     await page.waitForTimeout(200);
     await capture("s02-import");
@@ -958,8 +958,7 @@ async function signaturesPass(design, mode, dir) {
     await choices.first().waitFor({ state: "detached" });
     await resize(app, 1100, 700);
     await trigger.press("ArrowDown");
-    await choices.nth(5).waitFor();
-    await page.keyboard.press("Home");
+    await choices.first().and(page.locator(":focus")).waitFor();
     await page.keyboard.press("ArrowDown");
     await choices.nth(1).and(page.locator(":focus")).waitFor();
     await capture("s03-import-small");
