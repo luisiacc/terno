@@ -271,9 +271,9 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
         <Row label={t("compose.from")} note={senderProblem && <FieldProblem id={senderProblem} message={t("errors.gmail.sendAs")} />} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
           {/* Only a choice may change From. Base UI can propose the initial value when an item disappears. */}
           <Select disabled={d.sending || locked} value={current?.value ?? ""} onValueChange={(v, details) => { if (v !== null && details.reason === "item-press") changeSender(v); }} items={offered.map((a) => ({ value: a.value, label: a.fullLabel }))}>
-            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} aria-invalid={senderProblem ? true : undefined} aria-describedby={senderProblem} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none data-placeholder:text-foreground focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${email} · ${t("attachments.senderLocked")}` : email}>
+            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} aria-invalid={senderProblem ? true : undefined} aria-describedby={senderProblem} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${email} · ${t("attachments.senderLocked")}` : email}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
-              <SelectValue className="block! min-w-0 truncate">
+              <SelectValue className={cn("block! min-w-0 truncate", senderProblem && "text-foreground")}>
                 {senderName}
                 {sender && senderName !== email && <span className={locked ? undefined : "sr-only"}> · <span>{email}</span></span>}
               </SelectValue>
