@@ -41,6 +41,17 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
 }
 
 describe("the shared editing logic (plan 475)", () => {
+  it.each([true, false])("can close an unchanged occurrence across the repeated hour (writable %s)", async (writable) => {
+    const time = (clock: string) => ({ kind: "zoned" as const, local: "2026-11-01T" + clock, zone: "America/New_York" });
+    const f = fixture({ "calendar.event": () => view(7, {
+      start: time("01:45"), end: time("01:15"), writable, rrule: "FREQ=WEEKLY",
+    }) });
+    await f.edit.openInstance({ eventId: 7, occurrenceKey: "20261101T054500Z", recurring: true });
+    await f.edit.leaveEditing();
+    expect(f.editing.get().editing).toBeNull();
+    expect(f.calls.some(([m]) => m === "calendar.save")).toBe(false);
+  });
+
   it("keeps an invalid end date local across dismissal, then saves the corrected date once", async () => {
     const later = { kind: "zoned" as const, local: "2027-03-08T10:00", zone: "UTC" };
     const f = fixture({

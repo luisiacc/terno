@@ -10,6 +10,11 @@ const zoned = (local: string, zone = "Europe/Madrid") => ({ kind: "zoned" as con
 const date = (d: string) => ({ kind: "date" as const, date: d });
 
 describe("an event's fields as the editors change them (plan 475)", () => {
+  it.each(["Europe/Madrid", "Asia/Tokyo"])("preserves the end seconds when moving a date with end zone %s", (zone) => {
+    const before = { start: zoned("2027-03-01T09:15:45"), end: zoned("2027-03-01T21:00:15", zone) };
+    expect(movedStart(before, zoned("2027-03-02T09:15:45")).end).toEqual(zoned("2027-03-02T21:00:15", zone));
+  });
+
   it("a start moved keeps the length, on the event's own clock and zone", () => {
     expect(movedStart({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-01T10:30") }, zoned("2027-03-02T14:00"))).toEqual({ start: zoned("2027-03-02T14:00"), end: zoned("2027-03-02T15:30") });
   });
