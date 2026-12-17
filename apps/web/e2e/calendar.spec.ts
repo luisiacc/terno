@@ -620,6 +620,90 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await expect(page.getByTestId("calendar-more-day")).toHaveCount(0);
 });
 
+test("a dropped event stays at the preview position on every frame until the range catches up", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  await rpc.invoke("calendar.save", { draft: {
+    calendarId, title: "Drop test", allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T16:00", zone: "UTC" },
+    end: { kind: "zoned", local: "2026-10-22T17:00", zone: "UTC" },
+  } }, dev);
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const grid = page.getByTestId("calendar-time-grid");
+  const block = grid.getByTestId("calendar-event").filter({ hasText: "Drop test" });
+  await block.hover();
+  const before = (await block.boundingBox())!;
+  const column = (await grid.getByTestId("calendar-day-column").first().boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width / 2 + column.width, before.y + before.height / 2 + 48, { steps: 3 });
+  const preview = (await grid.getByTestId("calendar-ghost").boundingBox())!;
+  expect(preview.y).toBeCloseTo(before.y + 48);
+
+  // Sample from the first paint after pointerup. A final-position assertion alone misses a one-frame snap back.
+  await grid.evaluate((el, target) => {
+    el.addEventListener("pointerup", () => {
+      const check = () => {
+        if (el.hasAttribute("data-finished")) return;
+        const blocks = Array.from(el.querySelectorAll('[data-testid="calendar-event"]')).filter((b) => b.textContent?.includes("Drop test"));
+        const rect = blocks[0]?.getBoundingClientRect();
+        if (blocks.length !== 1 || !rect || Math.abs(rect.x - target.x) > 1 || rect.y !== target.y ||
+          el.querySelector('[data-testid="calendar-ghost"]') || document.querySelector('[data-testid="calendar-inspector"]')) {
+          el.setAttribute("data-flash", JSON.stringify({ count: blocks.length, x: rect?.x, y: rect?.y, target }));
+          return;
+        }
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    }, { once: true });
+  }, preview);
+
+  type Method = "event" | "save" | "range";
+  const service = (server.backend as { calendar: Record<Method, (...args: unknown[]) => Promise<unknown>> }).calendar;
+  const gates = (["event", "save", "range"] as const).map((method) => {
+    const original = service[method];
+    let release!: () => void;
+    const delay = new Promise<void>((resolve) => { release = resolve; });
+    let waiting = false;
+    service[method] = async (...args) => {
+      waiting = true;
+      await delay;
+      return original.apply(service, args);
+    };
+    return { waiting: () => waiting, release, restore: () => { service[method] = original; } };
+  });
+  try {
+    await page.mouse.up();
+    for (const gate of gates) {
+      await expect.poll(gate.waiting).toBe(true);
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(await grid.getAttribute("data-flash")).toBeNull();
+      if (gate === gates[1]) await shot(page, "drop-saving");
+      gate.release();
+    }
+    await expect(page.getByTestId("snack-message")).toContainText("Drop test");
+    // A second write supersedes any pending range read. Wait for its result to reach the actual grid.
+    await rpc.invoke("calendar.save", { draft: {
+      calendarId, title: "Range marker", allDay: false,
+      start: { kind: "zoned", local: "2026-10-22T19:00", zone: "UTC" },
+      end: { kind: "zoned", local: "2026-10-22T20:00", zone: "UTC" },
+    } }, dev);
+    await expect(grid.getByText("Range marker", { exact: true })).toBeVisible();
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    await grid.evaluate((el) => el.setAttribute("data-finished", ""));
+    expect(await grid.getAttribute("data-flash")).toBeNull();
+  } finally {
+    for (const gate of gates) {
+      gate.release();
+      gate.restore();
+    }
+  }
+  await page.getByTestId("snack-action").click();
+  await expect.poll(() => block.boundingBox()).toEqual(before);
+});
+
 test("Calendar switches events in place, with motion only for pointer input", { tag: "@design" }, async ({ app: page, server }) => {
   const rpc = server.backend.server;
   const dev = { clientId: "setup", origin: "dev" as const };

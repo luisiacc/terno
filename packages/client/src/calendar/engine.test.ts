@@ -26,6 +26,53 @@ function setup(scope?: () => readonly number[] | undefined) {
 }
 
 describe("the Calendar engine (plan 475)", () => {
+  it("a newer drop rolls back to the first save and a superseded refresh cannot undo either placement", async () => {
+    const t = setup();
+    t.engine.start();
+    await t.answer(0, STATE);
+    const original = inst(1, 10);
+    await t.answer(1, [original]);
+    const first = t.engine.previewDrop(original, 20, 40);
+    expect(t.shown().instances[0]).toMatchObject({ startMs: 20, endMs: 40 });
+    t.listeners.get("calendar")!(STATE);
+    await t.answer(2, STATE);
+    first(true);
+    await t.answer(3, [original]); // started before the save
+    expect(t.shown().instances[0]).toMatchObject({ startMs: 20, endMs: 40 });
+    void t.engine.refresh();
+    await t.answer(4, STATE);
+    const resize = t.engine.previewDrop(t.shown().instances[0]!, 20, 60);
+    expect(t.shown().instances[0]?.endMs).toBe(60);
+    resize(false);
+    expect(t.shown().instances[0]).toMatchObject({ startMs: 20, endMs: 40 });
+    void t.engine.refresh(); // Undo beats the save's own refresh
+    await t.answer(6, STATE);
+    await t.answer(7, [original]);
+    await t.answer(5, [inst(1, 20)]);
+    expect(t.shown().instances).toEqual([original]);
+  });
+
+  it.each(["this", "all"])("projects only the dropped occurrence until a %s change replaces its identity", async (scope) => {
+    const t = setup();
+    t.engine.start();
+    await t.answer(0, STATE);
+    const one = { ...inst(1, 10), recurring: true };
+    const two = { ...inst(1, 50), recurring: true };
+    await t.answer(1, [one, two]);
+    const finish = t.engine.previewDrop(one, 20, 30);
+    expect(t.shown().instances).toEqual([{ ...one, startMs: 20, endMs: 30 }, two]);
+    const range = scope === "this" ? [inst(2, 20), two] : [inst(1, 20), inst(1, 60)].map((i) => ({ ...i, recurring: true }));
+    t.listeners.get("calendar")!(STATE);
+    await t.answer(2, STATE);
+    await t.answer(3, range);
+    expect(t.shown().instances).toEqual(range);
+    finish(true);
+    void t.engine.refresh();
+    await t.answer(4, STATE);
+    await t.answer(5, range);
+    expect(t.shown().instances).toEqual(range);
+  });
+
   it("reads nothing until the surface starts, and nothing after it stops", async () => {
     const t = setup();
     t.engine.step(1);

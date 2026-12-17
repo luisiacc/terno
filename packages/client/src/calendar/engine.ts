@@ -51,7 +51,11 @@ export interface CalendarHost {
   error: (message: string) => void;
 }
 
+export type FinishDrop = (saved: boolean) => void;
+
 export interface CalendarEngine {
+  /** Place an occurrence immediately. The caller either commits it before refreshing or rolls it back. */
+  previewDrop(instance: CalendarInstance, startMs: number, endMs: number): FinishDrop;
   /** The surface is up: read and listen until the returned function. */
   start(): () => void;
   setView(view: CalendarView): void;
@@ -84,6 +88,23 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
   let asked = 0;
   let running = false;
 
+  // A save and the calendar notification it emits can race. Retire the drop only with a range
+  // requested after the save, even if a newer read supersedes the save's own refresh.
+  type Drop = Selection & { startMs: number; endMs: number; savedAt?: number };
+  const drops = new Set<Drop>();
+  let source: readonly CalendarInstance[] | undefined;
+  const project = (range: readonly CalendarInstance[]) => {
+    source = drops.size ? range : undefined;
+    if (!drops.size) return range;
+    return range.map((i) => {
+      let latest: Drop | undefined;
+      for (const d of drops) {
+        if (d.eventId === i.eventId && (!i.recurring || d.occurrenceKey === i.occurrenceKey)) latest = d;
+      }
+      return latest ? { ...i, startMs: latest.startMs, endMs: latest.endMs } : i;
+    });
+  };
+
   const read = async (): Promise<void> => {
     if (!running) return;
     const ask = ++asked;
@@ -100,7 +121,8 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
       if (ask !== asked || !running) return;
       const selected = get().selected;
       const stillThere = selected && instances.some((i) => i.eventId === selected.eventId && i.occurrenceKey === selected.occurrenceKey);
-      set({ state, instances, fromMs, toMs, loading: false, selected: stillThere ? selected : null });
+      for (const d of drops) if (d.savedAt !== undefined && ask > d.savedAt) drops.delete(d);
+      set({ state, instances: project(instances), fromMs, toMs, loading: false, selected: stillThere ? selected : null });
     } catch (e) {
       if (ask !== asked || !running) return;
       set({ loading: false });
@@ -114,10 +136,10 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     if (!scope) return;
     const { state, instances, selected } = get();
     const kept = new Set(state.calendars.filter((c) => inScope(c, scope)).map((c) => c.id));
-    const shown = instances.filter((i) => kept.has(i.calendarId));
+    const shown = (source ?? instances).filter((i) => kept.has(i.calendarId));
     if (shown.length === instances.length) return;
     const stillThere = selected && shown.some((i) => i.eventId === selected.eventId && i.occurrenceKey === selected.occurrenceKey);
-    set({ instances: shown, selected: stillThere ? selected : null });
+    set({ instances: project(shown), selected: stillThere ? selected : null });
   };
 
   const move = (patch: Partial<Pick<CalendarShown, "view" | "anchor">>) => {
@@ -126,6 +148,19 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
   };
 
   return {
+    previewDrop({ eventId, occurrenceKey }, startMs, endMs) {
+      const drop: Drop = { eventId, occurrenceKey, startMs, endMs };
+      drops.add(drop);
+      set({ instances: project(source ?? get().instances) });
+      return (saved) => {
+        if (drop.savedAt !== undefined || !drops.has(drop)) return;
+        if (saved) drop.savedAt = asked;
+        else {
+          drops.delete(drop);
+          set({ instances: project(source!) });
+        }
+      };
+    },
     start() {
       running = true;
       // (the window's accounts may have changed while it wasn't running: what it kept from before isn't shown again)

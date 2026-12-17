@@ -35,8 +35,9 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
   const shown = cell<CalendarShown>({ ...NO_CALENDAR, state: STATE });
   const said: { text: string; undo: (() => Promise<void>) | null | undefined }[] = [];
   const error = vi.fn();
-  const edit = calendarEditing({ rpc: rpc as never, cell: editing, shown, engine: { select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
-  return { edit, editing, shown, calls, said, error };
+  const previewDrop = vi.fn(() => vi.fn());
+  const edit = calendarEditing({ rpc: rpc as never, cell: editing, shown, engine: { previewDrop, select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
+  return { edit, editing, shown, calls, said, error, previewDrop };
 }
 
 describe("the shared editing logic (plan 475)", () => {
@@ -260,6 +261,31 @@ describe("actions on the occurrence under the pointer", () => {
     });
     return { ...f, waiting, release };
   }
+
+  it.each(["cancel", "this", "all"] as const)("a recurring drop stays in place until the scope decision (%s)", async (choice) => {
+    const f = fixture({
+      "calendar.event": () => weekly,
+      "calendar.save": () => ({ event: weekly, undo: "u", occurrenceKey: target.occurrenceKey }),
+    });
+    await f.edit.retime(target, NINE, NINE + 7_200_000);
+    const finish = f.previewDrop.mock.results[0]!.value;
+    expect(finish).not.toHaveBeenCalled();
+    expect(f.editing.get().scopeAsk).toEqual({ action: "save" });
+    if (choice === "cancel") f.edit.cancelScope();
+    else await f.edit.answerScope(choice);
+    expect(finish).toHaveBeenCalledExactlyOnceWith(choice !== "cancel");
+  });
+
+  it.each(["read", "readonly", "save"])("reverts a refused drop (%s) and keeps a failed save editable", async (failure) => {
+    const f = fixture({
+      "calendar.event": () => failure === "read" ? null : view(1, { writable: failure !== "readonly" }),
+      "calendar.save": () => { throw new Error("Save failed"); },
+    });
+    await f.edit.retime(first, NINE, NINE + 7_200_000);
+    expect(f.previewDrop.mock.results[0]!.value).toHaveBeenCalledExactlyOnceWith(false);
+    if (failure === "save") expect(f.editing.get().editing).toMatchObject({ background: false, draft: { end: { local: "2027-03-01T11:00" } } });
+    else expect(f.editing.get().editing).toBeNull();
+  });
 
   it.each(["click", "menu", "drag"])("keeps the saved editor and selection until a %s replacement is ready", async (via) => {
     const f = delayed();
