@@ -41,6 +41,23 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
 }
 
 describe("the shared editing logic (plan 475)", () => {
+  it("keeps an invalid end date local across dismissal, then saves the corrected date once", async () => {
+    const later = { kind: "zoned" as const, local: "2027-03-08T10:00", zone: "UTC" };
+    const f = fixture({
+      "calendar.event": () => view(7),
+      "calendar.save": () => ({ event: view(7, { end: later }), undo: "u", occurrenceKey: null }),
+    });
+    await f.edit.openInstance({ eventId: 7, occurrenceKey: "", recurring: false });
+    f.edit.edit({ end: { ...later, local: "2027-02-28T10:00" } });
+    await f.edit.leaveEditing();
+    expect(f.calls.filter(([m]) => m === "calendar.save")).toHaveLength(0);
+    expect(f.editing.get().editing?.draft.end).toMatchObject({ local: "2027-02-28T10:00" });
+    f.edit.edit({ end: later });
+    await f.edit.leaveEditing();
+    expect(f.calls.filter(([m]) => m === "calendar.save")).toHaveLength(1);
+    expect(f.editing.get().editing).toBeNull();
+  });
+
   it.each([false, true])("blur and Save share the creation and its Undo (repeating %s)", async (recurring) => {
     const repeat = recurring ? { freq: "weekly" as const, interval: 1 } : null;
     const f = fixture({
