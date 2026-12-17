@@ -8,6 +8,11 @@ import { dateDay, dayDate, wallOf, type CalendarView } from "./view";
 import { getLocale, t } from "@terno/i18n";
 import { formatSpan } from "@terno/calendar/span";
 
+export function importFeedback({ added, skipped }: { added: number; skipped: number }, name: string) {
+  if (skipped) return t("settings.calendar.importedSome", { added, skipped });
+  return added ? t("settings.calendar.imported", { count: added, name }) : t("settings.calendar.unchanged", { name });
+}
+
 const tag = () => (getLocale() === "en" ? "en-US" : getLocale());
 const cache = new Map<string, Intl.DateTimeFormat>();
 const fmt = (key: string, options: Intl.DateTimeFormatOptions) => {

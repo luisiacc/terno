@@ -60,6 +60,19 @@ test.describe("calendar", () => {
       await page.getByTestId("calendar-use").click();
       // the Terno calendar made for it
       await expect(page.getByTestId("calendar-list").locator("[data-testid^=calendar-item-]").first()).toBeVisible();
+      const target = page.getByTestId("calendar-import-target");
+      await expect(target).toBeVisible();
+      const name = await target.innerText();
+      await expect(page.getByTestId("calendar-list").getByRole("switch").first()).toHaveAccessibleName(`Show ${name} in Calendar`);
+      const file = { name: "coffee.ics", mimeType: "text/calendar", buffer: Buffer.from([
+        "BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:coffee@example.test",
+        "DTSTART:20261230T120000Z", "DTEND:20261230T130000Z", "SUMMARY:Coffee", "END:VEVENT", "END:VCALENDAR", "",
+      ].join("\r\n")) };
+      const input = page.getByTestId("calendar-import-file");
+      await input.setInputFiles(file);
+      await expect(page.getByText(`Added 1 event to ${name}`, { exact: true }).first()).toBeVisible();
+      await input.setInputFiles(file);
+      await expect(page.getByText(`No changes to ${name}. Previously imported events aren’t duplicated.`, { exact: true }).first()).toBeVisible();
       await shot(page, "settings");
       await axeBothModes(page, "[data-testid=settings-dialog]");
       await page.keyboard.press("Escape");
@@ -1398,6 +1411,11 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("calendar-import-target").click();
     await expect(group.getByRole("option", { name: name + " (2)", exact: true })).toBeVisible();
     await expect(page.getByRole("option", { name: "Team calendar" })).toHaveCount(0);
+    await group.getByRole("option", { name: name + " (2)", exact: true }).click();
+    const target = page.getByTestId("calendar-import-target");
+    await expect(target).toContainText(name + " (2) · Acme Studio");
+    await expect(page.getByTestId("calendar-import")).toBeInViewport({ ratio: 1 });
+    await shot(page, "import-long");
   });
 
   test("opens a simulated meeting with optional guests and mixed reminder types offline", async ({ app: page, server }) => {
