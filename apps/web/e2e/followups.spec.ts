@@ -189,7 +189,8 @@ test.describe("follow-ups (plan 142)", () => {
     await expect(page.getByTestId("composer")).toContainText("This address is no longer available");
     await expect(from).toHaveAccessibleDescription(/This address is no longer available/);
     await expect(from).toHaveText(alias.email);
-    await expect.poll(async () => (await store.drafts.list()).find((d) => d.thread_id === threadId)?.send_as).toBe(alias.email);
+    const savedSender = async () => (await server.backend.server.invoke("drafts.list", {}, dev)).find((d) => d.threadId === threadId)?.sendAs;
+    await expect.poll(savedSender).toBe(alias.email);
     await axeBothModes(page, '[data-testid="compose-from"]', '[data-testid="compose-field-problem"]');
     if (SHOTS) for (const colorScheme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme });
@@ -198,9 +199,12 @@ test.describe("follow-ups (plan 142)", () => {
     await from.press("Enter");
     await expect(choices).toHaveCount(1);
     await page.keyboard.press("Home");
+    await expect(choices).toBeFocused();
     await page.keyboard.press("Enter");
+    await expect(page.getByTestId("compose-from-label")).toBeVisible();
     await expect(page.getByTestId("compose-show-from")).toHaveCount(0);
     await expect(page.getByTestId("composer")).not.toContainText(alias.email);
+    await expect.poll(savedSender).toBeNull();
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
   });
 
