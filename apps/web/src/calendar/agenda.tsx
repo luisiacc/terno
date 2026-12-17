@@ -54,13 +54,18 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
   }
   return (
     <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
-      <ul className="relative w-full max-w-4xl" style={{ height: virtual.getTotalSize() }}>
+      <ul className="relative w-full max-w-5xl" style={{ height: virtual.getTotalSize() }}>
         {virtual.getVirtualItems().map((v) => {
           const row = rows[v.index]!;
           if (row.kind === "day")
             return (
               <li key={`d${row.day}`} className="absolute inset-x-0 flex items-end gap-2 border-b border-hairline px-6 pb-1.5 text-sm" style={{ top: v.start, height: v.size }} data-testid="calendar-agenda-day">
-                {row.day === today || row.day === addDays(today, 1) ? (
+                {besideDay ? (
+                  <>
+                    <span className="font-medium">{t("calendar.dayList")}</span>
+                    <span className="ml-auto text-xs text-muted-foreground tabular-nums">{rows.length - 1}</span>
+                  </>
+                ) : row.day === today || row.day === addDays(today, 1) ? (
                   <>
                     <span className="font-semibold">{t(row.day === today ? "calendar.today" : "calendar.tomorrow")}</span>
                     <span className="text-muted-foreground">{dayLong(row.day)}</span>
@@ -79,17 +84,18 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                 type="button"
                 {...eventMenuProps(i)}
                 data-testid="calendar-event"
+                title={instanceLabel(i)}
                 onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
-                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
+                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
                 {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>}
                 <CategoryDot color={calendarColor(byId.get(i.calendarId), accounts)} />
-                <span aria-hidden className={cn("flex min-w-0 flex-1", besideDay ? "flex-col" : "items-baseline gap-2")}>
+                <span aria-hidden className={cn("min-w-0 flex-1", besideDay ? "flex flex-col" : "grid items-baseline gap-3", !besideDay && i.location && "grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}>
                   <span className={cn("min-w-0 shrink truncate", over ? "font-medium" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>
                   {besideDay ? (
                     <span className="truncate text-xs text-muted-foreground tabular-nums">{spanText(i)}{i.location && ` · ${i.location}`}</span>
-                  ) : i.location && <span className="max-w-[50%] min-w-0 shrink-[2] truncate text-muted-foreground">{i.location}</span>}
+                  ) : i.location && <span data-calendar-location className="min-w-0 truncate text-muted-foreground">{i.location}</span>}
                 </span>
               </button>
             </li>

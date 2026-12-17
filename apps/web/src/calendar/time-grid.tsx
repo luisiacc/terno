@@ -174,6 +174,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                   key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
                   type="button"
                   {...eventMenuProps(b.instance)}
+                  title={instanceLabel(b.instance)}
                   onClick={(e) => void openInstance(b.instance, { keyboard: e.detail === 0 })}
                   className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border px-1.25")}
                   style={{ left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
@@ -292,7 +293,7 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2" : "truncate")}>
+      <span aria-hidden className={cn("relative w-full shrink-0 font-medium", lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere" : "truncate")}>
         {i.recurring && <Repeat aria-hidden className="mr-1 inline size-3 align-[-2px] @max-[8rem]/block:hidden" />}
         {i.title || t("calendar.untitled")}
         {!tall && <span className="ml-1 font-normal @max-[8rem]/block:hidden">{wide ? spanText(i) : timeText(i.startMs)}{wide && i.location ? ` · ${i.location}` : ""}</span>}

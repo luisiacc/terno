@@ -446,8 +446,20 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await aligned("week");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
-  await page.getByTestId("calendar-view-day").click();
+  await page.getByTestId("calendar-view-month").click();
+  await page.getByTestId("calendar-month").getByRole("button", { name: "22", exact: true }).click();
   await aligned("day");
+  await expect(range).toContainText("Thursday, October 22");
+  const toggle = page.getByTestId("calendar-toggle-agenda");
+  const agenda = page.getByTestId("calendar-day-list");
+  const grid = page.getByTestId("calendar-time-grid");
+  const initial = (await grid.boundingBox())!.width;
+  await toggle.click();
+  await expect(agenda).toBeHidden();
+  expect((await grid.boundingBox())!.width).toBeGreaterThan(initial);
+  await toggle.press("Space");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(agenda).toBeVisible();
   await page.getByTestId("calendar-view-list").click();
   await aligned("list");
   await page.getByTestId("calendar-prev").click();
@@ -1096,6 +1108,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
     await expect(options).toBeFocused();
     await page.keyboard.press("Space");
     await expect(options).toHaveAttribute("aria-expanded", "false");
+    await expect(options.locator("[data-slot=collapsible-chevron]")).toHaveCSS("transition-property", "none");
     await settle();
     expect(await watch.evaluate((stop) => stop())).toEqual([]);
     const notes = page.getByTestId("calendar-notes");
@@ -1258,6 +1271,7 @@ test.describe("Google Calendar demo", () => {
     await shot(page, "accounts");
     await axeBothModes(page, "[data-testid=calendar-sidebar]");
     await heading.press("Space");
+    await expect(heading.locator("[data-slot=collapsible-chevron]")).toHaveCSS("transition-property", "none");
     await expect(projects).toBeHidden();
     await expect(sharedEvent).toBeVisible();
     await heading.press("Enter");
@@ -1287,6 +1301,21 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("calendar-inspector-close").click();
     await projects.click();
     await expect(projectEvent).toBeVisible();
+
+    await page.getByTestId("calendar-view-month").click();
+    const month = page.getByTestId("calendar-month");
+    await expect(month.getByTestId("calendar-more").first()).toBeVisible();
+    for (const width of [1440, 1100]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 700 });
+      await expect.poll(() => month.getByTestId("calendar-month-day").evaluateAll((cells) =>
+        cells.filter((cell) => cell.scrollHeight > cell.clientHeight + 1).length)).toBe(0);
+      await shot(page, `busy-month-${width}`);
+    }
+    await page.getByTestId("calendar-view-list").click();
+    const places = page.getByTestId("calendar-agenda").getByTestId("calendar-event").locator("[data-calendar-location]");
+    await expect(places.nth(1)).toBeVisible();
+    expect((await places.first().boundingBox())!.x).toBe((await places.nth(1).boundingBox())!.x);
+    await shot(page, "busy-list");
   });
 
   test("same-named destinations stay distinct and a long selected name fits beside the chevron", async ({ app: page, server }) => {

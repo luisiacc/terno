@@ -11,7 +11,8 @@ import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { EventDatePicker } from "./event-date-picker";
 import { CategoryDot } from "@terno/ui/components/category-dot";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
+import { CalendarDisclosure } from "./disclosure";
+import { CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Input } from "@terno/ui/components/input";
@@ -252,7 +253,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               {(id) => <Textarea id={id} readOnly={!writable} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)} onBlur={() => void saveEditing()} rows={4} data-testid="calendar-notes" />}
             </Field>
           </div>
-          <Collapsible onOpenChange={expansion.onOpenChange} className="shrink-0 border-t border-hairline pt-2">
+          <CalendarDisclosure onOpenChange={expansion.onOpenChange} className="shrink-0 border-t border-hairline pt-2">
             <CollapsibleTrigger data-testid="calendar-options" className="rounded-md py-1 text-sm">
               <span className="min-w-0">
                 <span className="font-medium">{t("calendar.details.options")}</span>
@@ -287,7 +288,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
               </div>
             </CollapsiblePanel>
-          </Collapsible>
+          </CalendarDisclosure>
         </>}
         {home?.simulated && <p className="text-xs text-muted-foreground" data-testid="calendar-simulated">{t("calendar.demo.offline")}</p>}
         {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
