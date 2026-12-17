@@ -43,7 +43,7 @@ import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { snack } from "~/lib/snack";
 import { noteOpen, openRemind } from "~/lib/reminders";
-import { toggleAsk, togglePalette, toggleSnippets } from "~/lib/palette-open";
+import { toggleAsk, toggleCalendarAsk, togglePalette, toggleSnippets } from "~/lib/palette-open";
 import { showTipsAgain } from "~/lib/tips";
 import { keyUsed } from "~/lib/shortcut-nudge";
 import { openAiDraft } from "~/lib/ai-draft";
@@ -54,7 +54,7 @@ import { openFind, stepMatches } from "~/lib/reader-find";
 /** Toggles act once per press: no key repeat, and the desktop menu's echo of a key just handled is dropped. */
 // (plan 333: ⌘⇧K held down asks once: a repeat would open and close Ask, or stack its snack; Help → Command Palette shows
 // ⌘K as its accelerator, so the menu may echo the key, in either order: the second within ECHO_MS is dropped)
-const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open", "palette.open", "thread.pin"]);
+const TOGGLES = new Set<Command>(["nav.back", "nav.forward", "ask.open", "calendar.ask", "palette.open", "thread.pin"]);
 const ECHO_MS = 300;
 const lastKey = new Map<Command, number>();
 const lastMenu = new Map<Command, number>();
@@ -319,6 +319,7 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   // plan 475: the surfaces, and Calendar's own keys
   "surface.mail": () => setSurface("mail"),
   "surface.calendar": () => setSurface("calendar"),
+  "calendar.ask": toggleCalendarAsk,
   "calendar.today": calendarCommands.today,
   "calendar.next": calendarCommands.next,
   "calendar.prev": calendarCommands.prev,

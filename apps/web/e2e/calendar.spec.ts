@@ -361,6 +361,16 @@ test.describe("calendar", () => {
       await page.keyboard.press("w");
     });
 
+    await scenario("a free slot opens its day without creating an event", async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByTestId("palette-calendar-ask").click();
+      await page.getByTestId("calendar-ask-free").click();
+      await page.getByTestId("palette-free-0").click();
+      await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+      await page.keyboard.press("w");
+    });
+
     await scenario("in a reply, Insert free times… puts a free stretch at the caret (plan 475 §6.3)", async () => {
       await page.keyboard.press("Meta+1");
       await expect(surface).toHaveCount(0);
@@ -443,6 +453,10 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   expect((await tip.boundingBox())!.y).toBeGreaterThanOrEqual(spaceBox.y + spaceBox.height);
   await other.press("Enter");
   expect(await check("Calendario")).toEqual(mail);
+  await expect(page.getByTestId("calendar-open-ask")).toHaveAccessibleName("Consultar agenda");
+  const askLabel = page.getByTestId("calendar-open-ask-label");
+  expect(await askLabel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await shot(page, "footer-es");
   expect(await selected.locator("span.truncate").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const font = await page.addStyleTag({ content: "[data-testid=surface-switch] button { font-family: Menlo, monospace }" });
   await check("Calendario");
@@ -1443,6 +1457,45 @@ test.describe("Google Calendar demo", () => {
     await expect(projectEvent).toHaveAccessibleDescription("Projects · Acme Studio");
     await expect(sharedEvent).toBeVisible();
     await shot(page, "accounts");
+    await scenario("the pinned footer opens local calendar results and Calendar settings", async () => {
+      const ask = sidebar.getByRole("button", { name: "Ask your calendar" });
+      const gear = sidebar.getByRole("button", { name: "Settings" });
+      const input = page.getByTestId("palette-input");
+      const found = page.getByTestId("calendar-ask-event");
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ ...size, height: 455 });
+      await team.scrollIntoViewIfNeeded();
+      await expect(ask).toBeInViewport({ ratio: 1 });
+      await expect(gear).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize(size);
+      await gear.click();
+      await expect(page.getByTestId("calendar-use")).toBeChecked();
+      await page.keyboard.press("Escape");
+      await ask.click();
+      await expect(input).toBeFocused();
+      await expect(page.getByTestId("palette-page")).toHaveText("Ask your calendar");
+      await shot(page, "footer-ask");
+      await page.getByTestId("calendar-ask-free").click();
+      await expect(page.getByTestId("palette-free-0").or(page.getByTestId("palette-free-none"))).toBeVisible();
+      await expect(page.getByTestId("palette-free-all")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("calendar-ask-free")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(ask).toBeFocused();
+      await projects.click();
+      await expect(projectEvent).toHaveCount(0);
+      await page.keyboard.press("Meta+Shift+k");
+      await input.fill("Prototype testing");
+      await expect(page.getByText("No matching events in these dates.")).toBeVisible();
+      await expect(page.getByTestId("palette-search-row")).toHaveCount(0);
+      await input.fill("team offsite");
+      await expect(found).toHaveCount(1);
+      await input.press("Enter");
+      await expect(page.getByTestId("calendar-detail-title")).toHaveText("Team offsite");
+      await page.getByTestId("calendar-inspector-close").click();
+      await projects.click();
+      await expect(projectEvent).toBeVisible();
+    });
     await axeBothModes(page, "[data-testid=calendar-sidebar]");
     await heading.press("Space");
     await expect(heading.locator("[data-slot=collapsible-chevron]")).toHaveCSS("transition-property", "none");

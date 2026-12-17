@@ -13,6 +13,12 @@ describe("paletteBack", () => {
     expect(paletteBack("move", "ask")).toBe("root");
   });
 
+  it("returns from free times to Calendar, then to the opener", () => {
+    expect(paletteBack("calendarFree", "calendarAsk")).toBe("calendarAsk");
+    expect(paletteBack("calendarAsk", "calendarAsk")).toBeNull();
+    expect(paletteBack("calendarAsk", "root")).toBe("root");
+  });
+
   it("opened on all commands (⌘K): every page goes back to them", () => {
     expect(paletteBack("ask", "root")).toBe("root");
     expect(paletteBack("askHistory", "root")).toBe("root");

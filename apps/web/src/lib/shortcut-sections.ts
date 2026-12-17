@@ -105,6 +105,7 @@ export const SECTIONS: { title: Label; rows: [Command, Label][]; keys?: [keys: s
     rows: [
       ["surface.mail", "shortcuts.goMail"],
       ["surface.calendar", "shortcuts.goCalendar"],
+      ["calendar.ask", "calendar.ask"],
       ["calendar.today", "shortcuts.calendarToday"],
       ["calendar.next", "shortcuts.calendarNext"],
       ["calendar.prev", "shortcuts.calendarPrev"],

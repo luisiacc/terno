@@ -1,13 +1,12 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { shortcutsFor, COUNTED_VIEWS, FOLDER_VIEWS, folderRef, inAllInbox, leadScreen, separatesTabs, tabRef, tabsOf, viewRef, type Account, type FirstScreen, type Category, type CategoryColor, type CountedView, type Folder, type FolderView, type Tab, type View } from "@terno/core";
-import { Button } from "@terno/ui/components/button";
+import { COUNTED_VIEWS, FOLDER_VIEWS, folderRef, inAllInbox, leadScreen, separatesTabs, tabRef, tabsOf, viewRef, type Account, type FirstScreen, type Category, type CategoryColor, type CountedView, type Folder, type FolderView, type Tab, type View } from "@terno/core";
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { SidebarTitleBar } from "~/calendar/surface-switch";
 import { cn } from "@terno/ui/lib/utils";
-import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Send, Settings2, AiMark, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
+import { Sun, Archive, ArrowLeft, AlarmClock, Check, ChevronDown, ChevronRight, EyeOff, Folder as FolderIcon, FolderInput, Forward, Inbox, Layers, Mails, OctagonAlert, Plus, Send, SquarePen, Star, Tag, Tags, Trash2, Users, ListChecks } from "@terno/ui/icons";
 import { openCompose } from "~/lib/actions";
 import { useDesign, variant } from "~/lib/design";
 import { useAppearance } from "~/lib/appearance";
@@ -15,12 +14,11 @@ import { SidebarScene } from "./sidebar-scene";
 import { formatNumber, t } from "@terno/i18n";
 import { viewLabel } from "~/lib/format";
 import { getApp, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
-import { openSettings } from "~/lib/settings-place";
+import { SidebarAsk, SidebarFooter } from "./sidebar-footer";
 import { useReminders } from "~/lib/reminders";
 import { aiFeaturesOffered, followupsOffered, todayOffered } from "~/lib/ai";
 import { askReachable, toggleAsk, usePalettePage } from "~/lib/palette-open";
 import { useSetup } from "~/lib/first-run";
-import { isMac } from "~/lib/select";
 import { openPeople } from "~/lib/people";
 import { useFollowups } from "~/state/followups";
 import { createCategory as createNamedCategory } from "~/lib/new-category";
@@ -46,7 +44,6 @@ import { ChristmasOfferCard } from "./christmas-offer-card";
 import { AskOfferPopover } from "./ask-offer-popover";
 import { useAskOffer } from "~/lib/ask-offer";
 import { useAsk } from "~/lib/ask";
-import { Spinner } from "@terno/ui/components/spinner";
 import { CategoryMenu } from "./category-menu";
 import { AccountMenu, leaveSoloKeepingFocus } from "./account-menu";
 import { SpaceSquares } from "./space-squares";
@@ -427,48 +424,15 @@ function AskRow() {
   const said = working || showing ? null : waiting === "draft" ? t("sidebar.askReadyToWrite") : waiting === "time" ? t("sidebar.askPickTime") : asking ? t("sidebar.askChoose") : null;
   const row = useRef<HTMLButtonElement>(null);
   if (!shown) return <span className="flex-1" />;
-  const keys = shortcutsFor("ask.open", undefined, isMac)[0];
   return (
     <>
-      {/* open, in dark, its hover's fill: on the full muted one the keycap sat at the AA line (the Codex code review) */}
-      <Button
-        ref={row}
-        data-testid="open-ask"
-        data-waiting={waiting !== null || undefined}
-        aria-expanded={offer || undefined}
-        variant="ghost"
-        surface="sidebar"
-        size="sm"
-        aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
-        // the words shown lead the name, as voice control reads them, and Ask stays in it (Codex review)
-        aria-label={said ? t("sidebar.askSaid", { said }) : undefined}
-        aria-description={state}
-        className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-sidebar-ghost/50"
-        onClick={(e) => toggleAsk(e.currentTarget)}
-      >
-        <AiMark className="text-sidebar-glyph" />
-        {/* plan 446: what a task left waiting in Ask is seen from here: in its words in the row's place (ask446-r04), and,
-            as unread mail is, its dot where the key was; work still going on, a spinner there */}
-        <span className="min-w-0 flex-1 truncate text-left" data-testid="open-ask-label">{said ?? t("sidebar.ask")}</span>
-        {working && <Spinner aria-hidden className="size-3 shrink-0" />}
-        {flagged && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-sidebar-unread" />}
-        {/* the key is said by aria-keyshortcuts, not read into the name */}
-        {keys && !flagged && !working && (
-          <span aria-hidden className="shrink-0">
-            <Shortcut keys={keys} tone="sidebar" />
-          </span>
-        )}
-      </Button>
+      <SidebarAsk ref={row} waiting={waiting !== null} expanded={offer} working={working} flagged={flagged}
+        label={said ?? t("sidebar.ask")} name={said ? t("sidebar.askSaid", { said }) : undefined}
+        description={state} onClick={toggleAsk} />
       {/* plan 432: with no AI, Pro's offer for Ask grows from the row */}
       <AskOfferPopover row={row} />
     </>
   );
-}
-
-/** a binding as `aria-keyshortcuts` writes it ("mod+shift+k" → "Meta+Shift+K", "Control+Shift+K" off the Mac) */
-function ariaKeys(keys: string): string {
-  const names: Record<string, string> = { mod: isMac ? "Meta" : "Control", meta: "Meta", ctrl: "Control", alt: "Alt", shift: "Shift" };
-  return keys.split("+").map((k) => names[k] ?? (k.length === 1 ? k.toUpperCase() : k)).join("+");
 }
 
 /** A category row's tooltip: "11 unread, 4 suggested for this category"; null with neither. */
@@ -1901,21 +1865,7 @@ export function Sidebar() {
         <ProOfferCard />
         <ProUpgradePrompt />
       </div>
-      {/* no line above it: on the shell's ground the footer is part of the sidebar. The left stays put: a ghost button's own
-          padding puts Ask's icon on the rows' icon line in the wider inset */}
-      <div className="flex shrink-0 items-center gap-1 py-2 pr-(--sidebar-pad) pl-2">
-        <AskRow />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button data-testid="open-settings" variant="ghost" surface="sidebar" size="icon-sm" aria-label={t("common.settings")} onClick={() => openSettings()}>
-                <Settings2 />
-              </Button>
-            }
-          />
-          <TooltipContent>{t("common.settings")}</TooltipContent>
-        </Tooltip>
-      </div>
+      <SidebarFooter><AskRow /></SidebarFooter>
     </aside>
   );
 }

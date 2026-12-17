@@ -7,7 +7,7 @@ import { boost, recentIds, type Usage } from "./palette-usage";
  * which groups show. Pure: the component builds the records and renders.
  */
 
-export type PalettePage = "root" | "move" | "addTo" | "remind" | "snippets" | "freeTimes" | "ask" | "askHistory";
+export type PalettePage = "root" | "move" | "addTo" | "remind" | "snippets" | "freeTimes" | "calendarAsk" | "calendarFree" | "ask" | "askHistory";
 export type PaletteGroup = "draft" | "item" | "recent" | "conversation" | "start" | "goTo" | "actions" | "settings" | "move" | "addTo" | "remindAlways" | "remindNoReply" | "remindClear" | "snippets" | "snippetsManage" | "freeTimes";
 
 export interface PaletteCommand {
@@ -62,6 +62,8 @@ export const PAGE_GROUPS: Record<PalettePage, readonly PaletteGroup[]> = {
   snippets: ["snippets", "snippetsManage"],
   // plan 475 §6.3: the draft's free times this week
   freeTimes: ["freeTimes"],
+  calendarAsk: [],
+  calendarFree: ["freeTimes"],
   // plan 141: `ask-page` draws its rows
   ask: [],
   askHistory: [],
