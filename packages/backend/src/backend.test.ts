@@ -1105,6 +1105,21 @@ describe("plan 400: sync.now with wait (the phone's pull to refresh, Astra's cod
     expect(await asked).toEqual({ ok: true, failed: 0 });
   });
 
+  it("an explicit refresh waits for paired decisions even when the mailbox is quiet", async () => {
+    const { backend, client, accountId } = await setup();
+    await backend.syncAccount(accountId);
+    let release = () => {};
+    const gate = new Promise<void>((done) => (release = done));
+    const pull = vi.fn(() => gate);
+    vi.spyOn(backend.devices, "records").mockReturnValue({ pull } as unknown as NonNullable<ReturnType<typeof backend.devices.records>>);
+    let answered = false;
+    const asked = client.call("sync.now", { reason: "user", wait: true }).then(() => { answered = true; });
+    await vi.waitFor(() => expect(pull).toHaveBeenCalled());
+    expect(answered).toBe(false);
+    release();
+    await asked;
+  });
+
   it("counts an account whose pass ended in an error", async () => {
     const { backend, client, accountId, providers } = await setup();
     await backend.syncAccount(accountId);

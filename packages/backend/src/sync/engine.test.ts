@@ -113,6 +113,46 @@ describe("plan 320 §5: the records engine", () => {
     expect(b.applied).toHaveLength(2_300);
   });
 
+  it("plan 487: a hint received during startup waits for a complete pull, including a failed second page", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    await pushed(share, keys, 1);
+    const b = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    let pages = 0;
+    share.before = async (route) => {
+      if (route !== "records/pull") return;
+      pages++;
+      if (pages === 1) return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, records: [], cursors: [], homes: [], more: true });
+      if (pages === 2 || pages === 3) throw new TypeError("offline");
+    };
+    const first = B.engine.pull();
+    const catchUp = B.engine.pullThrough(share.seq);
+    await first;
+    expect(await catchUp).toBe(false);
+    expect(b.table.size).toBe(0);
+    expect(await B.engine.pullThrough(share.seq)).toBe(true);
+    expect(b.table.size).toBe(1);
+    expect(await B.engine.pullThrough(share.seq)).toBe(true);
+    expect(pages).toBe(4);
+  });
+
+  it("plan 487: reconnect releases a failed push but respects a server's retry time", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter] });
+    await A.engine.load();
+    await A.engine.queueLocal("set", "a", { value: 1 });
+    share.before = async () => { throw new TypeError("offline"); };
+    await A.engine.push();
+    expect(share.records.size).toBe(0);
+    share.before = async () => Response.json({ error: "share_busy", until: share.now() + 60_000 }, { status: 429 });
+    await A.engine.reconnected();
+    expect(pushes(share)).toBe(2);
+    await A.engine.reconnected();
+    expect(pushes(share)).toBe(2);
+  });
+
   it("never receives a kind it doesn't know; once an update teaches it, pulls that kind once from the start", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();

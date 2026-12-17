@@ -259,6 +259,7 @@ export class RecordsEngine implements SendsLink {
   private pushAgain = false;
   private pushTimer: ReturnType<typeof setTimeout> | null = null;
   private retryMs = PUSH_RETRY_MS;
+  private busyUntil = 0;
   /** after a new epoch: what the server sent, by record, so only what it lacks or holds older is pushed again */
   private seen: Map<string, string> | null = null;
   private lastHomes: HomeView[] = [];
@@ -610,6 +611,13 @@ export class RecordsEngine implements SendsLink {
     return run;
   }
 
+  /** A live hint can arrive before the first page or midway through a pull. Only a complete pull covers it. */
+  async pullThrough(seq: number, signal?: AbortSignal): Promise<boolean> {
+    if (this.pulling) await this.pulling;
+    if (this.pulledSeq < seq && !signal?.aborted) await this.pull();
+    return this.pulledSeq >= seq;
+  }
+
   /** Plan 320 §4.5: before a sync pass ingests new mail, a pull if the last is over 30 s old, waited for at most 1 s. */
   beforeIngest(): Promise<void> {
     return this.freshEnough();
@@ -683,28 +691,33 @@ export class RecordsEngine implements SendsLink {
     const pulled = Array.isArray(known) ? known.filter((k): k is string => typeof k === "string") : null;
     const regular = pulled ? all.filter((k) => pulled.includes(k)) : all;
     const learning = pulled ? all.filter((k) => !pulled.includes(k)) : [];
-    if (regular.length && !(await this.pullKinds(t, regular, named, K.cursor, addrs))) return false;
+    let through = regular.length ? await this.pullKinds(t, regular, named, K.cursor, addrs) : null;
+    if (regular.length && through === null) return false;
     if (!pulled) await this.writeState([{ k: K.kinds, v: JSON.stringify(all) }]);
     if (learning.length) {
       // §5.1: a kind an update taught this build is pulled once from the start, on cursors of its own
-      if (!(await this.pullKinds(t, learning, named, K.learning, []))) return false;
+      const learned = await this.pullKinds(t, learning, named, K.learning, []);
+      if (learned === null) return false;
+      // A regular kind may have changed while we were learning the others.
+      through ??= learned;
       const done = [...new Set([...(pulled ?? []), ...learning])];
       await this.writeState([{ k: K.kinds, v: JSON.stringify(done) }, ...[...named.keys()].map((h) => ({ k: K.learning(h), v: null }))]);
     }
+    if (through !== null) this.pulledSeq = Math.max(this.pulledSeq, through);
     this.lastPullAt = this.host.now();
     return true;
   }
 
   /** `named`: the tokens asked for, each to its `accountKey`; a record or cursor for any other is the server's mistake, ignored (A6) */
-  private async pullKinds(t: ShareTransport, kinds: string[], named: Map<string, string>, cursorKey: (holds: string) => string, addrs: string[], o: { tracksSeq?: boolean } = {}): Promise<boolean> {
+  private async pullKinds(t: ShareTransport, kinds: string[], named: Map<string, string>, cursorKey: (holds: string) => string, addrs: string[]): Promise<number | null> {
     for (;;) {
-      if (this.halted) return false;
+      if (this.halted) return null;
       const cursors = [...named.keys()].map((h) => ({ holds: h, after: Number(this.state.get(cursorKey(h)) ?? 0) || 0 }));
       const began = this.homesSets;
       const res = await t.call("records/pull", { kinds, cursors, ...(addrs.length ? { addrs } : {}) }, recordsPullResponse, { signal: this.abort.signal });
       if (!res.ok) {
         if (isTerminal(res.failure)) this.halt(res.failure);
-        return false;
+        return null;
       }
       const page = res.value;
       if (addrs.length) {
@@ -712,8 +725,7 @@ export class RecordsEngine implements SendsLink {
         this.host.homes?.(this.lastHomes);
       }
       await this.applyPulled(page, page.cursors.filter((c) => named.has(c.holds)).map((c) => ({ k: cursorKey(c.holds), v: String(c.after) })), named);
-      if (o.tracksSeq !== false) this.pulledSeq = Math.max(this.pulledSeq, page.seq);
-      if (!page.more) return true;
+      if (!page.more) return page.seq;
     }
   }
 
@@ -910,7 +922,7 @@ export class RecordsEngine implements SendsLink {
     await this.load();
     const t = await this.host.transport();
     if (!t || this.halted) return;
-    await this.pullKinds(t, [DEVICE_KIND], new Map([["", ""]]), () => K.devices, [], { tracksSeq: false }).catch((error: unknown) => {
+    await this.pullKinds(t, [DEVICE_KIND], new Map([["", ""]]), () => K.devices, []).catch((error: unknown) => {
       if (!this.halted) this.host.log("warn", "records sync: a pull failed", error instanceof Error ? error.name : error);
     });
   }
@@ -1615,6 +1627,15 @@ export class RecordsEngine implements SendsLink {
     }, Math.max(PUSH_DEBOUNCE_MS, ms));
   }
 
+  /** A network change ends transport backoff. A limit the server gave still stands. */
+  async reconnected(): Promise<void> {
+    if (this.halted || this.busyUntil > this.serverNow()) return;
+    if (this.pushTimer) clearTimeout(this.pushTimer);
+    this.pushTimer = null;
+    this.retryMs = PUSH_RETRY_MS;
+    await this.push();
+  }
+
   /** Sends the outbox until it's empty (one push at a time). Never throws. */
   async push(): Promise<void> {
     if (this.halted) return;
@@ -1707,7 +1728,8 @@ export class RecordsEngine implements SendsLink {
           await this.host.store.outbox.ack(this.host.acct, sent.map((e) => ({ kind: e.kind, key: e.key, version: e.version })));
           break;
         }
-        this.retry(f.kind === "busy" && f.until ? f.until - this.serverNow() : this.backoff());
+        this.busyUntil = f.kind === "busy" ? f.until ?? 0 : 0;
+        this.retry(this.busyUntil ? this.busyUntil - this.serverNow() : this.backoff());
         return;
       }
     }
