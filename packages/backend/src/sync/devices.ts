@@ -296,7 +296,7 @@ export class DevicesService {
       }, () => this.host.now());
     }
     const origin = { access, epoch };
-    return { acct: access.accountId, transport: this.callsTransport, keys, epoch, stopped: gate.take(key), refused: (failure) => this.callsRefused(failure, origin) };
+    return { acct: access.accountId, transport: this.callsTransport, keys, epoch, stopped: gate.take(key), refused: (failure) => this.shareRefused(failure, origin) };
   }
 
   /** the call cache runs under this (paired, Pro, the switch on, not stopped): its account, session and epoch; null: it doesn't */
@@ -339,11 +339,11 @@ export class DevicesService {
   }
 
   /**
-   * The call cache heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals.
+   * The call cache or live listener heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals.
    * A7: with `origin`, only while it's still the account, session and epoch the request went under (a late answer to a
    * request from before a sign-in never signs out the new session, nor stops another account's or epoch's sharing).
    */
-  callsRefused(failure: ShareFailure, origin?: { access: ShareAccess; epoch: number }): void {
+  private shareRefused(failure: ShareFailure, origin?: { access: ShareAccess; epoch: number }): void {
     if (origin && !this.stillUnder(origin)) return;
     void this.refusedWith(failure, origin).catch(() => {});
   }
@@ -381,7 +381,7 @@ export class DevicesService {
       transport: new ShareTransport(access, this.time, (meta, route) => this.checkEpoch(meta, route), () => this.host.now()),
       time: this.time,
       now: () => this.host.now(),
-      refused: (failure) => this.callsRefused(failure),
+      refused: (failure) => this.shareRefused(failure),
     });
     return this.link;
   }
@@ -416,10 +416,11 @@ export class DevicesService {
     const engine = this.records();
     const access = this.access;
     const open = this.host.recordsSocket;
-    if (!open || !engine || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
+    const epoch = this.local.epoch;
+    if (!open || !engine || epoch === null || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
     if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
     this.stopListening();
-    this.listener = new RecordListener(engine, access, open);
+    this.listener = new RecordListener(engine, access, open, (failure) => this.shareRefused(failure, { access, epoch }));
     this.listener.start();
   }
 

@@ -106,7 +106,7 @@ describe("plan 320: two Macs against the real Worker", () => {
     const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, notes: { theme: "dark" } });
     // N's window isn't in front: only O shows a code (a member hears every join, A5)
     const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", inFront: () => false });
-    const P = await cloudMac(h, { email: address, name: "Mini", store: "sqlite", mailbox: null });
+    const P = await cloudMac(h, { email: address, name: "Mini", store: "sqlite", mailbox: null, live: true });
     await pair(O, N);
 
     // P holds no mailbox: its join is code mode, and O (in front) shows the code in a prompt of its own
@@ -129,7 +129,6 @@ describe("plan 320: two Macs against the real Worker", () => {
     // Remove (plain): the server ends P's sessions, so P is signed out; signed in again, it's refused in its own epoch
     await O.devices.remove(P.id, false);
     expect((await O.devices.state()).devices.map((d) => d.name)).toEqual(["Studio", "Laptop"]);
-    P.devices.wake();
     await vi.waitFor(() => expect(P.last().status).toBe("signedOut"), SLOW);
     await P.signInAgain();
     await vi.waitFor(() => expect(P.last().status).toBe("removed"), SLOW);
@@ -138,12 +137,14 @@ describe("plan 320: two Macs against the real Worker", () => {
     await pair(O, P);
     expect(P.last().status).toBe("paired");
 
+    await vi.waitFor(async () => expect(await P.store.syncRecords.outbox.count(P.accountId)).toBe(0), SLOW);
+    await P.devices.records()!.settled();
     // lost or stolen: N goes and the key changes; O seeds the new epoch; P, still signed in, hears a newer epoch
     await write(O, "accent", "blue");
     await O.devices.remove(N.id, true);
     expect(await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'epoch'")).toEqual([{ v: "2" }]);
     expect(await O.store.secrets.names()).toEqual([rootName(O.accountId, 2)]);
-    P.devices.wake();
+    // The surviving device learns it needs to rejoin without new mail or an artificial wake.
     await vi.waitFor(() => expect(P.last().status).toBe("setUpElsewhere"), SLOW);
     // the stolen N, signed out by the server and signed in again, hears the same
     N.devices.wake();

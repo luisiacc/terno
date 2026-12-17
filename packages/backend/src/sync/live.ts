@@ -2,7 +2,8 @@ import { LIVE_PATH, liveTicketResponse } from "@terno/cloud-protocol";
 import { CLOUD_TIMEOUT_MS, CloudRequestError } from "../cloud/client";
 import type { ShareAccess } from "../cloud/pro";
 import type { NetworkPolicy } from "../net-policy";
-import type { RecordsEngine } from "./engine";
+import { isTerminal, type RecordsEngine } from "./engine";
+import { shareFailureOf, type ShareFailure } from "./transport";
 
 const RETRY_MS = 1_000;
 const MAX_RETRY_MS = 60_000;
@@ -23,6 +24,7 @@ export class RecordListener {
     readonly engine: Pick<RecordsEngine, "pullThrough" | "stopped">,
     readonly access: ShareAccess,
     private readonly open: NonNullable<NetworkPolicy["recordsSocket"]>,
+    private readonly refused: (failure: ShareFailure) => void,
   ) {}
 
   start(): void {
@@ -55,6 +57,10 @@ export class RecordListener {
       if (this.stopped) return;
       const socket = await this.open(client.origin, ticket, signal);
       if (!socket) return;
+      // Android can ignore close while connecting, then open the native socket after the phone left.
+      socket.onopen = () => {
+        if (this.stopped || this.socket !== socket) socket.close();
+      };
       if (this.stopped) return socket.close();
       this.socket = socket;
       // Bound the handshake through the first sequence, including a connection that opens but never speaks.
@@ -67,6 +73,7 @@ export class RecordListener {
       socket.onclose = socket.onerror = lost;
       socket.onmessage = ({ data }) => {
         if (this.socket !== socket || this.stopped) return;
+        // An empty frame ends the subscription. Reconnect for the account's current standing.
         if (typeof data !== "string" || !/^\d{1,16}$/.test(data) || !Number.isSafeInteger(Number(data))) return lost();
         clearTimeout(this.connectTimer);
         this.connectDelay = RETRY_MS;
@@ -77,7 +84,9 @@ export class RecordListener {
       };
     } catch (error) {
       // An older server has no ticket route. Normal wake and mail pulls continue as before.
-      if (error instanceof CloudRequestError && [401, 403, 404, 410].includes(error.status)) return;
+      if (this.stopped || (error instanceof CloudRequestError && error.code === "not_found")) return;
+      const failure = shareFailureOf(error);
+      if (isTerminal(failure)) return this.refused(failure);
       this.retry();
     }
   }

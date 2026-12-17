@@ -12,6 +12,8 @@ export async function issueTicket(c: Ctx): Promise<Response> {
   if (!s.pro) throw new Refusal("not_pro", 403);
   if (s.proSeenAt === null) throw new Refusal("share_gone", 410);
   await readCapped(c.req, 256);
+  const epoch = await shareObject(c.env, s.accountId).nonMemberEpoch(s.installId);
+  if (epoch !== null) throw new Refusal("not_member", 403, undefined, undefined, epoch);
   const ticket = randomToken();
   await c.env.DB.prepare("UPDATE sessions SET live_hash = ?, live_until = ? WHERE token_hash = ?")
     .bind(await sha256(ticket), c.now + 30_000, s.tokenHash).run();
@@ -83,5 +85,7 @@ export class LiveRecords {
 }
 
 function close(socket: WebSocket): void {
+  // Some clients stay CLOSING until TCP teardown. End the subscription before the close handshake.
+  try { socket.send(""); } catch { /* the peer already left */ }
   try { socket.close(1000); } catch { /* the peer already left */ }
 }

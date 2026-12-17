@@ -9,7 +9,7 @@ import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE
 import type { Env } from "../env";
 import { Refusal } from "../http";
 import * as calls from "./calls";
-import { DAY, HOUR, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
+import { DAY, HOUR, epochOf, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
@@ -88,6 +88,12 @@ export class AccountShare extends DurableObject<Env> implements Core {
       migrate(this.storage);
       this.alarmAt = await this.storage.getAlarm();
     });
+  }
+
+  /** The ticket request can report a change of epoch. A rejected WebSocket upgrade can't. */
+  async nonMemberEpoch(installId: string): Promise<number | null> {
+    this.ready();
+    return isMember(this, installId) ? null : epochOf(this);
   }
 
   override fetch(request: Request): Response {

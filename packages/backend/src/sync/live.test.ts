@@ -7,6 +7,7 @@ const ticket = "T".repeat(43);
 
 class Peer {
   onmessage?: (event: { data: string }) => void;
+  onopen?: () => void;
   onclose?: () => void;
   onerror?: () => void;
   close = vi.fn(() => this.onclose?.());
@@ -25,9 +26,10 @@ function setup(answer = async () => Response.json({ ticket })) {
     peers.push(peer);
     return peer as unknown as WebSocket;
   });
-  const listener = new RecordListener(engine, access, open);
+  const refused = vi.fn();
+  const listener = new RecordListener(engine, access, open, refused);
   listener.start();
-  return { listener, peers, open, send, engine };
+  return { listener, peers, open, send, engine, refused };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -82,6 +84,38 @@ it("reconnects once for an error followed by a close, checks the gap and ignores
   expect(peers[1]!.close).toHaveBeenCalledOnce();
   expect(engine.pullThrough.mock.calls.map(([seq]) => seq)).toEqual([1, 5]);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("closes a late native open when the phone left during the handshake", async () => {
+  const { listener, peers, engine } = setup();
+  await vi.advanceTimersByTimeAsync(0);
+  const peer = peers[0]!;
+  listener.stop();
+  peer.onopen?.();
+  expect(peer.close).toHaveBeenCalledTimes(2);
+  expect(engine.pullThrough).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("retries a gateway's HTML refusal while the phone stays open", async () => {
+  let first = true;
+  const { listener, peers } = setup(async () => {
+    if (!first) return Response.json({ ticket });
+    first = false;
+    return new Response("<html>temporarily blocked</html>", { status: 403 });
+  });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(peers).toHaveLength(1);
+  listener.stop();
+});
+
+it("passes a pairing change to Devices once, without retrying the upgrade", async () => {
+  const { listener, refused, send, open } = setup(async () => Response.json({ error: "not_member", epoch: 2 }, { status: 403 }));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(refused).toHaveBeenCalledExactlyOnceWith({ kind: "notMember", epoch: 2 });
+  expect(send).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  listener.stop();
 });
 
 it("an interrupted subscription opens nothing and an old server is not polled", async () => {

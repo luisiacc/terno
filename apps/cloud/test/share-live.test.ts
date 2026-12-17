@@ -46,20 +46,23 @@ it("delivers only the sequence on connect and on another device's committed What
   await h.db.prepare("UPDATE sessions SET revoked_at = ? WHERE install_id = ?").bind(Date.now(), N.id).run();
   expect((await push(O, record({ kind: "act" }))).status).toBe(200);
   await vi.waitFor(() => expect(socket.readyState).toBeGreaterThanOrEqual(WebSocket.CLOSING));
-  expect(heard).toEqual(["1", "4", "5"]);
+  expect(heard).toEqual(["1", "4", "5", ""]);
 });
 
 it("admits only members with a fresh ticket from a live session and disconnects a removed device", async () => {
   const { O, N, email } = await shared(h, "live-member");
   expect((await h.post(path, {})).status).toBe(401);
   const outsider = await another(h, O, email);
-  expect((await connect(await ticket(outsider))).socket.protocol).toBe("");
+  const refused = await h.post(path, {}, outsider.auth);
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ error: "not_member", epoch: 1 });
   const expired = await ticket(N);
   await h.db.prepare("UPDATE sessions SET live_until = 0 WHERE install_id = ?").bind(N.id).run();
   expect((await connect(expired)).socket.protocol).toBe("");
-  const { socket } = await connect(await ticket(N));
+  const { socket, heard } = await connect(await ticket(N));
   expect(socket.protocol).toBe(protocol);
   await O.stepUp();
   expect((await O.share("devices/remove", { installId: N.id })).status).toBe(200);
-  await vi.waitFor(() => expect(socket.readyState).toBeGreaterThanOrEqual(WebSocket.CLOSING));
+  await vi.waitFor(() => expect(heard.at(-1)).toBe(""));
+  expect(socket.readyState).toBeGreaterThanOrEqual(WebSocket.CLOSING);
 });
