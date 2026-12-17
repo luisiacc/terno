@@ -202,6 +202,8 @@ export interface EngineHost {
   time: TimeSync;
   /** a transport as this account now, or null (signed out, no Pro): nothing is retried until the next trigger */
   transport(): Promise<ShareTransport | null>;
+  /** A phone can leave while a page is in flight. The next request waits for the front. */
+  away?(): boolean;
   /** the mail accounts this Mac holds (their `holds` and address tokens) */
   heldAccounts(): Promise<MailAccountRef[]>;
   /** a refusal the engine can't get past (another epoch, removed, Pro ended, signed out, sharing deleted): it has stopped */
@@ -716,7 +718,7 @@ export class RecordsEngine implements SendsLink {
   /** `named`: the tokens asked for, each to its `accountKey`; a record or cursor for any other is the server's mistake, ignored (A6) */
   private async pullKinds(t: ShareTransport, kinds: string[], named: Map<string, string>, cursorKey: (holds: string) => string, addrs: string[]): Promise<number | null> {
     for (;;) {
-      if (this.halted) return null;
+      if (this.halted || this.host.away?.()) return null;
       const cursors = [...named.keys()].map((h) => ({ holds: h, after: Number(this.state.get(cursorKey(h)) ?? 0) || 0 }));
       const began = this.homesSets;
       const res = await t.call("records/pull", { kinds, cursors, ...(addrs.length ? { addrs } : {}) }, recordsPullResponse, { signal: this.abort.signal });

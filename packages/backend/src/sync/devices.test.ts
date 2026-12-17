@@ -146,6 +146,41 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     await until(() => pulls() > pulled, () => share.calls.slice(-5));
   });
 
+  it("plan 487: a phone leaving during a pull waits until the front to ask for another page", async () => {
+    let away = false;
+    const { share, n } = await paired({ away: () => away });
+    const engine = n.devices.records()!;
+    await engine.settled();
+    let pages = 0;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId || ++pages !== 1) return;
+      away = true;
+      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, records: [], cursors: [], homes: [], more: true });
+    };
+    await engine.pull();
+    expect(pages).toBe(1);
+    away = false;
+    await engine.pull();
+    expect(pages).toBe(2);
+  });
+
+  it("plan 487: a refresh waiting on access cannot restart a stopped device", async () => {
+    const { n } = await paired();
+    await n.devices.records()!.settled();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const access = vi.spyOn(n.pro, "shareAccess").mockImplementationOnce(async () => {
+      await gate;
+      return n.access;
+    });
+    const refreshing = n.devices.refresh();
+    await vi.waitFor(() => expect(access).toHaveBeenCalled());
+    n.devices.stop();
+    release();
+    await refreshing;
+    expect(n.devices.records()).toBeNull();
+  });
+
   it("one device creates and sends nothing: starting, waking, a window to the front and new mail make no request", async () => {
     const share = new FakeShare();
     const o = macOn(share, { install: "inst_oooooooo", name: "Studio" });

@@ -215,7 +215,7 @@ export function testMac(o: TestMacHost) {
     ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}),
   });
   closers.push(() => devices.stop());
-  return { devices, store: o.store, secrets, states, last: () => states.at(-1)! };
+  return { devices, pro, store: o.store, secrets, states, last: () => states.at(-1)! };
 }
 
 /**
