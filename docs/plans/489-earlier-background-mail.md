@@ -38,3 +38,9 @@ Both cases failed in the scheduler tests before the fixes.
 
 - Leaving again during a slow open invalidated the grant along with its older scheduling decision. Only the latest lookup can change the schedule. A valid grant on the same mailbox can still check once.
 - On replacement, the first grant could abort while a notification was still being posted. The replacement now waits for outstanding notifications and badge writes within its remaining time before reporting completion. It starts no second mail pass.
+
+## Verification
+
+Typecheck and lint passed. All 255 targeted tests passed in 11 files on the final serial run. In the first parallel run, an unrelated IMAP observer connection dropped during the offline cancellation test while typecheck was running. It passed on both serial runs. No timeouts or limits changed.
+
+The synthetic scheduler recorded zero seconds on both leaves and renewals. No physical iPhone wake intervals were measured. A phone build containing these changes is needed. Background checks fetch mail. Paired What matters decisions and model work still resume in the foreground.
