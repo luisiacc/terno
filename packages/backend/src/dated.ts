@@ -454,6 +454,8 @@ function offeredToTheList(paragraph: string, reader: { name: string } | undefine
  */
 // plan 484 (its eval): "I can't log in", "no puedo entrar" is trouble, never the sender's offer
 const OFFERS = /\b(?:i can(?! t\b| not\b)|i could(?! not\b)|i d be happy to|i m happy to|happy to|we can(?! t\b| not\b)|we could(?! not\b)|(?<!\bno )puedo|(?<!\bno )podria|(?<!\bno )te puedo|paso|pasamos|con gusto te)\b/u;
+// Plan 486: the reader still has a decision when the sender also offers details. Look only at the quoted sentences.
+const INVITATION_DECISION = /\b(?:invite you|you(?: re| are) invited|we d love (?:you to|to have you)|if you(?: re| are) (?:interested|keen)|if you d like to (?:join|attend|participate|speak|sponsor)|(?:te|le|les) invit(?:o|amos)|invitar(?:te|le|les)|si (?:te|le|les) interesa(?:ria)?|si (?:te|le|les) gustaria (?:participar|asistir|colaborar))\b/u;
 const DEADLINE_CUE = /\b(?:by|before|no later than|until|deadline|due|antes|a mas tardar|hasta el|para el|limite)\b/u;
 function offerOnly(sentences: string, paragraph: string): boolean {
   const read = norm(sentences);
@@ -480,7 +482,7 @@ const WHEN_WORDS = new Set("then anymore after today tomorrow tonight weekend mo
 function offerWithdrawn(row: Pick<DatedRow, "quote" | "senderKey" | "threadId">, input: { senderKey?: string; threadId?: number }, sentences: Sentences): boolean {
   if (input.senderKey === undefined || row.senderKey !== input.senderKey || (input.threadId !== undefined && row.threadId !== input.threadId)) return false;
   const offered = norm(row.quote);
-  if (!OFFERS.test(offered)) return false;
+  if (!OFFERS.test(offered) || INVITATION_DECISION.test(offered)) return false;
   const words = offered.split(" ").filter((w) => w.length >= 3);
   const inOffer = (w: string, n: number) => words.some((o) => o.slice(0, n) === w.slice(0, n));
   const named = (tail: string) => [...namingWords(tail)].filter((w) => !WHEN_WORDS.has(w));
@@ -494,7 +496,8 @@ function offerWithdrawn(row: Pick<DatedRow, "quote" | "senderKey" | "threadId">,
  * let me know"). Haiku took Nina's 1 in 1 after v13 named concrete offers as asks.
  */
 function selfOffer(sentences: string, paragraph: string): boolean {
-  return !/[?¿]/u.test(sentences) && OFFERS.test(norm(sentences)) && !LET_KNOW.test(norm(paragraph));
+  const read = norm(sentences);
+  return !/[?¿]/u.test(sentences) && OFFERS.test(read) && !INVITATION_DECISION.test(read) && !LET_KNOW.test(norm(paragraph));
 }
 
 /**

@@ -800,6 +800,38 @@ describe("plan 210 (iteration 3)", () => {
       expect(checkDates({ items: [ask("Responder a Nina", "Puedo preparar la historia de uso")], settled: [] }, person("¿Puedes organizarla? Puedo preparar la historia de uso.")).rows).toEqual([]);
       expect(checkDates({ items: [ask("Answer Marco about coming by Saturday", "I can come by Saturday. Just let me know.")], settled: [] }, person("I can come by Saturday. Just let me know.")).rows).toHaveLength(1);
     });
+    it("plan 486: a personal invitation or decision survives an offer of details, including a partial quote", () => {
+      for (const [text, quote] of [
+        ["Te invitamos a dar una charla, con gusto te paso el programa.", "Te invitamos a dar una charla"],
+        ["Si te interesa el patrocinio, con gusto te explico las opciones.", "con gusto te explico las opciones"],
+        ["We'd love you to chair our panel. If you're interested, I can send the brief.", "If you're interested, I can send the brief."],
+        ["We invite you to exhibit and I can share the floor plan.", "We invite you to exhibit"],
+      ] as const) {
+        const result = { items: [ask("Answer Ana about participating", quote)], settled: [] };
+        expect(checkDates(result, person(text)), text).toMatchObject({ asked: true, rows: [{ kind: "ask", dated: false }] });
+        expect(checkDates(result, person(text, { addressed: "cc" })).asked).toBe(false);
+      }
+      const alone = "I can prepare the slides.";
+      expect(checkDates({ items: [ask("Prepare slides", alone)], settled: [] }, person(`We invite you to exhibit. ${alone}`)).asked).toBe(false);
+    });
+
+    it("plan 486: the proposed panel day isn't a reply deadline, a separate RSVP date is", () => {
+      const invitation = "If you are interested in speaking on November 20, I can share the agenda.";
+      const event = { kind: "event", text: "Speak on the panel", quote: invitation, due: "2026-11-20", time: null };
+      const choose = ask("Decide whether to speak", invitation);
+      expect(checkDates({ items: [event, choose], settled: [] }, person(invitation)).rows).toMatchObject([{ kind: "ask", dated: false }]);
+      const quote = "Please let me know by November 13, I can send the agenda.";
+      const rsvp = { kind: "respond", text: "Confirm the panel", quote, due: "2026-11-13", time: null };
+      expect(checkDates({ items: [event, rsvp], settled: [] }, person(`${invitation} ${quote}`)).rows).toMatchObject([{ kind: "respond", dueDay: "2026-11-13" }]);
+    });
+
+    it("plan 486: withdrawing the offer of materials leaves the invitation open", () => {
+      const senderKey = "ari@studio.test";
+      const row = { id: 7, revision: 1, threadId: 4, senderKey, kind: "ask", text: "Decide whether to exhibit", quote: "We invite you to exhibit and I can send the floor plan.", dueDay: "2026-11-09", dueAt: NOW - DAY, timed: false } as DatedRow;
+      const mail = { ...person("No need for me to send the floor plan."), open: new Map([["o1", row]]), senderKey, threadId: 4 };
+      expect(checkDates({ items: [], settled: [] }, mail).settled).toEqual([]);
+    });
+
     it("Ingrid's 'if something's in the way, tell me' is a courtesy too (en, es)", () => {
       expect(checkDates({ items: [ask("Tell Ingrid if something is in the way", "If something's in the way, tell me")], settled: [] }, person("If something's in the way, tell me, and we'll work it out.")).rows).toEqual([]);
       expect(checkDates({ items: [ask("Decirle a Teresa si algo te lo impide", "Si algo te lo impide, dímelo")], settled: [] }, person("Si algo te lo impide, dímelo y lo resolvemos.")).rows).toEqual([]);
@@ -1324,6 +1356,15 @@ describe("plan 210 (iteration 5): the reading", () => {
     else expect(row.timed).toBe(false);
     // a model's own time stays its own
     expect(checkDates({ items: [{ ...club, time: "19:00" }], settled: [] }, { ...base, text, subject: "Book club" }).rows[0]).toMatchObject({ dueAt: at(2026, 11, 17, 19, 0) });
+  });
+
+  it("plan 486: a first-time organizer's sponsorship invitation reaches What matters", async () => {
+    const { model, receive, read, sections } = await setup();
+    const quote = "Si te interesa el patrocinio, con gusto te explico las opciones.";
+    model.answer = () => reply([{ kind: "ask", text: "Decidir si patrocinar el festival", quote, due: null, time: null }]);
+    const thread = await receive({ from: { name: "Ariel Soto", email: "ariel@festival.test" }, subject: "Festival de diseño", bodyText: `Te invitamos a patrocinar el festival.\n\n${quote}` });
+    await read();
+    expect(await sections()).toEqual({ today: [thread] });
   });
 
   it("revision 8, through the worker: Social mail reaches the model only for a person's relayed ask, which is kept; the service stays no person", async () => {
