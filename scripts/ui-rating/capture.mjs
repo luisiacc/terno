@@ -311,10 +311,12 @@ async function aiPass(design, mode, dir, ai) {
       await page.keyboard.type(AI_INPUTS.followup.body);
       await page.keyboard.press("Meta+Enter");
       await page.getByTestId("composer").waitFor({ state: "detached" });
-      // Sent sits under More in the sidebar: its shortcut, as a keyboard user goes there
+      // A new wait is available in Follow-ups before its card appears in Sent (plan 485).
       await blur();
-      await page.keyboard.press("g"); await page.keyboard.press("t");
-      await rows.filter({ hasText: AI_INPUTS.followup.subject }).first().waitFor({ timeout: 30_000 });
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.getByTestId("palette-input").fill("Follow-ups");
+      await page.getByTestId("palette-go-followups").click();
+      await rows.filter({ hasText: AI_INPUTS.followup.subject }).first().waitFor({ timeout: wait.job });
       await rows.filter({ hasText: AI_INPUTS.followup.subject }).first().click(); await subject();
       return visible("followup-nudge", { timeout: wait.job }).then(() => true, () => false);
     });

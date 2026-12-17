@@ -21,7 +21,7 @@ async function settingUp(page: Page, server: DevServerFixture, patch: SettingsPa
 }
 
 /** What the worker found, written as it would be: the same store path, with no wait for the fake's timing. */
-async function tracked(server: DevServerFixture, subject: string, kind: "promise" | "awaiting", due: boolean) {
+async function tracked(server: DevServerFixture, subject: string, kind: "promise" | "awaiting", dueAt = E2E_NOW - 1000) {
   await ingestConversation(server, { subject, count: 2, now: E2E_NOW });
   const store = server.backend.store;
   const { items } = await store.threads.searchText({ query: `subject:"${subject}"`, limit: 1, now: E2E_NOW });
@@ -30,7 +30,7 @@ async function tracked(server: DevServerFixture, subject: string, kind: "promise
   const message = thread!.messages.at(-1)!;
   await store.followups.marks.queueScan([message.id], E2E_NOW);
   // a live one, as far as the top goes: not from a check
-  await store.followups.finish({ messageId: message.id, threadId, fromScan: false, rows: [{ kind, item: kind === "promise" ? 0 : 100, text: "send the contract", quote: kind === "promise" ? "I'll send the contract" : null, personName: "Tom Reed", personEmail: "tom.reed@example.com", dueAt: due ? E2E_NOW - 1000 : E2E_NOW + 86_400_000, dated: false }], kept: [], now: E2E_NOW, model: "demo", provider: "fake", promptVersion: 1, clearGeneration: store.followups.clearGeneration() });
+  await store.followups.finish({ messageId: message.id, threadId, fromScan: false, rows: [{ kind, item: kind === "promise" ? 0 : 100, text: "send the contract", quote: kind === "promise" ? "I'll send the contract" : null, personName: "Tom Reed", personEmail: "tom.reed@example.com", dueAt, dated: false }], kept: [], now: E2E_NOW, model: "demo", provider: "fake", promptVersion: 1, clearGeneration: store.followups.clearGeneration() });
   await server.backend.followups.look();
   return threadId;
 }
@@ -78,7 +78,7 @@ async function toggleOnFirstLine(page: Page) {
 test.describe("follow-ups (plan 142)", () => {
   test("a due promise: never on the Inbox's top, Follow-ups lists it with its line, opening marks it seen, Done and Undo, the thread's line", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-    const threadId = await tracked(server, "The contract", "promise", true);
+    const threadId = await tracked(server, "The contract", "promise");
     await fresh(page);
 
     await scenario("plan 350: not on the Inbox's top; Follow-ups lists it, saying what's owed", async () => {
@@ -160,7 +160,7 @@ test.describe("follow-ups (plan 142)", () => {
 
   test("a wait: its line says how long, Nudge opens a draft on the thread and sends nothing", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-    const threadId = await tracked(server, "Are you in", "awaiting", true);
+    const threadId = await tracked(server, "Are you in", "awaiting");
     await fresh(page);
     await page.locator(`[data-testid=thread-row][data-thread-id="${threadId}"]`).click();
     // sent moments ago in this conversation: "yet", never "in 1 day" (plan 161; whole days are a unit test)
@@ -179,8 +179,23 @@ test.describe("follow-ups (plan 142)", () => {
     test.use({ tips: true });
     test("a fresh wait: when it comes back and what does, buttons at 28 px, Open message named, and a tip for a wait under the line", async ({ app: page, server }) => {
       await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-      const threadId = await tracked(server, "Coffee next week", "awaiting", false);
+      const early = await tracked(server, "Dates for the trip", "awaiting", E2E_NOW + 5 * 86_400_000);
+      const threadId = await tracked(server, "Coffee next week", "awaiting", E2E_NOW + 86_400_000);
       await fresh(page);
+      await scenario("a newly sent question leaves the conversation clear and saves the tip for a visible wait", async () => {
+        await page.locator(`[data-testid=thread-row][data-thread-id="${early}"]`).click();
+        await expect(page.getByTestId("reader-subject")).toHaveText("Dates for the trip");
+        await expect(page.getByTestId("thread-followups")).toHaveCount(0);
+        await expect(page.getByTestId("followups-toggle")).toHaveCount(0);
+        await expect(page.getByTestId("tip-followups-first")).toHaveCount(0);
+        if (SHOTS) {
+          for (const scheme of ["dark", "light"] as const) {
+            await page.emulateMedia({ colorScheme: scheme });
+            await expect.poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark"))).toBe(scheme === "dark");
+            await page.screenshot({ path: `${SHOTS}/early-${scheme}.png` });
+          }
+        }
+      });
       await page.locator(`[data-thread-id="${threadId}"]`).first().click();
       // pass 3: the fact first, as the card's title; when it comes back, and on what, under it
       await expect(page.getByTestId("followup-header")).toHaveText("Waiting for Tom Reed’s reply");
@@ -218,12 +233,23 @@ test.describe("follow-ups (plan 142)", () => {
       // again: the ring comes back, its breaths starting over
       await page.getByTestId("followup-go").click();
       await expect.poll(() => mine.evaluate(ring)).toBe('""');
+
+      await scenario("Follow-ups still lets you manage the upcoming wait early", async () => {
+        await page.keyboard.press("ControlOrMeta+k");
+        await page.getByTestId("palette-input").fill("Follow-ups");
+        await page.getByTestId("palette-go-followups").click();
+        await expect(page.getByTestId("nav-followups")).toHaveAttribute("aria-current", "page");
+        await page.locator(`[data-testid=thread-row][data-thread-id="${early}"]`).click();
+        await expect(page.getByTestId("reader-subject")).toHaveText("Dates for the trip");
+        await expect(page.getByTestId("followup-nudge")).toBeVisible();
+        await expect(page.getByTestId("followups-toggle")).toHaveText("Hide follow-ups (1)");
+      });
     });
   });
 
   test("plan 161, pass 2: Later shows its times, and a drafted nudge is offered rather than another", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
-    const threadId = await tracked(server, "Lunch on Friday", "awaiting", false);
+    const threadId = await tracked(server, "Lunch on Friday", "awaiting", E2E_NOW + 86_400_000);
     await fresh(page);
     await scenario("Later's choices each say when they resolve to", async () => {
       await page.locator(`[data-thread-id="${threadId}"]`).first().click();
@@ -315,7 +341,7 @@ test.describe("follow-ups (plan 142)", () => {
     expect((await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=ai-followups]").analyze()).violations).toEqual([]);
     await page.keyboard.press("Escape");
     await focusList(page);
-    await tracked(server, "Hidden when off", "promise", true);
+    await tracked(server, "Hidden when off", "promise");
     await server.backend.server.invoke("settings.update", { followups: { enabled: false } }, dev);
     await fresh(page);
     await expect(page.getByTestId("nav-followups")).toHaveCount(0);
@@ -324,7 +350,7 @@ test.describe("follow-ups (plan 142)", () => {
 
   test("the wide list says what's owed too, and when; turning it off leaves the list", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, layout: "list", followups: { enabled: true } });
-    await tracked(server, "The contract", "promise", true);
+    await tracked(server, "The contract", "promise");
     await fresh(page);
     // one owed: the row sits above More, not behind it
     const top = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
@@ -351,7 +377,7 @@ test.describe("follow-ups (plan 142)", () => {
 
   test("Spanish: the list and the line in Spanish", async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, language: "es", followups: { enabled: true } });
-    await tracked(server, "El contrato", "promise", true);
+    await tracked(server, "El contrato", "promise");
     await fresh(page);
     await expect(page.getByTestId("nav-followups")).toContainText("Seguimientos");
     await page.getByTestId("nav-followups").click();
@@ -361,7 +387,7 @@ test.describe("follow-ups (plan 142)", () => {
   test("the line beside its neighbours in every design; plan 161, pass 3: nothing in its menu or popover is clipped, light and dark, 1440 and 1100", { tag: "@design" }, async ({ app: page, server }) => {
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
     // plan 210 (iteration 3): a wait's card (a promise is on the reader's line, its Later today.spec's)
-    const threadId = await tracked(server, "The contract", "awaiting", true);
+    const threadId = await tracked(server, "The contract", "awaiting");
     await fresh(page);
     await page.locator(`[data-testid=thread-row][data-thread-id="${threadId}"]`).click();
     await expect(page.getByTestId("followup-line")).toBeVisible();

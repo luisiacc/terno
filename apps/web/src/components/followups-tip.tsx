@@ -17,7 +17,7 @@ export default function FollowupsTip({ kind, name }: { kind: FollowupKind; name:
       id="followups-first"
       anchor='[data-testid="followup-line"]'
       side="bottom"
-      ended={false}
+      reveal={!awaiting}
       title={t(awaiting ? "followups.tip.awaitingTitle" : "followups.tip.title")}
       body={t(awaiting ? "followups.tip.awaitingBody" : "followups.tip.body")}
       picture={

@@ -6,7 +6,7 @@ import { Popover, PopoverContent } from "@terno/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { ArrowRight, CalendarClock, ChevronDown, Clock } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useOpenedByKey } from "~/lib/input-way";
 import { followupsOffered } from "~/lib/ai";
 import { useCanDraft } from "~/lib/ai-draft-state";
@@ -166,6 +166,21 @@ export function FollowupCardView({ row, messages, mine, canNudge, drafted, nudgi
 
 const NO_ROWS: readonly FollowupRow[] = [];
 
+/** Plan 485: in Follow-ups you can manage a wait at once. Elsewhere it appears one local day before it's due. */
+function readerFollowups(rows: readonly FollowupRow[] | undefined, list: boolean, now: number) {
+  let next = Infinity;
+  if (list || !rows) return { shown: rows, next };
+  const shown = rows.filter((row) => {
+    if (row.kind !== "awaiting" || row.state !== "open") return true;
+    const due = new Date(row.dueAt);
+    const at = due.setDate(due.getDate() - 1);
+    if (!Number.isFinite(at) || at <= now) return true;
+    next = Math.min(next, at);
+    return false;
+  });
+  return { shown, next };
+}
+
 export interface FollowupCards {
   shown: readonly FollowupRow[] | undefined;
   waits: readonly FollowupRow[];
@@ -179,7 +194,23 @@ export interface FollowupCards {
 export function useFollowupCards(detail: ThreadDetail): FollowupCards {
   const enabled = useApp((s) => followupsOffered(s, detail.thread.accountId));
   const rows = useFollowups((s) => s.byThread.get(detail.thread.id));
-  const shown = enabled && !detail.thread.inTrash && !detail.thread.inSpam ? rows : undefined;
+  const list = useApp((s) => s.followups);
+  const active = enabled && !detail.thread.inTrash && !detail.thread.inSpam ? rows : undefined;
+  const [tick, wake] = useReducer((n: number) => n + 1, 0);
+  const { shown, next } = useMemo(() => readerFollowups(active, list, Date.now()), [active, list, tick]);
+
+  // A conversation can stay open across the boundary, even with its cards collapsed. Later can be months away.
+  useEffect(() => {
+    if (next === Infinity) return;
+    const timer = setTimeout(wake, Math.min(2 ** 31 - 1, Math.max(0, next - Date.now())));
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [next, tick]);
   return { shown, waits: shown?.filter((r) => r.kind === "awaiting" || r.kind === "theirs") ?? NO_ROWS };
 }
 
