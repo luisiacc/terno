@@ -49,7 +49,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
   const [invalidGuest, setInvalidGuest] = useState<string | null>(null);
-  const form = editing && (editing.fresh || !editing.event || editingForm || unsavedIn(editing));
+  const form = editing && (editing.fresh || !editing.event || editingForm || (!editing.drop && unsavedIn(editing)));
   const ops = editing?.event?.invites?.ops.join(" ") ?? "";
   useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
   useEffect(() => {
