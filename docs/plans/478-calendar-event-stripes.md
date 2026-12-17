@@ -21,3 +21,5 @@ Keep the category border color for outlines and compensate for the selection bor
 The review caught a 1 px title shift while dragging and when selecting an already outlined invitation. Timed events now use the same horizontal padding whenever any of those outlines is present. A pointer drag reproduced a change from 6 to 7 px before the fix. The regression checks now cover a steady title inset when dragging and selecting a timed event, and when opening an all-day event in Week and Month.
 
 The build, web typecheck, lint, 265 focused unit tests and eight Calendar end-to-end tests passed. The new border checks failed on the old 2 px left edge. Inspected the demo week in light and dark with overlapping and all-day events and checked Month bars in dark mode.
+
+The Calendar rating of c55cc6606 (before the drag padding adjustment) missed the gate with 312 scores under 9 across the five screens. All five Codex reports completed and the feedback described the selected-event outline as clear. Crowded events still truncate titles. Claude's weekly limit prevented its five reports.
