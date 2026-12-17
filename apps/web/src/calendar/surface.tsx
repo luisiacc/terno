@@ -4,7 +4,8 @@
 
 import { SnackDock } from "~/components/snack-dock";
 import { CALENDAR_VIEWS, viewRange, type CalendarView } from "@terno/client/calendar/view";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
+import { CalendarDisclosure } from "./disclosure";
+import { CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { calendarGroups, type DisplayCalendar } from "./calendar-groups";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -17,9 +18,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
-import { ChevronLeft, ChevronRight, Lock, Plus } from "@terno/ui/icons";
+import { ChevronLeft, ChevronRight, Columns2, Lock, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { client } from "~/rpc/connection";
+import { arrive } from "~/lib/flash";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
 import { EventMenu } from "./event-menu";
@@ -89,7 +91,7 @@ function CalendarPicker() {
           if (!name) return rows.map((c) => row(c, false));
           const shared = rows.filter((c) => c.shared);
           return (
-            <Collapsible key={id} defaultOpen className="mb-1" data-testid="calendar-account">
+            <CalendarDisclosure key={id} defaultOpen className="mb-1" data-testid="calendar-account">
               <CollapsibleTrigger className="h-8 gap-2 rounded-md px-2 text-sm font-medium transition-colors pointer-fine:hover:bg-sidebar-accent" title={name}>
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate">{name}</span>
@@ -103,7 +105,7 @@ function CalendarPicker() {
                   {shared.map((c) => row(c, true))}
                 </div>
               </CollapsiblePanel>
-            </Collapsible>
+            </CalendarDisclosure>
           );
         })}
       </section>
@@ -182,6 +184,8 @@ function CalendarMain() {
   const accounts = useApp((s) => s.accounts);
   const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
   const title = rangeTitle(view, range.days, anchor);
+  const agendaPanel = useRef<HTMLElement>(null);
+  const [agenda, setAgenda] = useState(true);
   const [page, setPage] = useState<{ view: CalendarView; anchor: number; direction: number }>();
   const step = page?.view === view && page.anchor === anchor ? page.direction : 0;
   if (page && !step) setPage(undefined);
@@ -203,6 +207,15 @@ function CalendarMain() {
               step > 0 && "starting:translate-x-1", step < 0 && "starting:-translate-x-1")}>{title}</span>
           </h1>
           <div className="no-drag flex items-center gap-2">
+            {view === "day" && (
+              <IconButton label={t("calendar.dayList")} aria-pressed={agenda} data-testid="calendar-toggle-agenda"
+                className="aria-pressed:bg-muted aria-pressed:text-foreground" onClick={(e) => {
+                  if (!agenda && e.detail) arrive(agendaPanel.current);
+                  setAgenda(!agenda);
+                }}>
+                <Columns2 aria-hidden />
+              </IconButton>
+            )}
             <ViewPicker view={view} />
             <Tooltip>
               <TooltipTrigger render={
@@ -223,10 +236,10 @@ function CalendarMain() {
             <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
           ) : view === "day" ? (
             <div className="flex min-h-0 flex-1">
-              <div className="flex min-h-0 min-w-0 flex-[3] flex-col">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
               </div>
-              <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
+              <section ref={agendaPanel} aria-label={t("calendar.dayList")} className={cn("min-h-0 w-1/3 min-w-72 max-w-96 flex-col border-l border-hairline", agenda ? "flex" : "hidden")} data-testid="calendar-day-list">
                 <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
               </section>
             </div>
