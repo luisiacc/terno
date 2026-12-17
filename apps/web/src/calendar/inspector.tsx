@@ -281,7 +281,13 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={set} writable={writable} />}
                 </Field>
                 <Field label={t("calendar.field.alert")}>
-                  {(id) => <Reminders id={id} draft={draft} save={set} writable={writable} google={google} graph={graph} />}
+                  {(id) => <Reminders id={id} draft={draft} writable={writable} google={google} graph={graph}
+                    save={(patch) => {
+                      if (useEditing.getState().editing?.session === editing.session) set(patch, !editing.recurring);
+                    }}
+                    finish={() => {
+                      if (editing.recurring && useEditing.getState().editing?.session === editing.session) void saveEditing();
+                    }} />}
                 </Field>
                 <Field label={t("calendar.field.showAs")}>
                   {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
