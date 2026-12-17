@@ -806,13 +806,50 @@ describe("plan 210 (iteration 3)", () => {
         ["Si te interesa el patrocinio, con gusto te explico las opciones.", "con gusto te explico las opciones"],
         ["We'd love you to chair our panel. If you're interested, I can send the brief.", "If you're interested, I can send the brief."],
         ["We invite you to exhibit and I can share the floor plan.", "We invite you to exhibit"],
+        ["Si te interesa el patrocinio,\ncon gusto te paso el programa.", "con gusto te paso el programa"],
+        ["We invite your team to speak at Demo Day and I can send details.", "We invite your team to speak at Demo Day and I can send details."],
       ] as const) {
         const result = { items: [ask("Answer Ana about participating", quote)], settled: [] };
         expect(checkDates(result, person(text)), text).toMatchObject({ asked: true, rows: [{ kind: "ask", dated: false }] });
         expect(checkDates(result, person(text, { addressed: "cc" })).asked).toBe(false);
       }
+      const brief = "If you are interested, I can send the brief.";
+      const job = "We would like to commission your studio to design a mural.";
+      const read = checkDates({ items: [ask("Decide on the mural", brief)], settled: [] }, person(`${job} ${brief} Thanks.`));
+      expect(read.rows[0]?.quote).toBe(`${job} ${brief}`);
+      const other = person(`Mina, we invite you to speak. ${brief}`, { others: ["Mina Patel"] });
+      expect(checkDates({ items: [ask("Answer about speaking", brief)], settled: [] }, other).asked).toBe(false);
       const alone = "I can prepare the slides.";
       expect(checkDates({ items: [ask("Prepare slides", alone)], settled: [] }, person(`We invite you to exhibit. ${alone}`)).asked).toBe(false);
+    });
+
+    it("plan 486 review: the invitation can be for the reader's business", () => {
+      for (const text of [
+        "We invite your company to sponsor our festival and I can send the proposal.",
+        "Queremos invitar a tu empresa a patrocinar la feria, con gusto te envío el programa.",
+      ]) {
+        expect(checkDates({ items: [ask("Decide on sponsorship", text)], settled: [] }, person(text)).asked, text).toBe(true);
+      }
+    });
+
+    it("plan 486 review: interest alone doesn't turn a sales offer into an invitation", () => {
+      for (const text of [
+        "If you're interested, I can send our product brochure.",
+        "Si te interesa, con gusto te envío nuestro catálogo.",
+        "Te invito a una demostración de nuestra plataforma, con gusto te enseño los precios.",
+      ]) {
+        expect(checkDates({ items: [ask("Answer Ana", text)], settled: [] }, person(text)).asked, text).toBe(false);
+      }
+    });
+
+    it("plan 486 review: an offer quoted in part keeps its invitation when the sender withdraws only the details", () => {
+      const senderKey = "ari@studio.test";
+      const text = "We invite you to exhibit and I can send the floor plan.";
+      const { rows } = checkDates({ items: [ask("Decide whether to exhibit", "I can send the floor plan")], settled: [] }, person(text));
+      expect(rows[0]?.quote).toBe(text);
+      const row = { ...rows[0], id: 7, revision: 1, threadId: 4, senderKey } as DatedRow;
+      const mail = { ...person("No need for me to send the floor plan."), open: new Map([["o1", row]]), senderKey, threadId: 4 };
+      expect(checkDates({ items: [], settled: [] }, mail).settled).toEqual([]);
     });
 
     it("plan 486: the proposed panel day isn't a reply deadline, a separate RSVP date is", () => {
@@ -860,6 +897,8 @@ describe("plan 210 (iteration 3)", () => {
       const thanks = "Hi Mom,\n\nGot them both, and they came through clear. I sent them on to Ms. Greer's office this afternoon, so she has everything she needs.\n\nThank you for doing it. No need for me to come by tomorrow then, I'll take Owen to his lesson instead.\n\nLove,\nDavid";
       const read = (text: string, row: DatedRow = offer, o: { senderKey?: string; threadId?: number } = {}) => checkDates({ items: [], settled: [] }, { ...person(text), open: new Map([["o2", row]]), senderKey: o.senderKey ?? david, threadId: o.threadId ?? 4 }).settled;
       expect(read(thanks)).toEqual([{ id: 31, revision: 1 }]);
+      const visit = { ...offer, quote: "If you're interested, I can come by Saturday, just let me know." };
+      expect(read("No need for me to come by Saturday.", visit)).toEqual([{ id: 31, revision: 1 }]);
       const paso = { ...offer, text: "Decirle a Ana si se le complica", quote: "Si se te complica, paso yo el sábado, nada más avísame." } as DatedRow;
       expect(read("¡Ya me llegaron! Ya no hace falta que pase el sábado.", paso)).toEqual([{ id: 31, revision: 1 }]);
       // someone else's mail, another conversation, a question, or something else they don't need

@@ -1,4 +1,4 @@
-import { AiError, DATED_PROMPT_VERSION, DATED_SUBJECT_CHARS, DATED_TEXT_CHARS, datedBudget, fitDates, inZone, wallHolds, type AiTasks, type DatedResult } from "@terno/ai";
+import { AiError, DATED_PROMPT_VERSION, DATED_QUOTE_CHARS, DATED_SUBJECT_CHARS, DATED_TEXT_CHARS, datedBudget, fitDates, inZone, wallHolds, type AiTasks, type DatedResult } from "@terno/ai";
 import { addressKey, automatedSender, findCode, namesCode, mutedOf, canLapse, namesDayFrom, saysClock, saysDay, withEventEnds, lapsesUnlessRenewed, localDay, needsPresence, saysNoReplyNeeded, DATED_ITEMS_MAX, DATED_KINDS, DATED_OPEN_SHOWN, followupDue, validFollowupDate, type FollowupRow, DATED_SCAN_DAYS, DATED_SCAN_MAX, datedOver, dayKeyOf, datedTiming, dayEnd, dueCutoff, hasTimeCue, partMoment, partOfDayIn, type PartOfDay, normalizeText, withoutQuotes, type SettledHow, type AiErrorKind, type DatedKind, type DatedRow, type DatedTiming, type DatedWall } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import type { AppSettings, I18nRef } from "@terno/core/rpc";
@@ -454,13 +454,38 @@ function offeredToTheList(paragraph: string, reader: { name: string } | undefine
  */
 // plan 484 (its eval): "I can't log in", "no puedo entrar" is trouble, never the sender's offer
 const OFFERS = /\b(?:i can(?! t\b| not\b)|i could(?! not\b)|i d be happy to|i m happy to|happy to|we can(?! t\b| not\b)|we could(?! not\b)|(?<!\bno )puedo|(?<!\bno )podria|(?<!\bno )te puedo|paso|pasamos|con gusto te)\b/u;
-// Plan 486: the reader still has a decision when the sender also offers details. Look only at the quoted sentences.
-const INVITATION_DECISION = /\b(?:invite you|you(?: re| are) invited|we d love (?:you to|to have you)|if you(?: re| are) (?:interested|keen)|if you d like to (?:join|attend|participate|speak|sponsor)|(?:te|le|les) invit(?:o|amos)|invitar(?:te|le|les)|si (?:te|le|les) interesa(?:ria)?|si (?:te|le|les) gustaria (?:participar|asistir|colaborar))\b/u;
 const DEADLINE_CUE = /\b(?:by|before|no later than|until|deadline|due|antes|a mas tardar|hasta el|para el|limite)\b/u;
 function offerOnly(sentences: string, paragraph: string): boolean {
   const read = norm(sentences);
   // "swing by Saturday" is a visit, not a deadline; its "just let me know" may be the next sentence
   return OFFERS.test(read) && LET_KNOW.test(norm(paragraph)) && !DEADLINE_CUE.test(read.replace(/\b(?:swing|come|stop|drop|pop|pass) by\b/gu, " "));
+}
+
+// Plan 486: "if you're interested" needs a role or invitation. An offer of a brochure alone still asks nothing.
+const INVITED = /\b(?:invite (?:you|your (?:company|business|team|studio|organization))|you(?: re| are) invited|we d love (?:you to|to have you)|(?:te|le|les) invit(?:o|amos)|invitar(?:te|le|les| a (?:tu|su) (?:empresa|equipo|negocio|organizacion)))\b/u;
+const INTEREST = /\b(?:if you(?: re| are) (?:interested|keen)|if you d like to|si (?:te|le|les) (?:interesa(?:ria)?|gustaria))\b/u;
+const PARTICIPATION = /\b(?:sponsor\w*|collaborat\w*|commission|partner with|speak(?:ing)?|exhibit(?:ing)?|attend(?:ing)?|participat\w*|guest (?:seat|spot)|patrocin\w*|colabor\w*|particip\w*|asistir|ponente|expositor\w*)\b/u;
+const PRODUCT_DEMO = /\b(?:(?:a|our|product|software) (?:demo|demonstration)|(?:demo|demonstration) of|(?:una|nuestra) (?:demo|demostracion)|(?:demo|demostracion) de)\b/u;
+function invitationDecision(read: string): boolean {
+  return !PRODUCT_DEMO.test(read) && (INVITED.test(read) || (INTEREST.test(read) && PARTICIPATION.test(read)));
+}
+
+/** Keep the decision in the stored quote too, so withdrawing the offer of details won't settle it. */
+function invitationQuote(quote: string, paragraphs: Sentences): string {
+  const read = norm(quote);
+  if (!OFFERS.test(read) || invitationDecision(read)) return quote;
+  // Keep a single real span, including across hard wraps, never a join of unrelated matches.
+  const paragraph = paragraphs.find((p) => p.read.includes(read));
+  if (!paragraph) return quote;
+  const lines = paragraph.said.split(/(?<=[.!?])\s+/u);
+  const at = lines.findIndex((line) => norm(line).includes(read));
+  if (at < 0) return quote;
+  const line = lines[at]!;
+  if (line.length <= DATED_QUOTE_CHARS && invitationDecision(norm(line))) return line;
+  // "If you're interested, I can send the brief" just after the invitation.
+  if (!at || !INTEREST.test(norm(line))) return quote;
+  const together = `${lines[at - 1]} ${line}`;
+  return together.length <= DATED_QUOTE_CHARS && invitationDecision(norm(together)) ? together : quote;
 }
 
 /**
@@ -482,7 +507,7 @@ const WHEN_WORDS = new Set("then anymore after today tomorrow tonight weekend mo
 function offerWithdrawn(row: Pick<DatedRow, "quote" | "senderKey" | "threadId">, input: { senderKey?: string; threadId?: number }, sentences: Sentences): boolean {
   if (input.senderKey === undefined || row.senderKey !== input.senderKey || (input.threadId !== undefined && row.threadId !== input.threadId)) return false;
   const offered = norm(row.quote);
-  if (!OFFERS.test(offered) || INVITATION_DECISION.test(offered)) return false;
+  if (!OFFERS.test(offered) || invitationDecision(offered)) return false;
   const words = offered.split(" ").filter((w) => w.length >= 3);
   const inOffer = (w: string, n: number) => words.some((o) => o.slice(0, n) === w.slice(0, n));
   const named = (tail: string) => [...namingWords(tail)].filter((w) => !WHEN_WORDS.has(w));
@@ -495,9 +520,8 @@ function offerWithdrawn(row: Pick<DatedRow, "quote" | "senderKey" | "threadId">,
  * usage story": the request is the reader's, the offer is no ask), unlike an offer that waits on the reader's yes ("…just
  * let me know"). Haiku took Nina's 1 in 1 after v13 named concrete offers as asks.
  */
-function selfOffer(sentences: string, paragraph: string): boolean {
-  const read = norm(sentences);
-  return !/[?¿]/u.test(sentences) && OFFERS.test(read) && !INVITATION_DECISION.test(read) && !LET_KNOW.test(norm(paragraph));
+function selfOffer(quote: string, sentences: string, paragraph: string): boolean {
+  return !/[?¿]/u.test(sentences) && OFFERS.test(norm(sentences)) && !invitationDecision(norm(quote)) && !LET_KNOW.test(norm(paragraph));
 }
 
 /**
@@ -834,7 +858,13 @@ export function checkDates(result: { items: readonly (Omit<DatedResult["items"][
   // credentials or an ID, or is addressed by name to another recipient (Codex code review of the seventh round: a model's own
   // `respond` too, and before `requested`, so a refused one never hides a real ask)
   // plan 210 (iteration 3, point 7): nor one from mail the reader is only copied on to know about it
-  const refused = (i: { kind: string; text: string; quote: string }) => (i.kind === "ask" || i.kind === "respond") && (asksForSecrets(i) || toAnother(i.quote, input.text, input.reader?.name ?? "", input.others) || onlyCopied(i, input.text, sentences, input.reader));
+  const refused = (i: { kind: string; text: string; quote: string }) => {
+    if (i.kind !== "ask" && i.kind !== "respond") return false;
+    const another = (quote: string) => toAnother(quote, input.text, input.reader?.name ?? "", input.others);
+    if (asksForSecrets(i) || another(i.quote) || onlyCopied(i, input.text, sentences, input.reader)) return true;
+    // An invitation can name the other recipient before the separately quoted offer of details.
+    return !!input.others?.length && invitationDecision(norm(i.quote)) && sentencesOf(i.quote).some((s) => another(s.said));
+  };
   for (const m of result.moved ?? []) {
     const row = input.open.get(m.label);
     if (!row || row.kind !== "ask" || settledIds.has(row.id) || !tiedTo(row, m.evidence, { due: m.due, timeOnly: false })) continue;
@@ -935,8 +965,12 @@ export function checkDates(result: { items: readonly (Omit<DatedResult["items"][
   }
   // plan 210 (iteration 3, point 7): a person's offer that waits on the reader's yes is an ask, never a request with a day
   // plan 210 (iteration 4, revision 5): a quote not the mail's, verbatim, is the one span that holds what it names and its day
-  const spanned = <T extends { quote: string; due: string | null }>(i: T): T => {
-    if (quoted(i.quote)) return i;
+  const spanned = <T extends { kind: string; quote: string; due: string | null }>(i: T): T => {
+    if (quoted(i.quote)) {
+      if (i.kind !== "ask" || i.due) return i;
+      const quote = invitationQuote(i.quote, paragraphs);
+      return quote === i.quote ? i : { ...i, quote };
+    }
     const span = quoteSpan(i.quote, i.due, input.subject, sentences, input.arrivedAt);
     return span ? { ...i, quote: span } : i;
   };
@@ -1031,7 +1065,7 @@ export function checkDates(result: { items: readonly (Omit<DatedResult["items"][
     const kind = (item.kind === "ask" && item.due ? "respond" : item.kind) as DatedKind;
     // plan 210 (iteration 3): an offer is its own question, never hidden by a request about the same papers
     const around = `${item.quote}\n${contextOf(item.quote, sentences)}`;
-    if (kind === "ask" && ((requested(item) && !offerOnly(around, contextOf(item.quote, paragraphs))) || noReply || onlyTells(item.quote) || onlyTells(contextOf(item.quote, sentences)) || courtesyOnly(around) || selfOffer(around, contextOf(item.quote, paragraphs)) || yourOwnWord(contextOf(item.quote, sentences)) || !(askAllowed(item.quote, said, input.text, input) || rebooks(item)))) continue;
+    if (kind === "ask" && ((requested(item) && !offerOnly(around, contextOf(item.quote, paragraphs))) || noReply || onlyTells(item.quote) || onlyTells(contextOf(item.quote, sentences)) || courtesyOnly(around) || selfOffer(item.quote, around, contextOf(item.quote, paragraphs)) || yourOwnWord(contextOf(item.quote, sentences)) || !(askAllowed(item.quote, said, input.text, input) || rebooks(item)))) continue;
     // round 19: a get-together suggested with no question and no day asks nothing
     if (kind === "ask" && getTogetherOnly(contextOf(item.quote, sentences), input.arrivedAt)) continue;
     // plan 210 (the second morning): a person's good wishes for something of the reader's are no plan of theirs, nor an ask

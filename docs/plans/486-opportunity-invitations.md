@@ -28,3 +28,16 @@ Fictional English and Spanish regressions for offers, decisions and invitation b
 6. Verify first contact through the worker and today.list. Mail screened out before the model (including the existing Social and Promotions gate) stays out.
 7. Check both languages against the repair budget and test the old outreach negatives with the new fictional cases.
 8. Regenerate the shared requests before mobile vectors and verify worker bundles. The owner approved up to $10 on fictional mail only, using one ledger.
+
+## What the Codex code review changed
+
+The review found four issues. All four tests failed on the first implementation and passed after the fixes.
+
+1. A partial quote could contain only the offer of details. Keep the actual sentence that includes the invitation, or the preceding invitation and the conditional offer together, within the shared 400-character quote bound. Withdrawing just the details now leaves the decision open.
+2. “If you're interested” alone could keep a product brochure. Require an invitation or a participation cue with the expression of interest. Keep product demos out.
+3. Taking back a genuine offer of a visit still settles it. A conditional offer alone doesn't imply a separate participation decision.
+4. Include an invitation to the reader's company or team in English and Spanish.
+
+Another regression caught while checking the fixes: a quote that spans the invitation and the offer could lose who the invitation was addressed to. Check for another recipient in each sentence of that evidence.
+
+The first shortened prompt broke the second-look tests, which recognize the opening words, and the rating stub relies on them too. Restored the prefix. The compact prompt still fits the 9,500-token English repair test. Added the Spanish equivalent at 9,700 tokens. The rules are shared across the desktop, web and phone. Existing items and verdicts stand until a message is read again.
