@@ -3909,6 +3909,25 @@ describe("plan 211 (Codex code review): a reading that carries another account's
   });
 });
 
+it("plan 488: the live reader waits for local acts before announcing an item", async () => {
+  const { backend, receive, model } = await setup();
+  model.answer = () => reply([bill]);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  vi.spyOn(backend.aiActs, "syncing", "get").mockReturnValue(true);
+  const extracted = vi.spyOn(backend.aiActs, "extracted").mockReturnValue(gate);
+  const changed = vi.spyOn(backend.today, "changed");
+  await receive();
+  await vi.waitFor(() => expect(extracted).toHaveBeenCalled());
+  try {
+    expect(await backend.store.dated.active()).toHaveLength(1);
+    expect(changed).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+});
+
 describe("plan 239: new mail first", () => {
   /** which of these words each reading's mail carried, in the order read */
   const order = (requests: readonly CompletionRequest[], words: readonly string[]) => readings(requests).map((r) => words.find((w) => promptText(r.messages[0]!.content).includes(w)) ?? "?");

@@ -16,6 +16,7 @@ import { demoRegistry } from "@terno/mail";
 import type { DatedWrite, FollowupWrite, IncomingMessage, ItemIdentity } from "@terno/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../../backend";
+import { updateSettings } from "../../settings";
 import { RecordsEngine } from "../engine";
 import { FakeShare } from "../testing/fake-share";
 import { ACCOUNT, access, shareKeys, yieldTurn } from "../testing/fixtures";
@@ -101,8 +102,8 @@ async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>
   const read = async (providerMsgId: string, rows: DatedWrite[], over: { settled?: { id: number; revision: number }[]; moved?: { id: number; dueDay: string; dueAt: number; timed: boolean; actAt: number; text?: string }[] } = {}) => {
     const id = await messageId(providerMsgId);
     await store.dated.marks.queueScan([id], clock());
-    expect(await store.dated.finish({ messageId: id, threadId: await threadOf(providerMsgId), fromScan: true, rows, settled: over.settled ?? [], moved: over.moved, now: clock(), model: "m", provider: "p", promptVersion: 1, clearGeneration: store.dated.clearGeneration() })).toBe("written");
-    if (rows.length) await backend.aiActs.extracted([id]);
+    const threadId = await threadOf(providerMsgId);
+    expect(await backend.publication.finish(id, rows, new AbortController().signal, () => store.dated.finish({ messageId: id, threadId, fromScan: true, rows, settled: over.settled ?? [], moved: over.moved, now: clock(), model: "m", provider: "p", promptVersion: 1, clearGeneration: store.dated.clearGeneration() }))).toBe("written");
   };
   /** a message's dated items in any state, by their place */
   const items = async (providerMsgId: string) => {
@@ -277,6 +278,70 @@ describe("plan 320 §6: the person's acts on AI rows between a SQLite Mac and an
     await B.pull();
     expect((await B.items("F1"))[0]).toMatchObject({ state: "done" });
     expect((await B.items("F2")).map((r) => r.state)).toEqual(["open", "open"]);
+  });
+
+  it("plan 488: a feed read while Done lands only sees the other request from the same message", async () => {
+    const { A, B } = await pair();
+    await updateSettings(B.store, { ai: { provider: "fake", model: "demo" } });
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "late", providerThreadId: "Tlate" })]);
+    const due = { actAt: NOW, dueAt: NOW + 3600_000, dueDay: dayKeyOf(NOW) };
+    const rows = [item(due), item({ ...due, item: 1, text: "Renew the passport", kind: "renew" })];
+    await A.read("late", rows);
+    await A.backend.today.act([seen((await A.items("late"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const extract = B.backend.aiActs.extracted.bind(B.backend.aiActs);
+    const landing = vi.spyOn(B.backend.aiActs, "extracted").mockImplementationOnce(async (ids) => { await gate; await extract(ids); });
+    const writing = B.read("late", rows);
+    await vi.waitFor(() => expect(landing).toHaveBeenCalled());
+    const read = vi.spyOn(B.backend.publication, "read");
+    B.backend.today.touched();
+    const active = vi.spyOn(B.store.dated, "active");
+    const feed = B.backend.today.list([]);
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      expect(active).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await writing;
+    }
+    const list = await feed;
+    expect(list.sections.flatMap((s) => s.items.map((r) => r.why.text))).toEqual(["Renew the passport"]);
+    expect(list.counts.today).toBe(1);
+    expect((await B.items("late")).map((r) => r.state)).toEqual(["done", "open"]);
+  });
+
+  it("plan 488: a look during a due promise's commit never announces it or deadlocks its waiting Done", async () => {
+    const { A, B } = await pair();
+    await updateSettings(B.store, { ai: { provider: "fake", model: "demo" }, followups: { enabled: true } });
+    await B.backend.followups.start({ checks: false });
+    await both(A, B, (a) => [mail(a.id, { providerMsgId: "due", providerThreadId: "Tdue", from: me, to: [bob], isSent: true, isRead: true, inInbox: false })]);
+    const write = async (m: Mac) => {
+      const id = await m.messageId("due");
+      const threadId = await m.threadOf("due");
+      await m.store.followups.marks.queueScan([id], NOW);
+      const rows: FollowupWrite[] = [{ kind: "promise", item: 0, text: "send the contract", quote: "I'll send the contract", personName: bob.name, personEmail: bob.email, dueAt: NOW - 1000, dated: true, timed: true }];
+      return m.backend.publication.finish(id, rows, new AbortController().signal, () => m.store.followups.finish({ messageId: id, threadId, fromScan: false, rows, kept: [], now: NOW, model: "m", provider: "p", promptVersion: 1, clearGeneration: m.store.followups.clearGeneration() }));
+    };
+    await write(A);
+    const [row] = await A.store.followups.active();
+    await A.backend.today.act([{ source: "promise", id: row!.id, revision: row!.revision }], "done");
+    await A.flush();
+    await B.pull();
+    const claim = vi.spyOn(B.store.followups, "claimNotice");
+    const extract = B.backend.aiActs.extracted.bind(B.backend.aiActs);
+    let look: ReturnType<typeof B.backend.followups.look> | undefined;
+    vi.spyOn(B.backend.aiActs, "extracted").mockImplementationOnce(async (ids) => {
+      look = B.backend.followups.look();
+      await yieldTurn();
+      return extract(ids);
+    });
+    expect(await write(B)).toBe("written");
+    expect(await look).toEqual({ rows: [] });
+    expect(claim).not.toHaveBeenCalled();
+    expect(await B.store.followups.active()).toEqual([]);
   });
 
   it("an act waits for the reader to write its row there and lands then, while it lives: a week on still, never past 120 days", async () => {

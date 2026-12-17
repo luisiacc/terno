@@ -35,6 +35,7 @@ import { TodayService } from "./today";
 import { AskService } from "./ask";
 import { TaskService } from "./ask-task";
 import { FollowupWorker } from "./followups";
+import { ItemPublication } from "./item-publication";
 import { DatedWorker } from "./dated";
 import { DatedMutes } from "./dated-mutes";
 import { ShownSenders } from "./shown-senders";
@@ -477,6 +478,7 @@ export class BackendCore {
   readonly threadChoices: ThreadChoicesSync;
   /** plan 320 §6: the person's acts on AI rows, recorded and applied */
   readonly aiActs: AiActsSync;
+  readonly publication: ItemPublication;
   /** plan 321: categories, their order, filters, kept senders and forward approvals on every device (`recorded`: their commands) */
   readonly categorySync: CategoriesSync;
   /** plan 321: a thread's categories, the machine's decisions, rejections and filters' done records on every device */
@@ -692,6 +694,11 @@ export class BackendCore {
     }, () => this.personal.writes);
     // plan 320 §6: made after the workers (its records name their rows), read when they act
     const acts = () => this.aiActs;
+    this.publication = new ItemPublication({
+      catchingUp: () => this.connectivity.online && !this.front.away ? this.startingDevices ?? this.devices.records()?.pendingPull ?? null : null,
+      syncing: () => this.aiActs.syncing,
+      extracted: (ids) => this.aiActs.extracted(ids),
+    });
     this.followups = new FollowupWorker({
       store: this.store,
       now: () => this.now(),
@@ -721,7 +728,7 @@ export class BackendCore {
       datedPending: async (threadId, before) => this.dated.isActive && !this.dated.blockedBy && (await this.store.dated.marks.pendingOn(threadId, before)),
       requestsAnswered: () => this.today.changed(),
       replyRead: (threadId) => this.today.replyRead(threadId),
-      extracted: (ids) => void this.aiActs.extracted(ids),
+      publication: this.publication,
       acts: { get syncing() { return acts().syncing; }, items: (after) => acts().items(after), written: (change) => acts().written(change) },
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
@@ -749,7 +756,7 @@ export class BackendCore {
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
       wantedMark: (m) => this.wantedMark(m),
-      extracted: (ids) => void this.aiActs.extracted(ids),
+      publication: this.publication,
     });
     this.words = new WhatMattersWords({
       store: this.store,
@@ -765,7 +772,7 @@ export class BackendCore {
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
       sync: { change: (words) => this.personal.wordsChange(words), written: (change) => this.personal.writes.written(change) },
-      extracted: (ids) => void this.aiActs.extracted(ids),
+      publication: this.publication,
     });
     this.mutes = new DatedMutes({
       store: this.store,
@@ -1548,10 +1555,12 @@ export class BackendCore {
     const start = this.atFront;
     this.atFront = null;
     // what a start away left (Devices' start), then what Devices was asked while away (Astra's review, 5)
-    void (async () => {
+    const ready = (async () => {
       await start?.();
       await this.devices.front();
     })().catch(() => {});
+    // Plan 488: after a background launch the reader can resume before Devices has even made its engine.
+    if (start) this.startingDevices = ready.then(() => this.devices.records()?.settled()).finally(() => { this.startingDevices = null; });
   }
 
   /**
@@ -1601,6 +1610,7 @@ export class BackendCore {
   }
 
   /** plan 381: what a start away from the screen left for the front (Devices' start) */
+  private startingDevices: Promise<void> | null = null;
   private atFront: (() => Promise<void>) | null = null;
 
   /**

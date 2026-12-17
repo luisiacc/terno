@@ -1,3 +1,4 @@
+import type { ItemPublication } from "./item-publication";
 import { AiError, DATED_PROMPT_VERSION, DATED_QUOTE_CHARS, DATED_SUBJECT_CHARS, DATED_TEXT_CHARS, datedBudget, fitDates, inZone, wallHolds, type AiTasks, type DatedResult } from "@terno/ai";
 import { addressKey, automatedSender, findCode, namesCode, mutedOf, canLapse, namesDayFrom, saysClock, saysDay, withEventEnds, lapsesUnlessRenewed, localDay, needsPresence, saysNoReplyNeeded, DATED_ITEMS_MAX, DATED_KINDS, DATED_OPEN_SHOWN, followupDue, validFollowupDate, type FollowupRow, DATED_SCAN_DAYS, DATED_SCAN_MAX, datedOver, dayKeyOf, datedTiming, dayEnd, dueCutoff, hasTimeCue, partMoment, partOfDayIn, type PartOfDay, normalizeText, withoutQuotes, type SettledHow, type AiErrorKind, type DatedKind, type DatedRow, type DatedTiming, type DatedWall } from "@terno/core";
 import { captureError } from "@terno/core/diag";
@@ -70,8 +71,7 @@ export interface DatedHost {
    * want it). Changes nothing of this reading; absent or with no show rule, nothing happens.
    */
   wantedMark?(m: { messageId: number; threadId: number; arrivedAt: number }): Promise<void>;
-  /** plan 320 §6: the reader wrote these messages' items (after its commit): another device's acts waiting for them land */
-  extracted?(messageIds: readonly number[]): void;
+  readonly publication: ItemPublication;
 }
 
 /** HH:MM, local: an open item's time as the model reads it (prompt v7) */
@@ -1635,11 +1635,10 @@ export class DatedWorker {
       const readWhole = whole && text.length <= DATED_TEXT_CHARS && input.text === text && src.subject.length <= DATED_SUBJECT_CHARS && looked.complete;
       const replies = this.host.replies();
       const write = { messageId: src.id, threadId: src.threadId, fromScan, rows: checked.rows, settled: checked.settled, moved: checked.moved, movedPromises: checked.movedPromises, replaced: checked.replaced, now, model: ai.model, provider: ai.providerId, promptVersion: DATED_PROMPT_VERSION, nothingAsked: !repair && readWhole && !checked.asked, ...(replies ? { replies } : {}), clearGeneration };
-      const outcome = await store.dated.finish(write);
+      const outcome = await this.host.publication.finish(src.id, checked.rows, signal, () => store.dated.finish(write));
       // a merge keeps the mark (read again on its new thread): it's still the repair's (the Codex code review, 1)
       if (repair && outcome !== "moved") await store.routes.repairs.reread(src.id);
       this.retry.forget(src.id);
-      if (outcome === "written" && checked.rows.length) this.host.extracted?.([src.id]);
       // a merge moved it under the request: read again on its new thread (revision 6)
       if (outcome === "moved") this.again = true;
       if (outcome === "written" && (checked.movedPromises.length || checked.replaced.length)) this.host.promisesMoved();

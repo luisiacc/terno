@@ -660,7 +660,7 @@ export class TodayService {
   private async project(now: number, settings: AppSettings, o: { count?: boolean; counted?: boolean; /** plan 281: People's ask: no reminders (they're nobody's), and promises put off with Later kept (under Coming up) */ forPeople?: boolean; /** plan 299: an agent's read: the list's rows, reminders as stored (never refreshed) */ forAgent?: boolean; /** plan 326: a space's accounts (absent: every account) */ scope?: AccountScope } = {}): Promise<{ rows: ProjectedRow[]; counts: TodayCounts; counted?: CountedMail; threads: ReadonlyMap<number, ThreadSummary>; hidden?: ReadonlySet<FeedRowId> }> {
     const { store } = this.b;
     const scope = o.scope ?? ALL;
-    const read = async () => [settings.dated?.enabled ? await this.datedRows() : [], settings.followups?.enabled ? (await store.followups.active()).filter((r) => r.kind === "promise") : []] as const;
+    const read = async () => [settings.dated?.enabled ? await this.datedRows() : [], settings.followups?.enabled ? (await this.b.publication.read(() => store.followups.active())).filter((r) => r.kind === "promise") : []] as const;
     const version = this.links.version;
     let [dated, promises] = await read();
     // what a new item is the same as, before any row shows it twice (written once, then read like any fact); a membership
@@ -761,7 +761,7 @@ export class TodayService {
     const generation = this.datedGeneration;
     if (this.wantedCache?.generation === generation && this.wantedCache.dated === dated) return this.wantedCache.rows;
     const shows = new Set(rules.filter((r) => r.effect === "show").map((r) => r.key));
-    const open = (await this.b.store.whatMatters.wanted.active()).filter((w) => w.rules.some((k) => shows.has(k))).map(wantedAsDated);
+    const open = (await this.b.publication.read(() => this.b.store.whatMatters.wanted.active())).filter((w) => w.rules.some((k) => shows.has(k))).map(wantedAsDated);
     // as v16's are: a muted sender's or kind's hidden, an untrusted sender's never shown, an account not reading none
     const mine = open.length ? await this.aiMade(await withoutUntrusted(withoutMuted(open, await this.b.mutes.muted()), (keys) => this.b.store.dated.trusted(keys))) : [];
     const rows = mine.length ? [...dated, ...mine] : dated;
@@ -948,7 +948,7 @@ export class TodayService {
     const { dated } = this.b.store;
     // Codex's second pass: an item stored from a suspicious sender before the guard isn't shown nor counted; plan 210
     // (iteration 4): nor one of a muted sender or kind (hidden, not closed: Unmute brings it back), the mutes read once here
-    const [open, muted] = await Promise.all([dated.active(), this.b.mutes.muted()]);
+    const [open, muted] = await Promise.all([this.b.publication.read(() => dated.active()), this.b.mutes.muted()]);
     // an ask's event is found among every open item before any is hidden: muting events never ends their "Reply C to
     // confirm" (Codex's code review of iteration 4); plan 211: an account with AI or What matters off shows none (its
     // switch moving bumps the generation)
@@ -1524,7 +1524,8 @@ export class TodayService {
     const act = found as SyncedAct | null;
     if (changed) {
       this.changed();
-      if (act?.item.source === "promise") await this.b.followups.look();
+      // The coalesced look may itself be waiting for this act's publication to finish.
+      if (act?.item.source === "promise") void this.b.followups.look().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
     }
     return act !== null;
   }
@@ -1587,7 +1588,7 @@ export class TodayService {
   /** Earlier's "Changed" lines: the open items the user changed (shown, as the open part reads them), at most the bound's. */
   private async changedItems(settings: AppSettings): Promise<{ dated: DatedRow[]; promises: FollowupRow[] }> {
     const dated = settings.dated?.enabled ? (await this.datedRows()).filter((r) => r.changedAt != null) : [];
-    const changed = settings.followups?.enabled ? (await this.b.store.followups.active()).filter((r) => r.kind === "promise" && r.changedAt != null) : [];
+    const changed = settings.followups?.enabled ? (await this.b.publication.read(() => this.b.store.followups.active())).filter((r) => r.kind === "promise" && r.changedAt != null) : [];
     // plans 218, 277: not one whose conversation is in Trash or Spam
     const away = changed.length ? await this.b.followups.awayAmong(changed.map((r) => r.threadId)) : new Set<number>();
     const promises = away.size ? changed.filter((r) => !away.has(r.threadId)) : changed;
@@ -1670,7 +1671,7 @@ export class TodayService {
     const settings = await readSettings(store);
     if (!(await this.available(settings))) return;
     const v16 = settings.dated?.enabled ? await this.datedRows() : [];
-    const promises = settings.followups?.enabled ? await this.needs(v16, await store.followups.active()) : [];
+    const promises = settings.followups?.enabled ? await this.needs(v16, await this.b.publication.read(() => store.followups.active())) : [];
     // plan 249: what the words brought changes by the clock too (a Later's return, a Plan's end)
     const items = settings.dated?.enabled ? await this.withWanted(v16) : v16;
     const now = this.b.now();

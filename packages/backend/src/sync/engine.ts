@@ -303,6 +303,11 @@ export class RecordsEngine implements SendsLink {
     void this.pull();
   }
 
+  /** Plan 488: the same promise throughout a pull, so readers can share one bounded wait. */
+  get pendingPull(): Promise<boolean> | null {
+    return this.pulling;
+  }
+
   /** the pull running now, if any (Devices waits for an epoch's first upload) */
   async settled(): Promise<void> {
     await this.pulling;

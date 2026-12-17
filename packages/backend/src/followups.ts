@@ -1,3 +1,4 @@
+import type { ItemPublication } from "./item-publication";
 import { AiError, fitTheirMail, theirsBudget, THEIRS_ANSWERING_CHARS, THEIRS_OWED_MAX, THEIRS_PROMPT_VERSION, THEIRS_TEXT_CHARS, FOLLOWUP_ANSWERING_CHARS, FOLLOWUP_OPEN_MAX, FOLLOWUP_OWN_CHARS, FOLLOWUP_PROMPT_VERSION, FOLLOWUP_REQUESTS_MAX, fitSentMail, followupBudget, type AiTasks, type SentMailResult } from "@terno/ai";
 import { inAccountScope, outOfAllInbox, type AccountScope, addressOnly, addressKey, automatedLevel, comesDue, dayKeyOf, dueCutoff, byUrgency, followupDue, lineRows, theirDue, THEIRS_ITEM, NUDGE_DEFAULT, followupWakeAt, normalizeText, promiseOver, readCorpus, refKey, replyAnswers, replyRecipients, SCAN_DAYS, SCAN_MESSAGES_MAX, SCAN_PROMISE_OVERDUE_MS, SCAN_WAIT_STALE_MS, validFollowupDate, withNeeds, withoutQuotes, followupNotice, type AiErrorKind, type DatedRow, type FollowupRow, type FollowupsSnapshot, type MailNotice, type ThreadSummary } from "@terno/core";
 import { captureError } from "@terno/core/diag";
@@ -64,8 +65,7 @@ export interface FollowupHost {
   requestsAnswered(): void;
   /** plan 470: a reply's reading ended (its mark gone: read, dropped or given up), so what waited for it shows again */
   replyRead(threadId: number): void;
-  /** plan 320 §6: the reader wrote these messages' items (after its commit): another device's acts waiting for them land */
-  extracted?(messageIds: readonly number[]): void;
+  readonly publication: ItemPublication;
   /** plan 320 §6: the records of the person's act on a follow-up (null while this Mac doesn't sync), and that it was committed */
   acts?: { readonly syncing: boolean; items(after: readonly { source: "promise"; row: FollowupRow }[]): Promise<SyncChange | null>; written(change: SyncChange | null): void };
   runBudgeted<T>(items: readonly T[], work: (chunk: T[]) => void | Promise<void>): Promise<void>;
@@ -687,7 +687,7 @@ export class FollowupWorker {
   async retire(): Promise<number> {
     const { store } = this.host;
     const now = this.host.now();
-    const promises = (await store.followups.active()).filter((r) => r.kind === "promise");
+    const promises = (await this.openRows()).filter((r) => r.kind === "promise");
     // the requests they answer or hold, in one batch: a request's day still ahead keeps its promise
     const linked = [...new Set(promises.flatMap((p) => [p.answers, p.holds].flatMap((id) => (id == null ? [] : [refKey({ source: "dated", id })]))))];
     const requests = new Map((linked.length ? (await store.today.members(linked)).dated : []).map((r) => [r.id, r]));
@@ -869,13 +869,12 @@ export class FollowupWorker {
       for (const r of kept) if (r.kind !== "theirs" || !(await this.saidAgain(r, src.accountId, src.date))) rows.push(r);
       // a promise a scan leaves out links nothing
       const verdicts = checked.verdicts.filter((v) => v.verdict === "fulfilled" || rows.some((r) => r.item === v.item));
-      const finished = await store.followups.finish({ messageId: src.id, threadId: src.threadId, fromScan, rows, kept: checked.kept, verdicts, owedKept: checked.owedKept, now, model: ai.model, provider: ai.providerId, promptVersion: FOLLOWUP_PROMPT_VERSION, clearGeneration });
+      const finished = await this.host.publication.finish(src.id, rows, signal, () => store.followups.finish({ messageId: src.id, threadId: src.threadId, fromScan, rows, kept: checked.kept, verdicts, owedKept: checked.owedKept, now, model: ai.model, provider: ai.providerId, promptVersion: FOLLOWUP_PROMPT_VERSION, clearGeneration }));
       // plan 280 (the code review): a promise of theirs your mail records, read after their later mail was (a send confirmed
       // late, a check): that mail is read again, once
       for (const r of finished === "written" ? rows.filter((x) => x.kind === "theirs" && x.personEmail) : []) await this.requeue(src.id, r.personEmail!, src.accountId, src.date);
       // a request settled or answered: What matters reads again
       if (verdicts.length) this.host.requestsAnswered();
-      if (finished === "written" && rows.length) this.host.extracted?.([src.id]);
       await this.look();
       return "next";
     } catch (error) {
@@ -964,11 +963,10 @@ export class FollowupWorker {
         // (restated, or your mail recorded it first) is the one already open
         const rows: OwedWrite[] = [];
         for (const r of fromScan ? checked.rows.filter((x) => now - x.dueAt <= SCAN_PROMISE_OVERDUE_MS) : checked.rows) if (!(await this.saidAgain(r, src.accountId, src.date))) rows.push(r);
-        const outcome = await store.followups.owed.finish({ messageId: src.id, threadId: src.threadId, fromScan, rows, kept: checked.kept, moved: checked.moved, withdrawn: checked.withdrawn, hints: checked.hints, now, model: ai.model, provider: ai.providerId, promptVersion: THEIRS_PROMPT_VERSION, clearGeneration });
+        const outcome = await this.host.publication.finish(src.id, rows, signal, () => store.followups.owed.finish({ messageId: src.id, threadId: src.threadId, fromScan, rows, kept: checked.kept, moved: checked.moved, withdrawn: checked.withdrawn, hints: checked.hints, now, model: ai.model, provider: ai.providerId, promptVersion: THEIRS_PROMPT_VERSION, clearGeneration }));
         // revision 1: a debt found after the debtor's later mail was read (a check): that mail is read again, once (the
         // code review: only for what was written, under this generation)
         if (outcome === "written" && rows.length && fromScan) await this.requeue(src.id, src.fromEmail, src.accountId, src.date);
-        if (outcome === "written" && rows.length) this.host.extracted?.([src.id]);
         await this.look();
         return "next";
       } catch (error) {
@@ -1044,7 +1042,7 @@ export class FollowupWorker {
     if (!leaving.owed.length) return;
     const carried = new Set(leaving.owed.map((r) => r.id));
     const still = leaving.relay
-      ? new Map((await this.readable((await store.followups.active()).filter((r) => carried.has(r.id)), leaving.accountId)).map((r) => [r.id, r.revision] as const))
+      ? new Map((await this.readable((await this.openRows()).filter((r) => carried.has(r.id)), leaving.accountId)).map((r) => [r.id, r.revision] as const))
       : new Map((await store.followups.owed.openFor({ threadId: leaving.threadId, accountId: leaving.accountId, senderKey: leaving.senderKey, before: leaving.date, limit: THEIRS_OWED_MAX * 2 })).map((r) => [r.id, r.revision]));
     // (the code review: at the revision it carries: a move since would send the old day)
     if (leaving.owed.some((r) => still.get(r.id) !== r.revision)) leaving.stop.abort();
@@ -1141,6 +1139,10 @@ export class FollowupWorker {
     return run;
   }
 
+  private openRows(): Promise<FollowupRow[]> {
+    return this.host.publication.read(() => this.host.store.followups.active());
+  }
+
   /** Replies end waits, what's come due comes due, and one timer for the next. */
   private async lookNow(): Promise<FollowupsSnapshot> {
     const { store } = this.host;
@@ -1149,18 +1151,18 @@ export class FollowupWorker {
       if (this.timer) clearTimeout(this.timer);
       this.timer = null;
       this.armedAt = null;
-      return { rows: await this.shown(await store.followups.active()) };
+      return { rows: await this.shown(await this.openRows()) };
     }
     const now = this.host.now();
     // (the Fable review: one read for both the waits and what's over; read again once those have changed)
-    const before = await store.followups.active();
+    const before = await this.openRows();
     const waits = before.filter((r) => r.kind === "awaiting");
     await this.host.runBudgeted(waits.map((r) => r.id), async (chunk) => {
       await store.followups.closeAnswered(chunk, now);
     });
     await this.retireOwed(before, now);
     await store.followups.makeDue(now);
-    const all = await store.followups.active();
+    const all = await this.openRows();
     this.owedRows = all.filter((r) => r.kind === "theirs");
     // (every row's conversation: one put away still looks again when it's back)
     this.ids = new Set(all.map((r) => r.threadId));
@@ -1350,7 +1352,7 @@ export class FollowupWorker {
   /** `scope` (plan 326): the window's accounts (one, a space's or all) */
   async threads(onTop: boolean, scope: AccountScope = { kind: "all" }): Promise<ThreadSummary[]> {
     // plan 280 (the code review): the same rows that speak for its line (`lineRows`)
-    const rows = lineRows(await this.host.store.followups.active(), onTop);
+    const rows = lineRows(await this.openRows(), onTop);
     // the row's own order (`byUrgency`, as its line picks), so a thread is placed by the promise it shows
     const order = [...new Set(rows.sort(byUrgency).map((r) => r.threadId))];
     const threads = new Map((await this.host.summaries(order)).map((t) => [t.id, t]));
