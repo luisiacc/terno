@@ -261,8 +261,8 @@ export class RecordsEngine implements SendsLink {
   private pulling: Promise<boolean> | null = null;
   private pullAgain = false;
   private pushing = false;
-  private pushAgain = false;
-  private pushTimer: ReturnType<typeof setTimeout> | null = null;
+  private pushAgainIn: number | null = null;
+  private pushTimer: { handle: ReturnType<typeof setTimeout>; batchUntil: number | null } | null = null;
   private retryMs = PUSH_RETRY_MS;
   private busyUntil = 0;
   /** after a new epoch: what the server sent, by record, so only what it lacks or holds older is pushed again */
@@ -327,7 +327,7 @@ export class RecordsEngine implements SendsLink {
   stop(): void {
     this.halted = true;
     this.abort.abort();
-    if (this.pushTimer) clearTimeout(this.pushTimer);
+    if (this.pushTimer) clearTimeout(this.pushTimer.handle);
     this.pushTimer = null;
   }
 
@@ -1616,28 +1616,33 @@ export class RecordsEngine implements SendsLink {
   private kick(delay = PUSH_DEBOUNCE_MS): void {
     if (this.halted) return;
     if (this.pushing) {
-      this.pushAgain = true;
+      this.pushAgainIn = Math.min(this.pushAgainIn ?? delay, delay);
       return;
     }
-    if (this.pushTimer) return;
-    this.pushTimer = setTimeout(() => {
-      this.pushTimer = null;
-      void this.push();
-    }, delay);
+    // A decision shortens an ordinary batch. Never delay an earlier push or cut into retry backoff.
+    const until = this.host.now() + delay;
+    if (this.pushTimer && (this.pushTimer.batchUntil === null || this.pushTimer.batchUntil <= until)) return;
+    this.schedulePush(delay, until);
   }
 
   private retry(ms: number): void {
-    if (this.halted || this.pushTimer) return;
-    this.pushTimer = setTimeout(() => {
+    if (this.halted || this.pushTimer?.batchUntil === null) return;
+    this.schedulePush(Math.max(PUSH_DEBOUNCE_MS, ms), null);
+  }
+
+  private schedulePush(delay: number, batchUntil: number | null): void {
+    if (this.pushTimer) clearTimeout(this.pushTimer.handle);
+    const handle = setTimeout(() => {
       this.pushTimer = null;
       void this.push();
-    }, Math.max(PUSH_DEBOUNCE_MS, ms));
+    }, delay);
+    this.pushTimer = { handle, batchUntil };
   }
 
   /** A network change ends transport backoff. A limit the server gave still stands. */
   async reconnected(): Promise<void> {
     if (this.halted || this.busyUntil > this.serverNow()) return;
-    if (this.pushTimer) clearTimeout(this.pushTimer);
+    if (this.pushTimer) clearTimeout(this.pushTimer.handle);
     this.pushTimer = null;
     this.retryMs = PUSH_RETRY_MS;
     await this.push();
@@ -1647,7 +1652,7 @@ export class RecordsEngine implements SendsLink {
   async push(): Promise<void> {
     if (this.halted) return;
     if (this.pushing) {
-      this.pushAgain = true;
+      this.pushAgainIn ??= PUSH_DEBOUNCE_MS;
       return;
     }
     this.pushing = true;
@@ -1661,9 +1666,9 @@ export class RecordsEngine implements SendsLink {
       }
     } finally {
       this.pushing = false;
-      if (this.pushAgain && !this.halted) {
-        this.pushAgain = false;
-        this.kick();
+      if (this.pushAgainIn !== null && !this.halted) {
+        this.kick(this.pushAgainIn);
+        this.pushAgainIn = null;
       }
     }
   }

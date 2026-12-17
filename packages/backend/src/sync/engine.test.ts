@@ -147,6 +147,8 @@ describe("plan 320 §5: the records engine", () => {
     const push = vi.spyOn(A.engine, "push").mockResolvedValue();
     vi.useFakeTimers();
     try {
+      // The regular window is already running for an unrelated change.
+      A.engine.changed();
       A.engine.changed(change);
       A.engine.changed(change);
       await vi.advanceTimersByTimeAsync(50);
@@ -157,20 +159,29 @@ describe("plan 320 §5: the records engine", () => {
     }
   });
 
-  it("plan 487: reconnect releases a failed push but respects a server's retry time", async () => {
+  it("plan 487: reconnect releases a failed push but neither reconnect nor a decision bypasses a server's retry time", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();
-    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter] });
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("act", null).adapter] });
     await A.engine.load();
-    await A.engine.queueLocal("set", "a", { value: 1 });
+    const change = (await A.engine.change("act", "a", { value: "done" }))!;
+    await A.store.syncRecords.writeLocal(change);
     share.before = async () => { throw new TypeError("offline"); };
     await A.engine.push();
     expect(share.records.size).toBe(0);
     share.before = async () => Response.json({ error: "share_busy", until: share.now() + 60_000 }, { status: 429 });
     await A.engine.reconnected();
     expect(pushes(share)).toBe(2);
-    await A.engine.reconnected();
-    expect(pushes(share)).toBe(2);
+    const push = vi.spyOn(A.engine, "push").mockResolvedValue();
+    vi.useFakeTimers();
+    try {
+      await A.engine.reconnected();
+      A.engine.changed(change);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never receives a kind it doesn't know; once an update teaches it, pulls that kind once from the start", async () => {
