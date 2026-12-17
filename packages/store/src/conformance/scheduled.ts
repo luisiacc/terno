@@ -150,6 +150,9 @@ export function defineScheduledConformance(fresh: () => Promise<MailStore>, reop
         await ingest({ ...thread, rfcMessageId: "spam2@friends.com", from: ANA, isSpam: true, inInbox: false });
         await ingest({ ...thread, rfcMessageId: "trash@friends.com", from: ANA, isTrash: true, inInbox: false });
         await ingest({ ...thread, rfcMessageId: "sent@example.com", from: { name: "Me", email: me }, to: [ANA], isSent: true });
+        const alias = { name: "Studio", email: "studio@brand.test", isDefault: false };
+        await store.accounts.update(a, { sendAs: [alias] });
+        await ingest({ ...thread, rfcMessageId: "alias@brand.test", from: alias, to: [ANA] });
         await ingest({ ...thread, rfcMessageId: "own@example.com", from: { name: "Me", email: me }, to: [ANA] });
         expect(await store.scheduled.replies(ask)).toEqual([]);
         await ingest({ ...thread, rfcMessageId: "a@friends.com", from: ANA, date: NOW + 1 });

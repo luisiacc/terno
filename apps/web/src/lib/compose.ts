@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { shallow } from "zustand/shallow";
 import { windowAccountList } from "~/state/space-scope";
-import { formatAddressList, MAX_RECIPIENTS, mergeHandoffs, UNDO_SEND_DEFAULT, type Address, type AttachmentRef, type Handoff, type ThreadDetail } from "@terno/core";
+import { sameSender, formatAddressList, MAX_RECIPIENTS, mergeHandoffs, UNDO_SEND_DEFAULT, type Address, type AttachmentRef, type Handoff, type ThreadDetail } from "@terno/core";
 import { attachmentUploading, draftAttachmentBudget } from "./attachments";
 import { breadcrumb, captureUi } from "~/lib/diag";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
@@ -1015,6 +1015,11 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
     ? convertFields(before!, mode, detail, account, identities, forwardRefs, chosenSource)
     : replyFields(mode, detail, account, { identities, forwardRefs, ...(chosenSource !== undefined ? { sourceId: chosenSource } : {}) });
   if (converted === before) { snack.error(t("attachments.tooLarge")); return; }
+  // An unwritten forward can still carry an explicitly saved From. A fresh primary must also clear the old alias.
+  if (existing?.senderChosen) {
+    converted.accountId = existing.accountId;
+    converted.sendAs = existing.sendAs ?? null;
+  } else if (existing) converted.sendAs ??= null;
   if (only) Object.assign(converted, { toText: formatAddressList([only]), ccText: "", bccText: "", auto: { to: [only.email], cc: [], bcc: [] } });
   converted.showSourceContext = true;
   converted.attachments = mergeAttachmentRefs([], converted.attachments ?? []);
@@ -1382,7 +1387,7 @@ function forwardFilesForSend(key: string, d: LocalDraft, later: Later | undefine
 
 /** (Codex code review #2) what Send was pressed on: a draft made into something else meanwhile never goes by that Send */
 const sameSend = (a: LocalDraft, b: LocalDraft | undefined) =>
-  !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && a.accountId === b.accountId && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject;
+  !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && a.accountId === b.accountId && sameSender(a.sendAs, b.sendAs) && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject;
 
 async function waitForForwardFiles(key: string, pressed: LocalDraft, later: Later | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
   const stop = new AbortController();

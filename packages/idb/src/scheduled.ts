@@ -1,9 +1,10 @@
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import { sameSender, addressKey } from "@terno/core";
+import { addVerifiedSenders } from "@terno/store";
 import type { ScheduledPut, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
 import { own } from "./followups";
-import { T, type Ctx, type R } from "./mail";
+import { listAccounts, T, type Ctx, type R } from "./mail";
 
 /** Plan 94: drafts scheduled to send, like SQL's `scheduled_sends` (packages/db/src/scheduled.ts). */
 
@@ -154,6 +155,7 @@ export function scheduledReplies(c: Ctx, q: ScheduledReplies): ScheduledReply[] 
   const threads = q.threadId !== null ? [q.threadId] : [...new Set(q.refs.slice(0, 100).flatMap((ref) => messages.by("rfc", q.accountId, ref).map((m) => m.thread_id as number)))];
   if (!threads.length) return null;
   const mine = own(c);
+  addVerifiedSenders(mine, listAccounts(c));
   const out: ScheduledReply[] = [];
   for (const threadId of threads) {
     const afterId = q.afterId ?? Number.MAX_SAFE_INTEGER;

@@ -1,5 +1,7 @@
+import { addVerifiedSenders } from "@terno/store";
 import type { ScheduledPut, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend, ScheduledShareRow } from "@terno/store";
 import { sameSender, addressKey } from "@terno/core";
+import { listAccounts } from "./repos";
 import { ownAddresses } from "./facts";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -190,6 +192,7 @@ export function scheduledReplies(db: Db, q: ScheduledReplies): ScheduledReply[] 
   const threads = q.threadId !== null ? [q.threadId] : [...new Set(q.refs.slice(0, 100).flatMap((ref) => db.all<{ thread_id: number }>("SELECT thread_id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ?", q.accountId, ref).map((r) => r.thread_id)))];
   if (!threads.length) return null;
   const own = ownAddresses(db);
+  addVerifiedSenders(own, listAccounts(db));
   const out: ScheduledReply[] = [];
   for (const threadId of threads) {
     // your own are left out before the bound, so they never crowd out someone else's

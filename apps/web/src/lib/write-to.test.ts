@@ -147,7 +147,7 @@ it("Codex code review: a newer open cancels a link still waiting for an account,
 });
 
 it("Codex code review: a link's draft with a file, another From, formatting or a file on its way is the user's, kept", async () => {
-  const touched: Record<string, unknown>[] = [{ attachments: [{ assetId: "f1" }] }, { accountId: 2 }, { bodyHtml: "<div><b>Bold</b></div>" }, {}];
+  const touched: Record<string, unknown>[] = [{ attachments: [{ assetId: "f1" }] }, { accountId: 2 }, { sendAs: "contact@example.test" }, { bodyHtml: "<div><b>Bold</b></div>" }, {}];
   for (const [i, change] of touched.entries()) {
     openMailto({ ...EMPTY, to: `p${i}@x.example` });
     await flush();

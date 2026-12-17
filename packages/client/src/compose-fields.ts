@@ -37,10 +37,10 @@ export const ownAddresses = (accounts: readonly Account[]) => accounts.flatMap((
 /** Never use personKey for authorization. Dots and plus tags may have separate Gmail identities. */
 export function replySender(account: Account, message?: MessageDetail): string | undefined {
   const aliases = account.sendAs;
-  if (message && aliases?.length) {
+  if (message && (aliases?.length || account.defaultSender)) {
     const addresses = message.isSent ? [message.from] : [...message.to, ...message.cc];
     const seen = new Set(addresses.map((a) => a.email.toLowerCase()));
-    const hits = aliases.filter((a) => seen.has(a.email.toLowerCase()));
+    const hits = (aliases ?? []).filter((a) => seen.has(a.email.toLowerCase()));
     if (hits.length + Number(seen.has(account.email.toLowerCase())) === 1) return hits[0]?.email;
   }
   // A local preference survives a revocation. The composer shows the unavailable sender until explicitly replaced.

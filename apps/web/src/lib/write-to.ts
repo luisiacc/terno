@@ -26,7 +26,7 @@ let lastFromLink: { key: string; fields: string } | null = null;
 
 /** everything a person can change in a new message: who, what, from where, the body as text and as formatted, its files */
 const fieldsOf = (d: LocalDraft) =>
-  JSON.stringify([d.accountId, d.toText, d.ccText, d.bccText, d.subject, d.bodyText, d.bodyHtml, (d.attachments ?? []).map((a) => a.assetId)]);
+  JSON.stringify([d.accountId, d.sendAs ?? null, d.toText, d.ccText, d.bccText, d.subject, d.bodyText, d.bodyHtml, (d.attachments ?? []).map((a) => a.assetId)]);
 /** somewhere a new message can open without losing what's typed: an account exists, and none is being added */
 const canOpen = () => getApp().accounts.length > 0 && getApp().dialog !== "addAccount";
 

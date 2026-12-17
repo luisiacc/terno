@@ -192,6 +192,17 @@ it("forwards opened and finished again and again keep nothing once their drafts 
   expect(forwardFilesHeld()).toEqual({ sessions: 0, sources: 0, offered: 0, watching: false });
 });
 
+it("plan 487: a saved forward without body text keeps its sender on conversion to a reply", async () => {
+  const alias = { name: "Studio", email: "studio@test.com", isDefault: false };
+  const detail = thread({ to: [{ name: "Me", email: account.email }], hasAttachments: false, attachmentState: "complete" });
+  backend(detail);
+  setApp({ accounts: [{ ...account, sendAs: [alias] }] });
+  const key = createDraft({ ...replyFields("forward", detail, account), sendAs: alias.email, toText: "reader@test.com" });
+  useDrafts.setState((s) => ({ drafts: { ...s.drafts, [key]: { ...s.drafts[key]!, localRev: 0, savedRev: 0, status: "saved", senderChosen: true } } }));
+  await openCompose("reply", 7);
+  expect(useDrafts.getState().drafts[key]).toMatchObject({ mode: "reply", sendAs: alias.email });
+});
+
 it("a forward of an original with no files never asks for its account in From", async () => {
   backend(thread({ attachmentState: "complete", hasAttachments: false, attachments: [] }));
   const key = createDraft({ ...replyFields("reply", thread(), account), accountId: 2 });
@@ -392,7 +403,7 @@ describe("plan 392: Send and a forward's files", () => {
     expect(sends()).toHaveLength(1);
   });
 
-  it("a draft made into something else while Send waits never goes by that Send (Codex code review #2)", async () => {
+  it.each([{ toText: "someone-else@example.test" }, { sendAs: "studio@example.test" }])("changing %o while Send waits cancels that Send", async (patch) => {
     vi.useFakeTimers();
     const { key } = await forward(notCaptured());
     await vi.waitFor(() => expect(retries()).toBe(1));
@@ -400,7 +411,7 @@ describe("plan 392: Send and a forward's files", () => {
     const going = sendDraft(key);
     await flush();
     expect(useEmptySend.getState().reason).toBe("attaching");
-    editDraft(key, { toText: "someone-else@example.test" });
+    editDraft(key, patch);
     expect(await going).toBe(false);
     expect(sends()).toEqual([]);
     expect(useEmptySend.getState().key).toBeNull();

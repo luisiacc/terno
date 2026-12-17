@@ -44,6 +44,7 @@ it("uses the exact verified recipient of the answered message, keeps the selecte
   expect(newFields(work.id, { ...work, defaultSender: work.email }).sendAs).toBeUndefined();
   expect(newFields(work.id, { ...work, defaultSender: alias.email }).sendAs).toBe(alias.email);
   expect(replyFields("reply", detail, work).sendAs).toBeUndefined();
+  expect(replyFields("reply", detail, { ...work, sendAs: [], defaultSender: old.email }).sendAs).toBeUndefined();
   const reply = replyFields("replyAll", detail, work, { sourceId: 1 });
   expect(reply.sendAs).toBe(alias.email);
   expect(parseAddressList(reply.ccText)).toEqual([teammate]);
