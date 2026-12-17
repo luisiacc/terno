@@ -23,3 +23,21 @@ Use the same light, dark and compact window evidence on each revision. Check the
 - Override both width and row height in this picker. Preserve the shared dropdown defaults. Keep the existing import name and pass the chosen mailbox and optional alias through unchanged.
 - Include shared and long addresses in a single frozen two-account seed. Check the identities before shooting the real menu. Include the trigger, open menu and narrow keyboard state. Register the set in capture, freeze and the independent hands-on brief. A focused run can guide changes. The full gate still requires both raters, all five designs and a second passing round.
 - Exercise the portaled popup with axe, check the actual text bounds, select by keyboard and verify the requested identity with a test provider. Keep the single-source shortcut.
+
+## Rating and implementation
+
+- The Lumen baseline on 0370f2d12 scored 4 overall, 3.5 for UI and 4.5 for UX from Codex. Claude reached its weekly limit. The baseline captured six real menu choices in a demo profile. Wrapped labels collided, the final address clipped, and identical aliases lost their owners in the overlap. The keyboard search matched the action prefix.
+- The trigger now states the action once. The menu sizes to the address list within the available width. A target grows to contain all of its text, even a 60-character unbroken domain label. Account names and Terno's account marks group choices when multiple mailboxes and aliases coexist. Each shared alias also names its mailbox inside the target. Keyboard matching uses the address. Single-address import, saved signature names and account-specific defaults retain their previous behavior.
+- In both light and dark modes, the first browser regression failed on the actual text bounds before the fix. A later axe check found that a spoken separator differed from the visible owner line. The address and owner now read as one phrase. The related From field's saved unavailable address keeps foreground ink on the value itself, leaving field placeholders alone.
+
+## Code review and tests
+
+The independent review found three coverage gaps. Standalone capture timed out waiting for a signature. It now uses the same default seed as the full run and produced all six shots in a clean demo launch. A count could miss a missing Studio entry or a shared alias on the wrong mailbox. The evidence now checks each address and owner in order, with negative tests. The geometry test was skipped in design projects unless explicitly requested. Its design tag now includes the actual open menu in light and dark accessibility checks on every style, with provider behavior checked once.
+
+## Second pass
+
+Codex rated the first redesign on 4f27b3276 at 8.5 in Lumen, Atelier and macOS, and 8 in Graphite and Relief. Claude's weekly quota prevented its reports. The gate failed. The hands-on pass caught a selection dropping keyboard focus out of Settings, and several raters lost sight of the trigger after keyboard cancellation.
+
+- Adopt the shared button's loading state. Its leading spinner keeps the button's width and leaves it focusable through a slow request. The missing-signature message names the selected address in English and Spanish. A successful import opens the editor with its name focused. Playwright reproduced both focus failures before the fix and now covers the slow, empty and successful results.
+- Show the open state through the chevron and menu highlight. A soft fill identifies the trigger when a keyboard user returns with Escape after typeahead. The focus ring still follows plan 54. A small vertical mark in the gutter identifies the current menu row without relying on a subtle change of fill. Owner lines use the same type size as the addresses in a quieter weight and color.
+- Comparing light and dark shots exposed a flex gap that moved inactive addresses 8 px. The new alignment assertion failed at 8 px before the mark was taken out of flow. The group label and each choice now share one text edge. Keep the common settings action row and shared popover palette consistent with the rest of Terno.

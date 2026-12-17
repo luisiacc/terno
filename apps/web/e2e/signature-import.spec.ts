@@ -33,6 +33,12 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   const menu = page.getByRole("menu").filter({ has: items.first() });
   const fits = async () => {
     await expect(menu).toBeVisible();
+    // An in-flow marker can add a flex gap only to unfocused rows and shift the text on navigation.
+    expect(await menu.evaluate((panel) => {
+      const labels = panel.querySelectorAll('[data-slot="dropdown-menu-label"] > :last-child, [role="menuitem"] bdi');
+      const starts = Array.from(labels, (label) => label.getClientRects()[0]!.left);
+      return Math.max(...starts) - Math.min(...starts);
+    })).toBeLessThan(1);
     // Measure the glyphs themselves. A flex row can be inside the popup while its text paints over the next row.
     expect(await items.evaluateAll((rows) => rows.every((row) => {
       const box = row.getBoundingClientRect();
@@ -57,16 +63,21 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   };
 
   await scenario("four sources, keyboard navigation and Escape", async () => {
+    const triggerFill = () => trigger.evaluate((button) => getComputedStyle(button).backgroundColor);
+    const idle = await triggerFill();
     await trigger.click();
     await expect(items).toHaveCount(4);
     await expect(menu).toBeFocused();
     await capture("menu");
     await fits();
     await axeBothModes(page, '[data-slot="dropdown-menu-content"]');
+    await page.mouse.move(0, 0);
     await page.keyboard.press("s");
     await expect(items.nth(1)).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
+    // Typeahead clears the Tab ring. A quiet fill still shows where the next key goes.
+    await expect.poll(triggerFill).not.toBe(idle);
   });
 
   if (checkImport) await scenario("the busy trigger keeps focus when the chosen address has no signature", async () => {
@@ -81,6 +92,8 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
       await expect(trigger).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(menu).toHaveCount(0);
+      await page.keyboard.press("ArrowDown");
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
     } finally {
       resume();
     }

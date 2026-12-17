@@ -54,13 +54,16 @@ function ImportOption({ source, grouped, onChoose }: { source: ImportSource; gro
     <DropdownMenuItem
       label={source.email}
       aria-label={via ? `${action} ${via}` : action}
-      className={cn("h-auto min-h-8 py-1", grouped && "ps-7")}
+      className={cn(
+        "h-auto min-h-8 py-1 before:absolute before:inset-y-2 before:w-0.5 before:rounded-full focus:before:bg-primary",
+        grouped ? "ps-7 before:start-3.5 before:-translate-x-1/2" : "ps-4 before:start-1.5",
+      )}
       onClick={() => onChoose(source)}
       data-testid="settings-signature-import-account"
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <bdi dir="ltr">{source.email}</bdi>
-        {via && <span className="block text-xs font-normal text-muted-foreground"> {via}</span>}
+        {via && <span className="block font-normal text-muted-foreground"> {via}</span>}
       </span>
     </DropdownMenuItem>
   );
@@ -108,9 +111,18 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="-mx-2" loading={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" />}>
+      <DropdownMenuTrigger render={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-mx-2 aria-expanded:bg-menu-highlight aria-expanded:text-popover-foreground focus-reveal:bg-menu-highlight focus-reveal:text-popover-foreground"
+          loading={busy}
+          title={t("signatures.import.hint")}
+          data-testid="settings-signature-import"
+        />
+      }>
         <Download /> {label}
-        <ChevronDown aria-hidden />
+        <ChevronDown aria-hidden className="transition-transform duration-fast in-aria-expanded:rotate-180" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" aria-label={label} className="w-max min-w-[min(14rem,var(--available-width))] max-w-[min(28rem,var(--available-width))]">
         {Array.from(groups, ([id, choices], index) => {
