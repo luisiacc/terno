@@ -210,3 +210,56 @@ describe("the shared editing logic (plan 475)", () => {
     expect(unsavedIn({ event: e, occurrenceKey: null, recurring: false, draft: { ...draftOf(e), location: "", notes: "" }, fresh: false, session: 1 })).toBe(false);
   });
 });
+
+describe("actions on the occurrence under the pointer", () => {
+  const target: CalendarInstance = {
+    eventId: 7, occurrenceKey: "20270301T090000Z", calendarId: 1, startMs: NINE, endMs: NINE + 3_600_000,
+    allDay: false, title: "E7", location: null, status: "confirmed", myAnswer: null, busy: true, recurring: true,
+  };
+  const weekly = view(7, {
+    rrule: "FREQ=WEEKLY", repeat: { freq: "weekly", interval: 1 }, alerts: [15], notes: "Bring samples", sourceMessageId: 3,
+    canInvite: true, attendees: [{ email: "ada@example.org", name: "Ada", answer: "accepted" }],
+    invites: { state: "sent", sentTo: ["ada@example.org"], from: "me@example.org", revision: "1", ops: [], again: false },
+  });
+
+  it("duplicates one occurrence as a draft, without copying invitations, repetition or mail links", async () => {
+    const f = fixture({ "calendar.event": () => weekly, "calendar.range": () => [target] });
+    await f.edit.actOnInstance(target, "duplicate");
+    expect(f.calls).toContainEqual(["calendar.event", { id: 7, occurrenceKey: target.occurrenceKey }]);
+    expect(f.editing.get().editing).toMatchObject({ event: null, recurring: false, fresh: true });
+    expect(f.editing.get().editing?.draft).toEqual({
+      calendarId: 1, title: "E7", location: null, notes: "Bring samples", start: weekly.start, end: weekly.end, allDay: false, alerts: [15], busy: true,
+    });
+    expect(f.calls.map(([m]) => m)).toEqual(["calendar.event", "calendar.range"]);
+  });
+
+  it("uses the scope and guest questions before deleting a series", async () => {
+    const f = fixture({ "calendar.event": () => weekly, "calendar.range": () => [target] });
+    await f.edit.actOnInstance(target, "delete");
+    expect(f.editing.get().scopeAsk).toEqual({ action: "delete" });
+    await f.edit.answerScope("all");
+    expect(f.editing.get().scopeAsk).toEqual({ action: "tell", scope: "all" });
+    expect(f.calls.some(([m]) => m === "calendar.delete" || m === "calendar.tellGuests")).toBe(false);
+  });
+
+  it("keeps the original editor when leaving needs an answer", async () => {
+    const f = fixture({ "calendar.event": () => weekly });
+    await f.edit.openInstance(target);
+    f.edit.edit({ title: "Still here" });
+    await f.edit.actOnInstance({ ...target, eventId: 9 }, "delete");
+    expect(f.editing.get().editing?.draft.title).toBe("Still here");
+    expect(f.editing.get().scopeAsk).toEqual({ action: "save" });
+    expect(f.calls.map(([m]) => m)).toEqual(["calendar.event"]);
+  });
+
+  it("refuses read-only and stale targets, even if the series still resolves by key", async () => {
+    for (const [event, hits] of [[{ ...weekly, writable: false }, [target]], [weekly, []], [weekly, [{ ...target, startMs: NINE + 1 }]]] as const) {
+      const f = fixture({ "calendar.event": () => event, "calendar.range": () => hits });
+      await f.edit.actOnInstance(target, "delete");
+      await f.edit.actOnInstance(target, "duplicate");
+      expect(f.error).toHaveBeenCalledTimes(2);
+      expect(f.editing.get()).toEqual(NOT_EDITING);
+      expect(f.calls.some(([m]) => m === "calendar.delete")).toBe(false);
+    }
+  });
+});
