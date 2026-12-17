@@ -8,7 +8,7 @@ import { instantOfTime } from "@terno/calendar/zoned";
 import { t } from "@terno/i18n";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
-import { inScope, type CalendarEngine, type CalendarShown } from "./engine";
+import { inScope, type CalendarEngine, type CalendarShown, type Selection } from "./engine";
 import { dayStart, snapped, wallOf, zonedAt } from "./view";
 
 /** The open event: one being made (no id yet), or one opened (its occurrence, for a series). */
@@ -178,8 +178,9 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
   let sessions = 0;
   let request = 0;
-  let interaction = 0;
-  const cancelSwitch = () => { interaction++; };
+  type Switch = { from?: number; cancelled: boolean; finished: boolean };
+  let pending: Switch | undefined;
+  const cancelSwitch = () => { if (pending) pending.cancelled = true; };
   const now = () => host.now?.() ?? Date.now();
 
   const defaultCalendarId = (): number | null => {
@@ -190,8 +191,16 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
   const closeEditing = () => {
     request++;
+    pending = undefined;
     set({ editing: null, scopeAsk: null });
     host.engine.select(null);
+  };
+
+  // A drag save or delete may finish while another event is loading. Only close if nothing replaces it.
+  const finishEditing = (session: number) => {
+    if (get().editing?.session !== session) return;
+    if (pending?.from === session) pending.finished = true;
+    else closeEditing();
   };
 
   /** The calendars, read now if the surface hasn't yet (a new event from Mail before Calendar was ever shown: Astra review #15). */
@@ -303,6 +312,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
 
   const leaveEditing = async (): Promise<void> => {
+    cancelSwitch();
     const id = ++request;
     const at = get().editing;
     if (!at || !(await readyToLeave(at)) || id !== request) return;
@@ -310,27 +320,48 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     if (editing?.session === at.session && !scopeAsk && !unsavedIn(editing)) closeEditing();
   };
 
+  // A refresh may clear the old selection. What matters is whether the requested occurrence still belongs here.
+  const stillShown = (before: CalendarShown, target: Selection) => {
+    const now = host.shown.get();
+    if (now.view !== before.view || now.anchor !== before.anchor) return false;
+    return now.instances === before.instances || now.fromMs === null ||
+      now.instances.some((i) => i.eventId === target.eventId && i.occurrenceKey === target.occurrenceKey);
+  };
+
   // Only the latest choice can replace the editor. A late answer (even an error) must leave newer input alone.
-  const replace = async <T>(read: () => Promise<T>, show: (value: T, opening: Pick<Editing, "session" | "byKey">) => void | Promise<void>): Promise<boolean> => {
-    const id = ++request;
-    const input = interaction;
+  const replace = async <T>(
+    target: Selection | null,
+    read: () => Promise<T>,
+    show: (value: T, opening: Pick<Editing, "session" | "byKey">) => void | Promise<void>,
+  ): Promise<boolean> => {
     const { editing: at, scopeAsk } = get();
+    if (scopeAsk) return false;
+    request++;
+    const before = host.shown.get();
     const byKey = host.openedByKey?.();
-    const current = () => id === request && input === interaction && get().editing?.session === at?.session && !get().scopeAsk;
-    if (scopeAsk || (at && !(await readyToLeave(at))) || !current()) return false;
-    const selected = host.shown.get().selected;
-    const ready = () => {
-      const live = get().editing;
-      return current() && selected === host.shown.get().selected && (!live || !unsavedIn(live));
+    const swap: Switch = { from: at?.session, cancelled: false, finished: !!pending?.finished && pending.from === at?.session };
+    pending = swap;
+    const current = () => {
+      const { editing, scopeAsk } = get();
+      return pending === swap && !swap.cancelled && !scopeAsk && editing?.session === swap.from &&
+        (!editing || !unsavedIn(editing)) && (!target || stillShown(before, target));
     };
     let value: T;
     try {
+      if (at && (!(await readyToLeave(at)) || !current())) return false;
       value = await read();
+      if (!current()) return false;
+      pending = undefined;
     } catch (e) {
-      if (ready()) host.error(messageOf(e));
+      if (current()) host.error(messageOf(e));
       return false;
+    } finally {
+      if (pending === swap) {
+        pending = undefined;
+        const live = get().editing;
+        if (swap.finished && live && live.session === swap.from && !unsavedIn(live) && !get().scopeAsk) closeEditing();
+      }
     }
-    if (!ready()) return false;
     await show(value, { session: ++sessions, byKey });
     return true;
   };
@@ -352,7 +383,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     if (!editing?.event || editing.session !== session) return;
     const key = afterUndo ? afterUndo.occurrenceKey : editing.occurrenceKey;
     const read = await host.rpc.call("calendar.event", { id: afterUndo?.id ?? editing.event.id, occurrenceKey: key ?? undefined });
-    if (!read && afterUndo && get().editing === editing && !unsavedIn(editing)) return closeEditing();
+    if (!read && afterUndo && get().editing === editing && !unsavedIn(editing)) return finishEditing(session);
     // (the occurrence that was open, by its time: the fields it brings are its own, never the series' first's)
     const place = read && (await placed(read, key, instantOfTime(editing.event.start, host.zone())));
     set((s) => {
@@ -448,7 +479,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       try {
         // (as it was shown: a send or change elsewhere since is refused, and shown here again: verification #9)
         await host.rpc.call("calendar.tellGuests", { id: event.id, cancel: true, revision: event.invites?.revision });
-        if (get().editing?.session === editing.session) closeEditing();
+        finishEditing(editing.session);
         host.said(t("calendar.invites.cancelled", { title: event.title || t("calendar.untitled") }));
         await host.engine.refresh();
       } catch (e) {
@@ -458,7 +489,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
     try {
       const { undo: token } = await host.rpc.call("calendar.delete", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined });
-      if (get().editing?.session === editing.session) closeEditing();
+      finishEditing(editing.session);
       host.said(t("calendar.deleted", { title: event.title || t("calendar.untitled") }), undoOf(token, editing.session));
       await host.engine.refresh();
     } catch (e) {
@@ -478,7 +509,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
     // A menu acts on the occurrence under the pointer, even when the inspector was editing another event.
     async actOnInstance(i, action) {
-      await replace(() => verifiedInstance(i, action !== "open"), async (place, opening) => {
+      await replace(i, () => verifiedInstance(i, action !== "open"), async (place, opening) => {
         if (action === "duplicate") {
           // Copy one occurrence. Its invitations, repeat rule and source email belong to the original.
           const { calendarId, title, location, notes, start, end, allDay, alerts, busy } = place.event;
@@ -494,14 +525,14 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     },
 
     async openInstance(i, how) {
-      await replace(() => readInstance(i), (place, opening) => {
+      await replace(i, () => readInstance(i), (place, opening) => {
         host.engine.select({ eventId: i.eventId, occurrenceKey: place.occurrenceKey ?? i.occurrenceKey });
         set({ editing: { ...opening, ...place, draft: draftOf(place.event), fresh: false, keyboard: how?.keyboard }, scopeAsk: null });
       });
     },
 
     newEvent(span, fields = {}) {
-      return replace(async () => {
+      return replace(null, async () => {
         await calendarsRead();
         const id = defaultCalendarId();
         if (id === null) throw new Error(t("calendar.noCalendar"));
@@ -531,7 +562,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
     async retime(i, startMs, endMs) {
       const wasOpen = !!get().editing;
-      await replace(() => readInstance(i), async (place, { session }) => {
+      await replace(i, () => readInstance(i), async (place, { session }) => {
         if (!place.event.writable) return;
         const { event, occurrenceKey, recurring } = place;
         const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
@@ -540,7 +571,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
           : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, zone), zone } };
         host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
         set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session }, scopeAsk: null });
-        if (await saveEditing() && !wasOpen && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) closeEditing();
+        if (await saveEditing() && !wasOpen && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) finishEditing(session);
       });
     },
 

@@ -29,3 +29,9 @@ Delay event reads, exercise rapid choices, close during load, failed saves, edit
 ## Revisions after the Codex review
 
 Separate saving from closing and guard all pending replacements with the same counter. Keep menu revalidation intact. Cancel the pending swap on renewed interaction inside the inspector, including uncommitted time input. Capture input modality at the start of the request, separately from whether the title should receive focus. Test equal-time events and drag feedback.
+
+## Code review and verification
+
+The initial regression tests reproduced six failures with the old editor. The review then found that finishing a drag save or delete could cancel a later switch, a refresh could clear the previous selection even when the requested event remained, and a delayed first click could land in a different week. A pending switch now defers automatic cleanup until the replacement succeeds or fails. It checks the requested occurrence against navigation and refreshed ranges. Returning to Calendar with the keyboard also skips the pointer entry motion of a restored inspector. Each review case failed in a regression test before the fix.
+
+351 focused tests passed, including the phone's shared editor checks. All 11 Calendar and mail integration checks passed. The delayed-read and motion scenario also passed in all six browser projects. It checks the original grid and inspector nodes, pointer transitions on the form and hover affordances, keyboard switching and return from Mail, reduced motion and Motion Off. Inspected Day in light and dark with two simultaneous events. Web, client and i18n typechecks and lint passed.
