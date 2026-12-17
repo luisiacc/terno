@@ -207,7 +207,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                     wide={wide}
                     color={color(item.instance)}
                     selected={isSelected(selected, item.instance)}
-                    dragging={drag !== null && drag.kind !== "create" && drag.moved && drag.instance === item.instance}
+                    dragging={drag !== null && drag.kind !== "create" && drag.moved && isSelected(drag.instance, item.instance)}
                     writable={writable(item.instance)}
                     onDown={onBlockDown}
                   />

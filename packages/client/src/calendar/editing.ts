@@ -8,7 +8,7 @@ import { instantOfTime } from "@terno/calendar/zoned";
 import { t } from "@terno/i18n";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
-import { inScope, type CalendarEngine, type CalendarShown, type Selection } from "./engine";
+import { inScope, type CalendarEngine, type CalendarShown, type FinishDrop, type Selection } from "./engine";
 import { dayStart, snapped, wallOf, zonedAt } from "./view";
 
 /** The open event: one being made (no id yet), or one opened (its occurrence, for a series). */
@@ -30,6 +30,9 @@ export interface Editing {
   keyboard?: boolean;
   /** Input that started the request, before any saves or reads. */
   byKey?: boolean;
+  /** A drop uses the normal save queue. Show the editor only if already open or a decision is needed. */
+  drop?: FinishDrop;
+  background?: boolean;
   /** which opening this is: a save's answer lands on the opening it was for, never on another */
   session: number;
 }
@@ -53,7 +56,7 @@ export interface EditingHost {
   cell: Cell<EditingState>;
   /** what the Calendar shows (its calendars and day), and its engine */
   shown: Cell<CalendarShown>;
-  engine: Pick<CalendarEngine, "select" | "refresh">;
+  engine: Pick<CalendarEngine, "select" | "refresh" | "previewDrop">;
   /** the accounts the window shows (a space's; undefined: every one) */
   scope?: () => readonly number[] | undefined;
   /**
@@ -192,6 +195,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
 
   const closeEditing = () => {
+    if (get().scopeAsk) get().editing?.drop?.(false);
     request++;
     pending = undefined;
     set({ editing: null, scopeAsk: null });
@@ -274,15 +278,20 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     const draft = guestsEdited ? trimmed(editing.draft) : withoutGuests(trimmed(editing.draft));
     if (!editing.event && !draft.title) return false;
     // nothing changed (a blur, Enter again), or nothing Terno can change: nothing to save, nothing to ask
-    if (editing.event && (!editing.event.writable || sameDraft(draft, guestsEdited ? savedDraftOf(editing.event) : withoutGuests(savedDraftOf(editing.event))))) return true;
+    if (editing.event && (!editing.event.writable || sameDraft(draft, guestsEdited ? savedDraftOf(editing.event) : withoutGuests(savedDraftOf(editing.event))))) {
+      editing.drop?.(false);
+      return true;
+    }
     if (editing.recurring && editing.event && !scope) {
       // which occurrences can only be asked of the opening that shows
       if (here) set({ scopeAsk: { action: "save" } });
+      else editing.drop?.(false);
       return false;
     }
     try {
       const before = editing.event;
       const { event: saved, undo: token, occurrenceKey } = await host.rpc.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
+      editing.drop?.(true);
       // the same opening: what was saved is the event now (its id, its occurrence in its new times); what was typed meanwhile stays
       const after = { event: saved, occurrenceKey: saved.recurrenceId !== "" ? null : occurrenceKey, recurring: inSeries(saved) };
       savedIn.set(editing.session, after);
@@ -290,13 +299,19 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       set((s) => {
         if (s.editing?.session !== editing.session) return {};
         const typed = s.editing.draft !== editing.draft;
-        return { scopeAsk: null, editing: { ...s.editing, ...after, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
+        return { scopeAsk: null, editing: { ...s.editing, ...after, drop: undefined, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
       });
       host.said(t(before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
       await host.engine.refresh();
       return true;
     } catch (e) {
       host.error(messageOf(e));
+      if (editing.drop) {
+        editing.drop(false);
+        if (get().editing?.session === editing.session) set((s) => ({
+          editing: { ...s.editing!, drop: undefined, background: false },
+        }));
+      }
       const kept = editing.event?.calendarId;
       if (kept !== undefined && draft.calendarId !== kept)
         set((s) => s.editing?.session === editing.session && s.editing.draft.calendarId === draft.calendarId ? { editing: { ...s.editing, draft: { ...s.editing.draft, calendarId: kept } } } : {});
@@ -570,19 +585,30 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     },
 
     async retime(i, startMs, endMs) {
-      const wasOpen = !!get().editing;
-      await replace(i, () => readInstance(i), async (place, { session }) => {
-        if (!place.event.writable) return;
-        const { event, occurrenceKey, recurring } = place;
-        const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
-        const endZone = event.end.kind === "zoned" ? event.end.zone : zone;
-        const draft: CalendarEventDraft = event.allDay
-          ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
-          : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, endZone), zone: endZone } };
-        host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
-        set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session }, scopeAsk: null });
-        if (await saveEditing() && !wasOpen && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) finishEditing(session);
-      });
+      if (get().scopeAsk) return;
+      const at = get().editing;
+      const wasOpen = !!at && !at.background;
+      const drop = host.engine.previewDrop(i, startMs, endMs);
+      let savingDrop = false;
+      try {
+        await replace(i, () => readInstance(i), async (place, { session }) => {
+          if (!place.event.writable) return;
+          const { event, occurrenceKey, recurring } = place;
+          const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
+          const endZone = event.end.kind === "zoned" ? event.end.zone : zone;
+          const draft: CalendarEventDraft = event.allDay
+            ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
+            : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, endZone), zone: endZone } };
+          const background = !wasOpen && !recurring;
+          if (!background) host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
+          set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session, drop, background }, scopeAsk: null });
+          savingDrop = true;
+          if (await saveEditing() && background && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) finishEditing(session);
+        });
+      } finally {
+        // Rejected or superseded reads have no save to settle the drop.
+        if (!savingDrop) drop(false);
+      }
     },
 
     answerScope(scope) {
@@ -603,7 +629,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
     /** Not now: the question goes, and the fields show the event as saved. */
     cancelScope() {
-      set((s) => (s.editing?.event ? { scopeAsk: null, editing: { ...s.editing, draft: draftOf(s.editing.event) } } : { scopeAsk: null }));
+      if (get().scopeAsk) get().editing?.drop?.(false);
+      set((s) => (s.editing?.event ? { scopeAsk: null, editing: { ...s.editing, drop: undefined, draft: draftOf(s.editing.event) } } : { scopeAsk: null }));
     },
 
     /**

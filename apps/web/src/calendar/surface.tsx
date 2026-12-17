@@ -34,7 +34,7 @@ export function CalendarSurface() {
   const [restored] = useState(() => useEditing.getState().editing?.session);
   const origin = useRef<EventOrigin | null>(null);
   const calendars = useScopedCalendars();
-  const open = useEditing(({ editing: e }) => !!e && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
+  const open = useEditing(({ editing: e }) => !!e && !e.background && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
   return (
     <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar" data-testid="calendar-surface"
       onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
