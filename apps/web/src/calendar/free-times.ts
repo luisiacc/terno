@@ -14,7 +14,7 @@ import { freeTimeText } from "@terno/client/calendar/format";
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** What the page shows: the stretches, why there are none, or that the calendar couldn't be read. */
-export type FreeTimesShown = FreeTimes | { kind: "failed" };
+export type FreeTimesShown = (FreeTimes & { refreshing?: boolean }) | { kind: "failed" };
 
 /**
  * The free stretches, read while `active` (the palette on its page), and again whenever the calendar changes (an event
@@ -25,11 +25,13 @@ export function useFreeTimes(active: boolean): FreeTimesShown | null {
   const [found, setFound] = useState<FreeTimesShown | null>(null);
   const space = useApp((s) => active ? spaceKey(s) : null);
   useEffect(() => {
-    if (!active) return;
+    if (!active) return setFound(null);
     let asked = 0;
     const read = () => {
       const ask = ++asked;
-      setFound(null);
+      // Preserve cmdk's highlighted slot through a same-space refresh, but don't act on it until confirmed.
+      if (ask === 1) setFound(null);
+      else setFound((last) => last?.kind === "free" ? { ...last, refreshing: true } : null);
       freeTimes(client, { now: Date.now(), zone: zone(), scope: windowAccounts() }).then(
         (r) => ask === asked && setFound(r),
         () => ask === asked && setFound({ kind: "failed" }),

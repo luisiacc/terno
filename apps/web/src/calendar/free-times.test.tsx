@@ -65,3 +65,18 @@ it("a read that failed says so, never that nothing is free", async () => {
   expect(shown).toEqual({ kind: "failed" });
   await act(async () => root.render(<Probe active={false} />));
 });
+
+it("retains the same rows while a calendar refresh is pending, without allowing stale picks", async () => {
+  fake.state = async () => on;
+  await act(async () => root.render(<Probe active />));
+  await settle();
+  const first = shown;
+  let finish!: (state: CalendarState) => void;
+  fake.state = () => new Promise((resolve) => { finish = resolve; });
+  await act(async () => fake.listeners.get("calendar")!());
+  expect(shown).toEqual({ ...first, refreshing: true });
+  await act(async () => finish(on));
+  await settle();
+  expect(shown).toEqual(first);
+  await act(async () => root.render(<Probe active={false} />));
+});
