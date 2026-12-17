@@ -162,6 +162,19 @@ test.describe("calendar", () => {
       // The first real move after creating and closing an event must survive the save and reread.
       await page.emulateMedia({ colorScheme: "dark" });
       await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await page.keyboard.press("Meta+,");
+      await page.getByTestId("tab-calendar").click();
+      const work = page.getByTestId("calendar-list").locator("[data-testid^=calendar-item-]").first();
+      await work.getByRole("button", { name: /Rename/ }).click();
+      const rename = work.getByRole("textbox");
+      await rename.fill("Work");
+      await rename.press("Enter");
+      await expect(work.getByRole("switch")).toHaveAccessibleName(/Show Work/);
+      await work.getByRole("switch").click();
+      await expect(block).toHaveCount(0);
+      await work.getByRole("switch").click();
+      await page.keyboard.press("Escape");
+      await expect(block).toHaveAccessibleDescription(/Work/);
       await block.hover();
       await page.mouse.down();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 24, { steps: 4 });
@@ -1321,6 +1334,7 @@ test.describe("Google Calendar demo", () => {
     await expect(projects).toBeChecked();
     await expect(team).toBeChecked();
     await expect(projectEvent).toBeVisible();
+    await expect(projectEvent).toHaveAccessibleDescription("Projects · Acme Studio");
     await expect(sharedEvent).toBeVisible();
     await shot(page, "accounts");
     await axeBothModes(page, "[data-testid=calendar-sidebar]");

@@ -11,7 +11,12 @@ import { client } from "~/rpc/connection";
 import { setApp } from "~/state/app";
 import { actOnInstance, eventKey, useCalendar, useEditing } from "./state";
 
-export const eventMenuProps = (i: CalendarInstance) => ({ "data-calendar-instance": eventKey(i), "aria-haspopup": "menu" as const });
+export const calendarDescription = (id: number) => `calendar-description-${id}`;
+export const eventMenuProps = (i: CalendarInstance) => ({
+  "data-calendar-instance": eventKey(i),
+  "aria-haspopup": "menu" as const,
+  "aria-describedby": calendarDescription(i.calendarId),
+});
 
 const eventButton = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLButtonElement>("[data-calendar-instance]") : null;
 

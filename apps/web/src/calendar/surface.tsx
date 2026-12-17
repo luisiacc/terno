@@ -24,7 +24,7 @@ import { client } from "~/rpc/connection";
 import { arrive } from "~/lib/flash";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
-import { EventMenu } from "./event-menu";
+import { calendarDescription, EventMenu } from "./event-menu";
 import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
@@ -229,6 +229,8 @@ function CalendarMain() {
             </Tooltip>
           </div>
         </div>
+        {/* These descriptions remain available when an account is collapsed. */}
+        {calendars.map((c) => <span hidden key={c.id} id={calendarDescription(c.id)}>{c.label}</span>)}
         <EventMenu>
           {view === "month" ? (
             <MonthGrid days={range.days} anchor={anchor} instances={instances} calendars={calendars} accounts={accounts} />
