@@ -1165,7 +1165,7 @@ export class DatedWorker {
   private again = false;
   /** plan 239: woken while a pass ran: new mail may be behind its cursor */
   private woken = false;
-  private liveRead = 0;
+  private wokeReaders = false;
   private generation = new AbortController();
   private paused: { kind: AiErrorKind; message: string } | null = null;
   /** a day stopped by the guard or the monthly ceiling, and why (plan 239: said in its status) */
@@ -1334,7 +1334,7 @@ export class DatedWorker {
       return;
     }
     this.running = true;
-    this.liveRead = 0;
+    this.wokeReaders = false;
     try {
       do {
         this.again = false;
@@ -1432,7 +1432,7 @@ export class DatedWorker {
    */
   private async pass(generation: AbortController): Promise<void> {
     const order = await this.ordered();
-    const queued = new Set(order.map((m) => m.messageId));
+    const queued = new Map(order.map((m) => [m.messageId, m.threadId]));
     const heldThreads = new Set<number>();
     const heldSenders = new Set<string>();
     const seen = new Set<number>();
@@ -1444,7 +1444,7 @@ export class DatedWorker {
     }
   }
 
-  private async walk(order: readonly DatedMark[], queued: ReadonlySet<number>, generation: AbortController, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
+  private async walk(order: readonly DatedMark[], queued: ReadonlyMap<number, number>, generation: AbortController, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
     for (const mark of order) {
       if (generation !== this.generation || !this.isActive) return;
       // plan 239: new mail that came during the pass, or an older mark it joined to new mail, reads before what's left: the
@@ -1471,8 +1471,11 @@ export class DatedWorker {
       const next = await this.consider(mark, generation, heldSenders);
       this.host.looked?.(mark.messageId);
       if (next === "stop") return;
-      // The first live reading can unblock a reply or a show rule. On a long phone catch-up wake them in batches.
-      if (this.host.newestLiveFirst && mark.source === "live" && next === "next" && this.liveRead++ % 8 === 0 && (this.again || seen.size < order.length)) this.host.caughtUp();
+      // Let a new reply or show rule go early. Each wake can revisit every blocked reply, so only once per drain.
+      if (this.host.newestLiveFirst && !this.wokeReaders && mark.source === "live" && next === "next" && (this.again || seen.size < order.length)) {
+        this.wokeReaders = true;
+        this.host.caughtUp();
+      }
       if (typeof next === "object") {
         heldThreads.add(mark.threadId);
         heldSenders.add(next.hold);
@@ -1484,12 +1487,13 @@ export class DatedWorker {
    * Plan 239: new mail (lane 0) this pass hasn't seen that it would come to after `next` or not at all: a mark that arrived
    * since it began, or one an arrival joined to new mail, behind its cursor (Codex review 3).
    */
-  private async newMailBefore(next: DatedMark, seen: ReadonlySet<number>, queued: ReadonlySet<number>): Promise<boolean> {
+  private async newMailBefore(next: DatedMark, seen: ReadonlySet<number>, queued: ReadonlyMap<number, number>): Promise<boolean> {
     const order = await this.ordered();
     if (this.host.newestLiveFirst) {
-      // A new connection can reorder a whole chain. Body wakes alone leave its first unseen mark unchanged.
+      // A backfill merge can reorder two chains anywhere behind the next mark, even without adding a mark.
+      if (order.some((m) => m.lane === 0 && queued.get(m.messageId) !== m.threadId)) return true;
       const first = order.find((m) => m.lane === 0 && !seen.has(m.messageId));
-      return !!first && (first.messageId !== next.messageId || order.some((m) => m.lane === 0 && !queued.has(m.messageId)));
+      return !!first && first.messageId !== next.messageId;
     }
     const before = (m: DatedMark) => m.lane < next.lane || (m.lane === next.lane && (m.arrivedAt < next.arrivedAt || (m.arrivedAt === next.arrivedAt && m.messageId < next.messageId)));
     return order.some((m) => m.lane === 0 && !seen.has(m.messageId) && (!queued.has(m.messageId) || before(m)));
