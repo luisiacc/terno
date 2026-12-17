@@ -138,7 +138,7 @@ describe("reading dates in mail you got (plan 204)", () => {
   });
 
   it("is frozen at its version: a change to the words is a new version", () => {
-    expect(DATED_PROMPT_VERSION).toBe(18);
+    expect(DATED_PROMPT_VERSION).toBe(19);
     const task = readDatesTask(input());
     // as the model reads it: the cached words, then the mail's arrival (plan 291)
     expect(`${task.system}\n\n${task.systemTail}`).toMatchSnapshot();
@@ -394,7 +394,7 @@ describe("reading dates in mail you got (plan 204)", () => {
     expect(readDatesTask(input({ language: "es" })).system).toContain('"Llamada con Marcus (4:00 PM PT)"');
     // revision 8: a listing names the reader and still isn't one; a list's mail about their own arrangement still moves or settles it
     // v11: worded so it can't be read as "list mail isn't the reader's"
-    expect(en).toContain('- An event listed in a newsletter\'s or an announcement\'s calendar, "this month" or "upcoming events", or a webinar the reader didn\'t book, even when it names the reader (a talk they give, a team they\'re on): only a mail about their own part in it, to them, is.');
+    expect(en).toContain('- An event listed in a newsletter\'s or an announcement\'s calendar, "this month" or "upcoming events", or an ad for a webinar the reader didn\'t book, even when it names the reader (a talk they give, a team they\'re on): only a mail about their own part in it, to them, is.');
     expect(en).toContain("a list's mail about the reader's own arrangement (their child's team's game moved, their class cancelled) still moves or settles it.");
     // the eval: Haiku made "arrive by 11:30 to set up" an item of its own beside the event
     expect(en).toContain('What to bring or do at an event or a delivery ("bring the vaccine record", "arrive by 11:30 to set up", "signature required"');
@@ -608,7 +608,7 @@ describe("reading dates in mail you got (plan 204)", () => {
     expect(v.items[0]).toMatchObject({ due: "someday", time: "late" });
   });
 
-  it("prompt v8 (the fifth panel round): a move may give an o item's new words, quoted, never a promise's; cold outreach is neither an ask nor a request", () => {
+  it("prompt v8 (the fifth panel round): a move may give an o item's new words, quoted, never a promise's; generic sales outreach is neither an ask nor a request", () => {
     const en = readDatesTask(input()).system;
     expect(en).toContain('each { "label", "due", "time", "evidence", "text", "textEvidence" }');
     expect(en).toContain('"text": for an o label only, the item\'s new text when its text in <open_items> no longer says what this message says');
@@ -617,7 +617,7 @@ describe("reading dates in mail you got (plan 204)", () => {
     expect(en).toContain("Else null, as for most moves: a new day or time alone changes no words");
     expect(en).toContain('never also in "items". What the mail asks about a promise is that promise\'s, never an item of its own');
     // the eval: said in the ask's own line, Haiku dropped a colleague's real ask (5 in 10); among what isn't an item, none
-    expect(en).toContain('- A pitch, sales or recruiting mail from someone who doesn\'t know the reader ("one of my clients is hiring a VP… your name came up", "would you be open to a quick call about our product?"), with a day or without: it\'s neither an "ask" nor a "respond".');
+    expect(en).toContain('- Generic sales or recruiting outreach ("one of my clients is hiring a VP… your name came up", "would you be open to a quick call about our product?"), with a day or without: it\'s neither an "ask" nor a "respond".');
     expect(en).toContain("an urgent plea to wire money to someone stranded or robbed");
     expect(en).toContain("So is any request to send by email a password, a login, an account, card or bank number, or an ID");
     expect(readDatesTask(input({ language: "es" })).system).toContain('"Lleguen a las 7:30" makes "Partido de fútbol (llegar 7:30)"');
@@ -671,11 +671,11 @@ describe("reading dates in mail you got (plan 204)", () => {
     expect(datedBudget(null)).toEqual({ outputTokens: 3000, promptChars: Infinity });
   });
 
-  it("a small window holds the whole conversation with the server: a bad answer and its repair still fit", async () => {
-    // v12's words (an ask, a Plan's window, an alert's words and deadline, a move's time and words, cold outreach, offers, a failed payment, the open items' days, a time in another zone, a newsletter's listing, a group's required act, "before" a day, soft days, a replaced promise, AutoPay, invitations, a meeting's start, a zone with the reader's clock; v13: a replaced promise, a statement's balance, the fix, the reader's choice, what asks, an RSVP's event, no identifiers; v14: the stake, the object, travel, a confirmation, an alert's step, a wish, a same-day move; v15: a scam no item, the reader's own unsubmitted draft; v16: renewals by themselves, the stake as a condition, a relayed ask, two asks, an event's last day, a hotel's check-in; v18: a problem report as an ask) need a little over 9,400 (v16 9,200, v15 8,800, v14 8,400, v13 7,200, v12 6,100, v11 5,800, v10 4,700, v9 4,200, v8 3,700), past the 5,500 the app warns below for the filter: a window between them reads only the mail's first 200 tokens. A window that holds them with a bad answer and its repair
-    const window = 9500;
+  it.each(["en", "es"])("a small window holds the whole conversation with the server: a bad answer and its repair still fit (%s)", async (language) => {
+    // v12's words (an ask, a Plan's window, an alert's words and deadline, a move's time and words, cold outreach, offers, a failed payment, the open items' days, a time in another zone, a newsletter's listing, a group's required act, "before" a day, soft days, a replaced promise, AutoPay, invitations, a meeting's start, a zone with the reader's clock; v13: a replaced promise, a statement's balance, the fix, the reader's choice, what asks, an RSVP's event, no identifiers; v14: the stake, the object, travel, a confirmation, an alert's step, a wish, a same-day move; v15: a scam no item, the reader's own unsubmitted draft; v16: renewals by themselves, the stake as a condition, a relayed ask, two asks, an event's last day, a hotel's check-in; v18: a problem report as an ask; v19: personal opportunities) fit at 9,500 in English and 9,700 in Spanish (v18 9,400, v16 9,200, v15 8,800, v14 8,400, v13 7,200, v12 6,100, v11 5,800, v10 4,700, v9 4,200, v8 3,700), past the 5,500 the app warns below for the filter: a window between them reads only the mail's first 200 tokens. A window that holds them with a bad answer and its repair
+    const window = language === "es" ? 9700 : 9500;
     const budget = datedBudget(window);
-    const fitted = fitDates(input({ text: "word ".repeat(1200), outputTokens: budget.outputTokens }), budget.promptChars);
+    const fitted = fitDates(input({ language, text: "word ".repeat(1200), outputTokens: budget.outputTokens }), budget.promptChars);
     const sizes: number[] = [];
     let calls = 0;
     const size = (req: CompletionRequest) => (promptText(req.system).length + req.messages.reduce((n, m) => n + promptText(m.content).length, 0)) / 4 + req.maxTokens;
