@@ -26,7 +26,10 @@ export interface Editing {
   draft: CalendarEventDraft;
   /** a new event's first field takes the caret */
   fresh: boolean;
+  /** Focus the title (keyboard activation or Open from the menu). */
   keyboard?: boolean;
+  /** Input that started the request, before any saves or reads. */
+  byKey?: boolean;
   /** which opening this is: a save's answer lands on the opening it was for, never on another */
   session: number;
 }
@@ -62,6 +65,7 @@ export interface EditingHost {
   /** this device's zone (a new event's) */
   zone(): string;
   now?(): number;
+  openedByKey?(): boolean;
 }
 
 export interface CalendarEditing {
@@ -73,6 +77,8 @@ export interface CalendarEditing {
   edit(patch: Partial<CalendarEventDraft>): void;
   saveEditing(scope?: CalendarScope): Promise<boolean>;
   leaveEditing(): Promise<void>;
+  /** Renewed interaction, including input kept locally until blur, supersedes a pending switch. */
+  cancelSwitch(): void;
   closeEditing(): void;
   retime(i: CalendarInstance, startMs: number, endMs: number): Promise<void>;
   actOnInstance(i: CalendarInstance, action: "open" | "duplicate" | "delete"): Promise<void>;
@@ -171,7 +177,9 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     host.cell.set({ ...s, ...(typeof patch === "function" ? patch(s) : patch) });
   };
   let sessions = 0;
-  let menuAction = 0;
+  let request = 0;
+  let interaction = 0;
+  const cancelSwitch = () => { interaction++; };
   const now = () => host.now?.() ?? Date.now();
 
   const defaultCalendarId = (): number | null => {
@@ -181,6 +189,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
 
   const closeEditing = () => {
+    request++;
     set({ editing: null, scopeAsk: null });
     host.engine.select(null);
   };
@@ -279,24 +288,51 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
   };
 
-  /**
-   * Leaves the open event (Esc, its ×, the sheet let go): what was typed is saved first, and it stays open when that didn't
-   * happen (a repeating event asking which occurrences, a save that failed), so nothing typed is lost; a new event never
-   * named is let go.
-   */
-  const leaveEditing = async (): Promise<void> => {
-    const at = get().editing;
-    if (!at) return;
-    // what's typed while a save is out is saved too before it closes (Astra round 2 #4); each round saves what was there
+  // Saving and closing are separate. While a replacement loads the current opening still owns the pane.
+  const readyToLeave = async (at: Editing): Promise<boolean> => {
+    // What's typed while a save is out is saved too. An unnamed new event can be let go.
     for (let round = 0; round < 5; round++) {
       const saved = await saveEditing();
       const { editing, scopeAsk } = get();
-      if (editing?.session !== at.session || scopeAsk) return;
-      if (!saved && (editing.event || editing.draft.title.trim())) return;
-      if (!unsavedIn(editing)) return closeEditing();
-      // (what was typed in an event that can't be changed any more stays, said, until it's discarded)
-      if (strandedIn(editing)) return;
+      if (editing?.session !== at.session || scopeAsk) return false;
+      if (!saved && (editing.event || editing.draft.title.trim())) return false;
+      if (!unsavedIn(editing)) return true;
+      if (strandedIn(editing)) return false;
     }
+    return false;
+  };
+
+  const leaveEditing = async (): Promise<void> => {
+    const id = ++request;
+    const at = get().editing;
+    if (!at || !(await readyToLeave(at)) || id !== request) return;
+    const { editing, scopeAsk } = get();
+    if (editing?.session === at.session && !scopeAsk && !unsavedIn(editing)) closeEditing();
+  };
+
+  // Only the latest choice can replace the editor. A late answer (even an error) must leave newer input alone.
+  const replace = async <T>(read: () => Promise<T>, show: (value: T, opening: Pick<Editing, "session" | "byKey">) => void | Promise<void>): Promise<boolean> => {
+    const id = ++request;
+    const input = interaction;
+    const { editing: at, scopeAsk } = get();
+    const byKey = host.openedByKey?.();
+    const current = () => id === request && input === interaction && get().editing?.session === at?.session && !get().scopeAsk;
+    if (scopeAsk || (at && !(await readyToLeave(at))) || !current()) return false;
+    const selected = host.shown.get().selected;
+    const ready = () => {
+      const live = get().editing;
+      return current() && selected === host.shown.get().selected && (!live || !unsavedIn(live));
+    };
+    let value: T;
+    try {
+      value = await read();
+    } catch (e) {
+      if (ready()) host.error(messageOf(e));
+      return false;
+    }
+    if (!ready()) return false;
+    await show(value, { session: ++sessions, byKey });
+    return true;
   };
 
   /**
@@ -354,6 +390,16 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     const key = i.recurring ? i.occurrenceKey : null;
     const read = await host.rpc.call("calendar.event", { id: i.eventId, occurrenceKey: key ?? undefined });
     return read ? placed(read, key, i.startMs ?? instantOfTime(read.start, host.zone())) : null;
+  };
+
+  const readInstance = async (i: Parameters<typeof placedInstance>[0]): Promise<Placed> => {
+    const place = await placedInstance(i);
+    // The phone can open an event while its first calendar list is still loading.
+    const scope = host.scope?.();
+    const state = host.shown.get().state;
+    if (!place || ((state.enabled || scope) && !state.calendars.some((c) => c.id === place.event.calendarId && inScope(c, scope))))
+      throw new Error(t("calendar.refused.gone"));
+    return place;
   };
 
   // A series can project an event for a key that was excluded or moved since the grid loaded.
@@ -427,97 +473,75 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     closeEditing,
     saveEditing,
     leaveEditing,
+    cancelSwitch,
     deleteEditing,
 
     // A menu acts on the occurrence under the pointer, even when the inspector was editing another event.
     async actOnInstance(i, action) {
-      if (get().scopeAsk) return;
-      const request = ++menuAction;
-      if (get().editing) await leaveEditing();
-      if (request !== menuAction || get().editing) return;
-      const before = sessions;
-      const selected = host.shown.get().selected;
-      try {
-        const place = await verifiedInstance(i, action !== "open");
-        if (request !== menuAction || before !== sessions || get().editing || host.shown.get().selected !== selected) return;
+      await replace(() => verifiedInstance(i, action !== "open"), async (place, opening) => {
         if (action === "duplicate") {
           // Copy one occurrence. Its invitations, repeat rule and source email belong to the original.
           const { calendarId, title, location, notes, start, end, allDay, alerts, busy } = place.event;
           const draft = { calendarId, title, location, notes, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy };
           host.engine.select(null);
-          set({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, session: ++sessions }, scopeAsk: null });
+          set({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, ...opening }, scopeAsk: null });
           return;
         }
         host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
-        set({ editing: { ...place, draft: draftOf(place.event), fresh: false, keyboard: action === "open", session: ++sessions }, scopeAsk: null });
+        set({ editing: { ...place, draft: draftOf(place.event), fresh: false, keyboard: action === "open", ...opening }, scopeAsk: null });
         if (action === "delete") await deleteEditing(undefined, undefined, i);
-      } catch (e) {
-        if (request === menuAction) host.error(messageOf(e));
-      }
+      });
     },
 
     async openInstance(i, how) {
-      menuAction++;
-      if (get().editing) {
-        await leaveEditing();
-        if (get().editing) return;
-      }
-      host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
-      const place = await placedInstance(i);
-      if (!place || get().editing) return;
-      // another was opened meanwhile
-      const sel = host.shown.get().selected;
-      if (sel?.eventId !== i.eventId || sel.occurrenceKey !== i.occurrenceKey) return;
-      if (place.occurrenceKey !== null && place.occurrenceKey !== i.occurrenceKey) host.engine.select({ eventId: i.eventId, occurrenceKey: place.occurrenceKey });
-      set({ editing: { ...place, draft: draftOf(place.event), fresh: false, keyboard: how?.keyboard, session: ++sessions }, scopeAsk: null });
+      await replace(() => readInstance(i), (place, opening) => {
+        host.engine.select({ eventId: i.eventId, occurrenceKey: place.occurrenceKey ?? i.occurrenceKey });
+        set({ editing: { ...opening, ...place, draft: draftOf(place.event), fresh: false, keyboard: how?.keyboard }, scopeAsk: null });
+      });
     },
 
-    async newEvent(span, fields = {}) {
-      await calendarsRead();
-      const calendarId = defaultCalendarId();
-      if (calendarId === null) return (host.error(t("calendar.noCalendar")), false);
-      // what's open is saved and closed first; it stays (and nothing new opens) when it can't be: a question to answer, a save
-      // that failed (Astra's review of stage 4's UI, #1: Add to calendar from Mail had replaced it, its edit lost)
-      if (get().editing) {
-        await leaveEditing();
-        if (get().editing) return false;
-      }
-      const at = now();
-      const anchor = host.shown.get().anchor;
-      const base = dayStart(at) === dayStart(anchor) || !span ? at : anchor;
-      const startMs = span?.startMs ?? snapped(dayStart(base), (new Date(base).getHours() + 1) * 60);
-      const endMs = span?.endMs ?? startMs + 3_600_000;
-      const allDay = span?.allDay === true;
-      const zone = host.zone();
-      const draft: CalendarEventDraft = allDay
-        ? { calendarId, title: "", start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) }, allDay: true }
-        : // (in the hour the clocks go back, a wall time names two instants: the one given is kept, Astra's review #5)
-          { calendarId, title: "", start: zonedAt(startMs, zone), end: zonedAt(endMs, zone), allDay: false };
-      host.engine.select(null);
-      // (a new event from an email is made with its title and link at once: Astra round 2 #5)
-      set({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, session: ++sessions }, scopeAsk: null });
-      return true;
+    newEvent(span, fields = {}) {
+      return replace(async () => {
+        await calendarsRead();
+        const id = defaultCalendarId();
+        if (id === null) throw new Error(t("calendar.noCalendar"));
+        return id;
+      }, (calendarId, opening) => {
+        const at = now();
+        const anchor = host.shown.get().anchor;
+        const base = dayStart(at) === dayStart(anchor) || !span ? at : anchor;
+        const startMs = span?.startMs ?? snapped(dayStart(base), (new Date(base).getHours() + 1) * 60);
+        const endMs = span?.endMs ?? startMs + 3_600_000;
+        const allDay = span?.allDay === true;
+        const zone = host.zone();
+        const draft: CalendarEventDraft = allDay
+          ? { calendarId, title: "", start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) }, allDay: true }
+          : // (in the hour the clocks go back, a wall time names two instants: the one given is kept, Astra's review #5)
+            { calendarId, title: "", start: zonedAt(startMs, zone), end: zonedAt(endMs, zone), allDay: false };
+        host.engine.select(null);
+        // (a new event from an email is made with its title and link at once: Astra round 2 #5)
+        set({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, ...opening }, scopeAsk: null });
+      });
     },
 
     edit(patch) {
+      cancelSwitch();
       set((s) => (s.editing ? { editing: { ...s.editing, draft: { ...s.editing.draft, ...patch } } } : {}));
     },
 
     async retime(i, startMs, endMs) {
       const wasOpen = !!get().editing;
-      if (wasOpen) await leaveEditing();
-      if (get().editing) return;
-      const place = await placedInstance(i);
-      if (!place?.event.writable || get().editing) return;
-      const { event, occurrenceKey, recurring } = place;
-      const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
-      const draft: CalendarEventDraft = event.allDay
-        ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
-        : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, zone), zone } };
-      host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
-      const session = ++sessions;
-      set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session }, scopeAsk: null });
-      if (await saveEditing() && !wasOpen && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) closeEditing();
+      await replace(() => readInstance(i), async (place, { session }) => {
+        if (!place.event.writable) return;
+        const { event, occurrenceKey, recurring } = place;
+        const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
+        const draft: CalendarEventDraft = event.allDay
+          ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
+          : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, zone), zone } };
+        host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
+        set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session }, scopeAsk: null });
+        if (await saveEditing() && !wasOpen && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) closeEditing();
+      });
     },
 
     answerScope(scope) {

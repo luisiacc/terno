@@ -36,7 +36,7 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
   const said: { text: string; undo: (() => Promise<void>) | null | undefined }[] = [];
   const error = vi.fn();
   const edit = calendarEditing({ rpc: rpc as never, cell: editing, shown, engine: { select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
-  return { edit, editing, calls, said, error };
+  return { edit, editing, shown, calls, said, error };
 }
 
 describe("the shared editing logic (plan 475)", () => {
@@ -221,6 +221,81 @@ describe("actions on the occurrence under the pointer", () => {
     rrule: "FREQ=WEEKLY", repeat: { freq: "weekly", interval: 1 }, alerts: [15], notes: "Bring samples", sourceMessageId: 3,
     canInvite: true, attendees: [{ email: "ada@example.org", name: "Ada", answer: "accepted" }],
     invites: { state: "sent", sentTo: ["ada@example.org"], from: "me@example.org", revision: "1", ops: [], again: false },
+  });
+
+  const first = { ...target, eventId: 1, recurring: false, occurrenceKey: "" };
+  function delayed() {
+    let release!: (value: CalendarEventView | null) => void;
+    let started!: () => void;
+    const read = new Promise<CalendarEventView | null>((resolve) => { release = resolve; });
+    const waiting = new Promise<void>((resolve) => { started = resolve; });
+    const f = fixture({
+      "calendar.event": ({ id }: { id: number }) => {
+        if (id !== 7) return view(id);
+        started();
+        return read;
+      },
+      "calendar.range": () => [target],
+      "calendar.save": () => ({ event: view(1, { title: "Saved" }), undo: "u", occurrenceKey: null }),
+    });
+    return { ...f, waiting, release };
+  }
+
+  it.each(["click", "menu", "drag"])("keeps the saved editor and selection until a %s replacement is ready", async (via) => {
+    const f = delayed();
+    await f.edit.openInstance(first);
+    f.edit.edit({ title: "Saved" });
+    const sessions: (number | undefined)[] = [];
+    f.editing.subscribe(() => sessions.push(f.editing.get().editing?.session));
+    const swap = via === "click" ? f.edit.openInstance(target) : via === "menu" ? f.edit.actOnInstance(target, "open") : f.edit.retime(target, NINE, NINE + 7_200_000);
+    await f.waiting;
+    expect(f.editing.get().editing?.event?.title).toBe("Saved");
+    expect(f.shown.get().selected?.eventId).toBe(1);
+    f.release(weekly);
+    await swap;
+    expect(f.editing.get().editing?.event?.id).toBe(7);
+    expect(f.shown.get().selected?.eventId).toBe(7);
+    expect(sessions).not.toContain(undefined);
+  });
+
+  it.each(["close", "type", "another", "new", "missing"] as const)("a late result respects the current choice (%s)", async (next) => {
+    const f = delayed();
+    await f.edit.openInstance(first);
+    const swap = f.edit.openInstance(target);
+    await f.waiting;
+    if (next === "close") await f.edit.leaveEditing();
+    if (next === "type") f.edit.edit({ title: "Still typing" });
+    if (next === "another") await f.edit.openInstance({ ...first, eventId: 3 });
+    if (next === "new") await f.edit.newEvent();
+    f.release(next === "missing" ? null : weekly);
+    await swap;
+    const expected = { close: undefined, type: "Still typing", another: "E3", new: "", missing: "E1" };
+    expect(f.editing.get().editing?.draft.title).toBe(expected[next]);
+    expect(f.error).toHaveBeenCalledTimes(next === "missing" ? 1 : 0);
+  });
+
+  it("resuming local input cancels an in-flight menu action, including its error", async () => {
+    const f = delayed();
+    await f.edit.openInstance(first);
+    const opening = f.edit.actOnInstance(target, "open");
+    await f.waiting;
+    f.edit.cancelSwitch();
+    f.release(null);
+    await opening;
+    expect(f.error).not.toHaveBeenCalled();
+    expect(f.editing.get().editing?.event?.id).toBe(1);
+  });
+
+  it("never displaces a draft on a refused save or a recurrence question", async () => {
+    for (const event of [view(7), weekly]) {
+      const f = fixture({ "calendar.event": () => event, "calendar.save": () => { throw new Error("Offline"); } });
+      await f.edit.openInstance(target);
+      f.edit.edit({ title: "Unsaved" });
+      await f.edit.openInstance(first);
+      expect(f.editing.get().editing?.draft.title).toBe("Unsaved");
+      expect(f.editing.get().scopeAsk).toEqual(event.rrule ? { action: "save" } : null);
+      expect(f.calls).not.toContainEqual(["calendar.event", { id: 1, occurrenceKey: undefined }]);
+    }
   });
 
   it("duplicates one occurrence as a draft, without copying invitations, repetition or mail links", async () => {
