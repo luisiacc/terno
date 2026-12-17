@@ -8,6 +8,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { seedDemo, seedDemoCalendar } from "@terno/backend";
+import { msg } from "@terno/store/conformance";
 import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, test } from "./fixtures";
 
 const SHOTS = process.env.CALENDAR_SHOTS;
@@ -1261,10 +1262,35 @@ test("scheduling options save together and repeat changes apply to the whole ser
   const rpc = server.backend.server;
   const dev = { clientId: "setup", origin: "dev" as const };
   await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  const [account] = await server.backend.store.accounts.list();
+  await server.backend.ingestSliced(Array.from({ length: 10 }, (_, i) => msg({
+    accountId: account!.id, from: { name: "Luis", email: account!.email }, isSent: true, inInbox: false,
+    to: [{ name: `Zena ${i}`, email: `zena${i}@example.org` }], date: Date.UTC(2026, 9, 10, 9, i),
+  })));
   await fresh(page);
   await page.keyboard.press("Meta+2");
   await expect(page.getByTestId("calendar-time-grid")).toBeVisible();
   await page.keyboard.press("c");
+  await scenario("guest suggestions stay inside the window and the last option is reachable", async () => {
+    const input = page.getByTestId("calendar-guests-input");
+    await page.setViewportSize({ width: 1100, height: 540 });
+    await input.click();
+    await page.keyboard.type("zena");
+    const list = page.getByTestId("recipient-suggestions");
+    const options = list.getByRole("option");
+    await expect(options.nth(4)).toBeAttached();
+    await expect(list).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("ArrowUp");
+    await expect(options.last()).toBeInViewport({ ratio: 1 });
+    await shot(page, "guest-suggestions");
+    await options.last().click();
+    await expect(list).toHaveCount(0);
+    await expect(input).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+    await expect(page.getByTestId("calendar-roles")).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
   const choose = async (field: string, name: string) => {
     await page.getByTestId("calendar-" + field).click();
     await page.getByRole("option", { name, exact: true }).click();
