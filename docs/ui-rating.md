@@ -91,6 +91,16 @@ pnpm ui:gate /tmp/terno-scratch/rating/asktask-r01
 node scripts/ui-rating/capture.mjs lumen /tmp/shots --screens asktask   # the shots alone
 ```
 
+## The signature import set (plan 488)
+
+The `signatures` set rates the Import from Gmail trigger and source menu in Settings → Signatures. It captures the resting and open states at 1440×900 and a keyboard choice at 1100×700, each in light and dark. Two demo accounts include a shared alias and a long address. There is no Gmail connection. Keep the same seed across rounds. Create it in a new directory.
+
+```sh
+pnpm --filter @terno/backend-dev exec tsx src/signatures-seed.ts --out /tmp/terno-scratch/rating/signatures-seed
+pnpm ui:rate --screens signatures --out /tmp/terno-scratch/rating/signatures-r01
+pnpm ui:gate /tmp/terno-scratch/rating/signatures-r01
+```
+
 ## What's scored
 
 Each screen gets an overall and eleven facets. Each facet has a score and `improve`, the specific change that would raise it, so a low number always says what to do.

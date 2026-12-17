@@ -50,6 +50,11 @@ export const ASKTASK_SMALL = ["t01-progress", "t02-choice-person", "t05-draft-la
 const ASKTASK_SHOTS = ["t01-progress", "t02-choice-person", "t03-choice-from", "t04-choice-source", "t05-draft-landed", "t06-reminder-undo", "t07-ready-row", "t08-declined"];
 
 export const SETS = {
+  signatures: {
+    brief: "brief-signatures.md",
+    screens: ["signature_import"],
+    shots: ["s01-signatures", "s02-import", "s03-import-small"],
+  },
   everyday: {
     brief: "brief.md",
     screens: ["split_inbox", "conversation", "reply_draft", "new_message", "list_layout_inbox", "search", "command_palette", "multi_select", "row_menu"],

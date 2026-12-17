@@ -3,7 +3,7 @@
 // no project instructions, no memory, no earlier round, no idea how many rounds there were or what changed.
 // `--screens ai` rates plan 161's AI screens with their own brief, on Pro's real models (keys from the owner's .env,
 // keys.mjs), or on the local stand-in with `--ai stub`.
-//   node scripts/ui-rating/rate.mjs --out <dir> [--screens everyday|ai|whatmatters|putaway|people|council] [--seed <dir>] [--ai real|stub] [--designs lumen,macos] [--raters claude,codex] [--parallel 6] [--allow-dirty]
+//   node scripts/ui-rating/rate.mjs --out <dir> [--screens everyday|ai|whatmatters|putaway|people|council|asktask|signatures] [--seed <dir>] [--ai real|stub] [--designs lumen,macos] [--raters claude,codex] [--parallel 6] [--allow-dirty]
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -31,9 +31,9 @@ const keys = ai === "real" ? readKeys(envFile()) : null;
  * Plan 214: What matters' set starts every launch from a seed (harness.mjs `seedProfile`): the demo mailbox's database after
  * `pnpm dev:demo-ai` prepared it, its readers' queues emptied. Frozen with the round and hashed into round.json.
  */
-const SEEDS = { whatmatters: "/tmp/terno-scratch/rating/wm-seed", putaway: "/tmp/terno-scratch/rating/pa-seed", council: "/tmp/terno-scratch/rating/council-seed" };
+const SEEDS = { signatures: "/tmp/terno-scratch/rating/signatures-seed", whatmatters: "/tmp/terno-scratch/rating/wm-seed", putaway: "/tmp/terno-scratch/rating/pa-seed", council: "/tmp/terno-scratch/rating/council-seed" };
 const seed = SEEDS[set] ? flag("seed", SEEDS[set]) : null;
-if (seed && !existsSync(join(seed, "terno.db"))) throw new Error(`--seed ${seed} holds no terno.db: this set rates a prepared mailbox (plan 214; Put away's: put-away-seed.ts, plan 282; the council's: council-seed.ts)`);
+if (seed && !existsSync(join(seed, "terno.db"))) throw new Error(`--seed ${seed} holds no terno.db: this set rates a prepared mailbox (see docs/ui-rating.md)`);
 /** Put away's and the council's launches read the clock at the rating's instant, so their seeded mail is always this week */
 const clocked = set === "putaway" || set === "council";
 const secrets = keys?.secrets ?? [];
@@ -98,7 +98,7 @@ function freeze() {
   const pnpmDir = join(repo, "node_modules/.pnpm");
   const core = readdirSync(pnpmDir).find((d) => d.startsWith("playwright-core@"));
   cpSync(join(pnpmDir, core, "node_modules/playwright-core"), join(app, "node_modules/playwright-core"), { recursive: true, dereference: true });
-  for (const f of ["harness.mjs", "capture.mjs", "sets.mjs", "model-stub.mjs", "keys.mjs", "brief.md", "brief-ai.md", "brief-wm.md", "brief-pa.md", "brief-people.md", "brief-council.md", "brief-asktask.md"]) cpSync(join(here, f), join(runtime, f));
+  for (const f of ["harness.mjs", "capture.mjs", "sets.mjs", "model-stub.mjs", "keys.mjs", SETS[set].brief]) cpSync(join(here, f), join(runtime, f));
   if (seed) cpSync(seed, join(runtime, "seed"), { recursive: true, filter: (f) => !/-(wal|shm)$/.test(f) });
   return runtime;
 }
@@ -139,6 +139,7 @@ const COMMANDS = {
 
 /** What a rater tries by hand: the whole set in Lumen, the default; in the other styles, what the style draws differently. */
 const HANDS_ON = {
+  signatures: () => "Open Settings with ⌘, and choose Signatures. Try picking the Studio address, each of the two Support addresses and the longest address by mouse and keyboard. Check Escape and reopening. The demo has no Gmail connection. Judge the picker up to choosing a source, excluding the demo provider response.",
   everyday: (full) => full
     ? "Try at least: moving through the list by keyboard, opening and leaving a conversation, replying and putting the draft away, a new message, search and getting out of it, the palette, selecting and archiving with undo, the right-click menu, a smaller window (about 1100x700)."
     : "Try at least the things this style changes: where new message lives, the list header, search, the quick filters, the list row, category suggestions in the sidebar, the reader's header and the reply controls in its toolbar, in light and dark, plus any other flow you need to score a cell honestly. Judge contrast with particular care, in both modes.",

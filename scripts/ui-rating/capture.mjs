@@ -6,7 +6,7 @@
 // `--screens people` shoots People (plan 281), on the local stand-in unless `--ai real`; `--screens council`, plans
 // 433–435's composer lines and Send later switch, on their seed; `--screens asktask`, Ask doing tasks
 // (plan 446), on the stand-in only.
-//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask] [--ai real|stub]
+//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask|signatures] [--ai real|stub]
 import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -935,6 +935,37 @@ async function askTaskPass(design, mode, dir) {
   } finally { await close(); }
 }
 
+/** Plan 488. The same six signature sources by pointer and keyboard, on a copy of the demo seed. */
+async function signaturesPass(design, mode, dir) {
+  const { app, page, close } = await launch({ design, dark: mode === "dark" });
+  const capture = (name) => shot(page, `${name}-${mode}`, dir);
+  try {
+    await page.keyboard.press("Meta+,");
+    await page.getByTestId("tab-signatures").click();
+    await page.getByTestId("settings-signature").waitFor();
+    const trigger = page.getByTestId("settings-signature-import");
+    const choices = page.getByTestId("settings-signature-import-account");
+    await page.mouse.move(0, 0);
+    await capture("s01-signatures");
+    await trigger.click();
+    await choices.nth(5).waitFor();
+    if (await choices.count() !== 6 || await choices.filter({ hasText: "support@example.test" }).count() !== 2 ||
+        await choices.filter({ hasText: "production-and-client-services@international.example.test" }).count() !== 1) throw new Error("Expected the six signature sources from signatures-seed.ts");
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(200);
+    await capture("s02-import");
+    await page.keyboard.press("Escape");
+    await choices.first().waitFor({ state: "detached" });
+    await resize(app, 1100, 700);
+    await trigger.press("ArrowDown");
+    await choices.nth(5).waitFor();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowDown");
+    await choices.nth(1).and(page.locator(":focus")).waitFor();
+    await capture("s03-import-small");
+  } finally { await close(); }
+}
+
 const args = process.argv.slice(2);
 const set = screensFlag(args);
 const ai = aiFlag(args, set);
@@ -942,7 +973,7 @@ const [design, dir, only] = args.filter((a, i) => !a.startsWith("--") && args[i 
 if (!design || !dir) throw new Error("usage: capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway] [--ai real|stub]");
 try {
   mkdirSync(dir, { recursive: true });
-  for (const mode of only ? [only] : ["light", "dark"]) await (set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : set === "asktask" ? askTaskPass(design, mode, dir) : pass(design, mode, dir));
+  for (const mode of only ? [only] : ["light", "dark"]) await (set === "signatures" ? signaturesPass(design, mode, dir) : set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : set === "asktask" ? askTaskPass(design, mode, dir) : pass(design, mode, dir));
   // every file of the set, or the capture failed
   const missing = shotFiles(set).filter((f) => (!only || f.endsWith(`-${only}.png`)) && !existsSync(join(dir, f)));
   if (missing.length) throw new Error(`capture ${set} is missing ${missing.join(", ")}`);

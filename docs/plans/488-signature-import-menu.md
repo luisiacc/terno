@@ -17,3 +17,9 @@ Add a focused signature import set to the existing independent rating harness. F
 ## Verification and cost
 
 Use the same light, dark and compact window evidence on each revision. Check the rating and gate. Run the affected unit and Playwright tests, including accessibility, keyboard, overflow, multiple accounts, same-address aliases and choosing the right source. Check the web build across designs, typecheck and lint. No new idle work or provider requests. Keep display work linear in the number of available senders.
+
+## Revisions after the Codex review
+
+- Override both width and row height in this picker. Preserve the shared dropdown defaults. Keep the existing import name and pass the chosen mailbox and optional alias through unchanged.
+- Include shared and long addresses in a single frozen two-account seed. Check the identities before shooting the real menu. Include the trigger, open menu and narrow keyboard state. Register the set in capture, freeze and the independent hands-on brief. A focused run can guide changes. The full gate still requires both raters, all five designs and a second passing round.
+- Exercise the portaled popup with axe, check the actual text bounds, select by keyboard and verify the requested identity with a test provider. Keep the single-source shortcut.
