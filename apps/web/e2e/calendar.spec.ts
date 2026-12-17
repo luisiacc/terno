@@ -1395,6 +1395,68 @@ test("scheduling options grow below the trigger without moving the editor", { ta
   }
 });
 
+test("reminders autosave complete values and stay with their event", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  const add = (title: string, hour: number) => rpc.invoke("calendar.save", { draft: {
+    calendarId, title, allDay: false, alerts: [],
+    start: { kind: "zoned", local: `2026-10-22T${hour}:00`, zone: "UTC" },
+    end: { kind: "zoned", local: `2026-10-22T${hour + 1}:00`, zone: "UTC" },
+  } }, dev);
+  const first = (await add("Planning", 16)).event.id;
+  const second = (await add("Wrap up", 19)).event.id;
+  const alerts = async (id = first) => (await rpc.invoke("calendar.event", { id }, dev))?.alerts;
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const grid = page.getByTestId("calendar-time-grid");
+  await grid.getByRole("button", { name: /Planning/ }).click();
+  await page.getByTestId("calendar-edit").click();
+  await page.getByTestId("calendar-options").click();
+  const alert = page.getByTestId("calendar-alert");
+  await alert.click();
+  const more = page.getByRole("button", { name: "Add reminder" });
+  const amount = page.getByLabel("Before the event", { exact: true }).first();
+  await more.click();
+  await expect.poll(() => alerts()).toEqual([10]);
+  await expect(page.getByTestId("calendar-apply")).toHaveCount(0);
+  await shot(page, "reminder");
+  await axeBothModes(page, '[data-slot=popover-content][aria-label="Alert"]');
+  const calendar = server.backend.calendar;
+  const save = calendar.save;
+  const writes: (number[] | undefined)[] = [];
+  calendar.save = (p) => {
+    writes.push(p.draft.alerts);
+    return save.call(calendar, p);
+  };
+  try {
+    await amount.fill("");
+    await amount.pressSequentially("120");
+    await amount.press("Enter");
+    await expect.poll(() => alerts()).toEqual([120]);
+    await expect(amount).toBeFocused();
+    expect(writes).toEqual([[120]]);
+  } finally {
+    calendar.save = save;
+  }
+  await amount.fill("40321");
+  await expect(page.getByRole("alert").filter({ hasText: "four weeks" })).toBeVisible();
+  await amount.press("Escape");
+  await expect(more).toHaveCount(0);
+  expect(await alerts()).toEqual([120]);
+  await alert.click();
+  await expect(amount).toHaveValue("2");
+  await page.getByRole("button", { name: "Remove reminder 1" }).click();
+  await expect.poll(() => alerts()).toEqual([]);
+  await more.click();
+  await amount.fill("25");
+  await grid.getByRole("button", { name: /Wrap up/ }).click();
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Wrap up");
+  expect(await alerts()).toEqual([25]);
+  expect(await alerts(second)).toEqual([]);
+});
+
 test("scheduling options save together and repeat changes apply to the whole series", async ({ app: page, server }) => {
   const rpc = server.backend.server;
   const dev = { clientId: "setup", origin: "dev" as const };
@@ -1453,7 +1515,8 @@ test("scheduling options save together and repeat changes apply to the whole ser
   const add = page.getByRole("button", { name: "Add reminder" });
   await add.click();
   await add.click();
-  await apply.click();
+  await expect(apply).toHaveCount(0);
+  await expect(page.getByTestId("calendar-alert")).toHaveText("2 reminders");
   await page.getByTestId("calendar-guests-input").click();
   await page.keyboard.type("ana@example.org,");
   await page.getByTestId("calendar-roles").click();
@@ -1479,6 +1542,16 @@ test("scheduling options save together and repeat changes apply to the whole ser
     busy: false, visibility: "private", start: { zone: "Europe/Madrid" }, alerts: [10, 30],
     attendees: [{ email: "ana@example.org", optional: true }], repeat: { freq: "weekly", weekdays: [1, 4], count: 8 },
   });
+  // A series asks once, after the picker closes. Cancel restores both reminders.
+  await page.getByTestId("calendar-alert").click();
+  await add.click();
+  await add.click();
+  await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
+  await expect(page.getByTestId("calendar-scope-all")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("calendar-scope-all")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("calendar-alert")).toHaveText("2 reminders");
   await page.getByTestId("calendar-repeat").click();
   const weekly = frequency.getByRole("radio", { name: "Every week" });
   await expect(weekly).toBeChecked();
@@ -1719,8 +1792,9 @@ test.describe("Google Calendar demo", () => {
     await page.getByRole("option", { name: "week", exact: true }).click();
     await shot(page, "google-reminders");
     await page.getByRole("button", { name: "Add reminder" }).click();
-    await page.getByTestId("calendar-apply").click();
+    await expect(page.getByTestId("calendar-apply")).toHaveCount(0);
     await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
+    await page.keyboard.press("Escape");
     await page.getByTestId("calendar-inspector-close").click();
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Product workshop/ }).click();
     await expect(page.getByTestId("calendar-detail-reminders").locator("li")).toHaveCount(4);
