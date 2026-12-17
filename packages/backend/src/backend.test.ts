@@ -1109,15 +1109,23 @@ describe("plan 400: sync.now with wait (the phone's pull to refresh, Astra's cod
     const { backend, client, accountId } = await setup();
     await backend.syncAccount(accountId);
     let release = () => {};
-    const gate = new Promise<void>((done) => (release = done));
+    const gate = new Promise<boolean>((done) => (release = () => done(true)));
     const pull = vi.fn(() => gate);
     vi.spyOn(backend.devices, "records").mockReturnValue({ pull } as unknown as NonNullable<ReturnType<typeof backend.devices.records>>);
     let answered = false;
-    const asked = client.call("sync.now", { reason: "user", wait: true }).then(() => { answered = true; });
+    const asked = client.call("sync.now", { reason: "user", wait: true }).then((result) => { answered = true; return result; });
     await vi.waitFor(() => expect(pull).toHaveBeenCalled());
     expect(answered).toBe(false);
     release();
-    await asked;
+    expect(await asked).toEqual({ ok: true, failed: 0 });
+    pull.mockResolvedValueOnce(false);
+    expect(await client.call("sync.now", { reason: "user", wait: true })).toEqual({ ok: true, failed: 1 });
+  });
+
+  it("a paired decisions pull still pending at the refresh deadline counts as a failure", async () => {
+    const { backend, accountId } = await setup();
+    await backend.syncAccount(accountId);
+    expect(await backend.passesEnded(null, new Promise(() => {}), 0)).toBe(1);
   });
 
   it("counts an account whose pass ended in an error", async () => {

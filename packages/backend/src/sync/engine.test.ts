@@ -128,7 +128,7 @@ describe("plan 320 §5: the records engine", () => {
     };
     const first = B.engine.pull();
     const catchUp = B.engine.pullThrough(share.seq);
-    await first;
+    expect(await first).toBe(false);
     expect(await catchUp).toBe(false);
     expect(b.table.size).toBe(0);
     expect(await B.engine.pullThrough(share.seq)).toBe(true);

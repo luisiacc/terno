@@ -256,7 +256,7 @@ export class RecordsEngine implements SendsLink {
   /** the newest `seq` this Mac has pulled through (-1: none yet this run) */
   private pulledSeq = -1;
   private lastPullAt = 0;
-  private pulling: Promise<void> | null = null;
+  private pulling: Promise<boolean> | null = null;
   private pullAgain = false;
   private pushing = false;
   private pushAgain = false;
@@ -302,8 +302,8 @@ export class RecordsEngine implements SendsLink {
   }
 
   /** the pull running now, if any (Devices waits for an epoch's first upload) */
-  settled(): Promise<void> {
-    return this.pulling ?? Promise.resolve();
+  async settled(): Promise<void> {
+    await this.pulling;
   }
 
   /**
@@ -581,32 +581,34 @@ export class RecordsEngine implements SendsLink {
 
   // ───────────────────────────── pull ─────────────────────────────
 
-  /** Pulls until nothing's left (one at a time: a trigger meanwhile pulls once more after). Never throws. */
-  pull(): Promise<void> {
-    if (this.halted) return Promise.resolve();
+  /** One pull at a time, once more for a trigger meanwhile. True if the last pass caught up. Never throws. */
+  pull(): Promise<boolean> {
+    if (this.halted) return Promise.resolve(false);
     if (this.pulling) {
       this.pullAgain = true;
       return this.pulling;
     }
     const run = (async () => {
+      let complete: boolean;
       do {
         this.pullAgain = false;
         try {
           await this.load();
           // an epoch this Mac started uploads its families before anything else (a quit or a failure resumes here)
-          if (this.state.has(K.epochStart) && !(await this.resumeEpoch())) return;
+          if (this.state.has(K.epochStart) && !(await this.resumeEpoch())) return false;
           // changes made while no engine ran (A8, A11), before anything pulled could be taken for newer than them
           if (this.state.has(K.unrecorded)) await this.replayUnrecorded();
-          if (await this.pullAll()) {
+          complete = await this.pullAll();
+          if (complete) {
             await this.afterPull();
             this.host.pulled?.();
           }
         } catch (error) {
-          if (this.halted) return;
-          this.host.log("warn", "records sync: a pull failed", error instanceof Error ? error.name : error);
-          return;
+          if (!this.halted) this.host.log("warn", "records sync: a pull failed", error instanceof Error ? error.name : error);
+          return false;
         }
       } while (this.pullAgain && !this.halted);
+      return complete && !this.halted;
     })().finally(() => {
       this.pulling = null;
     });

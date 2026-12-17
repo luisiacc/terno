@@ -1371,7 +1371,10 @@ export class DevicesService {
   /** the new device's record: the running engine's pull, or (syncing off here, G12) the device records alone */
   private async pullDevices(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
     const running = this.records();
-    if (running) return running.pull();
+    if (running) {
+      await running.pull();
+      return;
+    }
     const engine = this.makeEngine(access, epoch, keys);
     try {
       await engine.pullDevices();

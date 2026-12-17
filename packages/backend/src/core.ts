@@ -1889,18 +1889,19 @@ export class BackendCore {
 
   /**
    * Plan 400 (Astra's code review, 2): the passes running for these accounts (every one, or one) ended, or `bound` ms
-   * went by, whichever is first; then how many of them are in an error or offline. A pull to refresh waits on it.
+   * went by, whichever is first. Count mail errors and a paired records check that failed or is still pending.
    */
-  async passesEnded(accountId: number | null, records?: Promise<void>, bound = 20_000): Promise<number> {
+  async passesEnded(accountId: number | null, records?: Promise<boolean>, bound = 20_000): Promise<number> {
     const ids = [...this.syncing.keys()].filter((id) => accountId === null || id === accountId);
     // a pass that threw failed; one that ended says so in its state: an error, offline, or the failure it'll retry
     // (a good pass clears lastError)
     const ended = ids.map((id) => this.syncing.get(id)!.then(() => true, () => false));
-    if (records) ended.push(records.then(() => true));
+    let caughtUp = !records;
+    if (records) ended.push(records.then((ok) => (caughtUp = ok)));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcomes = await Promise.race([Promise.all(ended), new Promise<null>((done) => (timer = setTimeout(() => done(null), bound)))]);
     clearTimeout(timer);
-    let failed = 0;
+    let failed = caughtUp ? 0 : 1;
     for (const account of await this.store.accounts.list()) {
       if (this.stopped || (accountId !== null && account.id !== accountId)) continue;
       const threw = outcomes !== null && outcomes[ids.indexOf(account.id)] === false;
