@@ -252,7 +252,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     const baseline = asOf && asOf.event === asked.event ? asOf.guests : JSON.stringify(asked.event ? (draftOf(asked.event).guests ?? null) : null);
     const guests = JSON.stringify(asked.draft.guests ?? null);
     const guestsEdited = !asked.event || guests !== baseline;
-    if (guestsEdited) askedGuests.set(asked.session, { event: asked.event, guests });
+    // A scope question pauses before dispatch. The answer must still see the guest edit.
+    if (guestsEdited && (!asked.recurring || scope)) askedGuests.set(asked.session, { event: asked.event, guests });
     if (askedGuests.size > 20) askedGuests.delete(askedGuests.keys().next().value!);
     const run = saving.then(() => saveNow(asked, guestsEdited, scope));
     saving = run.catch(() => {});

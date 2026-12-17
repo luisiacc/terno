@@ -884,3 +884,11 @@ describe("Astra's verification of the Outlook review's fixes (plan 475 stage 3)"
   });
 });
 
+
+it("does not move a private Terno event to Outlook without preserving its classification", async () => {
+  const t = await setup();
+  const local = await t.backend.store.calendar.createCalendar({ syncId: "local", source: "local", name: "Local", accountId: null, now: NOW });
+  const { event } = await t.client.call("calendar.save", { draft: t.draft({ calendarId: local.id, visibility: "private" }) });
+  await expect(t.client.call("calendar.save", { id: event.id, draft: t.draft() })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await t.backend.store.calendar.event(event.id)).toMatchObject({ calendarId: local.id });
+});

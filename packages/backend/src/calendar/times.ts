@@ -3,7 +3,7 @@
 // A floating time doesn't reach the store: the editor and imports pin it to this device's zone when it's saved.
 
 import type { CalendarRepeat, CalendarTime } from "@terno/core";
-import { parseRule, type Rule } from "@terno/calendar/recurrence";
+import { firstRepeatDay, parseRule, type Rule } from "@terno/calendar/recurrence";
 import { DAY_MS, civilOf, formatDate, formatLocal, parseDate, parseLocal } from "@terno/calendar/wall";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import type { EventTimeValue } from "@terno/store";
@@ -63,6 +63,16 @@ export function timeOfKey(key: string): EventTimeValue | null {
   const local = `${date}T${m[4]}:${m[5]}:${m[6]}`;
   if (parseLocal(local) === null) return null;
   return m[7] ? { kind: "zoned", local, zone: "UTC" } : { kind: "floating", local };
+}
+
+export function anchorRepeat(start: EventTimeValue, end: EventTimeValue, repeat: CalendarRepeat) {
+  const day = (t: EventTimeValue) => parseDate(t.kind === "date" ? t.date : t.local.slice(0, 10))!;
+  const offset = firstRepeatDay(day(start), repeat) - day(start);
+  const shift = (t: EventTimeValue): EventTimeValue => {
+    const date = formatDate(day(t) + offset);
+    return t.kind === "date" ? { ...t, date } : { ...t, local: date + t.local.slice(10) };
+  };
+  return offset ? { start: shift(start), end: shift(end) } : { start, end };
 }
 
 const DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;

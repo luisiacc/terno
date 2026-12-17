@@ -367,11 +367,6 @@ export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapt
   };
 }
 
-/**
- * One of Google's events as Google answered a write (remote.ts's push): written over what's stored of it, as a sync
- * would write it, a series' changed occurrences kept. `uid`: the family it belongs to here (an occurrence's series, or
- * an event made here whose UID Google renamed). The caller runs it inside `host.write`.
- */
 /** The reminders of Google's copy as a row keeps them (`googleAlerts`), the baseline a later change is compared with. */
 export function googleAlertsOf(cal: CalendarRecord, g: GoogleEvent) {
   const e = eventFromGoogle(g, { calendarId: String(cal.id), calendarZone: cal.zone ?? "UTC", defaultReminders: syncOf(cal).defaultReminders ?? [] });
@@ -379,6 +374,11 @@ export function googleAlertsOf(cal: CalendarRecord, g: GoogleEvent) {
   return { googleAlerts: input?.detail?.alerts ?? [], googleEmailAlerts: e ? emailLeads(e) : [] };
 }
 
+/**
+ * One of Google's events as Google answered a write (remote.ts's push): written over what's stored of it, as a sync
+ * would write it, a series' changed occurrences kept. `uid`: the family it belongs to here (an occurrence's series, or
+ * an event made here whose UID Google renamed). The caller runs it inside `host.write`.
+ */
 export async function adoptGoogleEvent(host: GoogleSyncHost, cal: CalendarRecord, g: GoogleEvent, uid?: string): Promise<void> {
   const zone = cal.zone ?? "UTC";
   const e = eventFromGoogle(uid ? { ...g, iCalUID: uid } : g, { calendarId: String(cal.id), calendarZone: zone, defaultReminders: syncOf(cal).defaultReminders ?? [] });

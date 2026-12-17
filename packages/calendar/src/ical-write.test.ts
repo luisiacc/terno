@@ -50,7 +50,7 @@ describe("writing iCalendar", () => {
   });
 
   it("round-trips through its own reader: series, override, EXDATE, RDATE, all-day, floating, UTC, alerts, escaping", () => {
-    const series = event({ recurrence: { rrule: "FREQ=WEEKLY;BYDAY=WE;UNTIL=20270630T000000Z", rdates: [zoned("2027-03-12T09:30:00")], exdates: [zoned("2027-03-17T09:30:00")] } });
+    const series = event({ extra: { visibility: "private" }, recurrence: { rrule: "FREQ=WEEKLY;BYDAY=WE;UNTIL=20270630T000000Z", rdates: [zoned("2027-03-12T09:30:00")], exdates: [zoned("2027-03-17T09:30:00")] } });
     const moved = event({ id: "u-1@terno#20270324T083000Z", recurrenceId: zoned("2027-03-24T09:30:00"), start: zoned("2027-03-25T16:00:00"), end: zoned("2027-03-25T17:00:00"), title: "Design review (moved)", alerts: [] });
     const allDay = event({ id: "u-2", uid: "u-2", start: { kind: "date", date: "2027-04-01" }, end: { kind: "date", date: "2027-04-03" }, organizer: null, attendees: [], alerts: [{ action: "audio", minutesBefore: 1440 }], busy: false, location: null, description: null, status: "tentative" });
     const floating = event({ id: "u-3", uid: "u-3", start: { kind: "floating", local: "2027-05-01T07:00:00" }, end: { kind: "floating", local: "2027-05-01T07:30:00" }, organizer: null, attendees: [], alerts: [], title: "Run, then \\ coffee; maybe", location: null, description: "multi\nline\ntext" });

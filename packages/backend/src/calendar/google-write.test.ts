@@ -410,10 +410,13 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
 
   it("an event with guests is Google's to change: shown read-only and refused", async () => {
     const t = await setup();
-    t.google.add({ id: "e1", summary: "Board", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T10:00:00Z" }, organizer: { email: "sam@gmail.com", self: true }, attendees: [{ email: "sam@gmail.com", self: true, responseStatus: "accepted" }, { email: "kim@example.com", responseStatus: "needsAction" }] });
+    t.google.add({ id: "e1", summary: "Board", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T10:00:00Z" }, organizer: { email: "sam@gmail.com", self: true }, conferenceData: { entryPoints: [{ entryPointType: "video", uri: "https://meet.google.com/abc-defg-hij" }] }, attendees: [{ email: "sam@gmail.com", self: true, responseStatus: "accepted" }, { email: "kim@example.com", optional: true, responseStatus: "needsAction" }] });
     await t.sync();
     const id = (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) }))[0]!.eventId;
-    expect((await t.client.call("calendar.event", { id }))!.writable).toBe(false);
+    expect(await t.client.call("calendar.event", { id })).toMatchObject({
+      writable: false, meetLink: "https://meet.google.com/abc-defg-hij",
+      attendees: [{ answer: "accepted" }, { email: "kim@example.com", optional: true, answer: "needsAction" }],
+    });
     await expect(t.client.call("calendar.save", { id, draft: t.draft({ title: "x" }) })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(t.client.call("calendar.delete", { id })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(t.client.call("calendar.save", { draft: t.draft({ guests: [{ email: "kim@example.com", name: null }] }) })).rejects.toMatchObject({ code: "BAD_REQUEST" });

@@ -456,3 +456,15 @@ describe("actions on the occurrence under the pointer", () => {
     expect(instantOfTime(draft.end, zone)).toBe(day.endMs);
   });
 });
+
+it("keeps a role-only edit through the series scope question", async () => {
+  const guest = { email: "guest@example.org", name: null };
+  const event = view(7, { canInvite: true, attendees: [{ ...guest, answer: "accepted" }], rrule: "FREQ=WEEKLY", repeat: { freq: "weekly", interval: 1 } });
+  const f = fixture({ "calendar.event": () => event, "calendar.save": () => ({ event, undo: "u", occurrenceKey: "20270301T090000Z" }) });
+  await f.edit.openInstance({ eventId: 7, occurrenceKey: "20270301T090000Z", recurring: true });
+  f.edit.edit({ guests: [{ ...guest, optional: true }] });
+  await f.edit.saveEditing();
+  expect(f.editing.get().scopeAsk).toEqual({ action: "save" });
+  await f.edit.answerScope("all");
+  expect(f.calls.find(([m]) => m === "calendar.save")?.[1]).toMatchObject({ scope: "all", draft: { guests: [{ ...guest, optional: true }] } });
+});

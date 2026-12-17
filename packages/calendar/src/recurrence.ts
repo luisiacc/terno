@@ -5,9 +5,27 @@
 // cursor for the next slice (the backend's slicer), and the walk ends where the asked range ends, so a rule that never
 // matches (February 30) can't spin. Nothing here throws: a rule it can't read is a typed "unsupported" result.
 
+import type { CalendarRepeat } from "@terno/core";
 import { type CalendarEvent, type EventTime, type Instance, isLong } from "./model";
 import { DAY_MS, HOUR_MS, MINUTE_MS, type Weekday, civilOf, dayNumber, monthLength, parseDate, parseLocal, splitWall, weekdayOf, yearLength } from "./wall";
 import { type ZoneTimeline, zoneTimeline } from "./zone-time";
+
+/** DTSTART counts even when it doesn't match BYDAY. Anchor a newly chosen pattern on its first matching date. */
+export function firstRepeatDay(start: number, rule: CalendarRepeat): number {
+  if (rule.freq === "weekly" && rule.weekdays?.length) {
+    const first = weekdayOf(start);
+    return start + Math.min(...rule.weekdays.map((d) => (7 + d - first) % 7));
+  }
+  if (rule.freq === "monthly" && rule.monthly) {
+    const { week, weekday } = rule.monthly;
+    // Even a fifth weekday occurs within a year. Look at only that weekday.
+    for (let day = start + (7 + weekday - weekdayOf(start)) % 7; day < start + 366; day += 7) {
+      const d = civilOf(day);
+      if (week === -1 ? d.day + 7 > monthLength(d.year, d.month) : Math.ceil(d.day / 7) === week) return day;
+    }
+  }
+  return start;
+}
 
 export type Freq = "YEARLY" | "MONTHLY" | "WEEKLY" | "DAILY" | "HOURLY" | "MINUTELY";
 

@@ -33,6 +33,7 @@ function examples(index: number, { today, zone }: Clock): GoogleEvent[] {
     { summary: names[0], start: at(date, "16:00"), end: at(date, "16:45"), visibility: "private",
       recurrence: ["RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=2"], reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 30 }] } },
     { summary: names[1], start: at(date + 7, "12:00"), end: at(date + 7, "12:45"), attendees: guests, location: "Video call",
+      // i18n-ignore: English fixture content stored with the sample meeting.
       hangoutLink: "https://meet.google.com/dem-otst-abc", description: "Review the agenda together and agree on next steps.",
       reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 10 }, { method: "popup", minutes: 60 }, { method: "email", minutes: 1440 }] } },
     { summary: names[2], start: { date: formatDate(date + 14) }, end: { date: formatDate(date + 15) }, transparency: "transparent", visibility: "public" },
