@@ -26,6 +26,19 @@ function setup(scope?: () => readonly number[] | undefined) {
 }
 
 describe("the Calendar engine (plan 475)", () => {
+  it("opens a date directly in Day with one range read", async () => {
+    const t = setup();
+    t.engine.start();
+    await t.answer(0, STATE);
+    await t.answer(1, []);
+    const date = +new Date(2027, 2, 3);
+    t.engine.goTo(date, "day");
+    expect(t.shown()).toMatchObject({ anchor: date, view: "day" });
+    await t.answer(2, STATE);
+    expect(t.calls).toHaveLength(4);
+    expect(t.calls[3]?.params).toMatchObject({ fromMs: date, toMs: +new Date(2027, 2, 4) });
+  });
+
   it("a newer drop rolls back to the first save and a superseded refresh cannot undo either placement", async () => {
     const t = setup();
     t.engine.start();
