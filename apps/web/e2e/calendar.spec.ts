@@ -40,6 +40,23 @@ const shot = async (page: Page, name: string) => {
   await page.emulateMedia({ colorScheme: "light" });
 };
 
+async function holdCalendarRange(backend: unknown, run: (release: () => void) => Promise<void>) {
+  const service = (backend as { calendar: { range(...args: unknown[]): Promise<unknown> } }).calendar;
+  const original = service.range;
+  let release!: () => void;
+  const delay = new Promise<void>((resolve) => { release = resolve; });
+  service.range = async (...args) => {
+    await delay;
+    return original.apply(service, args);
+  };
+  try {
+    await run(release);
+  } finally {
+    release();
+    service.range = original;
+  }
+}
+
 test.describe("calendar", () => {
   test("off by default; on in Settings; Mail or Calendar keeps Mail's place; an event made, shown in every view, deleted and undone", async ({ app: page, server }) => {
     const surface = page.getByTestId("calendar-surface");
@@ -365,7 +382,11 @@ test.describe("calendar", () => {
       await page.keyboard.press("ControlOrMeta+k");
       await page.getByTestId("palette-calendar-ask").click();
       await page.getByTestId("calendar-ask-free").click();
-      await page.getByTestId("palette-free-0").click();
+      const free = page.getByTestId("palette-free-0");
+      const day = (await free.innerText()).slice(0, 3);
+      const weekday = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].find((name) => name.startsWith(day))!;
+      await page.getByTestId("palette-input").fill(weekday);
+      await free.click();
       await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
       await page.keyboard.press("w");
@@ -393,7 +414,21 @@ test.describe("calendar", () => {
       await axeBothModes(page, "[role=dialog]");
       // a search narrows the rows: "All of these" goes, and Enter puts in only the one found (Astra's review #3)
       await expect(page.getByTestId("palette-free-all")).toBeVisible();
-      const second = (await page.getByTestId("palette-free-1").innerText()).trim();
+      const secondSlot = page.getByTestId("palette-free-1");
+      const second = (await secondSlot.innerText()).trim();
+      await secondSlot.hover();
+      await expect(secondSlot).toHaveAttribute("aria-selected", "true");
+      await holdCalendarRange(server.backend, async (release) => {
+        const [cal] = (await server.backend.server.invoke("calendar.state", {}, { clientId: "setup", origin: "dev" })).calendars;
+        await server.backend.calendar.updateCalendar(cal!.id, { name: "Test calendar" });
+        const list = page.locator("[data-slot=command-list]");
+        await expect(list).toHaveAttribute("aria-busy", "true");
+        await page.keyboard.press("Enter");
+        await expect(secondSlot).toHaveAttribute("aria-selected", "true");
+        release();
+        await expect(list).not.toHaveAttribute("aria-busy", "true");
+        await expect(secondSlot).toHaveAttribute("aria-selected", "true");
+      });
       await page.getByTestId("palette-input").fill(text);
       await expect(page.getByTestId("palette-free-all")).toHaveCount(0);
       await expect(page.getByRole("option", { selected: true })).toHaveText(text);
@@ -414,6 +449,21 @@ test.describe("calendar", () => {
       await expect(surface).toHaveCount(0);
       await expect(page.getByTestId("surface-switch")).toHaveCount(0);
       expect(await selectedId(page)).toBe(opened);
+    });
+
+    await scenario("disabling Calendar elsewhere dismisses both Calendar palette pages", async () => {
+      const enable = (calendarEnabled: boolean) => server.backend.server.invoke("settings.update", { calendarEnabled }, { clientId: "setup", origin: "dev" });
+      for (const free of [false, true]) {
+        server.backend.server.emit("settings", await enable(true));
+        await expect(page.getByTestId("surface-switch").filter({ visible: true })).toBeVisible();
+        await page.keyboard.press("Meta+2");
+        await page.getByTestId("calendar-open-ask").click();
+        if (free) await page.getByTestId("calendar-ask-free").click();
+        await expect(page.getByTestId("palette-input")).toBeFocused();
+        server.backend.server.emit("settings", await enable(false));
+        await expect(page.getByTestId("palette-input")).toHaveCount(0);
+        await expect(surface).toHaveCount(0);
+      }
     });
   });
 });
@@ -457,6 +507,14 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   const askLabel = page.getByTestId("calendar-open-ask-label");
   expect(await askLabel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await shot(page, "footer-es");
+  await page.getByTestId("calendar-open-ask").click();
+  await expect(page.getByRole("dialog", { name: "Consultar agenda" })).toHaveAccessibleDescription("Busca un evento por nombre, día o lugar…");
+  await page.getByTestId("calendar-ask-free").click();
+  await expect(page.getByTestId("palette-input")).toHaveAccessibleName("Busca un día o una hora…");
+  await page.getByTestId("palette-input").fill("lunes");
+  await expect(page.getByRole("option", { name: /lun/ }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   expect(await selected.locator("span.truncate").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const font = await page.addStyleTag({ content: "[data-testid=surface-switch] button { font-family: Menlo, monospace }" });
   await check("Calendario");
@@ -1474,7 +1532,10 @@ test.describe("Google Calendar demo", () => {
       await ask.click();
       await expect(input).toBeFocused();
       await expect(page.getByTestId("palette-page")).toHaveText("Ask your calendar");
+      await expect(input).toHaveAccessibleName("Find an event by name, day or location…");
+      await expect(page.getByRole("dialog", { name: "Ask your calendar" })).toHaveAccessibleDescription("Find an event by name, day or location…");
       await shot(page, "footer-ask");
+      await axeBothModes(page, "[role=dialog]");
       await page.getByTestId("calendar-ask-free").click();
       await expect(page.getByTestId("palette-free-0").or(page.getByTestId("palette-free-none"))).toBeVisible();
       await expect(page.getByTestId("palette-free-all")).toHaveCount(0);
@@ -1488,11 +1549,19 @@ test.describe("Google Calendar demo", () => {
       await input.fill("Prototype testing");
       await expect(page.getByText("No matching events in these dates.")).toBeVisible();
       await expect(page.getByTestId("palette-search-row")).toHaveCount(0);
-      await input.fill("team offsite");
-      await expect(found).toHaveCount(1);
-      await input.press("Enter");
+      await input.press("Escape");
+      await holdCalendarRange(server.backend, async (release) => {
+        await page.getByTestId("calendar-view-month").click();
+        await ask.click();
+        await input.fill("team offsite");
+        await expect(page.getByText("Reading your calendar…")).toBeVisible();
+        release();
+        await expect(found.first()).toHaveAttribute("aria-selected", "true");
+        await input.press("Enter");
+      });
       await expect(page.getByTestId("calendar-detail-title")).toHaveText("Team offsite");
       await page.getByTestId("calendar-inspector-close").click();
+      await page.getByTestId("calendar-view-week").click();
       await projects.click();
       await expect(projectEvent).toBeVisible();
     });

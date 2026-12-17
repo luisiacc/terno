@@ -38,7 +38,7 @@ import { CalendarAnswers } from "~/calendar/answers";
 import { calendar, calendarCommands } from "~/calendar/state";
 import { addItemToCalendar, calendarItemOf, canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
 import { insertFreeTimes, useFreeTimes } from "~/calendar/free-times";
-import { freeTimeText } from "@terno/client/calendar/format";
+import { freeTimeText, weekdayLong } from "@terno/client/calendar/format";
 import { setSurface } from "~/lib/surface";
 import { openSettings } from "~/lib/settings-place";
 import { openFeedback } from "~/state/feedback";
@@ -393,7 +393,7 @@ export function CommandPalette() {
   const entry = usePalettePage((s) => s.entry);
   // plan 475 §6.3: read each time the page opens
   const calendarFree = inCalendar && page === "calendarFree";
-  const calendarPage = calendarFree || page === "calendarAsk";
+  const calendarPage = page === "calendarFree" || page === "calendarAsk";
   const freeTimes = useFreeTimes(calendarFree || (open && page === "freeTimes"));
   const setPage = setPalettePage;
   // every opening starts with nothing typed, however it was closed (⌘K closes from the keyboard handler); a page switch too (⌘; on a page)
@@ -435,6 +435,10 @@ export function CommandPalette() {
     reset();
     returnPaletteFocus();
   };
+  // Another window can disable Calendar while these pages are open.
+  useLayoutEffect(() => {
+    if (open && calendarPage && !inCalendar) close();
+  }, [open, calendarPage, inCalendar]);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // the owner: whatever was done in the palette, coming back to a page puts the keys in its field. Ask's pages bring their
@@ -477,6 +481,7 @@ export function CommandPalette() {
   // a reply chosen here puts focus in its draft itself: handed back on closing, focus would cancel it (converting the open draft)
   const tookFocus = useRef(false);
   const select = (c: PaletteCommand) => {
+    if (c.group === "freeTimes" && freeTimes?.kind === "free" && freeTimes.refreshing) return;
     if (c.page) return goTo(c.page);
     noteUse(c.id);
     tookFocus.current = !!c.takesFocus;
@@ -505,7 +510,11 @@ export function CommandPalette() {
       const all = freeTimes.slots;
       // (only over the whole list: a search narrows the rows, and "all" would still be every one: Astra's review #3)
       if (!calendarFree && all.length > 1 && !value.trim()) add({ id: "free.all", group: "freeTimes", label: t("palette.freeTimes.all"), search: `${t("palette.freeTimes.all")} ${all.map(freeTimeText).join(" ")}`, icon: <CalendarDays />, testId: "palette-free-all", draft: true, run: insert(all) });
-      all.forEach((slot, i) => add({ id: `free:${slot.startMs}`, group: "freeTimes", label: freeTimeText(slot), icon: <CalendarDays />, testId: `palette-free-${i}`, draft: !calendarFree, run: calendarFree ? () => calendar.goTo(slot.startMs, "day") : insert([slot]) }));
+      all.forEach((slot, i) => add({
+        id: `free:${slot.startMs}`, group: "freeTimes", label: freeTimeText(slot), keywords: [weekdayLong(slot.startMs)],
+        icon: <CalendarDays />, testId: `palette-free-${i}`, draft: !calendarFree,
+        run: calendarFree ? () => calendar.goTo(slot.startMs, "day") : insert([slot]),
+      }));
     }
   }
   if (open && !calendarPage) {
@@ -922,10 +931,16 @@ export function CommandPalette() {
     { keys: ["enter"], label: t("ui.command.select") },
     { keys: ["escape"], label: escTo === "root" ? t("ask.allCommands") : pageName[escTo] },
   ];
-  const placeholder = page === "root" ? t("palette.placeholder") : page === "remind" ? t("palette.remindPlaceholder") : page === "snippets" ? t("palette.snippetsPlaceholder") : page === "calendarAsk" ? t("calendar.ask.placeholder") : page === "freeTimes" || calendarFree ? t("palette.freeTimesPlaceholder") : t("category.picker.placeholder");
+  const calendarPrompt = page === "calendarAsk" ? t("calendar.ask.placeholder") : page === "calendarFree" ? t("palette.freeTimesPlaceholder") : null;
+  const placeholder = calendarPrompt ?? (page === "root" ? t("palette.placeholder") : page === "remind" ? t("palette.remindPlaceholder") : page === "snippets" ? t("palette.snippetsPlaceholder") : page === "freeTimes" ? t("palette.freeTimesPlaceholder") : t("category.picker.placeholder"));
 
   return (
-    <CommandDialog open={open} onOpenChange={(o) => { if (!o) { close(); handBackKeysNow(); } }} finalFocus={() => { const own = tookFocus.current; tookFocus.current = false; return own ? false : paletteReturn(); }} title={page === "ask" ? t("ask.dialog.title") : page === "askHistory" ? t("palette.askHistory") : t("palette.title")} description={page === "ask" || page === "askHistory" ? t("ask.dialog.description") : t("palette.description")} hints={hints} className={page === "ask" || page === "askHistory" ? ASK_FITS : undefined}>
+    <CommandDialog open={open}
+      onOpenChange={(o) => { if (!o) { close(); handBackKeysNow(); } }}
+      finalFocus={() => { const own = tookFocus.current; tookFocus.current = false; return own ? false : paletteReturn(); }}
+      title={calendarPage ? pageName[page] : page === "ask" ? t("ask.dialog.title") : page === "askHistory" ? t("palette.askHistory") : t("palette.title")}
+      description={calendarPrompt ?? (askPage ? t("ask.dialog.description") : t("palette.description"))}
+      hints={hints} className={askPage ? ASK_FITS : undefined}>
       {/* CommandDialog (base-nova) doesn't provide the cmdk root itself */}
       <Command
         className="min-h-0"
@@ -985,7 +1000,7 @@ export function CommandPalette() {
           onValueChange={setValue}
           ref={inputRef}
           // plan 188: its name (cmdk labels it with nothing; the placeholder isn't one)
-          aria-label={t("palette.input")}
+          aria-label={calendarPrompt ?? t("palette.input")}
           data-testid="palette-input"
           addon={
             page !== "root" && (
@@ -1003,7 +1018,7 @@ export function CommandPalette() {
         />
         {/* plan 158: as tall as what it holds, up to its maximum: the field stays put, the footer follows the last row.
             Taller than the base list where the window has room, so the places under an open conversation's actions show */}
-        <CommandList ref={wholeRows} label={t("palette.results")} className="relative max-h-[min(30rem,55vh)] data-more:[mask-image:linear-gradient(to_top,transparent,black_0.375rem)]">
+        <CommandList ref={wholeRows} aria-busy={freeTimes?.kind === "free" && freeTimes.refreshing} label={t("palette.results")} className="relative max-h-[min(30rem,55vh)] data-more:[mask-image:linear-gradient(to_top,transparent,black_0.375rem)]">
           {/* a row offered below says it already: the root's search while typing, a page's create */}
           {page === "calendarAsk" && inCalendar && <CalendarAnswers query={query} onFree={() => goTo("calendarFree")} close={close} />}
           {page !== "calendarAsk" && !(page === "root" && query) && !create && <CommandEmpty>{t("palette.empty")}</CommandEmpty>}
