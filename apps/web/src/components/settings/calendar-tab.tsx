@@ -2,7 +2,7 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
-import type { Account, CalendarConnection, CalendarInfo, CalendarSyncInfo } from "@terno/core";
+import type { Account, CalendarConnection, CalendarSyncInfo } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -83,11 +83,11 @@ function HeldRow({ sync }: { sync: CalendarSyncInfo }) {
  * A calendar: its name (with its color), and under it the account it's in and where it's kept; Rename turns the name into
  * a field (Enter or leaving it saves, Esc puts it back), and the switch shows or hides it in Calendar.
  */
-function CalendarItem({ calendar: c, color, account }: { calendar: CalendarInfo; color: ReturnType<typeof calendarColor>; account: Account | null }) {
+function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalendar; color: ReturnType<typeof calendarColor>; account: Account | null }) {
   const [renaming, setRenaming] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
   const where = c.simulated ? t("calendar.demo.name") : c.source === "google" ? t("calendar.provider.google") : c.source === "graph" ? t("calendar.provider.outlook") : t("settings.calendar.keptHere");
-  const hint = [account && account.email !== c.name ? account.email : null, where].filter(Boolean).join(" · ");
+  const hint = [account && account.email !== c.name ? account.email : null, where, !c.writable && t("calendar.readOnly")].filter(Boolean).join(" · ");
   const done = () => {
     setRenaming(false);
     requestAnimationFrame(() => renameButton.current?.focus());
@@ -111,18 +111,18 @@ function CalendarItem({ calendar: c, color, account }: { calendar: CalendarInfo;
       />
     </span>
   ) : (
-    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={color} /><span className="truncate">{c.name}</span></span>
+    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={color} /><span className="truncate" title={c.label}>{c.primary ? c.name : c.rowName}</span></span>
   );
   return (
     <SettingsRow find={false} label={label} hint={<span className="pl-4">{hint}</span>} testId={`calendar-item-${c.id}`}>
       {(a) => (
         <>
           {c.writable && !renaming && (
-            <Button ref={renameButton} size="sm" variant="ghost" onClick={() => setRenaming(true)} aria-label={t("settings.calendar.renameNamed", { name: c.name })} data-testid={`calendar-rename-${c.id}`}>
+            <Button ref={renameButton} size="sm" variant="ghost" onClick={() => setRenaming(true)} aria-label={t("settings.calendar.renameNamed", { name: c.label })} data-testid={`calendar-rename-${c.id}`}>
               {t("settings.calendar.rename")}
             </Button>
           )}
-          <Switch {...a} aria-label={t("settings.calendar.show", { name: c.name })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
+          <Switch {...a} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
         </>
       )}
     </SettingsRow>
@@ -157,7 +157,7 @@ function ImportRow({ calendars }: { calendars: readonly DisplayCalendar[] }) {
           <input ref={input} type="file" accept=".ics,text/calendar" hidden onChange={(e) => void pick(e.target.files?.[0])} data-testid="calendar-import-file" />
           {calendars.length > 1 && (
             <Select value={target.id} onValueChange={(v) => setPicked(Number(v))} items={calendars.map((c) => ({ value: c.id, label: c.label }))}>
-              <SelectTrigger size="sm" className="w-44" aria-label={t("settings.calendar.importInto")} data-testid="calendar-import-target"><SelectValue /></SelectTrigger>
+              <SelectTrigger size="sm" className="w-44" aria-label={t("settings.calendar.importInto")} data-testid="calendar-import-target" title={target.label}><SelectValue /></SelectTrigger>
               <CalendarOptions calendars={calendars} />
             </Select>
           )}
