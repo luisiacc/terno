@@ -246,11 +246,12 @@ it("upgrades a four-calendar demo once, even after an interrupted upgrade and a 
   const clock = await b.store.settings.get<{ today: number; zone: string }>(key, { today: 0, zone: "" });
   await b.store.settings.set(key, { today: clock.today, zone: clock.zone, complete: true });
   await b.store.settings.set("app", { calendarEnabled: false });
+  await b.store.accounts.remove((await b.store.accounts.list()).find((a) => a.displayName === "Personal")!.id);
   const upgraded = await reopen();
   vi.spyOn(upgraded, "now").mockReturnValue(now + 35 * 86400000);
   await seedDemoCalendar(upgraded);
   await upgraded.store.settings.set("app", { calendarEnabled: true });
-  expect((await upgraded.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(3);
+  expect((await upgraded.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(2);
   const create = upgraded.store.calendar.createCalendar.bind(upgraded.store.calendar);
   const fail = vi.spyOn(upgraded.store.calendar, "createCalendar").mockImplementation(async (input) => {
     if (input.access === "reader") throw new Error("interrupted");
@@ -260,7 +261,9 @@ it("upgrades a four-calendar demo once, even after an interrupted upgrade and a 
   fail.mockRestore();
   await seedDemoCalendar(upgraded);
   const calendars = (await upgraded.calendar.state()).calendars;
-  expect(calendars).toHaveLength(6);
+  expect(calendars.filter((c) => c.simulated)).toHaveLength(4);
+  const studio = calendars.find((c) => c.name === "Acme Studio")!;
+  expect(calendars.filter((c) => c.accountId === studio.accountId && c.simulated)).toHaveLength(3);
   const project = calendars.find((c) => c.name === "Projects")!;
   const team = calendars.find((c) => c.shared)!;
   const events = await month(upgraded);
@@ -273,4 +276,30 @@ it("upgrades a four-calendar demo once, even after an interrupted upgrade and a 
   await seedDemoCalendar(next);
   expect((await next.calendar.state()).calendars.find((c) => c.id === team.id)).toMatchObject({ visible: false, writable: false, simulated: true });
   expect((await month(next)).filter((e) => e.calendarId === project.id)).toHaveLength(3);
+});
+
+it("keeps both secondary calendars in the simulated studio after another account is removed", async () => {
+  const { b, reopen } = await profile();
+  await seedDemoCalendar(b);
+  const accounts = await b.store.accounts.list();
+  const studio = accounts.find((a) => a.displayName === "Acme Studio")!;
+  await b.store.accounts.remove(accounts.find((a) => a.displayName === "Personal")!.id);
+  const next = await reopen();
+  await seedDemoCalendar(next);
+  const calendars = (await next.calendar.state()).calendars;
+  expect(calendars.filter((c) => c.accountId === studio.id && c.simulated)).toHaveLength(3);
+});
+
+it("leaves a disabled legacy profile's IMAP calendars local until Google samples are actually seeded", async () => {
+  const { b } = await profile();
+  await b.store.settings.set("app", { calendarEnabled: true });
+  await b.calendar.settingsChanged();
+  await b.store.settings.set("demo.calendar", 2);
+  await b.store.settings.set("app", { calendarEnabled: false });
+  await seedDemoCalendar(b);
+  await b.store.settings.set("app", { calendarEnabled: true });
+  const { calendars } = await b.calendar.state();
+  expect(calendars.find((c) => c.name === "Freelance")).toMatchObject({ source: "local" });
+  await seedDemoCalendar(b);
+  expect((await b.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(5);
 });

@@ -79,9 +79,15 @@ export async function seedGoogleExamples(b: BackendCore, accounts: readonly Acco
   const { calendar, store } = b;
   const saved = await store.settings.get<Run | null>(KEY, null);
   const upgrade = !saved?.grouped && await readCalendarEnabled(store);
+  if (!saved && !upgrade) return;
   const now = new Date(b.now());
   const clock = saved ?? anchor ?? { today: dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate()), zone: deviceZone() };
-  const group = accounts.filter((a) => !a.email.endsWith("@icloud.com")).sort((a, b) => a.id - b.id).slice(0, 3);
+  // A removed or renamed account must not shift the others into its sample set. The two editions use different work addresses.
+  const group = [
+    accounts.find((a) => a.email === "luis.cordero@gmail.com"),
+    accounts.find((a) => a.email === "luis@acme.example" || a.email === "luis@acme.studio"),
+    accounts.find((a) => a.email === "hola@luiscordero.dev" || a.email === "hola@luiscordero.example"),
+  ];
   const calendars = await store.calendar.calendars();
   let position = calendars.length;
   const ids: number[] = [];
@@ -104,7 +110,7 @@ export async function seedGoogleExamples(b: BackendCore, accounts: readonly Acco
     if (seed) await addSamples(b, cal.id, index, clock);
   }
 
-  for (const [index, a] of group.entries()) await register(a, index, a.displayName || a.email);
+  for (const [index, a] of group.entries()) if (a) await register(a, index, a.displayName || a.email);
   const studio = group[1];
   if (studio) {
     await register(studio, "projects", "Projects", "violet");
