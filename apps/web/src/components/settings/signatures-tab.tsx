@@ -63,7 +63,7 @@ function ImportOption({ source, grouped, onChoose }: { source: ImportSource; gro
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <bdi dir="ltr">{source.email}</bdi>
-        {via && <span className="block font-normal text-muted-foreground"> {via}</span>}
+        {via && <span className="block text-xs font-normal text-muted-foreground"> {via}</span>}
       </span>
     </DropdownMenuItem>
   );
@@ -133,7 +133,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
         <Download /> {label}
         <ChevronDown aria-hidden className="transition-transform duration-fast in-aria-expanded:rotate-180" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" aria-label={label} className="w-max min-w-[min(14rem,var(--available-width))] max-w-[min(28rem,var(--available-width))]">
+      <DropdownMenuContent align="start" aria-label={label} className="w-max min-w-[min(14rem,var(--available-width))] max-w-[min(28rem,var(--available-width))] dark:shadow-popover dark:ring-1 dark:ring-foreground/20">
         {Array.from(groups, ([id, choices], index) => {
           const owner = labels.get(id)!;
           return (
@@ -141,7 +141,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
               {grouped && index > 0 && <DropdownMenuSeparator />}
               <DropdownMenuGroup className="shrink-0">
                 {grouped && (
-                  <DropdownMenuLabel className="h-auto min-h-7 gap-2 py-1 text-xs">
+                  <DropdownMenuLabel className="h-auto min-h-7 gap-2 py-1 text-xs font-semibold">
                     <span className="flex w-3 shrink-0 justify-center"><AccountMark color={owner.color} /></span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">{owner.text}</span>
                   </DropdownMenuLabel>
@@ -156,6 +156,26 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
   );
 }
 
+function SignatureActions({ hasSignatures }: { hasSignatures: boolean }) {
+  const [said, setSaid] = useState<{ text: string; error: boolean } | null>(null);
+  return (
+    <>
+      <div className="flex flex-wrap gap-x-4 text-foreground">
+        <Button variant="ghost" size="sm" className="-mr-2 -ml-3" data-testid="settings-signature-new" onClick={() => openSignatureEditor(newSignatureId(), true)}>
+          <Plus /> {t("signatures.new")}
+        </Button>
+        <ImportButton onSaid={setSaid} />
+      </div>
+      {said && (
+        <p role={said.error ? "alert" : "status"} className={cn("mt-1.5 [overflow-wrap:anywhere]", said.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="settings-signature-import-said">
+          {said.text}
+        </p>
+      )}
+      {hasSignatures && <p className="mt-1.5">{t("signatures.footer")}</p>}
+    </>
+  );
+}
+
 /** Settings → Signatures: every signature, edited in place (the list gives way to the editor), deleted with Undo. */
 export function SignaturesTab() {
   const list = useSignatures((s) => s.list);
@@ -163,12 +183,11 @@ export function SignaturesTab() {
   // a new one whose first save failed stays here, to open and save again
   const unsaved = useUnsaved();
   const notStored = Object.entries(unsaved).filter(([id]) => list && !list.some((s) => s.id === id));
-  const [said, setSaid] = useState<{ text: string; error: boolean } | null>(null);
   useEffect(loadSignatures, []);
   if (editor.editing) return <SignatureEditor key={editor.editing} id={editor.editing} fresh={editor.fresh} />;
   return (
     <div data-testid="signatures-tab">
-      <SettingsGroup find="signatures.list" title={t("signatures.yours")} footer={list?.length ? t("signatures.footer") : undefined}>
+      <SettingsGroup find="signatures.list" title={t("signatures.yours")} footer={<SignatureActions hasSignatures={!!list?.length} />}>
         {list?.map((s) => <SignatureRow key={s.id} signature={s} />)}
         {notStored.map(([id, f]) => (
           <div key={id} className="flex min-h-11 items-center gap-3 py-2" data-testid="settings-signature-unsaved">
@@ -198,17 +217,6 @@ export function SignaturesTab() {
           </div>
         )}
         {list?.length === 0 && !editor.deleted && !notStored.length && <p className="py-3 text-sm text-muted-foreground" data-testid="signatures-empty">{t("signatures.empty")}</p>}
-        <div className="flex flex-wrap gap-x-4 py-1.5">
-          <Button variant="ghost" size="sm" className="-mx-2" data-testid="settings-signature-new" onClick={() => openSignatureEditor(newSignatureId(), true)}>
-            <Plus /> {t("signatures.new")}
-          </Button>
-          <ImportButton onSaid={setSaid} />
-        </div>
-        {said && (
-          <p role={said.error ? "alert" : "status"} className={cn("py-2 text-xs [overflow-wrap:anywhere]", said.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="settings-signature-import-said">
-            {said.text}
-          </p>
-        )}
       </SettingsGroup>
     </div>
   );

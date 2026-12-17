@@ -153,6 +153,9 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   });
 
   if (checkImport) await scenario("an empty shared source names the chosen mailbox", async () => {
+    // Both actions create new entries, even with one existing signature in the list.
+    await expect(page.getByTestId("settings-signature")).toHaveCount(1);
+    await expect(page.getByTestId("signatures-tab").locator(".card-group button").filter({ hasText: /New signature|Import from Gmail/ })).toHaveCount(0);
     await trigger.click();
     await items.nth(1).click();
     await expect(page.getByTestId("settings-signature-import-said")).toContainText(support.email + " in " + personal!.email);
