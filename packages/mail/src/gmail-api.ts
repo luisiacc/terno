@@ -3,7 +3,7 @@ import { gmailSendBody } from "./outgoing-wire";
 import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 import { LEAVE_FOLDER, MOVE_TO_FOLDER, type IncomingMessage, type LeaveFolderPayload, type MoveToFolderPayload, type ProviderFolder } from "@terno/store";
-import { type SendAs, CATEGORY_ACTIONS, CATEGORY_LABELS, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, JOIN_HEADER, decodeEncodedWords, isJoinEnvelope, isValidEmail, parseAddressHeader } from "@terno/core";
+import { sameSender, validSenderAddress, type SendAs, CATEGORY_ACTIONS, CATEGORY_LABELS, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, JOIN_HEADER, decodeEncodedWords, isJoinEnvelope, isValidEmail, parseAddressHeader } from "@terno/core";
 import { createGmailJoinMailbox } from "./gmail-join";
 import { oneHeader, parseRaw, type ParsedMessage } from "./mime";
 import { cancelResponse, readResponseText, ResponseBodyLimitError, untilAborted } from "./http-body";
@@ -187,7 +187,6 @@ export const LABELS_BYTES = (FOLDERS_PER_ACCOUNT_MAX + 100) * (FOLDER_NAME_MAX *
 
 // Ask only for identity fields, never signatures or SMTP configuration (plan 487).
 const IDENTITIES = "/settings/sendAs?fields=sendAs(sendAsEmail,displayName,isPrimary,isDefault,replyToAddress,verificationStatus)";
-const addressOk = (value: unknown): value is string => typeof value === "string" && value.length <= 320 && !/[\s\p{Cc}]/u.test(value) && isValidEmail(value);
 
 export function gmailAliases(raw: unknown, primary: string): SendAs[] {
   if (!isRecord(raw) || !Array.isArray(raw.sendAs) || raw.sendAs.length > 100) throw invalidResponse();
@@ -196,7 +195,7 @@ export function gmailAliases(raw: unknown, primary: string): SendAs[] {
   let owner = false;
   let defaults = 0;
   for (const item of raw.sendAs) {
-    if (!isRecord(item) || !addressOk(item.sendAsEmail)) throw invalidResponse();
+    if (!isRecord(item) || !validSenderAddress(item.sendAsEmail)) throw invalidResponse();
     if (item.isPrimary !== undefined && typeof item.isPrimary !== "boolean") throw invalidResponse();
     if (item.isDefault !== undefined && typeof item.isDefault !== "boolean") throw invalidResponse();
     if (item.isDefault && ++defaults > 1) throw invalidResponse();
@@ -209,10 +208,14 @@ export function gmailAliases(raw: unknown, primary: string): SendAs[] {
       owner = true;
       continue;
     }
-    if (item.verificationStatus === "pending" || item.verificationStatus === "verificationStatusUnspecified") continue;
+    if (item.verificationStatus === "pending" || item.verificationStatus === "verificationStatusUnspecified") {
+      if (item.isDefault) throw invalidResponse();
+      continue;
+    }
+    if (item.displayName !== undefined && typeof item.displayName !== "string") throw invalidResponse();
     if (item.verificationStatus !== "accepted") throw invalidResponse();
     const replyTo = item.replyToAddress;
-    if (replyTo !== undefined && replyTo !== "" && !addressOk(replyTo)) throw invalidResponse();
+    if (replyTo !== undefined && replyTo !== "" && !validSenderAddress(replyTo)) throw invalidResponse();
     const name = typeof item.displayName === "string" ? item.displayName.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 200) : "";
     aliases.push({ email, name, isDefault: item.isDefault === true, ...(replyTo && { replyTo }) });
   }
@@ -609,13 +612,15 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
     void readResponseText(response, 65_536, deadline.signal).catch(() => "").finally(() => deadline.done());
   }
 
-  async function api<T>(path: string, init: RequestInit & { ambiguousOnFailure?: boolean; responseMode?: "json" | "void" | "incoming" | "original"; incomingId?: string; readReset?: AbortSignal; preparationSignal?: AbortSignal; httpContext?: HttpRequestContext; requestRun?: RequestRun; proofToken?: string; requestGeneration?: number; admission?: MailAdmission; prepaid?: boolean; beforeSubmission?: () => Promise<void> } = {}, retried = false): Promise<T> {
-    const { ambiguousOnFailure, responseMode = "json", incomingId, readReset, preparationSignal, httpContext, requestRun, proofToken, requestGeneration, admission, prepaid, beforeSubmission, ...request } = init;
+  async function api<T>(path: string, init: RequestInit & { ambiguousOnFailure?: boolean; responseMode?: "json" | "void" | "incoming" | "original"; incomingId?: string; readReset?: AbortSignal; preparationSignal?: AbortSignal; httpContext?: HttpRequestContext; requestRun?: RequestRun; proofToken?: string; requestGeneration?: number; admission?: MailAdmission; prepaid?: boolean; checkSender?: () => Promise<void>; beforeSubmission?: () => Promise<void> } = {}, retried = false): Promise<T> {
+    const { ambiguousOnFailure, responseMode = "json", incomingId, readReset, preparationSignal, httpContext, requestRun, proofToken, requestGeneration, admission, prepaid, checkSender, beforeSubmission, ...request } = init;
     // a path under the Gmail API (plan 258: nothing else goes through here since Photos from Google left)
     const context = httpContext ?? { endpoint: "gmail-api", purpose: "mail" } as const;
     ctx.requests?.check(context, admission);
     const generation = requestGeneration ?? ctx.requests?.generation();
     preparationSignal?.throwIfAborted();
+    // The lookup can renew the grant. Take the POST's token afterwards, including on its one retry.
+    if (checkSender) await checkSender();
     const token = proofToken ?? (preparationSignal ? await untilAborted(tokens.get(requestRun, admission), preparationSignal) : await tokens.get(requestRun, admission));
     let profile: unknown;
     if (ctx.requests && !proofToken) {
@@ -1841,12 +1846,16 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
           ambiguousOnFailure: true,
           // the last moment's check, as SMTP's and Graph's sends make it (plan 321 §5: a forward's home, a sign-in), made
           // right before each POST: after the token, and again before a 401's retry
-          beforeSubmission: payload.from && ctx.account.email && payload.from.email.toLowerCase() !== ctx.account.email.toLowerCase() ? async () => {
+          beforeSubmission: op.beforeSubmission,
+          checkSender: payload.from && ctx.account.email && !sameSender(payload.from.email, ctx.account.email) ? async () => {
             const list = gmailAliases(await api(IDENTITIES, { admission: "send", requestRun: op.requestRun }), ctx.account.email);
-            const alias = list.find((a) => a.email.toLowerCase() === payload.from.email.toLowerCase());
-            if (!alias || alias.replyTo !== payload.replyTo) throw new ProviderError(L("errors.gmail.sendAs"), false);
-            await op.beforeSubmission?.();
-          } : op.beforeSubmission,
+            const alias = list.find((a) => sameSender(a.email, payload.from.email));
+            if (!alias || !sameSender(alias.replyTo, payload.replyTo)) {
+              // The definitive refusal stands even if this device can't persist the new list.
+              await ctx.sendAsChanged?.(list).catch(() => {});
+              throw new ProviderError(L("errors.gmail.sendAs"), false);
+            }
+          } : undefined,
           admission: "send",
           requestRun: op.requestRun,
         });

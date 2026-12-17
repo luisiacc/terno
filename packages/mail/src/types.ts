@@ -233,6 +233,8 @@ export interface ProviderContext {
   requests?: AccountRequests;
   /** One result from the shared refresh, qualified to its issuing credentials. */
   tokenResult?(generation: number, error?: ProviderAuthError): void | Promise<void>;
+  /** A verified preflight response contradicted the sender on a queued Gmail message. */
+  sendAsChanged?(list: import("@terno/core").SendAs[]): Promise<void>;
   /**
    * Plan 184: the account's sign-in was refused by work no caller sees fail (push, a Sent copy after SMTP
    * accepted). The backend marks the account as a thrown ProviderAuthError would; the provider keeps its own

@@ -1,4 +1,5 @@
 import type { TextKey } from "@terno/i18n";
+import { isValidEmail } from "./address";
 
 export type AccountId = number;
 export type ThreadId = number;
@@ -155,9 +156,34 @@ export function patchesAccountPrefs(patch: AccountPatch): boolean {
   return patch.defaultSender !== undefined || patch.sendAs !== undefined || patch.aliasSignature !== undefined || patch.senderName !== undefined || patch.signatureNew !== undefined || patch.signatureReply !== undefined || patch.dropLegacySignature !== undefined || patch.syncWindowDays !== undefined || patch.separateTabs !== undefined || patch.followups !== undefined || patch.ai !== undefined || patch.feed !== undefined || patch.unified !== undefined || patch.backfill !== undefined;
 }
 
+export const validSenderAddress = (v: unknown): v is string => typeof v === "string" && v.length <= 320 && !/[\s\p{Cc}]/u.test(v) && isValidEmail(v);
+
+/** Stored provider JSON isn't a typed object. Reject the whole list if it can't identify one sender unambiguously. */
+function cachedSendAs(list: AccountPrefs["sendAs"]): SendAs[] | undefined {
+  if (!Array.isArray(list) || list.length > 100) return;
+  const seen = new Set<string>();
+  let hasDefault = false;
+  for (const item of list) {
+    if (!item || !validSenderAddress(item.email) || typeof item.name !== "string" || item.name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(item.name) ||
+      typeof item.isDefault !== "boolean" || (item.replyTo !== undefined && !validSenderAddress(item.replyTo))) return;
+    const key = item.email.toLowerCase();
+    if (seen.has(key) || (hasDefault && item.isDefault)) return;
+    seen.add(key);
+    hasDefault ||= item.isDefault;
+  }
+  return list;
+}
+
+function cachedSignatures(list: AccountPrefs["aliasSignatures"]): AliasSignature[] | undefined {
+  if (!Array.isArray(list) || list.length > 200) return;
+  return list.filter((s) => s && validSenderAddress(s.email) && (s.mode === "new" || s.mode === "reply") && (s.id === null || typeof s.id === "string"));
+}
+
 /** An account's preferences as the renderer sees them, from its stored config. */
 export function accountPrefs(config: AccountPrefs, displayName: string): Pick<Account, "defaultSender" | "sendAs" | "aliasSignatures" | "senderName" | "signatureNew" | "signatureReply" | "syncWindowDays" | "separateTabs" | "followups" | "ai" | "feed" | "unified" | "backfillSince"> {
-  return { ...(config.defaultSender && { defaultSender: config.defaultSender }), ...(config.sendAs && { sendAs: config.sendAs }), ...(config.aliasSignatures && { aliasSignatures: config.aliasSignatures }), senderName: config.senderName || displayName, signatureNew: config.signatureNew ?? null, signatureReply: config.signatureReply ?? null, syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
+  const sendAs = cachedSendAs(config.sendAs);
+  const aliasSignatures = cachedSignatures(config.aliasSignatures);
+  return { ...(validSenderAddress(config.defaultSender) && { defaultSender: config.defaultSender }), ...(sendAs && { sendAs }), ...(aliasSignatures && { aliasSignatures }), senderName: config.senderName || displayName, signatureNew: config.signatureNew ?? null, signatureReply: config.signatureReply ?? null, syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
 }
 
 /** Plan 238: the account's mail is in the all-accounts Inbox and its unread count (unless the user took it out). */
@@ -180,7 +206,7 @@ export function withAccountPrefs<T extends AccountPrefs>(config: T, patch: Accou
   else if (patch.defaultSender !== undefined) next.defaultSender = patch.defaultSender;
   if (patch.aliasSignature) {
     const choice = patch.aliasSignature;
-    const kept = (config.aliasSignatures ?? []).filter((s) => !sameSender(s.email, choice.email) || s.mode !== choice.mode);
+    const kept = (cachedSignatures(config.aliasSignatures) ?? []).filter((s) => !sameSender(s.email, choice.email) || s.mode !== choice.mode);
     if (choice.id) kept.push(choice);
     next.aliasSignatures = kept.slice(-200);
   }

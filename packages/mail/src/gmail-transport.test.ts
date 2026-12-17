@@ -104,12 +104,35 @@ const sendPayload: SendPayload = {
   references: [], inReplyTo: null, providerThreadId: "thread-original",
 };
 
+it.each([false, true])("plan 487: a token renewed by the alias lookup also signs the POST (retry: %s)", async (retry) => {
+  let version = 0;
+  let posts = 0;
+  const primary = { sendAsEmail: "me@example.test", isPrimary: true };
+  const alias = { sendAsEmail: sendPayload.from.email, verificationStatus: "accepted" };
+  const sent: string[] = [];
+  const ctx = { account: { id: 1, email: primary.sendAsEmail }, store: {}, fetch: async (url, init) => {
+    if (String(url).includes("/settings/sendAs?fields=")) {
+      if (version === Number(retry)) return new Response("", { status: 401 });
+      return Response.json({ sendAs: [primary, alias] });
+    }
+    sent.push(new Headers(init?.headers).get("authorization")!);
+    if (retry && !posts++) return new Response("", { status: 401 });
+    return Response.json({ id: "ok" });
+  } } as ProviderContext;
+  const p = createGmailApiProvider(ctx, { tokens: { get: async () => "test-" + version, invalidate() { version++; } }, buildRaw: buildRawPortable });
+  try {
+    await p.execute({ id: "send", kind: "send", target: {}, payload: sendPayload });
+    expect(sent).toEqual(retry ? ["Bearer test-0", "Bearer test-2"] : ["Bearer test-1"]);
+  } finally { await p.close(); }
+});
+
 it("plan 487: Gmail authorizes the alias again on a 401, before the submission fence, and never posts on revocation", async () => {
   const primary = { sendAsEmail: "me@example.test", isPrimary: true };
   const alias = { sendAsEmail: sendPayload.from.email, displayName: "Sender", verificationStatus: "accepted", replyToAddress: "desk@example.test", isDefault: true };
   let settings: unknown = { sendAs: [primary, alias, { sendAsEmail: "waiting@example.test", verificationStatus: "pending" }] };
   const order: string[] = [];
-  const ctx = { account: { id: 1, email: primary.sendAsEmail }, store: {}, fetch: async (url) => {
+  const sendAsChanged = vi.fn(async () => {});
+  const ctx = { account: { id: 1, email: primary.sendAsEmail }, store: {}, sendAsChanged, fetch: async (url) => {
     if (String(url).includes("/settings/sendAs?fields=")) {
       order.push("read");
       return Response.json(settings);
@@ -119,17 +142,22 @@ it("plan 487: Gmail authorizes the alias again on a 401, before the submission f
     return new Response("", { status: 401 });
   } } as ProviderContext;
   const p = createGmailApiProvider(ctx, { tokens: { get: async () => "synthetic", invalidate() {} }, buildRaw: buildRawPortable });
-  const payload = { ...sendPayload, replyTo: alias.replyToAddress };
+  const payload = { ...sendPayload, replyTo: alias.replyToAddress.toUpperCase() };
   const send = () => p.execute({ id: "send", kind: "send", target: {}, payload, beforeSubmission: async () => { order.push("check"); } });
   try {
     expect(await p.sendAs!(new AbortController().signal)).toEqual([{ ...sendPayload.from, isDefault: true, replyTo: alias.replyToAddress }]);
     await expect(send()).rejects.toMatchObject({ retryable: false, ambiguous: false });
     expect(order).toEqual(["read", "read", "check", "post", "read"]);
-    for (const raw of [{}, { sendAs: [alias] }, { sendAs: [{ ...primary, isDefault: true }, alias] }, { sendAs: [primary, { ...alias, isPrimary: "false" }] }, { sendAs: [primary, { ...alias, isDefault: 1 }] }, { sendAs: [primary, { ...alias, replyToAddress: "a@x.test\\r\\nBcc: evil@x.test" }] }]) {
+    expect(sendAsChanged).toHaveBeenCalledWith([]);
+    settings = { sendAs: [primary, { ...alias, replyToAddress: "new@brand.test" }] };
+    await expect(send()).rejects.toMatchObject({ retryable: false, ambiguous: false });
+    expect(sendAsChanged).toHaveBeenLastCalledWith([expect.objectContaining({ replyTo: "new@brand.test" })]);
+    for (const raw of [{}, { sendAs: [alias] }, { sendAs: [primary, { ...alias, verificationStatus: "pending" }] }, { sendAs: [primary, { ...alias, displayName: 123 }] }, { sendAs: [{ ...primary, isDefault: true }, alias] }, { sendAs: [primary, { ...alias, isPrimary: "false" }] }, { sendAs: [primary, { ...alias, isDefault: 1 }] }, { sendAs: [primary, { ...alias, replyToAddress: "a@x.test\\r\\nBcc: evil@x.test" }] }]) {
       settings = raw;
       await expect(send()).rejects.toMatchObject({ retryable: true, ambiguous: false });
     }
     expect(order.filter((s) => s === "post")).toHaveLength(1);
+    expect(sendAsChanged).toHaveBeenCalledTimes(2);
     const bare = { ...payload, from: { name: "", email: "alias@brand.test" }, messageId: "unique@brand.test" };
     for (const raw of [await buildRaw(bare), await buildRawPortable(bare)]) {
       expect((await parseRaw(raw)).from.email).toBe(bare.from.email);
@@ -138,7 +166,7 @@ it("plan 487: Gmail authorizes the alias again on a 401, before the submission f
     for (const raw of [await buildRaw(payload), await buildRawPortable(payload)]) {
       const parsed = await parseRaw(raw);
       expect(parsed.from).toEqual(payload.from);
-      expect(parsed.replyTo?.[0]?.email).toBe(payload.replyTo);
+      expect(parsed.replyTo?.[0]?.email).toBe(alias.replyToAddress);
     }
   } finally { await p.close(); }
 });

@@ -7,7 +7,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { sameSender, isAccountKind, isOAuthKind, hasRecipient, syncFacts, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
+import { sameSender, isAccountKind, isOAuthKind, hasRecipient, syncFacts, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type SendAs, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type SyncDetails, type Transport } from "@terno/core/rpc";
 import { hasKey, L } from "@terno/i18n";
@@ -3181,6 +3181,10 @@ export class BackendCore {
       const created = this.options.providers.create({
         yield: () => this.platform.yield(),
         requests,
+        sendAsChanged: async (sendAs) => {
+          if (life.provider !== provider) return;
+          await this.updateSendAs(life, provider, this.credentialsOf(accountId), Promise.resolve(sendAs));
+        },
         tokenResult: async (generation, error) => {
           if (!(error instanceof ProviderAuthError)) return;
           this.reportRefusal(error, status.refuse({ ...authority, generation }, error));
@@ -3230,7 +3234,7 @@ export class BackendCore {
         },
       });
       // plan 184: whichever method a refusal comes out of, the account says so before its caller hears of it
-      const provider = observeRefusals(created, {
+      const provider: MailProvider = observeRefusals(created, {
         generation: () => this.credentialsOf(accountId),
         refused: ({ error, generation, send }) => this.reportRefusal(error, this.refused(accountId, account.kind, life, generation, error, send)),
       });
@@ -4062,17 +4066,23 @@ export class BackendCore {
       const pending = this.identityReads.get(provider);
       if (pending) return pending;
       const signal = AbortSignal.any([life.abort.signal, AbortSignal.timeout(30_000)]);
-      const read = provider.sendAs(signal).then(async (sendAs) => {
-        const account = await this.accountRead(life, () => this.store.accounts.get(id));
-        signal.throwIfAborted();
-        if (credentials !== this.credentialsOf(id) || account?.kind !== "gmail") throw new RpcError("NOT_FOUND", L("errors.accountGone"));
-        if (JSON.stringify(account.sendAs ?? []) === JSON.stringify(sendAs)) return;
-        await this.accountWrite(life, () => this.store.accounts.update(id, { sendAs }));
-        await this.emitAccounts();
-      });
-      this.identityReads.set(provider, read);
-      try { await read; } finally { this.identityReads.delete(provider); }
+      await this.updateSendAs(life, provider, credentials, provider.sendAs(signal), signal);
     });
+  }
+
+  private async updateSendAs(life: AccountLifetime, provider: MailProvider, credentials: number, list: Promise<SendAs[]>, signal?: AbortSignal): Promise<void> {
+    const id = life.id;
+    const read: Promise<void> = list.then(async (sendAs) => {
+      const account = await this.accountRead(life, () => this.store.accounts.get(id));
+      signal?.throwIfAborted();
+      if (credentials !== this.credentialsOf(id) || account?.kind !== "gmail" || life.provider !== provider) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
+      // A newer, definitive send refusal supersedes any Settings read already in flight.
+      if (this.identityReads.get(provider) !== read || JSON.stringify(account.sendAs ?? []) === JSON.stringify(sendAs)) return;
+      await this.accountWrite(life, () => this.store.accounts.update(id, { sendAs }));
+      await this.emitAccounts();
+    });
+    this.identityReads.set(provider, read);
+    try { await read; } finally { if (this.identityReads.get(provider) === read) this.identityReads.delete(provider); }
   }
 
   async runForAccount<T>(accountId: number, change: (provider: MailProvider, account: { write<W>(work: () => Promise<W>): Promise<W>; check(): void }) => Promise<T>): Promise<T> {

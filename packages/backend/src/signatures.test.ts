@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bytesBase64, signatureImageCid, type Signature } from "@terno/core";
 import { createMemoryTransportPair, RpcClient, type RpcError } from "@terno/core/rpc";
-import type { MailProvider, ProviderRegistry, ProviderSignature } from "@terno/mail";
+import type { MailProvider, ProviderContext, ProviderRegistry, ProviderSignature } from "@terno/mail";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import type { IconRequest, IconResponse, IconTransport } from "./icons/transport";
@@ -21,15 +21,19 @@ const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
 
 function start(dir = mkdtempSync(join(tmpdir(), "terno-signatures-")), o: { sendAs?: ProviderSignature[]; identities?: MailProvider["sendAs"] } = {}) {
   const executed: string[] = [];
+  let context: ProviderContext;
   const registry: ProviderRegistry = {
-    create: (): MailProvider => ({
-      async verify() {},
-      async sync() {},
-      async execute(op) { executed.push(op.kind); },
-      async close() {},
-      ...(o.identities && { sendAs: o.identities }),
-      ...(o.sendAs ? { signatures: async () => o.sendAs! } : {}),
-    }),
+    create: (ctx): MailProvider => {
+      context = ctx;
+      return {
+        async verify() {},
+        async sync() {},
+        async execute(op) { executed.push(op.kind); },
+        async close() {},
+        ...(o.identities && { sendAs: o.identities }),
+        ...(o.sendAs ? { signatures: async () => o.sendAs! } : {}),
+      };
+    },
     async verifyImap() {},
     connectGmail: () => Promise.reject(new Error("no gmail here")),
   };
@@ -45,7 +49,7 @@ function start(dir = mkdtempSync(join(tmpdir(), "terno-signatures-")), o: { send
     await stop();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { backend, client, mcp, dir, stop, executed };
+  return { backend, client, mcp, dir, stop, executed, providerContext: () => context };
 }
 
 const imap = (email: string) => ({
@@ -76,6 +80,22 @@ describe("plan 351: signatures", () => {
       release();
       await refresh;
     }
+  });
+
+  it("a confirmed revocation supersedes a slow address refresh", async () => {
+    const alias = { email: "help@example.test", isDefault: true, name: "Desk" };
+    const started = Promise.withResolvers<void>();
+    const slow = Promise.withResolvers<typeof alias[]>();
+    const { backend, providerContext } = start(undefined, { identities: () => { started.resolve(); return slow.promise; } });
+    await backend.ready;
+    const { account: { id } } = await backend.store.accounts.create({ email: "work@example.test", kind: "gmail", displayName: "Work", color: "brown", now: NOW });
+    await backend.store.accounts.update(id, { sendAs: [alias] });
+    const read = backend.refreshSendAs(id);
+    await started.promise;
+    await providerContext().sendAsChanged!([]);
+    slow.resolve([alias]);
+    await read;
+    expect((await backend.store.accounts.get(id))?.sendAs).toEqual([]);
   });
 
   it("plan 487: refresh owns the verified list, preserves choices and blocks a revoked alias without deleting its draft", async () => {
