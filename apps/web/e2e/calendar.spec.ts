@@ -496,6 +496,8 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await aligned("month");
   await page.getByTestId("calendar-next").click();
   await expect(range).toHaveAttribute("data-moves", "1");
+  const anchor = page.locator('[data-testid="calendar-month-day"][data-selected]');
+  await expect(anchor.getByRole("button").first()).toHaveText("22");
   await page.keyboard.press("k");
   await page.keyboard.press("w");
   await aligned("week");
@@ -841,6 +843,8 @@ test("a dropped event stays at the preview position on every frame until the ran
     await page.mouse.move(x, box.y + box.height + 22, { steps: 3 });
     const resized = (await grid.getByTestId("calendar-ghost").boundingBox())!;
     expect(resized.height).toBe(box.height + 24);
+    await expect(grid.getByTestId("calendar-resize-time")).toHaveText("2:30 PM · 90 min");
+    await shot(page, "resize");
     await page.mouse.up();
     await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
     await expect(page.getByTestId("calendar-detail-title")).toHaveText("Weekly review");
