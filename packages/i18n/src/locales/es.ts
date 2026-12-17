@@ -338,6 +338,7 @@ const es = {
   "signatures.firstDefault": "Se usa en los mensajes nuevos y las respuestas de todas las cuentas. Cámbialo en Ajustes → Cuentas.",
   "signatures.import": "Importar de Gmail",
   "signatures.importFrom": "Importar de {email}",
+  "signatures.import.via": "Desde {email}",
   "signatures.import.hint": "Trae tu firma de Gmail y sus imágenes.",
   "signatures.import.name": "Gmail",
   "signatures.import.none": "Tu cuenta de Gmail no tiene firma.",

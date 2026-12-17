@@ -1,0 +1,118 @@
+import { join } from "node:path";
+import { axeBothModes, expect, freshStart, scenario, test } from "./fixtures";
+
+const dev = { clientId: "setup", origin: "dev" as const };
+const shots = process.env.SIGNATURE_IMPORT_SHOTS;
+
+test("Gmail signature sources stay readable and import from the chosen mailbox", async ({ app: page, server }) => {
+  const { backend } = server;
+  const { accounts } = backend.store;
+  const [personal, work] = (await accounts.list()).filter((a) => a.kind === "gmail");
+  const support = { email: "support@example.test", name: "Support", isDefault: false };
+  const studio = { ...support, email: "studio@example.test", name: "Studio" };
+  await accounts.update(personal!.id, { sendAs: [support, studio] });
+  for (const owner of [personal!, work!]) {
+    const provider = (await backend.provider(owner.id))!;
+    provider.signatures = async () => [
+      { primary: true, email: owner.email, html: "<div>" + owner.displayName + " primary</div>" },
+      { primary: false, email: support.email, html: "<div>" + owner.displayName + " support</div>" },
+    ];
+  }
+  await freshStart(page);
+  await page.keyboard.press("ControlOrMeta+Comma");
+  await page.getByTestId("tab-signatures").click();
+  const trigger = page.getByTestId("settings-signature-import");
+  const items = page.getByTestId("settings-signature-import-account");
+  const menu = page.getByRole("menu").filter({ has: items.first() });
+  const fits = async () => {
+    await expect(menu).toBeVisible();
+    // Measure the glyphs themselves. A flex row can be inside the popup while its text paints over the next row.
+    expect(await items.evaluateAll((rows) => rows.every((row) => {
+      const box = row.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(row);
+      const text = range.getBoundingClientRect();
+      return box.height >= 28 && text.top >= box.top - 1 && text.bottom <= box.bottom + 1 &&
+        text.left >= box.left - 1 && text.right <= box.right + 1 && row.scrollWidth <= row.clientWidth + 1;
+    }))).toBe(true);
+  };
+  const capture = async (name: string) => {
+    if (!shots) return;
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect.poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark"))).toBe(colorScheme === "dark");
+      const bounds = (await menu.boundingBox())!;
+      const top = (await trigger.boundingBox())!.y - 8;
+      await page.screenshot({ path: join(shots, name + "-" + colorScheme + ".png"), animations: "disabled", scale: "device",
+        clip: { x: bounds.x - 20, y: top, width: bounds.width + 40, height: bounds.y + bounds.height + 20 - top } });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  await scenario("four sources, keyboard navigation and Escape", async () => {
+    await trigger.click();
+    await expect(items).toHaveCount(4);
+    await expect(menu).toBeFocused();
+    await capture("menu");
+    await fits();
+    await axeBothModes(page, '[data-slot="dropdown-menu-content"]');
+    await page.keyboard.press("s");
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  });
+
+  await scenario("a shared alias and a long address in a smaller window", async () => {
+    await page.setViewportSize({ width: 1100, height: 700 });
+    const long = "production-and-client-services@international.example.test";
+    await accounts.update(work!.id, { sendAs: [support, { ...studio, email: long }] });
+    await backend.emitAccounts();
+    await trigger.press("ArrowDown");
+    await expect(items).toHaveCount(6);
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(items.last()).toBeFocused();
+    await expect(items.last()).toContainText(long);
+    await capture("shared");
+    await fits();
+    for (const [item, owner] of [[items.nth(1), personal!], [items.nth(4), work!]] as const) {
+      await expect(item).toContainText("via " + owner.email);
+      await expect(item).toHaveAccessibleName("Import from " + support.email + " via " + owner.email);
+    }
+    await axeBothModes(page, '[data-slot="dropdown-menu-content"]');
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("signature-body")).toContainText(work!.displayName + " support");
+    const [saved] = await backend.server.invoke("signatures.list", {}, dev);
+    expect(saved!.name).toBe(support.email + " · " + work!.email);
+    expect((await accounts.get(work!.id))!.aliasSignatures).toEqual(expect.arrayContaining([
+      { email: support.email, mode: "new", id: saved!.id },
+      { email: support.email, mode: "reply", id: saved!.id },
+    ]));
+    expect((await accounts.get(personal!.id))!.aliasSignatures ?? []).toEqual([]);
+    await page.getByTestId("signature-done").click();
+  });
+
+  await scenario("the last row scrolls into view and a single source still imports directly", async () => {
+    await backend.server.invoke("settings.update", { language: "es" }, dev);
+    const many = Array.from({ length: 36 }, (_, i) => ({ ...studio, email: "mail" + i + "@example.test" }));
+    await accounts.update(personal!.id, { sendAs: many });
+    await freshStart(page);
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await page.getByTestId("tab-signatures").click();
+    await expect(trigger).toHaveAccessibleName("Importar de Gmail");
+    await trigger.press("ArrowDown");
+    await expect(items).toHaveCount(40);
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(items.last()).toBeFocused();
+    await expect(items.last()).toBeInViewport({ ratio: 0.98 });
+    await page.keyboard.press("Escape");
+    await backend.server.invoke("accounts.remove", { id: work!.id }, dev);
+    await accounts.update(personal!.id, { sendAs: [] });
+    await backend.emitAccounts();
+    await expect(trigger).not.toHaveAttribute("aria-haspopup");
+    await trigger.click();
+    await expect(page.getByTestId("signature-body")).toContainText(personal!.displayName + " primary");
+  });
+});

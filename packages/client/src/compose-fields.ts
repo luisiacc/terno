@@ -27,8 +27,9 @@ export function senders(accounts: readonly Account[]) {
     seen.add(key);
   }
   return options.map((a) => {
-    const label = a.sendAs && duplicates.has(a.email.toLowerCase()) ? `${a.email} · ${owners.get(a.id)}` : a.email;
-    return { ...a, label, fullLabel: a.name && a.name !== a.email ? `${a.name} · ${label}` : label };
+    const via = a.sendAs && duplicates.has(a.email.toLowerCase()) ? owners.get(a.id)! : null;
+    const label = via ? `${a.email} · ${via}` : a.email;
+    return { ...a, via, label, fullLabel: a.name && a.name !== a.email ? `${a.name} · ${label}` : label };
   });
 }
 

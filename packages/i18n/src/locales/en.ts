@@ -347,6 +347,7 @@ const en = {
   "signatures.firstDefault": "Used for new messages and replies from every account. Change that in Settings → Accounts.",
   "signatures.import": "Import from Gmail",
   "signatures.importFrom": "Import from {email}",
+  "signatures.import.via": "via {email}",
   "signatures.import.hint": "Brings in your Gmail signature and its pictures.",
   "signatures.import.name": "Gmail",
   "signatures.import.none": "Your Gmail account has no signature.",

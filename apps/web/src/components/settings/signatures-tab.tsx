@@ -3,10 +3,12 @@ import { signaturePreview, type Signature } from "@terno/core";
 import { t } from "@terno/i18n";
 import { usedFor } from "@terno/client/signature-list";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
+import { AccountMark } from "@terno/ui/components/category-dot";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronDown, Download, Pencil, Plus, Trash2 } from "@terno/ui/icons";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { accountLabels } from "~/lib/account-labels";
 import { undoNow } from "~/lib/snack";
 import { deleteSignature, importSignature, loadSignatures, newSignatureId, openSignatureEditor, useSignatureEditor, useSignatures, useUnsaved } from "~/lib/signatures";
 import { useApp } from "~/state/app";
@@ -42,20 +44,43 @@ function SignatureRow({ signature }: { signature: Signature }) {
   );
 }
 
+type ImportSource = ReturnType<typeof senders>[number];
+
+/** A shared address keeps its mailbox inside the target, even when its group heading has scrolled away. */
+function ImportOption({ source, grouped, onChoose }: { source: ImportSource; grouped: boolean; onChoose: (source: ImportSource) => void }) {
+  const via = source.via && t("signatures.import.via", { email: source.via });
+  const action = t("signatures.importFrom", { email: source.email });
+  return (
+    <DropdownMenuItem
+      label={source.email}
+      aria-label={via ? `${action} ${via}` : action}
+      className={cn("h-auto min-h-8 py-1", grouped && "ps-7")}
+      onClick={() => onChoose(source)}
+      data-testid="settings-signature-import-account"
+    >
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <bdi dir="ltr">{source.email}</bdi>
+        {via && <span className="block text-xs font-normal text-muted-foreground"> {via}</span>}
+      </span>
+    </DropdownMenuItem>
+  );
+}
+
 /**
- * §2.8: Import from Gmail: one button with one Gmail account, a menu with several. What happened is said under it
+ * §2.8: Import from Gmail: one button with one address, a menu with several. What happened is said under it
  * (a snack would sit under Settings).
  */
 function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolean } | null) => void }) {
   const all = useApp((s) => s.accounts);
-  const accounts = senders(all.filter((a) => a.kind === "gmail"));
+  const gmail = all.filter((a) => a.kind === "gmail");
+  const sources = senders(gmail);
   const [busy, setBusy] = useState(false);
-  if (!accounts.length) return null;
-  const run = async (account: (typeof accounts)[number]) => {
+  if (!sources.length) return null;
+  const run = async (account: ImportSource) => {
     setBusy(true);
     onSaid(null);
     try {
-      const r = await importSignature({ id: account.id, email: account.email, alias: account.sendAs ?? undefined }, accounts.length > 1 ? account.label : t("signatures.import.name"));
+      const r = await importSignature({ id: account.id, email: account.email, alias: account.sendAs ?? undefined }, sources.length > 1 ? account.label : t("signatures.import.name"));
       if (r === "none") return onSaid({ text: t("signatures.import.none"), error: false });
       // the editor opens on it; what couldn't come is said there
       useSignatureEditor.setState({ said: r.skipped ? t("signatures.import.skipped", { count: r.skipped }) : t("signatures.import.done") });
@@ -67,24 +92,44 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
     }
   };
   const label = t("signatures.import");
-  if (accounts.length === 1)
+  if (sources.length === 1)
     return (
-      <Button variant="ghost" size="sm" className="-mx-2" aria-busy={busy} disabled={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(accounts[0]!)}>
+      <Button variant="ghost" size="sm" className="-mx-2" aria-busy={busy} disabled={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(sources[0]!)}>
         <Download /> {label}
       </Button>
     );
+  const labels = accountLabels(all);
+  const grouped = gmail.length > 1 && sources.length > gmail.length;
+  const groups = new Map<number, typeof sources>();
+  for (const source of sources) {
+    const group = groups.get(source.id);
+    if (group) group.push(source);
+    else groups.set(source.id, [source]);
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="-mx-2" aria-busy={busy} disabled={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" />}>
         <Download /> {label}
         <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-56">
-        {accounts.map((a) => (
-          <DropdownMenuItem key={a.id + ":" + a.email} onClick={() => void run(a)} data-testid="settings-signature-import-account">
-            {t("signatures.importFrom", { email: a.label })}
-          </DropdownMenuItem>
-        ))}
+      <DropdownMenuContent align="start" aria-label={label} className="w-max min-w-[min(14rem,var(--available-width))] max-w-[min(28rem,var(--available-width))]">
+        {Array.from(groups, ([id, choices], index) => {
+          const owner = labels.get(id)!;
+          return (
+            <Fragment key={id}>
+              {grouped && index > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuGroup className="shrink-0">
+                {grouped && (
+                  <DropdownMenuLabel className="h-auto min-h-7 gap-2 py-1 text-xs">
+                    <span className="flex w-3 shrink-0 justify-center"><AccountMark color={owner.color} /></span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{owner.text}</span>
+                  </DropdownMenuLabel>
+                )}
+                {choices.map((source) => <ImportOption key={source.value} source={source} grouped={grouped} onChoose={run} />)}
+              </DropdownMenuGroup>
+            </Fragment>
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );

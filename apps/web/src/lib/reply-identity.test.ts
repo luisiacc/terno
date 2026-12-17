@@ -22,7 +22,8 @@ it("identifies each mailbox offering the same alias, including a fourth sender o
   const work = { ...account, sendAs: [{ ...alias, isDefault: false }] };
   const other = { ...work, id: 2, email: "other@example.test" };
   const options = senders([work, other]);
-  expect(options[1]?.label).toBe("support@example.test · me@example.test");
+  expect(options[0]?.via).toBeNull();
+  expect(options[1]).toMatchObject({ label: "support@example.test · me@example.test", via: me.email });
   expect(options[3]).toMatchObject({ label: "support@example.test · other@example.test", id: 2, sendAs: alias.email });
   expect(options[1]?.value).not.toBe(options[3]?.value);
   expect(ownAddresses([work])).toEqual([me.email, alias.email]);
