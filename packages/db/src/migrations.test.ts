@@ -1379,3 +1379,11 @@ describe("migration v97: newsletters apart in the phone's Inbox (plan 419)", () 
     expect(factsIdle(db)).toBe(false);
   });
 });
+
+it("migration v104 keeps a populated v103 draft on the primary sender", () => {
+  const { db } = legacyMail(103, { threads: 2, seed: 12 });
+  db.run("INSERT INTO drafts (id, generation, account_id, thread_id, mode, to_json, cc_json, bcc_json, subject, body_text, body_html, attachments_json, quoted_text, include_quote, format, revision, updated_at) VALUES (1, 'g', 1, NULL, 'new', '[]', '[]', '[]', 'Subject', 'Still writing', '', '[]', '', 0, 2, 3, 4)");
+  const before = db.get<Record<string, unknown>>("SELECT * FROM drafts WHERE id = 1");
+  expect(migrate(db)).toEqual({ from: 103, to: SCHEMA_VERSION });
+  expect(db.get("SELECT * FROM drafts WHERE id = 1")).toEqual({ ...before, ...addedSince(103, "drafts") });
+});

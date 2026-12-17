@@ -20,11 +20,12 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
 const errorOf = (p: Promise<unknown>) => p.then(() => null, (e: RpcError) => e);
 
 function start(dir = mkdtempSync(join(tmpdir(), "terno-signatures-")), o: { sendAs?: ProviderSignature[]; identities?: MailProvider["sendAs"] } = {}) {
+  const executed: string[] = [];
   const registry: ProviderRegistry = {
     create: (): MailProvider => ({
       async verify() {},
       async sync() {},
-      async execute() {},
+      async execute(op) { executed.push(op.kind); },
       async close() {},
       ...(o.identities && { sendAs: o.identities }),
       ...(o.sendAs ? { signatures: async () => o.sendAs! } : {}),
@@ -44,7 +45,7 @@ function start(dir = mkdtempSync(join(tmpdir(), "terno-signatures-")), o: { send
     await stop();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { backend, client, mcp, dir, stop };
+  return { backend, client, mcp, dir, stop, executed };
 }
 
 const imap = (email: string) => ({
@@ -62,7 +63,7 @@ describe("plan 351: signatures", () => {
     let started!: () => void;
     const reading = new Promise<void>((resolve) => { started = resolve; });
     const held = new Promise<void>((resolve) => { release = resolve; });
-    const { backend, client } = start(undefined, { identities: async () => { started(); await held; return []; } });
+    const { backend, client, executed } = start(undefined, { identities: async () => { started(); await held; return []; } });
     await backend.ready;
     const { account } = await backend.store.accounts.create({ email: "work@example.test", kind: "gmail", displayName: "Work", color: "brown", now: NOW });
     const refresh = client.call("accounts.refreshSendAs", { id: account.id });
@@ -70,7 +71,7 @@ describe("plan 351: signatures", () => {
     try {
       await client.call("compose.send", { accountId: account.id, to: [{ name: "", email: "reader@example.test" }], subject: "Test", bodyText: "Hi" });
       await backend.runWorker();
-      expect((await backend.store.ops.recent(10)).find((op) => op.kind === "send")?.state).toBe("succeeded");
+      expect(executed).toContain("send");
     } finally {
       release();
       await refresh;
@@ -222,6 +223,29 @@ describe("plan 351: signatures", () => {
     expect(list).toEqual([expect.objectContaining({ id: legacyId("luis@work.test"), name: "luis@work.test", text: "Luis <ceo>\n\nAcme & Co", html: "<div>Luis &lt;ceo&gt;</div><div><br></div><div>Acme &amp; Co</div>" })]);
     expect(((await again.client.call("app.bootstrap", {})).accounts)[0]).toMatchObject({ signatureNew: legacyId("luis@work.test"), signatureReply: legacyId("luis@work.test") });
     expect((await again.backend.store.accounts.config<Record<string, unknown>>(a.id))!.config).not.toHaveProperty("signature");
+  });
+
+  it("plan 487: import distinguishes drafts by alias and restores signature choices without granting permission to send", async () => {
+    const one = start();
+    const two = start();
+    await Promise.all([one.backend.ready, two.backend.ready]);
+    const gmail = { email: "owner@example.test", kind: "gmail" as const, displayName: "Work", color: "brown" as const, now: NOW };
+    const { account } = await one.backend.store.accounts.create(gmail);
+    const dest = (await two.backend.store.accounts.create(gmail)).account;
+    const alias = { email: "help@brand.test", name: "Team", isDefault: false };
+    await one.backend.store.accounts.update(account.id, { sendAs: [alias] });
+    await one.client.call("signatures.save", { ...sig("g_teamsig1", "Team", "Team"), forAccount: account.id, forAlias: alias.email });
+    const draft = { accountId: account.id, to: [{ name: "", email: "guest@example.test" }], subject: "Letter", bodyText: "Hi" };
+    await one.client.call("drafts.save", draft);
+    await one.client.call("drafts.save", { ...draft, sendAs: alias.email });
+    const data = await one.client.call("app.export", {});
+    expect((await two.client.call("app.import", { data })).drafts).toBe(2);
+    expect((await two.client.call("app.import", { data })).drafts).toBe(0);
+    expect((await two.backend.store.drafts.list()).map((d) => d.send_as)).toEqual(expect.arrayContaining([null, alias.email]));
+    const restored = await two.backend.store.accounts.get(dest.id);
+    expect(restored?.aliasSignatures).toContainEqual({ email: alias.email, mode: "new", id: "g_teamsig1" });
+    expect(restored?.sendAs ?? []).toEqual([]);
+    await expect(two.client.call("compose.send", { ...draft, accountId: dest.id, sendAs: alias.email })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("export carries the signatures, their pictures and the defaults; an import adds them where they aren't", async () => {
