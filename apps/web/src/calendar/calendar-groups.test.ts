@@ -1,3 +1,5 @@
+import { setLocale } from "@terno/i18n";
+import en from "@terno/i18n/locales/en";
 import type { CalendarInfo } from "@terno/core";
 import { expect, it } from "vitest";
 import { calendarGroups, presentCalendars } from "./calendar-groups";
@@ -18,4 +20,16 @@ it("uses IDs for grouping, distinguishes duplicate account names and keeps the o
   expect(calendars.map((c) => c.id)).toEqual([13, 21, 11, 12, 31]);
   expect(calendars.map((c) => c.label)).toEqual(["Team · one@example.test", "Work · two@example.test", "Work · one@example.test", "Projects · one@example.test", "Work"]);
   expect(groups[0]!.calendars.map((c) => c.color)).toEqual(["cyan", "brown", "violet"]);
+});
+
+it("keeps duplicate sibling names distinct even with the localized primary label and a hidden sibling", () => {
+  setLocale("en", en);
+  const rows = presentCalendars([
+    { ...main, name: "Studio" },
+    { ...main, id: 12, name: "Primary calendar", primary: false },
+    { ...main, id: 13, name: "Projects", primary: false, visible: false },
+    { ...main, id: 14, name: "Projects", primary: false },
+  ], [account]);
+  expect(rows.map((c) => c.rowName)).toEqual(["Primary calendar", "Primary calendar (2)", "Projects", "Projects (2)"]);
+  expect(rows[3]!.label).toBe("Projects (2) · Studio");
 });

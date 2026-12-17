@@ -898,6 +898,38 @@ test.describe("Google Calendar demo", () => {
     await expect(projectEvent).toBeVisible();
   });
 
+  test("same-named destinations stay distinct and a long selected name fits beside the chevron", async ({ app: page, server }) => {
+    await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
+    await seedDemoCalendar(server.backend);
+    const { calendars } = await server.backend.calendar.state();
+    const projects = calendars.find((c) => c.name === "Projects")!;
+    const name = "Design projects for the international product launch and sales conference";
+    await server.backend.calendar.updateCalendar(projects.id, { name });
+    await server.backend.store.calendar.createCalendar({ syncId: "another-project", accountId: projects.accountId, source: "local", name, now: server.backend.now() });
+    await fresh(page);
+    await page.keyboard.press("Meta+2");
+    await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Prototype testing/ }).click();
+    await page.getByTestId("calendar-edit").click();
+    const picker = page.getByTestId("calendar-calendar");
+    const selected = picker.locator("[data-slot=select-value]");
+    await expect(selected).toContainText(name);
+    expect(await selected.evaluate((el) => el.getBoundingClientRect().right <= el.closest("button")!.querySelector("svg")!.getBoundingClientRect().left)).toBe(true);
+    await picker.click();
+    const group = page.getByRole("group", { name: "Acme Studio" });
+    await expect(group.getByRole("option", { name, exact: true })).toHaveCount(1);
+    await group.getByRole("option", { name: name + " (2)", exact: true }).click();
+    await expect(selected).toContainText(name + " (2)");
+    await page.getByTestId("calendar-done").click();
+    await expect(page.getByTestId("calendar-inspector")).toContainText(name + " (2) · Acme Studio");
+    await page.getByTestId("calendar-inspector-close").click();
+    await page.keyboard.press("Meta+1");
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("tab-calendar").click();
+    await page.getByTestId("calendar-import-target").click();
+    await expect(group.getByRole("option", { name: name + " (2)", exact: true })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Team calendar" })).toHaveCount(0);
+  });
+
   test("opens a simulated meeting with optional guests and mixed reminder types offline", async ({ app: page, server }) => {
     await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
     await seedDemoCalendar(server.backend);

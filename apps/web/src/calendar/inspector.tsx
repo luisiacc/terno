@@ -16,6 +16,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Input } from "@terno/ui/components/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
+import { useEventDestinations } from "./use-event-destinations";
 import { CalendarOptions } from "~/calendar/calendar-options";
 import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
@@ -38,6 +39,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const scopeAsk = useEditing((s) => s.scopeAsk);
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
+  const { destinations, items, guestCalendars } = useEventDestinations(calendars, accounts, editing?.draft);
   const titleRef = useRef<HTMLInputElement>(null);
   const askRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -79,19 +81,13 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const guestChange = scopeAsk?.action === "save" && event && JSON.stringify(draft.guests) !== JSON.stringify(draftOf(event).guests);
   const seriesOnly = guestChange || (scopeAsk?.action === "save" && draft.repeat !== undefined && JSON.stringify(draft.repeat) !== JSON.stringify(event?.repeat));
   // stage 6: guests on an event of the user's own in a plain IMAP account's calendar (a new one: by its calendar's account)
-  const canHaveGuests = (id: number) => {
-    const cal = calendars.find((c) => c.id === id);
-    return cal?.simulated || (cal?.source === "local" && accounts.some((a) => a.id === cal.accountId && a.kind === "imap"));
-  };
-  const guestsShown = writable && (event ? event.canInvite : canHaveGuests(draft.calendarId));
+  const guestsShown = writable && (event ? event.canInvite : guestCalendars.has(draft.calendarId));
   // stages 2–3: an event in a provider's calendar names where else it lives
   const home = calendars.find((c) => c.id === draft.calendarId);
   const google = home?.source === "google";
   const graph = home?.source === "graph";
-  const writableCalendars = calendars.filter((c) => c.writable && (!draft.guests?.length || canHaveGuests(c.id))
-    && (!draft.emailAlerts?.length || c.source === "google") && (c.source !== "graph" || ((draft.alerts?.length ?? 0) <= 1 && (draft.visibility ?? "default") === "default")));
   const provider = home?.source === "google" ? t("calendar.provider.google") : home?.source === "graph" ? t("calendar.provider.outlook") : null;
-  const sender = calendars.find((c) => c.id === draft.calendarId)?.accountId ?? null;
+  const sender = home?.accountId ?? null;
   // stage 6: Send invitations (or Send update) while there's something its guests haven't been sent
   const inviteState = event?.invites?.state ?? null;
   const sendable = guestsShown && sender !== null && !!event?.invites && (inviteState === "unsent" || inviteState === "changed" || event.invites.again);
@@ -221,11 +217,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             </Field>}
             <Field label={t("calendar.field.calendar")}>
               {(id) => (
-                <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !canHaveGuests(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.label }))}>
-                  <SelectTrigger id={id} size="sm" className="w-full" data-testid="calendar-calendar">
-                    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(calendars.find((c) => c.id === draft.calendarId), accounts)} /><SelectValue /></span>
+                <Select value={draft.calendarId} disabled={!writable || destinations.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !guestCalendars.has(Number(v)) && { guests: undefined }) })} items={items}>
+                  <SelectTrigger id={id} size="sm" className="w-full min-w-0" title={home?.label} data-testid="calendar-calendar">
+                    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(home, accounts)} /><SelectValue className="block min-w-0 truncate" /></span>
                   </SelectTrigger>
-                  <CalendarOptions calendars={writableCalendars} />
+                  <CalendarOptions calendars={destinations} />
                 </Select>
               )}
             </Field>
