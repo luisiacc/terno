@@ -80,7 +80,7 @@ export interface EngineOptions {
    * Plan 381 §7: the device's network (expo-network), its state at start and each change. Offline, accounts say so at
    * once and nothing polls; a probe looks when it returns (plan 20). None: online, as before.
    */
-  network?: { online(): Promise<boolean>; listen(changed: (online: boolean) => void): () => void };
+  network?: { online(): Promise<boolean>; listen(changed: (online: boolean, routeChanged?: boolean) => void): () => void };
   /**
    * Plan 381 §4: notifications and the badge (yours only; the sample mail notifies nothing), for the mailbox's store (a
    * notification names its message through it). With it, catch-up is news: a cold launch's first pass says what came
@@ -138,9 +138,12 @@ export async function startEngine(options: EngineOptions, transport: Transport):
       else screenChangedEarly = true;
     }) ?? (() => {});
   const stopNetwork =
-    options.network?.listen((next) => {
+    options.network?.listen((next, routeChanged) => {
       if (!started) return void (onlineHeard = next);
-      if (next === online) return;
+      if (next === online) {
+        if (next && routeChanged) started.networkChanged(true, "network");
+        return;
+      }
       online = next;
       started.networkChanged(next, next ? "online" : "offline");
     }) ?? (() => {});

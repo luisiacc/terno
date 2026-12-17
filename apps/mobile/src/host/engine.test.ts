@@ -193,7 +193,7 @@ describe("plan 376: the phone's engine", () => {
   });
 
   it("plan 381 §7: the network's state at start and each change reach the engine; the wake says the real state", async () => {
-    let changed: ((online: boolean) => void) | null = null;
+    let changed: ((online: boolean, routeChanged?: boolean) => void) | null = null;
     let active: ((active: boolean) => void) | null = null;
     const stopListening = vi.fn();
     const engine = await startEngine(
@@ -212,6 +212,10 @@ describe("plan 376: the phone's engine", () => {
     expect(net).toHaveBeenLastCalledWith(false, "wake");
     changed!(true);
     expect(net).toHaveBeenLastCalledWith(true, "online");
+    net.mockClear();
+    changed!(true, true);
+    changed!(true, false);
+    expect(net).toHaveBeenCalledExactlyOnceWith(true, "network");
     changed!(false);
     expect(net).toHaveBeenLastCalledWith(false, "offline");
     await engine.stop();

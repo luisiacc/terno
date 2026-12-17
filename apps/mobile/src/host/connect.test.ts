@@ -1,4 +1,5 @@
 import { createMemoryTransportPair } from "@terno/core/rpc";
+import type { EngineOptions } from "./engine";
 import { describe, expect, it, vi } from "vitest";
 
 // the native glue, faked: a Documents folder that can't be made
@@ -11,12 +12,16 @@ vi.mock("../../modules/terno-socket", () => ({ ternoSocket: null }));
 vi.mock("../demo/corpus", () => ({ DEMO_CORPUS_GZ: "" }));
 vi.mock("../demo/seed", () => ({ demoSeedStopped: () => false, readCorpus: () => null, seedPhoneDemo: async () => {} }));
 const disk = { full: true };
-const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string; attention?: unknown; network?: unknown }[] = [];
+const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string; attention?: unknown; network?: EngineOptions["network"] }[] = [];
 // plan 381: the phone's attention host and network, faked
 const phoneHost = { badge() {}, notify() {} };
 const phoneNotices = { host: vi.fn(() => phoneHost) };
 vi.mock("./phone-notices", () => ({ notices: phoneNotices }));
-vi.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: true }), addNetworkStateListener: () => ({ remove() {} }) }));
+let networkChanged: (state: { type: string }) => void;
+vi.mock("expo-network", () => ({
+  getNetworkStateAsync: async () => ({ isConnected: true, type: "WIFI" }),
+  addNetworkStateListener: (fn: typeof networkChanged) => { networkChanged = fn; return { remove() {} }; },
+}));
 vi.mock("./engine", () => ({ startEngine: async (options: (typeof started)[number]) => (started.push(options), { stop: async () => {} }) }));
 // the worker runtimes are made when a job first needs one: never, here
 vi.mock("./worklets", () => ({ openWorklet: () => { throw new Error("no worker runtime in this test"); } }));
@@ -59,7 +64,14 @@ describe("plan 379 §1: opening one of the phone's mailboxes", () => {
     expect(attention({ links: {}, drafts: {} })).toBe(phoneHost);
     expect(phoneNotices.host).toHaveBeenCalledOnce();
     expect(started[1]!.attention).toBeUndefined();
-    expect(started[0]!.network).toBeDefined();
+    const network = started[0]!.network!;
+    const changed = vi.fn();
+    const stop = network.listen(changed);
+    expect(await network.online()).toBe(true);
+    networkChanged({ type: "CELLULAR" });
+    networkChanged({ type: "CELLULAR" });
+    expect(changed.mock.calls).toEqual([[true, true], [true, false]]);
+    stop();
   });
 });
 

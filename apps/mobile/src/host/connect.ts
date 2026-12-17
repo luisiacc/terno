@@ -97,7 +97,7 @@ function phoneOptions(which: Which): EngineOptions {
         return () => sub.remove();
       },
     },
-    network: phoneNetwork,
+    network: phoneNetwork(),
     // plan 381 §4: yours notifies and badges; the sample mail does neither
     ...(!demo && phoneAttentionHost && { attention: phoneAttentionHost }),
     log: (level, message, extra) => {
@@ -111,13 +111,25 @@ function phoneOptions(which: Which): EngineOptions {
  * says otherwise: a reachability it doesn't know yet isn't offline.
  */
 const onlineOf = (s: Network.NetworkState) => s.isConnected !== false && s.isInternetReachable !== false;
-const phoneNetwork: NonNullable<EngineOptions["network"]> = {
-  online: async () => onlineOf(await Network.getNetworkStateAsync()),
-  listen(changed) {
-    const sub = Network.addNetworkStateListener((s) => changed(onlineOf(s)));
-    return () => sub.remove();
-  },
-};
+function phoneNetwork(): NonNullable<EngineOptions["network"]> {
+  let current: Network.NetworkState | undefined;
+  return {
+    async online() {
+      const initial = await Network.getNetworkStateAsync();
+      // An event during the initial read already gave us the newer route.
+      current ??= initial;
+      return onlineOf(current);
+    },
+    listen(changed) {
+      const sub = Network.addNetworkStateListener((s) => {
+        const previous = current?.type;
+        current = s;
+        changed(onlineOf(s), previous !== undefined && s.type !== undefined && previous !== s.type);
+      });
+      return () => sub.remove();
+    },
+  };
+}
 
 /** Opens `which`'s engine on the screens' transport; options that can't be built fail the open, never throw */
 export async function phoneStart(which: Which, transport: Transport): Promise<Engine> {
