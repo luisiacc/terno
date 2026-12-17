@@ -79,8 +79,9 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
       await expect(item).toContainText("via " + owner.email);
       await expect(item).toHaveAccessibleName("Import from " + support.email + " via " + owner.email);
     }
-    await axeBothModes(page, '[data-slot="dropdown-menu-content"]');
     await page.keyboard.press("ArrowUp");
+    await expect(items.nth(4)).toBeFocused();
+    await axeBothModes(page, '[data-slot="dropdown-menu-content"]');
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("signature-body")).toContainText(work!.displayName + " support");
     const [saved] = await backend.server.invoke("signatures.list", {}, dev);
@@ -97,6 +98,9 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await backend.server.invoke("settings.update", { language: "es" }, dev);
     const many = Array.from({ length: 36 }, (_, i) => ({ ...studio, email: "mail" + i + "@example.test" }));
     await accounts.update(personal!.id, { sendAs: many });
+    // Even one unbroken domain label can exceed the menu's entire width.
+    const wide = "international-partnerships@" + "w".repeat(60) + ".test";
+    await accounts.update(work!.id, { sendAs: [support, { ...studio, email: wide }] });
     await freshStart(page);
     await page.keyboard.press("ControlOrMeta+Comma");
     await page.getByTestId("tab-signatures").click();
@@ -107,6 +111,8 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await page.keyboard.press("End");
     await expect(items.last()).toBeFocused();
     await expect(items.last()).toBeInViewport({ ratio: 0.98 });
+    await expect(items.last()).toHaveText(wide);
+    await fits();
     await page.keyboard.press("Escape");
     await backend.server.invoke("accounts.remove", { id: work!.id }, dev);
     await accounts.update(personal!.id, { sendAs: [] });
