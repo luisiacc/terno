@@ -14,7 +14,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EventMenu, eventMenuProps } from "./event-menu";
 import { calendarColor, dayLong, dayNumber, instanceLabel, monthTime, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { wrappingRows } from "./month-lines";
-import { calendar, newEvent, openInstance, useCalendar } from "./state";
+import { openDay, newEvent, openInstance, useCalendar } from "./state";
 
 /** a line of a cell (an event's 18 px and the 1 px between) */
 const LINE_PX = 19;
@@ -93,8 +93,8 @@ function Week({ week, anchor, lines, month, today, instances, color, isSel }: { 
           >
             <Button variant="ghost" size="icon-xs" aria-description={dayLong(d)} aria-current={d === today ? "date" : undefined}
               className={cn("ml-auto size-6 shrink-0 rounded-full text-xs tabular-nums", d === today
-                ? "bg-primary font-semibold text-primary-foreground hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary" : outside && "text-muted-foreground")}
-              onClick={() => calendar.goTo(d, "day")}>{dayNumber(d)}</Button>
+                ? "bg-primary font-semibold text-primary-foreground hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary press:bg-primary dark:press:bg-primary" : outside && "text-muted-foreground")}
+              onClick={(e) => openDay(d, e.detail === 0)}>{dayNumber(d)}</Button>
             {/* the day's bars' lines, kept clear */}
             {bars > 0 && <div aria-hidden className="shrink-0" style={{ height: bars * LINE_PX - 1 }} />}
             {shown.map((i, row) => <Line wrap={wrap.has(row)} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
@@ -168,7 +168,7 @@ function Bar({ item, color, selected }: { item: BandItem; color: ReturnType<type
       title={instanceLabel(i)}
       onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
       className={cn(
-        "absolute flex h-4.5 min-w-0 items-center truncate rounded-sm px-1.5 text-left text-xs font-medium outline-none transition-opacity pointer-fine:hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring",
+        "absolute flex h-4.5 min-w-0 items-center truncate rounded-sm px-1.5 text-left text-xs font-medium outline-none transition-shadow pointer-fine:hover:inset-ring pointer-fine:hover:inset-ring-current focus-visible:ring-2 focus-visible:ring-ring",
         categorySoft(color),
         categoryEdge(color),
         selected && "border px-1.25",

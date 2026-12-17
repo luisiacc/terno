@@ -15,7 +15,7 @@ import { HOUR_PX, placeBlocks, type Placed } from "./placement";
 import { eventMenuProps } from "./event-menu";
 import { isMac } from "~/lib/select";
 import { calendarColor, dayLong, dayNumber, gridTime, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { calendar, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
+import { openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
 // A whole line and the gap to its neighbour must fit within the collision bounds.
 const minMinutes = (16 / HOUR_PX) * 60;
@@ -26,7 +26,7 @@ const CLICK_SLOP = 4;
 const MIN = 60_000;
 
 type Drag =
-  | { kind: "create"; y: number; day: number; from: number; to: number }
+  | { kind: "create"; nearby?: CalendarInstance; y: number; day: number; from: number; to: number }
   | { kind: "move"; instance: CalendarInstance; x: number; y: number; dayDelta: number; minutes: number; moved: boolean }
   | { kind: "resize"; instance: CalendarInstance; y: number; minutes: number; moved: boolean };
 
@@ -100,17 +100,24 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     return { day, minutes };
   };
 
-  const onColumnDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || e.target !== e.currentTarget) return;
+  const beginRange = (e: ReactPointerEvent, nearby?: CalendarInstance) => {
     const { day, minutes } = at(e);
     const from = Math.floor(minutes / 15) * 15;
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ kind: "create", y: e.clientY, day, from, to: from + 15 });
+    setDrag({ kind: "create", nearby, y: e.clientY, day, from, to: from + 15 });
+  };
+  const onColumnDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button === 0 && e.target === e.currentTarget) beginRange(e);
   };
   const onBlockDown = (e: ReactPointerEvent, instance: CalendarInstance, resize = false) => {
     if (e.button !== 0 || (isMac && e.ctrlKey)) return;
     e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    // The extra area around short events is for clicks. A drag in empty time still creates a range.
+    if (!resize) {
+      const bounds = e.currentTarget.getBoundingClientRect();
+      if (e.clientY < bounds.top || e.clientY >= bounds.bottom) return beginRange(e, instance);
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
     setDrag(resize ? { kind: "resize", instance, y: e.clientY, minutes: 0, moved: false } : { kind: "move", instance, x: e.clientX, y: e.clientY, dayDelta: 0, minutes: 0, moved: false });
   };
   const onMove = (e: ReactPointerEvent) => {
@@ -134,7 +141,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     setDrag(null);
     if (!d) return;
     if (d.kind === "create") {
-      if (Math.abs(d.y - e.clientY) <= CLICK_SLOP) return void leaveEditing();
+      if (Math.abs(d.y - e.clientY) <= CLICK_SLOP) return void (d.nearby ? openInstance(d.nearby) : leaveEditing());
       const day = days[d.day]!;
       return void newEvent({ startMs: snapped(day, d.from), endMs: snapped(day, Math.min(d.to, 24 * 60)) });
     }
@@ -163,7 +170,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
             return (
               <div key={d} className="flex h-10 items-center justify-center gap-1.5 text-sm" data-testid="calendar-day-head">
                 {wide ? date : <Button size="sm" variant="ghost" className="h-8 gap-1.5 px-2" aria-description={dayLong(d)}
-                  onClick={() => calendar.goTo(d, "day")}>{date}</Button>}
+                  onClick={(e) => openDay(d, e.detail === 0)}>{date}</Button>}
               </div>
             );
           })}
@@ -225,7 +232,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 ))}
                 {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" item={whole(item)} resizing={drag?.kind === "resize"} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
                 {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
-                {drag?.kind === "create" && drag.day === index && (
+                {drag?.kind === "create" && (!drag.nearby || drag.to > drag.from + 15) && drag.day === index && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
                 )}
               </div>
@@ -296,7 +303,7 @@ function Block({ item, wide, color, selected, dragging, ghost, resizing, writabl
       <span className="sr-only">{instanceLabel(i)}</span>
       {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[8rem]/block:hidden" />}
-        <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere" : "truncate"}>{i.title || t("calendar.untitled")}</span>
+        <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere @max-[4rem]/block:block @max-[4rem]/block:truncate" : "truncate"}>{i.title || t("calendar.untitled")}</span>
         {!tall && <span className="shrink-0 font-normal tabular-nums @max-[6rem]/block:hidden">{wide ? spanText(i) : gridTime(i.startMs)}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
@@ -313,9 +320,9 @@ function Block({ item, wide, color, selected, dragging, ghost, resizing, writabl
       )}
     </button>
   );
-  if (ghost || (!narrow && !short)) return block;
+  if (ghost) return block;
   return (
-    <Tooltip disabled={dragging}>
+    <Tooltip disabled={dragging || (!narrow && !short)}>
       <TooltipTrigger delay={300} render={block} />
       <TooltipContent className="flex-col items-start gap-0.5">
         <span className="break-words">{i.title || t("calendar.untitled")}</span>

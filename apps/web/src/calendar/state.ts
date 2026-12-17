@@ -33,6 +33,11 @@ export const calendar = calendarEngine({
 
 export { weekStart };
 
+export function openDay(day: number, byKey: boolean) {
+  if (byKey) document.querySelector<HTMLElement>("[data-testid=calendar-view-day]")?.focus({ preventScroll: true });
+  calendar.goTo(day, "day");
+}
+
 /** The surface is up: the engine reads and listens while it shows. */
 export function useCalendarRunning(): void {
   useEffect(() => {
@@ -90,7 +95,7 @@ export { wallOfZone } from "@terno/client/calendar/editing";
 export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
-export const useEventForm = create<{ open: boolean; byKey?: boolean }>(() => ({ open: false }));
+export const useEventForm = create<{ open: boolean }>(() => ({ open: false }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -105,7 +110,7 @@ export function editingKey(editing: Editing) {
 let opener: HTMLElement | null = null;
 useEditing.subscribe(({ editing }, previous) => {
   if (editing?.session === previous.editing?.session || typeof document === "undefined") return;
-  useEventForm.setState({ open: !!editing?.fresh, byKey: undefined });
+  useEventForm.setState({ open: !!editing?.fresh });
   const at = document.activeElement;
   const inside = at?.closest("[data-testid=calendar-inspector]");
   if (editing) {
