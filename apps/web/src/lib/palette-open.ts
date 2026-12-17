@@ -92,6 +92,8 @@ export const chooseAskRow = (value: string): void => useAskRow.setState({ pick: 
  * behind an answer (Esc on one goes there, `toAskHistory`), so from ⌘⇧K its own Esc closes.
  */
 export function paletteBack(page: PalettePage, entry: PalettePage): PalettePage | null {
+  if (page === "calendarFree") return "calendarAsk";
+  if (page === "calendarAsk" && entry === page) return null;
   if (entry === "ask") return page === "ask" || page === "askHistory" ? null : "root";
   return "root";
 }
@@ -101,6 +103,16 @@ function open(page: PalettePage): void {
   paletteFrom.focus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   usePalettePage.setState({ page, entry: page });
   setApp({ dialog: "palette" });
+}
+
+export function toggleCalendarAsk(): void {
+  const { dialog, menuOpen } = getApp();
+  if (menuOpen) return;
+  if (dialog === null) return open("calendarAsk");
+  if (dialog !== "palette") return;
+  if (usePalettePage.getState().page !== "calendarAsk") return setPalettePage("calendarAsk");
+  setApp({ dialog: null });
+  handBackKeysNow();
 }
 
 /** ⌘K: opens the palette, remembering the draft that had focus; closes it when it's open. */

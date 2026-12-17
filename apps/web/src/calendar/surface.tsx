@@ -2,6 +2,8 @@
 // title bar's line where Mail's has it, the month to pick a day from, and the calendars with their checks; then the
 // stretch shown (Day, Week, Month or List) under its toolbar, with the selected event floating above it.
 
+import { SidebarAsk, SidebarFooter } from "~/components/sidebar-footer";
+import { toggleCalendarAsk } from "~/lib/palette-open";
 import { SnackDock } from "~/components/snack-dock";
 import { CALENDAR_VIEWS, viewRange, type CalendarView } from "@terno/client/calendar/view";
 import { CalendarDisclosure } from "./disclosure";
@@ -55,6 +57,9 @@ function CalendarSidebar() {
     <aside className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none" data-testid="calendar-sidebar" aria-label={t("calendar.sidebar")}>
       <SidebarTitleBar />
       <CalendarPicker />
+      <SidebarFooter calendar>
+        <SidebarAsk calendar label={t("calendar.ask")} onClick={toggleCalendarAsk} />
+      </SidebarFooter>
     </aside>
   );
 }

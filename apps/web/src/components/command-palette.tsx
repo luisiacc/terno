@@ -34,7 +34,8 @@ import { checkForUpdates, installUpdate, useHasUpdates, useUpdates } from "~/lib
 import { englishWords as english } from "~/lib/palette-words";
 import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
 import { getApp, navigate, setApp, useApp, ownList, shownSurface } from "~/state/app";
-import { calendarCommands } from "~/calendar/state";
+import { CalendarAnswers } from "~/calendar/answers";
+import { calendar, calendarCommands } from "~/calendar/state";
 import { addItemToCalendar, calendarItemOf, canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
 import { insertFreeTimes, useFreeTimes } from "~/calendar/free-times";
 import { freeTimeText } from "@terno/client/calendar/format";
@@ -391,7 +392,9 @@ export function CommandPalette() {
   const page = usePalettePage((s) => s.page);
   const entry = usePalettePage((s) => s.entry);
   // plan 475 §6.3: read each time the page opens
-  const freeTimes = useFreeTimes(open && page === "freeTimes");
+  const calendarFree = inCalendar && page === "calendarFree";
+  const calendarPage = calendarFree || page === "calendarAsk";
+  const freeTimes = useFreeTimes(calendarFree || (open && page === "freeTimes"));
   const setPage = setPalettePage;
   // every opening starts with nothing typed, however it was closed (⌘K closes from the keyboard handler); a page switch too (⌘; on a page)
   const [wasOpen, setWasOpen] = useState(open);
@@ -408,8 +411,8 @@ export function CommandPalette() {
   }, [askPick]);
   // plan 93: the snippets, listed again on each opening (a local call; another window's edits show)
   useEffect(() => {
-    if (open) loadSnippets();
-  }, [open]);
+    if (open && !calendarPage) loadSnippets();
+  }, [open, calendarPage]);
   // plan 333: snippets found (⌘; or the palette's page): their tip has nothing left to teach
   useEffect(() => {
     if (open && page === "snippets") retireTip("snippets");
@@ -490,7 +493,22 @@ export function CommandPalette() {
 
   const commands: PaletteCommand[] = [];
   const add = (c: PaletteCommand) => commands.push(c);
-  if (open) {
+  // ── plan 475 §6.3: the free-times page's rows (all of them first, then each); what's missing says why
+  if (calendarOn && (calendarFree || (page === "freeTimes" && draftState?.link))) {
+    const insert = (slots: Parameters<typeof insertFreeTimes>[1]) => () => draftKey && runInDraft(draftKey, () => insertFreeTimes(draftKey, slots));
+    const nothing = () => {};
+    if (freeTimes === null) add({ id: "free.reading", group: "freeTimes", label: t("palette.freeTimes.reading"), icon: <CalendarDays />, disabled: true, testId: "palette-free-reading", run: nothing });
+    else if (freeTimes.kind === "failed") add({ id: "free.failed", group: "freeTimes", label: t("palette.freeTimes.failed"), icon: <CalendarDays />, disabled: true, testId: "palette-free-failed", run: nothing });
+    else if (freeTimes.kind === "noCalendars") add({ id: "free.noCalendars", group: "freeTimes", label: t("palette.freeTimes.noCalendars"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
+    else if (freeTimes.kind === "free" && !freeTimes.slots.length) add({ id: "free.none", group: "freeTimes", label: t("palette.freeTimes.none"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
+    else if (freeTimes.kind === "free") {
+      const all = freeTimes.slots;
+      // (only over the whole list: a search narrows the rows, and "all" would still be every one: Astra's review #3)
+      if (!calendarFree && all.length > 1 && !value.trim()) add({ id: "free.all", group: "freeTimes", label: t("palette.freeTimes.all"), search: `${t("palette.freeTimes.all")} ${all.map(freeTimeText).join(" ")}`, icon: <CalendarDays />, testId: "palette-free-all", draft: true, run: insert(all) });
+      all.forEach((slot, i) => add({ id: `free:${slot.startMs}`, group: "freeTimes", label: freeTimeText(slot), icon: <CalendarDays />, testId: `palette-free-${i}`, draft: !calendarFree, run: calendarFree ? () => calendar.goTo(slot.startMs, "day") : insert([slot]) }));
+    }
+  }
+  if (open && !calendarPage) {
     // ── the draft the palette was opened from
     if (draft && draftState) {
       if (draftState.send) add({ id: "draft.send", group: "draft", label: t("common.send"), icon: <Send />, shortcut: keysOf("compose.send"), testId: "palette-draft-send", ...synonyms("palette.alias.send", english("common.send")), draft: true, run: inDraft((d) => d.send()) });
@@ -526,21 +544,6 @@ export function CommandPalette() {
       const id = `snippet:${s.id}`;
       add({ id, group: "snippets", label: name, search: `${name} ${s.bodyText.slice(0, 200)}`, icon: <NotepadText />, hint: snippetPreview(s, 60), testId: `palette-snippet-${s.id}`, draft: inDraftNow, run: use });
       add({ id, group: inDraftNow ? "draft" : "actions", label: t(inDraftNow ? "palette.snippet.insert" : "palette.snippet.newFrom", { name }), search: name, icon: <NotepadText />, hint: snippetPreview(s, 40), keywords: [...english("palette.search.snippet").map((w) => `${w} ${name}`), `${t("palette.search.snippet")} ${name}`], searchOnly: true, scale: inDraftNow ? 1 : 0.5, draft: inDraftNow, run: use });
-    }
-    // ── plan 475 §6.3: the free-times page's rows (all of them first, then each); what's missing says why
-    if (page === "freeTimes" && inDraftNow && calendarOn) {
-      const insert = (slots: Parameters<typeof insertFreeTimes>[1]) => () => draftKey && runInDraft(draftKey, () => insertFreeTimes(draftKey, slots));
-      const nothing = () => {};
-      if (freeTimes === null) add({ id: "free.reading", group: "freeTimes", label: t("palette.freeTimes.reading"), icon: <CalendarDays />, disabled: true, testId: "palette-free-reading", run: nothing });
-      else if (freeTimes.kind === "failed") add({ id: "free.failed", group: "freeTimes", label: t("palette.freeTimes.failed"), icon: <CalendarDays />, disabled: true, testId: "palette-free-failed", run: nothing });
-      else if (freeTimes.kind === "noCalendars") add({ id: "free.noCalendars", group: "freeTimes", label: t("palette.freeTimes.noCalendars"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
-      else if (freeTimes.kind === "free" && !freeTimes.slots.length) add({ id: "free.none", group: "freeTimes", label: t("palette.freeTimes.none"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
-      else if (freeTimes.kind === "free") {
-        const all = freeTimes.slots;
-        // (only over the whole list: a search narrows the rows, and "all" would still be every one: Astra's review #3)
-        if (all.length > 1 && !value.trim()) add({ id: "free.all", group: "freeTimes", label: t("palette.freeTimes.all"), search: `${t("palette.freeTimes.all")} ${all.map(freeTimeText).join(" ")}`, icon: <CalendarDays />, testId: "palette-free-all", draft: true, run: insert(all) });
-        all.forEach((slot, i) => add({ id: `free:${slot.startMs}`, group: "freeTimes", label: freeTimeText(slot), icon: <CalendarDays />, testId: `palette-free-${i}`, draft: true, run: insert([slot]) }));
-      }
     }
     add({ id: "snippet.new", group: "snippetsManage", label: t("palette.newSnippet"), icon: <Plus />, testId: "palette-snippet-new", keywords: english("palette.newSnippet"), run: newSnippet });
 
@@ -595,6 +598,7 @@ export function CommandPalette() {
     if (calendarOn) {
       if (inCalendar) {
         add({ id: "surface.mail", group: "goTo", label: t("calendar.surface.mail"), icon: <Mail />, shortcut: keysOf("surface.mail"), testId: "palette-go-mail", keywords: [t("shortcuts.goMail"), ...english("shortcuts.goMail")], run: () => setSurface("mail") });
+        add({ id: "calendar.ask", group: "actions", label: t("calendar.ask"), icon: <AiMark />, shortcut: keysOf("calendar.ask"), testId: "palette-calendar-ask", page: "calendarAsk" });
         add({ id: "calendar.today", group: "actions", label: t("shortcuts.calendarToday"), icon: <CalendarDays />, shortcut: keysOf("calendar.today"), testId: "palette-calendar-today", keywords: english("shortcuts.calendarToday"), run: calendarCommands.today });
         for (const view of ["day", "week", "month", "list"] as const) {
           const key = view === "day" ? "shortcuts.calendarDay" : view === "week" ? "shortcuts.calendarWeek" : view === "month" ? "shortcuts.calendarMonth" : "shortcuts.calendarList";
@@ -760,7 +764,7 @@ export function CommandPalette() {
     add({ id: "action.undo", group: "actions", label: t("common.undo"), icon: <Undo2 />, shortcut: keysOf("action.undo"), ...synonyms("palette.alias.undo"), keywords: [...english("common.undo"), ...english("palette.alias.undo").flatMap(words)], run: undoLast });
     // plan 141; plan 147: only where it can run
     if (canAsk) {
-      add({ id: "ask.open", group: "actions", label: t("palette.ask"), icon: <AiMark />, shortcut: keysOf("ask.open"), testId: "palette-ask", ...synonyms("palette.alias.ask", english("palette.ask")), page: "ask" });
+      add({ id: "ask.open", group: "actions", label: t("palette.ask"), icon: <AiMark />, shortcut: inCalendar ? undefined : keysOf("ask.open"), testId: "palette-ask", ...synonyms("palette.alias.ask", english("palette.ask")), page: "ask" });
       add({ id: "ask.history", group: "actions", label: t("palette.askHistory"), icon: <Clock />, testId: "palette-ask-history", keywords: english("palette.askHistory"), page: "askHistory" });
     }
     // plan 432: Rules left the sidebar's footer (Ask took its place): here it's one search away, AI or not
@@ -813,7 +817,7 @@ export function CommandPalette() {
   }
 
   const query = value.trim();
-  const groups = open ? arrange(inCalendar ? overCalendar(commands, () => setSurface("mail")) : commands, page, value, usage, now) : [];
+  const groups = open ? arrange(inCalendar && !calendarFree ? overCalendar(commands, () => setSurface("mail")) : commands, page, value, usage, now) : [];
   // plan 158: one conversation in hand is named over its actions (the reader may show another, or the row be out of view)
   // (only when it's also the one the reader's actions there act on: a checked row beside another open one isn't named)
   const named = open && targets === 1 && !scoped && (checkedOne === null || checkedOne === openId) ? (targetRows()[0] ?? null) : null;
@@ -905,6 +909,8 @@ export function CommandPalette() {
     remind: t("remind.title"),
     snippets: t("palette.group.snippets"),
     freeTimes: t("palette.group.freeTimes"),
+    calendarAsk: t("calendar.ask"),
+    calendarFree: t("calendar.ask.free"),
     ask: t("palette.ask.page"),
     askHistory: t("palette.askHistory"),
   };
@@ -916,7 +922,7 @@ export function CommandPalette() {
     { keys: ["enter"], label: t("ui.command.select") },
     { keys: ["escape"], label: escTo === "root" ? t("ask.allCommands") : pageName[escTo] },
   ];
-  const placeholder = page === "root" ? t("palette.placeholder") : page === "remind" ? t("palette.remindPlaceholder") : page === "snippets" ? t("palette.snippetsPlaceholder") : page === "freeTimes" ? t("palette.freeTimesPlaceholder") : t("category.picker.placeholder");
+  const placeholder = page === "root" ? t("palette.placeholder") : page === "remind" ? t("palette.remindPlaceholder") : page === "snippets" ? t("palette.snippetsPlaceholder") : page === "calendarAsk" ? t("calendar.ask.placeholder") : page === "freeTimes" || calendarFree ? t("palette.freeTimesPlaceholder") : t("category.picker.placeholder");
 
   return (
     <CommandDialog open={open} onOpenChange={(o) => { if (!o) { close(); handBackKeysNow(); } }} finalFocus={() => { const own = tookFocus.current; tookFocus.current = false; return own ? false : paletteReturn(); }} title={page === "ask" ? t("ask.dialog.title") : page === "askHistory" ? t("palette.askHistory") : t("palette.title")} description={page === "ask" || page === "askHistory" ? t("ask.dialog.description") : t("palette.description")} hints={hints} className={page === "ask" || page === "askHistory" ? ASK_FITS : undefined}>
@@ -999,7 +1005,8 @@ export function CommandPalette() {
             Taller than the base list where the window has room, so the places under an open conversation's actions show */}
         <CommandList ref={wholeRows} label={t("palette.results")} className="relative max-h-[min(30rem,55vh)] data-more:[mask-image:linear-gradient(to_top,transparent,black_0.375rem)]">
           {/* a row offered below says it already: the root's search while typing, a page's create */}
-          {!(page === "root" && query) && !create && <CommandEmpty>{t("palette.empty")}</CommandEmpty>}
+          {page === "calendarAsk" && inCalendar && <CalendarAnswers query={query} onFree={() => goTo("calendarFree")} close={close} />}
+          {page !== "calendarAsk" && !(page === "root" && query) && !create && <CommandEmpty>{t("palette.empty")}</CommandEmpty>}
           {instruction && askRow}
           {aboutMail && mailRows}
           {groups.map(({ group, commands: list }) => (

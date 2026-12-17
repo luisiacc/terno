@@ -384,6 +384,9 @@ describe("surfaces (plan 475)", () => {
   const ctx = (surface?: "mail" | "calendar"): KeyContext => ({ editable: false, composing: false, dialogOpen: false, surface, calendar: true });
 
   it("mail's keys never fire in Calendar, and Calendar's never in Mail", () => {
+    const ask = key("k", { meta: true, shift: true });
+    expect(resolveKey(ask, ctx("calendar"), null).command).toBe("calendar.ask");
+    expect(resolveKey(ask, ctx("mail"), null).command).toBe("ask.open");
     expect(resolveKey(key("e"), ctx("calendar"), null).command).toBeNull();
     expect(resolveKey(key("#"), ctx("calendar"), null).command).toBeNull();
     expect(resolveKey(key("j"), ctx("calendar"), null).command).toBe("calendar.next");

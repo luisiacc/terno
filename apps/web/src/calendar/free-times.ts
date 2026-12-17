@@ -6,7 +6,7 @@ import { freeTimes, type FreeTimes, type Stretch } from "@terno/client/calendar/
 import { useEffect, useState } from "react";
 import { controllerFor } from "~/components/composer/controller";
 import { useDrafts } from "~/lib/drafts";
-import { windowAccounts } from "~/lib/spaces";
+import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import { getApp, useApp } from "~/state/app";
 import { freeTimeText } from "@terno/client/calendar/format";
@@ -23,25 +23,25 @@ export type FreeTimesShown = FreeTimes | { kind: "failed" };
  */
 export function useFreeTimes(active: boolean): FreeTimesShown | null {
   const [found, setFound] = useState<FreeTimesShown | null>(null);
-  const spaceId = useApp((s) => s.spaceId);
+  const space = useApp((s) => active ? spaceKey(s) : null);
   useEffect(() => {
     if (!active) return;
     let asked = 0;
     const read = () => {
       const ask = ++asked;
+      setFound(null);
       freeTimes(client, { now: Date.now(), zone: zone(), scope: windowAccounts() }).then(
         (r) => ask === asked && setFound(r),
         () => ask === asked && setFound({ kind: "failed" }),
       );
     };
-    setFound(null);
     read();
     const off = client.on("calendar", read);
     return () => {
       asked = -1;
       off();
     };
-  }, [active, spaceId]);
+  }, [active, space]);
   return found;
 }
 

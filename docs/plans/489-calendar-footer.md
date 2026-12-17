@@ -1,0 +1,23 @@
+# Plan 489 · Calendar sidebar footer
+
+## Request
+
+> show the bottom 'ask your calendar' and settings gear here as well
+
+The arrow points below the Calendar sidebar's filters.
+
+## What exists
+
+Mail's footer (432) holds Ask and Settings. Calendar (475) has a scrolling picker with no footer. Ask's answers and sources are mail-specific. Calendar already has the current range of occurrences and the free-time calculation used by the composer.
+
+## Design
+
+Share the footer placement, gear, and Ask button styling with Mail. Keep the footer outside the scroller. The gear opens Settings → Calendar. “Ask your calendar” opens a dedicated page of the command palette by click or the Ask chord. It lists events in the displayed dates and filters by title, day or location. Selecting an occurrence opens its existing detail popover. A “When am I free?” choice shows available weekday slots in the next seven days. Use English and Spanish, the current space and visible calendars. Mail keeps its own Ask, eligibility and waiting states.
+
+## Tests and performance
+
+Check keyboard and pointer entry, scope, selection, settings, focus and short windows. Inspect both themes. Use the current range, bound the result count, and only read availability on demand. No background requests, AI calls, new permissions, mail access from the page, or event mutations. General conversational AI and phone changes are outside this request.
+
+## Revisions after the Codex review
+
+Use distinct selectors and a surface-specific command for the same chord. Reuse the palette's navigation and focus handling with dedicated local results and explicit search guidance. Esc goes from availability to events, then back to commands or directly out. Check the loaded dates and visible calendars before showing occurrences, including multi-day matches. Keep the keycap only where there's space. Exercise Spanish, both themes, hidden calendars, focus return and a short window.
