@@ -1,6 +1,6 @@
 // Plan 475: the Calendar surface, the window's second (Mail stays laid out under it). Its sidebar has the switch on the
 // title bar's line where Mail's has it, the month to pick a day from, and the calendars with their checks; then the
-// stretch shown (Day, Week, Month or List) under its toolbar, and an open event's inspector beside it.
+// stretch shown (Day, Week, Month or List) under its toolbar, with the selected event floating above it.
 
 import { SnackDock } from "~/components/snack-dock";
 import { CALENDAR_VIEWS, viewRange, type CalendarView } from "@terno/client/calendar/view";
@@ -9,45 +9,38 @@ import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { Checkbox } from "@terno/ui/components/checkbox";
-import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { SidebarTitleBar, SurfaceSwitch } from "./surface-switch";
+import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
-import { ChevronLeft, ChevronRight, Columns2, Plus } from "@terno/ui/icons";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronLeft, ChevronRight, Plus } from "@terno/ui/icons";
+import { useMemo, useRef, useState } from "react";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
 import { EventMenu } from "./event-menu";
 import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
+import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
 import { calendar, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, weekStart } from "./state";
 import { TimeGrid } from "./time-grid";
 
-// Reserve room for the seven day columns while the inspector is open.
-const compactQuery = "(max-width: 1279px)";
-function watchWidth(changed: () => void) {
-  const query = window.matchMedia(compactQuery);
-  query.addEventListener("change", changed);
-  return () => query.removeEventListener("change", changed);
-}
-
 export function CalendarSurface() {
   useCalendarRunning();
   // Returning from Mail restores the existing inspector without replaying its entry.
   const [restored] = useState(() => useEditing.getState().editing?.session);
-  const narrow = useSyncExternalStore(watchWidth, () => window.matchMedia(compactQuery).matches);
+  const origin = useRef<EventOrigin | null>(null);
   const calendars = useScopedCalendars();
   const open = useEditing(({ editing: e }) => !!e && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
-  const compact = narrow && open;
   return (
-    <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", compact ? "grid-cols-[minmax(0,1fr)_clamp(280px,26vw,360px)]" : open ? "app-panes-calendar-open" : "app-panes-calendar")} data-testid="calendar-surface">
+    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar" data-testid="calendar-surface"
+      onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
+      onKeyDownCapture={(e) => rememberEvent(origin, e.target)}>
       <div aria-hidden className="shell-drag" />
-      {!compact && <CalendarSidebar />}
-      <CalendarMain open={open} compact={compact} />
-      {open && <Inspector restored={restored} />}
+      <CalendarSidebar />
+      <CalendarMain />
+      {open && <Inspector restored={restored} origin={origin} />}
     </div>
   );
 }
@@ -117,7 +110,7 @@ const COLOR_CHECK: Record<ReturnType<typeof calendarColor>, string> = {
   slate: "data-checked:bg-cat-slate dark:data-checked:bg-cat-slate",
 };
 
-function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
+function CalendarMain() {
   const view = useCalendar((s) => s.view);
   const anchor = useCalendar((s) => s.anchor);
   const instances = useCalendar((s) => s.instances);
@@ -129,17 +122,6 @@ function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
         <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1">
-          {compact && (
-            <div className="no-drag flex items-center gap-1 in-[.is-mac]:pl-18">
-              <SurfaceSwitch />
-              <Popover>
-                <PopoverTrigger render={<IconButton label={t("calendar.sidebar")} data-testid="calendar-picker"><Columns2 aria-hidden /></IconButton>} />
-                <PopoverContent align="start" className="sidebar-ground max-h-[80vh] w-64 p-0 pt-3 text-sidebar-foreground" aria-label={t("calendar.sidebar")} data-testid="calendar-picker-content">
-                  <CalendarPicker />
-                </PopoverContent>
-              </Popover>
-            </div>
-          )}
           <div className="no-drag flex items-center gap-1">
             <Button size="sm" variant="outline" onClick={calendar.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
             <IconButton label={t("calendar.previous")} shortcut="k" onClick={() => calendar.step(-1)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
@@ -147,9 +129,9 @@ function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
           </div>
           <h1 className="min-w-0 flex-1 truncate text-base font-medium" aria-live="polite" data-testid="calendar-range">{title}</h1>
           <div className="no-drag flex items-center gap-2">
-            <ToggleGroup className={compact ? "max-[1120px]:gap-0.5" : undefined} aria-label={t("calendar.view")} value={[view]} onValueChange={(v: string[]) => v[0] && calendar.setView(v[0] as CalendarView)} data-testid="calendar-views">
+            <ToggleGroup className="max-[1120px]:gap-0.5" aria-label={t("calendar.view")} value={[view]} onValueChange={(v: string[]) => v[0] && calendar.setView(v[0] as CalendarView)} data-testid="calendar-views">
               {CALENDAR_VIEWS.map((v) => (
-                <ToggleGroupItem key={v} value={v} size="sm" className={compact ? "max-[1120px]:px-1.5 max-[1120px]:text-xs" : undefined} data-testid={`calendar-view-${v}`}>{t(`calendar.view.${v}`)}</ToggleGroupItem>
+                <ToggleGroupItem key={v} value={v} size="sm" className="max-[1120px]:px-1.5 max-[1120px]:text-xs" data-testid={`calendar-view-${v}`}>{t(`calendar.view.${v}`)}</ToggleGroupItem>
               ))}
             </ToggleGroup>
             <IconButton label={t("calendar.new")} shortcut="c" onClick={() => void newEvent()} data-testid="calendar-new"><Plus aria-hidden /></IconButton>
@@ -161,15 +143,13 @@ function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
           ) : view === "list" ? (
             <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
           ) : view === "day" ? (
-            // Day: the hours, and the day's events as a list beside them (what's on, where, at a glance); the inspector,
-            // when open, takes that place
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-[3] flex-col">
                 <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
               </div>
-              {!open && <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
+              <section aria-label={t("calendar.dayList")} className="flex min-h-0 min-w-72 flex-[2] flex-col border-l border-hairline" data-testid="calendar-day-list">
                 <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
-              </section>}
+              </section>
             </div>
           ) : (
             <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />

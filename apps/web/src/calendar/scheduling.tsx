@@ -69,15 +69,20 @@ const weekdays = [0, 1, 2, 3, 4, 5, 6];
 const weekday = (n: number, style: "short" | "long" = "short") =>
   new Date(2023, 0, 1 + n).toLocaleDateString(getLocale(), { weekday: style });
 
-export function Repeat({ id, draft, writable, save, rule }: Props & { rule: string | null }) {
+export function repeatSummary(draft: CalendarEventDraft, rule: string | null) {
   const value = repeatChoiceOf(draft, rule);
   const repeat = draft.repeat;
   const plain = repeatChoices(true).find((c) => c.value === value)!.label;
-  const summary = !repeat ? plain : [
+  return !repeat ? plain : [
     repeat.interval === 1 ? plain : every(repeat),
     repeat.weekdays?.map((d) => weekday(d)).join(", "), repeat.monthly && ordinal(repeat.monthly),
     repeat.count ? "× " + repeat.count : repeat.until,
   ].filter(Boolean).join(" · ");
+}
+
+export function Repeat({ id, draft, writable, save, rule }: Props & { rule: string | null }) {
+  const value = repeatChoiceOf(draft, rule);
+  const summary = repeatSummary(draft, rule);
   return <Picker id={id} label={t("calendar.field.repeat")} testId="calendar-repeat" summary={summary} save={save}>
     {(apply) => value === "custom" ? <p className="break-words text-muted-foreground">{rule}</p> :
       <RepeatEditor draft={draft} apply={apply} writable={writable} />}

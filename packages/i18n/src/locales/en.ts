@@ -5834,6 +5834,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.menu.copy": "Copy details",
   "calendar.menu.copyFailed": "Couldn’t copy event details. Check clipboard access and try again.",
   "calendar.menu.changed": "This event has changed. Check the calendar and try again.",
+  "calendar.details.organizer": "Organizer",
+  "calendar.details.done": "Done",
   "calendar.inspector.title": "Event",
   "calendar.inspector.enter": "Enter to save",
   "calendar.inspector.new": "New event",

@@ -106,10 +106,8 @@ test.describe("calendar", () => {
       await shot(page, "week-inspector");
       await page.setViewportSize({ width: 1100, height: 700 });
       await shot(page, "week-compact");
-      await page.getByTestId("calendar-picker").click();
-      await expect(page.getByTestId("calendar-picker-content").getByRole("checkbox").first()).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("calendar-picker-content")).toHaveCount(0);
+      await expect(page.getByTestId("calendar-sidebar").getByRole("checkbox").first()).toBeVisible();
+      await expect(page.getByTestId("calendar-inspector")).toHaveAttribute("role", "dialog");
       const timed = events.filter({ hasText: "Design review" });
       await expect.poll(() => timed.evaluate((el) => el.scrollHeight <= el.clientHeight && Array.from(el.children).every((child) => child.scrollHeight <= child.clientHeight || child.classList.contains("sr-only")))).toBe(true);
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -129,6 +127,8 @@ test.describe("calendar", () => {
       await page.mouse.up();
       expect(draggingInset).toBe(inset);
       await block.press("Enter");
+      await expect(page.getByTestId("calendar-edit")).toBeFocused();
+      await page.keyboard.press("Enter");
       await expect(title).toBeFocused();
       await expect(block).toHaveCSS("border-width", "1px");
       expect(await titleInset(block)).toBe(inset);
@@ -196,6 +196,7 @@ test.describe("calendar", () => {
       const service = (server.backend as { calendar: { event: (...a: unknown[]) => Promise<Record<string, unknown> | null>; syncChanged: () => Promise<void> } }).calendar;
       const event = service.event;
       await events.filter({ hasText: "Design review" }).click();
+      await page.getByTestId("calendar-edit").click();
       await page.getByTestId("calendar-notes").fill("Bring the slides");
       // its calendar became one Terno can't change, elsewhere (the event as the backend now reads it), and the calendars changed
       service.event = async (...a: unknown[]) => {
@@ -235,6 +236,7 @@ test.describe("calendar", () => {
 
     await scenario("guests are saved without being told; Send invitations; a change asks for an update; deleting asks whether to tell them (stage 6)", async () => {
       await events.filter({ hasText: "Design review" }).click();
+      await page.getByTestId("calendar-edit").click();
       await page.getByTestId("calendar-guests-input").click();
       await page.keyboard.type("ana@example.org,");
       // left, the guests are saved: nobody is told yet
@@ -382,7 +384,8 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await check("Calendario");
   await font.evaluate((el) => el.remove());
   await page.keyboard.press("c");
-  await expect(page.getByTestId("calendar-picker")).toBeVisible();
+  await expect(page.getByTestId("calendar-inspector")).toBeVisible();
+  await expect(page.getByTestId("calendar-sidebar")).toBeVisible();
   await check("Calendario");
   await page.evaluate(() => { document.documentElement.dataset.theme = "first-snow-light"; });
   expect(await selected.evaluate((el) => {
@@ -391,7 +394,7 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   })).toBe(true);
   const bar = page.getByTestId("calendar-main");
   const add = bar.getByTestId("calendar-new");
-  expect((await add.boundingBox())!.x + (await add.boundingBox())!.width).toBeLessThanOrEqual((await bar.boundingBox())!.width);
+  expect((await add.boundingBox())!.x + (await add.boundingBox())!.width).toBeLessThanOrEqual((await bar.boundingBox())!.x + (await bar.boundingBox())!.width);
   await group.getByTestId("surface-mail").click();
   await check("Correo");
   await expect(other).toBeFocused();
@@ -458,7 +461,8 @@ test("the surface pill slides between Mail and Calendar only on pointer activati
   await expect(calendar).toHaveAttribute("aria-pressed", "true");
   expect(await moving()).toBe(0);
   await page.keyboard.press("c");
-  await expect(page.getByTestId("calendar-picker")).toBeVisible();
+  await expect(page.getByTestId("calendar-inspector")).toBeVisible();
+  await expect(page.getByTestId("calendar-sidebar")).toBeVisible();
   expect(await moving()).toBe(0);
   await mail.click();
   expect(await moving()).toBe(1);
@@ -558,16 +562,16 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
 
   await event("calendar-band", "Festival").click({ button: "right" });
   await item("Open event").click();
-  await expect(title).toHaveValue("Festival");
-  await expect(title).toBeFocused();
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Festival");
+  await expect(page.getByTestId("calendar-edit")).toBeFocused();
   await week.click({ button: "right" });
   await page.keyboard.press("Escape");
   await expect(week).toBeFocused();
   await page.keyboard.press("Delete");
-  await expect(title).toHaveValue("Festival");
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Festival");
   await week.click({ button: "right" });
   await page.keyboard.press("Delete");
-  await expect(title).toHaveValue("Festival");
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Festival");
   await item("Duplicate event").click();
   await expect(title).toHaveValue("Site review");
   await title.fill("Second review");
@@ -585,7 +589,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await page.keyboard.press("d");
   await event("calendar-day-list", "Site review").press("ContextMenu");
   await item("Open event").click();
-  await expect(title).toBeFocused();
+  await expect(page.getByTestId("calendar-edit")).toBeFocused();
   await close.click();
   await page.keyboard.press("m");
   await event("calendar-month", "Festival").click({ button: "right" });
@@ -595,7 +599,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await page.getByTestId("calendar-more").first().click();
   await event("calendar-more-day", "Site review").click({ button: "right" });
   await item("Open event").click();
-  await expect(title).toHaveValue("Site review");
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Site review");
   await expect(page.getByTestId("calendar-more-day")).toHaveCount(0);
 });
 
@@ -620,7 +624,7 @@ test("Calendar switches events in place, with motion only for pointer input", as
   const block = (name: string) => grid.getByRole("button", { name: new RegExp(name) });
   const first = block("Design session");
   const second = block("Team check-in");
-  const title = page.getByTestId("calendar-title");
+  const title = page.getByTestId("calendar-detail-title");
   const fields = page.getByTestId("calendar-inspector-body");
   const inspector = page.getByTestId("calendar-inspector");
   const sidebar = page.getByTestId("calendar-sidebar");
@@ -640,13 +644,15 @@ test("Calendar switches events in place, with motion only for pointer input", as
   await first.hover();
   await expect(first).toHaveAttribute("data-tint", "true");
   await expect(first).toHaveAttribute("data-handle", "true");
+  const before = await grid.boundingBox();
   await first.click();
-  await expect(title).toHaveValue("Design session");
-  await expect(fields).toHaveAttribute("data-started", /translate/);
+  await expect(title).toHaveText("Design session");
+  await expect(inspector).toBeVisible();
+  expect(await grid.boundingBox()).toEqual(before);
   await inspector.evaluate((el) => el.setAttribute("data-original", "true"));
   await grid.evaluate((el) => el.setAttribute("data-original", "true"));
 
-  // Hold the backend read open. Even a single frame with no editor would bring the sidebar and Day list back.
+  // Hold the backend read open. The previous card and full Day layout must stay in place.
   const service = (server.backend as { calendar: { event: (...args: unknown[]) => Promise<unknown> } }).calendar;
   const read = service.event;
   let release!: () => void;
@@ -660,14 +666,14 @@ test("Calendar switches events in place, with motion only for pointer input", as
   try {
     await second.click();
     await expect.poll(() => waiting).toBe(true);
-    await expect(title).toHaveValue("Design session");
-    await expect(sidebar).toHaveCount(0);
-    await expect(page.getByTestId("calendar-day-list")).toHaveCount(0);
+    await expect(title).toHaveText("Design session");
+    await expect(sidebar).toBeVisible();
+    await expect(page.getByTestId("calendar-day-list")).toBeVisible();
   } finally {
     service.event = read;
     release();
   }
-  await expect(title).toHaveValue("Team check-in");
+  await expect(title).toHaveText("Team check-in");
   await expect(fields).toHaveAttribute("data-started", "opacity");
   await expect(grid).toHaveAttribute("data-original", "true");
   await expect(inspector).toHaveAttribute("data-original", "true");
@@ -675,19 +681,19 @@ test("Calendar switches events in place, with motion only for pointer input", as
   await page.keyboard.press("Meta+1");
   await expect(inspector).toHaveCount(0);
   await page.keyboard.press("Meta+2");
-  await expect(title).toHaveValue("Team check-in");
+  await expect(title).toHaveText("Team check-in");
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await inspector.evaluate((el) => el.setAttribute("data-original", "true"));
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(sidebar).toBeVisible();
   await first.press("Enter");
-  await expect(title).toHaveValue("Design session");
-  await expect(title).toBeFocused();
+  await expect(title).toHaveText("Design session");
+  await expect(page.getByTestId("calendar-edit")).toBeFocused();
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await second.click();
-  await expect(title).toHaveValue("Team check-in");
+  await expect(title).toHaveText("Team check-in");
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await expect(inspector).toHaveAttribute("data-original", "true");
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -696,9 +702,9 @@ test("Calendar switches events in place, with motion only for pointer input", as
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
   await page.keyboard.press("Meta+2");
   await second.click();
-  await expect(title).toHaveValue("Team check-in");
+  await expect(title).toHaveText("Team check-in");
   await first.click();
-  await expect(title).toHaveValue("Design session");
+  await expect(title).toHaveText("Design session");
   await expect(fields).toHaveCSS("transition-duration", "0s");
 });
 
@@ -778,11 +784,16 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Product workshop/ }).click();
     await expect(page.getByTestId("calendar-simulated")).toBeVisible();
     await expect(page.getByText("Simulated Google Meet call")).toBeVisible();
-    await expect(page.getByTestId("calendar-roles")).toContainText("1");
+    await expect(page.getByTestId("calendar-detail-title")).toHaveText("Product workshop");
+    await expect(page.getByTestId("calendar-guest-answers")).toContainText("Theo Kim · Optional");
     await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
-    await expect(page.getByTestId("calendar-alert")).toContainText("3 reminders");
+    await expect(page.getByTestId("calendar-detail-reminders").locator("li")).toHaveCount(3);
+    await expect(page.getByTestId("calendar-title")).toHaveCount(0);
     await shot(page, "google-demo");
     await axeBothModes(page, "[data-testid=calendar-inspector]");
+    await page.getByTestId("calendar-edit").click();
+    await expect(page.getByTestId("calendar-roles")).toContainText("1");
+    await shot(page, "google-edit");
     await page.getByTestId("calendar-alert").click();
     await expect(page.getByLabel("Reminder type").last()).toHaveText("Email");
     await expect(page.getByLabel("Reminder unit").last()).toHaveText("day");
@@ -794,7 +805,8 @@ test.describe("Google Calendar demo", () => {
     await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
     await page.getByTestId("calendar-inspector-close").click();
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Product workshop/ }).click();
-    await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
+    await expect(page.getByTestId("calendar-detail-reminders").locator("li")).toHaveCount(4);
+    await page.getByTestId("calendar-edit").click();
     await page.getByTestId("calendar-alert").click();
     await expect(page.getByLabel("Reminder unit").last()).toHaveText("week");
     await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
