@@ -47,7 +47,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const closeRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
-  const { open: editingForm, byKey } = useEventForm();
+  const editingForm = useEventForm((s) => s.open);
+  // The form survives a trip through Mail. The gesture that opened it does not.
+  const [gesture, setGesture] = useState<{ session: number; byKey: boolean }>();
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
   const [invalidGuest, setInvalidGuest] = useState<string | null>(null);
@@ -96,6 +98,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
 
   const guestError = guestsShown && sender !== null && invalidGuest;
   const incomplete = !draft.allDay && (!startComplete || !endComplete);
+  const showForm = (open: boolean, byKey: boolean) => {
+    setGesture({ session: editing.session, byKey });
+    useEventForm.setState({ open });
+  };
   const done = async (byKey: boolean) => {
     if (incomplete || guestError) {
       const field = incomplete ? (startComplete ? "calendar-end-time" : "calendar-start-time") : "calendar-guests-input";
@@ -106,7 +112,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     if (!(await saveEditing())) return;
     const current = useEditing.getState();
     if (current.editing?.session !== editing.session || current.scopeAsk || unsavedIn(current.editing)) return;
-    useEventForm.setState({ open: false, byKey });
+    showForm(false, byKey);
     requestAnimationFrame(() => editRef.current?.focus({ preventScroll: true }));
   };
   const still = editing.byKey !== false || editing.session === restored;
@@ -121,7 +127,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {!event && draft.title.trim() && <span id={`${headingId}-save`} className="text-xs text-muted-foreground">{t("calendar.inspector.autosave")}</span>}
           {!form && writable && <Button ref={editRef} variant="ghost" size="sm" disabled={!!scopeAsk}
-            onClick={(e) => useEventForm.setState({ open: true, byKey: e.detail === 0 })} data-testid="calendar-edit">
+            onClick={(e) => showForm(true, e.detail === 0)} data-testid="calendar-edit">
             <Pencil aria-hidden />{t("common.edit")}
           </Button>}
           {!form && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
@@ -136,7 +142,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         className={cn(
           "flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-2 pb-4",
           form && "gap-2 pb-3 [scrollbar-gutter:stable] [overflow-anchor:none]",
-          !(byKey ?? still) && "transition-opacity duration-fast ease-motion starting:opacity-80",
+          !(gesture?.session === editing.session ? gesture.byKey : still) && "transition-opacity duration-fast ease-motion starting:opacity-80",
         )}
       >
         {scopeAsk?.action === "tell" && (

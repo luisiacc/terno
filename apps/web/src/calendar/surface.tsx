@@ -21,7 +21,6 @@ import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { client } from "~/rpc/connection";
-import { arrive } from "~/lib/flash";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
 import { calendarDescription, EventMenu } from "./event-menu";
@@ -184,8 +183,8 @@ function CalendarMain() {
   const accounts = useApp((s) => s.accounts);
   const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
   const title = rangeTitle(view, range.days, anchor);
-  const agendaPanel = useRef<HTMLElement>(null);
-  const [agenda, setAgenda] = useState(true);
+  const [agenda, setAgenda] = useState<"hidden" | "show" | "reveal">("show");
+  if (view !== "day" && agenda === "reveal") setAgenda("show");
   const [page, setPage] = useState<{ view: CalendarView; anchor: number; direction: number }>();
   const step = page?.view === view && page.anchor === anchor ? page.direction : 0;
   if (page && !step) setPage(undefined);
@@ -208,10 +207,9 @@ function CalendarMain() {
           </h1>
           <div className="no-drag flex items-center gap-2">
             {view === "day" && (
-              <IconButton label={t("calendar.dayList")} aria-pressed={agenda} data-testid="calendar-toggle-agenda"
+              <IconButton label={t("calendar.dayList")} aria-pressed={agenda !== "hidden"} data-testid="calendar-toggle-agenda"
                 className="aria-pressed:bg-muted aria-pressed:text-foreground" onClick={(e) => {
-                  if (!agenda && e.detail) arrive(agendaPanel.current);
-                  setAgenda(!agenda);
+                  setAgenda(agenda !== "hidden" ? "hidden" : e.detail ? "reveal" : "show");
                 }}>
                 <Columns2 aria-hidden />
               </IconButton>
@@ -241,7 +239,10 @@ function CalendarMain() {
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
               </div>
-              <section ref={agendaPanel} aria-label={t("calendar.dayList")} className={cn("min-h-0 w-1/3 min-w-72 max-w-96 flex-col border-l border-hairline", agenda ? "flex" : "hidden")} data-testid="calendar-day-list">
+              <section aria-label={t("calendar.dayList")} className={cn("min-h-0 w-1/3 min-w-72 max-w-96 flex-col border-l border-hairline",
+                agenda === "hidden" ? "hidden" : "flex", agenda === "reveal" && "transition-opacity duration-base ease-motion starting:opacity-0")}
+                onTransitionEnd={(e) => { if (e.target === e.currentTarget && agenda === "reveal") setAgenda("show"); }}
+                data-testid="calendar-day-list">
                 <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
               </section>
             </div>

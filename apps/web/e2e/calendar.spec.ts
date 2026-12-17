@@ -351,6 +351,8 @@ test.describe("calendar", () => {
         const event = holiday(view);
         await expect(event).toHaveCSS("border-width", "0px");
         const inset = await titleInset(event);
+        await event.hover();
+        await expect(event).toHaveCSS("opacity", "1");
         await event.click();
         await expect(event).toHaveCSS("border-width", "1px");
         expect(await titleInset(event)).toBe(inset);
@@ -505,7 +507,20 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
   await page.getByTestId("calendar-view-month").click();
-  await page.getByTestId("calendar-month").getByRole("button", { name: "22", exact: true }).click();
+  const today = page.getByTestId("calendar-month").getByRole("button", { name: "22", exact: true });
+  const inks = () => today.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect.poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark"))).toBe(colorScheme === "dark");
+    const rest = await inks();
+    await today.hover();
+    await page.mouse.down();
+    expect(await inks()).toEqual(rest);
+    await page.mouse.move(1, 1);
+    await page.mouse.up();
+  }
+  await today.press("Enter");
+  await expect(page.getByTestId("calendar-view-day")).toBeFocused();
   await aligned("day");
   await expect(range).toContainText("Thursday, October 22");
   const toggle = page.getByTestId("calendar-toggle-agenda");
@@ -518,6 +533,17 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await toggle.press("Space");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(agenda).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await toggle.click();
+  await agenda.evaluate((el) => el.addEventListener("transitionrun", () => {
+    el.getAnimations().forEach((a) => a.pause());
+    el.setAttribute("data-revealed", "true");
+  }, { once: true }));
+  await toggle.click();
+  await expect(agenda).toHaveAttribute("data-revealed", "true");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(agenda).toHaveCSS("opacity", "1");
+  await expect.poll(() => agenda.evaluate((el) => el.getAnimations().length)).toBe(0);
   await page.getByTestId("calendar-view-list").click();
   await aligned("list");
   await page.getByTestId("calendar-prev").click();
@@ -863,7 +889,7 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   const dev = { clientId: "setup", origin: "dev" as const };
   await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 100 }, dev);
   const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
-  await rpc.invoke("calendar.save", { draft: {
+  const standup = await rpc.invoke("calendar.save", { draft: {
     calendarId, title: "Stand-up", allDay: false,
     start: { kind: "zoned", local: "2026-10-22T18:00", zone: "UTC" },
     end: { kind: "zoned", local: "2026-10-22T18:15", zone: "UTC" },
@@ -887,6 +913,36 @@ test("Calendar switches events in place, with motion only for pointer input", { 
     const box = el.getBoundingClientRect();
     return [box.top - 4, box.bottom + 4].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
   })).toBe(true);
+  const edge = (await short.boundingBox())!;
+  const x = edge.x + edge.width / 2;
+  await page.mouse.move(x, edge.y + edge.height + 3);
+  await page.mouse.down();
+  await page.mouse.move(x, edge.y + 34, { steps: 3 });
+  await page.mouse.up();
+  await expect(page.getByTestId("calendar-title")).toHaveValue("");
+  await expect(page.getByTestId("calendar-ghost")).toContainText("12:15");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+  await expect(short).toContainText("12:00");
+  await rpc.invoke("calendar.save", { id: standup.event.id, draft: {
+    calendarId, title: "Stand-up", allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T18:00", zone: "UTC" },
+    end: { kind: "zoned", local: "2026-10-22T19:00", zone: "UTC" },
+  } }, dev);
+  await expect.poll(async () => (await short.boundingBox())!.height).toBeGreaterThan(edge.height);
+  await short.focus();
+  await short.evaluate((el) => el.setAttribute("data-original", "true"));
+  const collision = await rpc.invoke("calendar.save", { draft: {
+    calendarId, title: "Conflict", allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T18:00", zone: "UTC" },
+    end: { kind: "zoned", local: "2026-10-22T19:00", zone: "UTC" },
+  } }, dev);
+  await expect(block("Conflict")).toBeVisible();
+  await expect(short).toBeFocused();
+  await rpc.invoke("calendar.delete", { id: collision.event.id }, dev);
+  await expect(block("Conflict")).toHaveCount(0);
+  await expect(short).toBeFocused();
+  await expect(short).toHaveAttribute("data-original", "true");
   const first = block("Design session");
   const second = block("Team check-in");
   const left = (await first.boundingBox())!;
@@ -895,7 +951,8 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await first.hover();
   await expect(page.locator("[data-slot=tooltip-content][data-open]")).toContainText("Design session");
   await shot(page, "collision");
-  await page.getByTestId("calendar-day-head").getByRole("button", { name: /Thu/ }).click();
+  await page.getByTestId("calendar-day-head").getByRole("button", { name: /Thu/ }).press("Enter");
+  await expect(page.getByTestId("calendar-view-day")).toBeFocused();
   await expect(page.getByTestId("calendar-day-list")).toBeVisible();
   await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveCount(0);
   const title = page.getByTestId("calendar-detail-title");
@@ -963,6 +1020,14 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await page.keyboard.press("Meta+2");
   await expect(title).toHaveText("Team check-in");
   await expect(fields).toHaveCSS("transition-duration", "0s");
+  await page.getByTestId("calendar-edit").click();
+  await expect(page.getByTestId("calendar-title")).toBeFocused();
+  await sidebar.getByTestId("surface-mail").click();
+  await expect(inspector).toHaveCount(0);
+  await page.keyboard.press("Meta+2");
+  await expect(page.getByTestId("calendar-title")).toBeVisible();
+  await expect(fields).toHaveCSS("transition-duration", "0s");
+  await page.getByTestId("calendar-done").press("Enter");
   await inspector.evaluate((el) => el.setAttribute("data-original", "true"));
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1427,7 +1492,18 @@ test.describe("Google Calendar demo", () => {
     await shot(page, "busy-list");
     const list = page.getByTestId("calendar-agenda");
     await expect(page.getByTestId("calendar-next")).toHaveAccessibleName("Next 6 weeks");
+    const firstDate = list.getByTestId("calendar-agenda-day").first();
+    const top = (await firstDate.boundingBox())!.y;
+    await list.evaluate((el) => { el.scrollTop = 24; });
+    await expect(list).toHaveJSProperty("scrollTop", 24);
+    expect((await firstDate.boundingBox())!.y).toBe(top);
     await list.evaluate((el) => { el.scrollTop = 870; });
+    await expect(list).toHaveJSProperty("scrollTop", 870);
+    await projects.click();
+    await expect(projects).not.toBeChecked();
+    await expect(list).toHaveJSProperty("scrollTop", 870);
+    await projects.click();
+    await expect(projects).toBeChecked();
     await expect(list).toHaveJSProperty("scrollTop", 870);
     await page.keyboard.press("Meta+1");
     await expect(list).toHaveCount(0);
