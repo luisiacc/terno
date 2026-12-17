@@ -111,8 +111,10 @@ test.describe("calendar", () => {
       await page.getByTestId("calendar-day-column").first().click({ position: { x: 8, y: 760 } });
       await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
       const block = events.filter({ hasText: "Design review" });
+      await expect(block).toHaveCSS("border-width", "0px");
       await block.press("Enter");
       await expect(title).toBeFocused();
+      await expect(block).toHaveCSS("border-width", "1px");
       await title.press("Escape");
       await expect(block).toBeFocused();
     });
@@ -245,6 +247,24 @@ test.describe("calendar", () => {
       await expect(page.getByTestId("snack-message")).toHaveText("Deleted “Design review, moved”. Telling its guests.");
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(0);
       await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+    });
+
+    await scenario("all-day events have no stripe in the week band or across the month", async () => {
+      await page.keyboard.press("c");
+      await page.getByTestId("calendar-all-day").click();
+      const title = page.getByTestId("calendar-title");
+      await title.fill("Studio holiday");
+      await title.press("Enter");
+      const bar = page.getByTestId("calendar-band").getByRole("button", { name: /Studio holiday/ });
+      await expect(bar).toBeVisible();
+      await page.getByTestId("calendar-inspector-close").click();
+      await expect(bar).toHaveCSS("border-width", "0px");
+      await bar.click();
+      await expect(bar).toHaveCSS("border-width", "1px");
+      await page.getByTestId("calendar-inspector-close").click();
+      await page.keyboard.press("m");
+      await expect(page.getByTestId("calendar-month").getByRole("button", { name: /Studio holiday/ })).toHaveCSS("border-width", "0px");
+      await page.keyboard.press("w");
     });
 
     await scenario("in a reply, Insert free times… puts a free stretch at the caret (plan 475 §6.3)", async () => {

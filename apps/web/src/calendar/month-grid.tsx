@@ -155,10 +155,10 @@ function Bar({ item, color, selected }: { item: BandItem; color: ReturnType<type
       data-testid="calendar-event"
       onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
       className={cn(
-        "absolute flex h-5 min-w-0 items-center truncate rounded-sm border-l-2 px-1.5 text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "absolute flex h-5 min-w-0 items-center truncate rounded-sm px-1.5 text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
         categorySoft(color),
         categoryEdge(color),
-        selected && "border",
+        selected && "border px-1.25",
         i.myAnswer === "declined" && "line-through",
       )}
       style={{ top: HEAD_PX + item.row * LINE_PX, left: `calc(${(item.first / 7) * 100}% + 4px)`, width: `calc(${((item.last - item.first + 1) / 7) * 100}% - 8px)` }}
