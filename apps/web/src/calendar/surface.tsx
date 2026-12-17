@@ -9,6 +9,7 @@ import { calendarGroups, type DisplayCalendar } from "./calendar-groups";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
+import { categoryEdge } from "@terno/ui/components/category-dot";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
@@ -60,7 +61,6 @@ function CalendarPicker() {
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const groups = useMemo(() => calendarGroups(calendars), [calendars]);
-  const grouped = groups.some((g) => g.name && (g.calendars.length > 1 || g.calendars[0]!.name !== g.name));
   const day = new Date(anchor);
   const row = (c: DisplayCalendar, nested: boolean) =>
     <CalendarRow key={c.id} calendar={c} nested={nested} color={calendarColor(c, accounts)} />;
@@ -84,13 +84,15 @@ function CalendarPicker() {
       <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
         <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
         {groups.map(({ id, name, calendars: rows }) => {
-          if (!grouped || !name) return rows.map((c) => row(c, false));
+          if (!name) return rows.map((c) => row(c, false));
           const shared = rows.filter((c) => c.shared);
           return (
             <Collapsible key={id} defaultOpen className="mb-1" data-testid="calendar-account">
               <CollapsibleTrigger className="h-8 gap-2 rounded-md px-2 text-sm font-medium hover:bg-sidebar-accent" title={name}>
-                <span className="truncate">{name}</span>
-                {rows.some((c) => c.simulated) && <DemoLabel />}
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="truncate">{name}</span>
+                  {rows.some((c) => c.simulated) && <DemoLabel />}
+                </span>
               </CollapsibleTrigger>
               <CollapsiblePanel>
                 <div className="flex flex-col gap-0.5 ps-3">
@@ -119,7 +121,7 @@ function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar
         aria-label={[name, c.accountName !== name && c.accountName, !c.writable && t("calendar.readOnly")].filter(Boolean).join(" · ")}
         checked={c.visible}
         onCheckedChange={(on) => void client.call("calendar.updateCalendar", { id: c.id, visible: on === true })}
-        className={cn("data-checked:border-transparent", COLOR_CHECK[color])}
+        className={cn(categoryEdge(color), "data-checked:border-transparent", COLOR_CHECK[color])}
       />
       <span className="min-w-0 truncate" title={c.label}>{name}</span>
       {!c.writable && <span className="ml-auto text-sidebar-muted" title={t("calendar.readOnly")}><Lock aria-hidden className="size-[1.15em]" /></span>}
