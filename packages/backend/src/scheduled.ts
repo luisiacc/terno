@@ -2,6 +2,7 @@ import { SCHEDULED_BYTES_MAX, SCHEDULED_MAX } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { contract, RpcError, type ParsedParamsOf, type ScheduledFailure, type ScheduledInfo, type ScheduledSent, type ScheduledSnapshot } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
+import { sameSchedule } from "@terno/store";
 import type { MailStore, ScheduledReplies, ScheduledReply, ScheduledRow, ScheduledSend } from "@terno/store";
 
 /**
@@ -383,7 +384,7 @@ export class ScheduledSends {
       this.poke();
       return r;
     }
-    const ok = await this.host.store.scheduled.delete(draftId);
+    const ok = await this.host.store.scheduled.delete(draftId, row);
     if (ok) {
       this.ids.delete(draftId);
       this.poke();
@@ -499,8 +500,10 @@ export class ScheduledSends {
     let shared: { sendId: string; messageId: string } | undefined;
     if (row.syncId && this.share) {
       const turn = await this.share.due(row);
-      if ("wait" in turn) return void this.waits.set(s.draftId, this.host.now() + turn.wait);
-      if ("done" in turn) return void this.waits.set(s.draftId, Infinity);
+      if ("wait" in turn || "done" in turn) {
+        if (sameSchedule(await store.scheduled.get(s.draftId), row)) this.waits.set(s.draftId, "done" in turn ? Infinity : this.host.now() + turn.wait);
+        return;
+      }
       if ("go" in turn) shared = turn.go;
       // A local turn retired this exact share. The message, including its sender, must still match.
       else row = { ...row, syncId: null, syncRev: null };

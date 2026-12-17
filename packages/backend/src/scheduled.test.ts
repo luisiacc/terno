@@ -327,6 +327,43 @@ describe("scheduled sends (plan 94)", () => {
     expect((await client.call("scheduled.list", {})).failed).toEqual([]);
   });
 
+  it("explicit cancellation cannot take back a same-time replacement", async () => {
+    const { backend, draft, schedule } = await setup();
+    const d = await draft();
+    await schedule(d, NOW + HOUR);
+    await settle();
+    const get = backend.store.scheduled.get.bind(backend.store.scheduled);
+    vi.spyOn(backend.store.scheduled, "get").mockImplementationOnce(async (id) => {
+      const row = await get(id);
+      sqlDb(backend.store).run("UPDATE scheduled_sends SET params_json = ? WHERE draft_id = ?", "{}", id);
+      return row;
+    });
+    expect(await backend.scheduled.cancel(d.id)).toBe(false);
+    expect(await get(d.id)).toMatchObject({ paramsJson: "{}" });
+  });
+
+  it("a finished claim cannot put its local replacement to sleep", async () => {
+    const { backend, draft, schedule, advance, sends } = await setup();
+    const d = await draft();
+    await schedule(d, NOW + HOUR);
+    await settle();
+    const rows = backend.store.scheduled;
+    await rows.share(d.id, { syncId: "old", acct: "test", syncRev: 1, messageId: "old@example.com", mintedAt: NOW });
+    backend.scheduled.useShare({
+      skew: () => 0,
+      decorate: async (snapshot: ScheduledSnapshot) => snapshot,
+      due: async () => {
+        await rows.share(d.id, null);
+        await rows.reschedule(d.id, NOW + 2 * HOUR);
+        return { done: true };
+      },
+    } as unknown as import("./scheduled").ScheduledShare);
+    await advance(HOUR);
+    expect(backend.scheduled.nextAt).toBe(NOW + 2 * HOUR);
+    await advance(HOUR);
+    expect(await sends()).toHaveLength(1);
+  });
+
   it.each([true, false])("a late failure cannot cancel or delay a same-time replacement (permanent: %s)", async (permanent) => {
     const { backend, draft, schedule, advance } = await setup();
     const d = await draft();
