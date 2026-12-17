@@ -264,13 +264,14 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
   // only where taking it away hides it: a subject that's been changed or that the mode needs, and another account than the conversation's, stay in sight
   const subjectRemovable = subjectOpen && !showSubject && !d.subjectEdited;
   const fromRemovable = !d.sendAs && fromOpen && threadAccountId !== undefined && d.accountId === threadAccountId;
+  const senderProblem = d.sendAs && !current ? id + "-sender" : undefined;
   return (
     <div data-draft-key={d.key}>
       {fromRow && (
-        <Row label={t("compose.from")} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
+        <Row label={t("compose.from")} note={senderProblem && <FieldProblem id={senderProblem} message={t("errors.gmail.sendAs")} />} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
           {/* Only a choice may change From. Base UI can propose the initial value when an item disappears. */}
-          <Select disabled={d.sending || locked} value={current?.value ?? null} onValueChange={(v, details) => { if (v !== null && details.reason === "item-press") changeSender(v); }} items={offered.map((a) => ({ value: a.value, label: a.fullLabel }))}>
-            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${email} · ${t("attachments.senderLocked")}` : email}>
+          <Select disabled={d.sending || locked} value={current?.value ?? ""} onValueChange={(v, details) => { if (v !== null && details.reason === "item-press") changeSender(v); }} items={offered.map((a) => ({ value: a.value, label: a.fullLabel }))}>
+            <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} aria-invalid={senderProblem ? true : undefined} aria-describedby={senderProblem} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none data-placeholder:text-foreground focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${email} · ${t("attachments.senderLocked")}` : email}>
               {/* a long address truncates in a narrow pane: the corner's Pin stays in the row */}
               <SelectValue className="block! min-w-0 truncate">
                 {senderName}
@@ -285,7 +286,6 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
               ))}
             </SelectContent>
           </Select>
-          {d.sendAs && !current && <FieldProblem id={id + "-sender"} message={t("errors.gmail.sendAs")} />}
         </Row>
       )}
       <Row label={t("compose.to")} htmlFor={`${id}-to`} note={problemNote("to")}>

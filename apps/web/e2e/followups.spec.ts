@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { SettingsPatch } from "@terno/core/rpc";
-import { expect, fresh, focusList, ingestConversation, rows, scenario, test, type DevServerFixture } from "./fixtures";
+import { axeBothModes, expect, fresh, focusList, ingestConversation, rows, scenario, test, type DevServerFixture } from "./fixtures";
 import { E2E_NOW } from "./constants";
 import { unclipped } from "./helpers/unclipped";
 import { fakeDraft } from "../../../packages/ai/src/fake";
@@ -187,12 +187,18 @@ test.describe("follow-ups (plan 142)", () => {
     await store.accounts.update(accountId, { sendAs: [] });
     await server.backend.emitAccounts();
     await expect(page.getByTestId("composer")).toContainText("This address is no longer available");
+    await expect(from).toHaveAccessibleDescription(/This address is no longer available/);
+    await expect(from).toHaveText(alias.email);
+    await expect.poll(async () => (await store.drafts.list()).find((d) => d.thread_id === threadId)?.send_as).toBe(alias.email);
+    await axeBothModes(page, '[data-testid="compose-from"]', '[data-testid="compose-field-problem"]');
     if (SHOTS) for (const colorScheme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme });
       await page.screenshot({ path: `${SHOTS}/followup-${colorScheme}.png` });
     }
-    await from.click();
-    await choices.click();
+    await from.press("Enter");
+    await expect(choices).toHaveCount(1);
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("compose-show-from")).toHaveCount(0);
     await expect(page.getByTestId("composer")).not.toContainText(alias.email);
     expect((await server.backend.store.debug.snapshot()).messages.filter((m) => m.isSent).length).toBe(sends);
