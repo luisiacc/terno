@@ -162,7 +162,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                   key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
                   type="button"
                   onClick={(e) => void openInstance(b.instance, { keyboard: e.detail === 0 })}
-                  className={cn("absolute truncate rounded-sm border-l-2 px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border")}
+                  className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border px-1.25")}
                   style={{ left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
                 >
                   <span className="sr-only">{instanceLabel(b.instance)}</span>
@@ -259,11 +259,11 @@ function Block({ item, wide, color, selected, dragging, ghost, writable, onDown 
         }
       }}
       className={cn(
-        "group/block @container/block absolute flex flex-col overflow-hidden rounded-sm border-l-2 px-1.5 text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group/block @container/block absolute flex flex-col overflow-hidden rounded-sm px-1.5 text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         short ? "justify-center py-0" : "py-px",
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
         outlined ? cn("border border-dashed bg-background", categoryEdge(color)) : cn("bg-background", categoryInk(color), categoryEdge(color)),
-        selected && "border ring-1 ring-current",
+        selected && "border px-1.25 ring-1 ring-current",
         i.myAnswer === "declined" && "line-through",
         dragging && "border border-dashed bg-transparent text-muted-foreground",
         ghost && "pointer-events-none z-20 shadow-menu",
