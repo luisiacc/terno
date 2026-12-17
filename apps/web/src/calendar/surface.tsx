@@ -12,7 +12,7 @@ import { Checkbox } from "@terno/ui/components/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { SurfaceSwitch } from "./surface-switch";
+import { SidebarTitleBar, SurfaceSwitch } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Plus } from "@terno/ui/icons";
 import { useMemo, useSyncExternalStore } from "react";
@@ -52,9 +52,7 @@ export function CalendarSurface() {
 function CalendarSidebar() {
   return (
     <aside className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none" data-testid="calendar-sidebar" aria-label={t("calendar.sidebar")}>
-      <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 pr-(--sidebar-pad) pl-21">
-        <SurfaceSwitch />
-      </div>
+      <SidebarTitleBar />
       <CalendarPicker />
     </aside>
   );
@@ -126,9 +124,9 @@ function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
   return (
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
-        <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3">
+        <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1">
           {compact && (
-            <div className="no-drag flex items-center gap-1 pl-18">
+            <div className="no-drag flex items-center gap-1 in-[.is-mac]:pl-18">
               <SurfaceSwitch />
               <Popover>
                 <PopoverTrigger render={<IconButton label={t("calendar.sidebar")} data-testid="calendar-picker"><Columns2 aria-hidden /></IconButton>} />
@@ -145,9 +143,9 @@ function CalendarMain({ open, compact }: { open: boolean; compact: boolean }) {
           </div>
           <h1 className="min-w-0 flex-1 truncate text-base font-medium" aria-live="polite" data-testid="calendar-range">{title}</h1>
           <div className="no-drag flex items-center gap-2">
-            <ToggleGroup aria-label={t("calendar.view")} value={[view]} onValueChange={(v: string[]) => v[0] && calendar.setView(v[0] as CalendarView)} data-testid="calendar-views">
+            <ToggleGroup className={compact ? "max-[1120px]:gap-0.5" : undefined} aria-label={t("calendar.view")} value={[view]} onValueChange={(v: string[]) => v[0] && calendar.setView(v[0] as CalendarView)} data-testid="calendar-views">
               {CALENDAR_VIEWS.map((v) => (
-                <ToggleGroupItem key={v} value={v} size="sm" data-testid={`calendar-view-${v}`}>{t(`calendar.view.${v}`)}</ToggleGroupItem>
+                <ToggleGroupItem key={v} value={v} size="sm" className={compact ? "max-[1120px]:px-1.5 max-[1120px]:text-xs" : undefined} data-testid={`calendar-view-${v}`}>{t(`calendar.view.${v}`)}</ToggleGroupItem>
               ))}
             </ToggleGroup>
             <IconButton label={t("calendar.new")} shortcut="c" onClick={() => void newEvent()} data-testid="calendar-new"><Plus aria-hidden /></IconButton>
