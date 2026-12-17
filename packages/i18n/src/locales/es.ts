@@ -342,6 +342,7 @@ const es = {
   "signatures.import.hint": "Trae tu firma de Gmail y sus imágenes.",
   "signatures.import.name": "Gmail",
   "signatures.import.none": "No hay una firma de Gmail para {email}.",
+  "signatures.import.noneShared": "No hay firma para {email} en {mailbox}.",
   "signatures.import.done": "Se importó tu firma de Gmail.",
   "signatures.import.failed": "No se pudo traer tu firma de Gmail. No cambió nada.",
   "signatures.import.skipped": { one: "No se pudo traer # imagen.", other: "No se pudieron traer # imágenes." },

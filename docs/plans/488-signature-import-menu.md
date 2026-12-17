@@ -41,3 +41,11 @@ Codex rated the first redesign on 4f27b3276 at 8.5 in Lumen, Atelier and macOS, 
 - Adopt the shared button's loading state. Its leading spinner keeps the button's width and leaves it focusable through a slow request. The missing-signature message names the selected address in English and Spanish. A successful import opens the editor with its name focused. Playwright reproduced both focus failures before the fix and now covers the slow, empty and successful results.
 - Show the open state through the chevron and menu highlight. A soft fill identifies the trigger when a keyboard user returns with Escape after typeahead. The focus ring still follows plan 54. A small vertical mark in the gutter identifies the current menu row without relying on a subtle change of fill. Owner lines use the same type size as the addresses in a quieter weight and color.
 - Comparing light and dark shots exposed a flex gap that moved inactive addresses 8 px. The new alignment assertion failed at 8 px before the mark was taken out of flow. The group label and each choice now share one text edge. Keep the common settings action row and shared popover palette consistent with the rest of Terno.
+
+## Review of the keyboard changes
+
+The follow-up code review found three more problems, reproduced in the browser before fixing them.
+
+1. A slow import could take focus from Settings search. The confirmation was still present when returning to Signatures and focused the name again. Consume the focus request once, only when the trigger's removal has left focus on the page. If the person started editing another signature in the meantime, keep that editor and save the import in the background. Tests exercise search typing, tab navigation and continued editing during a delayed request.
+2. When two mailboxes shared an address, an empty result omitted the chosen mailbox. Show both addresses in the localized response, with equal space above and below it. The test checks both languages with a signature on only one of the two mailboxes.
+3. Composing a menu trigger over a button replaces the button's slot name. The spinner then missed the leading icon's sizing rule and the button moved 1.28 px. Give a spinner replacing an icon the same size and ink directly. The test compares the widths before and during the request. Light and dark captures cover the busy and empty states.

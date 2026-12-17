@@ -92,8 +92,13 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
   // leaving (back, another tab, Settings closing) saves what's waiting now
   useEffect(() => () => flushSave(id), [id]);
   useEffect(() => {
-    if (fresh || said) nameRef.current?.focus();
-  }, [fresh, said]);
+    if (fresh) nameRef.current?.focus();
+    const editor = useSignatureEditor.getState();
+    if (editor.editing !== id || !editor.focusImport) return;
+    useSignatureEditor.setState({ focusImport: false });
+    // Take focus only from the trigger this editor replaced. The user may already be typing in search.
+    if (document.activeElement === document.body) nameRef.current?.focus();
+  }, [fresh, id]);
 
   const save = () => {
     const view = viewRef.current;

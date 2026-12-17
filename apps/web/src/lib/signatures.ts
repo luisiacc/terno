@@ -49,10 +49,13 @@ export interface SignatureEditorState {
   deleted: { id: string; name: string; undo: Undo } | null;
   /** a line the editor opens with (an import's outcome) */
   said: string | null;
+  /** Consumed on the first mount. The import notice can outlive a switch of Settings tabs. */
+  focusImport: boolean;
 }
-export const useSignatureEditor = create<SignatureEditorState>(() => ({ editing: null, fresh: false, deleted: null, said: null }));
-export const openSignatureEditor = (id: string, fresh = false): void => useSignatureEditor.setState({ editing: id, fresh });
-export const closeSignatureEditor = (): void => useSignatureEditor.setState({ editing: null, fresh: false, said: null });
+export const useSignatureEditor = create<SignatureEditorState>(() => ({ editing: null, fresh: false, deleted: null, said: null, focusImport: false }));
+export const openSignatureEditor = (id: string, fresh = false, said: string | null = null): void =>
+  useSignatureEditor.setState({ editing: id, fresh, said, focusImport: !!said });
+export const closeSignatureEditor = (): void => useSignatureEditor.setState({ editing: null, fresh: false, said: null, focusImport: false });
 
 /** The bootstrap's list, then the backend's word on every change (another window's saves included). */
 export function installSignatures(initial: readonly Signature[] | undefined): () => void {

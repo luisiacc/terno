@@ -7,7 +7,7 @@ import { AccountMark } from "@terno/ui/components/category-dot";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronDown, Download, Pencil, Plus, Trash2 } from "@terno/ui/icons";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { accountLabels } from "~/lib/account-labels";
 import { undoNow } from "~/lib/snack";
 import { deleteSignature, importSignature, loadSignatures, newSignatureId, openSignatureEditor, useSignatureEditor, useSignatures, useUnsaved } from "~/lib/signatures";
@@ -77,6 +77,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
   const all = useApp((s) => s.accounts);
   const gmail = all.filter((a) => a.kind === "gmail");
   const sources = senders(gmail);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   if (!sources.length) return null;
   const run = async (account: ImportSource) => {
@@ -84,12 +85,19 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
     onSaid(null);
     try {
       const r = await importSignature({ id: account.id, email: account.email, alias: account.sendAs ?? undefined }, sources.length > 1 ? account.label : t("signatures.import.name"));
-      if (r === "none") return onSaid({ text: t("signatures.import.none", { email: account.email }), error: false });
+      // The signature is saved even if the user left the list and started editing another one.
+      if (!trigger.current) return;
+      if (r === "none") {
+        const text = account.via
+          ? t("signatures.import.noneShared", { email: account.email, mailbox: account.via })
+          : t("signatures.import.none", { email: account.email });
+        return onSaid({ text, error: false });
+      }
       // the editor opens on it; what couldn't come is said there
-      useSignatureEditor.setState({ said: r.skipped ? t("signatures.import.skipped", { count: r.skipped }) : t("signatures.import.done") });
-      openSignatureEditor(r.signature.id);
+      const notice = r.skipped ? t("signatures.import.skipped", { count: r.skipped }) : t("signatures.import.done");
+      openSignatureEditor(r.signature.id, false, notice);
     } catch (error) {
-      onSaid({ text: [t("signatures.import.failed"), error instanceof Error ? error.message : ""].filter(Boolean).join(" "), error: true });
+      if (trigger.current) onSaid({ text: [t("signatures.import.failed"), error instanceof Error ? error.message : ""].filter(Boolean).join(" "), error: true });
     } finally {
       setBusy(false);
     }
@@ -97,7 +105,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
   const label = t("signatures.import");
   if (sources.length === 1)
     return (
-      <Button variant="ghost" size="sm" className="-mx-2" loading={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(sources[0]!)}>
+      <Button ref={trigger} variant="ghost" size="sm" className="-mx-2" loading={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(sources[0]!)}>
         <Download /> {label}
       </Button>
     );
@@ -113,6 +121,7 @@ function ImportButton({ onSaid }: { onSaid: (said: { text: string; error: boolea
     <DropdownMenu>
       <DropdownMenuTrigger render={
         <Button
+          ref={trigger}
           variant="ghost"
           size="sm"
           className="-mx-2 aria-expanded:bg-menu-highlight aria-expanded:text-popover-foreground focus-reveal:bg-menu-highlight focus-reveal:text-popover-foreground"
@@ -196,7 +205,7 @@ export function SignaturesTab() {
           <ImportButton onSaid={setSaid} />
         </div>
         {said && (
-          <p role={said.error ? "alert" : "status"} className={cn("pb-2 text-xs [overflow-wrap:anywhere]", said.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="settings-signature-import-said">
+          <p role={said.error ? "alert" : "status"} className={cn("py-2 text-xs [overflow-wrap:anywhere]", said.error ? "text-destructive-ink" : "text-muted-foreground")} data-testid="settings-signature-import-said">
             {said.text}
           </p>
         )}

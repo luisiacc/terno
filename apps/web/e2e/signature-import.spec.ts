@@ -13,15 +13,19 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   await accounts.update(personal!.id, { sendAs: [support, studio] });
   // The menu geometry and contrast vary by design. Fetching and saving a signature run once.
   const checkImport = design === "macos";
-  let resume!: () => void;
-  const ready = new Promise<void>((resolve) => { resume = resolve; });
+  let ready = Promise.resolve();
+  const withSlowGmail = async (step: () => Promise<void>) => {
+    let resume!: () => void;
+    ready = new Promise<void>((resolve) => { resume = resolve; });
+    try { await step(); } finally { resume(); }
+  };
   if (checkImport) for (const owner of [personal!, work!]) {
     const provider = (await backend.provider(owner.id))!;
     provider.signatures = async () => {
       await ready;
       return [
         { primary: true, email: owner.email, html: "<div>" + owner.displayName + " primary</div>" },
-        { primary: false, email: support.email, html: "<div>" + owner.displayName + " support</div>" },
+        ...(owner === work ? [{ primary: false, email: support.email, html: "<div>" + owner.displayName + " support</div>" }] : []),
       ];
     };
   }
@@ -29,6 +33,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   await page.keyboard.press("ControlOrMeta+Comma");
   await page.getByTestId("tab-signatures").click();
   const trigger = page.getByTestId("settings-signature-import");
+  const triggerWidth = () => trigger.evaluate((button) => button.getBoundingClientRect().width);
   const items = page.getByTestId("settings-signature-import-account");
   const menu = page.getByRole("menu").filter({ has: items.first() });
   const fits = async () => {
@@ -49,14 +54,19 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
         text.left >= box.left - 1 && text.right <= box.right + 1 && row.scrollWidth <= row.clientWidth + 1;
     }))).toBe(true);
   };
-  const capture = async (name: string) => {
+  const capture = async (name: "menu" | "shared" | "busy" | "empty") => {
     if (!shots) return;
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await expect.poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark"))).toBe(colorScheme === "dark");
+      const path = join(shots, name + "-" + colorScheme + ".png");
+      if (name === "busy" || name === "empty") {
+        await page.getByTestId("signatures-tab").screenshot({ path, animations: "disabled" });
+        continue;
+      }
       const bounds = (await menu.boundingBox())!;
       const top = (await trigger.boundingBox())!.y - 8;
-      await page.screenshot({ path: join(shots, name + "-" + colorScheme + ".png"), animations: "disabled", scale: "device",
+      await page.screenshot({ path, animations: "disabled", scale: "device",
         clip: { x: bounds.x - 20, y: top, width: bounds.width + 40, height: bounds.y + bounds.height + 20 - top } });
     }
     await page.emulateMedia({ colorScheme: "light" });
@@ -81,7 +91,8 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
   });
 
   if (checkImport) await scenario("the busy trigger keeps focus when the chosen address has no signature", async () => {
-    try {
+    const width = await triggerWidth();
+    await withSlowGmail(async () => {
       await trigger.press("ArrowDown");
       await expect(items.first()).toBeFocused();
       await page.keyboard.press("ArrowDown");
@@ -94,9 +105,9 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
       await expect(menu).toHaveCount(0);
       await page.keyboard.press("ArrowDown");
       await expect(trigger).toHaveAttribute("aria-expanded", "false");
-    } finally {
-      resume();
-    }
+      expect(Math.abs(await triggerWidth() - width)).toBeLessThan(1);
+      await capture("busy");
+    });
     await expect(page.getByTestId("settings-signature-import-said")).toContainText(studio.email);
     await expect(trigger).toBeFocused();
   });
@@ -132,13 +143,58 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
       { email: support.email, mode: "reply", id: saved!.id },
     ]));
     expect((await accounts.get(personal!.id))!.aliasSignatures ?? []).toEqual([]);
+    // Returning to the tab should keep focus in the tab list, even with an import notice on screen.
+    const signaturesTab = page.getByTestId("tab-signatures");
+    await page.getByTestId("tab-general").click();
+    await signaturesTab.click();
+    await expect(page.getByTestId("signature-said")).toBeVisible();
+    await expect(signaturesTab).toBeFocused();
+    await page.getByTestId("signature-done").click();
+  });
+
+  if (checkImport) await scenario("an empty shared source names the chosen mailbox", async () => {
+    await trigger.click();
+    await items.nth(1).click();
+    await expect(page.getByTestId("settings-signature-import-said")).toContainText(support.email + " in " + personal!.email);
+    await capture("empty");
+  });
+
+  if (checkImport) await scenario("typing in Settings search during import stays in search", async () => {
+    const search = page.getByTestId("settings-find");
+    await withSlowGmail(async () => {
+      await trigger.click();
+      await items.nth(3).click();
+      await expect(trigger).toHaveAttribute("aria-busy", "true");
+      await search.click();
+      await expect(search).toBeFocused();
+    });
+    await expect(page.getByTestId("signature-said")).toBeVisible();
+    await expect(search).toBeFocused();
+    await page.keyboard.type("general");
+    await expect(search).toHaveValue("general");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("signature-done").click();
+  });
+
+  if (checkImport) await scenario("a slow import leaves a different signature in progress alone", async () => {
+    await withSlowGmail(async () => {
+      await trigger.click();
+      await items.first().click();
+      await expect(trigger).toHaveAttribute("aria-busy", "true");
+      await page.getByTestId("settings-signature-new").click();
+      await page.getByTestId("signature-name").fill("My draft");
+    });
+    await expect.poll(async () => (await backend.server.invoke("signatures.list", {}, dev)).map((s) => s.name))
+      .toEqual(expect.arrayContaining(["My draft", personal!.email]));
+    await expect(page.getByTestId("signature-name")).toHaveValue("My draft");
+    await expect(page.getByTestId("signature-name")).toBeFocused();
     await page.getByTestId("signature-done").click();
   });
 
   await scenario("the last row scrolls into view and a single source still imports directly", async () => {
     await backend.server.invoke("settings.update", { language: "es" }, dev);
     const many = Array.from({ length: 36 }, (_, i) => ({ ...studio, email: "mail" + i + "@example.test" }));
-    await accounts.update(personal!.id, { sendAs: many });
+    await accounts.update(personal!.id, { sendAs: [support, ...many] });
     // Even one unbroken domain label can exceed the menu's entire width.
     const wide = "international-partnerships@" + "w".repeat(60) + ".test";
     await accounts.update(work!.id, { sendAs: [support, { ...studio, email: wide }] });
@@ -147,7 +203,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await page.getByTestId("tab-signatures").click();
     await expect(trigger).toHaveAccessibleName("Importar de Gmail");
     await trigger.press("ArrowDown");
-    await expect(items).toHaveCount(40);
+    await expect(items).toHaveCount(41);
     await expect(items.first()).toBeFocused();
     await page.keyboard.press("End");
     await expect(items.last()).toBeFocused();
@@ -156,6 +212,9 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await fits();
     await page.keyboard.press("Escape");
     if (!checkImport) return;
+    await trigger.click();
+    await items.nth(1).click();
+    await expect(page.getByTestId("settings-signature-import-said")).toContainText(support.email + " en " + personal!.email);
     await backend.server.invoke("accounts.remove", { id: work!.id }, dev);
     await accounts.update(personal!.id, { sendAs: [] });
     await backend.emitAccounts();

@@ -99,7 +99,8 @@ function Button({
     const kids = React.Children.toArray(children as React.ReactNode)
     content = isIcon(kids[0]) ? (
       <>
-        <Spinner aria-hidden />
+        {/* A composed trigger can replace data-slot="button". Match the leading icon in either case. */}
+        <Spinner aria-hidden className="size-[1.15em] text-current" />
         {kids.slice(1)}
       </>
     ) : (

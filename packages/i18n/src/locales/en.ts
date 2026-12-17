@@ -351,6 +351,7 @@ const en = {
   "signatures.import.hint": "Brings in your Gmail signature and its pictures.",
   "signatures.import.name": "Gmail",
   "signatures.import.none": "There’s no Gmail signature for {email}.",
+  "signatures.import.noneShared": "No signature for {email} in {mailbox}.",
   "signatures.import.done": "Imported your Gmail signature.",
   "signatures.import.failed": "Couldn’t bring in your Gmail signature. Nothing changed.",
   "signatures.import.skipped": { one: "# picture couldn’t be brought in.", other: "# pictures couldn’t be brought in." },
