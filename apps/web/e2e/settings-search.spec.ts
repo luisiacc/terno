@@ -83,6 +83,22 @@ test("Settings' search finds every kind of setting, says where and why, and open
     await expect(field(page)).toHaveValue("signature");
   });
 
+  await scenario("searching for aliases opens Send mail as on the requested Gmail account", async () => {
+    await page.keyboard.press("Meta+f");
+    await find(page, "acme aliases");
+    const first = results(page).first();
+    await expect(first.getByTestId("settings-find-name")).toHaveText("Send mail as");
+    await expect(first.getByTestId("settings-find-where")).toHaveText(/Accounts.*Acme Studio/);
+    await expect(first.getByTestId("settings-find-why")).toHaveText("Matches “aliases”");
+    if (process.env.SETTINGS_SHOTS) for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await popup(page).screenshot({ path: `${process.env.SETTINGS_SHOTS}/aliases-${test.info().project.name}-${colorScheme}.png` });
+    }
+    await page.keyboard.press("Enter");
+    const account = page.getByTestId("settings-account").filter({ hasText: "Acme Studio" });
+    await expect(account.getByTestId("account-refresh-send-as")).toBeFocused();
+  });
+
   await scenario("a Writing style setting opens that page; another AI setting leaves it", async () => {
     await find(page, "clear all");
     const first = results(page).first();

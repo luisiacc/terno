@@ -658,7 +658,7 @@ const en = {
   "account.sendAs.refresh": "Refresh addresses",
   "account.sendAs.refreshing": "Refreshing…",
   "account.sendAs.choose": "Default From address",
-  "account.sendAs.words": "Gmail alias aliases default sender",
+  "account.sendAs.words": "Gmail, alias, aliases, email aliases, Send as, From address, default sender, sending address, alternate address, sender identity, SendAs",
   "account.sendAs.default": "Gmail default",
   "account.signatureNew": "Signature for new messages",
   "account.signatureReply": "For replies and forwards",

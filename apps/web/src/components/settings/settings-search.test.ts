@@ -124,11 +124,44 @@ describe("the entries a search runs on", async () => {
     // plan 351: each account's two defaults, and the signatures themselves
     expect(findSettings(entries, "signature").map((f) => f.entry.key).sort()).toEqual(["account.sendAs:1", "account.signatureNew:1", "account.signatureNew:2", "account.signatureReply:1", "account.signatureReply:2", "signatures.list"]);
     expect(findSettings(entries, "home signature").map((f) => f.entry.key).sort()).toEqual(["account.signatureNew:2", "account.signatureReply:2"]);
-    expect(findSettings(entries, "alias").map((f) => f.entry.key)).toContain("account.sendAs:1");
     // Gmail's tabs only on the Gmail account, Sent copies only on the IMAP one
     expect(entries.filter((e) => e.data.id === "account.separateTabs").map((e) => e.key)).toEqual(["account.separateTabs:1"]);
     expect(entries.filter((e) => e.data.id === "account.sentCopies").map((e) => e.key)).toEqual(["account.sentCopies:2"]);
     expect(findSettings(entries, "receipts color")[0]?.entry.key).toBe("category.color:7");
+  });
+
+  it("finds Send mail as for each Gmail account, even before it has aliases", () => {
+    const studio = { ...accounts[0]!, id: 3, displayName: "Studio" };
+    const entries = findEntries({ ...ctx, accounts: 3 }, [...accounts, studio], categories);
+    const queries = [
+      "alias", "aliases", "send as", "send mail as", "sendas", "email aliases",
+      "send from", "from address", "default sender", "sending address", "alternate address", "sender identity",
+    ];
+    for (const query of queries) {
+      const results = findSettings(entries, query);
+      expect(results[0]?.entry.data.id, query).toBe("account.sendAs");
+      expect(results.filter((r) => r.entry.data.id === "account.sendAs").map((r) => r.entry.key), query).toEqual(["account.sendAs:1", "account.sendAs:3"]);
+    }
+    for (const word of ["alias", "aliases", "email aliases"]) {
+      expect(findSettings(entries, word)[0]?.reason).toEqual({ kind: "word", word });
+    }
+    expect(findSettings(entries, "sender name")[0]?.entry.data.id).toBe("account.sender");
+  });
+
+  it("finds Enviar como by Spanish and English sender terms", () => {
+    setLocale("es", es);
+    try {
+      const entries = findEntries(ctx, accounts, categories);
+      for (const query of ["alias de correo", "enviar como", "enviar desde", "direccion de envio", "correo alternativo", "aliases"]) {
+        expect(findSettings(entries, query)[0]?.entry.key, query).toBe("account.sendAs:1");
+      }
+      // “as” also starts “asunto” in the localized notification setting.
+      const [sendAs] = findSettings(entries, "send as");
+      expect(sendAs?.entry.name).toBe("Enviar como");
+      expect(sendAs?.reason).toEqual({ kind: "word", word: "Send as" });
+    } finally {
+      setLocale("en", en);
+    }
   });
 
   it("keeps the People command ahead of Send mail as under Accounts → Personal", () => {

@@ -649,7 +649,7 @@ const es = {
   "account.sendAs.refresh": "Actualizar direcciones",
   "account.sendAs.refreshing": "Actualizando…",
   "account.sendAs.choose": "Remitente predeterminado",
-  "account.sendAs.words": "Gmail alias remitente predeterminado",
+  "account.sendAs.words": "Gmail, alias, alias de correo, enviar desde, dirección de envío, remitente predeterminado, correo alternativo, identidad del remitente",
   "account.sendAs.default": "Predeterminada en Gmail",
   "account.signatureNew": "Firma de los mensajes nuevos",
   "account.signatureReply": "De las respuestas y reenvíos",
