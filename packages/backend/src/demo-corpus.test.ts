@@ -51,9 +51,9 @@ it("seeds as the demo does: its rule, its record and revision (plan 329), and hi
         const week = await client.call("calendar.range", { fromMs: Date.UTC(2026, 9, 19), toMs: Date.UTC(2026, 9, 26) });
         const schedule = await client.call("calendar.range", { fromMs: Date.UTC(2026, 9, 10), toMs: Date.UTC(2026, 10, 9) });
         expect(new Set(schedule.map((e) => e.eventId)).size).toBeGreaterThanOrEqual(100);
-        expect(calendars.map((c) => c.name).sort()).toEqual(["Freelance", "iCloud"]);
+        expect(calendars.map((c) => c.name).sort()).toEqual(["Acme Studio", "Freelance", "Personal", "iCloud"]);
         for (const c of calendars) {
-          expect(c).toMatchObject({ visible: true, writable: true, source: "local" });
+          expect(c).toMatchObject({ visible: true, writable: true, source: c.name === "iCloud" ? "local" : "google" });
           expect(week.some((e) => e.calendarId === c.id)).toBe(true);
         }
       }

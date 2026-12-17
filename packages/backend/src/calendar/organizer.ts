@@ -10,6 +10,7 @@ import type { EventRecord, EventTimeValue } from "@terno/store";
 import { engineEvent } from "./expand";
 
 export interface Guest {
+  optional?: boolean;
   email: string;
   name: string | null;
   answer: CalendarAnswer;
@@ -119,7 +120,7 @@ export function guestsOf(detail: Readonly<Record<string, unknown>>): Guest[] {
     const { email, name, answer, replied } = g;
     if (typeof email !== "string" || !EMAIL_RE.test(email)) return [];
     const r = isObject(replied) && typeof replied.sequence === "number" && typeof replied.stampMs === "number" ? { sequence: replied.sequence, stampMs: replied.stampMs } : null;
-    return [{ email: email.toLowerCase(), name: typeof name === "string" && name.trim() ? name.trim() : null, answer: ANSWERS.includes(answer as CalendarAnswer) ? (answer as CalendarAnswer) : "needsAction", ...(r && { replied: r }) }];
+    return [{ ...(g.optional === true && { optional: true }), email: email.toLowerCase(), name: typeof name === "string" && name.trim() ? name.trim() : null, answer: ANSWERS.includes(answer as CalendarAnswer) ? (answer as CalendarAnswer) : "needsAction", ...(r && { replied: r }) }];
   });
 }
 
@@ -159,14 +160,14 @@ export function normalGuests(input: readonly CalendarGuest[], was: readonly Gues
     const email = g.email.trim().toLowerCase();
     if (!EMAIL_RE.test(email) || email === organizer.toLowerCase() || out.has(email)) continue;
     const kept = before.get(email);
-    out.set(email, { email, name: g.name?.trim() || null, answer: kept?.answer ?? "needsAction", ...(kept?.replied && { replied: kept.replied }) });
+    out.set(email, { ...(g.optional && { optional: true }), email, name: g.name?.trim() || null, answer: kept?.answer ?? "needsAction", ...(kept?.replied && { replied: kept.replied }) });
     if (out.size >= CALENDAR_GUESTS_MAX) break;
   }
   return [...out.values()];
 }
 
 /** The same guests, by address and name (answers aside): whether a list given changes who's invited. */
-export const sameGuests = (a: readonly Guest[], b: readonly Guest[]) => a.length === b.length && a.every((g, i) => g.email === b[i]!.email && g.name === b[i]!.name);
+export const sameGuests = (a: readonly Guest[], b: readonly Guest[]) => a.length === b.length && a.every((g, i) => g.email === b[i]!.email && g.name === b[i]!.name && g.optional === b[i]!.optional);
 
 /** JSON with sorted keys: the same content always prints the same. */
 const canonical = (v: unknown): unknown =>
@@ -179,7 +180,7 @@ const canonical = (v: unknown): unknown =>
 export function invitePrint(family: readonly EventRecord[]): string {
   const rows = [...family]
     .sort((a, b) => (a.recurrenceId < b.recurrenceId ? -1 : a.recurrenceId > b.recurrenceId ? 1 : 0))
-    .map((e) => ({ r: e.recurrenceId, s: e.start, e: e.end, a: e.allDay, rule: e.rrule, x: e.detail.exdates ?? null, d: e.detail.rdates ?? null, t: e.title, l: e.location, n: e.detail.notes ?? null, st: e.status }));
+    .map((e) => ({ r: e.recurrenceId, s: e.start, e: e.end, a: e.allDay, rule: e.rrule, x: e.detail.exdates ?? null, d: e.detail.rdates ?? null, t: e.title, l: e.location, n: e.detail.notes ?? null, st: e.status, visibility: e.detail.visibility === "default" ? undefined : e.detail.visibility, optional: guestsOf(e.detail).filter((g) => g.optional).map((g) => g.email).join(",") || undefined }));
   return invitationFingerprint(JSON.stringify(canonical(rows)));
 }
 
@@ -225,7 +226,7 @@ export interface Organizer {
 /** The family as the guests get it: the organizer named (and in the list, as chair), the guests asked to answer. */
 function asSent(family: readonly EventRecord[], organizer: Organizer, guests: readonly Guest[], sequence: number): CalendarEvent[] {
   const chair: Attendee = { email: organizer.email.toLowerCase(), name: organizer.name, answer: "accepted", role: "chair", rsvp: false };
-  const attendees: Attendee[] = [chair, ...guests.map((g): Attendee => ({ email: g.email, name: g.name, answer: ANSWER_OUT[g.answer], role: "required", rsvp: true }))];
+  const attendees: Attendee[] = [chair, ...guests.map((g): Attendee => ({ email: g.email, name: g.name, answer: ANSWER_OUT[g.answer], role: g.optional ? "optional" : "required", rsvp: true }))];
   return family.map((e) => ({ ...engineEvent(e), organizer: { email: organizer.email.toLowerCase(), name: organizer.name }, attendees, alerts: [], sequence }));
 }
 

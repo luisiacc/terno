@@ -71,3 +71,10 @@ describe("an event's fields as the editors change them (plan 475)", () => {
     expect(alertChoices().map((c) => c.label)).toEqual(["None", "At the time", "5 minutes before", "10 minutes before", "15 minutes before", "30 minutes before", "1 hour before", "1 day before"]);
   });
 });
+
+it("compares a flight by instant and keeps its elapsed time when the clocks change in only one city", () => {
+  const flight = { start: zoned("2027-03-01T10:00", "Europe/London"), end: zoned("2027-03-01T09:00", "America/New_York") };
+  expect(endBeforeStart({ ...flight, allDay: false })).toBe(false);
+  expect(endBeforeStart({ start: flight.end, end: flight.start, allDay: false })).toBe(true);
+  expect(movedStart(flight, zoned("2027-03-16T10:00", "Europe/London")).end).toEqual(zoned("2027-03-16T10:00", "America/New_York"));
+});

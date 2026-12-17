@@ -294,3 +294,12 @@ describe("Astra's third look at stage 6, in the organizer", () => {
     expect(rest.queue[0]!.part.sequence).toBe(begun.queue[1]!.part.sequence);
   });
 });
+
+it("changing only an attendee's role produces a real invitation update", () => {
+  const before = sentAs(row());
+  const guests = normalGuests(guestsOf(before.detail).map((g, i) => ({ ...g, optional: i === 0 })), guestsOf(before.detail), ME.email);
+  const after = { ...before, detail: { ...before.detail, guests } };
+  expect(inviteState([after])).toBe("changed");
+  expect(familyRevision([after])).not.toBe(familyRevision([before]));
+  expect(request(inviteSend([after], ME, NOW)!)!.ics).toContain("ROLE=OPT-PARTICIPANT");
+});

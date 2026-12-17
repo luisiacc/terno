@@ -547,3 +547,17 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
     expect(t.google.events.size).toBe(0);
   });
 });
+
+it("round trips private, free time and mixed email and popup reminders in Google patches", async () => {
+  const t = await setup();
+  t.google.add({ id: "example", summary: "Clinic", visibility: "private", transparency: "transparent",
+    start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T10:00:00Z" },
+    reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 15 }, { method: "email", minutes: 1440 }] } });
+  await t.sync();
+  const id = (await t.range())[0]!.eventId;
+  expect(await t.client.call("calendar.event", { id })).toMatchObject({ visibility: "private", busy: false, emailAlerts: [1440], alerts: [15] });
+  await t.client.call("calendar.save", { id, draft: t.draft({ title: "New time", busy: false, visibility: "public", alerts: [5, 90] }) });
+  await until(async () => t.google.events.get("example")?.summary === "New time");
+  expect(t.google.events.get("example")).toMatchObject({ visibility: "public", transparency: "transparent",
+    reminders: { overrides: [{ method: "popup", minutes: 5 }, { method: "popup", minutes: 90 }, { method: "email", minutes: 1440 }] } });
+});

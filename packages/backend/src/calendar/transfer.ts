@@ -2,6 +2,7 @@
 // twice changes nothing the second time); a floating time is pinned to the calendar's zone, as the editor does. An export
 // is one event (its series and changed occurrences) as a PUBLISH file.
 
+import { visibilityOf } from "./event-options";
 import type { CalendarEvent, EventTime } from "@terno/calendar/model";
 import { readIcal } from "@terno/calendar/ical-read";
 import { writeIcal } from "@terno/calendar/ical-write";
@@ -43,6 +44,7 @@ export function importInput(e: CalendarEvent, calendarId: number, zone: string, 
     organizer: e.organizer?.email ?? null,
     sequence: e.sequence,
     detail: {
+      ...(!!e.extra.visibility && { visibility: visibilityOf(e.extra.visibility) }),
       ...(e.description && { notes: e.description }),
       ...(alerts.length && { alerts }),
       ...(e.recurrence?.rdates.length && { rdates: e.recurrence.rdates.map((t) => pinned(t, zone)) }),

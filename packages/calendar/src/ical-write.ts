@@ -126,6 +126,8 @@ function eventLines(e: CalendarEvent, opts: WriteOptions): string[] {
   if (e.description) out.push(textProp("DESCRIPTION", e.description));
   const status = opts.method === "CANCEL" ? "CANCELLED" : STATUS[e.status];
   if (status) out.push(`STATUS:${status}`);
+  const visibility = e.extra.visibility;
+  if (visibility === "private" || visibility === "public" || visibility === "confidential") out.push(`CLASS:${visibility.toUpperCase()}`);
   out.push(`TRANSP:${e.busy ? "OPAQUE" : "TRANSPARENT"}`);
   if (e.organizer) push(personProp("ORGANIZER", e.organizer));
   for (const a of e.attendees) push(attendeeProp(a));

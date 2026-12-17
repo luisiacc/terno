@@ -52,6 +52,7 @@ it("adds a week around the demo's local today to existing mail, keeping settings
   await seedDemoCalendar(next);
   expect((await next.calendar.state()).enabled).toBe(false);
   await next.store.settings.set("app", { ...app, calendarEnabled: true });
+  expect((await next.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(3);
   await seedDemoCalendar(next);
   expect(await week(next)).toEqual(events.filter((e) => e.eventId !== review.eventId));
 });
@@ -71,8 +72,8 @@ it("retries an incomplete import on an already enabled profile without duplicati
   const review = after.find((e) => e.title === "Brand review")!;
   const pickup = after.find((e) => e.title === "Pick up prints")!;
   expect(pickup.startMs - review.startMs).toBe(45 * 60_000);
-  expect(after.filter((e) => e.calendarId === before[0]!.calendarId)).toEqual(before);
-  expect(new Set(after.map((e) => e.calendarId)).size).toBe(2);
+  expect(after).toEqual(expect.arrayContaining(before));
+  expect(new Set(after.map((e) => e.calendarId)).size).toBe(4);
 });
 
 it("leaves fixtures and mixed profiles alone", async () => {
@@ -120,7 +121,7 @@ it("fills four weeks with distinct appointments, concurrent starts, all-day stac
   const events = await month(b);
   expect(new Set(events.map((e) => e.eventId)).size).toBeGreaterThanOrEqual(100);
   const keys = await Promise.all((await b.store.calendar.calendars()).map((c) => b.store.calendar.eventKeys(c.id)));
-  expect(new Set(keys.flat().map((e) => e.uid)).size).toBe(124);
+  expect(new Set(keys.flat().map((e) => e.uid)).size).toBe(139);
   for (let i = 0; i < 4; i++) {
     const starts = events.filter((e) => {
       const date = (d: number) => e.allDay ? Date.UTC(2027, 1, 28 + d) : new Date(2027, 1, 28 + d).getTime();
@@ -160,12 +161,12 @@ it("upgrades a completed 20-event demo once, respecting disabled Calendar and pr
   await b.store.settings.set("app", { calendarEnabled: true });
   await seedDemoCalendar(b);
   const added = await month(b);
-  expect(added).toHaveLength(104);
+  expect(added).toHaveLength(143);
   expect(added).toContainEqual(partial[0]);
   expect(added.some((e) => e.title === "Brand review")).toBe(false);
   await b.calendar.delete({ id: added[0]!.eventId });
   await seedDemoCalendar(b);
-  expect(await month(b)).toHaveLength(103);
+  expect(await month(b)).toHaveLength(142);
 });
 
 it("can show five simultaneous starts when Tuesday's next-day handoff falls in the Wednesday group", async () => {
@@ -175,4 +176,31 @@ it("can show five simultaneous starts when Tuesday's next-day handoff falls in t
   const start = new Date(2027, 2, 10, 14).getTime();
   const concurrent = await b.calendar.range(start, start + 15 * 60_000);
   expect(concurrent.filter((e) => e.startMs === start)).toHaveLength(5);
+});
+
+it("simulates three Gmail calendars offline, keeps one Terno calendar and never sends or alerts", async () => {
+  const { b, reopen } = await profile();
+  const kinds = (await b.store.accounts.list()).map((a) => a.kind);
+  await seedDemoCalendar(b);
+  const { calendars, connections } = await b.calendar.state();
+  const google = calendars.filter((c) => c.source === "google" && c.simulated);
+  expect(new Set(google.map((c) => c.accountId)).size).toBe(3);
+  expect(calendars.filter((c) => c.source === "local")).toHaveLength(1);
+  expect(connections).toEqual([]);
+  expect((await b.store.accounts.list()).map((a) => a.kind)).toEqual(kinds);
+  const slots = await month(b);
+  for (const c of google) {
+    const sample = slots.find((e) => e.calendarId === c.id && e.location === "Video call")!;
+    const event = await b.calendar.event(sample.eventId);
+    expect(event).toMatchObject({ meetLink: expect.stringMatching(/^https:\/\/meet\.google\.com\//), alerts: [10, 60], emailAlerts: [1440], canInvite: true, writable: true,
+      attendees: [{ answer: "accepted" }, { optional: true, answer: "tentative" }] });
+    await expect(b.calendar.tellGuests({ id: sample.eventId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }
+  expect((await b.calendar.handOff(20)).alerts).toEqual([]);
+  const deleted = slots.find((e) => e.title === "Product workshop")!;
+  await b.calendar.delete({ id: deleted.eventId });
+  const next = await reopen();
+  await seedDemoCalendar(next);
+  expect((await next.calendar.state()).calendars.filter((c) => c.simulated)).toHaveLength(3);
+  expect((await month(next)).some((e) => e.title === deleted.title)).toBe(false);
 });

@@ -43,7 +43,7 @@ export function engineEvent(e: EventRecord): CalendarEvent {
     stampMs: null,
     remoteId: e.remoteId,
     etag: e.etag,
-    extra: {},
+    extra: e.detail.visibility ? { visibility: e.detail.visibility } : {},
   };
 }
 

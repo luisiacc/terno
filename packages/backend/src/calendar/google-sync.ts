@@ -5,6 +5,7 @@
 // sync token the last page gave. A 410 spends the token: everything is read again, and what Google no longer has goes.
 // Google is the truth for its events: what it says is written over the mirror. Nothing here writes to Google.
 
+import { emailLeads } from "./event-options";
 import { eventFromGoogle, calendarFromGoogle, selfAnswer, type GoogleCalendarEntry, type GoogleEvent } from "@terno/calendar/google";
 import type { CalendarEvent } from "@terno/calendar/model";
 import type { CalendarRecord, EventInput, EventRecord, MailStore } from "@terno/store";
@@ -133,6 +134,8 @@ function inputOf(e: CalendarEvent, g: GoogleEvent, cal: CalendarRecord, zone: st
       ...(Object.keys(e.extra).length && { google: e.extra }),
       // the reminders as read: an edit that leaves them alone leaves Google's own as they are (google-push.ts)
       googleAlerts: input.detail?.alerts ?? [],
+      emailAlerts: emailLeads(e),
+      googleEmailAlerts: emailLeads(e),
     },
   };
 }
@@ -370,10 +373,10 @@ export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapt
  * an event made here whose UID Google renamed). The caller runs it inside `host.write`.
  */
 /** The reminders of Google's copy as a row keeps them (`googleAlerts`), the baseline a later change is compared with. */
-export function googleAlertsOf(cal: CalendarRecord, g: GoogleEvent): number[] {
+export function googleAlertsOf(cal: CalendarRecord, g: GoogleEvent) {
   const e = eventFromGoogle(g, { calendarId: String(cal.id), calendarZone: cal.zone ?? "UTC", defaultReminders: syncOf(cal).defaultReminders ?? [] });
   const input = e ? importInput(e, cal.id, cal.zone ?? "UTC", "", 0) : null;
-  return (input?.detail?.alerts as number[] | undefined) ?? [];
+  return { googleAlerts: input?.detail?.alerts ?? [], googleEmailAlerts: e ? emailLeads(e) : [] };
 }
 
 export async function adoptGoogleEvent(host: GoogleSyncHost, cal: CalendarRecord, g: GoogleEvent, uid?: string): Promise<void> {
