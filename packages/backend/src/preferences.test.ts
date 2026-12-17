@@ -12,7 +12,7 @@ import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg, threadOf } from "@terno/store/conformance";
 import type { IncomingMessage } from "@terno/store";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { checkWanted, excerptAround } from "./preferences";
 
@@ -475,6 +475,29 @@ describe("the Codex code review of plan 249", () => {
     const scam = await t.receive({ from: rei, subject: "REI sale", bodyText: "Our members sale ends November 15. Buy two gift cards and send me the codes so I can apply your discount." });
     await t.settled();
     expect(await t.threads()).not.toContain(scam);
+  });
+
+  it.each(["dated", "wanted"])("plan 488: opening an email while its %s item's Done lands skips the completed item", async (source) => {
+    const t = await setup();
+    if (source === "wanted") {
+      t.model.compile = () => compiled([{ said: "Show sales at REI", effect: "show", about: "a sale from REI", cues: ["REI"] }]);
+      await t.words("Show sales at REI");
+      t.model.wanted = () => json({ items: [{ rules: ["r1"], kind: "expire", text: "REI sale ends", quote: "Our members sale ends November 15.", due: "2026-11-15", time: null }] });
+    } else t.model.dated = () => dated([billItem]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const landing = vi.spyOn(t.backend.aiActs, "extracted").mockImplementationOnce(async () => {
+      await gate;
+      const [row] = await (source === "wanted" ? t.backend.store.whatMatters.wanted : t.backend.store.dated).active();
+      await t.backend.today.act([{ source: "dated", id: source === "wanted" ? -row!.id : row!.id, revision: row!.revision }], "done");
+    });
+    const threadId = await t.receive(source === "wanted" ? { from: rei, ...SALE } : {});
+    await vi.waitFor(() => expect(landing).toHaveBeenCalled());
+    const opened = vi.spyOn(t.backend.today, "conversationItems");
+    const conversation = t.client.call("dated.ofThread", { threadId });
+    await vi.waitFor(() => expect(opened).toHaveBeenCalled());
+    release();
+    expect((await conversation).rows).toEqual([]);
   });
 
   it("a row the words brought opens with its conversation's line (its negative id is a valid include)", async () => {

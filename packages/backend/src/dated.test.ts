@@ -3916,7 +3916,6 @@ it("plan 488: the live reader waits for local acts before announcing an item", a
   model.answer = () => reply([bill]);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  vi.spyOn(backend.aiActs, "syncing", "get").mockReturnValue(true);
   const extracted = vi.spyOn(backend.aiActs, "extracted").mockReturnValue(gate);
   const changed = vi.spyOn(backend.today, "changed");
   await receive();

@@ -364,7 +364,7 @@ export class PeopleService {
    */
   private async owedToYou(): Promise<{ row: FollowupRow; thread: ThreadSummary }[]> {
     const { b } = this;
-    const waits = (await b.store.followups.active()).filter((r) => r.kind === "awaiting" && r.personEmail);
+    const waits = (await b.followups.openRows()).filter((r) => r.kind === "awaiting" && r.personEmail);
     if (!waits.length) return [];
     const threads = new Map((await b.store.threads.summaries([...new Set(waits.map((r) => r.threadId))])).map((t) => [t.id, t]));
     const wanted = new Map<number, boolean>();

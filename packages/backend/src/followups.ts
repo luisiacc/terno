@@ -1139,7 +1139,8 @@ export class FollowupWorker {
     return run;
   }
 
-  private openRows(): Promise<FollowupRow[]> {
+  /** A snapshot for readers that must not make anything due or start a look. */
+  openRows(): Promise<FollowupRow[]> {
     return this.host.publication.read(() => this.host.store.followups.active());
   }
 

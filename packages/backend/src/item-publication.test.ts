@@ -14,7 +14,7 @@ describe("publishing a reading with waiting decisions (plan 488)", () => {
   it("retries an overlapping read, releases it on failure and only lands a successful commit", async () => {
     const first = hold();
     const extracted = vi.fn(async () => {});
-    const items = new ItemPublication({ syncing: () => true, catchingUp: () => null, extracted });
+    const items = new ItemPublication({ catchingUp: () => null, extracted });
     const signal = new AbortController().signal;
     const snapshot = vi.fn(async () => "settled").mockImplementationOnce(async () => { await first.promise; return "provisional"; });
     const read = items.read(snapshot);
@@ -31,7 +31,7 @@ describe("publishing a reading with waiting decisions (plan 488)", () => {
   it("shares one bounded wait for a stalled pull across a backlog, leaving existing rows readable", async () => {
     vi.useFakeTimers();
     const pull = hold();
-    const items = new ItemPublication({ syncing: () => true, catchingUp: () => pull.promise, extracted: async () => {} });
+    const items = new ItemPublication({ catchingUp: () => pull.promise, extracted: async () => {} });
     const write = vi.fn(async () => "written");
     const signal = new AbortController().signal;
     const a = items.finish(1, [{}], signal, write);
@@ -47,17 +47,16 @@ describe("publishing a reading with waiting decisions (plan 488)", () => {
     pull.release();
   });
 
-  it("picks up the engine from a deferred start and checks cancellation again before committing", async () => {
+  it("waits for deferred startup and checks cancellation again before committing", async () => {
     const start = hold();
-    let paired = false;
     const extracted = vi.fn(async () => {});
-    const items = new ItemPublication({ syncing: () => paired, catchingUp: () => start.promise, extracted });
+    const items = new ItemPublication({ catchingUp: () => start.promise, extracted });
     const write = vi.fn(async () => "written");
     const stop = new AbortController();
     const cancelled = items.finish(1, [{}], stop.signal, write);
     const ready = items.finish(2, [{}], new AbortController().signal, write);
     stop.abort();
-    paired = true;
+    expect(write).not.toHaveBeenCalled();
     start.release();
     await expect(cancelled).rejects.toMatchObject({ kind: "cancelled" });
     await ready;

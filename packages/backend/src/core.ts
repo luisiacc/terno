@@ -696,8 +696,11 @@ export class BackendCore {
     const acts = () => this.aiActs;
     this.publication = new ItemPublication({
       catchingUp: () => this.connectivity.online && !this.front.away ? this.startingDevices ?? this.devices.records()?.pendingPull ?? null : null,
-      syncing: () => this.aiActs.syncing,
-      extracted: (ids) => this.aiActs.extracted(ids),
+      extracted: (ids) => {
+        // The mark is gone. A notice waiting for publication needs a fresh snapshot even before changed() runs.
+        this.today.touched();
+        return this.aiActs.extracted(ids);
+      },
     });
     this.followups = new FollowupWorker({
       store: this.store,

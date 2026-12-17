@@ -282,7 +282,7 @@ describe("plan 320 §6: the person's acts on AI rows between a SQLite Mac and an
 
   it("plan 488: a feed read while Done lands only sees the other request from the same message", async () => {
     const { A, B } = await pair();
-    await updateSettings(B.store, { ai: { provider: "fake", model: "demo" } });
+    await updateSettings(B.store, { ai: { provider: "fake", model: "demo" }, followups: { enabled: false }, today: { show: true } });
     await both(A, B, (a) => [mail(a.id, { providerMsgId: "late", providerThreadId: "Tlate" })]);
     const due = { actAt: NOW, dueAt: NOW + 3600_000, dueDay: dayKeyOf(NOW) };
     const rows = [item(due), item({ ...due, item: 1, text: "Renew the passport", kind: "renew" })];
@@ -294,12 +294,15 @@ describe("plan 320 §6: the person's acts on AI rows between a SQLite Mac and an
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const extract = B.backend.aiActs.extracted.bind(B.backend.aiActs);
     const landing = vi.spyOn(B.backend.aiActs, "extracted").mockImplementationOnce(async (ids) => { await gate; await extract(ids); });
+    const id = await B.messageId("late");
+    const threadId = await B.threadOf("late");
+    expect((await B.backend.today.list([])).counts.today).toBe(0);
     const writing = B.read("late", rows);
     await vi.waitFor(() => expect(landing).toHaveBeenCalled());
     const read = vi.spyOn(B.backend.publication, "read");
-    B.backend.today.touched();
     const active = vi.spyOn(B.store.dated, "active");
     const feed = B.backend.today.list([]);
+    const notice = B.backend.today.noticeVerdict([{ id, threadId }]);
     try {
       await vi.waitFor(() => expect(read).toHaveBeenCalled());
       expect(active).not.toHaveBeenCalled();
@@ -307,6 +310,7 @@ describe("plan 320 §6: the person's acts on AI rows between a SQLite Mac and an
       release();
       await writing;
     }
+    expect((await notice)?.counted).toEqual(new Set([id]));
     const list = await feed;
     expect(list.sections.flatMap((s) => s.items.map((r) => r.why.text))).toEqual(["Renew the passport"]);
     expect(list.counts.today).toBe(1);

@@ -14,7 +14,6 @@ export class ItemPublication {
 
   constructor(private readonly host: {
     catchingUp(): Promise<unknown> | null;
-    syncing(): boolean;
     extracted(ids: readonly number[]): Promise<void>;
   }) {}
 
@@ -36,7 +35,6 @@ export class ItemPublication {
     const pull = this.host.catchingUp();
     if (pull) await this.wait(pull);
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
-    if (!this.host.syncing()) return write();
     this.generation++;
     let release!: () => void;
     const done = new Promise<void>((resolve) => { release = resolve; });
