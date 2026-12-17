@@ -1,6 +1,7 @@
 // Plan 483. Day can show one occurrence twice. Keep the exact opener, even when Month closes its overflow list.
-import { useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popover";
+import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { getApp } from "~/state/app";
 import { cancelScope, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, type Editing } from "./state";
 
@@ -43,7 +44,32 @@ function anchorFor(origin: EventOrigin | null, editing: Editing) {
   };
 }
 
-export function EventPopover({ origin, editing, still, labelledBy, initialFocus, children }: {
+// Plan 487. Measure before the first expanding frame. Keep the same origin until the
+// panel unmounts, including its closing transition and any reversal mid-transition.
+export function useEventExpansion() {
+  const popup = useRef<HTMLDivElement>(null);
+  const [bounds, setBounds] = useState<{ height: number; limit: number } | null>(null);
+  const panelRef = useCallback((panel: HTMLDivElement | null) => {
+    if (!panel) setBounds(null);
+  }, []);
+  const onOpenChange = (open: boolean) => {
+    const card = popup.current;
+    if (!open || !card || bounds) return;
+    const { top, height } = card.getBoundingClientRect();
+    const limit = card.dataset.side === "top" ? height : window.innerHeight - top - FLOAT_INSET;
+    setBounds({ height, limit });
+  };
+  useLayoutEffect(() => {
+    if (!bounds) return;
+    const reset = () => setBounds(null);
+    window.addEventListener("resize", reset);
+    return () => window.removeEventListener("resize", reset);
+  }, [bounds]);
+  return { popup, bounds, panelRef, onOpenChange };
+}
+
+export function EventPopover({ origin, editing, expansion, still, labelledBy, initialFocus, children }: {
+  expansion: ReturnType<typeof useEventExpansion>;
   origin: RefObject<EventOrigin | null>; editing: Editing; still: boolean; labelledBy: string; initialFocus: () => HTMLElement | null; children: ReactNode;
 }) {
   // Only retarget after a successful swap. A pending read must not move the old event's details.
@@ -55,6 +81,7 @@ export function EventPopover({ origin, editing, still, labelledBy, initialFocus,
     setPlacement(anchorFor(origin.current, editing));
   }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view]);
   if (!placement) return null;
+  const { popup, bounds } = expansion;
   const dismiss = (escape: boolean) => {
     const current = useEditing.getState();
     if (current.scopeAsk) {
@@ -82,9 +109,13 @@ export function EventPopover({ origin, editing, still, labelledBy, initialFocus,
       dismiss(false);
     }}>
       <PopoverContent {...placement} sideOffset={12} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
+        ref={popup}
+        alignOffset={({ side, positioner }) => bounds && (side === "left" || side === "right")
+          ? Math.max(0, positioner.height - bounds.height) / 2 : 0}
+        style={bounds ? { maxHeight: `min(90dvh, var(--available-height), ${bounds.limit}px)` } : undefined}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
-        className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0">
+        className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none">
         <PopoverArrow />
         {children}
       </PopoverContent>

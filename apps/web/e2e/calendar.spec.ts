@@ -978,6 +978,80 @@ test("Done keeps incomplete times and invalid guests in the event editor", async
   await expect(title).toHaveValue("Design lunch");
 });
 
+test("scheduling options grow below the trigger without moving the editor", { tag: "@design" }, async ({ app: page, server }) => {
+  await server.backend.server.invoke("settings.update", { calendarEnabled: true, motionMs: 100 }, { clientId: "setup", origin: "dev" });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const card = page.getByTestId("calendar-inspector");
+  const options = page.getByTestId("calendar-options");
+  const settle = () => card.evaluate(async (el) => {
+    await new Promise(requestAnimationFrame);
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished));
+    await new Promise(requestAnimationFrame);
+  });
+  for (const layout of ["roomy", "bottom", "compact"]) {
+    const compact = layout === "compact";
+    await page.setViewportSize({ width: 1440, height: compact ? 640 : 1100 });
+    await page.emulateMedia({ reducedMotion: compact ? "reduce" : "no-preference" });
+    const hours = (await page.getByTestId("calendar-hours").boundingBox())!;
+    const column = (await page.getByTestId("calendar-day-column").nth(compact ? 5 : 1).boundingBox())!;
+    const x = column.x + column.width / 2;
+    const y = hours.y + hours.height * (layout === "bottom" ? 0.86 : 0.4);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 36, { steps: 3 });
+    await page.mouse.up();
+    await expect(page.getByTestId("calendar-title")).toBeFocused();
+    await settle();
+    await options.scrollIntoViewIfNeeded();
+    const watch = await card.evaluateHandle((el) => {
+      const field = (id: string) => el.querySelector(`[data-testid="calendar-${id}"]`)!;
+      const controls = [field("title"), field("fields"), field("options")];
+      const measure = () => {
+        const { x, y, width } = el.getBoundingClientRect();
+        return [x, y, width, ...controls.flatMap((node) => {
+          const box = node.getBoundingClientRect();
+          return [box.x, box.y, box.width, box.height];
+        })];
+      };
+      const initial = measure();
+      const shifts: number[][] = [];
+      const sample = () => {
+        const current = measure();
+        if (current.some((n, i) => n !== initial[i])) shifts.push(current);
+        frame = requestAnimationFrame(sample);
+      };
+      let frame = requestAnimationFrame(sample);
+      return () => {
+        cancelAnimationFrame(frame);
+        return shifts;
+      };
+    });
+    await options.click();
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    await settle();
+    await expect(page.getByTestId("calendar-done")).toBeInViewport();
+    const last = page.getByTestId("calendar-visibility");
+    if (layout === "roomy") await expect(last).toBeInViewport({ ratio: 1 });
+    await shot(page, `options-${layout}`);
+    await options.press("Space");
+    await expect(options).toHaveAttribute("aria-expanded", "false");
+    await settle();
+    expect(await watch.evaluate((stop) => stop())).toEqual([]);
+    if (layout !== "roomy") {
+      await options.click();
+      await settle();
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await options.click();
+      await settle();
+      await expect(options).toBeInViewport({ ratio: 1 });
+    }
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+  }
+});
+
 test("scheduling options save together and repeat changes apply to the whole series", async ({ app: page, server }) => {
   const rpc = server.backend.server;
   const dev = { clientId: "setup", origin: "dev" as const };
