@@ -1,0 +1,21 @@
+import type { CalendarInfo } from "@terno/core";
+import { expect, it } from "vitest";
+import { calendarGroups, presentCalendars } from "./calendar-groups";
+
+const account = { id: 1, email: "one@example.test", displayName: "Studio", color: "cyan" } as const;
+const main: CalendarInfo = { id: 11, accountId: 1, name: "Work", source: "google", color: null, primary: true, visible: true, writable: true };
+
+it("uses IDs for grouping, distinguishes duplicate account names and keeps the original destination order", () => {
+  const calendars = presentCalendars([
+    { ...main, id: 13, name: "Team", primary: false, shared: true },
+    { ...main, id: 21, accountId: 2, source: "graph" },
+    main,
+    { ...main, id: 12, name: "Projects", primary: false, visible: false, color: "brown" },
+    { ...main, id: 31, accountId: null, source: "local" },
+  ], [account, { ...account, id: 2, email: "two@example.test" }]);
+  const groups = calendarGroups(calendars);
+  expect(groups.map((g) => g.calendars.map((c) => c.id))).toEqual([[11, 12, 13], [21], [31]]);
+  expect(calendars.map((c) => c.id)).toEqual([13, 21, 11, 12, 31]);
+  expect(calendars.map((c) => c.label)).toEqual(["Team · one@example.test", "Work · two@example.test", "Work · one@example.test", "Projects · one@example.test", "Work"]);
+  expect(groups[0]!.calendars.map((c) => c.color)).toEqual(["cyan", "brown", "violet"]);
+});

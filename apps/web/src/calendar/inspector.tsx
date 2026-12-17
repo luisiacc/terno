@@ -16,7 +16,8 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Input } from "@terno/ui/components/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { CalendarOptions } from "~/calendar/calendar-options";
+import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { Time, TimeField } from "@terno/ui/components/time-field";
@@ -116,7 +117,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
       <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
         {form ? <h2 id={headingId} className="truncate text-sm font-medium">{event ? t("calendar.inspector.title") : t("calendar.inspector.new")}</h2> :
           <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-            <CategoryDot color={calendarColor(home, accounts)} /><span className="truncate">{home?.name}</span>
+            <CategoryDot color={calendarColor(home, accounts)} /><span className="truncate" title={home?.label}>{home?.label}</span>
           </span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {!event && draft.title.trim() && <span id={`${headingId}-save`} className="text-xs text-muted-foreground">{t("calendar.inspector.enter")}</span>}
@@ -220,17 +221,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             </Field>}
             <Field label={t("calendar.field.calendar")}>
               {(id) => (
-                <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !canHaveGuests(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.name }))}>
+                <Select value={draft.calendarId} disabled={!writable || writableCalendars.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !canHaveGuests(Number(v)) && { guests: undefined }) })} items={writableCalendars.map((c) => ({ value: c.id, label: c.label }))}>
                   <SelectTrigger id={id} size="sm" className="w-full" data-testid="calendar-calendar">
                     <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(calendars.find((c) => c.id === draft.calendarId), accounts)} /><SelectValue /></span>
                   </SelectTrigger>
-                  <SelectContent>
-                    {writableCalendars.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(c, accounts)} /><span className="truncate">{c.name}</span></span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
+                  <CalendarOptions calendars={writableCalendars} />
                 </Select>
               )}
             </Field>

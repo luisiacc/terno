@@ -7,10 +7,12 @@ import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CategoryDot } from "@terno/ui/components/category-dot";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { CalendarOptions } from "~/calendar/calendar-options";
+import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
 import { Upload } from "@terno/ui/icons";
-import { useEffect, useRef, useState } from "react";
+import { presentCalendars, type DisplayCalendar } from "~/calendar/calendar-groups";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { calendarColor } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
 import { retireTip } from "~/lib/tips";
@@ -27,6 +29,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
     if (settings.calendarEnabled) retireTip("calendar-invitation");
   }, [settings.calendarEnabled]);
   const accounts = useApp((s) => s.accounts);
+  const calendars = useMemo(() => presentCalendars(state.calendars, accounts), [state.calendars, accounts]);
   return (
     <div data-testid="calendar-tab">
       <SettingsGroup>
@@ -36,15 +39,15 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
       </SettingsGroup>
       {settings.calendarEnabled && (
         <SettingsGroup title={t("settings.calendar.calendars")} footer={t("settings.calendar.listHint")} find="calendar.list" testId="calendar-list">
-          {state.calendars.map((c) => (
+          {calendars.map((c) => (
             <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} account={accounts.find((a) => a.id === c.accountId) ?? null} />
           ))}
           {state.sync && <HeldRow sync={state.sync} />}
         </SettingsGroup>
       )}
-      {settings.calendarEnabled && state.calendars.some((c) => c.writable) && (
+      {settings.calendarEnabled && calendars.some((c) => c.writable) && (
         <SettingsGroup>
-          <ImportRow calendars={state.calendars.filter((c) => c.writable)} accounts={accounts} />
+          <ImportRow calendars={calendars.filter((c) => c.writable)} />
         </SettingsGroup>
       )}
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
@@ -127,7 +130,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: CalendarInfo;
 }
 
 /** An .ics file's events, added to the calendar picked beside it (the first that takes events, to begin with). */
-function ImportRow({ calendars, accounts }: { calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
+function ImportRow({ calendars }: { calendars: readonly DisplayCalendar[] }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
@@ -153,15 +156,9 @@ function ImportRow({ calendars, accounts }: { calendars: readonly CalendarInfo[]
         <>
           <input ref={input} type="file" accept=".ics,text/calendar" hidden onChange={(e) => void pick(e.target.files?.[0])} data-testid="calendar-import-file" />
           {calendars.length > 1 && (
-            <Select value={target.id} onValueChange={(v) => setPicked(Number(v))} items={calendars.map((c) => ({ value: c.id, label: c.name }))}>
+            <Select value={target.id} onValueChange={(v) => setPicked(Number(v))} items={calendars.map((c) => ({ value: c.id, label: c.label }))}>
               <SelectTrigger size="sm" className="w-44" aria-label={t("settings.calendar.importInto")} data-testid="calendar-import-target"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {calendars.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(c, accounts)} /><span className="truncate">{c.name}</span></span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
+              <CalendarOptions calendars={calendars} />
             </Select>
           )}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()} data-testid="calendar-import">
