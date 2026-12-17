@@ -81,6 +81,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await trigger.click();
     await expect(items).toHaveCount(4);
     await expect(menu).toBeFocused();
+    expect(await trigger.evaluate((button) => button.getBoundingClientRect().height)).toBeGreaterThanOrEqual(32);
     await capture("menu");
     await fits();
     await axeBothModes(page, '[data-slot="dropdown-menu-content"]');
@@ -123,6 +124,9 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await trigger.press("ArrowDown");
     await expect(items).toHaveCount(6);
     await expect(items.first()).toBeFocused();
+    for (const [item, owner] of [[items.first(), personal!], [items.nth(3), work!]] as const) {
+      await expect(item).toHaveAccessibleName("Import from " + owner.email + " Primary");
+    }
     await page.keyboard.press("End");
     await expect(items.last()).toBeFocused();
     await expect(items.last()).toContainText(long);
@@ -231,6 +235,7 @@ test("Gmail signature sources stay readable and import from the chosen mailbox",
     await expect(trigger).toHaveAccessibleName("Importar de Gmail");
     await trigger.press("ArrowDown");
     await expect(items).toHaveCount(41);
+    await expect(items.first()).toContainText("Principal");
     await expect(items.first()).toBeFocused();
     await page.keyboard.press("End");
     await expect(items.last()).toBeFocused();

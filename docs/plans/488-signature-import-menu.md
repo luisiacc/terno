@@ -59,3 +59,9 @@ All five reviewers associated import with the individual signature instead of th
 ## Preserving import feedback
 
 A final review caught feedback disappearing when an editor replaced the action row during an import. The pending request and its outcome now belong to Signatures. Going into an editor and back while Gmail is still responding leaves the trigger busy. Failures, skipped pictures and empty results are reported on the list without replacing the active editor. All three regressions failed against the earlier version before passing with the change.
+
+## Focused Lumen check
+
+At 1fcc11897, Codex rated Lumen 9 overall, 8.5 for UI and 9 for UX, with placement at 9.5 and feedback at 9.5. This is the last rated revision. The focused run had four scores below 9, including app UI, hierarchy, density and clarity. The two-rater gate remains open. Claude had reached its weekly limit, so the later checks used Codex alone.
+
+In response, the two creation targets are both 32 px tall and the heading and divider take less vertical space. The owner on a highlighted row is brighter in dark mode. The connected address now carries a localized Primary label in each group. This identifies the account while keeping the address selectable, without repeating the same address in the heading, first row and shared alias. Tests reproduced the previous 28 px trigger and missing primary designation. The final mock mailbox was captured again in the real Electron app in light and dark modes at both sizes.

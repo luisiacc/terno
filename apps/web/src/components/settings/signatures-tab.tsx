@@ -51,11 +51,13 @@ type ImportProps = { status: ImportStatus; onChange: (status: ImportStatus) => v
 /** A shared address keeps its mailbox inside the target, even when its group heading has scrolled away. */
 function ImportOption({ source, grouped, onChoose }: { source: ImportSource; grouped: boolean; onChoose: (source: ImportSource) => void }) {
   const via = source.via && t("signatures.import.via", { email: source.via });
+  const primary = grouped && !source.sendAs && t("signatures.import.primary");
+  const detail = via || primary;
   const action = t("signatures.importFrom", { email: source.email });
   return (
     <DropdownMenuItem
       label={source.email}
-      aria-label={via ? `${action} ${via}` : action}
+      aria-label={detail ? `${action} ${detail}` : action}
       className={cn(
         "h-auto min-h-8 py-1 before:absolute before:inset-y-2 before:w-0.5 before:rounded-full focus:before:bg-primary",
         grouped ? "ps-7 before:start-3.5 before:-translate-x-1/2" : "ps-4 before:start-1.5",
@@ -65,8 +67,9 @@ function ImportOption({ source, grouped, onChoose }: { source: ImportSource; gro
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">
         <bdi dir="ltr">{source.email}</bdi>
-        {via && <span className="block text-xs font-normal text-muted-foreground"> {via}</span>}
+        {via && <span className="block text-xs font-normal text-muted-foreground dark:group-focus/dropdown-menu-item:text-popover-foreground"> {via}</span>}
       </span>
+      {primary && <span className="ms-auto shrink-0 text-xs font-normal text-muted-foreground"> {primary}</span>}
     </DropdownMenuItem>
   );
 }
@@ -104,7 +107,7 @@ function ImportButton({ status, onChange }: ImportProps) {
   const label = t("signatures.import");
   if (sources.length === 1)
     return (
-      <Button ref={trigger} variant="ghost" size="sm" className="-mx-2" loading={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(sources[0]!)}>
+      <Button ref={trigger} variant="ghost" size="sm" className="-mx-2 h-8" loading={busy} title={t("signatures.import.hint")} data-testid="settings-signature-import" onClick={() => void run(sources[0]!)}>
         <Download /> {label}
       </Button>
     );
@@ -123,7 +126,7 @@ function ImportButton({ status, onChange }: ImportProps) {
           ref={trigger}
           variant="ghost"
           size="sm"
-          className="-mx-2 aria-expanded:bg-menu-highlight aria-expanded:text-popover-foreground focus-reveal:bg-menu-highlight focus-reveal:text-popover-foreground"
+          className="-mx-2 h-8 aria-expanded:bg-menu-highlight aria-expanded:text-popover-foreground focus-reveal:bg-menu-highlight focus-reveal:text-popover-foreground"
           loading={busy}
           title={t("signatures.import.hint")}
           data-testid="settings-signature-import"
@@ -137,10 +140,10 @@ function ImportButton({ status, onChange }: ImportProps) {
           const owner = labels.get(id)!;
           return (
             <Fragment key={id}>
-              {grouped && index > 0 && <DropdownMenuSeparator />}
+              {grouped && index > 0 && <DropdownMenuSeparator className="my-0.5" />}
               <DropdownMenuGroup className="shrink-0">
                 {grouped && (
-                  <DropdownMenuLabel className="h-auto min-h-7 gap-2 py-1 text-xs font-semibold">
+                  <DropdownMenuLabel className="h-auto min-h-6 gap-2 py-0.5 text-xs font-semibold">
                     <span className="flex w-3 shrink-0 justify-center"><AccountMark color={owner.color} /></span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">{owner.text}</span>
                   </DropdownMenuLabel>
@@ -160,7 +163,7 @@ function SignatureActions({ hasSignatures, ...props }: ImportProps & { hasSignat
   return (
     <>
       <div className="flex flex-wrap gap-x-4 text-foreground">
-        <Button variant="ghost" size="sm" className="-mr-2 -ml-3" data-testid="settings-signature-new" onClick={() => openSignatureEditor(newSignatureId(), true)}>
+        <Button variant="ghost" size="sm" className="-mr-2 -ml-3 h-8" data-testid="settings-signature-new" onClick={() => openSignatureEditor(newSignatureId(), true)}>
           <Plus /> {t("signatures.new")}
         </Button>
         <ImportButton {...props} />
