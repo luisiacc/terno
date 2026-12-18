@@ -54,18 +54,23 @@ final class FeedbackSounds: @unchecked Sendable {
       guard let player = self.player(name), asked == self.current() else { return }
       player.volume = volume
       player.currentTime = 0
-      player.play()
+      if !player.play() && !self.kept.contains(name) { self.players[name] = nil }
     }
   }
 
-  /** whatever is sounding, or asked for and not yet started, stopped (the players stay, readied again) */
+  /** whatever is sounding, or asked for and not yet started, stopped (only the chosen pair stays ready) */
   func stop() {
     bump()
     queue.async {
-      for player in self.players.values where player.isPlaying {
-        player.stop()
-        player.currentTime = 0
-        player.prepareToPlay()
+      for (name, player) in self.players {
+        if !self.kept.contains(name) {
+          player.stop()
+          self.players[name] = nil
+        } else if player.isPlaying {
+          player.stop()
+          player.currentTime = 0
+          player.prepareToPlay()
+        }
       }
     }
   }

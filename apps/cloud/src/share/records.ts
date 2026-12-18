@@ -2,11 +2,11 @@
  * Plan 320 §5: the records layer as the object keeps it. One value per record, newest clock wins per id; a pull reads
  * one index range per `holds` cursor (records_holds_seq, never `holds IN (…)`, which sorts in a temporary B-tree).
  */
-import { compareHlc, hlcTooFar, PULL_PAGE_BYTES, PULL_PAGE_RECORDS, RECORD_MAX_BYTES, SHARE_BOUNDS, type PullCursor, type WireRecord } from "@terno/cloud-protocol";
+import { compareHlc, hlcTooFar, liveRecord, PULL_PAGE_BYTES, PULL_PAGE_RECORDS, RECORD_MAX_BYTES, SHARE_BOUNDS, type PullCursor, type WireRecord } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { homeViews } from "./homes";
 import { pullQuery } from "./queries";
-import { b64, blob, ok, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
+import { b64, blob, multipleDevices, ok, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
 
 interface RecordRow extends Record<string, SqlStorageValue> {
   id: ArrayBuffer;
@@ -67,7 +67,19 @@ export function pull(core: Core, call: ShareCall): ShareReply {
     else more = true;
     cursors.push({ holds: cursor.holds, after });
   }
-  return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []) });
+  const requested = new Set(body.cursors.map((c) => c.holds));
+  const listening = new Set<string>();
+  const pushEligible = !!call.pro && multipleDevices(core);
+  if (!pushEligible) return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []), pushEligible });
+  let renewMail = 0;
+  for (const phone of core.sql.exec<{ install: string; mail: string }>("SELECT install,mail FROM phones WHERE expires>? AND mail!='[]'", core.now())) {
+    if (phone.install === call.installId) {
+      renewMail = core.meta.num("mail_renew");
+      continue;
+    }
+    for (const h of JSON.parse(phone.mail) as string[]) if (requested.has(h)) listening.add(h);
+  }
+  return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []), pushEligible, ...(listening.size && { listening: [...listening] }), ...(renewMail && { renewMail }) });
 }
 
 /**
@@ -86,6 +98,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
   if (body.records.some((r) => hlcTooFar(r.hlc, now))) throw new Refusal("clock", 409, undefined, now);
   let expiring = false;
   let written = 0;
+  let notify = false;
   core.storage.transactionSync(() => {
     if (body.seedFamily !== undefined && core.meta.get(`seeded:${body.seedFamily}`) !== null) throw new Refusal("already_seeded", 409);
     let count = core.meta.num("records");
@@ -100,6 +113,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
       if (ct.byteLength > RECORD_MAX_BYTES) throw new Refusal("too_large", 413);
       seq++;
       written++;
+      if (liveRecord(r.kind)) notify = true;
       const values = [r.kind, blob(r.holds), r.hlc, seq, r.expires ?? null, r.thread ?? 0, ct] as const;
       if (old) {
         core.sql.exec("UPDATE records SET kind = ?, holds = ?, hlc = ?, seq = ?, expires = ?, thread = ?, ct = ? WHERE id = ?", ...values, id);
@@ -118,6 +132,7 @@ export function push(core: Core, call: ShareCall): ShareReply {
     if (body.seedFamily !== undefined) core.meta.set(`seeded:${body.seedFamily}`, now);
   });
   if (expiring) core.armAlarm();
+  if (notify) core.recordsChanged(call.installId, core.meta.num("seq"));
   return ok(core, { written });
 }
 

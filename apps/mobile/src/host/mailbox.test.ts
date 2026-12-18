@@ -16,6 +16,28 @@ class FakeClient implements MailboxClient {
   }
 }
 
+it("a deferred mail startup failure closes its generation and lets a fresh client retry", async () => {
+  let fail!: (error: unknown) => void;
+  const failed = new Promise<unknown>((resolve) => { fail = resolve; });
+  const stop = vi.fn(async () => {});
+  let first = true;
+  const m = mailboxes({
+    readOpen: () => "mail", writeOpen: async () => {}, removeLegacy: () => {}, makeClient: () => new FakeClient(),
+    beforeSwitch: async () => null,
+    start: async () => first ? (first = false, { stop, failed }) : { stop },
+  });
+  m.boot();
+  await m.opened();
+  const client = m.get().client;
+  fail(new Error("startup failed"));
+  await vi.waitFor(() => expect(m.get().engine).toBe("failed"));
+  expect(stop).toHaveBeenCalledOnce();
+  m.retry();
+  expect(await m.opened()).not.toBeNull();
+  expect(client.closed).toBe(true);
+  expect(m.get().client).not.toBe(client);
+});
+
 /** Engines the test opens by hand: `finish(i)` brings the i-th up, `fail(i)` fails it */
 function harness(last: Which = "mail") {
   const opens: { which: Which; resolve: () => void; reject: (e: Error) => void; stopped: boolean }[] = [];
@@ -85,6 +107,27 @@ describe("plan 379 §1: the phone's two mailboxes", () => {
     await h.settle();
     expect(h.m.get().engine).toBe("ready");
     expect(h.written).toEqual(["demo"]);
+  });
+
+  it("a later background grant can retry a failed mail open once, never a failed demo", async () => {
+    const h = harness();
+    h.m.boot({ retryFailedMail: true });
+    h.opens[0]!.reject(new Error("unavailable"));
+    expect(await h.m.opened()).toBeNull();
+    h.m.boot();
+    expect(h.opens).toHaveLength(1);
+    h.m.boot({ retryFailedMail: true });
+    h.m.boot({ retryFailedMail: true });
+    expect(h.opens).toHaveLength(2);
+    h.opens[1]!.resolve();
+    expect((await h.m.opened())?.which).toBe("mail");
+
+    const demo = harness("demo");
+    demo.m.boot();
+    demo.opens[0]!.reject(new Error("unavailable"));
+    await demo.m.opened();
+    demo.m.boot({ retryFailedMail: true });
+    expect(demo.opens).toHaveLength(1);
   });
 
   it("switches on a new client after putting away and stopping the open one", async () => {

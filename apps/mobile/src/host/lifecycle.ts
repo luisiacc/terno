@@ -1,6 +1,7 @@
 import { AppState } from "react-native";
 import { mailbox } from "../rpc";
-import { backgroundChecks } from "./background";
+import { phoneWakes } from "./push";
+import { backgroundChecks, POST_MS } from "./background";
 import { phoneMailboxFiles } from "./connect";
 import { lifecycleNative } from "./lifecycle-native";
 import { answerResponse, storeFind, tapTarget, type FindMessage } from "./notices";
@@ -22,7 +23,9 @@ export function installLifecycle(): void {
   const yours = async () => {
     mailbox.boot();
     const open = await mailbox.opened();
-    return open?.which === "mail" ? open.engine : null;
+    if (open?.which !== "mail") return null;
+    await open.engine.startMail();
+    return open.engine;
   };
   /** where a notification's message is in yours now (null: gone, or yours isn't open) */
   const find: FindMessage = async (ref) => {
@@ -33,11 +36,13 @@ export function installLifecycle(): void {
   const checks = backgroundChecks(port, {
     active,
     // the open one's; while none is open (a cold launch), the one that will be (`mailbox.json`)
-    which: () => (mailbox.get().engine === "ready" ? mailbox.get().which : phoneMailboxFiles.readOpen()),
-    boot: () => mailbox.boot(),
+    which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
+    client: () => mailbox.get().client,
+    boot: () => mailbox.boot({ retryFailedMail: true }),
     opened: async () => {
       const open = await mailbox.opened();
       if (!open) return null;
+      await open.engine.startMail();
       const { backend, store } = open.engine;
       return { which: open.which, mailbox: { hasAccounts: async () => (await store.accounts.list()).length > 0, check: (until, signal) => backend.backgroundCheck({ until, signal }) } };
     },
@@ -47,6 +52,33 @@ export function installLifecycle(): void {
     log,
   });
 
+  const wakes = phoneWakes(port, {
+    active,
+    which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
+    async pull(signal, kind, left) {
+      mailbox.boot({ retryFailedMail: true });
+      const open = await mailbox.opened();
+      if (open?.which !== "mail" || signal.aborted || active() || !open.engine.online()) return "idle";
+      const { backend, store } = open.engine;
+      const mail = kind === "mail";
+      const phase = mail ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(5000, left() - 12000)))]) : signal;
+      const updated = await backend.decisionWake(phase);
+      const hint = mail && !signal.aborted && left() > 11000
+        ? await backend.mailHint(AbortSignal.any([signal, AbortSignal.timeout(2500)])).catch(() => null) : null;
+      if (!signal.aborted && updated === "updated") await attention.sweepReminders(new Set((await store.reminders.list()).filter((r) => r.dueAt <= Date.now()).map((r) => r.threadId)));
+      if (hint !== null && left() > 9500 && !signal.aborted && !active() && mailbox.get().which === "mail") {
+        await open.engine.startMail();
+        if (!signal.aborted && !active()) {
+          const check = await backend.backgroundCheck({ until: performance.now() + left() - POST_MS, signal, hint });
+          if (check.updated) return "updated";
+          if (!check.finished && updated !== "updated") return "failed";
+        }
+      }
+      return updated;
+    },
+    posted: (ms) => attention.posted(ms),
+  });
+  port.addListener("phonePush", (e) => void wakes.push(e));
   attention.categories();
   port.addListener("refresh", (e) => void checks.refresh(e));
   port.addListener("refreshExpired", (e) => checks.expired(e.id));
@@ -88,6 +120,7 @@ export function installLifecycle(): void {
     was = state;
     if (state === "background") void checks.left();
     if (state === "active") {
+      wakes.cancel();
       // a code past its end goes (Notification Center keeps it until it's taken away)
       void attention.sweepCodes();
       // the permission may have been given in iOS Settings meanwhile
@@ -102,7 +135,8 @@ export function installLifecycle(): void {
     if (engine !== "ready" || which === shown) return;
     shown = which;
     if (which === "demo") {
-      port.cancel();
+      checks.cancel();
+      wakes.cancel();
       void attention.clear();
     }
   });

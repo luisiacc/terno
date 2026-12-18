@@ -55,7 +55,7 @@ const addresses = draftAddressSchema.array().max(MAX_RECIPIENTS);
 /** The settings an export carries, as a patch: each field only if valid on its own; secrets never travel. */
 /** Plan 146: what's the user's own, and nothing of a local build's switch; plan 328: nor this Mac's Contacts switch; plan 423: nor the phone's preview lines; plan 427: nor its sender line; plan 454: nor its cards; plan 455: nor its swipes; plan 443: nor the sidebar's Accounts collapsed and the accounts kept in view (this install's ids). */
 async function exportedSettings(store: SettingsStore) {
-  const { devAi: _devAi, contactPhotos: _contactPhotos, phonePreviewLines: _phonePreviewLines, phoneSenderLine: _phoneSenderLine, phoneListCards: _phoneListCards, phoneSwipeRight: _phoneSwipeRight, phoneSwipeLeft: _phoneSwipeLeft, sidebarAccountsFolded: _sidebarAccountsFolded, sidebarPinnedAccounts: _sidebarPinnedAccounts, ...settings } = await readStoredSettings(store);
+  const { phoneMailPush: _phoneMailPush, devAi: _devAi, contactPhotos: _contactPhotos, phonePreviewLines: _phonePreviewLines, phoneSenderLine: _phoneSenderLine, phoneListCards: _phoneListCards, phoneSwipeRight: _phoneSwipeRight, phoneSwipeLeft: _phoneSwipeLeft, sidebarAccountsFolded: _sidebarAccountsFolded, sidebarPinnedAccounts: _sidebarPinnedAccounts, ...settings } = await readStoredSettings(store);
   return settings;
 }
 

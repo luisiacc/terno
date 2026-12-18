@@ -1,3 +1,4 @@
+import type { ItemPublication } from "./item-publication";
 import { AiError, DATED_PROMPT_VERSION, DATED_QUOTE_CHARS, DATED_SUBJECT_CHARS, DATED_TEXT_CHARS, datedBudget, fitDates, inZone, wallHolds, type AiTasks, type DatedResult } from "@terno/ai";
 import { addressKey, automatedSender, findCode, namesCode, mutedOf, canLapse, namesDayFrom, saysClock, saysDay, withEventEnds, lapsesUnlessRenewed, localDay, needsPresence, saysNoReplyNeeded, DATED_ITEMS_MAX, DATED_KINDS, DATED_OPEN_SHOWN, followupDue, validFollowupDate, type FollowupRow, DATED_SCAN_DAYS, DATED_SCAN_MAX, datedOver, dayKeyOf, datedTiming, dayEnd, dueCutoff, hasTimeCue, partMoment, partOfDayIn, type PartOfDay, normalizeText, withoutQuotes, type SettledHow, type AiErrorKind, type DatedKind, type DatedRow, type DatedTiming, type DatedWall } from "@terno/core";
 import { captureError } from "@terno/core/diag";
@@ -36,6 +37,7 @@ const bulkTab = (tab: DatedSource["tab"]) => tab === "social" || tab === "promot
 const SCAN_WALK = 3000;
 
 export interface DatedHost {
+  readonly newestLiveFirst: boolean;
   readonly store: MailStore;
   now(): number;
   settings(): Promise<AppSettings>;
@@ -70,8 +72,7 @@ export interface DatedHost {
    * want it). Changes nothing of this reading; absent or with no show rule, nothing happens.
    */
   wantedMark?(m: { messageId: number; threadId: number; arrivedAt: number }): Promise<void>;
-  /** plan 320 §6: the reader wrote these messages' items (after its commit): another device's acts waiting for them land */
-  extracted?(messageIds: readonly number[]): void;
+  readonly publication: ItemPublication;
 }
 
 /** HH:MM, local: an open item's time as the model reads it (prompt v7) */
@@ -1164,6 +1165,7 @@ export class DatedWorker {
   private again = false;
   /** plan 239: woken while a pass ran: new mail may be behind its cursor */
   private woken = false;
+  private wokeReaders = false;
   private generation = new AbortController();
   private paused: { kind: AiErrorKind; message: string } | null = null;
   /** a day stopped by the guard or the monthly ceiling, and why (plan 239: said in its status) */
@@ -1332,6 +1334,7 @@ export class DatedWorker {
       return;
     }
     this.running = true;
+    this.wokeReaders = false;
     try {
       do {
         this.again = false;
@@ -1423,13 +1426,13 @@ export class DatedWorker {
   }
 
   /**
-   * New mail first, oldest first within it and within the rest (plan 239, `markPage`); a message waiting for its body holds
+   * New mail first, oldest first within a chain (plans 239 and 488). A message waiting for its body holds
    * later ones from its thread and its sender (revision 5). The queue is ordered once a pass (ordering it costs a read of the
    * whole queue: Codex review 5) and walked as read; a mark gone meanwhile is consumed already or cleared with the generation.
    */
   private async pass(generation: AbortController): Promise<void> {
     const order = await this.ordered();
-    const queued = new Set(order.map((m) => m.messageId));
+    const queued = new Map(order.map((m) => [m.messageId, m.threadId]));
     const heldThreads = new Set<number>();
     const heldSenders = new Set<string>();
     const seen = new Set<number>();
@@ -1441,7 +1444,7 @@ export class DatedWorker {
     }
   }
 
-  private async walk(order: readonly DatedMark[], queued: ReadonlySet<number>, generation: AbortController, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
+  private async walk(order: readonly DatedMark[], queued: ReadonlyMap<number, number>, generation: AbortController, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
     for (const mark of order) {
       if (generation !== this.generation || !this.isActive) return;
       // plan 239: new mail that came during the pass, or an older mark it joined to new mail, reads before what's left: the
@@ -1468,6 +1471,11 @@ export class DatedWorker {
       const next = await this.consider(mark, generation, heldSenders);
       this.host.looked?.(mark.messageId);
       if (next === "stop") return;
+      // Let a new reply or show rule go early. Each wake can revisit every blocked reply, so only once per drain.
+      if (this.host.newestLiveFirst && !this.wokeReaders && mark.source === "live" && next === "next" && (this.again || seen.size < order.length)) {
+        this.wokeReaders = true;
+        this.host.caughtUp();
+      }
       if (typeof next === "object") {
         heldThreads.add(mark.threadId);
         heldSenders.add(next.hold);
@@ -1479,9 +1487,16 @@ export class DatedWorker {
    * Plan 239: new mail (lane 0) this pass hasn't seen that it would come to after `next` or not at all: a mark that arrived
    * since it began, or one an arrival joined to new mail, behind its cursor (Codex review 3).
    */
-  private async newMailBefore(next: DatedMark, seen: ReadonlySet<number>, queued: ReadonlySet<number>): Promise<boolean> {
+  private async newMailBefore(next: DatedMark, seen: ReadonlySet<number>, queued: ReadonlyMap<number, number>): Promise<boolean> {
+    const order = await this.ordered();
+    if (this.host.newestLiveFirst) {
+      // A backfill merge can reorder two chains anywhere behind the next mark, even without adding a mark.
+      if (order.some((m) => m.lane === 0 && queued.get(m.messageId) !== m.threadId)) return true;
+      const first = order.find((m) => m.lane === 0 && !seen.has(m.messageId));
+      return !!first && first.messageId !== next.messageId;
+    }
     const before = (m: DatedMark) => m.lane < next.lane || (m.lane === next.lane && (m.arrivedAt < next.arrivedAt || (m.arrivedAt === next.arrivedAt && m.messageId < next.messageId)));
-    return (await this.ordered()).some((m) => m.lane === 0 && !seen.has(m.messageId) && (!queued.has(m.messageId) || before(m)));
+    return order.some((m) => m.lane === 0 && !seen.has(m.messageId) && (!queued.has(m.messageId) || before(m)));
   }
 
   /**
@@ -1495,7 +1510,7 @@ export class DatedWorker {
       const chunk = await this.host.store.dated.marks.raw(after, MARKS_CHUNK);
       raw.push(...chunk);
       const last = chunk.at(-1);
-      if (chunk.length < MARKS_CHUNK || !last) return markOrder(raw);
+      if (chunk.length < MARKS_CHUNK || !last) return markOrder(raw, this.host.newestLiveFirst ? "newest-live" : "oldest");
       after = { arrivedAt: last.arrivedAt, messageId: last.messageId };
     }
   }
@@ -1635,11 +1650,10 @@ export class DatedWorker {
       const readWhole = whole && text.length <= DATED_TEXT_CHARS && input.text === text && src.subject.length <= DATED_SUBJECT_CHARS && looked.complete;
       const replies = this.host.replies();
       const write = { messageId: src.id, threadId: src.threadId, fromScan, rows: checked.rows, settled: checked.settled, moved: checked.moved, movedPromises: checked.movedPromises, replaced: checked.replaced, now, model: ai.model, provider: ai.providerId, promptVersion: DATED_PROMPT_VERSION, nothingAsked: !repair && readWhole && !checked.asked, ...(replies ? { replies } : {}), clearGeneration };
-      const outcome = await store.dated.finish(write);
+      const outcome = await this.host.publication.finish(src.id, checked.rows, signal, () => store.dated.finish(write));
       // a merge keeps the mark (read again on its new thread): it's still the repair's (the Codex code review, 1)
       if (repair && outcome !== "moved") await store.routes.repairs.reread(src.id);
       this.retry.forget(src.id);
-      if (outcome === "written" && checked.rows.length) this.host.extracted?.([src.id]);
       // a merge moved it under the request: read again on its new thread (revision 6)
       if (outcome === "moved") this.again = true;
       if (outcome === "written" && (checked.movedPromises.length || checked.replaced.length)) this.host.promisesMoved();

@@ -1,9 +1,11 @@
+import type { WatchPhone } from "../phone";
 import { vi } from "vitest";
 import type { JoinBox } from "../joining";
 import { rmSync } from "node:fs";
 import type { DevicesState } from "@terno/core";
 import type { MailStore } from "@terno/store";
 import { deriveShareKeys, mlDsaWorkerMain, newRoot, type ShareKeys, type SignerPort } from "@terno/sync";
+import { createNetworkPolicy } from "../../net-policy";
 import { CloudClient } from "../../cloud/client";
 import type { ShareAccess } from "../../cloud/pro";
 import type { SecretCipher } from "../../core";
@@ -90,7 +92,7 @@ export function access(share: FakeShare, installId: string, o: { pro?: boolean }
 }
 
 /** A paired engine on its own store: the fake already knows the epoch's key and this install as a member. */
-export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[]; logs?: unknown[][] }) {
+export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; renewMail?: () => void; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[]; logs?: unknown[][] }) {
   if (!share.verifyKey) {
     share.epoch = 1;
     share.verifyKey = o.keys.verifyKey;
@@ -112,6 +114,7 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
     time,
     transport: async () => new ShareTransport(acc, time, () => {}, o.now),
     heldAccounts: async () => o.held ?? [],
+    renewMail: o.renewMail,
     stopped: (f) => void stopped.push(f.kind),
     now: o.now ?? Date.now,
     yieldTurn,
@@ -122,6 +125,7 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
 }
 
 export interface TestMacHost {
+  live?: boolean;
   store: MailStore;
   name: string;
   /** the Terno account as signed in here now (null: signed out) */
@@ -138,6 +142,7 @@ export interface TestMacHost {
   /** plan 320 §4.7: the Pro mailbox here (none: a code instead), how many other installs are signed in, a window in front */
   joinMailbox?(email: string): Promise<JoinBox | null>;
   others?(): Promise<number | null>;
+  watchPhone?: WatchPhone;
   inFront?(): boolean;
   /** plan 381: the phone behind other apps (Devices reaches nothing until its front) */
   away?(): boolean;
@@ -207,25 +212,27 @@ export function testMac(o: TestMacHost) {
     yieldTurn,
     log: () => {},
     ...(o.joinMailbox ? { joinMailbox: o.joinMailbox } : {}),
+    watchPhone: o.watchPhone,
     inFront: o.inFront ?? (() => true),
+    recordsSocket: o.live ? createNetworkPolicy({}).recordsSocket : undefined,
     ...(o.away ? { away: o.away } : {}),
     ...(o.signingWorker ? { signingWorker: o.signingWorker } : {}),
   });
   closers.push(() => devices.stop());
-  return { devices, store: o.store, secrets, states, last: () => states.at(-1)! };
+  return { devices, pro, store: o.store, secrets, states, last: () => states.at(-1)! };
 }
 
 /**
  * A Mac with Devices: its own store and secrets, signed in to the one Terno account of a `FakeShare`. `ahead`: its clock
  * runs this far past the server's. `again()`: the same Mac after a quit (a new Devices on its store and secrets).
  */
-export function macOn(share: FakeShare, o: { install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; away?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; signingWorker?: () => SignerPort }) {
+export function macOn(share: FakeShare, o: { watchPhone?: TestMacHost["watchPhone"]; install: string; name: string; kinds?: KindAdapter[]; held?: MailAccountRef[]; pro?: boolean; ahead?: number; others?: () => Promise<number | null>; inFront?: () => boolean; away?: () => boolean; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; signingWorker?: () => SignerPort }) {
   let acc = access(share, o.install, { pro: o.pro });
   let signedIn = true;
   const refreshes: number[] = [];
   const sessionsRefused: string[] = [];
   const store = openStore();
-  const host = (kinds = o.kinds): TestMacHost => ({ store, name: o.name, kinds, held: o.held, now: () => share.now() + (o.ahead ?? 0), access: async () => (signedIn ? acc : null), refreshPro: async () => {
+  const host = (kinds = o.kinds): TestMacHost => ({ store, watchPhone: o.watchPhone, name: o.name, kinds, held: o.held, now: () => share.now() + (o.ahead ?? 0), access: async () => (signedIn ? acc : null), refreshPro: async () => {
       refreshes.push(share.now());
       // the server had ended this Mac's session (a lost-or-stolen removal): Pro's refresh is where it learns so
       if (o.refreshSignsOut) signedIn = false;

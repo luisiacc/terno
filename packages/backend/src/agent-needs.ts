@@ -37,7 +37,7 @@ function fromToday(i: TodayItem): AgentNeed {
 }
 
 async function owed(b: BackendCore): Promise<AgentNeed[]> {
-  const rows = (await b.store.followups.active()).filter((r) => OWED.includes(r.kind));
+  const rows = (await b.followups.openRows()).filter((r) => OWED.includes(r.kind));
   if (!rows.length) return [];
   const threads = new Map<number, ThreadSummary>((await b.store.threads.summaries([...new Set(rows.map((r) => r.threadId))])).map((t) => [t.id, t]));
   const wanted = new Map<number, boolean>();

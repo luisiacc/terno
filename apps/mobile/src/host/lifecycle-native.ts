@@ -59,7 +59,17 @@ export interface ResponseEvent {
   data: string;
 }
 
+export interface PhonePush {
+  id: string;
+  at: number;
+  kind: "sync" | "mail";
+}
+
 export interface LifecyclePort {
+  registerPhone(): void;
+  pushDone(id: string, result: "updated" | "idle" | "failed"): void;
+  addListener(event: "phoneToken", listener: (e: { token: string; sandbox: boolean }) => void): EventSubscription;
+  addListener(event: "phonePush", listener: (e: PhonePush) => void): EventSubscription;
   /** listeners are on: what iOS handed over before JS ran (a cold launch's refresh or tap) comes now */
   ready(): void;
   schedule(seconds: number): Promise<void>;

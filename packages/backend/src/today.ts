@@ -660,7 +660,7 @@ export class TodayService {
   private async project(now: number, settings: AppSettings, o: { count?: boolean; counted?: boolean; /** plan 281: People's ask: no reminders (they're nobody's), and promises put off with Later kept (under Coming up) */ forPeople?: boolean; /** plan 299: an agent's read: the list's rows, reminders as stored (never refreshed) */ forAgent?: boolean; /** plan 326: a space's accounts (absent: every account) */ scope?: AccountScope } = {}): Promise<{ rows: ProjectedRow[]; counts: TodayCounts; counted?: CountedMail; threads: ReadonlyMap<number, ThreadSummary>; hidden?: ReadonlySet<FeedRowId> }> {
     const { store } = this.b;
     const scope = o.scope ?? ALL;
-    const read = async () => [settings.dated?.enabled ? await this.datedRows() : [], settings.followups?.enabled ? (await store.followups.active()).filter((r) => r.kind === "promise") : []] as const;
+    const read = async () => [settings.dated?.enabled ? await this.datedRows() : [], settings.followups?.enabled ? (await this.b.followups.openRows()).filter((r) => r.kind === "promise") : []] as const;
     const version = this.links.version;
     let [dated, promises] = await read();
     // what a new item is the same as, before any row shows it twice (written once, then read like any fact); a membership
@@ -727,7 +727,7 @@ export class TodayService {
    * while nothing is left out, and the same one while the same are, so the caches built on it hold.
    */
   private async withoutAwaiting(rows: readonly DatedRow[], promises: readonly FollowupRow[]): Promise<readonly DatedRow[]> {
-    if (!this.b.followups.readsReplies) return rows;
+    if (!rows.length || !this.b.followups.readsReplies) return rows;
     const linked = new Set<string>();
     for (const r of rows) if (r.sameAs != null) linked.add(r.sameAs);
     for (const p of promises) {
@@ -735,8 +735,14 @@ export class TodayService {
       if (p.answers != null && (p.state === "open" || p.state === "due")) linked.add(refKey({ source: "dated", id: p.answers }));
     }
     const answerable = rows.filter((r) => r.id > 0 && r.sameAs == null && !linked.has(refKey({ source: "dated", id: r.id })) && awaitsReplyVerdict(r, Infinity));
-    const replied = answerable.length ? await this.b.store.followups.marks.yoursIn([...new Set(answerable.map((r) => r.threadId))]) : null;
-    const waiting = replied?.size ? answerable.filter((r) => awaitsReplyVerdict(r, replied.get(r.threadId))) : [];
+    if (!answerable.length) return rows;
+    // SQLite can walk messages for the trust check even with no pending replies. Its count is cheap. IndexedDB
+    // already probes by thread and counting there would copy the queue.
+    const { store } = this.b;
+    if (store.capabilities.engine.startsWith("sqlite-") && !(await store.followups.marks.count())) return rows;
+    const replied = await store.followups.marks.yoursIn([...new Set(answerable.map((r) => r.threadId))]);
+    if (!replied.size) return rows;
+    const waiting = answerable.filter((r) => awaitsReplyVerdict(r, replied.get(r.threadId)));
     // the account's own follow-ups switch: off, its replies are never read (the worker drops their marks)
     if (!waiting.length) return rows;
     const accounts = new Map((await this.b.store.filters.actionFacts([...new Set(waiting.map((r) => r.threadId))])).map((f) => [f.id, f.accountId]));
@@ -755,7 +761,11 @@ export class TodayService {
    * Plan 249: the open wanted items whose rules are current (a show of the words now), as dated rows (negative ids), after
    * v16's; the same array while nothing changed, so the count's cache holds. None (and nothing read) with no show rule.
    */
-  private async withWanted(dated: readonly DatedRow[]): Promise<readonly DatedRow[]> {
+  private withWanted(dated: readonly DatedRow[]): Promise<readonly DatedRow[]> {
+    return this.b.publication.read(() => this.cachedWanted(dated));
+  }
+
+  private async cachedWanted(dated: readonly DatedRow[]): Promise<readonly DatedRow[]> {
     const rules = await this.b.words.rules();
     if (!rules.some((r) => r.effect === "show")) return dated;
     const generation = this.datedGeneration;
@@ -849,7 +859,11 @@ export class TodayService {
    * Plan 249: a conversation's items as its reader line shows them (`dated.ofThread`): v16's, then what the user's words
    * brought there (a show still current), less what the words hide (a history line's own closed item stays).
    */
-  async conversationItems(threadId: number, include?: number): Promise<DatedRow[]> {
+  conversationItems(threadId: number, include?: number): Promise<DatedRow[]> {
+    return this.b.publication.read(() => this.conversationRows(threadId, include));
+  }
+
+  private async conversationRows(threadId: number, include?: number): Promise<DatedRow[]> {
     // (a wanted row opened names itself by its negative id: the words' own rows below hold it)
     const rows = await this.b.dated.ofThread(threadId, include !== undefined && include > 0 ? include : undefined);
     const rules = await this.b.words.rules();
@@ -942,7 +956,11 @@ export class TodayService {
    * is a few ms at the 1,000 bound. What changes them calls `changed()` (the reader, an act, Clear AI data) or changes the
    * mailbox (a merge, a deleted thread: `touched()`).
    */
-  private async datedRows(): Promise<readonly DatedRow[]> {
+  private datedRows(): Promise<readonly DatedRow[]> {
+    return this.b.publication.read(() => this.cachedDated());
+  }
+
+  private async cachedDated(): Promise<readonly DatedRow[]> {
     const generation = this.datedGeneration;
     if (this.datedCache?.generation === generation) return this.datedCache.rows;
     const { dated } = this.b.store;
@@ -1524,7 +1542,8 @@ export class TodayService {
     const act = found as SyncedAct | null;
     if (changed) {
       this.changed();
-      if (act?.item.source === "promise") await this.b.followups.look();
+      // The coalesced look may itself be waiting for this act's publication to finish.
+      if (act?.item.source === "promise") void this.b.followups.look().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
     }
     return act !== null;
   }
@@ -1587,7 +1606,7 @@ export class TodayService {
   /** Earlier's "Changed" lines: the open items the user changed (shown, as the open part reads them), at most the bound's. */
   private async changedItems(settings: AppSettings): Promise<{ dated: DatedRow[]; promises: FollowupRow[] }> {
     const dated = settings.dated?.enabled ? (await this.datedRows()).filter((r) => r.changedAt != null) : [];
-    const changed = settings.followups?.enabled ? (await this.b.store.followups.active()).filter((r) => r.kind === "promise" && r.changedAt != null) : [];
+    const changed = settings.followups?.enabled ? (await this.b.followups.openRows()).filter((r) => r.kind === "promise" && r.changedAt != null) : [];
     // plans 218, 277: not one whose conversation is in Trash or Spam
     const away = changed.length ? await this.b.followups.awayAmong(changed.map((r) => r.threadId)) : new Set<number>();
     const promises = away.size ? changed.filter((r) => !away.has(r.threadId)) : changed;
@@ -1670,7 +1689,7 @@ export class TodayService {
     const settings = await readSettings(store);
     if (!(await this.available(settings))) return;
     const v16 = settings.dated?.enabled ? await this.datedRows() : [];
-    const promises = settings.followups?.enabled ? await this.needs(v16, await store.followups.active()) : [];
+    const promises = settings.followups?.enabled ? await this.needs(v16, await this.b.followups.openRows()) : [];
     // plan 249: what the words brought changes by the clock too (a Later's return, a Plan's end)
     const items = settings.dated?.enabled ? await this.withWanted(v16) : v16;
     const now = this.b.now();

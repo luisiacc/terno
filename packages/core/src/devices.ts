@@ -100,6 +100,8 @@ export interface DevicesState {
   self: { installId: string | null; name: string };
   /** the account's devices, this one included, oldest first (empty until Devices has asked the server) */
   devices: DeviceView[];
+  /** The last sync confirmed Pro and a second device in this epoch. */
+  pushEligible?: boolean;
   /** per device, not synced: on once a second device is added, off without signing out */
   switches: { shareAiWork: boolean; syncSettings: boolean };
   pairing: PairingView | null;

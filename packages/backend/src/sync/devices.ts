@@ -5,10 +5,13 @@ import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import type { DeviceIntent, ShareAccess } from "../cloud/pro";
+import type { NetworkPolicy } from "../net-policy";
+import { PhoneRegistration, type WatchPhone } from "./phone";
+import { RecordListener } from "./live";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
 import type { CallsAccess } from "./calls";
-import { RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
+import { type DecisionResult, RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
 import type { HomesEngine } from "./homes";
 import { HomesLink } from "./homes-link";
 import type { SendsLink } from "./sends-link";
@@ -98,6 +101,8 @@ export interface DevicesPro {
 }
 
 export interface DevicesHost {
+  watchPhone?: WatchPhone;
+  phoneChanged?(force?: boolean): void;
   store: Pick<MailStore, "syncRecords" | "secrets">;
   secrets: SecretAccess;
   pro: DevicesPro;
@@ -126,6 +131,9 @@ export interface DevicesHost {
   signingWorker?(): SignerPort;
   /** §4.7 item 6: the Pro account's mailbox here, when it can hide a join message (null: none, a code instead) */
   joinMailbox?(email: string): Promise<JoinBox | null>;
+  /** Plan 487: host support for live hints, and its last word on connectivity. */
+  recordsSocket?: NetworkPolicy["recordsSocket"];
+  online?(): boolean;
   /** §4.7 item 5: a window of this Mac's is in front (a code prompt opens only there) */
   inFront?(): boolean;
   /**
@@ -146,6 +154,10 @@ export class DevicesService {
   private settled: { pro: boolean; accountId: string; session: string } | null = null;
   private status: DevicesStatus = "unavailable";
   private engine: RecordsEngine | null = null;
+  private coldEngine = false;
+  private readonly phone?: PhoneRegistration;
+  private listener: RecordListener | null = null;
+  private stopped = false;
   private listed: DevicesListResponse | null = null;
   private names = new Map<string, string>();
   private pairing: PairingView | null = null;
@@ -190,6 +202,7 @@ export class DevicesService {
   private deferred = { proChanged: false, wake: false, knock: false };
 
   constructor(private readonly host: DevicesHost) {
+    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.store.syncRecords.state, host.phoneChanged);
     this.keyring = new ShareKeyring(host.secrets, host.store, {
       ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}),
       log: (level, message, extra) => host.log(level, message, extra),
@@ -236,6 +249,12 @@ export class DevicesService {
   // ───────────────────────────── what other parts call ─────────────────────────────
 
   /** the records engine while this Mac syncs (plans 348 and 321 ask it for their changes); null otherwise */
+  mailAccess(registered = false) {
+    const engine = this.records();
+    if (!engine?.pushEligible || !this.access?.pro || this.status !== "paired" || (registered && !this.phone?.registered)) return null;
+    return { engine, access: this.access };
+  }
+
   records(): RecordsEngine | null {
     return this.engine && !this.engine.stopped ? this.engine : null;
   }
@@ -290,7 +309,7 @@ export class DevicesService {
       }, () => this.host.now());
     }
     const origin = { access, epoch };
-    return { acct: access.accountId, transport: this.callsTransport, keys, epoch, stopped: gate.take(key), refused: (failure) => this.callsRefused(failure, origin) };
+    return { acct: access.accountId, transport: this.callsTransport, keys, epoch, stopped: gate.take(key), refused: (failure) => this.shareRefused(failure, origin) };
   }
 
   /** the call cache runs under this (paired, Pro, the switch on, not stopped): its account, session and epoch; null: it doesn't */
@@ -333,11 +352,11 @@ export class DevicesService {
   }
 
   /**
-   * The call cache heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals.
+   * The call cache or live listener heard where this Mac stands (removed, signed out, Pro ended, sharing gone): as the engine's refusals.
    * A7: with `origin`, only while it's still the account, session and epoch the request went under (a late answer to a
    * request from before a sign-in never signs out the new session, nor stops another account's or epoch's sharing).
    */
-  callsRefused(failure: ShareFailure, origin?: { access: ShareAccess; epoch: number }): void {
+  private shareRefused(failure: ShareFailure, origin?: { access: ShareAccess; epoch: number }): void {
     if (origin && !this.stillUnder(origin)) return;
     void this.refusedWith(failure, origin).catch(() => {});
   }
@@ -375,7 +394,7 @@ export class DevicesService {
       transport: new ShareTransport(access, this.time, (meta, route) => this.checkEpoch(meta, route), () => this.host.now()),
       time: this.time,
       now: () => this.host.now(),
-      refused: (failure) => this.callsRefused(failure),
+      refused: (failure) => this.shareRefused(failure),
     });
     return this.link;
   }
@@ -403,6 +422,39 @@ export class DevicesService {
   beforeBodyFilters(hasBodyFilters: () => Promise<boolean>): Promise<void> {
     if (this.behind()) return Promise.resolve();
     return this.records()?.beforeBodyFilters(hasBodyFilters) ?? Promise.resolve();
+  }
+
+  /** Only the active engine listens. Pairing and device-only reads also make short-lived engines. */
+  updateListener(): void {
+    const engine = this.records();
+    const access = this.access;
+    const open = this.host.recordsSocket;
+    const epoch = this.local.epoch;
+    if (this.behind() || this.host.online?.() === false) engine?.suspendPush();
+    if (!this.stopped && this.status !== "unavailable") this.phone?.update(
+      engine && !engine.pushConfirmed ? null : access, epoch, !!engine?.pushEligible && this.status === "paired" && !!access?.pro,
+      !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.());
+    if (this.stopped || !open || !engine || epoch === null || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
+    if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
+    this.stopListening();
+    this.listener = new RecordListener(engine, access, open, (failure) => this.shareRefused(failure, { access, epoch }));
+    this.listener.start();
+  }
+
+  private stopListening(): void {
+    this.listener?.stop();
+    this.listener = null;
+  }
+
+  /** The old route may have left a socket looking open. The replacement hears the latest sequence on connect. */
+  reconnected(renewSocket = true): void {
+    if (renewSocket) this.stopListening();
+    this.updateListener();
+    if (!this.behind()) {
+      const engine = this.records();
+      void engine?.reconnected();
+      if (engine && !engine.pushConfirmed && !engine.pendingPull) void engine.pull();
+    }
   }
 
   /** plan 381: the phone is behind other apps; nothing here reaches Terno's server until the front */
@@ -555,8 +607,10 @@ export class DevicesService {
   }
 
   private async settle(): Promise<void> {
+    if (this.stopped) return;
     if (!this.host.pro.available) return this.become("unavailable");
     const access = await this.host.pro.shareAccess();
+    if (this.stopped) return;
     this.access = access;
     this.settled = access && { pro: access.pro, accountId: access.accountId, session: access.session };
     if (!access) {
@@ -593,16 +647,21 @@ export class DevicesService {
     }
     if (!local.paired || local.epoch === null) return this.become("off");
     const keys = await this.keyring.keys(access.accountId, local.epoch);
+    if (this.stopped) return;
     if (!keys) {
       // the key is gone (a keychain reset): this Mac pairs again
       this.stopEngine();
       return this.become("removed");
     }
-    if (local.switches.syncSettings && !this.records()) {
-      this.engine = this.makeEngine(access, local.epoch, keys);
+    if (local.switches.syncSettings && (!this.records() || this.coldEngine)) {
+      const engine = this.records() ?? this.makeEngine(access, local.epoch, keys);
+      this.coldEngine = false;
+      this.engine = engine;
       // what was noted while no engine ran is written before the engine reads its state (A8, A11)
       await this.noting;
-      await this.engine.start();
+      if (engine.stopped) return;
+      await engine.start();
+      if (engine.stopped) return;
       // this Mac's own record, when it isn't up yet (a device signed in by a code, its session had after a restart: A)
       void this.writeOwnRecord(access, local.epoch, keys).catch(() => {});
     } else if (!local.switches.syncSettings) this.stopEngine();
@@ -619,6 +678,7 @@ export class DevicesService {
 
   private become(status: DevicesStatus): void {
     this.status = status;
+    this.updateListener();
     this.publish();
     // A8: a member here again: a Clear AI data kept from before goes now
     if (status === "paired" || status === "lapsed") this.host.sharingSettled?.();
@@ -650,6 +710,7 @@ export class DevicesService {
       self: { installId: self, name: this.host.deviceName() },
       devices,
       switches: this.local.switches,
+      pushEligible: !!this.mailAccess(),
       // another device's code, past its pairing's end, isn't shown
       pairing: !this.pairing || (this.pairing.shared && this.pairing.until !== null && this.pairing.until <= this.serverNow()) ? null : { ...this.pairing, until: this.pairing.until !== null ? this.localTime(this.pairing.until) : null, ...(this.pairing.asked !== undefined ? { asked: this.localTime(this.pairing.asked) } : {}) },
       stepUpUntil: this.stepUp() ? this.localTime(this.stepUpUntil!) : null,
@@ -709,10 +770,18 @@ export class DevicesService {
       registry: this.host.registry,
       time: this.time,
       transport: () => this.transport((meta) => this.checkEpoch(meta)),
+      away: () => this.behind(),
       heldAccounts: () => this.host.heldAccounts(),
       stopped: (failure) => void this.engineStopped(engine, failure),
       homes: (homes) => this.host.homes?.(homes),
       deviceSeen: (installId, value) => this.deviceSeen(installId, value),
+      renewMail: () => this.host.phoneChanged?.(true),
+      pushChanged: (invalidate) => {
+        if (this.engine !== engine || this.stopped) return;
+        if (invalidate) this.phone?.invalidate();
+        this.updateListener();
+        this.publish();
+      },
       pulled: () => {
         this.members = null;
         this.membersGen++;
@@ -727,7 +796,54 @@ export class DevicesService {
     return engine;
   }
 
+  /** Resume local matching even if iOS killed us between a decision and its mail arriving. */
+  prepareDecisions(): Promise<void> {
+    return this.serial(async () => { if (!this.engine) await this.decisionEngine(); });
+  }
+
+  private async decisionEngine() {
+    if (this.stopped || !this.behind()) return null;
+    const access = await this.host.pro.shareAccess();
+    if (!access?.pro || (this.acct && this.acct !== access.accountId)) return null;
+    const local = await this.readLocal(access.accountId);
+    if (!local.paired || local.stopped || !local.switches.syncSettings || !local.epoch || local.starting || this.notProHeard) return null;
+    let engine = this.records();
+    if (engine && (this.local.epoch !== local.epoch || this.access?.session !== access.session)) return null;
+    if (!engine) {
+      const keys = await this.keyring.keys(access.accountId, local.epoch);
+      if (!keys || this.stopped || !this.behind()) return null;
+      // Keep this engine so a later mail grant can match waiting decisions before the first foreground start.
+      this.acct = access.accountId;
+      this.local = local;
+      this.access = access;
+      this.coldEngine = true;
+      this.engine = engine = this.makeEngine(access, local.epoch, keys);
+    }
+    return { engine, access };
+  }
+
+  private async backgroundAccess(signal?: AbortSignal) {
+    if (signal?.aborted) return null;
+    const link = await this.decisionEngine();
+    return link && await link.engine.canWake() && this.behind() && !signal?.aborted ? link : null;
+  }
+
+  backgroundMailAccess(signal?: AbortSignal) {
+    return this.serial(() => this.backgroundAccess(signal));
+  }
+
+  pullDecisions(signal: AbortSignal): Promise<DecisionResult> {
+    return this.serial(async () => {
+      const ready = await this.backgroundAccess(signal);
+      if (!ready) return "idle";
+      const t = new ShareTransport(ready.access, this.time, () => {}, () => this.host.now());
+      return ready.engine.pullDecisions(t, signal);
+    });
+  }
+
   private stopEngine(): void {
+    this.coldEngine = false;
+    this.stopListening();
     this.engine?.stop();
     this.engine = null;
   }
@@ -735,9 +851,9 @@ export class DevicesService {
   /** a transport as the account signed in now (Pro needed for anything but the reads Devices makes) */
   private async transport(listen: MetaListener): Promise<ShareTransport | null> {
     // plan 381: away, the engine's pushes and pulls wait for the front (`front()` kicks them)
-    if (this.behind()) return null;
+    if (this.stopped || this.behind()) return null;
     const access = await this.host.pro.shareAccess();
-    if (!access || access.accountId !== this.acct) return null;
+    if (this.stopped || this.behind() || !access || access.accountId !== this.acct) return null;
     return new ShareTransport(access, this.time, listen, () => this.host.now());
   }
 
@@ -954,7 +1070,7 @@ export class DevicesService {
     const scopeOf = (a: ShareAccess | null): JoinScope | null => (a ? { accountId: a.accountId, email: a.email, installId: a.installId, session: a.session } : null);
     const live = (s: JoinScope) => {
       const a = this.access;
-      return !!a && this.acct === s.accountId && a.accountId === s.accountId && a.session === s.session;
+      return !this.stopped && !!a && this.acct === s.accountId && a.accountId === s.accountId && a.session === s.session;
     };
     const guard = (s: JoinScope) => {
       if (!live(s)) throw new Error("the account changed");
@@ -1073,21 +1189,11 @@ export class DevicesService {
   private async admittedWith(epoch: number, keys: ShareKeys): Promise<void> {
     const access = this.access;
     if (!access) return;
-    const acct = access.accountId;
     if (this.local.epoch === epoch && this.local.paired && !this.local.stopped) {
       await this.settle();
       return;
     }
-    const previous = this.local.epoch;
-    this.stopEngine();
-    const engine = this.makeEngine(access, epoch, keys);
-    if (previous !== null && previous !== epoch) await engine.rejoin();
-    await this.saveLocal(acct, { ...NO_LOCAL, epoch, paired: true, switches: { shareAiWork: true, syncSettings: true } });
-    await this.keyring.forget(acct, epoch);
-    this.engine = engine;
-    await engine.writeLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
-    await engine.start();
-    this.become("paired");
+    await this.startJoined(access, epoch, keys);
     await this.list().catch(() => {});
   }
 
@@ -1339,7 +1445,10 @@ export class DevicesService {
   /** the new device's record: the running engine's pull, or (syncing off here, G12) the device records alone */
   private async pullDevices(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
     const running = this.records();
-    if (running) return running.pull();
+    if (running) {
+      await running.pull();
+      return;
+    }
     const engine = this.makeEngine(access, epoch, keys);
     try {
       await engine.pullDevices();
@@ -1554,10 +1663,15 @@ export class DevicesService {
   }
 
   private async joined(access: ShareAccess, epoch: number, root: Uint8Array): Promise<void> {
+    // the key first: nothing else happens unless it's kept
+    const keys = await this.keyring.keep(access.accountId, epoch, root);
+    await this.startJoined(access, epoch, keys);
+  }
+
+  private async startJoined(access: ShareAccess, epoch: number, keys: ShareKeys): Promise<void> {
+    if (this.stopped) return;
     const acct = access.accountId;
     const previous = this.local.epoch;
-    // the key first: nothing else happens unless it's kept
-    const keys = await this.keyring.keep(acct, epoch, root);
     this.stopEngine();
     const engine = this.makeEngine(access, epoch, keys);
     // a Mac that held another epoch's records pulls from the start and sends what the new one lacks (§4.4); kept before
@@ -1565,10 +1679,11 @@ export class DevicesService {
     if (previous !== null && previous !== epoch) await engine.rejoin();
     await this.saveLocal(acct, { ...NO_LOCAL, epoch, paired: true, switches: { shareAiWork: true, syncSettings: true } });
     await this.keyring.forget(acct, epoch);
+    if (this.stopped) return engine.stop();
     this.engine = engine;
     await engine.writeLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
     await engine.start();
-    this.become("paired");
+    if (!engine.stopped) this.become("paired");
   }
 
   // ───────────────────────────── switches, restore ─────────────────────────────
@@ -1805,6 +1920,8 @@ export class DevicesService {
 
   /** the backend is stopping: no timer or request outlives it */
   stop(): void {
+    this.stopped = true;
+    this.phone?.close();
     this.cancelOwnPairing();
     this.stopEngine();
     this.joiner.stop();

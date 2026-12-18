@@ -82,6 +82,7 @@ vi.mock("./feedback-record", () => ({
   },
 }));
 // Metro gives a bundled file its asset id; here, its name
+vi.mock("../../modules/terno-feedback/sounds/sent.wav", () => ({ default: "sent" }));
 vi.mock("../../modules/terno-feedback/sounds/open-tap.wav", () => ({ default: "open-tap" }));
 vi.mock("../../modules/terno-feedback/sounds/open-rise.wav", () => ({ default: "open-rise" }));
 vi.mock("../../modules/terno-feedback/sounds/open-warm.wav", () => ({ default: "open-warm" }));
@@ -116,11 +117,12 @@ describe("plan 437 §8: the sounds for opening an email and going back, through 
     ui.open();
     ui.back();
     ui.open("tap");
+    ui.sent();
     await flush();
     expect(h.modes).toBe(1);
     // the reel's session: mixes with what's playing, a phone on silent stays silent
     expect(h.modeArgs).toEqual([{ playsInSilentMode: false, interruptionMode: "mixWithOthers", shouldPlayInBackground: false, allowsRecording: false }]);
-    expect(h.made.map((p) => p.source)).toEqual(["open-warm", "back-wood", "open-tap"]);
+    expect(h.made.map((p) => p.source)).toEqual(["open-warm", "back-wood", "open-tap", "sent"]);
     expect(h.made.every((p) => p.play.mock.calls.length === 1 && p.volume === 0.6)).toBe(true);
     // nothing reads its status: its timer as rare as it goes
     expect(h.made[0]!.options).toEqual({ updateInterval: 60_000 });
@@ -149,9 +151,11 @@ describe("plan 437 §8: the sounds for opening an email and going back, through 
   it("Sounds off, or the app not in front: no session and no player", async () => {
     const ui = await sounds();
     h.sounds = false;
+    ui.sent();
     ui.open();
     h.sounds = true;
     h.state = "background";
+    ui.sent();
     ui.back();
     await flush();
     expect([h.modes, h.made.length]).toEqual([0, 0]);
@@ -217,9 +221,10 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     ui.open();
     ui.back();
     ui.open("tap");
+    ui.sent();
     ui.back("air");
     // synchronously, in the same turn
-    expect(h.asked).toEqual(["play:open-warm@0.6", "play:back-wood@0.6", "play:open-tap@0.6", "play:back-air@0.6"]);
+    expect(h.asked).toEqual(["play:open-warm@0.6", "play:back-wood@0.6", "play:open-tap@0.6", "play:sent@0.6", "play:back-air@0.6"]);
     await flush();
     expect([h.modes, h.made.length, vi.getTimerCount()]).toEqual([0, 0, 0]);
   });
@@ -228,10 +233,12 @@ describe("plan 437 §11: on iOS, through the module's AVAudioPlayers", () => {
     h.native = native();
     const ui = await sounds();
     h.sounds = false;
+    ui.sent();
     ui.open();
     ui.warm();
     h.sounds = true;
     h.state = "background";
+    ui.sent();
     ui.back();
     expect(h.asked).toEqual([]);
     h.state = "active";

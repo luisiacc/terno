@@ -1,5 +1,10 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import plist from "plist";
 import { describe, expect, it } from "vitest";
-import { archiveArgs, buildNumber, certificatesByHash, entitlementsProblem, exportArgs, exportOptions, iconProblem, KEY_VARS, preflight, signingIdentities, TEAM_ID, teamOf } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, BUNDLE_ID, distribution, testflightCommand, iconProblem, KEY_VARS, preflight, PROFILE, signedEntitlements, signedProblem, TEAM_ID, withDistribution } from "./testflight-steps.mjs";
 
 const env = { APPLE_API_KEY: "/keys/AuthKey_TEST.p8", APPLE_API_KEY_ID: "KEYID", APPLE_API_ISSUER: "issuer-uuid" };
 const ok = { env, exists: () => true, dirty: false, xcode: "Xcode 26.4", checkout: "/repo/terno" };
@@ -29,55 +34,108 @@ describe("TestFlight steps (plan 373)", () => {
     }
     // prebuild --clean deletes apps/mobile/ios, key and all, after this check
     for (const inside of ["/repo/terno/apps/mobile/ios/AuthKey_TEST.p8", "/repo/terno/AuthKey_TEST.p8"])
-      expect(preflight({ ...ok, env: { ...env, APPLE_API_KEY: inside } })[0]).toContain("outside the checkout");
+      for (const exportOnly of [true, false])
+        expect(preflight({ ...ok, exportOnly, env: { ...env, APPLE_API_KEY: inside } })[0]).toContain("outside the checkout");
     expect(preflight({ ...ok, env: { ...env, APPLE_API_KEY: "/repo/terno-keys/AuthKey_TEST.p8" } })).toEqual([]);
   });
 
-  it("archives unsigned, so no registered device is needed, and signs and uploads in the export with the key", () => {
-    const archive = archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath: "/o/Terno.xcarchive" });
-    expect(archive).toEqual(expect.arrayContaining(["generic/platform=iOS", "Release", "CODE_SIGNING_ALLOWED=NO", "archive"]));
-    // automatic signing would archive for development, and a development profile needs a device on the team
-    expect(archive).not.toContain("-authenticationKeyPath");
-    // a team or style on the command line reaches every Pods target too
-    expect(archive.some((a) => a.startsWith("DEVELOPMENT_TEAM=") || a.startsWith("CODE_SIGN_STYLE="))).toBe(false);
-    const exported = exportArgs({ archivePath: "/o/Terno.xcarchive", exportPath: "/o/export", optionsPath: "/o/E.plist", env });
-    expect(exported).toContain("-allowProvisioningUpdates");
-    const at = exported.indexOf("-authenticationKeyPath");
-    expect(exported.slice(at + 1, at + 6)).toEqual([env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER]);
+  const der = Buffer.from("test distribution certificate");
+  const hash = createHash("sha1").update(der).digest("hex").toUpperCase();
+  const identities = `1) ${"A".repeat(40)} "Apple Development: Other"\n  2) ${hash} "Apple Distribution: Test"`;
+  const entitlements = {
+    "aps-environment": "production", "application-identifier": TEAM_ID + "." + BUNDLE_ID,
+    "com.apple.developer.team-identifier": TEAM_ID, "get-task-allow": false, "beta-reports-active": true,
+  };
+  const profile = {
+    UUID: "profile", Name: PROFILE, Platform: ["iOS"], TeamIdentifier: [TEAM_ID], ExpirationDate: new Date(1000),
+    DeveloperCertificates: [der], Entitlements: entitlements,
+  };
+  const signing = { uuid: profile.UUID, hash };
+
+  it("selects only an unexpired App Store push profile and its local distribution certificate", () => {
+    expect(distribution([profile], identities, 500)).toEqual(signing);
+    for (const invalid of [
+      { Name: "Other" }, { Platform: ["MacOS"] }, { TeamIdentifier: ["OTHER"] }, { ExpirationDate: new Date(500) },
+      { ProvisionedDevices: ["phone"] }, { ProvisionsAllDevices: true }, { DeveloperCertificates: [Buffer.from("other")] },
+      { Entitlements: { ...entitlements, "beta-reports-active": false } },
+    ]) expect(() => distribution([{ ...profile, ...invalid }], identities, 500)).toThrow(PROFILE);
+    expect(() => distribution([profile], identities.replace("Distribution", "Development"), 500)).toThrow(PROFILE);
   });
 
-  it("stops before archiving once the app has entitlements an unsigned archive would drop", () => {
-    expect(entitlementsProblem({})).toBeNull();
-    expect(entitlementsProblem({ "aps-environment": "production" })).toContain("aps-environment");
+  it("requests XML even when codesign defaults to human-readable text", () => {
+    const read = (cmd: string, args: string[]) => {
+      expect(cmd).toBe("codesign");
+      expect(args).toEqual(["-d", "--entitlements", "-", "--xml", "Terno.app"]);
+      return plist.build(entitlements);
+    };
+    expect(signedEntitlements("Terno.app", read)).toEqual(entitlements);
+    expect(signedProblem(signedEntitlements("Terno.app", () => ""))).toContain("production");
   });
 
-  it("exports for the App Store, uploads, keeps our build number, internal testing only", () => {
-    const plist = exportOptions();
-    expect(plist).toContain("<key>method</key>\n\t<string>app-store-connect</string>");
-    expect(plist).toContain("<key>destination</key>\n\t<string>upload</string>");
-    expect(plist).toContain(`<key>teamID</key>\n\t<string>${TEAM_ID}</string>`);
-    expect(plist).toContain("<key>manageAppVersionAndBuildNumber</key>\n\t<false/>");
-    expect(plist).toContain("<key>testFlightInternalTestingOnly</key>\n\t<true/>");
+  it("rejects debug signatures and missing or mismatched push entitlements on distribution builds", () => {
+    expect(signedProblem(entitlements)).toBeNull();
+    for (const invalid of [
+      { "aps-environment": undefined }, { "aps-environment": "development" }, { "get-task-allow": true },
+      { "application-identifier": TEAM_ID + ".*" }, { "com.apple.developer.team-identifier": "OTHER" },
+    ]) expect(signedProblem({ ...entitlements, ...invalid })).toContain("production");
   });
 
-  it("finds the keychain's signing certificates by fingerprint and tells their team", () => {
-    const ours = "A".repeat(40);
-    const theirs = "B".repeat(40);
-    const identities = signingIdentities(
-      `  1) ${theirs} "Apple Development: Someone (DA229N496G)"\n  2) ${"C".repeat(40)} "Developer ID Application: Luisiacc LLC (${TEAM_ID})"\n  3) ${ours} "Apple Development: Someone (DA229N496G)"\n     3 valid identities found`,
-    );
-    // same name, two certificates: only the fingerprint tells them apart
-    expect(identities).toEqual([
-      { hash: theirs, name: "Apple Development: Someone (DA229N496G)" },
-      { hash: ours, name: "Apple Development: Someone (DA229N496G)" },
-    ]);
-    const pem = (body: string) => `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----`;
-    const pems = certificatesByHash(`SHA-256 hash: ${"0".repeat(64)}\nSHA-1 hash: ${theirs}\n${pem("THEIRS")}\nSHA-256 hash: ${"1".repeat(64)}\nSHA-1 hash: ${ours}\n${pem("OURS")}\n`);
-    expect(pems.get(theirs)).toBe(pem("THEIRS"));
-    expect(pems.get(ours)).toBe(pem("OURS"));
-    expect(teamOf(`subject=UID=X,CN=Apple Development: Someone (DA229N496G),OU=75G23QY623,O=Someone,C=US\n`)).toBe("75G23QY623");
-    expect(teamOf(`subject=UID=X,CN=Apple Development: Someone (DA229N496G),OU=${TEAM_ID},O=Luisiacc LLC,C=US`)).toBe(TEAM_ID);
-    expect(teamOf("subject=CN=Nobody,C=US")).toBeNull();
+  it("limits manual signing to the app Release configuration and restores the project if archiving fails", () => {
+    const dir = mkdtempSync(join(tmpdir(), "terno-signing-"));
+    try {
+      const filepath = join(dir, "project.pbxproj");
+      writeFileSync(filepath, "original");
+      const configurations = {
+        debug: { isa: "XCBuildConfiguration", name: "Debug", buildSettings: {} },
+        release: { isa: "XCBuildConfiguration", name: "Release", buildSettings: { PRODUCT_BUNDLE_IDENTIFIER: BUNDLE_ID } },
+        other: { isa: "XCBuildConfiguration", name: "Release", buildSettings: {} },
+      };
+      const project = {
+        filepath, writeSync: () => "modified",
+        getTarget: () => ({ target: { name: "Terno", buildConfigurationList: "app" } }),
+        pbxXCConfigurationList: () => ({ app: { buildConfigurations: [{ value: "debug" }, { value: "release" }] } }),
+        pbxXCBuildConfigurationSection: () => configurations,
+      };
+      expect(() => withDistribution(project, signing, () => {
+        expect(readFileSync(filepath, "utf8")).toBe("modified");
+        expect(configurations.release.buildSettings).toMatchObject({
+          CODE_SIGN_STYLE: "Manual", CODE_SIGN_IDENTITY: hash, DEVELOPMENT_TEAM: TEAM_ID, PROVISIONING_PROFILE_SPECIFIER: signing.uuid,
+        });
+        expect(configurations.debug.buildSettings).toEqual({});
+        expect(configurations.other.buildSettings).toEqual({});
+        throw new Error("archive failed");
+      })).toThrow("archive failed");
+      expect(readFileSync(filepath, "utf8")).toBe("original");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps credentials and provisioning updates out of the archive and local export", () => {
+    const archivePath = "/o/Terno.xcarchive";
+    const archive = archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath });
+    expect(archive).toEqual(expect.arrayContaining(["generic/platform=iOS", "Release", "archive"]));
+    expect(archive.some((a) => a.includes("=") && a !== "generic/platform=iOS" || a.startsWith("-authentication") || a === "-allowProvisioningUpdates")).toBe(false);
+    expect(preflight({ ...ok, exportOnly: true, env: {} })).toEqual([]);
+    expect(() => testflightCommand(["--export-only=false"], env)).toThrow();
+  });
+
+  it("ties credentials to the parsed upload destination and strips them from all child environments", () => {
+    const paths = { archivePath: "/o/Terno.xcarchive", exportPath: "/o/export", optionsPath: "/o/E.plist", signing };
+    for (const local of [true, false]) {
+      const command = testflightCommand(local ? ["--export-only"] : [], { ...env, LANG: "en_US.UTF-8" });
+      expect(command.buildEnv).toEqual({ LANG: "en_US.UTF-8" });
+      expect(command.exportOnly).toBe(local);
+      const { args, options } = command.prepareExport(paths);
+      expect(plist.parse(options)).toEqual({
+        method: "app-store-connect", destination: local ? "export" : "upload", teamID: TEAM_ID, signingStyle: "manual",
+        signingCertificate: hash, provisioningProfiles: { [BUNDLE_ID]: profile.UUID }, uploadSymbols: true,
+        manageAppVersionAndBuildNumber: false, testFlightInternalTestingOnly: true,
+      });
+      const expected = ["-exportArchive", "-archivePath", paths.archivePath, "-exportPath", paths.exportPath, "-exportOptionsPlist", paths.optionsPath];
+      if (!local) expected.push("-allowProvisioningUpdates", "-authenticationKeyPath", env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER);
+      expect(args).toEqual(expected);
+    }
   });
 
   it("checks the archived icon compiled from the Icon Composer file", () => {

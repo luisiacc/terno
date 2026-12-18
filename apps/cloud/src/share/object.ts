@@ -9,10 +9,12 @@ import { ANSWER_TTL_MS, fromBase64Url, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE
 import type { Env } from "../env";
 import { Refusal } from "../http";
 import * as calls from "./calls";
-import { DAY, HOUR, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
+import { DAY, HOUR, epochOf, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
+import { Phones, type PhoneRequest } from "./phones";
+import { LiveRecords } from "./live";
 import * as pairing from "./pairing";
 import { grantSession, grantStands, preCall, preJoin, sweepGrants, type PreJoinArgs } from "./presession";
 import { pull, push } from "./records";
@@ -69,6 +71,8 @@ export class AccountShare extends DurableObject<Env> implements Core {
   readonly pairs = new Waiters<true>(this.waiting);
   readonly joinWaiters = new Waiters<true>(this.waiting);
   readonly limits = { calls: new Window(SHARE_BOUNDS.callsPerHour, HOUR), puts: new Window(SHARE_BOUNDS.putsPerDay, DAY) };
+  private readonly phones: Phones;
+  private readonly live: LiveRecords;
   /** when the alarm is set for (null: none), read once on wake */
   private alarmAt: number | null = null;
   /** tests only (`debug`): moves the object's clock */
@@ -81,20 +85,105 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.storage = ctx.storage;
     this.sql = ctx.storage.sql;
     this.meta = new Meta(this.sql);
+    this.phones = new Phones(this, env, () => this.wiped);
+    this.live = new LiveRecords(ctx, env.DB, this);
     void ctx.blockConcurrencyWhile(async () => {
       migrate(this.storage);
       this.alarmAt = await this.storage.getAlarm();
     });
   }
 
+  /** The ticket request can report a change of epoch. A rejected WebSocket upgrade can't. */
+  async nonMemberEpoch(installId: string): Promise<number | null> {
+    this.ready();
+    return isMember(this, installId) ? null : epochOf(this);
+  }
+
+  override fetch(request: Request): Response {
+    this.ready();
+    return this.live.accept(request);
+  }
+
+  override webSocketMessage(socket: WebSocket): void { socket.close(1008); }
+  override webSocketClose(socket: WebSocket, code: number): void { if (code !== 1006) socket.close(); }
+  override webSocketError(socket: WebSocket): void { socket.close(); }
+
+  recordsChanged(writer: string, seq: number): void {
+    this.live.changed(writer, seq);
+    this.phones.changed(writer);
+  }
+
+  async mailbox(account: string, install: string, session: string, holds?: string[], ack?: string[]) {
+    this.ready();
+    const state = this.phones.mailbox(install, session, holds, ack);
+    if (state?.holds.length) this.meta.set("mail_account", account);
+    if (state?.removed.length) {
+      // A new phone must see the retirement before claiming the same provider lease.
+      await this.ctx.blockConcurrencyWhile(async () => {
+        await this.env.DB.prepare(`UPDATE mail_leases SET renew=2,owner=?,busy_until=0,expires=CASE WHEN kind='gmail' THEN 0 ELSE expires END
+          WHERE account_id=? AND epoch=? AND holds IN (SELECT value FROM json_each(?)) AND (expires>0 OR owner IS NOT NULL)`)
+          .bind(install, account, state.epoch, JSON.stringify(state.removed)).run();
+      });
+    }
+    if (state?.changed) this.mailChanged(install);
+    return state;
+  }
+
+  membershipChanged() {
+    // Reuse the foreground sequence. Never schedule a silent push to announce membership.
+    this.mailChanged("");
+  }
+
+  private mailChanged(writer: string, renew = false) {
+    const seq = this.meta.num("seq") + 1;
+    this.meta.set("seq", seq);
+    if (renew) this.meta.set("mail_renew", seq);
+    this.live.changed(writer, seq);
+  }
+
+  private async retireOrphans() {
+    if (this.wiped) return;
+    const account = this.meta.get("mail_account");
+    if (!account) return;
+    const live = new Set(this.sql.exec<{ mail: string }>("SELECT mail FROM phones WHERE expires>? AND mail!='[]'", this.now())
+      .toArray().flatMap((p) => JSON.parse(p.mail) as string[]));
+    await this.ctx.blockConcurrencyWhile(async () => {
+      await this.env.DB.prepare(`UPDATE mail_leases SET expires=0,renew=2,owner=NULL
+        WHERE account_id=? AND (expires>0 OR owner IS NOT NULL) AND renew!=2 AND (epoch!=? OR holds NOT IN (SELECT value FROM json_each(?)))`)
+        .bind(account, epochOf(this), JSON.stringify([...live])).run();
+      if (!live.size) this.meta.del("mail_account");
+      this.mailChanged("");
+    });
+  }
+
+  async mail(epoch: number, holds: string, events: string[], writer?: string, renew = false) {
+    this.ready();
+    const accepted = this.phones.mail(writer ? epochOf(this) : epoch, holds, events, writer);
+    // The screen can repair Graph even when iOS never grants a background wake.
+    if (accepted && renew) this.mailChanged("", true);
+    return accepted;
+  }
+
+  async phone(install: string, session: string, request: PhoneRequest) {
+    this.ready();
+    const result = this.phones.register(install, session, request);
+    if (!result) return null;
+    if (result.displaced || ("target" in request && request.target === null)) await this.retireOrphans();
+    return { registered: result.registered, delivered: result.delivered };
+  }
+
   now(): number {
     return Date.now() + this.skew;
   }
 
-  armAlarm(): void {
-    if (this.alarmAt !== null) return;
-    this.alarmAt = Date.now() + DAY;
-    void this.storage.setAlarm(this.alarmAt);
+  private alarmWrite?: Promise<void>;
+
+  armAlarm(delay = DAY): void {
+    const at = Date.now() + delay;
+    if (this.alarmAt !== null && this.alarmAt <= at) return;
+    this.alarmAt = at;
+    this.alarmWrite = this.storage.setAlarm(this.alarmAt);
+    this.ctx.waitUntil(this.alarmWrite);
   }
 
   private ready(): void {
@@ -110,7 +199,16 @@ export class AccountShare extends DurableObject<Env> implements Core {
       // a device without a session: its own join's routes only, none of them signed (the Worker sends nothing else)
       if (call.pre) return await preCall(this, call as ShareCall & { pre: { joinId: string } });
       if (SIGNED.has(call.route)) await this.verify(call);
-      return await ROUTES[call.route](this, call);
+      const reply = await ROUTES[call.route](this, call);
+      if (reply.status === 200) {
+        if (call.route === "start-over" || call.route === "devices/remove") await this.retireOrphans();
+        if (call.route === "start-over") this.live.close();
+        if (call.route === "devices/remove") {
+          const body = call.body as { installId: string; lostOrStolen?: unknown };
+          this.live.close(body.lostOrStolen ? undefined : body.installId);
+        }
+      }
+      return reply;
     } catch (error) {
       if (error instanceof Refusal) return { status: error.status, body: error.body() };
       throw error;
@@ -203,10 +301,13 @@ export class AccountShare extends DurableObject<Env> implements Core {
   async unpair(installId: string): Promise<void> {
     this.ready();
     devices.unpair(this, installId);
+    await this.retireOrphans();
+    this.live.close(installId);
   }
 
   /** the cron (§3.3): Pro ended over 180 days ago; nothing is kept */
   async wipe(): Promise<void> {
+    this.live.close();
     this.answers.wakeAll(null);
     this.pairs.wakeAll(null);
     this.joinWaiters.wakeAll(null);
@@ -245,10 +346,13 @@ export class AccountShare extends DurableObject<Env> implements Core {
       if (sweepSends(this, now, PAGE) === PAGE) full = true;
       if (sweepGrants(this, now)) grantsLeft = true;
     });
-    if (full || grantsLeft || this.expiring()) {
-      this.alarmAt = Date.now() + (full ? 1_000 : DAY);
-      await this.storage.setAlarm(this.alarmAt);
-    } else await this.storage.deleteAlarm();
+    const count = this.sql.exec<{ n: number }>("SELECT count(*) AS n FROM phones").one().n;
+    await this.phones.drain();
+    if (!this.wiped && count !== this.sql.exec<{ n: number }>("SELECT count(*) AS n FROM phones").one().n) await this.retireOrphans();
+    if (this.wiped) return;
+    if (full || grantsLeft || this.expiring()) this.armAlarm(full ? 1_000 : DAY);
+    else if (this.alarmAt === null) await this.storage.deleteAlarm();
+    await this.alarmWrite;
   }
 
   /** anything that can expire: stored answers, held leases, expiring records, pairings, shared sends (each an index probe) */
@@ -257,7 +361,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
       this.sql.exec(
         `SELECT EXISTS (SELECT 1 FROM calls WHERE state = 1) OR EXISTS (SELECT 1 FROM calls WHERE state = 0)
            OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) OR EXISTS (SELECT 1 FROM joins)
-           OR EXISTS (SELECT 1 FROM sends) AS any`,
+           OR EXISTS (SELECT 1 FROM sends) OR EXISTS (SELECT 1 FROM phones) AS any`,
       ).one().any === 1
     );
   }

@@ -1,49 +1,55 @@
-// Plan 373: build the iPhone app on this Mac and upload it to TestFlight. `pnpm --filter @terno/mobile testflight`.
-// Needs an App Store Connect team API key with the Admin role in APPLE_API_KEY (the .p8 file's path), APPLE_API_KEY_ID
-// and APPLE_API_ISSUER; only xcodebuild reads the key file. Only Apple receives the build.
+// Plans 373 and 492. Run testflight --export-only to sign and inspect locally, without uploading.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { archiveArgs, buildNumber, certificatesByHash, entitlementsProblem, exportArgs, exportOptions, iconProblem, preflight, signingIdentities, TEAM_ID, teamOf } from "./testflight-steps.mjs";
+import plugins from "expo/config-plugins";
+import plist from "plist";
+import { archiveArgs, buildNumber, distribution, testflightCommand, iconProblem, preflight, signedEntitlements, signedProblem, withDistribution } from "./testflight-steps.mjs";
 
+const { exportOnly, buildEnv, prepareExport } = testflightCommand(process.argv.slice(2), process.env);
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
-const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: app, stdio: "inherit", ...opts });
-const read = (cmd, args) => execFileSync(cmd, args, { cwd: app, encoding: "utf8" }).trim();
-const plist = (path) => JSON.parse(read("plutil", ["-convert", "json", "-o", "-", path]));
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: app, env: buildEnv, stdio: "inherit", ...opts });
+const read = (cmd, args) => execFileSync(cmd, args, { cwd: app, env: buildEnv, encoding: "utf8" }).trim();
+const info = (path) => JSON.parse(read("plutil", ["-convert", "json", "-o", "-", path]));
+const profile = (path) => plist.parse(read("security", ["cms", "-D", "-i", path]));
 
-/** The keychain's signing identity for our team, if any: an Apple Development certificate may belong to another team. */
-function teamIdentity() {
-  const pems = certificatesByHash(read("security", ["find-certificate", "-a", "-Z", "-p"]));
-  return signingIdentities(read("security", ["find-identity", "-v", "-p", "codesigning"])).find(({ hash }) => {
-    const pem = pems.get(hash);
-    return pem && teamOf(execFileSync("openssl", ["x509", "-noout", "-subject", "-nameopt", "RFC2253"], { input: pem, encoding: "utf8" })) === TEAM_ID;
-  });
+function installedSigning() {
+  const dir = join(homedir(), "Library/Developer/Xcode/UserData/Provisioning Profiles");
+  const profiles = [];
+  for (const file of existsSync(dir) ? readdirSync(dir) : []) {
+    if (!file.endsWith(".mobileprovision")) continue;
+    try { profiles.push(profile(join(dir, file))); } catch { /* Ignore unreadable profiles for other apps. */ }
+  }
+  return distribution(profiles, read("security", ["find-identity", "-v", "-p", "codesigning"]), Date.now());
 }
 
-/**
- * codesign waits forever on a keychain prompt in a non-interactive shell: sign a throwaway binary under a timeout
- * first. The export signs in Apple's cloud, but a local identity of our team, if one exists, may be used instead.
- */
-function assertCanSign() {
-  const identity = teamIdentity();
-  if (!identity) return; // none for our team yet: Xcode makes one with the key
+// A locked keychain can otherwise hang the entire archive.
+function assertCanSign({ hash }) {
   const dir = mkdtempSync(join(tmpdir(), "terno-signcheck-"));
   try {
     const probe = join(dir, "probe");
     copyFileSync("/usr/bin/true", probe);
-    // by fingerprint: two certificates can share a name
-    const r = spawnSync("codesign", ["--force", "--sign", identity.hash, "--timestamp=none", probe], { encoding: "utf8", timeout: 30_000 });
-    if (r.error?.code === "ETIMEDOUT" || r.signal) throw new Error(`codesign didn't answer within 30 s: unlock the login keychain and allow codesign to use "${identity.name}".`);
-    if (r.status !== 0) throw new Error(`codesign can't sign with "${identity.name}": ${r.stderr.trim()}`);
+    const r = spawnSync("codesign", ["--force", "--sign", hash, "--timestamp=none", probe], { env: buildEnv, encoding: "utf8", timeout: 30_000 });
+    if (r.error?.code === "ETIMEDOUT" || r.signal) throw new Error("Unlock the login keychain and allow codesign to use the Apple Distribution identity.");
+    if (r.status !== 0) throw new Error(`Can't sign with the Apple Distribution identity. ${r.stderr.trim()}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
+function checkSignature(built, signing) {
+  run("codesign", ["--verify", "--strict", built]);
+  const problem = signedProblem(signedEntitlements(built, read));
+  if (problem) throw new Error(problem);
+  if (profile(join(built, "embedded.mobileprovision")).UUID !== signing.uuid)
+    throw new Error("The signed app used a different provisioning profile.");
+}
+
 const problems = preflight({
   env: process.env,
+  exportOnly,
   exists: existsSync,
   dirty: read("git", ["status", "--porcelain"]) !== "",
   xcode: read("xcodebuild", ["-version"]).split("\n")[0] ?? "",
@@ -53,34 +59,48 @@ if (problems.length) {
   for (const p of problems) console.error(`✗ ${p}`);
   process.exit(1);
 }
-assertCanSign();
+const signing = installedSigning();
+assertCanSign(signing);
 
 // CocoaPods fails outright without a UTF-8 locale, which a non-interactive shell may not have
-run("npx", ["expo", "prebuild", "--platform", "ios", "--clean"], { env: { ...process.env, CI: "1", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" } });
+run("npx", ["expo", "prebuild", "--platform", "ios", "--clean"], { env: { ...buildEnv, CI: "1", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" } });
 if (!existsSync(join(app, "ios/Terno.xcworkspace"))) throw new Error("prebuild made no Terno.xcworkspace: CocoaPods didn't run. Run `pod install` in apps/mobile/ios and look at its error.");
-const entitlements = entitlementsProblem(plist("ios/Terno/Terno.entitlements"));
-if (entitlements) throw new Error(entitlements);
+if (info("ios/Terno/Terno.entitlements")["aps-environment"] !== "development")
+  throw new Error("Expected the generated app to declare the development push entitlement.");
 
 // prebuild writes app.json's buildNumber into Info.plist as a literal, so the upload's number goes there
 const build = buildNumber(new Date());
 run("/usr/libexec/PlistBuddy", ["-c", `Set :CFBundleVersion ${build}`, "ios/Terno/Info.plist"]);
 const version = read("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleShortVersionString", "ios/Terno/Info.plist"]);
 
-// the archive and the export's logs live outside the checkout; kept on failure for Packaging.log, removed on success
 const out = mkdtempSync(join(tmpdir(), "terno-testflight-"));
 const archivePath = join(out, "Terno.xcarchive");
+const exportPath = join(out, "export");
 const optionsPath = join(out, "ExportOptions.plist");
-writeFileSync(optionsPath, exportOptions());
+const { args, options } = prepareExport({ archivePath, exportPath, optionsPath, signing });
+writeFileSync(optionsPath, options);
 try {
-  const env = process.env;
-  run("xcodebuild", archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath }));
+  withDistribution(plugins.IOSConfig.XcodeUtils.getPbxproj(app), signing, () => {
+    run("xcodebuild", archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath }));
+  });
   const built = join(archivePath, "Products/Applications/Terno.app");
-  const icon = iconProblem(plist(join(built, "Info.plist")), existsSync(join(built, "Assets.car")));
+  checkSignature(built, signing);
+  const icon = iconProblem(info(join(built, "Info.plist")), existsSync(join(built, "Assets.car")));
   if (icon) throw new Error(icon);
-  run("xcodebuild", exportArgs({ archivePath, exportPath: join(out, "export"), optionsPath, env }));
+  run("xcodebuild", args);
+  if (exportOnly) {
+    const unpacked = join(out, "inspect");
+    run("ditto", ["-x", "-k", join(exportPath, "Terno.ipa"), unpacked]);
+    checkSignature(join(unpacked, "Payload/Terno.app"), signing);
+    rmSync(unpacked, { recursive: true, force: true });
+  }
 } catch (e) {
   console.error(`\n✗ ${e instanceof Error ? e.message : e}\n  The archive and logs are in ${out}`);
   process.exit(1);
 }
-rmSync(out, { recursive: true, force: true });
-console.log(`\n✓ Uploaded Terno ${version} (${build}). It shows in App Store Connect → Terno → TestFlight once Apple has processed it (10–30 minutes).`);
+if (exportOnly) {
+  console.log(`Verified Terno ${version} (${build}) with production push. Local export at ${exportPath}`);
+} else {
+  rmSync(out, { recursive: true, force: true });
+  console.log(`Uploaded Terno ${version} (${build}). It shows in App Store Connect → Terno → TestFlight once Apple has processed it (10–30 minutes).`);
+}

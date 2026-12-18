@@ -161,7 +161,19 @@ if (!Object.keys(ai).length) fail(`no AI keys in ${envFile} (pass --env-file)`);
 if (ENV.live) for (const k of AI_KEYS) if (!ai[k]) fail(`${k} is missing from ${envFile}: production needs every provider Pro routes to`);
 
 const repoEnv = withDotEnv();
+// Optional until Apple provisions push. The deployment's own key never goes into a client build.
+const pubsubFile = process.env.TERNO_PUBSUB_KEY_FILE;
+const pubsubPush = process.env.TERNO_PUBSUB_PUSH_IDENTITY;
+if (!!pubsubFile !== !!pubsubPush) fail("Gmail push needs TERNO_PUBSUB_KEY_FILE and TERNO_PUBSUB_PUSH_IDENTITY together");
+const pubsub = pubsubFile ? JSON.parse(readSecret(pubsubFile, "Google Pub/Sub identity")) : null;
+if (pubsub && (!pubsub.project_id || !pubsub.private_key || !pubsub.client_email)) fail("Invalid Pub/Sub key file");
+const apnsKey = process.env.TERNO_APNS_KEY_FILE;
+const apnsId = process.env.TERNO_APNS_KEY_ID;
+if (!!apnsKey !== !!apnsId) fail("APNs needs both TERNO_APNS_KEY_FILE and TERNO_APNS_KEY_ID");
 const secrets = {
+  ...(pubsub ? { PUBSUB_IDENTITY: pubsub.client_email, PUBSUB_PUSH_IDENTITY: pubsubPush,
+    PUBSUB_PROJECT: pubsub.project_id, PUBSUB_KEY: pubsub.private_key } : {}),
+  ...(apnsKey && apnsId ? { APNS_PRIVATE_KEY: readSecret(apnsKey, "APNs key"), APNS_KEY_ID: apnsId } : {}),
   CREEM_API_KEY: state.creemKey,
   SIGNING_KEY: state.signing.privateKey,
   SIGNING_KEY_ID: state.signing.keyId,

@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import UserNotifications
+import UIKit
 
 /** a notification as JS posts it; `data` is JSON, `code` a verification code's digits for Copy */
 struct PostedNotice: Record {
@@ -33,7 +34,14 @@ public class TernoLifecycleModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TernoLifecycle")
 
-    Events("refresh", "refreshExpired", "response")
+    Events("refresh", "refreshExpired", "response", "phoneToken", "phonePush")
+
+    Function("registerPhone") {
+      DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+    }
+    Function("pushDone") { (id: String, result: String) in
+      LifecycleCenter.shared.completePush(id, result: result == "updated" ? .newData : result == "idle" ? .noData : .failed)
+    }
 
     OnCreate { LifecycleCenter.shared.attach(self) }
     OnDestroy { LifecycleCenter.shared.detach(self) }
@@ -80,7 +88,11 @@ public class TernoLifecycleModule: Module {
       try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
     }
 
-    Function("remove") { (ids: [String]) in UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+    Function("remove") { (ids: [String]) in
+      let center = UNUserNotificationCenter.current()
+      center.removePendingNotificationRequests(withIdentifiers: ids)
+      center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
 
     AsyncFunction("delivered") { () async -> [[String: String]] in
       await UNUserNotificationCenter.current().deliveredNotifications().map { n in

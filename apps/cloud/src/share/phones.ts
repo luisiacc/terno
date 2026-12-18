@@ -1,0 +1,192 @@
+import { phoneRequest, type PhoneTarget } from "@terno/cloud-protocol";
+import { sandboxTaken } from "../apple/state";
+import { configured, deliver } from "../apple/push";
+import type { SubscriptionRow } from "../billing";
+import type { Ctx } from "../context";
+import { choosePro } from "../eligibility";
+import type { Env } from "../env";
+import { json, readJson, Refusal } from "../http";
+import { DAY, epochOf, isMember, multipleDevices, type Core } from "./core";
+import { shareObject, shareSession } from "./routes";
+
+export async function phone(c: Ctx) {
+  const s = await shareSession(c);
+  const body = await readJson(c.req, phoneRequest, 1024);
+  if (s.proSeenAt === null) throw new Refusal("share_gone", 410);
+  if ("target" in body && body.target) {
+    if (!s.pro) throw new Refusal("not_pro", 403);
+    if (!configured(c.env, body.target)) throw new Refusal("unavailable", 503);
+  }
+  const state = await shareObject(c.env, s.accountId).phone(s.installId, s.tokenHash, body);
+  if (!state) throw new Refusal("not_member", 403);
+  return json(state);
+}
+
+export type PhoneRequest = ReturnType<typeof phoneRequest.parse>;
+
+interface Destination extends Record<string, SqlStorageValue> {
+  install: string;
+  session: string;
+  token: string;
+  generation: string;
+  sandbox: number;
+  attempts: number;
+  epoch: number;
+  expires: number;
+  hint: string | null;
+  mail_due: number;
+}
+
+interface Hint { holds: string; id: string }
+
+const spacing = 20 * 60_000;
+
+export class Phones {
+  constructor(private readonly core: Core, private readonly env: Env, private readonly wiped: () => boolean) {}
+
+  register(install: string, session: string, body: PhoneRequest) {
+    const { sql } = this.core;
+    if (!isMember(this.core, install) || ("epoch" in body && epochOf(this.core) !== body.epoch)) return null;
+    let displaced = false;
+    if ("target" in body) {
+      if (!body.target) sql.exec("DELETE FROM phones WHERE install = ?", install);
+      else {
+        if (!multipleDevices(this.core)) return null;
+        const { token, sandbox } = body.target;
+        const expires = this.core.now() + 30 * DAY;
+        this.core.storage.transactionSync(() => {
+          // An unchanged renewal must not invalidate a send which already claimed its wake.
+          if (sql.exec("UPDATE phones SET expires=? WHERE install=? AND session=? AND token=? AND sandbox=?",
+            expires, install, session, token, Number(sandbox)).rowsWritten) return;
+          const previous = sql.exec<{ due: number | null; next: number; attempts: number; mail: string; hint: string | null; install: string; mail_due: number }>(
+            "DELETE FROM phones WHERE token=? OR install=? RETURNING due,next,attempts,mail,hint,install,mail_due", token, install,
+          ).toArray();
+          displaced = previous.some((r) => r.install !== install && r.mail !== "[]");
+          const same = previous.find((r) => r.install === install);
+          const next = Math.max(0, ...previous.map((r) => r.next));
+          const pending = previous.flatMap((r) => r.due !== null ? [r.due] : r.attempts ? [r.next] : []);
+          const due = pending.length ? Math.max(next, Math.min(...pending)) : null;
+          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due,mail,hint,mail_due) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due, same?.mail ?? "[]", same?.hint ?? null, same?.mail_due ?? 0);
+          if (due !== null) this.core.armAlarm(due - this.core.now());
+        });
+        this.core.armAlarm();
+      }
+    }
+    const row = sql.exec<{ delivered: number }>("SELECT delivered FROM phones WHERE install = ? AND session = ? AND expires > ?", install, session, this.core.now()).toArray()[0];
+    return { registered: !!row, delivered: !!row?.delivered, displaced };
+  }
+
+  /** One trailing wake, persisted even when the object hibernates. Never wait on Apple on a record write. */
+  changed(writer: string) {
+    const now = this.core.now();
+    const scheduled = this.core.sql.exec<{ due: number }>(
+      "UPDATE phones SET due = max(?, next) WHERE install != ? AND expires > ? AND due IS NULL RETURNING due", now + 500, writer, now,
+    ).toArray();
+    for (const row of scheduled) this.core.armAlarm(row.due - now);
+  }
+
+  mailbox(install: string, session: string, holds?: string[], ack?: string[]) {
+    const { sql } = this.core;
+    if (!isMember(this.core, install) || !multipleDevices(this.core)) return null;
+    const row = sql.exec<{ mail: string; hint: string | null; epoch: number }>(
+      "SELECT mail,hint,epoch FROM phones WHERE install=? AND session=? AND expires>?", install, session, this.core.now(),
+    ).toArray()[0];
+    if (!row || row.epoch !== epochOf(this.core)) return null;
+    const before = JSON.parse(row.mail) as string[];
+    const current = holds ?? before;
+    const hints = (JSON.parse(row.hint ?? "[]") as Hint[]).filter((item) => current.includes(item.holds) && !ack?.includes(item.id));
+    const changed = !!holds && JSON.stringify(holds) !== row.mail;
+    if (changed || ack) {
+      sql.exec("UPDATE phones SET mail=?1,hint=?2,mail_due=CASE WHEN ?2 IS NULL THEN 0 ELSE mail_due END WHERE install=?3", JSON.stringify(current), hints.length ? JSON.stringify(hints) : null, install);
+      if (ack && hints.length) {
+        const due = sql.exec<{due: number}>("UPDATE phones SET mail_due=1,due=coalesce(due,max(next,?)) WHERE install=? RETURNING due", this.core.now() + 500, install).one().due;
+        this.core.armAlarm(Math.max(1, due - this.core.now()));
+      }
+    }
+    const removed = before.filter((h) => !current.includes(h));
+    if (removed.length) {
+      const others = new Set(sql.exec<{ mail: string }>("SELECT mail FROM phones WHERE expires>?", this.core.now()).toArray()
+        .flatMap((r) => JSON.parse(r.mail) as string[]));
+      return { changed, epoch: row.epoch, holds: current, removed: removed.filter((h) => !others.has(h)), hints: [] as Hint[] };
+    }
+    return { changed, epoch: row.epoch, holds: current, removed: [], hints };
+  }
+
+  mail(epoch: number, holds: string, events: string[], writer?: string) {
+    const { sql } = this.core;
+    if (epoch !== epochOf(this.core) || !multipleDevices(this.core) || (writer && !isMember(this.core, writer))) return false;
+    const now = this.core.now();
+    if (!writer) {
+      const fresh = sql.exec("INSERT OR IGNORE INTO mail_events SELECT value,? FROM json_each(?)", now, JSON.stringify(events));
+      if (!fresh.rowsWritten) return true;
+      sql.exec("DELETE FROM mail_events WHERE id IN (SELECT id FROM mail_events ORDER BY at DESC LIMIT -1 OFFSET 512)");
+    }
+    const rows = sql.exec<{install: string; hint: string | null}>(`SELECT install,hint FROM phones
+      WHERE install!=? AND expires>? AND EXISTS (SELECT 1 FROM json_each(phones.mail) WHERE value=?)`, writer ?? "", now, holds).toArray();
+    for (const row of rows) {
+      const hints = (JSON.parse(row.hint ?? "[]") as Hint[]).filter((h) => h.holds !== holds);
+      hints.push({ holds, id: crypto.randomUUID() });
+      const due = sql.exec<{due: number}>("UPDATE phones SET hint=?,mail_due=1,due=coalesce(due,max(next,?)) WHERE install=? RETURNING due",
+        JSON.stringify(hints), now + 500, row.install).one().due;
+      this.core.armAlarm(Math.max(1, due - now));
+    }
+    return true;
+  }
+
+  async drain() {
+    const { sql } = this.core;
+    const now = this.core.now();
+    if (!multipleDevices(this.core)) {
+      sql.exec("DELETE FROM phones");
+      return;
+    }
+    sql.exec("DELETE FROM phones WHERE expires <= ?", now);
+    const rows = sql.exec<Destination>(`UPDATE phones SET next = ?1, due = NULL, attempts = attempts + 1
+      WHERE install IN (SELECT install FROM phones WHERE due <= ?2 ORDER BY due LIMIT 6) RETURNING *`, now + spacing, now).toArray();
+    if (rows.length) {
+      const db = this.env.DB;
+      const live = `SELECT token_hash, install_id, account_id FROM sessions WHERE token_hash IN (${rows.map(() => "?").join(",")})
+        AND revoked_at IS NULL AND expires_at > ?`;
+      const args = [...rows.map((r) => r.session), Date.now()];
+      try {
+        const [sessions, subs] = await db.batch([
+          db.prepare(live).bind(...args),
+          db.prepare(`SELECT * FROM subscriptions WHERE account_id IN (SELECT account_id FROM (${live}))`).bind(...args),
+        ]);
+        if (this.wiped()) return;
+        const pro = choosePro(subs!.results as unknown as SubscriptionRow[], Date.now(), { sandbox: sandboxTaken(this.env) });
+        await Promise.all(rows.map((r) => this.send(r, !!pro && (sessions!.results as { token_hash: string; install_id: string }[]).some((s) => s.token_hash === r.session && s.install_id === r.install))));
+      } catch {
+        if (this.wiped()) return;
+        for (const row of rows) this.retry(row);
+      }
+    }
+    if (this.wiped()) return;
+    const next = sql.exec<{ due: number | null }>("SELECT min(due) AS due FROM phones").one().due;
+    if (next !== null) this.core.armAlarm(Math.max(1, next - this.core.now()));
+  }
+
+  private async send(row: Destination, eligible: boolean) {
+    const { sql } = this.core;
+    const current = () => !this.wiped() && row.epoch === epochOf(this.core) && isMember(this.core, row.install) && multipleDevices(this.core) && !!sql.exec(
+      "SELECT 1 FROM phones WHERE install = ? AND generation = ? AND expires > ?", row.install, row.generation, this.core.now(),
+    ).toArray().length;
+    try {
+      if (!current()) return;
+      const target: PhoneTarget = { token: row.token, sandbox: !!row.sandbox };
+      const result = eligible ? await deliver(this.env, target, current, fetch, row.mail_due ? "mail" : "sync") : "expired";
+      if (!current()) return;
+      if (result === "expired") sql.exec("DELETE FROM phones WHERE install = ?", row.install);
+      else if (result === "retry") this.retry(row);
+      else sql.exec(`UPDATE phones SET attempts=0, delivered=?, mail_due=CASE WHEN hint IS ? THEN 0 ELSE mail_due END
+        WHERE install=?`, Number(result === "accepted"), row.hint, row.install);
+    } catch {
+      if (current()) this.retry(row);
+    }
+  }
+
+  private retry(row: Destination) {
+    this.core.sql.exec(row.attempts >= 3 ? "UPDATE phones SET attempts = 0 WHERE generation = ?" : "UPDATE phones SET due = next WHERE generation = ?", row.generation);
+  }
+}

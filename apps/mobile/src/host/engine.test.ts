@@ -144,6 +144,34 @@ describe("plan 376: the phone's engine", () => {
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
+  it("a cold decision wake leaves mail stopped until the first grant or activation", async () => {
+    const start = vi.spyOn(BackendCore.prototype, "start");
+    let changed!: (active: boolean) => void;
+    let active = false;
+    let network!: (online: boolean) => void;
+    const engine = await startEngine(options(join(dir, "push.db"), {
+      network: { online: async () => false, listen: (c) => ((network = c), () => {}) },
+      watchPhone: () => () => {},
+      screen: { active: () => active, behind: () => true, listen: (c) => ((changed = c), () => {}) },
+    }), createMemoryTransportPair()[1]);
+    expect(engine.online()).toBe(false);
+    network(true);
+    expect(engine.online()).toBe(true);
+    const prefs = vi.spyOn(engine.backend.attention, "refresh");
+    const reminders = vi.spyOn(engine.backend.reminders, "refresh");
+    const read = vi.spyOn(engine.backend.devices, "pullDecisions");
+    expect(await engine.backend.decisionWake(new AbortController().signal)).toBe("idle");
+    expect(prefs).toHaveBeenCalledBefore(read);
+    expect(reminders).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    active = true;
+    changed(true);
+    await engine.startMail();
+    expect(start).toHaveBeenCalledOnce();
+    start.mockRestore();
+    await engine.stop();
+  });
+
   it("plan 381 §8: launched behind, it starts away; on the screen it's back before it wakes; leaving, away again", async () => {
     let changed: ((active: boolean) => void) | null = null;
     const engine = await startEngine(options(join(dir, "away.db"), { screen: { active: () => false, behind: () => true, listen: (c) => ((changed = c), () => {}) } }), createMemoryTransportPair()[1]);
@@ -193,7 +221,7 @@ describe("plan 376: the phone's engine", () => {
   });
 
   it("plan 381 §7: the network's state at start and each change reach the engine; the wake says the real state", async () => {
-    let changed: ((online: boolean) => void) | null = null;
+    let changed: ((online: boolean, routeChanged?: boolean) => void) | null = null;
     let active: ((active: boolean) => void) | null = null;
     const stopListening = vi.fn();
     const engine = await startEngine(
@@ -212,6 +240,10 @@ describe("plan 376: the phone's engine", () => {
     expect(net).toHaveBeenLastCalledWith(false, "wake");
     changed!(true);
     expect(net).toHaveBeenLastCalledWith(true, "online");
+    net.mockClear();
+    changed!(true, true);
+    changed!(true, false);
+    expect(net).toHaveBeenCalledExactlyOnceWith(true, "network");
     changed!(false);
     expect(net).toHaveBeenLastCalledWith(false, "offline");
     await engine.stop();

@@ -2336,8 +2336,10 @@ export function createHandlers(b: Backend): Handlers {
         b.refreshReminders();
         b.scheduled.poke();
       }
+      // An explicit refresh checks for decisions too, even when no mail arrives to trigger a pull.
+      const records = reason === "user" ? b.devices.records()?.pull() : undefined;
       await b.retryNow(accountId ?? null, reason);
-      if (wait) return { ok: true as const, failed: await b.passesEnded(accountId ?? null) };
+      if (wait) return { ok: true as const, failed: await b.passesEnded(accountId ?? null, records) };
       return { ok: true as const };
     },
     "sync.details": (_p, ctx) => {

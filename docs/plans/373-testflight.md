@@ -1,5 +1,7 @@
 # Plan 373: TestFlight for the phone app
 
+Current signing instructions are in [plan 492](492-iphone-push-provisioning.md). The TestFlight command now uses manual distribution signing, with a local export option for verifying push without uploading.
+
 ## The request
 
 > lets also prepare to set up testflight

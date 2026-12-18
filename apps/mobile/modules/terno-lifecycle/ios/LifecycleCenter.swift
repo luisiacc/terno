@@ -22,6 +22,7 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
   private let lock = NSLock()
   private var task: BGAppRefreshTask?
   private var taskId = 0
+  private var pushes: [String: (UIBackgroundFetchResult) -> Void] = [:]
   private var responses: [String: () -> Void] = [:]
   private var queued: [(String, [String: Any])] = []
   private var listening = false
@@ -124,6 +125,43 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
 
   func cancel() {
     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshIdentifier)
+  }
+
+  // MARK: silent push (independent of BGTaskScheduler and notification actions)
+
+  // A development-signed Release also gets a sandbox token. Store builds have no embedded profile.
+  private func developmentPushProfile() -> Bool {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+          let data = try? Data(contentsOf: url),
+          let start = data.range(of: Data("<plist".utf8)),
+          let end = data.range(of: Data("</plist>".utf8), in: start.upperBound..<data.endIndex),
+          let plist = try? PropertyListSerialization.propertyList(from: data[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+          let values = plist["Entitlements"] as? [String: Any] else { return false }
+    return values["aps-environment"] as? String == "development"
+  }
+
+  func token(_ token: Data) {
+    let sandbox = developmentPushProfile()
+    emit("phoneToken", ["token": token.map { String(format: "%02x", $0) }.joined(), "sandbox": sandbox])
+  }
+
+  func push(_ kind: String, completion: @escaping (UIBackgroundFetchResult) -> Void) {
+    let id = UUID().uuidString
+    lock.lock()
+    guard pushes.count < 4 else { lock.unlock(); return completion(.noData) }
+    pushes[id] = completion
+    lock.unlock()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.completePush(id, result: .failed) }
+    emit("phonePush", ["id": id, "kind": kind, "at": Date().timeIntervalSince1970 * 1000])
+    wakeJS()
+  }
+
+  func completePush(_ id: String, result: UIBackgroundFetchResult) {
+    lock.lock()
+    let completion = pushes.removeValue(forKey: id)
+    queued.removeAll { $0.0 == "phonePush" && $0.1["id"] as? String == id }
+    lock.unlock()
+    if let completion { DispatchQueue.main.async { completion(result) } }
   }
 
   // MARK: notifications

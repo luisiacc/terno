@@ -235,6 +235,20 @@ export const hlcTooFar = (hlc: string, serverTime: number): boolean => (parseHlc
 const b64 = (maxBytes: number) => z.string().max(Math.ceil(maxBytes / 3) * 4).regex(/^[A-Za-z0-9_-]*$/);
 /** 32 bytes (an HMAC, a key, a token), base64url */
 const b32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** Plan 487: a decimal sequence on a change, an empty frame when the server ends the subscription. */
+export const liveRecord = (kind: string) => kind === "act" || kind === "needsYou" || kind === "reminder";
+export const PHONE_PATH = "/v1/share/phone";
+export const phoneTarget = z.object({ token: z.string().regex(/^(?:[a-f0-9]{2}){16,256}$/), sandbox: z.boolean() }).strict();
+export type PhoneTarget = z.infer<typeof phoneTarget>;
+export const phoneRequest = z.union([
+  z.object({ target: phoneTarget.nullable(), epoch: z.number().int().positive() }).strict(),
+  z.object({ status: z.literal(true) }).strict(),
+]);
+export const phoneResponse = z.object({ registered: z.boolean(), delivered: z.boolean() });
+export const LIVE_PATH = "/v1/share/live";
+export const LIVE_PROTOCOL = "terno-live-v1";
+export const liveTicket = b32;
+export const liveTicketResponse = z.object({ ticket: liveTicket });
 /** an epoch's hybrid verify key (`SHARE_VERIFY_KEY_BYTES`), base64url */
 const verifyKeyB64 = z.string().length(Math.ceil((SHARE_VERIFY_KEY_BYTES * 4) / 3)).regex(/^[A-Za-z0-9_-]*$/);
 const id = z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);
@@ -340,6 +354,9 @@ export const recordsPullResponse = shareMeta.and(
   z.object({
     records: z.array(z.object(recordShape)).max(PULL_PAGE_RECORDS),
     cursors: z.array(z.object(cursorShape)).max(PULL_MAX_HOLDS),
+    pushEligible: z.boolean().optional(),
+    listening: z.array(b32).max(PULL_MAX_HOLDS).optional(),
+    renewMail: z.number().int().positive().optional(),
     more: z.boolean(),
     homes: z.array(homeView).max(PULL_MAX_ADDRS),
   }),

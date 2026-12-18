@@ -80,7 +80,7 @@ function networkFor(auth: string | undefined): string {
   return `198.18.${h[0]}.${h[1]}`;
 }
 
-export async function startWorker(o: { vars?: Record<string, string>; base?: string; production?: boolean; email?: string[] } = {}): Promise<Harness> {
+export async function startWorker(o: { pubsub?: (request: Request) => Promise<Response>; vars?: Record<string, string>; base?: string; production?: boolean; email?: string[] } = {}): Promise<Harness> {
   // plan 340: production is Creem's live API, a live key and live ("prod") objects, at production's own address
   const creem = new FakeCreem(o.production ? LIVE_KEY : API_KEY, PRODUCT, PRODUCT_YEARLY, o.production ? "prod" : "test");
   if (o.production) o = { ...o, vars: { ...PRODUCTION_VARS, ...o.vars }, base: o.base ?? PRODUCTION_VARS.PUBLIC_ORIGIN };
@@ -123,6 +123,7 @@ export async function startWorker(o: { vars?: Record<string, string>; base?: str
       },
       outboundService: async (req: Request) => {
         const url = new URL(req.url);
+        if (o.pubsub && ["oauth2.googleapis.com", "pubsub.googleapis.com"].includes(url.host)) return o.pubsub(req);
         if (url.host === (o.production ? "api.creem.io" : "test-api.creem.io")) return creem.handle(req);
         if (["api.anthropic.com", "api.openai.com", "api.typesafe.ai"].includes(url.host)) {
           const body = await req.clone().text();

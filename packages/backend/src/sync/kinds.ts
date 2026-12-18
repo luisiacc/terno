@@ -138,6 +138,7 @@ export interface FirstJoinContext {
 
 /** What a capped collection's kinds settle against (plan 348 §5; the code review's A5). */
 export interface SettleContext {
+  signal?: AbortSignal;
   /** the account's winning records of a kind (the mirror, and a first join's contributions over it), in no set order */
   records(kind: string): AsyncGenerator<SyncRecord>;
 }

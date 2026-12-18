@@ -17,19 +17,20 @@ const pullAll = { kinds: ["setting", "thread"], cursors: [{ holds: "", after: 0 
 describe("plan 320: records", () => {
   it("newest clock wins per id; an older one is dropped quietly; every response carries the seq", async () => {
     const { O, N, keys } = await shared(h, "newest");
+    const base = (await O.share("records/pull", pullAll)).body.seq;
     const id = rand();
     const now = Date.now();
     const first = record({ id, wall: now, ct: rand(40) });
-    expect((await O.share("records/push", { epoch: 1, records: [first] }, { keys })).body).toMatchObject({ seq: 1, written: 1 });
+    expect((await O.share("records/push", { epoch: 1, records: [first] }, { keys })).body).toMatchObject({ seq: base + 1, written: 1 });
     // `written` says the older one moved no seq on (the review's G8): its winner is one to pull
     const older = record({ id, wall: now - 1000, ct: rand(40) });
-    expect((await N.share("records/push", { epoch: 1, records: [older] }, { keys, installId: N.id })).body).toMatchObject({ seq: 1, written: 0 });
+    expect((await N.share("records/push", { epoch: 1, records: [older] }, { keys, installId: N.id })).body).toMatchObject({ seq: base + 1, written: 0 });
     const newer = record({ id, wall: now + 1000, ct: rand(40) });
     const another = record({ wall: now, ct: rand(40) });
-    expect((await N.share("records/push", { epoch: 1, records: [older, newer, another] }, { keys })).body).toMatchObject({ seq: 3, written: 2 });
+    expect((await N.share("records/push", { epoch: 1, records: [older, newer, another] }, { keys })).body).toMatchObject({ seq: base + 3, written: 2 });
     const page = await O.share("records/pull", pullAll);
     expect(page.body.records).toEqual([{ id, kind: "setting", holds: "", hlc: newer.hlc, ct: newer.ct }, { id: another.id, kind: "setting", holds: "", hlc: another.hlc, ct: another.ct }]);
-    expect(page.body.cursors).toEqual([{ holds: "", after: 3 }]);
+    expect(page.body.cursors).toEqual([{ holds: "", after: page.body.seq }]);
     expect(page.body.more).toBe(false);
   });
 
@@ -69,12 +70,13 @@ describe("plan 320: records", () => {
 
   it("seedFamily: one atomic push; a second for a seeded family is refused with nothing written", async () => {
     const { O, N, keys } = await shared(h, "seed");
+    const base = (await O.share("records/pull", pullAll)).body.seq;
     const seeded = await O.share("records/push", { epoch: 1, seedFamily: "settings", records: [record(), record()] }, { keys });
-    expect(seeded).toMatchObject({ status: 200, body: { seq: 2 } });
+    expect(seeded).toMatchObject({ status: 200, body: { seq: base + 2 } });
     const again = await N.share("records/push", { epoch: 1, seedFamily: "settings", records: [record(), record(), record()] }, { keys });
     expect(again).toMatchObject({ status: 409, body: { error: "already_seeded" } });
     expect((await O.share("records/pull", pullAll)).body.records).toHaveLength(2);
-    expect((await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'seq'"))[0]!.v).toBe("2");
+    expect((await objectSql(h, O.accountId, "SELECT v FROM meta WHERE k = 'seq'"))[0]!.v).toBe(String(base + 2));
     // another family is its own
     expect((await N.share("records/push", { epoch: 1, seedFamily: "categories", records: [record({ kind: "cat" })] }, { keys })).status).toBe(200);
     // an ordinary push stays at 500 records; a seed may carry more
@@ -92,8 +94,8 @@ describe("plan 320: records", () => {
     const page = await N.share("records/pull", { kinds: ["setting", "thread"], cursors: [{ holds: a, after: 0 }, { holds: "", after: 0 }] });
     expect(page.body.records.map((r: { holds: string }) => r.holds)).toEqual([a]);
     expect(page.body.cursors).toEqual([
-      { holds: a, after: 3 },
-      { holds: "", after: 3 },
+      { holds: a, after: page.body.seq },
+      { holds: "", after: page.body.seq },
     ]);
     // teaching a kind is a pull naming only it, from 0
     expect((await N.share("records/pull", { kinds: ["future"], cursors: [{ holds: "", after: 0 }] })).body.records).toHaveLength(1);
@@ -101,7 +103,7 @@ describe("plan 320: records", () => {
     expect((await N.share("records/pull", { kinds: ["thread"], cursors: [{ holds: b, after: 0 }] })).body.records).toHaveLength(1);
     // paging: 1,200 records on one holds
     for (let i = 0; i < 3; i++) await O.share("records/push", { epoch: 1, records: Array.from({ length: 400 }, () => record({ holds: a, kind: "thread", ct: rand(8) })) }, { keys });
-    const first = await N.share("records/pull", { kinds: ["thread"], cursors: [{ holds: a, after: 3 }, { holds: b, after: 3 }] });
+    const first = await N.share("records/pull", { kinds: ["thread"], cursors: [{ holds: a, after: page.body.seq }, { holds: b, after: page.body.seq }] });
     expect(first.body.records).toHaveLength(PULL_PAGE_RECORDS);
     expect(first.body.more).toBe(true);
     const next = await N.share("records/pull", { kinds: ["thread"], cursors: first.body.cursors });

@@ -56,6 +56,7 @@ export interface FakeSession {
 }
 
 export class FakeShare {
+  renewMail?: number;
   now = () => Date.now();
   epoch = 0;
   seq = 0;
@@ -181,7 +182,8 @@ export class FakeShare {
           }
           return { holds: c.holds, after: this.seq };
         });
-        return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [] });
+        const pushEligible = s.pro && this.devices.size > 1;
+        return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [], pushEligible, ...(pushEligible && { renewMail: this.renewMail }) });
       }
       case "records/push": {
         if (!member) return this.notMember();

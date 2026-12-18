@@ -12,6 +12,24 @@ const pushes = (share: FakeShare) => share.calls.filter((c) => c.route === "reco
 const pulls = (share: FakeShare) => share.calls.filter((c) => c.route === "records/pull").length;
 
 describe("plan 320 §5: the records engine", () => {
+  it("recovers missed Graph lifecycle wakes from the foreground pull once per revision", async () => {
+    const share = new FakeShare();
+    const renewMail = vi.fn();
+    const { engine } = await engineOn(share, { install: "inst_aaaaaaaa", keys: await shareKeys(), kinds: [], renewMail });
+    await engine.start();
+    expect(renewMail).not.toHaveBeenCalled();
+    share.renewMail = 3;
+    await engine.pull();
+    expect(renewMail).not.toHaveBeenCalled();
+    share.devices.set("inst_bbbbbbbb", { addedAt: share.now(), seenAt: null });
+    await engine.pull();
+    await engine.pull();
+    expect(renewMail).toHaveBeenCalledOnce();
+    share.renewMail++;
+    await engine.pull();
+    expect(renewMail).toHaveBeenCalledTimes(2);
+  });
+
   it("a change goes up signed and applies on another Mac; an edit keeps the fields a newer build added", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();
@@ -111,6 +129,77 @@ describe("plan 320 §5: the records engine", () => {
     await B.engine.pull();
     expect(pulls(share)).toBe(4);
     expect(b.applied).toHaveLength(2_300);
+  });
+
+  it("plan 487: a hint received during startup waits for a complete pull, including a failed second page", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    await pushed(share, keys, 1);
+    const b = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b.adapter] });
+    let pages = 0;
+    share.before = async (route) => {
+      if (route !== "records/pull") return;
+      pages++;
+      if (pages === 1) return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, records: [], cursors: [], homes: [], more: true });
+      if (pages === 2 || pages === 3) throw new TypeError("offline");
+    };
+    const first = B.engine.pull();
+    const catchUp = B.engine.pullThrough(share.seq);
+    expect(await first).toBe(false);
+    expect(await catchUp).toBe(false);
+    expect(b.table.size).toBe(0);
+    expect(await B.engine.pullThrough(share.seq)).toBe(true);
+    expect(b.table.size).toBe(1);
+    expect(await B.engine.pullThrough(share.seq)).toBe(true);
+    expect(pages).toBe(4);
+  });
+
+  it("plan 487: a burst of decisions goes in one push in the short window", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("act", null).adapter] });
+    await A.engine.load();
+    const change = (await A.engine.change("act", "one", { value: "done" }))!;
+    await A.store.syncRecords.writeLocal(change);
+    const push = vi.spyOn(A.engine, "push").mockResolvedValue();
+    vi.useFakeTimers();
+    try {
+      // The regular window is already running for an unrelated change.
+      A.engine.changed();
+      A.engine.changed(change);
+      A.engine.changed(change);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(push).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("plan 487: reconnect releases a failed push but neither reconnect nor a decision bypasses a server's retry time", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("act", null).adapter] });
+    await A.engine.load();
+    const change = (await A.engine.change("act", "a", { value: "done" }))!;
+    await A.store.syncRecords.writeLocal(change);
+    share.before = async () => { throw new TypeError("offline"); };
+    await A.engine.push();
+    expect(share.records.size).toBe(0);
+    share.before = async () => Response.json({ error: "share_busy", until: share.now() + 60_000 }, { status: 429 });
+    await A.engine.reconnected();
+    expect(pushes(share)).toBe(2);
+    const push = vi.spyOn(A.engine, "push").mockResolvedValue();
+    vi.useFakeTimers();
+    try {
+      await A.engine.reconnected();
+      A.engine.changed(change);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never receives a kind it doesn't know; once an update teaches it, pulls that kind once from the start", async () => {

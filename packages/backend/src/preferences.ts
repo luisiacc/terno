@@ -1,3 +1,4 @@
+import type { ItemPublication } from "./item-publication";
 import { AiError, MATCH_BATCH, MATCH_EXCERPT_CHARS, PREFERENCES_COMPILER_VERSION, WANTED_PROMPT_VERSION, WANTED_TEXT_CHARS, type AiTasks, type MatchRule, type MatchTarget, type WantedResult } from "@terno/ai";
 import {
   activeRules,
@@ -72,8 +73,7 @@ export interface WordsHost {
   log(level: "info" | "warn" | "error", message: string, extra?: unknown): void;
   /** plan 348: the records layer's write for the words, while this Mac syncs (null: none), and that it was committed */
   sync?: { change(words: SyncedWords): Promise<SyncChange | null>; written(change: SyncChange | null): void };
-  /** plan 320 §6: the reader wrote these messages' items (after its commit): another device's acts waiting for them land */
-  extracted?(messageIds: readonly number[]): void;
+  readonly publication: ItemPublication;
 }
 
 /** Plan 348 §1: the words as they travel: the text and its compiled rules, never this Mac's revision. */
@@ -918,10 +918,9 @@ export class PreferenceWorker {
       this.wait.answered();
       if (signal.aborted) return stop.signal.aborted && !generation.signal.aborted ? "next" : "stop";
       const rows = checkWanted(result, { text, subject: src.subject, arrivedAt: src.date, rules: ids, already });
-      const outcome = await store.whatMatters.wanted.finish({ messageId: src.id, threadId: src.threadId, senderKey: src.senderKey, arrivedAt: src.date, rows, now: this.host.now(), model: ai.model, provider: ai.providerId, promptVersion: WANTED_PROMPT_VERSION, fromLook: mark.source === "look", revision: record.revision });
+      const outcome = await this.host.publication.finish(src.id, rows, signal, () => store.whatMatters.wanted.finish({ messageId: src.id, threadId: src.threadId, senderKey: src.senderKey, arrivedAt: src.date, rows, now: this.host.now(), model: ai.model, provider: ai.providerId, promptVersion: WANTED_PROMPT_VERSION, fromLook: mark.source === "look", revision: record.revision }));
       if (outcome === "stale") return "stop";
       if (outcome === "written" && rows.length) this.host.changed();
-      if (outcome === "written" && rows.length) this.host.extracted?.([src.id]);
       return "next";
     } catch (error) {
       if (stop.signal.aborted && !generation.signal.aborted) return "next";

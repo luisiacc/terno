@@ -40,6 +40,7 @@ export interface EngineOptions {
   version: string;
   /** Terno's Pro server and the keys its entitlements are signed with (plan 380 §1); none, nothing offers or reaches it */
   cloud?: CloudSetup;
+  watchPhone?: BackendCoreOptions["watchPhone"];
   /** this phone as the Terno account's other devices list it (plan 320) */
   deviceName?: string;
   /** a new mailbox's first contents (the demo account), with the engine built but not started; true if it seeded */
@@ -80,7 +81,7 @@ export interface EngineOptions {
    * Plan 381 §7: the device's network (expo-network), its state at start and each change. Offline, accounts say so at
    * once and nothing polls; a probe looks when it returns (plan 20). None: online, as before.
    */
-  network?: { online(): Promise<boolean>; listen(changed: (online: boolean) => void): () => void };
+  network?: { online(): Promise<boolean>; listen(changed: (online: boolean, routeChanged?: boolean) => void): () => void };
   /**
    * Plan 381 §4: notifications and the badge (yours only; the sample mail notifies nothing), for the mailbox's store (a
    * notification names its message through it). With it, catch-up is news: a cold launch's first pass says what came
@@ -93,6 +94,9 @@ export interface Engine {
   backend: BackendCore;
   store: SqlMailStore;
   seeded: boolean;
+  failed?: Promise<unknown>;
+  online(): boolean;
+  startMail(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -130,17 +134,24 @@ export async function startEngine(options: EngineOptions, transport: Transport):
    */
   let started: BackendCore | null = null;
   let screenChangedEarly = false;
+  let startDeferred: (() => Promise<void>) | null = null;
   let online = true;
   let onlineHeard: boolean | null = null;
   const stopWaking =
     screen?.listen((active) => {
       if (started) atScreen(started, active);
-      else screenChangedEarly = true;
+      else {
+        screenChangedEarly = true;
+        if (active && startDeferred) void startDeferred().catch((error: unknown) => log("warn", "mail startup failed", error));
+      }
     }) ?? (() => {});
   const stopNetwork =
-    options.network?.listen((next) => {
+    options.network?.listen((next, routeChanged) => {
       if (!started) return void (onlineHeard = next);
-      if (next === online) return;
+      if (next === online) {
+        if (next && routeChanged) started.networkChanged(true, "network");
+        return;
+      }
       online = next;
       started.networkChanged(next, next ? "online" : "offline");
     }) ?? (() => {});
@@ -182,6 +193,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         providers: options.providers,
         ...options.oauth,
         ...options.cloud,
+        watchPhone: options.watchPhone,
         ...(options.deviceName ? { deviceName: options.deviceName } : {}),
         ...(options.openExternal ? { openExternal: options.openExternal } : {}),
         host: mobileHost(options.imap === true),
@@ -210,27 +222,43 @@ export async function startEngine(options: EngineOptions, transport: Transport):
     }
     const up = backend!;
     const seeded = (await options.seed?.(up.store, up)) ?? false;
-    await up.start();
-    const disconnect = up.connect(transport, { clientId: PHONE_CLIENT, origin: "renderer" });
-    started = up;
-    // where the screen is now: a change while the mailbox opened (or a launch behind that's in front by now) is caught up
-    if (screen && (screenChangedEarly || (startedAway && screen.active()))) atScreen(up, screen.active());
-    else if (screen?.active()) up.windowFocus(PHONE_CLIENT, true);
-    // the network changed after it was read and before the engine was up
-    if (onlineHeard !== null && onlineHeard !== online) {
-      online = onlineHeard;
-      up.networkChanged(online, online ? "online" : "offline");
-    }
     let stopping: Promise<void> | null = null;
+    let disconnect: (() => void) | undefined;
+    let starting: Promise<void> | undefined;
+    const startMail = () => starting ??= (async () => {
+      await up.start();
+      if (stopping) return;
+      disconnect = up.connect(transport, { clientId: PHONE_CLIENT, origin: "renderer" });
+      started = up;
+      if (screen && (screenChangedEarly || (startedAway && screen.active()))) atScreen(up, screen.active());
+      else if (screen?.active()) up.windowFocus(PHONE_CLIENT, true);
+      if (onlineHeard !== null && onlineHeard !== online) {
+        online = onlineHeard;
+        up.networkChanged(online, online ? "online" : "offline");
+      }
+    })();
+    // A decision push opens only the local store. A refresh, an action or the screen starts mail once.
+    let failed: Promise<unknown> | undefined;
+    if (startedAway && options.watchPhone && !screen?.active()) {
+      failed = new Promise((report) => {
+        startDeferred = () => {
+          const task = startMail();
+          void task.catch(report);
+          return task;
+        };
+      });
+    }
+    else await startMail();
     const opened = store!;
     const db = database!;
     const stop = () =>
       (stopping ??= (async () => {
         stopWaking();
         stopNetwork();
-        disconnect();
+        disconnect?.();
         transport.close();
         try {
+          await starting?.catch(() => {});
           await up.stop();
         } catch (error) {
           // a stop that failed part way still closes the database, so the mailbox can open again
@@ -241,7 +269,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
           if (!db.isOpen) owned.delete(options.path);
         }
       })());
-    return { backend: up, store: opened, seeded, stop };
+    return { backend: up, store: opened, seeded, stop, failed, online: () => started ? online : onlineHeard ?? online, startMail: startDeferred ?? startMail };
   } catch (error) {
     stopWaking();
     stopNetwork();

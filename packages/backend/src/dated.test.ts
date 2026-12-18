@@ -35,7 +35,7 @@ const readings = (requests: readonly CompletionRequest[]) => requests.filter((r)
 const bill: Item = { kind: "pay", text: "Pay the electricity bill", quote: "due on November 20", due: "2026-11-20", time: null };
 const BILL_TEXT = "Your electricity bill of $54.20 is due on November 20.";
 
-async function setup(o: { enabled?: boolean } = {}) {
+async function setup(o: { enabled?: boolean; mobile?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-dated-"));
   const model = { requests: [] as CompletionRequest[], gate: null as Promise<void> | null, answer: (_r: CompletionRequest): Completion => reply() };
   const clock = { now: NOW };
@@ -51,7 +51,9 @@ async function setup(o: { enabled?: boolean } = {}) {
         },
       },
     });
-  const backend = new Backend({ dbPath: join(dir, "d.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, demoAi: true, aiFactory: factory, now: () => clock.now });
+  const backend = new Backend({ dbPath: join(dir, "d.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, demoAi: true, aiFactory: factory, now: () => clock.now,
+    ...(o.mobile && { host: { kind: "mobile" as const, capabilities: { imap: true, agents: false, backgroundSync: true, network: "browser" as const } } }),
+  });
   await backend.store.ready;
   const [c, s] = createMemoryTransportPair();
   backend.connect(s, { clientId: "r", origin: "renderer" });
@@ -3909,9 +3911,99 @@ describe("plan 211 (Codex code review): a reading that carries another account's
   });
 });
 
+it("plan 488: the live reader waits for local acts before announcing an item", async () => {
+  const { backend, receive, model } = await setup();
+  model.answer = () => reply([bill]);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const extracted = vi.spyOn(backend.aiActs, "extracted").mockReturnValue(gate);
+  const changed = vi.spyOn(backend.today, "changed");
+  await receive();
+  await vi.waitFor(() => expect(extracted).toHaveBeenCalled());
+  try {
+    expect(await backend.store.dated.active()).toHaveLength(1);
+    expect(changed).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+});
+
 describe("plan 239: new mail first", () => {
   /** which of these words each reading's mail carried, in the order read */
   const order = (requests: readonly CompletionRequest[], words: readonly string[]) => readings(requests).map((r) => words.find((w) => promptText(r.messages[0]!.content).includes(w)) ?? "?");
+
+  it("plan 488: on the phone a live arrival jumps an unrelated backlog, after its own earlier mail", async () => {
+    const { backend, model, clock, receive } = await setup({ mobile: true });
+    clock.now += 3600_000;
+    let release!: () => void;
+    model.gate = new Promise((resolve) => { release = resolve; });
+    const letter = (label: string, age: number, email: string, thread: string) =>
+      receive({ from: { name: label, email }, providerThreadId: thread, date: clock.now - age, subject: label, bodyText: label + " could you send the order by November 20?" });
+    await letter("Reading", 3500_000, "first@shop.test", "first");
+    await expect.poll(() => model.requests.length).toBe(1);
+    await letter("Oldest", 3400_000, "unrelated@shop.test", "other");
+    await letter("Earlier", 3000_000, "anna@shop.test", "order");
+    await letter("Middle", 2000_000, "orders@elsewhere.test", "another");
+    await letter("Bridge", 1000_000, "bob+orders@shop.test", "order");
+    await letter("Latest", 10_000, "bob@shop.test", "receipt");
+    const wake = vi.spyOn(backend.followups, "wake");
+    let resume!: () => void;
+    model.gate = new Promise((resolve) => { resume = resolve; });
+    release();
+    await expect.poll(() => model.requests.length).toBe(2);
+    expect(wake).toHaveBeenCalled();
+    // A new arrival during the pass, then only body wakes. The rest of the chain and the older groups finish.
+    await letter("Urgent", 1000, "new@fresh.test", "urgent");
+    model.answer = () => { backend.dated.wake(); return reply(); };
+    model.gate = null;
+    resume();
+    await expect.poll(() => backend.store.dated.marks.count()).toBe(0);
+    const labels = ["Reading", "Oldest", "Earlier", "Middle", "Bridge", "Latest", "Urgent"];
+    expect(order(model.requests, labels)).toEqual(["Reading", "Earlier", "Urgent", "Bridge", "Latest", "Middle", "Oldest"]);
+  });
+
+  it("plan 488: a backfill merge behind the next live mark puts a bill before its receipt", async () => {
+    const { backend, model, receive, clock } = await setup({ mobile: true });
+    const words = ["Starter", "Invoice", "Paid", "Unrelated", "Busy"];
+    let first!: () => void;
+    model.gate = new Promise((resolve) => { first = resolve; });
+    const letter = (label: string) => receive({
+      providerThreadId: null, rfcMessageId: label.toLowerCase() + "@mail.test", date: clock.now - 60_000 + words.indexOf(label),
+      from: { name: label, email: label + "@shop.test" }, subject: label, bodyText: label + " could you send the form by November 20?",
+    });
+    await letter("Starter");
+    await expect.poll(() => model.requests.length).toBe(1);
+    const invoice = await letter("Invoice");
+    await letter("Paid");
+    await letter("Unrelated");
+    await letter("Busy");
+    let second!: () => void;
+    model.gate = new Promise((resolve) => { second = resolve; });
+    first();
+    await expect.poll(() => model.requests.length).toBe(2);
+    expect(await receive({ providerThreadId: null, references: ["invoice@mail.test", "paid@mail.test"], rfcMessageId: "merge@mail.test" }, false)).toBe(invoice);
+    model.gate = null;
+    second();
+    await expect.poll(() => backend.store.dated.marks.count()).toBe(0);
+    expect(order(model.requests, words)).toEqual(["Starter", "Busy", "Unrelated", "Invoice", "Paid"]);
+  });
+
+  it("plan 488: a large phone backlog starts at most one early pass over blocked replies and one final pass", async () => {
+    const { backend, model, receive, clock } = await setup({ mobile: true });
+    let release!: () => void;
+    model.gate = new Promise((resolve) => { release = resolve; });
+    for (let i = 0; i < 18; i++) {
+      await receive({ providerThreadId: "mail-" + i, from: { name: "Shop", email: "orders" + i + "@store.test" }, bodyText: "Order " + i + " will arrive on November 20." });
+      if (!i) await expect.poll(() => model.requests.length).toBe(1);
+    }
+    const wake = vi.spyOn(backend.followups, "wake");
+    model.answer = () => { clock.now += 5000; return reply(); };
+    model.gate = null;
+    release();
+    await expect.poll(() => backend.store.dated.marks.count()).toBe(0);
+    expect(wake).toHaveBeenCalledTimes(2);
+  });
 
   it("a check's older mail waits for new mail, also new mail that arrives while the check is being read; then it's read oldest first", async () => {
     const { backend, model, clock, receive, check } = await setup();

@@ -5,6 +5,7 @@ import { t } from "@terno/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
+import { useSendSound } from "../lib/use-send-sound";
 import { useBoot } from "../lib/boot";
 import { composer } from "../lib/composer";
 import { haptic } from "../lib/haptics";
@@ -30,15 +31,17 @@ import { type } from "./type";
 export function useScheduledMenu(identity: unknown, within: readonly number[] | null): { open: (s: ScheduledInfo) => void; sendNow: (s: ScheduledInfo) => void; at: (s: ScheduledInfo, at: number) => void; edit: (s: ScheduledInfo) => void } {
   const client = useClient();
   const boot = useBoot();
+  const sound = useSendSound();
   const menu = useOwnedMenu(identity);
   const accounts = boot?.accounts;
   const sendNow = useCallback(
     (s: ScheduledInfo) =>
       void sendScheduledNow(client, s.draftId).then((error) => {
         if (error) return snack.error(error);
+        sound("sent");
         haptic.act();
       }),
-    [client],
+    [client, sound],
   );
   const at = useCallback(
     (s: ScheduledInfo, when: number) =>

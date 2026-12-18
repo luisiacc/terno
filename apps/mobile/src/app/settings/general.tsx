@@ -8,6 +8,7 @@ import { lifecycleNative } from "../../host/lifecycle-native";
 import { useBoot, useChangeSettings } from "../../lib/boot";
 import { languageName, perAppLanguage } from "../../lib/settings";
 import { useMailbox } from "../../lib/mailbox-context";
+import { useDevicesState } from "../../lib/pro";
 import { useNotifyPermission } from "../../lib/notify-permission";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
@@ -86,6 +87,8 @@ function Notifications({ settings: s, lead, permission, request, change }: {
   request: ReturnType<typeof useNotifyPermission>["request"];
   change: (patch: SettingsChange) => void;
 }) {
+  const { state } = useDevicesState();
+  const paired = state?.status === "paired" && state.switches.syncSettings && state.pushEligible;
   const denied = permission === "denied";
   const allowed = permission === "granted" || permission === "provisional";
   const on = s.notifications && allowed;
@@ -101,6 +104,11 @@ function Notifications({ settings: s, lead, permission, request, change }: {
         {denied && <Row first={false} label={t("mobile.settings.notify.openSettings")} accessory={{ kind: "open" }} onPress={() => void Linking.openSettings()} />}
         <Row first={false} label={t("settings.general.notifyPreview")} lines={[{ text: t("settings.general.notifyPreview.hint") }]} accessory={{ kind: "switch", on: s.notificationPreview, disabled: !on, onChange: (notificationPreview) => change({ notificationPreview }) }} />
       </Section>
+      {Platform.OS === "ios" && lifecycleNative()?.registerPhone && (
+        <Section note={t("mobile.settings.mailPush.hint")}>
+          <Row first label={t("mobile.settings.mailPush")} accessory={{ kind: "switch", on: s.phoneMailPush, disabled: !paired && !s.phoneMailPush, onChange: (phoneMailPush) => change({ phoneMailPush }) }} />
+        </Section>
+      )}
       <Section note={t(lead === "whatMatters" ? "mobile.settings.badge.hintWhatMatters" : "mobile.settings.badge.hint")}>
         <Row first label={t(lead === "whatMatters" ? "settings.general.badgeWhatMattersWeb" : "settings.general.badgeWeb")} accessory={{ kind: "switch", on: s.dockBadge, onChange: (dockBadge) => change({ dockBadge }) }} />
       </Section>

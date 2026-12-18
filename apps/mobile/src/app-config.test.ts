@@ -45,14 +45,13 @@ describe("app.json", () => {
     const production = JSON.parse(readFileSync(join(root, "../cloud/production-public-key.json"), "utf8"));
     expect(expo.extra.cloud).toEqual({ cloudUrl: "https://cloud.terno.app", entitlementKeys: production });
   });
-  // plan 381: iOS's app refresh, and the module's identifier, which iOS refuses to schedule unless it's listed; no push
-  // entitlement (local notifications need none), so plan 373's unsigned archive keeps working
-  it("declares background fetch and the refresh task's identifier, with no push entitlement", () => {
-    expect(ios.infoPlist.UIBackgroundModes).toEqual(["fetch"]);
+  // Plans 381 and 490 use the native lifecycle module for mail grants and silent push.
+  it("declares background fetch and the refresh task's identifier, and silent push capability", () => {
+    expect(ios.infoPlist.UIBackgroundModes).toEqual(["fetch", "remote-notification"]);
     expect(ios.infoPlist.BGTaskSchedulerPermittedIdentifiers).toEqual(["dev.terno.mobile.refresh"]);
     const swift = readFileSync(join(root, "modules/terno-lifecycle/ios/LifecycleCenter.swift"), "utf8");
     expect(swift).toContain('let refreshIdentifier = "dev.terno.mobile.refresh"');
-    expect(ios.entitlements?.["aps-environment"]).toBeUndefined();
+    expect(ios.entitlements?.["aps-environment"]).toBe("development");
     expect(JSON.stringify(expo.plugins)).not.toContain("expo-notifications");
   });
   // plan 398: the reel's sounds play in front only; expo-audio's plugin otherwise asks for background audio (a mode App
@@ -74,7 +73,7 @@ describe("app.json", () => {
     const audio = expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === "expo-audio")[1];
     expect(plist.NSMicrophoneUsageDescription).toBe(audio.microphonePermission);
     expect(plist.NSSpeechRecognitionUsageDescription).toBe(ios.infoPlist.NSSpeechRecognitionUsageDescription);
-    expect(plist.UIBackgroundModes).toEqual(["fetch"]);
+    expect(plist.UIBackgroundModes).toEqual(["fetch", "remote-notification"]);
     const manifest = config._internal.modResults.android.manifest.manifest;
     const permissions: { $: Record<string, string> }[] = manifest["uses-permission"];
     const record = permissions.filter((p) => p.$["android:name"] === "android.permission.RECORD_AUDIO");

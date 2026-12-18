@@ -1,3 +1,4 @@
+import type { WatchPhone } from "./phone";
 import { formatHlc, toBase64Url } from "@terno/cloud-protocol";
 import { AGENT_METHODS } from "@terno/core";
 import { contract, type RpcError } from "@terno/core/rpc";
@@ -24,7 +25,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}) {
+async function paired(nMore: { watchPhone?: WatchPhone; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -144,6 +145,228 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     away = false;
     await n.devices.front();
     await until(() => pulls() > pulled, () => share.calls.slice(-5));
+  });
+
+  it("starts native registration only after a Pro pull confirms a second member and stops at the last removal", async () => {
+    let away = false;
+    const off = vi.fn();
+    const watchPhone = vi.fn(() => off);
+    const { n, o, share } = await paired({ watchPhone, away: () => away });
+    await n.devices.records()!.settled();
+    expect(watchPhone).toHaveBeenCalledOnce();
+    expect(n.last().pushEligible).toBe(true);
+    const peer = share.devices.get(o.access.installId)!;
+    share.devices.delete(o.access.installId);
+    await n.devices.records()!.pull();
+    expect(n.last().pushEligible).toBe(false);
+    expect(n.devices.mailAccess()).toBeNull();
+    expect(off).toHaveBeenCalledOnce();
+    n.devices.stop();
+    const lone = n.again([memoryKind("act", null).adapter]);
+    away = true;
+    const count = share.calls.length;
+    expect(await lone.devices.pullDecisions(new AbortController().signal)).toBe("idle");
+    expect(await lone.devices.backgroundMailAccess()).toBeNull();
+    expect(share.calls).toHaveLength(count);
+    away = false;
+    await lone.devices.start();
+    await lone.devices.records()!.settled();
+    expect(watchPhone).toHaveBeenCalledOnce();
+    share.devices.set(o.access.installId, peer);
+    await lone.devices.records()!.pull();
+    expect(watchPhone).toHaveBeenCalledTimes(2);
+    away = true;
+    n.access.pro = false;
+    expect(await lone.devices.backgroundMailAccess()).toBeNull();
+    away = false;
+    await lone.devices.proChanged();
+    expect(off).toHaveBeenCalledTimes(2);
+    expect(lone.last().pushEligible).toBe(false);
+  });
+
+  it.each(["warm", "cold"])("waits for confirmation after a %s background wake before trying Apple", async (mode) => {
+    let away = false;
+    const watchPhone = vi.fn(() => () => {});
+    const { n, o, share } = await paired({ away: () => away, watchPhone });
+    await n.devices.records()!.settled();
+    away = true;
+    n.devices.updateListener();
+    if (mode === "cold") n.devices.stop();
+    const phone = mode === "cold" ? n.again([memoryKind("act", null).adapter]) : n;
+    await phone.devices.pullDecisions(new AbortController().signal);
+    expect(await phone.devices.backgroundMailAccess()).not.toBeNull();
+    watchPhone.mockClear();
+    share.devices.delete(o.access.installId);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let requested = false;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId) return;
+      requested = true;
+      return pending;
+    };
+    away = false;
+    phone.devices.updateListener();
+    if (mode === "cold") await phone.devices.start();
+    else phone.devices.wake();
+    try {
+      await vi.waitFor(() => expect(requested).toBe(true));
+      expect(phone.devices.mailAccess()).toBeNull();
+      expect(watchPhone).not.toHaveBeenCalled();
+    } finally { release(); }
+    await phone.devices.records()!.settled();
+    expect(watchPhone).not.toHaveBeenCalled();
+    expect(phone.last().pushEligible).toBe(false);
+  });
+
+  it("honors changes immediately and retries failed eligibility writes on the next ordinary pull", async () => {
+    const watchPhone = vi.fn(() => () => {});
+    const { n, o, share } = await paired({ watchPhone });
+    const engine = n.devices.records()!;
+    await engine.settled();
+    const state = n.store.syncRecords.state;
+    const key = `push:1:${n.access.installId}`;
+    const peer = share.devices.get(o.access.installId)!;
+    const save = state.set.bind(state);
+    let fail = false;
+    vi.spyOn(state, "set").mockImplementation(async (acct, writes) => {
+      if (fail && writes.some((w) => w.k === key)) {
+        fail = false;
+        throw new Error("temporary storage failure");
+      }
+      return save(acct, writes);
+    });
+    for (const enabled of [false, true]) {
+      if (enabled) share.devices.set(o.access.installId, peer);
+      else share.devices.delete(o.access.installId);
+      fail = true;
+      expect(await engine.pull()).toBe(true);
+      expect(fail).toBe(false);
+      expect(n.last().pushEligible).toBe(enabled);
+      expect(await engine.canWake()).toBe(enabled);
+      expect(Boolean(await state.get(ACCOUNT, key))).toBe(!enabled);
+      await engine.pull();
+      expect(Boolean(await state.get(ACCOUNT, key))).toBe(enabled);
+    }
+    expect(watchPhone).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops a background pull after server eligibility loss even with a cached Pro session", async () => {
+    let away = false;
+    const { n, share } = await paired({ away: () => away });
+    await n.devices.records()!.settled();
+    n.devices.stop();
+    const cold = n.again([memoryKind("act", null).adapter]);
+    away = true;
+    let calls = 0;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId) return;
+      calls++;
+      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, pushEligible: false, records: [], cursors: [], homes: [], more: true });
+    };
+    for (let i = 0; i < 2; i++) expect(await cold.devices.pullDecisions(new AbortController().signal)).toBe("idle");
+    expect(await cold.devices.backgroundMailAccess()).toBeNull();
+    expect(calls).toBe(1);
+  });
+
+  it("caps a decision grant at four pages and stops on abort without opening a socket", async () => {
+    let away = false;
+    const { share, n } = await paired({ away: () => away });
+    await n.devices.records()!.settled();
+    n.devices.stop();
+    const phone = n.again([memoryKind("act", null).adapter]);
+    away = true;
+    const stop = new AbortController();
+    let pages = 0;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId) return;
+      if (++pages === 5) stop.abort();
+      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, pushEligible: true, records: [], cursors: [], homes: [], more: true });
+    };
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe("idle");
+    expect(pages).toBe(4);
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe("idle");
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe("idle");
+    expect(pages).toBe(5);
+  });
+
+  it("plan 490: cold and warm silent wakes read only decisions, then the foreground catches up on settings", async () => {
+    let away = false;
+    const { share, o, n, oSet } = await paired({ away: () => away });
+    await n.devices.records()!.settled();
+    const act = memoryKind("act", null);
+    const theme = memoryKind("set", "settings");
+    n.devices.stop();
+    const phone = n.again([theme.adapter, act.adapter]);
+    const desktopAct = memoryKind("act", null);
+    o.devices.stop();
+    const desktop = o.again([oSet.adapter, desktopAct.adapter]);
+    await desktop.devices.start();
+    const writer = desktop.devices.records()!;
+    await writer.settled();
+    await writer.writeLocal("act", "decision", { value: "done" });
+    await writer.writeLocal("set", "theme", { value: "blue" });
+    await vi.waitFor(() => expect(share.ofKind("act")).toHaveLength(1));
+    away = true;
+    const seen: string[] = [];
+    share.before = (route, _, install) => { if (install === n.access.installId) seen.push(route); };
+    const signal = new AbortController().signal;
+    await phone.devices.prepareDecisions();
+    expect(phone.devices.records()).not.toBeNull();
+    expect(seen).toEqual([]);
+    expect(await phone.devices.pullDecisions(signal)).toBe("updated");
+    expect(await phone.devices.pullDecisions(signal)).toBe("idle");
+    expect(act.table.get("decision")).toBe("done");
+    expect(theme.table.has("theme")).toBe(false);
+    await writer.writeLocal("act", "decision", { value: "undo" });
+    await vi.waitFor(() => expect(share.seq).toBeGreaterThan(0));
+    await vi.waitFor(async () => {
+      await phone.devices.pullDecisions(signal);
+      expect(act.table.get("decision")).toBe("undo");
+    });
+    expect(new Set(seen)).toEqual(new Set(["records/pull"]));
+    away = false;
+    await phone.devices.start();
+    await phone.devices.records()!.settled();
+    expect(theme.table.get("theme")).toBe("blue");
+    await phone.devices.setSwitch("syncSettings", false);
+    away = true;
+    expect(await phone.devices.pullDecisions(signal)).toBe("idle");
+  });
+
+  it("plan 487: a phone leaving during a pull waits until the front to ask for another page", async () => {
+    let away = false;
+    const { share, n } = await paired({ away: () => away });
+    const engine = n.devices.records()!;
+    await engine.settled();
+    let pages = 0;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId || ++pages !== 1) return;
+      away = true;
+      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, records: [], cursors: [], homes: [], more: true });
+    };
+    await engine.pull();
+    expect(pages).toBe(1);
+    away = false;
+    await engine.pull();
+    expect(pages).toBe(2);
+  });
+
+  it("plan 487: a refresh waiting on access cannot restart a stopped device", async () => {
+    const { n } = await paired();
+    await n.devices.records()!.settled();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const access = vi.spyOn(n.pro, "shareAccess").mockImplementationOnce(async () => {
+      await gate;
+      return n.access;
+    });
+    const refreshing = n.devices.refresh();
+    await vi.waitFor(() => expect(access).toHaveBeenCalled());
+    n.devices.stop();
+    release();
+    await refreshing;
+    expect(n.devices.records()).toBeNull();
   });
 
   it("one device creates and sends nothing: starting, waking, a window to the front and new mail make no request", async () => {

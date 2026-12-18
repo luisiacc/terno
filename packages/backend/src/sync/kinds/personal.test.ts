@@ -101,7 +101,7 @@ async function pair(o: { a?: string[]; b?: string[] } = {}) {
 describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one", () => {
   it("the synced list is DEFAULT_SETTINGS less what stays on each device, and an export's settings are either", () => {
     expect(SYNCED_SETTINGS).toEqual(["accountCounts", "aiCategorize", "ask", "autoCategorize", "characterKeys", "darkTheme", "dated", "density", "design", "designFonts", "designPalettes", "firstScreen", "followups", "htmlMailAppearance", "keepInboxCount", "language", "layout", "lightTheme", "motionMs", "peoplePinned", "previewLines", "previousDarkTheme", "previousLightTheme", "replies", "sendSound", "spaces", "summaries", "theme", "tips", "today", "uiSounds", "undoSend", "undoSendSeconds", "useSpaces"]);
-    for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi", "phonePreviewLines", "phoneSenderLine", "phoneListCards", "phoneSwipeRight", "phoneSwipeLeft"]) expect(DEVICE_ONLY).toContain(name);
+    for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi", "phoneMailPush", "phonePreviewLines", "phoneSenderLine", "phoneListCards", "phoneSwipeRight", "phoneSwipeLeft"]) expect(DEVICE_ONLY).toContain(name);
   });
 
   it("a setting changed on one applies on the other through Settings' own command; a device-only one doesn't; both ways, the windows hear it", async () => {

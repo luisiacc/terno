@@ -37,7 +37,7 @@ const PATTERNS: { name: string; re: RegExp }[] = [
 
 /** file → patterns it may use, and why. Anything else is a violation. */
 const ALLOWED: Record<string, { patterns: string[]; why: string }> = {
-  "packages/backend/src/net-policy.ts": { patterns: ["globalThis.fetch"], why: "the policy itself performs the vetted request" },
+  "packages/backend/src/net-policy.ts": { patterns: ["globalThis.fetch", "WebSocket client"], why: "the policy performs the vetted request or upgrades on the configured cloud origin" },
   "packages/backend/src/icons/node-transport.ts": { patterns: ["node:http client imports"], why: "plan 22: one GET per hop for sender icons, each asserted by the policy (purpose icons) in fetcher.ts, to public addresses only" },
   "packages/backend/src/unsubscribe-node.ts": { patterns: ["node:http client imports"], why: "plan 96: one POST per click on Unsubscribe, asserted by the policy (purpose unsubscribe) in unsubscribe.ts, to public addresses only, no redirects" },
   "packages/mail/src/imap.ts": { patterns: ["IMAP client"], why: "IMAP to the account's own server (purpose mail, always allowed)" },
@@ -54,8 +54,10 @@ const ALLOWED: Record<string, { patterns: string[]; why: string }> = {
   "apps/site/src/worker/index.ts": { patterns: ["global fetch"], why: "plan 97: the site Worker's own fetch handler (a method, not a request)" },
   // plan 298: Terno's server, on Cloudflare, not the mail client on the user's machine: the app's policy governs what reaches it
   "apps/cloud/src/index.ts": { patterns: ["global fetch"], why: "plan 298: the Pro Worker's own fetch handler (a method, not a request)" },
+  "apps/cloud/src/share/object.ts": { patterns: ["global fetch"], why: "plan 487: the Durable Object’s incoming WebSocket upgrade handler" },
   "apps/cloud/src/creem.ts": { patterns: ["global fetch"], why: "plan 298: the Worker's calls to Creem's API, a fixed origin (test-api.creem.io while local)" },
   "apps/cloud/src/relay/index.ts": { patterns: ["global fetch"], why: "plan 298: the relay's calls to the AI providers' fixed endpoints, with the Worker's own keys" },
+  "apps/cloud/src/push/pubsub.ts": { patterns: ["global fetch"], why: "plan 491: the Worker manages opted-in Gmail topics at oauth2.googleapis.com and pubsub.googleapis.com with a Pub/Sub-only identity and no redirects" },
   "apps/cloud/src/provider.ts": { patterns: ["global fetch"], why: "plan 320: the Worker reads Google's and Microsoft's published sign-in keys (JWKS), fixed HTTPS URLs, never request data" },
   "apps/cloud/src/report.ts": { patterns: ["global fetch"], why: "plan 303: the Worker's own bug reports to Sentry's ingest (*.sentry.io over HTTPS only, no redirect), never request data" },
   "apps/desktop/src/mailbox/opening.fixture.ts": { patterns: ["globalThis.fetch"], why: "test fixture: replaces fetch with a guard that fails any network route" },

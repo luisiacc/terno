@@ -1,3 +1,5 @@
+import { LIVE_PATH, LIVE_PROTOCOL } from "@terno/cloud-protocol";
+import { cloudOrigin } from "./cloud/client";
 import { ProviderCooldownError, RequestNotDispatchedError, requestHttp, type ProviderRequests, type RequestDescriptor } from "@terno/mail/portable";
 import { textRef, type TextRef } from "@terno/core";
 import { L, type Localized } from "@terno/i18n";
@@ -36,6 +38,8 @@ export interface NetworkPolicy {
   assert(purpose: NetPurpose, url: string | URL, meta?: NetMeta): Promise<{ pinnedHost?: string }>;
   /** A fetch that asserts every request (and pins local AI to the IP it checked) before any socket opens. */
   fetchFor(purpose: NetPurpose, meta?: NetMeta): typeof fetch;
+  /** A receive-only upgrade on the configured cloud origin, where this host supports it. */
+  recordsSocket?(origin: string, ticket: string, signal: AbortSignal): Promise<WebSocket | null>;
   /** whether every address of the URL's host is loopback (what local mode would accept for AI) */
   isLoopbackEndpoint(url: string): Promise<boolean>;
   fetchProvider(policy: ProviderRequests, descriptor: RequestDescriptor): typeof fetch;
@@ -324,6 +328,13 @@ export function createNetworkPolicy(options: NetworkPolicyOptions): NetworkPolic
 
   return {
     assert,
+    recordsSocket: typeof WebSocket === "undefined" ? undefined : async (origin, ticket, signal) => {
+      if (cloudOrigin(origin) !== origin) return null;
+      const url = new URL(LIVE_PATH, origin);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      await assert("cloud", url);
+      return signal.aborted ? null : new WebSocket(url.href, [LIVE_PROTOCOL, ticket]);
+    },
     providerPending: () => providerPending,
     providerAvailable: available,
     providerRequests: () => ({ inFlight: [...inFlight].map((r) => ({ ...r })), recent: recent.map((r) => ({ ...r })) }),

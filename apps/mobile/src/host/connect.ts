@@ -15,7 +15,7 @@ import { whichOf, type Which } from "./mailbox";
 import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore, systemAuthBrowser } from "./expo";
 import { phoneClients } from "./oauth-clients";
 import { storeNames } from "./notices";
-import { notices } from "./phone-notices";
+import { notices, watchPhone } from "./phone-notices";
 import { signInSheet } from "./sign-in-sheet";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
@@ -65,6 +65,7 @@ function phoneOptions(which: Which): EngineOptions {
     // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
     ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),
     // plan 380 §1: Pro's server, yours only (the sample mail never sells or reaches it, chooseCloud's rule)
+    watchPhone: demo ? undefined : watchPhone,
     cloud: phoneCloud(app.expo.extra?.cloud, demo),
     // the model ("iPhone 16 Pro"): iOS gives an app the phone's own name only with an entitlement Apple grants rarely
     deviceName: Device.modelName ?? Device.deviceName ?? undefined,
@@ -97,7 +98,7 @@ function phoneOptions(which: Which): EngineOptions {
         return () => sub.remove();
       },
     },
-    network: phoneNetwork,
+    network: phoneNetwork(),
     // plan 381 §4: yours notifies and badges; the sample mail does neither
     ...(!demo && phoneAttentionHost && { attention: phoneAttentionHost }),
     log: (level, message, extra) => {
@@ -111,13 +112,25 @@ function phoneOptions(which: Which): EngineOptions {
  * says otherwise: a reachability it doesn't know yet isn't offline.
  */
 const onlineOf = (s: Network.NetworkState) => s.isConnected !== false && s.isInternetReachable !== false;
-const phoneNetwork: NonNullable<EngineOptions["network"]> = {
-  online: async () => onlineOf(await Network.getNetworkStateAsync()),
-  listen(changed) {
-    const sub = Network.addNetworkStateListener((s) => changed(onlineOf(s)));
-    return () => sub.remove();
-  },
-};
+function phoneNetwork(): NonNullable<EngineOptions["network"]> {
+  let current: Network.NetworkState | undefined;
+  return {
+    async online() {
+      const initial = await Network.getNetworkStateAsync();
+      // An event during the initial read already gave us the newer route.
+      current ??= initial;
+      return onlineOf(current);
+    },
+    listen(changed) {
+      const sub = Network.addNetworkStateListener((s) => {
+        const previous = current?.type;
+        current = s;
+        changed(onlineOf(s), previous !== undefined && s.type !== undefined && previous !== s.type);
+      });
+      return () => sub.remove();
+    },
+  };
+}
 
 /** Opens `which`'s engine on the screens' transport; options that can't be built fail the open, never throw */
 export async function phoneStart(which: Which, transport: Transport): Promise<Engine> {

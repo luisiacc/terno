@@ -58,7 +58,7 @@ function mail(accountId: number, over: Partial<IncomingMessage> = {}): IncomingM
 /** you wrote to Carlos once: he is someone you have written to */
 const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME }, to: [{ name: "Carlos", email: "carlos@acme.com" }], isSent: true, inInbox: false, isRead: true, date: Date.now() - 86_400_000 * 3 })];
 
-async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; autoSync?: boolean } = {}) {
+async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; phone?: boolean; autoSync?: boolean } = {}) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
   /** plan 335: the digits beside each code notice */
@@ -73,6 +73,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     autoSync: extra.autoSync ?? false,
     ...(extra.catchUpIsNews && { catchUpIsNews: true }),
     ...(extra.away && { away: true }),
+    ...(extra.phone && { watchPhone: () => () => {} }),
     attention: { badge: (c) => badges.push(c), notify: (x, code) => void (notices.push(x), code !== undefined && codes.push(code)) },
     ...(aiFactory && { demoAi: true, aiFactory }),
   });
@@ -385,6 +386,28 @@ describe("plan 381: a background check on the phone", () => {
     expect(syncs).toBe(1);
   });
 
+  it("ordinary mail passes run even when push eligibility stalls or rejects", async () => {
+    const sync = vi.fn(async () => {});
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, sync, async execute() {}, async close() {} }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true, phone: true });
+    createAccount(sqlDb(backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" });
+    await backend.start();
+    const lookup = vi.spyOn(backend.devices, "backgroundMailAccess");
+    lookup.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(backend.backgroundCheck({ until: until() })).resolves.toEqual({ finished: true });
+    expect(sync).toHaveBeenCalledOnce();
+    let release!: () => void;
+    lookup.mockReturnValueOnce(new Promise((resolve) => { release = () => resolve(null); }));
+    const stop = new AbortController();
+    const check = backend.backgroundCheck({ until: until(), signal: stop.signal });
+    try {
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
+      expect(lookup).toHaveBeenCalledTimes(2);
+      stop.abort();
+      await expect(check).resolves.toEqual({ finished: false });
+    } finally { release(); }
+  });
+
   it("started away, Pro's wake and Devices wait for the front; a check leaves the ops quiet until then", async () => {
     const t = await setup([], undefined, false, undefined, { catchUpIsNews: true, away: true });
     const proFront = vi.spyOn(t.backend.pro, "front");
@@ -492,6 +515,42 @@ describe("plan 381: a background check on the phone", () => {
     // the front reads them too
     t.backend.away(false);
     await expect.poll(() => refresh.mock.calls.length).toBe(2);
+  });
+
+  it.each([false, true])("keeps the fourth IMAP account's push when a scheduled check overlaps (expired=%s)", async (expired) => {
+    const synced: number[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: (ctx) => ({
+      async verify() {},
+      async sync() { synced.push(ctx.account.id); },
+      async execute() {}, async close() {},
+    }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true });
+    const ids = [1, 2, 3, 4].map((i) => createAccount(sqlDb(backend.store), { kind: "imap", email: `m${i}@example.com`, displayName: "Me", color: "brown" }).id);
+    await backend.start();
+    const stop = new AbortController();
+    const scheduled = backend.backgroundCheck({ until: until(), signal: stop.signal });
+    const ack = vi.fn(async () => {});
+    const pushed = backend.backgroundCheck({ until: until(), hint: { accounts: [{ accountId: ids[3]!, id: "fourth" }], renew: false, ack } });
+    if (expired) stop.abort();
+    expect((await scheduled).finished).toBe(!expired);
+    expect((await pushed).finished).toBe(true);
+    expect(synced.filter((id) => id === ids[3])).toHaveLength(1);
+    expect(ack).toHaveBeenCalledWith(["fourth"]);
+  });
+
+  it("an overlapping push for a covered account acknowledges once without a second check", async () => {
+    const sync = vi.fn(async () => {});
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, sync, async execute() {}, async close() {} }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true });
+    const accountId = createAccount(sqlDb(backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" }).id;
+    await backend.start();
+    const ack = vi.fn(async () => {});
+    await Promise.all([
+      backend.backgroundCheck({ until: until() }),
+      backend.backgroundCheck({ until: until(), hint: { accounts: [{ accountId, id: "one" }], renew: false, ack } }),
+    ]);
+    expect(sync).toHaveBeenCalledOnce();
+    expect(ack).toHaveBeenCalledWith(["one"]);
   });
 
   it("plan 387 (Astra's review, 6): a check reaches a few IMAP accounts, the least recently checked first, so none starves", async () => {

@@ -2,6 +2,7 @@ import {
   formatHlc,
   fromBase64Url,
   hlcTooFar,
+  liveRecord,
   parseHlc,
   PULL_MAX_ADDRS,
   PULL_MAX_HOLDS,
@@ -59,6 +60,8 @@ export const PULL_FRESH_MS = 30_000;
 export const PULL_BEFORE_MS = 1_000;
 /** a change pushes this long after it's made (a burst is one push) */
 export const PUSH_DEBOUNCE_MS = 250;
+/** Batch a quick group of What matters decisions without holding the first for a quarter second. */
+const LIVE_PUSH_MS = 50;
 /** a push that couldn't go is tried again after this, doubling up to the max */
 export const PUSH_RETRY_MS = 2_000;
 export const PUSH_RETRY_MAX_MS = 5 * 60_000;
@@ -148,7 +151,7 @@ export function withUnrecorded(raw: string | null | undefined, edits: readonly (
 }
 
 /** the state cleared when this Mac moves to another epoch (cursors, marks and joins of the last) */
-const EPOCH_STATE = /^(cursor|lcur|seedmark|deferred|fresh|joining|stash):|^dcur:$/;
+const EPOCH_STATE = /^(wake|cursor|lcur|seedmark|deferred|fresh|joining|stash):|^dcur:$/;
 
 /** what the outbox keeps for a record (the engine seals it at push time, with the clock it then has) */
 interface Payload {
@@ -199,6 +202,8 @@ export interface EngineHost {
   time: TimeSync;
   /** a transport as this account now, or null (signed out, no Pro): nothing is retried until the next trigger */
   transport(): Promise<ShareTransport | null>;
+  /** A phone can leave while a page is in flight. The next request waits for the front. */
+  away?(): boolean;
   /** the mail accounts this Mac holds (their `holds` and address tokens) */
   heldAccounts(): Promise<MailAccountRef[]>;
   /** a refusal the engine can't get past (another epoch, removed, Pro ended, signed out, sharing deleted): it has stopped */
@@ -209,6 +214,8 @@ export interface EngineHost {
   deviceSeen?(installId: string, value: string): void;
   /** a pull and what follows it (a first join) finished: what Devices shows may have changed */
   pulled?(): void;
+  renewMail?(): void;
+  pushChanged?(invalidate: boolean): void;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -244,6 +251,8 @@ function writtenOf(value: unknown): number | undefined {
   return typeof w === "number" && Number.isSafeInteger(w) && w >= 0 ? w : undefined;
 }
 
+export type DecisionResult = "updated" | "idle" | "failed";
+
 export class RecordsEngine implements SendsLink {
   private readonly clock: SyncClock;
   private state = new Map<string, string>();
@@ -253,12 +262,14 @@ export class RecordsEngine implements SendsLink {
   /** the newest `seq` this Mac has pulled through (-1: none yet this run) */
   private pulledSeq = -1;
   private lastPullAt = 0;
-  private pulling: Promise<void> | null = null;
+  private decisions: Promise<DecisionResult> | null = null;
+  private pulling: Promise<boolean> | null = null;
   private pullAgain = false;
   private pushing = false;
-  private pushAgain = false;
-  private pushTimer: ReturnType<typeof setTimeout> | null = null;
+  private pushAgainIn: number | null = null;
+  private pushTimer: { handle: ReturnType<typeof setTimeout>; batchUntil: number | null } | null = null;
   private retryMs = PUSH_RETRY_MS;
+  private busyUntil = 0;
   /** after a new epoch: what the server sent, by record, so only what it lacks or holds older is pushed again */
   private seen: Map<string, string> | null = null;
   private lastHomes: HomeView[] = [];
@@ -297,9 +308,15 @@ export class RecordsEngine implements SendsLink {
     void this.pull();
   }
 
+  /** Plan 488: the same promise throughout a pull, so readers can share one bounded wait. */
+  get pendingPull(): Promise<unknown> | null {
+    return this.decisions ?? this.pulling;
+  }
+
   /** the pull running now, if any (Devices waits for an epoch's first upload) */
-  settled(): Promise<void> {
-    return this.pulling ?? Promise.resolve();
+  async settled(): Promise<void> {
+    await this.decisions;
+    await this.pulling;
   }
 
   /**
@@ -321,7 +338,7 @@ export class RecordsEngine implements SendsLink {
   stop(): void {
     this.halted = true;
     this.abort.abort();
-    if (this.pushTimer) clearTimeout(this.pushTimer);
+    if (this.pushTimer) clearTimeout(this.pushTimer.handle);
     this.pushTimer = null;
   }
 
@@ -562,8 +579,8 @@ export class RecordsEngine implements SendsLink {
   }
 
   /** A store command wrote a change's outbox row: it's pushed shortly. */
-  changed(): void {
-    this.kick();
+  changed(change?: SyncChange): void {
+    this.kick(change?.outbox?.some((row) => liveRecord(row.kind)) ? LIVE_PUSH_MS : PUSH_DEBOUNCE_MS);
   }
 
   /**
@@ -577,37 +594,89 @@ export class RecordsEngine implements SendsLink {
 
   // ───────────────────────────── pull ─────────────────────────────
 
-  /** Pulls until nothing's left (one at a time: a trigger meanwhile pulls once more after). Never throws. */
-  pull(): Promise<void> {
-    if (this.halted) return Promise.resolve();
+  /** A silent push borrows the current mirror and clock. Never advance the regular pull or run its upload/join work. */
+  pullDecisions(t: ShareTransport, signal: AbortSignal): Promise<DecisionResult> {
+    if (this.decisions) return this.decisions;
+    const stopped = AbortSignal.any([signal, this.abort.signal]);
+    let updated = false;
+    const interrupted = (): DecisionResult => updated ? "updated" : stopped.aborted ? "idle" : "failed";
+    const run = async (): Promise<DecisionResult> => {
+      if (this.pulling) await this.pulling;
+      await this.load();
+      if (stopped.aborted || this.state.has(K.epochStart) || this.state.has(K.unrecorded)) return interrupted();
+      const kinds: string[] = this.host.registry.kinds().filter(liveRecord);
+      if (!kinds.length) return updated ? "updated" : "idle";
+      const known = parseJson(this.state.get(K.kinds) ?? "null");
+      const compatible = Array.isArray(known) && kinds.every((k) => known.includes(k));
+      const named = new Map([...(await this.heldTokens())].slice(0, PULL_MAX_HOLDS));
+      const cursor = (h: string) => `wake:${this.host.epoch}:${h}`;
+      const after = (h: string) => Math.max(Number(this.state.get(cursor(h))) || 0, compatible ? Number(this.state.get(K.cursor(h))) || 0 : 0);
+      // Give other mailboxes a turn before returning to a busy mailbox's history.
+      const order = [...named.keys()];
+      for (let page = 0; page < 4; page++) {
+        if (stopped.aborted || !this.host.away?.()) return interrupted();
+        const cursors = order.map((holds) => ({ holds, after: after(holds) }));
+        const result = await t.call("records/pull", { kinds, cursors }, recordsPullResponse, { signal: stopped });
+        if (!result.ok || stopped.aborted || result.value.epoch !== this.host.epoch) {
+          if (!stopped.aborted && (result.ok || isTerminal(result.failure))) await this.updatePush(null);
+          return interrupted();
+        }
+        await this.updatePush(result.value);
+        if (this.pushRevision == null) return updated ? "updated" : "idle";
+        const value = result.value;
+        if (value.records.some((r) => !kinds.includes(r.kind) || !named.has(r.holds))) return interrupted();
+        const progress = value.cursors.filter((c) => named.has(c.holds) && c.after > after(c.holds));
+        updated = await this.applyPulled(value, progress.map((c) => ({ k: cursor(c.holds), v: String(c.after) })), named, stopped) || updated;
+        if (!value.more) return updated ? "updated" : "idle";
+        const advanced = new Set(progress.map((c) => c.holds));
+        order.sort((a, b) => Number(advanced.has(a)) - Number(advanced.has(b)));
+      }
+      return updated ? "updated" : "idle";
+    };
+    this.decisions = run().catch(interrupted).finally(() => { this.decisions = null; });
+    return this.decisions;
+  }
+
+  pull(): Promise<boolean> {
+    if (this.decisions) return this.decisions.then(() => this.pull());
+    if (this.halted) return Promise.resolve(false);
     if (this.pulling) {
       this.pullAgain = true;
       return this.pulling;
     }
     const run = (async () => {
+      let complete: boolean;
       do {
         this.pullAgain = false;
         try {
           await this.load();
           // an epoch this Mac started uploads its families before anything else (a quit or a failure resumes here)
-          if (this.state.has(K.epochStart) && !(await this.resumeEpoch())) return;
+          if (this.state.has(K.epochStart) && !(await this.resumeEpoch())) return false;
           // changes made while no engine ran (A8, A11), before anything pulled could be taken for newer than them
           if (this.state.has(K.unrecorded)) await this.replayUnrecorded();
-          if (await this.pullAll()) {
+          complete = await this.pullAll();
+          if (complete) {
             await this.afterPull();
             this.host.pulled?.();
           }
         } catch (error) {
-          if (this.halted) return;
-          this.host.log("warn", "records sync: a pull failed", error instanceof Error ? error.name : error);
-          return;
+          if (!this.halted) this.host.log("warn", "records sync: a pull failed", error instanceof Error ? error.name : error);
+          return false;
         }
       } while (this.pullAgain && !this.halted);
+      return complete && !this.halted;
     })().finally(() => {
       this.pulling = null;
     });
     this.pulling = run;
     return run;
+  }
+
+  /** A live hint can arrive before the first page or midway through a pull. Only a complete pull covers it. */
+  async pullThrough(seq: number, signal?: AbortSignal): Promise<boolean> {
+    if (this.pulling) await this.pulling;
+    if (this.pulledSeq < seq && !signal?.aborted) await this.pull();
+    return this.pulledSeq >= seq;
   }
 
   /** Plan 320 §4.5: before a sync pass ingests new mail, a pull if the last is over 30 s old, waited for at most 1 s. */
@@ -647,7 +716,51 @@ export class RecordsEngine implements SendsLink {
     if (seq > this.pulledSeq) void this.pull();
   }
 
-  /** the `holds` token of a mail account (`accountKey`) in this epoch; null for a key that names none */
+  /** A foreground start needs a fresh answer. Only a background wake can use a previous confirmation. */
+  private pushRevision: number | null | undefined;
+  private pushGeneration = 0;
+  private confirmed = false;
+  get pushEligible() { return this.confirmed && this.pushRevision != null; }
+  get pushConfirmed() { return this.confirmed; }
+  private get pushKey() { return `push:${this.host.epoch}:${this.host.installId}`; }
+
+  suspendPush() {
+    this.confirmed = false;
+    this.pushGeneration++;
+  }
+
+  async canWake() {
+    await this.load();
+    return !this.halted && (this.pushRevision === undefined ? this.state.has(this.pushKey) : this.pushRevision !== null);
+  }
+
+  private async updatePush(page: RecordsPullResponse | null, generation?: number) {
+    if (this.halted || (generation !== undefined && generation !== this.pushGeneration)) return;
+    const revision = page?.pushEligible && page.epoch === this.host.epoch ? page.devicesRev ?? 0 : null;
+    const changed = this.pushRevision !== revision;
+    const fresh = generation !== undefined && !this.host.away?.();
+    this.pushRevision = revision;
+    const notify = changed || (fresh && !this.confirmed);
+    this.confirmed = fresh;
+    if (notify) this.host.pushChanged?.(changed);
+    // A failed marker write must neither hold up the regular pull nor suppress the next attempt.
+    if (this.state.has(this.pushKey) !== (revision !== null))
+      await this.writeState([{ k: this.pushKey, v: revision === null ? null : "1" }]).catch(() => {});
+  }
+
+  readonly identity = Symbol();
+  private lastRenewal = 0;
+  private listening = new Set<string>();
+  private interestUntil = 0;
+
+  requestedMail(account: MailAccountRef) {
+    return !this.halted && this.pushEligible && this.host.now() < this.interestUntil && this.listening.has(this.mailHandle(account));
+  }
+
+  mailHandle(account: MailAccountRef): string {
+    return this.token(accountKey(account))!;
+  }
+
   private token(key: string): string | null {
     if (!key) return "";
     const had = this.tokens.get(key);
@@ -683,37 +796,49 @@ export class RecordsEngine implements SendsLink {
     const pulled = Array.isArray(known) ? known.filter((k): k is string => typeof k === "string") : null;
     const regular = pulled ? all.filter((k) => pulled.includes(k)) : all;
     const learning = pulled ? all.filter((k) => !pulled.includes(k)) : [];
-    if (regular.length && !(await this.pullKinds(t, regular, named, K.cursor, addrs))) return false;
+    let through = regular.length ? await this.pullKinds(t, regular, named, K.cursor, addrs) : null;
+    if (regular.length && through === null) return false;
     if (!pulled) await this.writeState([{ k: K.kinds, v: JSON.stringify(all) }]);
     if (learning.length) {
       // §5.1: a kind an update taught this build is pulled once from the start, on cursors of its own
-      if (!(await this.pullKinds(t, learning, named, K.learning, []))) return false;
+      const learned = await this.pullKinds(t, learning, named, K.learning, []);
+      if (learned === null) return false;
+      // A regular kind may have changed while we were learning the others.
+      through ??= learned;
       const done = [...new Set([...(pulled ?? []), ...learning])];
       await this.writeState([{ k: K.kinds, v: JSON.stringify(done) }, ...[...named.keys()].map((h) => ({ k: K.learning(h), v: null }))]);
     }
+    if (through !== null) this.pulledSeq = Math.max(this.pulledSeq, through);
     this.lastPullAt = this.host.now();
     return true;
   }
 
   /** `named`: the tokens asked for, each to its `accountKey`; a record or cursor for any other is the server's mistake, ignored (A6) */
-  private async pullKinds(t: ShareTransport, kinds: string[], named: Map<string, string>, cursorKey: (holds: string) => string, addrs: string[], o: { tracksSeq?: boolean } = {}): Promise<boolean> {
+  private async pullKinds(t: ShareTransport, kinds: string[], named: Map<string, string>, cursorKey: (holds: string) => string, addrs: string[]): Promise<number | null> {
     for (;;) {
-      if (this.halted) return false;
+      if (this.halted || this.host.away?.()) return null;
       const cursors = [...named.keys()].map((h) => ({ holds: h, after: Number(this.state.get(cursorKey(h)) ?? 0) || 0 }));
       const began = this.homesSets;
+      const generation = this.pushGeneration;
       const res = await t.call("records/pull", { kinds, cursors, ...(addrs.length ? { addrs } : {}) }, recordsPullResponse, { signal: this.abort.signal });
       if (!res.ok) {
         if (isTerminal(res.failure)) this.halt(res.failure);
-        return false;
+        return null;
       }
       const page = res.value;
+      await this.updatePush(page, generation);
+      if (this.pushEligible && page.renewMail && page.renewMail > this.lastRenewal) {
+        this.lastRenewal = page.renewMail;
+        this.host.renewMail?.();
+      }
+      this.listening = new Set(page.listening);
+      this.interestUntil = this.host.now() + 3600000;
       if (addrs.length) {
         this.lastHomes = this.pulledHomes(page.homes, began);
         this.host.homes?.(this.lastHomes);
       }
       await this.applyPulled(page, page.cursors.filter((c) => named.has(c.holds)).map((c) => ({ k: cursorKey(c.holds), v: String(c.after) })), named);
-      if (o.tracksSeq !== false) this.pulledSeq = Math.max(this.pulledSeq, page.seq);
-      if (!page.more) return true;
+      if (!page.more) return page.seq;
     }
   }
 
@@ -724,9 +849,10 @@ export class RecordsEngine implements SendsLink {
    * any seeded marks) only after the last slice. A stop or a storage failure midway leaves the cursors where they were,
    * so the page comes again and what was applied is skipped as not newer (A2, A3).
    */
-  private async applyPulled(page: RecordsPullResponse, cursors: SyncStateWrite[], named: Map<string, string>): Promise<void> {
+  private async applyPulled(page: RecordsPullResponse, cursors: SyncStateWrite[], named: Map<string, string>, signal?: AbortSignal): Promise<boolean> {
     const opened: Opened[] = [];
     await this.sliced(page.records, async (chunk) => {
+      if (signal?.aborted) throw new Halted();
       for (const o of await Promise.all(chunk.map((r) => this.open(r, named)))) if (o) opened.push(o);
     });
     // the newest of each record the page holds twice
@@ -755,6 +881,7 @@ export class RecordsEngine implements SendsLink {
     const fresh: Opened[] = [];
     const rejoinAt = Number(this.state.get(K.rejoinAt) ?? 0) || 0;
     await this.sliced(ordered, async (chunk) => {
+      if (signal?.aborted) throw new Halted();
       // read per slice: a change made here during the last one is newer than the page (its clock is past all of it)
       const before = await this.mirrored(chunk);
       const writes: SyncMirrorWrite[] = [];
@@ -794,11 +921,12 @@ export class RecordsEngine implements SendsLink {
     });
     if (this.halted) throw new Halted();
     // the capped collections a page touched keep the same members as every other device (the code review's A5)
-    await this.settle(ordered.flatMap((o) => this.host.registry.get(o.kind) ?? []).filter((a) => this.applies(a)));
-    if (this.halted) throw new Halted();
+    await this.settle(ordered.flatMap((o) => this.host.registry.get(o.kind) ?? []).filter((a) => this.applies(a)), [], signal);
+    if (this.halted || signal?.aborted) throw new Halted();
     await this.host.store.applyPage(this.host.acct, { mirror: [], state: [...marks, ...cursors, this.clock.write()] }, this.host.now());
     for (const s of [...marks, ...cursors]) this.state.set(s.k, s.v!);
     for (const o of fresh) if (o.kind === DEVICE_KIND && !o.deleted) this.host.deviceSeen?.(o.key, o.value);
+    return fresh.length > 0;
   }
 
   /** a slice's mirror rows and state in one transaction (the state kept here too) */
@@ -819,7 +947,7 @@ export class RecordsEngine implements SendsLink {
    * The capped collections of these kinds settle against the account's records (plan 348 §5, the code review's A5), each
    * collection once; `overlay`: a first join's contributions, not in the mirror yet, over it.
    */
-  private async settle(adapters: Iterable<KindAdapter>, overlay: readonly SyncMirrorWrite[] = []): Promise<void> {
+  private async settle(adapters: Iterable<KindAdapter>, overlay: readonly SyncMirrorWrite[] = [], signal?: AbortSignal): Promise<void> {
     const over = new Map<string, Map<string, SyncRecord>>();
     for (const w of overlay) {
       const rows = over.get(w.kind) ?? new Map<string, SyncRecord>();
@@ -829,15 +957,19 @@ export class RecordsEngine implements SendsLink {
     const mirror = (kind: string) => this.mirror(kind);
     const records = async function* (kind: string): AsyncGenerator<SyncRecord> {
       const mine = over.get(kind);
-      for await (const r of mirror(kind)) if (!mine?.has(r.key)) yield r;
+      for await (const r of mirror(kind)) {
+        if (signal?.aborted) throw new Halted();
+        if (!mine?.has(r.key)) yield r;
+      }
       if (mine) yield* mine.values();
     };
     const done = new Set<KindAdapter["settle"]>();
     for (const a of new Set(adapters)) {
       if (!a.settle || done.has(a.settle)) continue;
       done.add(a.settle);
-      if (this.halted) throw new Halted();
-      await a.settle({ records });
+      if (this.halted || signal?.aborted) throw new Halted();
+      await a.settle({ records, signal });
+      if (this.halted || signal?.aborted) throw new Halted();
       await this.flush(this.host.registry.family(a.family ?? "").filter((x) => x.settle === a.settle));
     }
   }
@@ -910,7 +1042,7 @@ export class RecordsEngine implements SendsLink {
     await this.load();
     const t = await this.host.transport();
     if (!t || this.halted) return;
-    await this.pullKinds(t, [DEVICE_KIND], new Map([["", ""]]), () => K.devices, [], { tracksSeq: false }).catch((error: unknown) => {
+    await this.pullKinds(t, [DEVICE_KIND], new Map([["", ""]]), () => K.devices, []).catch((error: unknown) => {
       if (!this.halted) this.host.log("warn", "records sync: a pull failed", error instanceof Error ? error.name : error);
     });
   }
@@ -1594,32 +1726,46 @@ export class RecordsEngine implements SendsLink {
 
   // ───────────────────────────── push ─────────────────────────────
 
-  private kick(): void {
+  private kick(delay = PUSH_DEBOUNCE_MS): void {
     if (this.halted) return;
     if (this.pushing) {
-      this.pushAgain = true;
+      this.pushAgainIn = Math.min(this.pushAgainIn ?? delay, delay);
       return;
     }
-    if (this.pushTimer) return;
-    this.pushTimer = setTimeout(() => {
-      this.pushTimer = null;
-      void this.push();
-    }, PUSH_DEBOUNCE_MS);
+    // A decision shortens an ordinary batch. Never delay an earlier push or cut into retry backoff.
+    const until = this.host.now() + delay;
+    if (this.pushTimer && (this.pushTimer.batchUntil === null || this.pushTimer.batchUntil <= until)) return;
+    this.schedulePush(delay, until);
   }
 
   private retry(ms: number): void {
-    if (this.halted || this.pushTimer) return;
-    this.pushTimer = setTimeout(() => {
+    if (this.halted || this.pushTimer?.batchUntil === null) return;
+    this.schedulePush(Math.max(PUSH_DEBOUNCE_MS, ms), null);
+  }
+
+  private schedulePush(delay: number, batchUntil: number | null): void {
+    if (this.pushTimer) clearTimeout(this.pushTimer.handle);
+    const handle = setTimeout(() => {
       this.pushTimer = null;
       void this.push();
-    }, Math.max(PUSH_DEBOUNCE_MS, ms));
+    }, delay);
+    this.pushTimer = { handle, batchUntil };
+  }
+
+  /** A network change ends transport backoff. A limit the server gave still stands. */
+  async reconnected(): Promise<void> {
+    if (this.halted || this.busyUntil > this.serverNow()) return;
+    if (this.pushTimer) clearTimeout(this.pushTimer.handle);
+    this.pushTimer = null;
+    this.retryMs = PUSH_RETRY_MS;
+    await this.push();
   }
 
   /** Sends the outbox until it's empty (one push at a time). Never throws. */
   async push(): Promise<void> {
     if (this.halted) return;
     if (this.pushing) {
-      this.pushAgain = true;
+      this.pushAgainIn ??= PUSH_DEBOUNCE_MS;
       return;
     }
     this.pushing = true;
@@ -1633,9 +1779,9 @@ export class RecordsEngine implements SendsLink {
       }
     } finally {
       this.pushing = false;
-      if (this.pushAgain && !this.halted) {
-        this.pushAgain = false;
-        this.kick();
+      if (this.pushAgainIn !== null && !this.halted) {
+        this.kick(this.pushAgainIn);
+        this.pushAgainIn = null;
       }
     }
   }
@@ -1707,7 +1853,8 @@ export class RecordsEngine implements SendsLink {
           await this.host.store.outbox.ack(this.host.acct, sent.map((e) => ({ kind: e.kind, key: e.key, version: e.version })));
           break;
         }
-        this.retry(f.kind === "busy" && f.until ? f.until - this.serverNow() : this.backoff());
+        this.busyUntil = f.kind === "busy" ? f.until ?? 0 : 0;
+        this.retry(this.busyUntil ? this.busyUntil - this.serverNow() : this.backoff());
         return;
       }
     }

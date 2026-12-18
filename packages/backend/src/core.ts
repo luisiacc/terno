@@ -38,6 +38,7 @@ import { TodayService } from "./today";
 import { AskService } from "./ask";
 import { TaskService } from "./ask-task";
 import { FollowupWorker } from "./followups";
+import { ItemPublication } from "./item-publication";
 import { DatedWorker } from "./dated";
 import { DatedMutes } from "./dated-mutes";
 import { ShownSenders } from "./shown-senders";
@@ -78,6 +79,8 @@ import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
+import { assistedArrival, MailWatches, resolveMailHint, type MailHint } from "./sync/mail-wakes";
+import type { WatchPhone } from "./sync/phone";
 import { DevicesService } from "./sync/devices";
 import type { JoinBox } from "./sync/joining";
 import { CallShareClient, CLEAR_PENDING_KEY } from "./sync/calls";
@@ -136,6 +139,7 @@ export interface BackendCoreOptions {
    * build), made the first time an epoch's key needs it; the desktop signs through Electron's WebCrypto and sets none.
    */
   signingWorker?: () => SignerPort;
+  watchPhone?: WatchPhone;
   aiFactory?: AiFactory;
   /** offer the offline demo model in Settings (dev, demo and test hosts) */
   demoAi?: boolean;
@@ -201,7 +205,7 @@ export interface BackendCoreOptions {
   /** tests: the retry schedule, the offline probe and the settle delay (see connectivity.ts) */
   connectivity?: Pick<ConnectivityOptions, "delays" | "offlineRetryMs" | "settleMs" | "random">;
   /** tests: how often and how long accounts without push are checked after a focus (plan 176, quick-checks.ts) */
-  quickChecks?: Pick<QuickCheckOptions, "everyMs" | "forMs">;
+  quickChecks?: Pick<QuickCheckOptions, "everyMs" | "forMs" | "steadyMs">;
   /** plan 22: how website icons are fetched (Node: node-transport.ts); none: this host shows no website icons (the web) */
   iconTransport?: IconTransport | null;
   /** plan 96: how a one-click unsubscribe is POSTed (Node: unsubscribe-node.ts; the web: a no-cors fetch); null: never, its page opens instead */
@@ -471,6 +475,7 @@ export class BackendCore {
    * added). Plans 348 and 321 register their record kinds in `syncKinds` and ask `devices.records()` for their changes.
    */
   readonly devices: DevicesService;
+  readonly mailWatches?: MailWatches;
   /** plan 320 §2: background AI answers asked once per Terno account (only on Terno AI, paired, the switch on) */
   readonly callShare: CallShareClient;
   readonly syncKinds = new KindRegistry().register(deviceAdapter);
@@ -482,6 +487,7 @@ export class BackendCore {
   readonly threadChoices: ThreadChoicesSync;
   /** plan 320 §6: the person's acts on AI rows, recorded and applied */
   readonly aiActs: AiActsSync;
+  readonly publication: ItemPublication;
   /** plan 321: categories, their order, filters, kept senders and forward approvals on every device (`recorded`: their commands) */
   readonly categorySync: CategoriesSync;
   /** plan 321: a thread's categories, the machine's decisions, rejections and filters' done records on every device */
@@ -621,6 +627,9 @@ export class BackendCore {
       beforeSigningOut: (accountId) => this.devices.beforeLeaving(accountId),
       log: (level, message, extra) => this.log(level, message, extra),
     });
+    if (options.watchPhone) this.mailWatches = new MailWatches({
+      store: this.store, link: () => this.devices.mailAccess(true), now: () => this.now(), provider: (id) => this.provider(id),
+    });
     this.devices = new DevicesService({
       store: this.store,
       secrets: this.secrets,
@@ -649,6 +658,10 @@ export class BackendCore {
       // plan 320 §4.7: the Pro mailbox's connection here, when its provider can hide a join message; a window in front
       joinMailbox: (email) => this.joinMailboxOf(email),
       inFront: () => this.inFront.size > 0,
+      recordsSocket: this.net.recordsSocket,
+      watchPhone: options.watchPhone,
+      phoneChanged: (force) => this.mailWatches?.changed(force),
+      online: () => this.connectivity.online,
       // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
       away: () => this.front.away,
       now: () => this.now(),
@@ -708,6 +721,14 @@ export class BackendCore {
     }, () => this.personal.writes);
     // plan 320 §6: made after the workers (its records name their rows), read when they act
     const acts = () => this.aiActs;
+    this.publication = new ItemPublication({
+      catchingUp: () => this.connectivity.online && !this.front.away ? this.startingDevices ?? this.devices.records()?.pendingPull ?? null : null,
+      extracted: (ids) => {
+        // The mark is gone. A notice waiting for publication needs a fresh snapshot even before changed() runs.
+        this.today.touched();
+        return this.aiActs.extracted(ids);
+      },
+    });
     this.followups = new FollowupWorker({
       store: this.store,
       now: () => this.now(),
@@ -737,12 +758,13 @@ export class BackendCore {
       datedPending: async (threadId, before) => this.dated.isActive && !this.dated.blockedBy && (await this.store.dated.marks.pendingOn(threadId, before)),
       requestsAnswered: () => this.today.changed(),
       replyRead: (threadId) => this.today.replyRead(threadId),
-      extracted: (ids) => void this.aiActs.extracted(ids),
+      publication: this.publication,
       acts: { get syncing() { return acts().syncing; }, items: (after) => acts().items(after), written: (change) => acts().written(change) },
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
     });
     this.dated = new DatedWorker({
+      newestLiveFirst: options.host?.kind === "mobile",
       store: this.store,
       now: () => this.now(),
       settings: () => readSettings(this.store),
@@ -765,7 +787,7 @@ export class BackendCore {
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
       wantedMark: (m) => this.wantedMark(m),
-      extracted: (ids) => void this.aiActs.extracted(ids),
+      publication: this.publication,
     });
     this.words = new WhatMattersWords({
       store: this.store,
@@ -781,7 +803,7 @@ export class BackendCore {
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
       sync: { change: (words) => this.personal.wordsChange(words), written: (change) => this.personal.writes.written(change) },
-      extracted: (ids) => void this.aiActs.extracted(ids),
+      publication: this.publication,
     });
     this.mutes = new DatedMutes({
       store: this.store,
@@ -1051,7 +1073,7 @@ export class BackendCore {
       },
       { online: options.online, now: () => this.now(), retries: options.autoSync !== false, ...options.connectivity },
     );
-    this.quickChecks = new QuickChecks({ check: () => void this.quickCheck() }, { now: () => this.now(), ...options.quickChecks });
+    this.quickChecks = new QuickChecks({ check: () => void this.quickCheck() }, { now: () => this.now(), ...(options.host?.kind === "mobile" && { steadyMs: 10_000 }), ...options.quickChecks });
     this.agentWaits = new AgentMailWaits({
       watch: (key, accountId, forMs) => this.quickChecks.watch(key, accountId, forMs),
       unwatch: (key) => this.quickChecks.unwatch(key),
@@ -1431,13 +1453,14 @@ export class BackendCore {
       this.scheduledSync.started();
     };
     // plan 381: Devices pulls records and may join, Pro asks Terno's server: away, they wait for the front
-    if (this.front.away)
+    if (this.front.away) {
+      if (this.options.watchPhone) await this.devices.prepareDecisions().catch(() => {});
       this.atFront = async () => {
         this.refreshReminders();
         await this.pro.front().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
         await devices();
       };
-    else await devices();
+    } else await devices();
     // plan 116: forwards a quit left waiting (or half sent), and new mail a crash left unlooked-at
     void this.forwards.start().catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
@@ -1541,6 +1564,7 @@ export class BackendCore {
   windowFocus(clientId: string, focused: boolean): void {
     if (focused) this.inFront.add(clientId);
     else this.inFront.delete(clientId);
+    this.devices.updateListener();
     if (this.options.autoSync !== false) this.quickChecks.focus(clientId, focused);
     // plan 328: back in front, access to Contacts may have been taken away in System Settings meanwhile
     if (focused) void this.photos.recheck();
@@ -1556,6 +1580,7 @@ export class BackendCore {
    */
   away(away: boolean): void {
     this.front.set(away && !this.stopped);
+    this.devices.updateListener();
     if (away && !this.stopped) return void this.suspendBehind();
     if (this.stopped) return;
     // a background check left the ops quiet as it ended: in front they run
@@ -1563,10 +1588,12 @@ export class BackendCore {
     const start = this.atFront;
     this.atFront = null;
     // what a start away left (Devices' start), then what Devices was asked while away (Astra's review, 5)
-    void (async () => {
+    const ready = (async () => {
       await start?.();
       await this.devices.front();
     })().catch(() => {});
+    // Plan 488: after a background launch the reader can resume before Devices has even made its engine.
+    if (start) this.startingDevices = ready.then(() => this.devices.records()?.settled()).finally(() => { this.startingDevices = null; });
   }
 
   /**
@@ -1616,7 +1643,22 @@ export class BackendCore {
   }
 
   /** plan 381: what a start away from the screen left for the front (Devices' start) */
+  private startingDevices: Promise<void> | null = null;
   private atFront: (() => Promise<void>) | null = null;
+
+  /** A decision wake only refreshes the local projection and its notifications. */
+  async decisionWake(signal: AbortSignal): Promise<"idle" | "updated" | "failed"> {
+    if (!this.front.away || this.stopped || signal.aborted) return "idle";
+    // The headless engine hasn't run start(). A reminder can post during application itself.
+    await this.attention.refresh();
+    const finished = await this.devices.pullDecisions(signal);
+    if (this.stopped || signal.aborted || !this.front.away) return "idle";
+    if (finished !== "updated") return finished;
+    await this.reminders.refresh();
+    await this.sendCounts();
+    await this.attention.settle();
+    return finished;
+  }
 
   /**
    * Plan 381: one bounded look for a background wake (iOS's app refresh), `until` on the monotonic clock (performance.now).
@@ -1626,7 +1668,39 @@ export class BackendCore {
    * go on until the app is suspended, and finish on the next wake or in front. Never the Pro account's records or a join:
    * those are for the screen (plan 370 §3).
    */
-  async backgroundCheck(o: { until: number; signal?: AbortSignal }): Promise<{ finished: boolean }> {
+  private mailGrant?: { task: Promise<{ finished: boolean }>; checked: Set<number>; inserted: boolean };
+
+  async backgroundCheck(o: { until: number; signal?: AbortSignal; hint?: MailHint }): Promise<{ finished: boolean; updated?: boolean }> {
+    const running = this.mailGrant;
+    if (running) {
+      const result = await within(running.task, o.until, o.signal);
+      if (!result || o.signal?.aborted) return { finished: false };
+      const covered = !o.hint || (!o.hint.renew && o.hint.accounts.every((a) => running.checked.has(a.accountId)));
+      if (result.finished && covered) return this.finishGrant(o, running, true);
+      if (performance.now() + BACKGROUND_DRAIN_MS + BACKGROUND_SETTLE_MS >= o.until) return { finished: false };
+      return this.backgroundCheck(o);
+    }
+    const checked = new Set<number>();
+    const grant = this.mailGrant = { task: this.checkMail(o).finally(() => { this.mailGrant = undefined; }), checked, inserted: false };
+    const result = await grant.task;
+    return this.finishGrant(o, grant, result.finished);
+  }
+
+  private async finishGrant(o: { hint?: MailHint; signal?: AbortSignal }, grant: { checked: Set<number>; inserted: boolean }, finished: boolean) {
+    if (!o.hint) return { finished };
+    const ids = o.hint.accounts.filter((a) => grant.checked.has(a.accountId)).map((a) => a.id);
+    if (ids.length && !o.signal?.aborted) await o.hint.ack(ids).catch(() => {});
+    return { finished: finished && (!o.hint.accounts.length || ids.length > 0), updated: grant.inserted };
+  }
+
+  async mailHint(signal: AbortSignal): Promise<MailHint | null> {
+    if (!this.options.watchPhone || !this.front.away || this.stopped) return null;
+    return resolveMailHint(this.store, async () => {
+      return this.front.away && !this.stopped ? this.devices.backgroundMailAccess(signal) : null;
+    }, signal);
+  }
+
+  private async checkMail(o: { until: number; signal?: AbortSignal; hint?: MailHint }): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
     // iOS's expiry (Astra's review, 6): nothing more is waited for, and the ops go quiet with what time is left
     const signal = o.signal;
@@ -1640,6 +1714,17 @@ export class BackendCore {
     await within(this.scheduled.refresh().catch(() => undefined), drainFrom, signal);
     this.kickWorker();
     const passes: Promise<void>[] = [];
+    const watches = this.mailWatches;
+    if (watches && this.front.away && this.connectivity.online && drainFrom > performance.now()) {
+      // Pairing can be waiting on another operation. Ordinary account passes always start independently.
+      const deadline = AbortSignal.timeout(Math.max(1, Math.floor(drainFrom - performance.now())));
+      const grant = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const renew = this.devices.backgroundMailAccess(grant).then((link) => {
+        if (link && !grant.aborted && !this.stopped && this.front.away && this.connectivity.online)
+          return watches.behind(link, grant, o.hint?.renew);
+      }).catch(() => {});
+      passes.push(within(renew, drainFrom, grant));
+    }
     /** plan 387 (Astra's review, 6): IMAP passes this check starts, closed at its settle unless the front took them */
     const behind = new AbortController();
     const owned: number[] = [];
@@ -1660,7 +1745,8 @@ export class BackendCore {
         else passes.push(this.syncAccount(account.id).catch(() => {}));
       }
       // a TLS connect and a login take a second or two each: a few accounts a check, the least recently checked first
-      for (const { id } of imap.sort((a, b) => a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
+      const requested = new Set(o.hint?.accounts.map((a) => a.accountId));
+      for (const { id } of imap.sort((a, b) => Number(requested.has(b.id)) - Number(requested.has(a.id)) || a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
         owned.push(id);
         this.behindAdmitted.set(id, this.now());
         passes.push(this.syncAccount(id, undefined, { signal: behind.signal }).catch(() => {}));
@@ -1904,17 +1990,19 @@ export class BackendCore {
 
   /**
    * Plan 400 (Astra's code review, 2): the passes running for these accounts (every one, or one) ended, or `bound` ms
-   * went by, whichever is first; then how many of them are in an error or offline. A pull to refresh waits on it.
+   * went by, whichever is first. Count mail errors and a paired records check that failed or is still pending.
    */
-  async passesEnded(accountId: number | null, bound = 20_000): Promise<number> {
+  async passesEnded(accountId: number | null, records?: Promise<boolean>, bound = 20_000): Promise<number> {
     const ids = [...this.syncing.keys()].filter((id) => accountId === null || id === accountId);
     // a pass that threw failed; one that ended says so in its state: an error, offline, or the failure it'll retry
     // (a good pass clears lastError)
     const ended = ids.map((id) => this.syncing.get(id)!.then(() => true, () => false));
+    let caughtUp = !records;
+    if (records) ended.push(records.then((ok) => (caughtUp = ok)));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcomes = await Promise.race([Promise.all(ended), new Promise<null>((done) => (timer = setTimeout(() => done(null), bound)))]);
     clearTimeout(timer);
-    let failed = 0;
+    let failed = caughtUp ? 0 : 1;
     for (const account of await this.store.accounts.list()) {
       if (this.stopped || (accountId !== null && account.id !== accountId)) continue;
       const threw = outcomes !== null && outcomes[ids.indexOf(account.id)] === false;
@@ -2058,6 +2146,8 @@ export class BackendCore {
     if (this.stopped) return;
     log.info("net.changed", { netReason: reason, online: true });
     this.options.onNetworkReset?.();
+    // A phone wake follows its focus event, which just opened the socket.
+    this.devices.reconnected(reason !== "wake" || this.options.host?.kind !== "mobile");
     this.icons.network(true);
     for (const [id, p] of this.providers) {
       const life = this.lifetimes.get(id)!;
@@ -2078,6 +2168,7 @@ export class BackendCore {
   private async wentOffline(): Promise<void> {
     if (this.stopped) return;
     log.info("net.changed", { netReason: "offline", online: false });
+    this.devices.updateListener();
     this.icons.network(false);
     for (const off of this.unwatch.values()) off();
     this.unwatch.clear();
@@ -2166,6 +2257,7 @@ export class BackendCore {
     const openingRetirement = this.store.cancelOpening?.();
     void this.ready.catch(() => {});
     this.aiAssist.stop();
+    this.mailWatches?.close();
     this.devices.stop();
     this.summaries.stop();
     this.followups.stop();
@@ -2635,7 +2727,9 @@ export class BackendCore {
           changed: () => this.statusChanged(),
           failed: () => this.log("warn", "Account status could not be saved"),
           admissionChanged: () => {
-            this.connectivity.waitForSignIn(accountId, this.statuses.get(accountId)?.signInRequired ?? false);
+            const signIn = this.statuses.get(accountId)?.signInRequired ?? false;
+            this.connectivity.waitForSignIn(accountId, signIn);
+            if (signIn && this.quickChecks.unregister(accountId)) this.unwatch.delete(accountId);
             this.cooldownChanged();
           },
         });
@@ -2675,6 +2769,7 @@ export class BackendCore {
 
   async emitAccounts(): Promise<void> {
     const stored = await this.store.accounts.list();
+    this.mailWatches?.accounts(stored);
     // plan 211: the workers hear of a switch before any window does
     this.gate.set(stored);
     const accounts = await this.accountViews(stored);
@@ -3319,8 +3414,9 @@ export class BackendCore {
     // plan 387: push only in front (a background check's passes connect, check and leave)
     if (this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
     void (known ? Promise.resolve(known) : this.provider(accountId)).then((provider) => {
-      if (!provider?.watch || this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
-      this.unwatch.set(accountId, provider.watch(() => { if (this.current(life)) this.syncInBackground(accountId); }));
+      if (!provider || this.front.away || !this.current(life) || !this.connectivity.online || this.unwatch.has(accountId) || !this.connectivity.tracked(accountId)) return;
+      if (provider.watch) this.unwatch.set(accountId, provider.watch(() => { if (this.current(life)) this.syncInBackground(accountId); }));
+      else if (provider.quickChecks && this.options.host?.kind === "mobile" && !this.connectivity.signInRequired(accountId)) this.unwatch.set(accountId, this.quickChecks.register(accountId));
     }, () => {}); // a provider that can't be made: the pass reports it (plan 263, code review round 2 #1)
   }
 
@@ -3572,6 +3668,10 @@ export class BackendCore {
       const pass = this.evictions.pass();
       let observation: FlagObservation | null = null;
       const before = await this.store.accounts.get(accountId);
+      const assist = before?.kind === "imap" && before.syncState.lastSyncAt != null && (this.options.host?.kind ?? "desktop") === "desktop"
+        ? this.devices.mailAccess() : null;
+      let assisted = false;
+      const interested = assist && before && assist.engine.requestedMail(before);
       if (!this.current(life)) return;
       const checkCurrent = () => {
         captureRetry?.check();
@@ -3615,7 +3715,11 @@ export class BackendCore {
             newMail = true;
             await this.forwardHomes.beforeIngest(accountId);
           }
-          await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          const { inserted } = await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          if (o?.live && inserted.length && this.mailGrant) this.mailGrant.inserted = true;
+          if (interested && !assisted && before && o?.live && inserted.length && this.current(life) && this.devices.records() === assist.engine) {
+            assisted = await assistedArrival(assist, this.store, before, inserted, this.abort.signal, this.now()).catch(() => false);
+          }
           if (messages.some((m) => m.ternoJoin)) this.joinMessagesSeen?.(accountId);
         },
         // the account's own window, else the general one
@@ -3787,6 +3891,7 @@ export class BackendCore {
         else await statusRun.end({ ...(firstChunk ? { status: "syncing" as const } : { status: "idle" as const, lastSyncAt: this.now() }), lastError: null, lastErrorI18n: null, connection: null, progress: kept });
         traced.say("ok");
         if (!firstChunk) this.mailHere(accountId);
+        if (!o.quick && caughtUp && !o.signal?.aborted) this.mailGrant?.checked.add(accountId);
         // the card hears the end too (a sync done: nothing left to show)
         // (only an account that showed some: a regular poll sends nothing)
         if (progress !== null || before?.syncState.progress) this.server.emit("syncProgress", { accountId, progress: kept });

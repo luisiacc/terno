@@ -148,6 +148,7 @@ export interface PhoneAttention {
   sweepThreads(threadIds: readonly number[]): Promise<void>;
   /** codes past their end go (the desktop removes them on a timer, which a suspended phone can't keep) */
   sweepCodes(): Promise<void>;
+  sweepReminders(current: ReadonlySet<number>): Promise<void>;
   /** the sample mail opened, or notifications were turned off: nothing of yours stays, and the badge goes */
   clear(): Promise<void>;
 }
@@ -214,8 +215,8 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
   };
 
   /** the delivered notifications `pick` chooses, taken away */
-  const sweep = async (pick: (thread: string, data: NoticeData | null) => boolean) => {
-    const ids = (await port.delivered()).filter((d) => pick(d.thread, parseNoticeData(d.data))).map((d) => d.id);
+  const sweep = async (pick: (thread: string, data: NoticeData | null, id: string) => boolean) => {
+    const ids = (await port.delivered()).filter((d) => pick(d.thread, parseNoticeData(d.data), d.id)).map((d) => d.id);
     if (ids.length) port.remove(ids);
   };
 
@@ -288,6 +289,14 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
     sweepThreads(threadIds) {
       const ids = new Set(threadIds);
       return sweep((thread, data) => (data?.threadId !== undefined && ids.has(data.threadId)) || [...ids].some((id) => thread === `thread-${id}`)).catch(failed("sweep"));
+    },
+
+    async sweepReminders(current) {
+      const obsolete = (_thread: string, data: NoticeData | null, id: string) =>
+        id.startsWith("reminder-") && (data?.threadId === undefined ? current.size === 0 : !current.has(data.threadId));
+      await posting;
+      for (const [id, notice] of unposted) if (obsolete(notice.thread, parseNoticeData(notice.data), id)) unposted.delete(id);
+      await sweep(obsolete).catch(failed("sweep"));
     },
 
     sweepCodes() {

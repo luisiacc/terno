@@ -19,6 +19,7 @@ import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
 import { attachToDraft } from "../lib/attach";
 import { DictationSession, spaced } from "../lib/dictation";
+import { useSendSound } from "../lib/use-send-sound";
 import { useBoot } from "../lib/boot";
 import { fromChoices } from "../lib/compose-open";
 import { composer, type ComposerOpen } from "../lib/composer";
@@ -103,6 +104,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
+  const sound = useSendSound();
   const session = open.session;
   const accounts = boot?.accounts ?? [];
   const [f, setF] = useState<DraftFields>(session.fields);
@@ -448,6 +450,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     composer.setBusy(open, true);
     const settings = boot?.settings;
     const out = await sendDraft(client, session, { holdSeconds: settings?.undoSend ? settings.undoSendSeconds : null, signature, ...(later && { later }) });
+    sound(out.kind);
     // held for Undo is an act taken (a tap); sent at once is the outcome itself (plan 399 §5)
     if (out.kind === "held") {
       haptic.act();

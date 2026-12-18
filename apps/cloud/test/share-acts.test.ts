@@ -43,41 +43,67 @@ async function read(m: Mac, messageId: number, text: string): Promise<number> {
 describe("plan 320 §6: the person's acts on AI rows between two Macs against the real Worker", () => {
   it("Done on one Mac closes the other's row, worded differently there; an act waits for the other's reader and lands then", async () => {
     const address = email("acts");
-    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, acts: true });
-    const N = await cloudMac(h, { email: address, name: "Laptop", store: "idb", acts: true });
+    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, acts: true, live: true });
+    let focused = true;
+    const N = await cloudMac(h, { email: address, name: "Phone", store: "sqlite", acts: true, live: true, inFront: () => focused });
     await O.stepUp();
     await pair(O, N);
 
     const [o1, n1] = [await bill(O, "B1"), await bill(N, "B1")];
     const oi = await read(O, o1, "Pay the water bill");
     const ni = await read(N, n1, "Pay water bill by the 15th");
+    // Both stay open. No new mail, focus, manual pull or wake on either side.
+    await N.devices.records()!.settled();
     await O.acts.act(oi, "done");
     await vi.waitFor(async () => {
-      O.devices.wake();
-      N.devices.wake();
       expect(await N.store.dated.get(ni)).toMatchObject({ state: "done", closedReason: "user" });
     }, SLOW);
 
-    // Later on the laptop for a bill its reader hasn't read yet: the act waits there
+    // Later on the phone for a bill the other reader hasn't read yet: the act waits there
     const [o2, n2] = [await bill(O, "B2"), await bill(N, "B2")];
     const later = Date.now() + 2 * DAY;
     const ni2 = await read(N, n2, "Pay the water bill");
     await N.acts.act(ni2, "later", later);
     await vi.waitFor(async () => {
-      N.devices.wake();
-      O.devices.wake();
       expect((await O.store.syncRecords.waiting(O.accountId, ["B2"])).length).toBe(1);
     }, SLOW);
     const oi2 = await read(O, o2, "Pay the water bill");
     expect(await O.store.dated.get(oi2)).toMatchObject({ state: "open", deferredUntil: later });
+    // A Wi-Fi to cellular handoff replaces a socket even if the old route never reported a disconnect.
+    const subscriptions = () => N.net.heard.filter((r) => r.route === "live" && r.status === 200).length;
+    const before = subscriptions();
+    N.devices.reconnected();
+    await vi.waitFor(() => expect(subscriptions()).toBe(before + 1), SLOW);
+    // The first live pull is lost. The outstanding change still arrives with no further activity.
+    let lost = false;
+    N.net.lose = (route, at) => {
+      if (route !== "records/pull" || at !== "response" || lost) return false;
+      return (lost = true);
+    };
+    await O.acts.act(oi2, "done");
+    await vi.waitFor(async () => expect(await N.store.dated.get(ni2)).toMatchObject({ state: "done" }), SLOW);
+    expect(lost).toBe(true);
+
+    // No wake from the test. The subscription's opening sequence alone must cover a change in the gap.
+    focused = false;
+    N.devices.updateListener();
+    const [o3, n3] = [await bill(O, "B3"), await bill(N, "B3")];
+    const oi3 = await read(O, o3, "Water");
+    const ni3 = await read(N, n3, "Water");
+    await O.acts.act(oi3, "done");
+    await vi.waitFor(async () => expect(await O.store.syncRecords.outbox.count(O.accountId)).toBe(0), SLOW);
+    expect((await N.store.dated.get(ni3))?.state).toBe("open");
+    focused = true;
+    N.devices.updateListener();
+    await vi.waitFor(async () => expect((await N.store.dated.get(ni3))?.state).toBe("done"), SLOW);
     // what was applied from the other Mac was never pushed back
     for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
   }, 60_000);
 
   it("plan 420: what one Mac finished while nothing recorded it goes up with its next run, and the other Mac shows it finished", async () => {
     const address = email("past");
-    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, acts: true });
-    const N = await cloudMac(h, { email: address, name: "Phone", store: "idb", acts: true });
+    const O = await cloudMac(h, { email: address, name: "Studio", store: "sqlite", first: true, acts: true, live: true });
+    const N = await cloudMac(h, { email: address, name: "Phone", store: "idb", acts: true, live: true });
     await O.stepUp();
     await pair(O, N);
     const [o1, n1] = [await bill(O, "P1"), await bill(N, "P1")];
@@ -92,8 +118,6 @@ describe("plan 320 §6: the person's acts on AI rows between two Macs against th
     await O2.devices.start();
     const ni = await read(N, n1, "Pay water bill by the 15th");
     await vi.waitFor(async () => {
-      O2.devices.wake();
-      N.devices.wake();
       expect(await N.store.dated.get(ni)).toMatchObject({ state: "done", closedReason: "user" });
     }, SLOW);
     for (const m of [O, N]) await vi.waitFor(async () => expect(await m.store.syncRecords.outbox.count(m.accountId)).toBe(0), SLOW);
