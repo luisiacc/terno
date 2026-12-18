@@ -7,10 +7,11 @@ import {
   ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
 import { ExternalLink, Eye, Layers } from "@terno/ui/icons";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { replayMenu } from "~/lib/menu-origin";
 import { openLink } from "~/lib/open-link";
-import { setApp } from "~/state/app";
+import { spaceKey } from "~/lib/spaces";
+import { setApp, useApp } from "~/state/app";
 import { calendarPaint } from "./calendar-colors";
 import type { DisplayCalendar } from "./calendar-groups";
 import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
@@ -18,18 +19,43 @@ import { sharingLink } from "./sharing-link";
 
 const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id]") : null;
 
+// Base UI moves one menu item at a time. Inside the palette, follow the six visible columns.
+function moveInPalette(e: KeyboardEvent<HTMLElement>) {
+  if (e.altKey || e.ctrlKey || e.metaKey || !(e.target instanceof HTMLElement)) return;
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[e.key];
+  if (!step) return;
+  const colors = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitemradio]"));
+  const i = colors.indexOf(e.target);
+  if (i < 0) return;
+  const actions = e.currentTarget.closest("[role=menu]")!.querySelectorAll<HTMLElement>("[role=menuitem]");
+  const next = colors[i + step] ?? actions[step < 0 ? actions.length - 1 : 0];
+  e.preventDefault();
+  e.stopPropagation();
+  next?.focus();
+}
+
 export function CalendarMenu({ calendars, accounts, children }: {
   calendars: readonly DisplayCalendar[]; accounts: readonly Account[]; children: ReactNode;
 }) {
   const [id, setId] = useState<number | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const target = id === null ? undefined : calendars.find((c) => c.id === id);
-  const sharing = target?.sharing && sharingLink(target.sharing, accounts.find((a) => a.id === target.accountId)?.email);
+  const account = target?.sharing && accounts.find((a) => a.id === target.accountId);
+  const sharing = target?.sharing && account && !account.syncState.authRequired && sharingLink(target.sharing, account.email);
   useEffect(() => {
-    if (!target) return;
+    if (!target) {
+      if (id !== null) setId(null);
+      return;
+    }
     setApp({ menuOpen: true });
-    return () => setApp({ menuOpen: false });
-  }, [target]);
+    const unsubscribe = useApp.subscribe((s, prev) => {
+      if (s.spaceId !== prev.spaceId || spaceKey(s) !== spaceKey(prev)) setId(null);
+    });
+    return () => {
+      unsubscribe();
+      setApp({ menuOpen: false });
+    };
+  }, [id, target]);
 
   return (
     <ContextMenu open={!!target} onOpenChange={(open, details) => {
@@ -63,7 +89,7 @@ export function CalendarMenu({ calendars, accounts, children }: {
             <ExternalLink />{target.source === "google" ? t("calendar.sharingGoogle") : t("calendar.sharingOutlook")}
           </ContextMenuItem>}
           <ContextMenuSeparator />
-          <ContextMenuRadioGroup className="grid grid-cols-6 place-items-center gap-y-1 px-1 pb-1" aria-label={t("settings.color")}
+          <ContextMenuRadioGroup className="grid grid-cols-6 place-items-center gap-y-1 px-1 pb-1" aria-label={t("settings.color")} onKeyDownCapture={moveInPalette}
             value={calendarColor(target, accounts)} onValueChange={(color) => updateCalendar(target.id, { color })}>
             {CALENDAR_COLORS.map((color) => {
               const label = t(`settings.color.${color}`);

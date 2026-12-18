@@ -36,12 +36,19 @@ it("keeps duplicate sibling names distinct even with the localized primary label
   expect(rows[3]!.label).toBe("Projects (2) · Studio");
 });
 
+it("preserves automatic sibling colors across manual overrides", () => {
+  const rows = [main, { ...main, id: 12, primary: false }, { ...main, id: 13, primary: false }];
+  const colors = (index: number) => presentCalendars(rows.map((c, i) => i === index ? { ...c, color: "cobalt" } : c), [account]).map((c) => c.color);
+  expect(colors(0).slice(1)).toEqual(colors(-1).slice(1));
+  expect(colors(1)[2]).toBe(colors(-1)[2]);
+});
+
 it("keeps all 24 calendar colors distinct without changing the automatic colors of siblings", () => {
   expect(new Set(CALENDAR_COLORS).size).toBe(24);
   for (const color of CALENDAR_COLORS) {
     const [first, second] = presentCalendars([{ ...main, color }, { ...main, id: 12, primary: false }], [account]);
     expect(calendarColor(first, [])).toBe(color);
-    expect(second!.color).not.toBe(color);
+    expect(second!.color).toBe("brown");
   }
   expect(calendarColor({ ...main, color: "unrecognized" }, [])).toBe("slate");
 });

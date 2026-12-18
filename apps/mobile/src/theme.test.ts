@@ -1,8 +1,9 @@
+import { CALENDAR_COLORS } from "@terno/client/calendar/colors";
 import { contrast } from "@terno/core/color";
 import { expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, useColorScheme: () => "light" }));
-const { palettes } = await import("./theme");
+const { calendarMark, palettes } = await import("./theme");
 
 it("plan 428: a search's mark holds the ink at AA, and the row's own tones stay apart from it, in both modes", () => {
   for (const p of Object.values(palettes)) {
@@ -29,4 +30,10 @@ it("plan 454: a card holds the row's every tone at AA, pressed too, stands off i
 
 it("plan 455: every swipe's fill, Star's among them, holds its white word at AA in both modes", () => {
   for (const p of Object.values(palettes)) for (const fill of Object.values(p.swipe)) expect(contrast("#ffffff", fill)).toBeGreaterThanOrEqual(4.5);
+});
+
+it("keeps the 24 calendar colors distinct in each phone palette", () => {
+  for (const p of Object.values(palettes)) {
+    expect(new Set(CALENDAR_COLORS.map((color) => calendarMark(p, color))).size).toBe(24);
+  }
 });
