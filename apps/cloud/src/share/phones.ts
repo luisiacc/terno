@@ -6,7 +6,7 @@ import type { Ctx } from "../context";
 import { choosePro } from "../eligibility";
 import type { Env } from "../env";
 import { json, readJson, Refusal } from "../http";
-import { DAY, epochOf, isMember, type Core } from "./core";
+import { DAY, epochOf, isMember, multipleDevices, type Core } from "./core";
 import { shareObject, shareSession } from "./routes";
 
 export async function phone(c: Ctx) {
@@ -51,6 +51,7 @@ export class Phones {
     if ("target" in body) {
       if (!body.target) sql.exec("DELETE FROM phones WHERE install = ?", install);
       else {
+        if (!multipleDevices(this.core)) return null;
         const { token, sandbox } = body.target;
         const expires = this.core.now() + 30 * DAY;
         this.core.storage.transactionSync(() => {
@@ -87,7 +88,7 @@ export class Phones {
 
   mailbox(install: string, session: string, holds?: string[], ack?: string[]) {
     const { sql } = this.core;
-    if (!isMember(this.core, install)) return null;
+    if (!isMember(this.core, install) || !multipleDevices(this.core)) return null;
     const row = sql.exec<{ mail: string; hint: string | null; epoch: number }>(
       "SELECT mail,hint,epoch FROM phones WHERE install=? AND session=? AND expires>?", install, session, this.core.now(),
     ).toArray()[0];
@@ -114,7 +115,7 @@ export class Phones {
 
   mail(epoch: number, holds: string, events: string[], writer?: string) {
     const { sql } = this.core;
-    if (epoch !== epochOf(this.core) || (writer && !isMember(this.core, writer))) return false;
+    if (epoch !== epochOf(this.core) || !multipleDevices(this.core) || (writer && !isMember(this.core, writer))) return false;
     const now = this.core.now();
     if (!writer) {
       const fresh = sql.exec("INSERT OR IGNORE INTO mail_events SELECT value,? FROM json_each(?)", now, JSON.stringify(events));
@@ -136,6 +137,10 @@ export class Phones {
   async drain() {
     const { sql } = this.core;
     const now = this.core.now();
+    if (!multipleDevices(this.core)) {
+      sql.exec("DELETE FROM phones");
+      return;
+    }
     sql.exec("DELETE FROM phones WHERE expires <= ?", now);
     const rows = sql.exec<Destination>(`UPDATE phones SET next = ?1, due = NULL, attempts = attempts + 1
       WHERE install IN (SELECT install FROM phones WHERE due <= ?2 ORDER BY due LIMIT 6) RETURNING *`, now + spacing, now).toArray();
@@ -164,7 +169,7 @@ export class Phones {
 
   private async send(row: Destination, eligible: boolean) {
     const { sql } = this.core;
-    const current = () => !this.wiped() && row.epoch === epochOf(this.core) && isMember(this.core, row.install) && !!sql.exec(
+    const current = () => !this.wiped() && row.epoch === epochOf(this.core) && isMember(this.core, row.install) && multipleDevices(this.core) && !!sql.exec(
       "SELECT 1 FROM phones WHERE install = ? AND generation = ? AND expires > ?", row.install, row.generation, this.core.now(),
     ).toArray().length;
     try {

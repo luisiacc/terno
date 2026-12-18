@@ -66,3 +66,11 @@ it("admits only members with a fresh ticket from a live session and disconnects 
   await vi.waitFor(() => expect(heard.at(-1)).toBe(""));
   expect(socket.readyState).toBeGreaterThanOrEqual(WebSocket.CLOSING);
 });
+
+it("signals the remaining member when a peer unpairs without a mail subscription", async () => {
+  const { O, N } = await shared(h, "live-unpair");
+  const { heard } = await connect(await ticket(N));
+  await vi.waitFor(() => expect(heard).toHaveLength(1));
+  expect((await h.post("/v1/auth/signout", { unpair: true }, O.auth)).status).toBe(200);
+  await vi.waitFor(() => expect(Number(heard[1])).toBe(Number(heard[0]) + 1));
+});

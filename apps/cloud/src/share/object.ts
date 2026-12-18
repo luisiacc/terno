@@ -129,6 +129,11 @@ export class AccountShare extends DurableObject<Env> implements Core {
     return state;
   }
 
+  membershipChanged() {
+    // Reuse the foreground sequence. Never schedule a silent push to announce membership.
+    if (this.ctx.getWebSockets().length) this.mailChanged("");
+  }
+
   private mailChanged(writer: string, renew = false) {
     const seq = this.meta.num("seq") + 1;
     this.meta.set("seq", seq);
@@ -144,7 +149,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
       .toArray().flatMap((p) => JSON.parse(p.mail) as string[]));
     await this.ctx.blockConcurrencyWhile(async () => {
       await this.env.DB.prepare(`UPDATE mail_leases SET expires=0,renew=2,owner=NULL
-        WHERE account_id=? AND expires>0 AND renew!=2 AND (epoch!=? OR holds NOT IN (SELECT value FROM json_each(?)))`)
+        WHERE account_id=? AND (expires>0 OR owner IS NOT NULL) AND renew!=2 AND (epoch!=? OR holds NOT IN (SELECT value FROM json_each(?)))`)
         .bind(account, epochOf(this), JSON.stringify([...live])).run();
       if (!live.size) this.meta.del("mail_account");
       this.mailChanged("");

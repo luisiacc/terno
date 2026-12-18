@@ -1,5 +1,8 @@
 import { GOOGLE_WAKE_PATH, mailWakeRequest, type MailWakeResponse } from "@terno/cloud-protocol";
 import { z } from "zod";
+import { sandboxTaken } from "../apple/state";
+import type { SubscriptionRow } from "../billing";
+import { choosePro } from "../eligibility";
 import type { Ctx } from "../context";
 import { randomToken, sha256 } from "../crypto";
 import type { Env } from "../env";
@@ -83,12 +86,36 @@ export async function mailWakes(c: Ctx) {
   const current = lease ?? await db.prepare("SELECT * FROM mail_leases WHERE account_id=? AND epoch=? AND holds=?")
     .bind(s.accountId, epoch, body.holds).first<Lease>();
   if (!current || current.kind !== body.kind) throw denied();
-  if (lease && body.kind === "gmail" && lease.expires <= c.now) await provision(c.env, lease.route);
+  if (lease) {
+    // A peer can leave between the first membership check and D1 awarding this claim.
+    const check = async () => {
+      const live = await object.mailbox(s.accountId, s.installId, s.tokenHash);
+      if (live?.epoch === epoch && live.holds.includes(body.holds)) return;
+      await db.prepare("UPDATE mail_leases SET renew=2,expires=0,owner=NULL WHERE route=? AND owner=? AND busy_until=?")
+        .bind(lease.route, s.installId, lease.busy_until).run();
+      throw denied();
+    };
+    await check();
+    if (body.kind === "gmail" && lease.expires <= c.now) {
+      await provision(c.env, lease.route);
+      await check();
+    }
+  }
   return ok({ lease: {
     route: current.route, claimed: !!lease, expires: !lease && current.renew ? 0 : current.expires,
     subscription: current.expires > c.now ? current.subscription : null,
     ...(body.kind === "gmail" && { topic: resources(c.env, current.route).topic }),
   } });
+}
+
+/** Provider callbacks have no Terno session. Check the batch before waking any account object. */
+async function activeLeases(c: Ctx, rows: Lease[]) {
+  if (!rows.length) return [];
+  const accounts = [...new Set(rows.map((r) => r.account_id))];
+  const subs = await c.env.DB.prepare("SELECT * FROM subscriptions WHERE account_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(accounts)).all<SubscriptionRow>();
+  const active = new Set(accounts.filter((id) => choosePro(subs.results.filter((s) => s.account_id === id), c.now, { sandbox: sandboxTaken(c.env) })));
+  return rows.filter((r) => active.has(r.account_id));
 }
 
 const googleBody = z.object({
@@ -103,7 +130,7 @@ export async function gmail(c: Ctx) {
   if (!match || body.subscription !== resources(c.env, match[1]!).subscription) throw denied();
   const row = await c.env.DB.prepare("SELECT * FROM mail_leases WHERE route=? AND kind='gmail' AND renew!=2 AND expires>?")
     .bind(match[1], c.now).first<Lease>();
-  if (row) await shareObject(c.env, row.account_id).mail(row.epoch, row.holds, [await sha256(row.route + ":" + body.message.messageId)]);
+  if (row && (await activeLeases(c, [row])).length) await shareObject(c.env, row.account_id).mail(row.epoch, row.holds, [await sha256(row.route + ":" + body.message.messageId)]);
   return new Response(null, { status: 204 });
 }
 
@@ -132,7 +159,8 @@ export async function graph(c: Ctx) {
   if (groups.size) {
     const result = await c.env.DB.prepare(`SELECT * FROM mail_leases WHERE kind='outlook' AND renew!=2 AND expires>?
       AND route IN (SELECT value FROM json_each(?))`).bind(c.now, JSON.stringify([...groups.keys()])).all<Lease>();
-    for (let i = 0; i < result.results.length; i += 6) await Promise.all(result.results.slice(i, i + 6).map(async (row) => {
+    const live = await activeLeases(c, result.results);
+    for (let i = 0; i < live.length; i += 6) await Promise.all(live.slice(i, i + 6).map(async (row) => {
       const events = groups.get(row.route)!.filter((e) => e.subscriptionId === row.subscription);
       const removed = events.some((e) => e.lifecycleEvent === "subscriptionRemoved");
       const renew = removed || events.some((e) => e.lifecycleEvent === "reauthorizationRequired");

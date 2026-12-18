@@ -354,6 +354,7 @@ export const recordsPullResponse = shareMeta.and(
   z.object({
     records: z.array(z.object(recordShape)).max(PULL_PAGE_RECORDS),
     cursors: z.array(z.object(cursorShape)).max(PULL_MAX_HOLDS),
+    pushEligible: z.boolean().optional(),
     listening: z.array(b32).max(PULL_MAX_HOLDS).optional(),
     renewMail: z.number().int().positive().optional(),
     more: z.boolean(),

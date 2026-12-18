@@ -10,6 +10,7 @@ export interface ShareCall {
   installId: string;
   /** a sign-in code verified for this session in the last STEP_UP_MS (`step-up/verify`) */
   stepUp: boolean;
+  pro?: boolean;
   /**
    * §4.7 item 2: the session was minted by a sign-in in the last STEP_UP_MS. It counts as step-up for joining only
    * (`join/ask`, the bootstrap): never for what replaces or removes (the simulation's finding: a session stolen in its
@@ -122,6 +123,7 @@ export interface Core {
   now(): number;
   /** one alarm, armed while something can expire (§3.3) */
   armAlarm(delay?: number): void;
+  membershipChanged(): void;
   recordsChanged(writer: string, seq: number): void;
   readonly answers: Waiters<{ ct: string }>;
   readonly pairs: Waiters<true>;
@@ -161,6 +163,11 @@ export function shareMeta(core: Core): ShareMeta {
 export const ok = (core: Core, extra: object = {}): ShareReply => ({ status: 200, body: { ...shareMeta(core), ...extra } });
 
 /** a device of the current epoch */
+/** The requester is checked separately. Only devices admitted to this epoch count. */
+export function multipleDevices(core: Core): boolean {
+  return core.sql.exec("SELECT 1 FROM devices WHERE epoch=? LIMIT 1 OFFSET 1", epochOf(core)).toArray().length > 0;
+}
+
 export function isMember(core: Core, installId: string): boolean {
   if (!initialized(core)) return false;
   const row = core.sql.exec<{ epoch: number }>("SELECT epoch FROM devices WHERE install_id = ?", installId).toArray()[0];

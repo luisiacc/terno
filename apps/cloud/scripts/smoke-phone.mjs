@@ -47,6 +47,15 @@ try {
   const { joinId, proof } = await askJoin(N);
   await O.share("bootstrap", { joinId, proof, verifyKey: toBase64Url(keys.verifyKey) }, { keys });
   await N.share("join/cancel", { joinId });
+  const register = { epoch: 1, target: { token: "0".repeat(64), sandbox: true } };
+  const ineligible = async (device) => {
+    const read = await device.share("records/pull", { kinds: ["act"], cursors: [{ holds: "", after: 0 }] });
+    if (read.body.pushEligible !== false) throw new Error("Expected push to be disabled");
+    try { await device.share("phone", register); }
+    catch (error) { if (/phone HTTP 403 /.test(error.message)) return; throw error; }
+    throw new Error("Ineligible push registration accepted");
+  };
+  await ineligible(O);
   const pairingId = pid();
   await O.share("pair/open", { epoch: 1, pairingId, nO: nonce() }, { keys });
   await N.share("pair/join", { nN: nonce() });
@@ -54,7 +63,7 @@ try {
   await O.share("pair/commit", { epoch: 1, pairingId, installN: N.id, sealed: rand(80) }, { keys });
   console.log("Synthetic staging members paired");
   const phone = async (input) => (await N.share("phone", input)).body;
-  const registered = await phone({ epoch: 1, target: { token: "0".repeat(64), sandbox: true } });
+  const registered = await phone(register);
   if (!registered.registered || registered.delivered) throw new Error("Expected a fresh destination");
   const row = record({ kind: "act", by: O.id });
   const ad = { epoch: 1, kind: row.kind, id: fromBase64Url(row.id), hlc: row.hlc, holds: row.holds };
@@ -68,7 +77,7 @@ try {
   }
   console.log("Staging receipt after signed decision in", Date.now() - started, "ms");
   const page = (await N.share("records/pull", { kinds: ["act"], cursors: [{ holds: "", after: 0 }] })).body;
-  if (page.records.length !== 1 || page.records[0].id !== row.id ||
+  if (!page.pushEligible || page.records.length !== 1 || page.records[0].id !== row.id ||
       !Buffer.from(body).equals(await openRecord(keys.kSeal, ad, fromBase64Url(page.records[0].ct)))) throw new Error("Decision round trip failed");
   const graph = rand(), imap = rand();
   const wake = async (input) => (await N.share("mail-wakes", input)).body;
@@ -100,6 +109,9 @@ try {
   console.log("Verified Graph handshake, routing, foreground and background reauthorization, duplicate and invalid callbacks, desktop-assisted Inbox hint, acknowledgement and unsigned Pub/Sub rejection");
   if ((await phone({ epoch: 1, target: null })).registered) throw new Error("Withdrawal failed");
   console.log("Decrypted decision and withdrew destination");
+  sql(`UPDATE subscriptions SET suspended_at=${Date.now()} WHERE id='${grant}' AND account_id=${account}`);
+  await ineligible(N);
+  console.log("Rejected single-device and suspended Pro registrations");
 } finally {
   // The normal share cron wipes the expired fixture object. No permission to use either session remains.
   sql(`DELETE FROM subscriptions WHERE id = '${grant}' AND account_id = ${account};

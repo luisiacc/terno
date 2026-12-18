@@ -189,7 +189,7 @@ export async function share(c: Ctx, route: ShareRoute): Promise<Response> {
     // the last use under Pro, at most daily; records are kept 180 days past it
     c.exec.waitUntil(db.prepare("UPDATE share_objects SET pro_seen_at = ? WHERE account_id = ?").bind(c.now, s.accountId).run());
   }
-  const call: ShareCall = { route, installId: s.installId, stepUp: s.stepUp, fresh: s.fresh, body, ...(SIGNED.has(route) ? { raw, sig: c.req.headers.get(SHARE_SIG_HEADER) } : {}), ...(knockUntil ? { knockUntil } : {}) };
+  const call: ShareCall = { route, pro: s.pro, installId: s.installId, stepUp: s.stepUp, fresh: s.fresh, body, ...(SIGNED.has(route) ? { raw, sig: c.req.headers.get(SHARE_SIG_HEADER) } : {}), ...(knockUntil ? { knockUntil } : {}) };
   const reply = (await shareObject(c.env, s.accountId).call(call)) as ShareReply;
   // Remove another device also ends that install's sessions of this account and their AI credentials
   if (route === "devices/remove" && reply.status === 200) await endSessions(db, s.accountId, { installId: (body as { installId: string }).installId });

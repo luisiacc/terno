@@ -330,6 +330,7 @@ export function admit(core: Core, installId: string, epoch: number, now: number)
     now,
   );
   noteAdded(core, installId, now);
+  core.membershipChanged();
   // its other joins have nothing left to do (G9)
   for (const { id } of core.sql.exec<{ id: string }>("SELECT id FROM joins WHERE install_id = ?", installId).toArray()) core.joinWaiters.wake(id, null);
   core.sql.exec("DELETE FROM joins WHERE install_id = ?", installId);
