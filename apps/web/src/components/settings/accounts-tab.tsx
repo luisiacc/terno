@@ -434,11 +434,11 @@ function RowSignIn({ account }: { account: Account }) {
 export function AccountTitle({ account }: { account: Account }) {
   return (
     <div className="flex min-w-0 items-center gap-3 pr-9">
-      <Button variant="link" className="shrink-0 text-lg font-semibold tracking-tight" data-testid="accounts-back" onClick={() => openSettings("accounts")}>
+      <Button variant="link-secondary" className="shrink-0 text-lg font-medium tracking-tight text-muted-foreground underline decoration-current/40 hover:text-foreground hover:decoration-current" data-testid="accounts-back" onClick={() => openSettings("accounts")}>
         {t("settings.tab.accounts")}
       </Button>
       <span aria-hidden className="hairline-l h-4 shrink-0" />
-      <h2 data-testid="settings-title" className="flex min-w-0 items-center gap-2" title={`${account.displayName} · ${account.email}`}>
+      <h2 data-testid="settings-title" className="flex min-w-0 flex-1 items-center gap-2" title={`${account.displayName} · ${account.email}`}>
         <AccountMark color={account.color} />
         <span className="truncate text-lg font-semibold tracking-tight">{account.displayName}</span>
         {account.displayName !== account.email && <span className="max-w-[55%] shrink-0 truncate text-sm text-muted-foreground">{account.email}</span>}
@@ -452,7 +452,7 @@ function AccountItem({ account }: { account: Account }) {
   const attention = !needsSignIn(account) && (account.syncState.status === "error" || account.syncState.status === "offline");
   return (
     <div data-testid="settings-account" data-account-id={account.id}>
-      <Button variant="ghost" className="-mx-2 h-auto w-[calc(100%+1rem)] justify-start gap-2.5 rounded-md px-2 py-2.5 text-left font-normal [contain:inline-size]" data-testid="account-toggle" onClick={() => openSettings("accounts", account.id)}>
+      <Button variant="ghost" className="-mx-2 h-auto w-[calc(100%+1rem)] justify-start gap-2.5 rounded-md border-0 px-2 py-2.5 text-left font-normal [contain:inline-size]" data-testid="account-toggle" onClick={() => openSettings("accounts", account.id)}>
         <AccountMark color={account.color} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">

@@ -161,7 +161,7 @@ test("General and Appearance edit, persist and take effect; the sidebar's rows; 
     const images = page.getByTestId("messages-group").getByRole("switch", { name: "Always load remote images" });
     await images.click();
     await expect(images).toBeChecked();
-    await show(page, "accounts");
+    await page.getByTestId("tab-accounts").click();
     const days = page.getByLabel("Sync window for all accounts");
     await days.fill("3");
     await days.press("Enter");
@@ -235,6 +235,7 @@ test("account pages keep the selected identity in view and return to the account
   await expect(page.getByTestId("settings-add-account")).toHaveCount(0);
   await expect(title).toContainText(first!.email);
   await expect(title).toContainText(first!.displayName);
+  expect(await title.getByText(first!.email).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await shots("detail");
   await page.getByTestId("account-remove").scrollIntoViewIfNeeded();
   await expect(title).toBeInViewport();
