@@ -21,3 +21,29 @@ Test signing configuration, identity choice and entitlement checks, local Releas
 ## Revisions after the Codex review
 
 Select an installed App Store profile by application, team, capability, expiry and matching distribution certificate before prebuild. Use its UUID and certificate for archive and manual export. Probe that exact identity. Set the four signing settings only on Terno Release and restore the file in a finally block. Keep the generated development entitlement for everyday builds and require production on distribution artifacts. Add an explicit --export-only command that takes no API key and keeps the signed IPA for inspection. Verify the actual signed callback reaches a synthetic phone record, beyond the HTTP response.
+
+## Provisioning and operations
+
+On 2026-12-17, enabled Push Notifications on the existing dev.terno.mobile App ID. Apple lists two keys limited to this topic, one sandbox and one production. Both passed local signature verification. Keep these keys separate from the App Store Connect API key and outside the checkout. Sandbox is configured on staging. TestFlight uses Apple's production environment. Its provider key is stored privately on the release Mac, with no production Worker change.
+
+The App Store Connect profile Terno App Store Push expires 2027-12-11. Renew it with the correct Apple Distribution certificate and the same name in Apple's developer portal. Install the profile in Xcode on the release Mac. The script uses the current Xcode profile directory and chooses the matching unexpired profile with the latest expiry. The matching private identity must be in the keychain. A development build on a physical iPhone still needs development provisioning.
+
+To verify a local package from a clean checkout, run `pnpm --filter @terno/mobile testflight --export-only`. It signs the archive and IPA, checks the profile and production push entitlement on both, and keeps the output for inspection. Omitting the flag runs the existing internal TestFlight upload and requires App Store Connect credentials. Do not use the upload command to test provisioning.
+
+The staging Google project is the one issuing Terno's Gmail OAuth client. The Pub/Sub service agent can mint tokens for the dedicated push identity. The relay has two custom roles with six Pub/Sub permissions in total, and can act as that push identity. Ordinary Pub/Sub topics do not supply resource names to Google IAM conditions. A prefix condition denied the publisher policy update on the first staging run. The roles therefore apply project-wide. There were no pre-existing topics or subscriptions. Revisit isolation before putting other workloads into this project. These credentials grant no mailbox access.
+
+For another staging deploy on the release Mac, use a subshell to scope the staging configuration to that command.
+
+```sh
+( . "$HOME/.config/terno/push/staging/env.sh" && pnpm --filter @terno/cloud deploy:staging )
+```
+
+On staging version e3bf8bbc-cc06-490e-b3db-946f5b43579e a synthetic paired account received the signed decision at the reserved staging sink in 1381 ms. The relay created an actual Google topic, set the Gmail publisher, and configured the subscription with the staging callback as its exact OIDC audience. A synthetic publish through Google reached the matching paired phone's pending hints in 3010 ms including polling and the command overhead. The peer acknowledged the hint, decrypted the decision and withdrew its destination. The test removed Google resources, grants and sessions. A separate service account check created and deleted a disposable topic and subscription. This verified credentials and callback routing. No live Gmail watch, actual APNs delivery, production deployment or TestFlight upload was tested.
+
+## Revisions after code review
+
+The Codex review found that an export-only build could skip the guard against a key under the generated iOS directory. The guard now covers both modes. Child processes receive a copy of the environment without App Store key variables. The parsed CLI option drives both the export plist and the arguments so a local export does not request upload or include authentication flags. Tests cover malformed options, the cleaned environment, the protected path, certificate and profile mismatches, restoration on failure, and both destinations.
+
+## Signed export verification
+
+Xcode 27.2 archived Terno in Release for generic iOS with the installed profile and no development device. The first post-archive check failed because codesign printed a human-readable summary. Request XML explicitly and reject empty output. Reused the successful archive to exercise the corrected signature check and local export steps. Xcode logged an unavailable App Store Connect configuration lookup with no account, then successfully exported the IPA locally. Both signatures, embedded profile identifiers, team, bundle and production push entitlements passed. The generated project was restored. All 19 focused tests passed, along with lint and the mobile typecheck.
