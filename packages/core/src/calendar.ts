@@ -107,6 +107,7 @@ export interface CalendarEventView {
   title: string;
   location: string | null;
   notes: string | null;
+  meetingUrl?: string | null;
   start: CalendarTime;
   end: CalendarTime;
   allDay: boolean;
@@ -159,6 +160,7 @@ export interface CalendarEventDraft {
   title: string;
   location?: string | null;
   notes?: string | null;
+  meetingUrl?: string | null;
   start: CalendarTime;
   end: CalendarTime;
   allDay: boolean;

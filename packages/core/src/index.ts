@@ -26,6 +26,7 @@ export * from "./ics";
 export * from "./itip";
 export * from "./invitations";
 export * from "./calendar";
+export * from "./meeting-link";
 export * from "./part-of-day";
 export * from "./time-phrase";
 export * from "./dated-days";

@@ -3,6 +3,7 @@
 // anyone; Send invitations is its own act (§5, Codex's revision 1). This module is pure: what the guests' state is, and
 // the iTIP messages (RFC 5546 REQUEST and CANCEL) a send carries. The service writes and queues them.
 
+import { descriptionOf } from "./meeting";
 import type { Attendee, AttendeeAnswer, CalendarEvent } from "@terno/calendar/model";
 import { escapeText, writeIcal } from "@terno/calendar/ical-write";
 import { CALENDAR_GUESTS_MAX, CALENDAR_TITLE_MAX, fold, icsStamp, invitationFingerprint, propLine, type CalendarAnswer, type CalendarGuest, type CalendarInviteState } from "@terno/core";
@@ -180,7 +181,7 @@ const canonical = (v: unknown): unknown =>
 export function invitePrint(family: readonly EventRecord[]): string {
   const rows = [...family]
     .sort((a, b) => (a.recurrenceId < b.recurrenceId ? -1 : a.recurrenceId > b.recurrenceId ? 1 : 0))
-    .map((e) => ({ r: e.recurrenceId, s: e.start, e: e.end, a: e.allDay, rule: e.rrule, x: e.detail.exdates ?? null, d: e.detail.rdates ?? null, t: e.title, l: e.location, n: e.detail.notes ?? null, st: e.status, visibility: e.detail.visibility === "default" ? undefined : e.detail.visibility, optional: guestsOf(e.detail).filter((g) => g.optional).map((g) => g.email).join(",") || undefined }));
+    .map((e) => ({ r: e.recurrenceId, s: e.start, e: e.end, a: e.allDay, rule: e.rrule, x: e.detail.exdates ?? null, d: e.detail.rdates ?? null, t: e.title, l: e.location, n: descriptionOf(e.detail), st: e.status, visibility: e.detail.visibility === "default" ? undefined : e.detail.visibility, optional: guestsOf(e.detail).filter((g) => g.optional).map((g) => g.email).join(",") || undefined }));
   return invitationFingerprint(JSON.stringify(canonical(rows)));
 }
 
