@@ -12,7 +12,7 @@ import { escapeStyleEditor, leaveStyleEditors } from "./settings/writing-style";
 import { AppearanceTab } from "./settings/appearance-tab";
 import { CategoriesTab } from "./settings/categories-tab";
 import { AboutTab } from "./settings/about-tab";
-import { AccountsTab } from "./settings/accounts-tab";
+import { AccountTitle, AccountsTab } from "./settings/accounts-tab";
 import { SpacesTab } from "./settings/spaces-tab";
 import { MyAccountTab } from "./settings/my-account-tab";
 import { AgentsTab } from "./settings/agents-tab";
@@ -21,12 +21,12 @@ import { SnippetsTab } from "./settings/snippets-tab";
 import { SignaturesTab } from "./settings/signatures-tab";
 import { useSignatureEditor } from "~/lib/signatures";
 import { closeSnippetEditor, setDeletedSnippet, useSnippetEditor } from "~/lib/snippet-editor-state";
-import { trackSettingsPane, type PaneState } from "~/lib/settings-place";
+import { openSettings, trackSettingsPane, type PaneState } from "~/lib/settings-place";
 import { GeneralTab } from "./settings/general-tab";
 import { StorageTab } from "./settings/storage-tab";
 import { settingsTabLabel, settingsTabs } from "./settings/tabs";
 import { WhatMattersTab } from "./settings/what-matters-tab";
-import { aiFeaturesAvailable } from "@terno/core";
+import { aiFeaturesAvailable, type Account } from "@terno/core";
 import { DevTab } from "./settings/dev-tab";
 import { endFind } from "./settings/find-open";
 import { SettingsSearch } from "./settings/settings-search";
@@ -43,37 +43,30 @@ import { ChevronLeft, KeyRound } from "@terno/ui/icons";
 import { needsSignIn } from "~/lib/sign-in";
 import { isMac } from "~/lib/select";
 
-/**
- * plan 106: opened on an account, its row (expanded by the tab) takes the first focus; else the current section's tab
- * (plan 203: not the search field above it, which ⌘F reaches)
- */
+/** A directly opened account starts on its way back. Else focus the section's tab, keeping ⌘F for Find. */
 function initialFocus(): boolean | HTMLElement {
-  const id = getApp().settingsAccount;
-  // (a section that isn't here, What matters without AI, shows General: its tab, plan 247)
-  if (id === null) return switchFocus() && (document.querySelector<HTMLElement>(`[data-settings-tab="${getApp().settingsTab}"]`) ?? document.querySelector<HTMLElement>('[data-settings-tab="general"]') ?? true);
-  const row = document.querySelector<HTMLElement>(`[data-testid=settings-account][data-account-id="${id}"] [data-testid=account-toggle]`);
-  // its row stands at the pane's top with its settings below, not wherever focus would scroll it (the row, not the
-  // item: the hairline above the item stays out of sight under the header's own)
-  row?.scrollIntoView({ block: "start", behavior: "instant" });
-  // used once: a later visit to the tab opens nothing by itself
-  setApp({ settingsAccount: null });
-  return row ?? switchFocus();
+  return switchFocus() && (
+    document.querySelector<HTMLElement>("[data-testid=accounts-back]") ??
+    document.querySelector<HTMLElement>(`[data-settings-tab="${getApp().settingsTab}"]`) ??
+    document.querySelector<HTMLElement>('[data-settings-tab="general"]') ?? true
+  );
 }
 
 /**
  * A section: its title on a row of its own, level with the sheet's close, and the content scrolling below it, so nothing
  * runs under the close. The padding around the row's edge keeps the first control's focus ring from being clipped.
  */
-function SettingsPane({ title, back, open, tab, page, children }: { title: string; /** a page inside a section (plan 161): its way back, on the title's line */ back?: { label: string; onClick: () => void; testId: string }; /** the sheet is open (its room is, plan 232) */ open: boolean; tab: SettingsTab; /** on a page inside the section (Writing style, a snippet's editor) */ page: boolean; children: React.ReactNode }) {
+function SettingsPane({ title, account, back, open, tab, page, children }: { title: string; account?: Account; /** a page inside a section (plan 161): its way back, on the title's line */ back?: { label: string; onClick: () => void; testId: string }; /** the sheet is open (its room is, plan 232) */ open: boolean; tab: SettingsTab; /** on a page inside the section (Writing style, a snippet's editor) */ page: boolean; children: React.ReactNode }) {
   const headerRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   // plan 246: Settings comes back to where it was left; the pane says where that is as it scrolls
-  const live = useRef<PaneState>({ tab, page, open });
+  const id = account?.id ?? null;
+  const live = useRef<PaneState>({ tab, page, open, account: id });
   const tracker = useRef<ReturnType<typeof trackSettingsPane>>(null);
-  const shown = useRef({ tab, page });
+  const shown = useRef({ tab, page, id });
   useLayoutEffect(() => {
-    live.current = { tab, page, open };
+    live.current = { tab, page, open, account: id };
   });
   useLayoutEffect(() => {
     const t = trackSettingsPane(scrollerRef.current!, () => live.current);
@@ -85,10 +78,21 @@ function SettingsPane({ title, back, open, tab, page, children }: { title: strin
   }, []);
   // another section, or a page opened or closed (back from a snippet's editor the list shows where the pane is)
   useLayoutEffect(() => {
-    if (shown.current.tab === tab && shown.current.page === page) return;
-    shown.current = { tab, page };
+    const previous = shown.current;
+    if (!open || (previous.tab === tab && previous.page === page && previous.id === id)) return;
+    shown.current = { tab, page, id };
     tracker.current?.changed();
-  }, [tab, page]);
+    if (tab !== "accounts" || previous.tab !== tab || document.activeElement?.matches("[data-testid=settings-find]")) return;
+    if (id !== null) {
+      headerRef.current?.querySelector<HTMLElement>("[data-testid=accounts-back]")?.focus({ preventScroll: true });
+      return;
+    }
+    const list = scrollerRef.current;
+    const target = list?.querySelector<HTMLElement>(`[data-account-id="${previous.id}"] [data-testid=account-toggle]`)
+      ?? list?.querySelector<HTMLElement>("[data-testid=account-toggle], [data-testid=settings-add-account]");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [tab, page, id, open]);
   // plan 232: what Settings says stands on this pane's foot; the last row, and a control Tab reaches, scroll clear of it
   const snackRoom = useSnack((s) => s.roomInset);
   useEffect(() => {
@@ -98,7 +102,7 @@ function SettingsPane({ title, back, open, tab, page, children }: { title: strin
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={headerRef} data-testid="settings-header" data-dialog-handle className="scroll-hairline shrink-0 px-6 pt-5 pb-2">
-        {back ? (
+        {account ? <AccountTitle account={account} /> : back ? (
           <div className="-ml-1.5 flex items-center gap-1">
             <IconButton label={back.label} data-testid={back.testId} onClick={back.onClick}><ChevronLeft /></IconButton>
             <h2 className="text-lg font-semibold tracking-tight" data-testid="settings-title">{title}</h2>
@@ -126,6 +130,12 @@ export function SettingsDialog() {
   // plan 247: What matters' section only where What matters can exist; asked for where it can't, General shows
   const whatMatters = aiFeaturesAvailable(settings);
   const tab = useApp((s) => (s.settingsTab === "whatMatters" && !whatMatters ? "general" : s.settingsTab));
+  const accountId = useApp((s) => tab === "accounts" ? s.settingsAccount : null);
+  const account = useApp((s) => accountId === null ? undefined : s.accounts.find((a) => a.id === accountId));
+  // The selected account can disappear from another window as well as from this page.
+  useLayoutEffect(() => {
+    if (open && accountId !== null && !account) setApp({ settingsAccount: null });
+  }, [open, accountId, account]);
   // asked for where it isn't (an earlier visit, AI removed since): the stored section is General's too, so a search waiting
   // there stops, and keys that were on its tab go to General's (the store is outside React: an effect)
   useEffect(() => {
@@ -200,7 +210,7 @@ export function SettingsDialog() {
         // on the section title's line, at the content's inset (pt-5 px-6)
         closeClassName="top-[calc(var(--spacing)*5+(var(--text-lg--line-height)-var(--spacing)*6)/2)]">
         <DialogTitle className="sr-only">{t("common.settings")}</DialogTitle>
-        <Tabs value={tab} onValueChange={(v) => setApp({ settingsTab: v as SettingsTab })} orientation="vertical" className="flex h-full min-w-0 flex-row gap-0">
+        <Tabs value={tab} onValueChange={(v) => openSettings(v as SettingsTab)} orientation="vertical" className="flex h-full min-w-0 flex-row gap-0">
           {/* macOS System Settings: a sidebar of sections with accent glyphs */}
           <nav data-dialog-handle className="sidebar-ground hairline-r hairline-strong flex w-[180px] shrink-0 flex-col bg-sidebar px-2 pt-5 pb-3">
             <h2 className="mb-3 px-2 text-md font-semibold tracking-tight text-sidebar-accent-foreground">{t("common.settings")}</h2>
@@ -214,6 +224,7 @@ export function SettingsDialog() {
                   data-testid={`tab-${value}`}
                   aria-label={value === "accounts" && signIns ? `${label}, ${t("settings.accounts.needsSignIn", { count: signIns })}` : undefined}
                   data-settings-tab={value}
+                  onClick={value === "accounts" && account ? () => openSettings("accounts") : undefined}
                   className="h-auto justify-start gap-2.5 rounded-md border border-transparent px-2 py-0.5 font-normal text-sidebar-foreground after:hidden not-data-active:hover:bg-sidebar-hover hover:text-sidebar-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-active:shadow-(--depth-nav) dark:data-active:border-transparent dark:data-active:bg-sidebar-accent dark:data-active:shadow-(--depth-nav)"
                 >
                   <Icon className="size-4 text-sidebar-glyph" />
@@ -229,10 +240,11 @@ export function SettingsDialog() {
             back={stylePage ? { label: t("aiDraft.style.back"), onClick: backFromStyle, testId: "writing-style-back" } : undefined}
             open={open && !fatalModal}
             tab={tab}
+            account={account}
             page={stylePage || snippetPage || signaturePage}
           >
             {/* a section that fails to render stays a section: the sheet and the other tabs keep working */}
-            <PaneBoundary area="settings" resetKey={tab} title={t("settings.sectionError")}>
+            <PaneBoundary area="settings" resetKey={account ? `account:${account.id}` : tab} title={t("settings.sectionError")}>
               {hasDevMode && (
                 <TabsContent value="dev">
                   <DevTab settings={settings} update={update} />

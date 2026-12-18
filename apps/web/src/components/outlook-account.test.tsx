@@ -53,7 +53,7 @@ afterEach(() => {
   cleanup?.();
   cleanup = null;
   document.body.innerHTML = "";
-  setApp({ accounts: [], owner: null, host: null });
+  setApp({ accounts: [], owner: null, host: null, dialog: null, settingsAccount: null });
 });
 
 async function render(node: React.ReactNode) {
@@ -252,9 +252,10 @@ describe("signing an Outlook account in again (plan 259)", () => {
   it("Settings names the service Outlook, and its Reconnect signs in with Microsoft", async () => {
     expect([serviceLabel("gmail"), serviceLabel("outlook"), serviceLabel("imap")]).toEqual(["Gmail", "Outlook", "IMAP/SMTP"]);
     const account = outlook();
-    setApp({ accounts: [account], owner: null, settingsAccount: account.id } as never);
+    setApp({ accounts: [account], owner: null, settingsAccount: null });
     await render(<AccountsTab settings={{ syncWindowDays: 180, accountCounts: false } as never} update={async () => {}} />);
     expect(q("account-toggle")!.textContent).toContain("ana@outlook.com · Outlook · Up to date");
+    await act(async () => q("account-toggle")!.click());
     const reconnect = q<HTMLButtonElement>("account-reconnect")!;
     expect(reconnect.textContent!.trim()).toBe("Sign in again with Microsoft");
     await act(async () => reconnect.click());

@@ -4,7 +4,8 @@ import { getApp, setApp, type SettingsTab } from "~/state/app";
  * Plan 246: where Settings was left (its section, how far down, the rows open there), so the gear and ⌘, come back to
  * it. This window's memory only, never stored: quitting, a reload or a new window start again at General.
  */
-const place: { tab: SettingsTab; top: number; open: readonly string[] } = { tab: "general", top: 0, open: [] };
+const initialPlace = { tab: "general" as SettingsTab, top: 0, open: [] as string[], account: null as number | null, listTop: 0 };
+const place = { ...initialPlace };
 
 /** the pane's next mount comes back to the place (else a link: its section from the top). A mount nobody asked for (after the fatal modal) comes back too. */
 const next = { returning: true };
@@ -21,11 +22,12 @@ export const RETURN_WAIT_MS = 1000;
  */
 export function openSettings(tab?: SettingsTab, account: number | null = null): void {
   if (getApp().dialog === "settings") {
-    if (tab) setApp({ settingsTab: tab });
+    if (tab) setApp({ settingsTab: tab, settingsAccount: account });
     return;
   }
   next.returning = tab === undefined;
-  setApp({ dialog: "settings", settingsTab: tab ?? place.tab, settingsAccount: account });
+  const returning = next.returning && place.account !== null && getApp().accounts.some((a) => a.id === place.account);
+  setApp({ dialog: "settings", settingsTab: tab ?? place.tab, settingsAccount: returning ? place.account : account });
 }
 
 /** The rows (their `data-setting-scope`) a section opens with: the ones open when Settings was left, on a return only. Read once, by a lazy initializer. */
@@ -40,6 +42,8 @@ export function endReturn(): void {
 
 export interface PaneState {
   tab: SettingsTab;
+  /** Accounts remembers both the overview and the open editor (plan 492). */
+  account: number | null;
   /** a page inside the section (Writing style, a snippet's editor): its scroll isn't the section's place */
   page: boolean;
   /** the sheet is showing (it hides under the fatal modal) */
@@ -60,11 +64,14 @@ export function trackSettingsPane(scroller: HTMLElement, state: () => PaneState)
     // on a page the section keeps where its button was; a section first shown on one (a link: New snippet) starts at its top
     if (!s.page) place.top = scroller.scrollTop;
     else if (fresh || place.tab !== s.tab) place.top = 0;
+    if (fresh || s.tab !== place.tab) place.listTop = 0;
+    if (s.tab === "accounts" && s.account === null) place.listTop = scroller.scrollTop;
+    place.account = s.account;
     place.tab = s.tab;
   };
   const onScroll = () => note();
   const start = state();
-  if (next.returning && place.tab === start.tab && place.top > 0 && !start.page) {
+  if (next.returning && place.tab === start.tab && place.account === start.account && place.top > 0 && !start.page) {
     back = scrollBack(scroller, place.top, (write) => {
       back = null;
       if (write) note();
@@ -73,16 +80,13 @@ export function trackSettingsPane(scroller: HTMLElement, state: () => PaneState)
   if (!back) note(!next.returning);
   next.returning = false;
   /** the section on show: one pane scrolls them all, so another one starts at its top, not where the last was left */
-  let shownTab = start.tab;
   scroller.addEventListener("scroll", onScroll, { passive: true });
   return {
     changed() {
       back?.(false);
-      const tab = state().tab;
-      if (tab !== shownTab) {
-        shownTab = tab;
-        scroller.scrollTop = 0;
-      }
+      const { tab, account } = state();
+      if (tab !== place.tab) scroller.scrollTop = 0;
+      else if (account !== place.account) scroller.scrollTop = account === null ? place.listTop : 0;
       note();
     },
     dispose() {
@@ -134,6 +138,6 @@ function scrollBack(scroller: HTMLElement, top: number, ended: (write: boolean) 
 /** Tests: a new window's memory. */
 export function resetSettingsPlace(): void {
   current.stop?.();
-  Object.assign(place, { tab: "general", top: 0, open: [] });
+  Object.assign(place, initialPlace);
   next.returning = true;
 }

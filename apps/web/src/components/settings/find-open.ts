@@ -8,7 +8,7 @@ import { leaveStyleEditors } from "./writing-style";
 
 /**
  * Plan 203: opening a search result. The section (and page) changes, then the setting is waited for as it mounts (a
- * MutationObserver on the pane, no polling): a scoped one opens its account's or category's disclosure first. One that
+ * MutationObserver on the pane, no polling): an account has its own page, a category its own disclosure. One that
  * doesn't come (its switch is off, drafting is off, the provider doesn't use it) gives way to the row that shows it,
  * then to its scope. Found, it scrolls into view, is marked for a moment, and its control takes focus.
  */
@@ -76,7 +76,7 @@ const settingIn = (root: HTMLElement, id: string) => root.querySelector<HTMLElem
 const settled = (el: HTMLElement | null) => (el && !el.closest("[aria-busy=true]") ? el : null);
 
 /** Waits for the target in the pane, opening its disclosure on the way; the fallback when it doesn't come. */
-function seek(target: FindTarget) {
+function seek(target: FindTarget, account: number | null) {
   let opened = false;
   let done = false;
   const finish = (el: HTMLElement | null) => {
@@ -112,7 +112,7 @@ function seek(target: FindTarget) {
   }, WAIT_MS);
   // the person went elsewhere (another section, the page, Settings closed) before it came: it no longer opens
   const style = target.tab === "ai" && target.page === "style";
-  const leftApp = useApp.subscribe((s) => (s.settingsTab !== target.tab || s.dialog !== "settings") && cancel?.());
+  const leftApp = useApp.subscribe((s) => (s.settingsTab !== target.tab || s.settingsAccount !== account || s.dialog !== "settings") && cancel?.());
   const leftPage = useAiDraftUi.subscribe((s) => target.tab === "ai" && s.stylePage !== style && cancel?.());
   const stop = () => {
     observer.disconnect();
@@ -138,13 +138,14 @@ export function openFound(target: FindTarget) {
   endReturn();
   const style = target.tab === "ai" && target.page === "style";
   const go = () => {
-    setApp({ settingsTab: target.tab });
+    const account = target.scope?.kind === "account" ? target.scope.id : null;
+    setApp({ settingsTab: target.tab, settingsAccount: account });
     if (target.tab === "ai") useAiDraftUi.setState({ stylePage: style });
     // a snippet open in its editor covers the list (its edits are saved as the editor goes, as when Settings closes)
     if (target.tab === "snippets") closeSnippetEditor();
     // plan 351: a signature's editor likewise
     if (target.tab === "signatures") closeSignatureEditor();
-    seek(target);
+    seek(target, account);
   };
   // leaving Writing style asks first when a profile there has changes (its back button does the same)
   const onStylePage = getApp().settingsTab === "ai" && useAiDraftUi.getState().stylePage;

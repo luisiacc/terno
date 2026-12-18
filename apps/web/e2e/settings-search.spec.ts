@@ -95,8 +95,14 @@ test("Settings' search finds every kind of setting, says where and why, and open
       await popup(page).screenshot({ path: `${process.env.SETTINGS_SHOTS}/aliases-${test.info().project.name}-${colorScheme}.png` });
     }
     await page.keyboard.press("Enter");
-    const account = page.getByTestId("settings-account").filter({ hasText: "Acme Studio" });
-    await expect(account.getByTestId("account-refresh-send-as")).toBeFocused();
+    await expect(page.getByTestId("settings-title")).toContainText("Acme Studio");
+    await expect(page.getByTestId("account-refresh-send-as")).toBeFocused();
+    await expect(page.getByTestId("account-editor")).toHaveCount(1);
+    await page.keyboard.press("Meta+f");
+    await find(page, "sync window");
+    await page.locator('[data-setting-id="accounts.syncWindow"]').click();
+    await expect(page.getByTestId("sync-window")).toBeFocused();
+    await expect(page.getByTestId("account-editor")).toHaveCount(0);
   });
 
   await scenario("a Writing style setting opens that page; another AI setting leaves it", async () => {

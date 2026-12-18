@@ -5,7 +5,6 @@ import { AccountRoutes } from "./account-routes";
 import { RecipientReceipts } from "./recipient-receipts";
 import { sameSender, allInboxOffered, inAllInbox, separatesTabs, signInMethod, unhandled, type Account, type SignInMethod } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
-import { Accordion, AccordionItem, AccordionPanel, AccordionTrigger } from "@terno/ui/components/accordion";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { AccountMark } from "@terno/ui/components/category-dot";
 import { Input } from "@terno/ui/components/input";
@@ -21,8 +20,8 @@ import { setInAllInbox } from "~/lib/account-inbox";
 import { client } from "~/rpc/connection";
 import { canStart, clearAttemptError, needsGoogleScript, needsSignIn, prepareGoogle, signInAgain, useSignIn } from "~/lib/sign-in";
 import SignInPanel from "../sign-in-panel";
-import { getApp, setApp, useApp } from "~/state/app";
-import { openSettings, reopenedRows } from "~/lib/settings-place";
+import { setApp, useApp } from "~/state/app";
+import { openSettings } from "~/lib/settings-place";
 import { useSignatures } from "~/lib/signatures";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { patchAccount, setAccountFeed, type AccountEdit } from "~/lib/accounts";
@@ -195,6 +194,7 @@ function EditSignaturesLink() {
 }
 
 function SendingAddresses({ account, native }: { account: Account; native: boolean }) {
+  const hintId = useId();
   const gmail = account.kind === "gmail";
   const senders = senderChoices(account);
   const groups = new Map<string, typeof senders>();
@@ -229,13 +229,15 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
   const selected = choices.find((c) => sameSender(c.value, account.defaultSender));
   const missing = account.defaultSender && !selected;
   if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: t("smtpSender.unavailable", { email: senderEmail(account.defaultSender) }) });
-  return <>
-    <SettingsRow find="account.sendAs" label={t("account.sendAs")} hint={t(native ? "smtpSender.hint" : "account.sendAs.hint")} stacked={gmail && native} error={errors.refresh} errorTestId="send-as-refresh-error" errorMarksControl={false}>
-      {(a) => <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {gmail && <Button aria-describedby={a["aria-describedby"]} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
-        {native && <SenderSetup account={account} describedBy={a["aria-describedby"]} />}
-      </div>}
-    </SettingsRow>
+  return <SettingsGroup title={t("account.sendAs")} testId="account-part-sending" find="account.sendAs">
+    <div className="space-y-2 py-3">
+      <p className="text-xs text-muted-foreground" id={hintId}>{t(native ? "smtpSender.hint" : "account.sendAs.hint")}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {gmail && <Button aria-describedby={hintId} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
+        {native && <SenderSetup account={account} describedBy={hintId} />}
+      </div>
+      {errors.refresh && <p role="alert" className="text-xs text-destructive-ink" data-testid="send-as-refresh-error">{errors.refresh}</p>}
+    </div>
     {(!!senders.length || !!account.defaultSender) && (
       <SettingsRow find={false} label={t("account.sendAs.choose")} error={errors.default ?? (missing ? t(isNativeRef(account.defaultSender) ? "smtpSender.gone" : "errors.gmail.sendAs") : null)}>
         {(a) => (
@@ -272,10 +274,10 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
         })}
       </div>;
     })}
-  </>;
+  </SettingsGroup>;
 }
 
-function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: Account; generalWindow: number; isOwner: boolean; /** the account's name in its row: each part is named by it too */ nameId: string }) {
+function AccountEditor({ account, generalWindow, isOwner }: { account: Account; generalWindow: number; isOwner: boolean }) {
   const native = useApp((s) => !!s.host?.capabilities.nativeSmtp);
   const [removing, setRemoving] = useState(false);
   // the text fields keep what was typed and say a failure under it: the account changes once the backend has it
@@ -288,8 +290,8 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
   // plan 238: with several accounts (with one, the Inbox is that account's), or while it's out
   const allInbox = useApp((s) => allInboxOffered(account, s.accounts.length));
   return (
-    <div className="hairline-divide pb-1 pl-5" data-testid="account-editor">
-      <AccountPart title={t("account.part.identity")} nameId={nameId} testId="account-part-identity">
+    <div data-testid="account-editor" data-setting-scope={`account:${account.id}`}>
+      <SettingsGroup title={t("account.part.identity")} testId="account-part-identity">
         <SettingsRow find="account.name" labelFor label={t("account.name")} hint={t("account.name.hint")}>
           {(a) => <CommitInput a11y={a} className="w-56" data-testid="account-name" value={account.displayName} validate={(v) => (v.trim() ? null : t("settings.nameEmpty"))} onCommit={(v) => save({ displayName: v.trim() })} />}
         </SettingsRow>
@@ -299,6 +301,8 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
         <SettingsRow find="account.color" label={t("settings.color")}>
           {(a) => <ColorPicker a11y={a} name={`account-color-${account.id}`} testId="account-color" value={account.color} onChange={(color) => save({ color }).catch((e: unknown) => { snack.error(errorText(e)); throw e; })} />}
         </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title={t("settings.tab.signatures")} testId="account-part-signatures">
         {/* plan 351: which of the signatures its mail gets (they're made in Settings → Signatures) */}
         <SettingsRow find="account.signatureNew" label={t("account.signatureNew")}>
           {(a) => <SignatureSelect a11y={a} testId="account-signature-new" value={account.signatureNew} onChange={(id) => save({ signatureNew: id })} />}
@@ -306,9 +310,9 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
         <SettingsRow find="account.signatureReply" label={t("account.signatureReply")} hint={<EditSignaturesLink />}>
           {(a) => <SignatureSelect a11y={a} testId="account-signature-reply" value={account.signatureReply} onChange={(id) => save({ signatureReply: id })} />}
         </SettingsRow>
-        {(account.kind === "gmail" || native || !!account.nativeSenders?.length) && <SendingAddresses account={account} native={native} />}
-      </AccountPart>
-      <AccountPart title={t("account.part.mailbox")} nameId={nameId} testId="account-part-mailbox">
+      </SettingsGroup>
+      {(account.kind === "gmail" || native || !!account.nativeSenders?.length) && <SendingAddresses account={account} native={native} />}
+      <SettingsGroup title={t("account.part.mailbox")} testId="account-part-mailbox">
         <SettingsRow find="account.syncWindow" labelFor label={t("account.syncWindow")} hint={t("account.syncWindow.hint", { days: generalWindow })}>
           {(a) => (
             <DaysField
@@ -341,9 +345,9 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
         )}
         {/* plan 484: the forwards and aliases learned to reach it */}
         <AccountRoutes key={`routes:${account.id}`} accountId={account.id} />
-      </AccountPart>
+      </SettingsGroup>
       {(switchOffered || aiOn) && (
-        <AccountPart title={t("account.part.ai")} nameId={nameId} testId="account-part-ai">
+        <SettingsGroup title={t("account.part.ai")} testId="account-part-ai">
           {switchOffered && (
             <SettingsRow find="account.ai" label={t("account.ai")} hint={t("account.ai.hint")}>
               {(a) => <Switch {...a} data-testid="account-ai" checked={aiOn} onCheckedChange={(on) => void client.call("accounts.update", { id: account.id, ai: on })} />}
@@ -361,9 +365,9 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
             </SettingsRow>
           )}
           {aiOn && <AccountWriting accountId={account.id} />}
-        </AccountPart>
+        </SettingsGroup>
       )}
-      <AccountPart title={t("account.part.connection")} nameId={nameId} testId="account-part-connection">
+      <SettingsGroup title={t("account.part.connection")} testId="account-part-connection">
         <SettingsRow find="account.connection" stacked label={t("account.status")} hint={<span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{status(account)}</span>}>
           {() => <Reconnect account={account} />}
         </SettingsRow>
@@ -380,25 +384,8 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
             </>
           )}
         </SettingsRow>
-      </AccountPart>
+      </SettingsGroup>
     </div>
-  );
-}
-
-/**
- * Plan 294: a part of an account's settings (name and signature, mailbox, AI, connection) under a small title, its
- * rows split by hairlines as before; the account's name above is the h4. Its region is named by both ("Mailbox
- * Personal"), so two accounts open never give a screen reader two "Mailbox" landmarks (Codex code review #3).
- */
-function AccountPart({ title, nameId, testId, children }: { title: string; nameId: string; testId: string; children: React.ReactNode }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={`${id} ${nameId}`} data-testid={testId}>
-      <h5 id={id} className="pt-3.5 pb-0.5 text-xs font-semibold text-muted-foreground">
-        {title}
-      </h5>
-      <div className="hairline-divide">{children}</div>
-    </section>
   );
 }
 
@@ -412,7 +399,7 @@ const settingsRow = (accountId: number) => document.querySelector<HTMLElement>(`
 function RowSignIn({ account }: { account: Account }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex pb-2.5 pl-5 group-data-open/account:hidden" data-sign-in-ui>
+    <div className="flex pb-2.5 pl-5" data-sign-in-ui>
       <Popover
         open={open}
         onOpenChange={(next) => {
@@ -443,46 +430,60 @@ function RowSignIn({ account }: { account: Account }) {
   );
 }
 
-/** One account in the list: its row opens its settings in place (an accordion section, several may be open). */
-function AccountItem({ account, generalWindow, isOwner }: { account: Account; generalWindow: number; isOwner: boolean }) {
+/** The current account stays visible while its groups scroll under the header. */
+export function AccountTitle({ account }: { account: Account }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3 pr-9">
+      <Button variant="link" className="shrink-0 text-lg font-semibold tracking-tight" data-testid="accounts-back" onClick={() => openSettings("accounts")}>
+        {t("settings.tab.accounts")}
+      </Button>
+      <span aria-hidden className="hairline-l h-4 shrink-0" />
+      <h2 data-testid="settings-title" className="flex min-w-0 items-center gap-2" title={`${account.displayName} · ${account.email}`}>
+        <AccountMark color={account.color} />
+        <span className="truncate text-lg font-semibold tracking-tight">{account.displayName}</span>
+        {account.displayName !== account.email && <span className="max-w-[55%] shrink-0 truncate text-sm text-muted-foreground">{account.email}</span>}
+      </h2>
+    </div>
+  );
+}
+
+function AccountItem({ account }: { account: Account }) {
   // a sign-in to redo reads calmly (plan 25); a real error or an outage in the error ink
   const attention = !needsSignIn(account) && (account.syncState.status === "error" || account.syncState.status === "offline");
-  const nameId = useId();
   return (
-    <AccordionItem value={account.id} className="group/account" data-testid="settings-account" data-account-id={account.id} data-setting-scope={`account:${account.id}`}>
-      <AccordionTrigger level={4} className="-mx-2 w-[calc(100%+1rem)] rounded-md px-2 py-2.5 [contain:inline-size]" data-testid="account-toggle" data-setting-open>
+    <div data-testid="settings-account" data-account-id={account.id}>
+      <Button variant="ghost" className="-mx-2 h-auto w-[calc(100%+1rem)] justify-start gap-2.5 rounded-md px-2 py-2.5 text-left font-normal [contain:inline-size]" data-testid="account-toggle" onClick={() => openSettings("accounts", account.id)}>
         <AccountMark color={account.color} />
         <span className="min-w-0 flex-1">
-          <span id={nameId} className="block truncate text-sm font-medium">
+          <span className="block truncate text-sm font-medium">
             {account.displayName}
           </span>
           <span className={cn("block truncate text-xs", attention ? "text-destructive-ink" : "text-muted-foreground")}>
             {account.email} · {serviceLabel(account.kind)} · {status(account)}
           </span>
         </span>
-      </AccordionTrigger>
+      </Button>
       {needsSignIn(account) && <RowSignIn account={account} />}
-      <AccordionPanel>
-        <AccountEditor account={account} generalWindow={generalWindow} isOwner={isOwner} nameId={nameId} />
-      </AccordionPanel>
-    </AccordionItem>
+    </div>
   );
 }
 
 export function AccountsTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const accounts = useApp((s) => s.accounts);
+  const id = useApp((s) => s.settingsAccount);
   const owner = useApp((s) => s.owner);
-  const [reopen] = useState(reopenedRows);
+  const selected = accounts.find((a) => a.id === id);
+  if (selected) return (
+    <div data-testid="accounts-tab">
+      <div data-testid="settings-account" data-account-id={selected.id}>
+        <AccountEditor key={selected.id} account={selected} generalWindow={settings.syncWindowDays} isOwner={owner?.accountId === selected.id} />
+      </div>
+    </div>
+  );
   return (
     <div data-testid="accounts-tab">
       <SettingsGroup title={t("account.list")} testId="accounts-group">
-        {/* plan 106: Settings opened on an account (the sidebar's Account Settings…) opens it; later events leave it be.
-            Plan 246: come back to, the ones open when Settings was left */}
-        <Accordion multiple defaultValue={accounts.filter((a) => a.id === getApp().settingsAccount || reopen.has(`account:${a.id}`)).map((a) => a.id)} className="hairline-divide">
-          {accounts.map((a) => (
-            <AccountItem key={a.id} account={a} generalWindow={settings.syncWindowDays} isOwner={owner?.accountId === a.id} />
-          ))}
-        </Accordion>
+        {accounts.map((a) => <AccountItem key={a.id} account={a} />)}
         <div className="py-1.5">
           <Button variant="ghost" size="sm" className="-mx-2" data-testid="settings-add-account" {...findAttrs("accounts.add")} onClick={() => setApp({ dialog: "addAccount" })}>
             <Plus /> {t("account.add")}

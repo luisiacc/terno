@@ -271,7 +271,7 @@ export function englishOf(entry: IndexEntry): string[] {
   return [name, ...(entry.words ? splitWords(L(entry.words).message) : [])];
 }
 
-/** Where a result goes: the section, the page in it, the account or category whose disclosure holds it. */
+/** Where a result goes: the section, the page in it, the account page or category disclosure that holds it. */
 export interface FindTarget {
   id: SettingId;
   tab: SettingsTab;

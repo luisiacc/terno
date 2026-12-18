@@ -120,7 +120,7 @@ export interface AppState {
   /** the category picker toggles categories (l) or moves exclusively (v, "Mover a…") */
   pickerMode: "toggle" | "move";
   settingsTab: SettingsTab;
-  /** plan 106: the account Settings opens on (the sidebar menu's Account Settings…); read once as it opens */
+  /** plan 492: the selected account in Settings, null on the overview and other tabs */
   settingsAccount: number | null;
   /** e.g. "g" while waiting for the second key of a sequence */
   pendingKeys: string | null;

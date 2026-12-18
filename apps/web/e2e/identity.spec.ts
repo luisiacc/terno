@@ -41,7 +41,7 @@ test.describe("owner identity", () => {
     await page.getByTestId("tab-accounts").click();
     const luis = page.locator("[data-testid=settings-account]").filter({ hasText: "luis@fastmail.com" });
     await luis.getByTestId("account-toggle").click();
-    await luis.getByTestId("account-remove").click();
+    await page.getByTestId("account-remove").click();
     const confirm = page.getByTestId("account-remove-dialog");
     await expect(confirm).toContainText("Remove luis@fastmail.com?");
     await expect(confirm).toContainText("It stays your Terno account.");

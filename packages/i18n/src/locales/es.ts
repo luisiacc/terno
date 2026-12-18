@@ -625,7 +625,7 @@ const es = {
   "account.defaultSyncWindow": "Ventana de sincronización de todas las cuentas",
   "account.syncWindow": "Ventana de sincronización de esta cuenta",
   "account.status": "Estado",
-  "account.part.identity": "Nombre y firma",
+  "account.part.identity": "Identidad",
   "account.part.mailbox": "Buzón",
   "account.part.ai": "IA",
   "account.part.connection": "Conexión",

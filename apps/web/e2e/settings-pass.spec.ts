@@ -209,6 +209,65 @@ test("General and Appearance edit, persist and take effect; the sidebar's rows; 
   });
 });
 
+test("account pages keep the selected identity in view and return to the account list @design", async ({ app: page, server }) => {
+  const shots = async (name: string) => {
+    if (!process.env.ACCOUNT_SHOTS) return;
+    await page.mouse.move(0, 0);
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await dialog(page).screenshot({ path: `${process.env.ACCOUNT_SHOTS}/${name}-${test.info().project.name}-${colorScheme}.png` });
+    }
+  };
+  await openVia(page, "gear", "accounts");
+  const list = page.getByTestId("account-toggle");
+  const [first, second] = await server.backend.store.accounts.list();
+  const title = page.getByTestId("settings-title");
+  const back = page.getByTestId("accounts-back");
+  const pane = page.getByTestId("settings-scroller");
+  await expect(list.first()).toContainText(first!.email);
+  await shots("overview");
+  await list.first().press("Enter");
+  await expect(back).toBeFocused();
+  await expect(back).toHaveAccessibleName("Accounts");
+  await expect(back.locator("svg")).toHaveCount(0);
+  await expect(list).toHaveCount(0);
+  await expect(page.getByTestId("accounts-all-group")).toHaveCount(0);
+  await expect(page.getByTestId("settings-add-account")).toHaveCount(0);
+  await expect(title).toContainText(first!.email);
+  await expect(title).toContainText(first!.displayName);
+  await shots("detail");
+  await page.getByTestId("account-remove").scrollIntoViewIfNeeded();
+  await expect(title).toBeInViewport();
+  await expect(back).toBeInViewport();
+  await shots("connection");
+  await back.press("Enter");
+  await expect(list.first()).toBeFocused();
+  await expect(page.getByTestId("accounts-all-group")).toBeVisible();
+  await list.nth(1).click();
+  await expect(title).toContainText(second!.email);
+  await expect(page.getByTestId("account-name")).toHaveValue(second!.displayName);
+  expect(await pane.evaluate((el) => el.scrollTop)).toBe(0);
+
+  await page.setViewportSize({ width: 900, height: 640 });
+  const name = "A very long account name that needs room beside its email address".repeat(2);
+  await page.getByTestId("account-name").fill(name);
+  await page.getByTestId("account-name").press("Enter");
+  await expect(title).toContainText(name);
+  await expect(title).toContainText(second!.email);
+  const close = dialog(page).getByRole("button", { name: "Close", exact: true }).first();
+  expect((await title.boundingBox())!.x + (await title.boundingBox())!.width).toBeLessThan((await close.boundingBox())!.x);
+  expect(await title.getByText(second!.email).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await shots("long-name");
+  const tab = page.getByTestId("tab-accounts");
+  await tab.focus();
+  await expect(page.getByTestId("account-editor")).toBeVisible();
+  await tab.press("Space");
+  await expect(list.nth(1)).toBeFocused();
+  await list.first().click();
+  await tab.click();
+  await expect(list.first()).toBeFocused();
+});
+
 test.describe("editable, persisted and in effect", () => {
 
   test("Accounts edit, persist and take effect, and keyboard edits keep focus", async ({ app: page, server }) => {
@@ -288,7 +347,7 @@ test.describe("editable, persisted and in effect", () => {
       await openVia(page, "gear", "accounts");
       const item = page.locator(`[data-testid=settings-account][data-account-id="${imap.id}"]`);
       await item.getByTestId("account-toggle").click();
-      await expect(item.getByTestId("account-toggle")).toHaveAttribute("aria-expanded", "true");
+      await expect(item.getByTestId("account-editor")).toBeVisible();
       await item.getByRole("textbox", { name: "Name", exact: true }).fill("Freelance (nuevo)");
       await item.getByRole("textbox", { name: "Name", exact: true }).press("Enter");
       await expect(page.getByTestId(`nav-account-${imap.id}`)).toContainText("Freelance (nuevo)");
@@ -327,11 +386,13 @@ test.describe("editable, persisted and in effect", () => {
       await page.keyboard.press("Escape");
       await page.keyboard.press("Meta+Comma");
       await expect(page.getByTestId("tab-accounts")).toHaveAttribute("aria-selected", "true");
-      await expect(item.getByTestId("account-toggle")).toHaveAttribute("aria-expanded", "true");
+      await expect(item.getByTestId("account-editor")).toBeVisible();
       await item.getByTestId("account-remove").click();
       await expect(page.getByTestId("account-remove-dialog")).toContainText(`Remove ${imap.email}?`);
       await page.getByTestId("account-remove-dialog-confirm").click();
       await expect(item).toHaveCount(0);
+      await expect(page.getByTestId("accounts-group")).toBeVisible();
+      await expect(page.locator('[data-testid="account-toggle"]:focus')).toHaveCount(1);
       await expect(page.getByTestId(`nav-account-${imap.id}`)).toHaveCount(0);
     });
   });
@@ -545,17 +606,11 @@ test("accessible: axe finds nothing serious on any tab; controls have names and 
   // the color pickers are radio groups; descriptions are linked
   await show(page, "accounts");
   await expect(panel(page).getByRole("radiogroup", { name: "Color" }).getByRole("radio")).toHaveCount(8);
-  // plan 294: an account's parts are sections named by their titles, under the account's own heading
-  for (const part of ["Name and signature", "Mailbox", "Connection"]) await expect(panel(page).getByRole("region", { name: part }).first()).toBeVisible();
-  await expect(panel(page).getByRole("heading", { level: 5, name: "Mailbox" }).first()).toBeVisible();
-  // with two accounts open, each part is named with its account: no two "Mailbox" landmarks alike (Codex code review #3)
-  const toggles = panel(page).getByTestId("account-toggle");
-  const names: string[] = [];
-  for (const i of [0, 1]) {
-    if ((await toggles.nth(i).getAttribute("aria-expanded")) !== "true") await toggles.nth(i).click();
-    names.push((await toggles.nth(i).locator("span span").first().textContent())!.trim());
+  // One editor, with the page title above its named groups.
+  for (const part of ["Identity", "Signatures", "Send mail as", "Mailbox", "Connection"]) {
+    const group = panel(page).getByRole("region", { name: part, exact: true });
+    await expect(group.getByRole("heading", { level: 3, name: part, exact: true })).toBeVisible();
   }
-  for (const name of names) await expect(panel(page).getByRole("region", { name: `Mailbox ${name}`, exact: true })).toHaveCount(1);
   await page.getByTestId("tab-appearance").click();
   await expect(page.getByRole("switch", { name: "Always load remote images" })).toHaveAccessibleDescription(/Blocked by default to prevent tracking/);
 });

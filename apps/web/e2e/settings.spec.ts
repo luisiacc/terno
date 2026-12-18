@@ -88,11 +88,14 @@ test.describe("accounts, settings and command palette", () => {
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("tab-storage")).toHaveAttribute("aria-selected", "true");
       expect(await top()).toBe(0);
-      // the rows open come back open
+      // An account has its own page, with a scroll position of its own.
       await page.getByTestId("tab-accounts").click();
       const account = page.getByTestId("settings-account").first();
+      const id = await account.getAttribute("data-account-id");
       await account.getByTestId("account-toggle").click();
-      await expect(account.getByTestId("account-toggle")).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByTestId("accounts-back")).toBeFocused();
+      await scroller.evaluate((el) => { el.scrollTop = 375; });
+      await settle();
       await close();
       // the palette's plain Settings is the gear's
       await page.keyboard.press("Meta+k");
@@ -100,7 +103,9 @@ test.describe("accounts, settings and command palette", () => {
       await expect(page.getByRole("option", { selected: true })).toHaveAttribute("data-testid", "palette-settings");
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("tab-accounts")).toHaveAttribute("aria-selected", "true");
-      await expect(account.getByTestId("account-toggle")).toHaveAttribute("aria-expanded", "true");
+      await expect(account).toHaveAttribute("data-account-id", id!);
+      await expect(account.getByTestId("account-editor")).toBeVisible();
+      await expect.poll(top).toBe(375);
       await close();
       // a new window (here, a reload) starts again at General
       await fresh(page);

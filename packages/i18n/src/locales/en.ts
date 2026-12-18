@@ -634,7 +634,7 @@ const en = {
   "account.defaultSyncWindow": "Sync window for all accounts",
   "account.syncWindow": "Sync window for this account",
   "account.status": "Status",
-  "account.part.identity": "Name and signature",
+  "account.part.identity": "Identity",
   "account.part.mailbox": "Mailbox",
   "account.part.ai": "AI",
   "account.part.connection": "Connection",

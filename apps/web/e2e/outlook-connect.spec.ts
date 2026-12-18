@@ -207,7 +207,7 @@ test("plan 259: add an Outlook account, use its mail over Graph, sign in again a
 
   await scenario("removing it says Terno can't withdraw its access at Microsoft, and where to", async () => {
     await row.getByTestId("account-toggle").click();
-    await row.getByTestId("account-remove").click();
+    await page.getByTestId("account-remove").click();
     const remove = page.getByTestId("account-remove-dialog");
     await expect(remove).toContainText("Terno can’t withdraw its own access at Microsoft");
     await expect(remove.getByRole("button", { name: "Personal account" })).toBeVisible();

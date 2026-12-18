@@ -271,7 +271,7 @@ test("Settings says it calmly (not in the error ink) and signs in from the row; 
   await item.getByTestId("account-toggle").click();
   await expect(row).toBeHidden();
   await expect(item.getByRole("button", { name: "Sign in again", exact: true })).toBeVisible();
-  await item.getByTestId("account-toggle").click();
+  await page.getByTestId("accounts-back").click();
   await row.click();
   await popover(page).getByTestId("sign-in-google").click();
   await expect(page.getByTestId("snack-message").getByText(`${personal.email} is connected again`)).toBeVisible();

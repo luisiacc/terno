@@ -34,7 +34,7 @@ test("Gmail Send As keeps the selected address and its signature through save an
     await page.getByRole("option", { name: "Studio team" }).click();
     await expect(choice).toHaveText("Studio team");
     await page.getByTestId("alias-signature-reply").last().scrollIntoViewIfNeeded();
-    await axeBothModes(page, '[data-testid="account-part-identity"]');
+    await axeBothModes(page, '[data-testid="account-part-sending"]');
     await shots("accounts");
     // The demo provider has no identity endpoint. Its refusal belongs in the open Settings panel.
     await page.getByTestId("account-refresh-send-as").click();

@@ -51,11 +51,12 @@ function pane(content: number) {
   return { el, scroll, grow };
 }
 
-const state = { tab: "general" as SettingsTab, page: false, open: true };
+const state = { tab: "general" as SettingsTab, account: null as number | null, page: false, open: true };
 /** the pane mounts for the section the app shows */
 function mount(content = 2000) {
   const p = pane(content);
   state.tab = getApp().settingsTab;
+  state.account = getApp().settingsAccount;
   const tracker = trackSettingsPane(p.el, () => ({ ...state }));
   return { ...p, tracker };
 }
@@ -113,7 +114,7 @@ describe("where Settings opens", () => {
   it("a link opens its section at the top, with nothing reopened, and is then the place", () => {
     openSettings("accounts");
     const left = mount();
-    left.el.innerHTML = `<div data-setting-scope="account:7"><button data-setting-open aria-expanded="true"></button></div>`;
+    left.el.innerHTML = `<div data-setting-scope="category:7"><button data-setting-open aria-expanded="true"></button></div>`;
     left.scroll(500);
     close(left);
     openSettings("accounts");
@@ -128,6 +129,46 @@ describe("where Settings opens", () => {
   it("the account menu's open names its account", () => {
     openSettings("accounts", 3);
     expect(getApp()).toMatchObject({ settingsTab: "accounts", settingsAccount: 3 });
+  });
+
+  it("keeps the list position separately, including across a plain reopen and a switch between accounts", () => {
+    setApp({ accounts: [{ id: 3 }, { id: 4 }] as ReturnType<typeof getApp>["accounts"] });
+    openSettings("accounts");
+    const list = mount();
+    list.scroll(300);
+    openSettings("accounts", 3);
+    state.account = getApp().settingsAccount;
+    list.tracker.changed();
+    expect(list.el.scrollTop).toBe(0);
+    list.scroll(850);
+    close(list);
+
+    openSettings();
+    const editor = mount();
+    expect(state.account).toBe(3);
+    expect(editor.el.scrollTop).toBe(850);
+    openSettings("accounts", 4);
+    state.account = getApp().settingsAccount;
+    editor.tracker.changed();
+    expect(editor.el.scrollTop).toBe(0);
+    editor.scroll(120);
+    openSettings("accounts");
+    state.account = getApp().settingsAccount;
+    editor.tracker.changed();
+    expect(editor.el.scrollTop).toBe(300);
+    close(editor);
+    setApp({ accounts: [] });
+  });
+
+  it("a removed account leaves no editor or editor scroll on return", () => {
+    openSettings("accounts", 7);
+    const p = mount();
+    p.scroll(700);
+    close(p);
+    openSettings();
+    const list = mount();
+    expect(state.account).toBeNull();
+    expect(list.el.scrollTop).toBe(0);
   });
 
   it("already open: a plain open changes nothing, a link switches section", () => {
@@ -145,13 +186,13 @@ describe("the rows open when Settings was left", () => {
     openSettings("accounts");
     const left = mount();
     left.el.innerHTML = `
-      <div data-setting-scope="account:1"><button data-setting-open aria-expanded="true"></button></div>
-      <div data-setting-scope="account:2"><button data-setting-open aria-expanded="false"></button></div>
+      <div data-setting-scope="category:1"><button data-setting-open aria-expanded="true"></button></div>
+      <div data-setting-scope="category:2"><button data-setting-open aria-expanded="false"></button></div>
       <div data-setting-scope="category:5"><div><button data-setting-open aria-expanded="true"></button></div></div>`;
     close(left);
     openSettings();
     // the sections read them as they render, before the pane's effect
-    expect([...reopenedRows()].sort()).toEqual(["account:1", "category:5"]);
+    expect([...reopenedRows()].sort()).toEqual(["category:1", "category:5"]);
     mount();
     // a later visit to the section within this open starts closed, as before
     expect(reopenedRows().size).toBe(0);

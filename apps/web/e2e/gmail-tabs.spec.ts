@@ -205,7 +205,7 @@ test.describe("Gmail's Promotions and Social (plan 86)", () => {
 
     await page.getByTestId("open-settings").click();
     await page.getByTestId("tab-accounts").click();
-    if ((await account.getByTestId("account-toggle").getAttribute("aria-expanded")) !== "true") await account.getByTestId("account-toggle").click();
+    await account.getByTestId("account-toggle").click();
     await account.getByRole("switch", { name: "Separate Promotions and Social" }).click();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId(`nav-tab-${personal}-promotions`)).toBeVisible();

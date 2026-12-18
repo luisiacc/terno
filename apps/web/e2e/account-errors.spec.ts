@@ -317,6 +317,7 @@ for (const language of ["en", "es"] as const) {
       await expect(item.getByTestId("account-reconnect-error")).toHaveCount(0);
       expect((await backend.store.accounts.get(imap.id))!.syncState.authRequired).toBeFalsy();
       // Reconnect publishes a fixed safe Google failure; it must not reintroduce raw provider details.
+      await page.getByTestId("accounts-back").click();
       const googleItem = page.locator(`[data-testid="settings-account"][data-account-id="${gmail.id}"]`);
       await googleItem.getByTestId("account-toggle").click();
       const reconnect = googleItem.getByTestId("account-reconnect");

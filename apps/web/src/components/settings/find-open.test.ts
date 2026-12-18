@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setApp } from "~/state/app";
+import { getApp, setApp } from "~/state/app";
 import { endFind, openFound } from "./find-open";
 import type { FindTarget } from "./search-index";
 
@@ -16,7 +16,7 @@ beforeEach(() => {
   pane = document.createElement("div");
   pane.dataset.testid = "settings-scroller";
   document.body.append(pane);
-  setApp({ dialog: "settings", settingsTab: "general" });
+  setApp({ dialog: "settings", settingsTab: "general", settingsAccount: null });
 });
 afterEach(() => {
   endFind();
@@ -41,7 +41,7 @@ describe("openFound", () => {
   });
 
   it("tints a row, never a whole group or an account standing in for a row", async () => {
-    pane.innerHTML = `<section data-setting="accounts.owner"><h3>Your Terno account</h3><button>Change</button></section><div data-setting-scope="account:3"><button data-setting-open aria-expanded="true">Work</button></div>`;
+    pane.innerHTML = `<section data-setting="accounts.owner"><h3>Your Terno account</h3><button>Change</button></section><div data-setting-scope="account:3"><input aria-label="Name" value="Work"></div>`;
     openFound(target({ id: "accounts.owner", tab: "accounts" }));
     await vi.advanceTimersByTimeAsync(10);
     expect(pane.querySelector("section")!.scrollIntoView).toHaveBeenCalled();
@@ -50,6 +50,18 @@ describe("openFound", () => {
     openFound(target({ id: "account.instructions", tab: "accounts", scope: { kind: "account", id: 3 } }));
     await vi.advanceTimersByTimeAsync(1600);
     expect(pane.querySelector("[data-found]")).toBeNull();
+  });
+
+  it("opens only the account requested and abandons a late result on returning to the overview", async () => {
+    pane.innerHTML = `<div data-setting-scope="account:1"><div data-setting="account.name"><input></div></div>`;
+    pane.scrollTo = vi.fn();
+    openFound(target({ id: "account.name", tab: "accounts", scope: { kind: "account", id: 2 } }));
+    expect(getApp().settingsAccount).toBe(2);
+    expect(pane.querySelector("[data-found]")).toBeNull();
+    setApp({ settingsAccount: null });
+    pane.replaceChildren();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(pane.scrollTo).not.toHaveBeenCalled();
   });
 
   it("stands down when the person goes to another section before the setting came", async () => {

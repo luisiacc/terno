@@ -151,7 +151,7 @@ export function SettingsRow({
 
 /** Opens another section from a button in this one. Focus goes to that section's tab, which stays while the button's pane unmounts. */
 export function openSettingsTab(tab: SettingsTab) {
-  setApp({ settingsTab: tab });
+  setApp({ settingsTab: tab, settingsAccount: null });
   document.querySelector<HTMLElement>(`[data-settings-tab="${tab}"]`)?.focus();
 }
 

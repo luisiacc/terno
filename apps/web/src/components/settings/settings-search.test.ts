@@ -96,12 +96,13 @@ describe("Settings' search index and its rows", () => {
     }
   });
 
-  it("marks the disclosures a scoped setting opens", () => {
+  it("marks account pages and category disclosures for scoped settings", () => {
     const all = sources.map((s) => s.text).join("\n");
     for (const kind of new Set(SETTINGS_INDEX.flatMap((e) => ("scope" in e ? [e.scope] : [])))) {
       expect(all, kind).toContain(`data-setting-scope={\`${kind}:`);
     }
-    expect(all.match(/data-setting-open\b/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(all).toMatch(/data-testid="category-toggle" data-setting-open/);
+    expect(all).toMatch(/data-testid="account-editor" data-setting-scope/);
   });
 });
 
