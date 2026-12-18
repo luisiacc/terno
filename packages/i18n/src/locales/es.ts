@@ -693,6 +693,7 @@ const es = {
   "smtpSender.smtp2goHelp": "Verifica el remitente o dominio en SMTP2GO. Usa las credenciales de Sending → SMTP Users.",
   "smtpSender.removeAliasHint": "Tus otras direcciones seguirán usando estas credenciales. Los borradores y envíos programados de esta dirección necesitarán otro remitente.",
   "smtpSender.endpoint": "{host} · TLS en el puerto {port}",
+  "smtpSender.tokenRefused": "Cloudflare rechazó el token de API. Comprueba que tenga el permiso Email Sending: Edit para tu dominio.",
   "account.sendAs": "Enviar como",
   "account.sendAs.hint": "Añade y verifica direcciones en Gmail. Elige aquí el remitente predeterminado y las firmas de este dispositivo.",
   "account.sendAs.refresh": "Actualizar direcciones",

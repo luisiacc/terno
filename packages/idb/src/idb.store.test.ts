@@ -280,3 +280,21 @@ it("version 4 messages default Reply-To on read without rewriting persisted mail
   expect((await again.threads.get(message.threadId))!.messages[0]!.replyTo).toEqual([]);
   await again.debug.verify();
 });
+
+it("rolls back an SMTP confirmation cancelled between preparing the changes and persisting them", async () => {
+  const name = "smtp-cancellation-" + crypto.randomUUID();
+  const store = await open(name);
+  const [id] = await withAccounts(store);
+  const sender = { id: crypto.randomUUID(), email: "desk@example.test", name: "Desk" };
+  let cancelled = false;
+  const check = () => {
+    if (cancelled) throw new Error("Proof cancelled");
+    queueMicrotask(() => { cancelled = true; });
+  };
+  await expect(store.accounts.changeSender(id!, { sender, sealed: new Uint8Array([1]), check })).rejects.toThrow("Proof cancelled");
+  expect((await store.accounts.get(id!))!.nativeSenders).toBeUndefined();
+  await store.close();
+  const reopened = await open(name);
+  expect((await reopened.accounts.get(id!))!.nativeSenders).toBeUndefined();
+  expect((await reopened.secrets.names()).some((key) => key.includes(":smtp_"))).toBe(false);
+});

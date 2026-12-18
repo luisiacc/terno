@@ -3062,7 +3062,7 @@ export class IdbMailStore implements MailStore {
           if (!row.sync_id && draft?.account_id === id && sameSender(draft.send_as, revoked)) scheduled.deleteRow(row);
         }
       }
-    }),
+    }, { check: change.check }),
     update: (id, patch, sync) => this.command(() => withSync(this.c, updateAccount(this.c, id, patch), (a) => a !== null, sync)),
     reorder: (ids) => this.command(() => reorderAccounts(this.c, ids)),
     remove: async (id) => {

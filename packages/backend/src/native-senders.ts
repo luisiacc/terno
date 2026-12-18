@@ -4,7 +4,7 @@ import { L } from "@terno/i18n";
 import { ProviderAuthError, ProviderError, submitSmtp, type ProviderOp, type ProviderRegistry, type SendPayload } from "@terno/mail/portable";
 import { assertCanAddSender, senderSecret, type MailStore, type SenderChange, type SenderSnapshot } from "@terno/store";
 import { SecretUnreadableError } from "./keychain";
-import type { SecretAccess } from "./secret-access";
+import { SecretStorageError, type SecretAccess } from "./secret-access";
 
 type Input = ParsedParamsOf<"accounts.testSender">;
 type Login = ReturnType<typeof smtpLogin.parse>;
@@ -115,7 +115,7 @@ export class NativeSenders {
       assertCanAddSender(account, sender);
       if ("connectionId" in input) {
         const members = connectionMembers(account, input.connectionId);
-        if (!members.length || members.some((s) => this.removing.has(s.id))) throw expired();
+        if (!members.length || members.some((s) => this.removing.has(senderSecret(id, s.id)))) throw expired();
         const opened = await this.host.open(senderSecret(id, input.connectionId));
         const login = opened && readLogin(opened.plain, id, input.connectionId, members);
         if (!opened || !login || !senderLive()) throw new RpcError("BAD_REQUEST", L("smtpSender.changed"));
@@ -135,7 +135,10 @@ export class NativeSenders {
     } catch (error) {
       clear();
       if (error instanceof RpcError) throw error;
-      throw new RpcError("BAD_REQUEST", L(error instanceof ProviderAuthError ? "smtpSender.auth" : "smtpSender.temporary"));
+      if (error instanceof ProviderAuthError) {
+        throw new RpcError("BAD_REQUEST", L(sender.preset === "cloudflare" ? "smtpSender.tokenRefused" : "smtpSender.auth"));
+      }
+      throw new RpcError("BAD_REQUEST", L("smtpSender.temporary"));
     }
   }
 
@@ -170,9 +173,10 @@ export class NativeSenders {
   }
 
   async remove({ id, senderId }: ParsedParamsOf<"accounts.removeSender">) {
-    if (this.removing.has(senderId)) throw expired();
-    this.removing.add(senderId);
-    for (const c of this.active.get(senderId) ?? []) c.abort();
+    const submission = senderSecret(id, senderId);
+    if (this.removing.has(submission)) throw expired();
+    this.removing.add(submission);
+    for (const c of this.active.get(submission) ?? []) c.abort();
     const signal = this.host.signal(id);
     const check = () => { if (signal.aborted) throw expired(); };
     try {
@@ -195,12 +199,16 @@ export class NativeSenders {
         const smtp = opened && readLogin(opened.plain, id, connectionId, senders);
         if (opened && smtp) {
           change.expected = { members, blob: opened.blob };
-          change.sealed = await this.host.secrets.seal(key, JSON.stringify({ id, connectionId, senders, smtp }), "signIn");
+          try {
+            change.sealed = await this.host.secrets.seal(key, JSON.stringify({ id, connectionId, senders, smtp }), "signIn");
+          } catch (error) {
+            if (!(error instanceof SecretStorageError)) throw error;
+          }
         }
       }
       check();
       await this.commit(id, key, change);
-    } finally { this.removing.delete(senderId); }
+    } finally { this.removing.delete(submission); }
   }
 
   private async commit(id: number, key: string, change: SenderChange) {
@@ -218,7 +226,7 @@ export class NativeSenders {
     const { smtp } = this.host;
     if (!smtp || !sender || sender.email !== payload.from.email || sender.name !== payload.from.name) throw gone();
     if (!live()) throw new SenderPaused();
-    const key = sender.id;
+    const key = senderSecret(id, sender.id);
     if (this.removing.has(key)) throw gone();
     const controller = new AbortController();
     const active = this.active.get(key) ?? new Set<AbortController>();

@@ -7,6 +7,7 @@ import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry, ProviderAuthError, ProviderError, type ProviderRegistry, type SendPayload } from "@terno/mail";
 import { afterEach, expect, it, vi } from "vitest";
+import { SecretStorageError } from "./secret-access";
 import { Backend, plaintextCipher } from "./backend";
 import { deferred } from "./test/imap-idle-fixture";
 
@@ -376,13 +377,13 @@ it("upgrades a legacy login only after confirmation and rejects a changed proof 
   expect(JSON.parse((await backend.getSecret(key))!).senders).toHaveLength(2);
 });
 
-it("allows removal even with an unavailable keychain and prunes stale grants when it returns", async () => {
+it.each(["open", "seal"] as const)("allows removal when the keychain cannot %s and prunes stale grants when it returns", async (op) => {
   const { backend, id, client, startAlias, confirm } = await setup();
   const first = await confirm();
   const key = senderSecret(id, first.id);
   await client.call("accounts.confirmSender", await startAlias(first.id));
   const before = await backend.store.secrets.get(key);
-  vi.spyOn(backend.secrets, "open").mockRejectedValueOnce(new Error("keychain unavailable"));
+  vi.spyOn(backend.secrets, op).mockRejectedValueOnce(new SecretStorageError());
   await client.call("accounts.removeSender", { id, senderId: first.id });
   expect(await backend.store.secrets.get(key)).toEqual(before);
   await client.call("accounts.confirmSender", await startAlias(first.id, "team@brand.test"));
@@ -409,4 +410,39 @@ it("removing one alias does not interrupt a sibling during submission", async ()
   } finally { hold.resolve(); }
   await running;
   expect((await store.ops.get(opId))?.state).toBe("succeeded");
+});
+
+it("rejects another account’s removal without aborting the actual owner’s delivery", async () => {
+  const started = deferred<() => boolean>(), hold = deferred<void>();
+  const { backend, client, id, store, opId } = await queued(async (config) => {
+    started.resolve(config.senderLive!);
+    await hold.promise;
+    return { raw: new Uint8Array(), rejected: [] };
+  });
+  const senderId = (await store.accounts.get(id))!.nativeSenders![0]!.id;
+  const other = createAccount(sqlDb(store), { kind: "gmail", email: "other@example.test", displayName: "Other", color: "brown" }).id;
+  const running = backend.runWorker();
+  const live = await started.promise;
+  try {
+    await expect(client.call("accounts.removeSender", { id: other, senderId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(live()).toBe(true);
+  } finally { hold.resolve(); }
+  await running;
+  expect((await store.ops.get(opId))?.state).toBe("succeeded");
+});
+
+it("explains a rejected Cloudflare token for new and saved logins", async () => {
+  let refuse = true;
+  const { id, backend, client, tests, startAlias } = await setup(undefined, async () => {
+    if (refuse) throw new ProviderAuthError(input.password);
+    return { raw: new Uint8Array(), rejected: [] };
+  });
+  const test = () => client.call("accounts.testSender", { id, requestId: crypto.randomUUID(), email: input.email, name: "", preset: "cloudflare", password: input.password });
+  await expect(test()).rejects.toThrow(/Cloudflare.*token/);
+  refuse = false;
+  const { challenge } = await test();
+  await client.call("accounts.confirmSender", { id, challenge, code: /code is ([A-F0-9]{8})/.exec(tests.at(-1)!.text)![1]! });
+  const first = (await backend.store.accounts.get(id))!.nativeSenders![0]!;
+  refuse = true;
+  await expect(startAlias(first.id)).rejects.toThrow(/Cloudflare.*token/);
 });

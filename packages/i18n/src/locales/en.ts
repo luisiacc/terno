@@ -702,6 +702,7 @@ const en = {
   "smtpSender.smtp2goHelp": "Verify your sender or domain in SMTP2GO. Use the credentials under Sending → SMTP Users.",
   "smtpSender.removeAliasHint": "Your other addresses will keep using this login. Drafts and scheduled messages from this address will need a new sender.",
   "smtpSender.endpoint": "{host} · TLS on port {port}",
+  "smtpSender.tokenRefused": "Cloudflare rejected the API token. Check that it has Email Sending: Edit permission for your domain.",
   "account.sendAs": "Send mail as",
   "account.sendAs.hint": "Add and verify addresses in Gmail. Choose the default sender and signatures for this device here.",
   "account.sendAs.refresh": "Refresh addresses",

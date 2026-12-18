@@ -375,7 +375,7 @@ it("distinguishes a Gmail alias and a native SMTP address with the same spelling
 it("replies from a unique shared alias and falls back to the chosen default on ambiguous forwards", () => {
   const desk = { id: crypto.randomUUID(), name: "Desk", email: "desk@brand.test" };
   const help = { id: crypto.randomUUID(), name: "Help", email: "help@brand.test", connectionId: desk.id };
-  const account = { id: 7, email: "owner@example.test", nativeSenders: [desk, help], defaultSender: "smtp:" + desk.id + ":" + desk.email } as Account;
+  const account = { id: 7, email: "owner@example.test", nativeSenders: [help, desk], defaultSender: "smtp:" + desk.id + ":" + desk.email } as Account;
   const message = { to: [{ email: "list@brand.test" }], cc: [{ email: "HELP@brand.test" }] } as unknown as import("@terno/core").MessageDetail;
   expect(replySender(account, message)).toBe("smtp:" + help.id + ":" + help.email);
   expect(replySender(account, { ...message, to: [desk] })).toBe(account.defaultSender);
