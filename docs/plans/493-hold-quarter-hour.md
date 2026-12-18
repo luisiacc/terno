@@ -23,3 +23,7 @@ Only arm on empty primary presses. Exclude macOS control-click and extended hit 
 A pressed event can disappear during a refresh. Listen for capture loss on the document during an active gesture, including when the target has disappeared. Ignore secondary touch pointers and suppress the double-click that can follow a held second click. Keep an ordinary double-click available for the next press.
 
 The original build never focused a title on a stationary press. The first revision reproduced the capture-loss problem. The browser test now checks both views, a quick release, small movement across a boundary, lost capture, secondary touch, the second click, Escape, navigation, longer drags and saving the chosen duration.
+
+## Verification
+
+All 53 Calendar browser checks passed across six designs. Lint, web type checking and 104 targeted unit tests passed. Inspected light and dark screenshots of the 10:15–10:30 draft and preview. The broader Calendar rating gate on 9c70234fd recorded 313 scores below 9 and five missing Claude reports due to the weekly quota.
