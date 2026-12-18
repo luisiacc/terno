@@ -42,9 +42,10 @@ export function aliasDraft(r: DraftRow, text: string, html?: string) {
   return { ...draft, attachments: undefined, bodyText: draft.bodyText === text ? undefined : draft.bodyText, bodyHtml: draft.bodyHtml === (html ?? "") ? undefined : draft.bodyHtml };
 }
 
-/** Only Gmail's definitive pre-submission refusal returns a draft. A timeout may have sent the message. */
+/** Only a definitive pre-submission refusal returns a draft. A timeout may have sent the message. */
 export function refusedAliasDraft(payloadJson: string, error: string): DraftInput | null {
-  if (decodeText(error).i18n?.key !== "errors.gmail.sendAs") return null;
+  const key = decodeText(error).i18n?.key;
+  if (key !== "errors.gmail.sendAs" && key !== "smtpSender.gone" && key !== "smtpSender.refused") return null;
   const { aliasDraft: draft, text, html, attachments } = JSON.parse(payloadJson) as {
     aliasDraft?: ReturnType<typeof aliasDraft>;
     text: string;

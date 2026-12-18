@@ -106,6 +106,28 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
       await expect(create(259200001)).resolves.toMatchObject({ size: 0 });
       await expect(store.attachments.info(a!, ref.assetId)).rejects.toThrow();
     });
+    it("pins native SMTP independently of a matching Gmail alias and never retries an uncertain send", async () => {
+      const [a] = await fresh();
+      const accountId = a!;
+      const sender = { email: "desk@brand.test", name: "Support", id: "bbccbbaa-1111-4111-8111-123456789abc" };
+      const sendAs = "smtp:" + sender.id + ":" + sender.email;
+      await store.accounts.changeSender(accountId, { sender, sealed: new Uint8Array([42]) });
+      await store.accounts.update(accountId, { sendAs: [{ email: sender.email, name: "Gmail", isDefault: false }] });
+      store = await h.reopen(store);
+      const p = { ...send(accountId, [await upload(accountId)]), sendAs };
+      const { opId } = await store.compose.queueSend(p);
+      const op = (await store.ops.get(opId))!;
+      expect(JSON.parse(op.payload_json)).toMatchObject({ smtpSender: sendAs, from: { name: sender.name, email: sender.email } });
+      expect(JSON.parse(op.target_json)).toMatchObject({ smtpSender: sendAs });
+      expect(await store.sendCopies.get(opId)).toMatchObject({ copyRequested: false });
+      expect(await store.recipientReceipts.get(opId)).toBeTruthy();
+      await store.accounts.changeSender(accountId, { remove: sender.id });
+      await expect(store.compose.queueSend(p)).rejects.toThrow();
+      await store.ops.claimReady(0, 1);
+      await store.ops.markUnknown(opId, "uncertain", 1);
+      await expect(store.ops.resolveUnknown(opId, "retry", 2)).rejects.toThrow();
+      expect((await store.ops.get(opId))?.state).toBe("unknown");
+    });
     it.each([false, true])("restores only sent files once when Gmail refuses the queued alias (cleanup: %s)", async (cleanup) => {
       const [a] = await fresh();
       const file = await upload(a!);

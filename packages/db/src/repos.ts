@@ -1,3 +1,4 @@
+import { nativePrefs } from "@terno/core";
 import { copyOpAdmission, nextFilterState, readRuleState, type OpAdmission } from "@terno/store";
 import { keepCancel } from "./scheduled";
 import { filterForwardChanged, forwardRuleGone, forwardRuleStopped } from "./forwards";
@@ -42,6 +43,7 @@ export type { DraftRow, OpRow } from "@terno/store";
 // ───────────────────────────── accounts ─────────────────────────────
 
 interface AccountRow {
+  native_senders: string | null;
   id: number;
   kind: AccountKind;
   email: string;
@@ -61,6 +63,7 @@ function toAccount(r: AccountRow): Account {
     email: r.email,
     displayName: r.display_name,
     color: categoryColor(r.color),
+    ...nativePrefs(r.native_senders),
     ...accountPrefs(JSON.parse(r.provider_config) as AccountPrefs, r.display_name),
     syncState: { ...DEFAULT_SYNC, ...JSON.parse(r.sync_state) },
   };
@@ -480,6 +483,7 @@ const NOT_BLOCKED = `NOT EXISTS (
 
 // opAdmitter's rule (@terno/store), one clause per OAuth kind (plan 259): its accounts' ops wait on its own lanes only
 const ADMITTED = `ops.account_id NOT IN (SELECT value FROM json_each(?))` + OAUTH_KINDS.map(() => ` AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id = ops.account_id AND a.kind = ? AND
+  (ops.kind != 'send' OR json_type(ops.target_json, '$.smtpSender') IS NULL) AND
   (? OR a.id IN (SELECT value FROM json_each(?)) OR (? AND a.id NOT IN (SELECT value FROM json_each(?))) OR (? AND ops.kind = 'send') OR (? AND ops.kind != 'send')))`).join("");
 function admissionParams(admission?: OpAdmission): Param[] {
   const a = copyOpAdmission(admission);

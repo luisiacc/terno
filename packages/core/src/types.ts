@@ -49,6 +49,7 @@ export interface AliasSignature {
 }
 
 export interface Account {
+  nativeSenders?: NativeSender[];
   sendAs?: SendAs[];
   aliasSignatures?: AliasSignature[];
   defaultSender?: string;
@@ -176,14 +177,14 @@ function cachedSendAs(list: AccountPrefs["sendAs"]): SendAs[] | undefined {
 
 function cachedSignatures(list: AccountPrefs["aliasSignatures"]): AliasSignature[] | undefined {
   if (!Array.isArray(list) || list.length > 200) return;
-  return list.filter((s) => s && validSenderAddress(s.email) && (s.mode === "new" || s.mode === "reply") && (s.id === null || typeof s.id === "string"));
+  return list.filter((s) => s && validSenderRef(s.email) && (s.mode === "new" || s.mode === "reply") && (s.id === null || typeof s.id === "string"));
 }
 
 /** An account's preferences as the renderer sees them, from its stored config. */
 export function accountPrefs(config: AccountPrefs, displayName: string): Pick<Account, "defaultSender" | "sendAs" | "aliasSignatures" | "senderName" | "signatureNew" | "signatureReply" | "syncWindowDays" | "separateTabs" | "followups" | "ai" | "feed" | "unified" | "backfillSince"> {
   const sendAs = cachedSendAs(config.sendAs);
   const aliasSignatures = cachedSignatures(config.aliasSignatures);
-  return { ...(validSenderAddress(config.defaultSender) && { defaultSender: config.defaultSender }), ...(sendAs && { sendAs }), ...(aliasSignatures && { aliasSignatures }), senderName: config.senderName || displayName, signatureNew: config.signatureNew ?? null, signatureReply: config.signatureReply ?? null, syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
+  return { ...(validSenderRef(config.defaultSender) && { defaultSender: config.defaultSender }), ...(sendAs && { sendAs }), ...(aliasSignatures && { aliasSignatures }), senderName: config.senderName || displayName, signatureNew: config.signatureNew ?? null, signatureReply: config.signatureReply ?? null, syncWindowDays: config.syncWindowDays ?? null, separateTabs: config.separateTabs !== false, followups: config.followups !== false, ai: config.ai !== false, feed: config.feed !== false, unified: config.unified !== false, backfillSince: config.backfill?.since ?? null };
 }
 
 /** Plan 238: the account's mail is in the all-accounts Inbox and its unread count (unless the user took it out). */
@@ -640,3 +641,36 @@ export type ThreadAction =
 export type UserActionKind = "archive" | "trash" | "spam" | "star" | "reply" | "markImportant" | "read";
 
 export type OpState = "queued" | "running" | "succeeded" | "failed" | "unknown";
+
+/** A sender choice travels as one value through autosave, holds and schedules. A colon cannot occur in our email grammar. */
+export interface NativeSender extends Address { id: string }
+export const nativeRef = (s: NativeSender) => "smtp:" + s.id + ":" + s.email;
+export const isNativeRef = (ref?: string | null): boolean => !!ref?.startsWith("smtp:");
+export const senderEmail = (ref: string): string => isNativeRef(ref) ? ref.slice(ref.indexOf(":", 5) + 1) : ref;
+const senderId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export function validSenderRef(ref: unknown): ref is string {
+  if (typeof ref === "string" && !isNativeRef(ref)) return validSenderAddress(ref);
+  if (typeof ref !== "string" || !isNativeRef(ref)) return false;
+  const [, id, email, ...rest] = ref.split(":");
+  return !!id && (id === "missing" || senderId.test(id)) && !rest.length && validSenderAddress(email);
+}
+
+export const MAX_NATIVE_SENDERS = 20;
+export function nativePrefs(json: unknown): Pick<Account, "nativeSenders"> {
+  if (typeof json !== "string") return {};
+  try {
+    const list: NativeSender[] = JSON.parse(json);
+    if (!Array.isArray(list) || !list.length || list.length > MAX_NATIVE_SENDERS ||
+      list.some((s) => !s || typeof s.id !== "string" || !senderId.test(s.id) || !validSenderAddress(s.email) ||
+        typeof s.name !== "string" || s.name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(s.name)) ||
+      new Set(list.map((s) => s.id)).size !== list.length || new Set(list.map((s) => s.email.toLowerCase())).size !== list.length) return {};
+    return { nativeSenders: list.map(({ email, name, id }) => ({ email, name, id })) };
+  } catch { return {}; }
+}
+
+export function senderChoices(account: Pick<Account, "sendAs" | "nativeSenders">) {
+  return [
+    ...(account.sendAs ?? []).map((s) => ({ ...s, ref: s.email })),
+    ...(account.nativeSenders ?? []).map((s) => ({ email: s.email, name: s.name, ref: nativeRef(s), isDefault: false })),
+  ];
+}

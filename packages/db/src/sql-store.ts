@@ -1,4 +1,5 @@
-import { aliasDraft, refusedAliasDraft, senderOf } from "@terno/store";
+import { changeSenders, deliveryOf } from "@terno/store";
+import { aliasDraft, refusedAliasDraft } from "@terno/store";
 import { bodyPrefix, bodyTestKey, bodyPartRange, CORPUS_TEXTS_MAX, finishBodyClose, readPassages, readThreadContext } from "@terno/store";
 import { ACCOUNT_OPS, releaseIndexBodies, releaseBodyChanges, type IndexChange } from "@terno/store";
 import { mergedOutcome, publishBody, storedReply, type SyncChange } from "@terno/store";
@@ -1062,6 +1063,7 @@ export class SqlMailStore implements MailStore {
           return { touched: [] };
         }
         if (resolution === "retry") {
+          if (op.kind === "send" && JSON.parse(op.target_json).smtpSender !== undefined) throw new RpcError("BAD_REQUEST", L("smtpSender.unknown"));
           if (submissionAccepted(op) || (op.kind === "send" && typeof (JSON.parse(op.target_json) as { recoveryParentId?: unknown }).recoveryParentId === "string") || sqlSendCopies(this.db).get(id)?.submission === "accepted") throw new RpcError("BAD_REQUEST", L("errors.send.alreadyAccepted"));
           if (op.kind !== "send" && sqlFlags(this.db).clock(op.account_id)) {
             const ids = rearmFlagEffects(sqlFlags(this.db), op);
@@ -1150,7 +1152,7 @@ export class SqlMailStore implements MailStore {
       if (typeof target.recipientRecoveryChild === "string") return target.recipientRecoveryChild;
       const receipts = sqlRecipientReceipts(this.db), row = requireRecoverySource(receipts.get(id), expected, sqlSendCopies(this.db).get(expected.wireOwnerId ?? id));
       if (row.accountId !== op.account_id) throw new RpcError("BAD_REQUEST", L("errors.recipientReceipt.unavailable"));
-      const child = enqueueOp(this.db, { accountId: row.accountId, kind: "send", target: { messageIds: [], recoveryParentId: id }, payload: { recoveryParentId: id } }, now)!;
+      const child = enqueueOp(this.db, { accountId: row.accountId, kind: "send", target: { messageIds: [], recoveryParentId: id, smtpSender: target.smtpSender }, payload: { recoveryParentId: id, smtpSender: target.smtpSender } }, now)!;
       reserveRecipientReceipt(receipts, child, row.accountId, now, prepared, row.wireOwnerId ?? id);
       receipts.put({ ...row, childOpId: child });
       this.db.run("UPDATE ops SET target_json=? WHERE id=?", JSON.stringify({ ...target, recipientRecoveryChild: child }), id);
@@ -1195,7 +1197,8 @@ export class SqlMailStore implements MailStore {
     // Optimistic local copy + durable send op, atomically: a crash can't lose or duplicate the send.
     queueSend: async (p) => this.bodyCommand(async () => {
       p = structuredClone(p);
-      const preparedRecipients = (await this.accounts.get(p.accountId))?.kind === "imap" ? await recipientReceiptParts(p, this.yieldTo) : null;
+      const mailbox = await this.accounts.get(p.accountId);
+      const preparedRecipients = mailbox && deliveryOf(mailbox, p.sendAs).smtp ? await recipientReceiptParts(p, this.yieldTo) : null;
       const ftsTokens = preparedRecipients ? await prepareRecipientFts(this.db, p, this.yieldTo) : undefined;
       const correspondentChunks = preparedRecipients ? await prepareRecipientCorrespondents(p, this.yieldTo) : undefined;
       if (!await attachmentMessageBudgetAsync(p.bodyText, p.bodyHtml, p.attachments ?? [], this.yieldTo)) throw new RpcError("BAD_REQUEST", L("attachments.tooLarge"));
@@ -1218,7 +1221,7 @@ export class SqlMailStore implements MailStore {
         if (p.invitation) checkAnswer(sqlInvitationRows(this.db), p.accountId, p.invitation.answer);
         const account = getAccount(this.db, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
-        const { from, replyTo } = senderOf(account, p.sendAs);
+        const { from, replyTo, route, smtp } = deliveryOf(account, p.sendAs);
         if (draft && p.attachments === undefined && JSON.parse(draft.attachments_json ?? "[]").length) throw assetError();
         const attachments = validateAssets(sqlAssets(this.db), p.accountId, p.attachments ?? []);
         // plan 371 revision 5: another device's send comes with its threading worked out where it was scheduled
@@ -1228,13 +1231,13 @@ export class SqlMailStore implements MailStore {
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.db.uuid()}@${from.email.split("@")[1] || "terno.local"}`;
         const recovery = p.sendAs && draft ? aliasDraft(this.db.get<import("@terno/store").DraftRow>("SELECT * FROM drafts WHERE id = ?", p.draftId!)!, p.bodyText, p.bodyHtml) : undefined;
-        const payload = { aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...route, aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.db,
           [
             {
               accountId: p.accountId,
-              providerMsgId: `local:${messageId}`,
+              providerMsgId: route.smtpSender ? "local:smtp:" + messageId : `local:${messageId}`,
               providerThreadId,
               rfcMessageId: messageId,
               inReplyTo,
@@ -1276,9 +1279,9 @@ export class SqlMailStore implements MailStore {
         // plan 210 (iteration 4): the forward's hand-off goes with its send, its draft's as it was at this revision
         const handoff = draft?.mode === "forward" ? parseHandoff(draft.handoff_json) : null;
         // plan 321 §5: a forward's send names its forward, so the ops worker checks this device may send it
-        const opId = enqueueOp(this.db, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now, undefined, payloadJson)!;
-        if (account.kind === "imap") { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(sqlRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
-        if (account.kind === "imap") reserveSendCopy(sqlSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!getAccountConfig<{ appendToSent?: boolean }>(this.db, p.accountId)!.config.appendToSent);
+        const opId = enqueueOp(this.db, { accountId: p.accountId, kind: "send", target: { ...route, messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now, undefined, payloadJson)!;
+        if (smtp) { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(sqlRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
+        if (smtp) reserveSendCopy(sqlSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !route.smtpSender && !!getAccountConfig<{ appendToSent?: boolean }>(this.db, p.accountId)!.config.appendToSent);
         linkAssets(sqlAssets(this.db), "op", opId, attachments);
         if (p.draftId) transferGeneration(this.db, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
         // sent: its scheduled row goes with it (no cancel kept: it went under its claim, or was never shared)
@@ -2036,6 +2039,12 @@ export class SqlMailStore implements MailStore {
         const claimed = a.ownerClaim ? claimOwner(this.db, { ...a.ownerClaim, email: account.email, accountId: account.id }, a.now) : false;
         return { account, claimed };
       }),
+    changeSender: async (id, change) => this.db.tx(() => {
+      const { json, key } = changeSenders(getAccount(this.db, id), change);
+      this.db.run("UPDATE accounts SET native_senders = ? WHERE id = ?", json, id);
+      if ("sealed" in change) putSecret(this.db, key, change.sealed);
+      else deleteSecret(this.db, key);
+    }),
     update: async (id, patch, sync) => withSync(this.db, () => updateAccount(this.db, id, patch), (a) => a !== null, sync),
     reorder: async (ids) => reorderAccounts(this.db, ids),
     remove: async (id) => {

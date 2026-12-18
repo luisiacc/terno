@@ -929,7 +929,7 @@ describe("migration v81: accounts and the owner take any provider (plan 259)", (
     expect(before.counts.find(([t]) => t === "messages")![1]).toBeGreaterThan(0);
     db.exec("PRAGMA foreign_keys = ON");
     expect(migrate(db)).toEqual({ from: 80, to: SCHEMA_VERSION });
-    expect(snapshot()).toEqual(before);
+    expect(snapshot()).toEqual({ ...before, accounts: before.accounts.map((a) => ({ ...a, native_senders: null })) });
     expect(db.get<{ foreign_keys: number }>("PRAGMA foreign_keys")!.foreign_keys).toBe(1);
     expect(db.all("PRAGMA foreign_key_check")).toEqual([]);
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'accounts' ORDER BY name").map((r) => r.name))
@@ -1386,4 +1386,12 @@ it("migration v104 keeps a populated v103 draft on the primary sender", () => {
   const before = db.get<Record<string, unknown>>("SELECT * FROM drafts WHERE id = 1");
   expect(migrate(db)).toEqual({ from: 103, to: SCHEMA_VERSION });
   expect(db.get("SELECT * FROM drafts WHERE id = 1")).toEqual({ ...before, ...addedSince(103, "drafts") });
+});
+
+it("migration v105 leaves existing accounts without native senders", () => {
+  const { db } = legacyMail(104, { threads: 2, seed: 12 });
+  const accounts = db.all<Record<string, unknown>>("SELECT * FROM accounts");
+  expect(accounts.length).toBeGreaterThan(0);
+  migrate(db);
+  expect(db.all("SELECT * FROM accounts")).toEqual(accounts.map((a) => ({ ...a, native_senders: null })));
 });

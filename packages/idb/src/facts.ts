@@ -487,7 +487,7 @@ const refsOf = (m: R): string[] => [...(JSON.parse(m.references_json) as string[
 export function ownMailChanged(db: MemDb, messageId: number): number[] {
   const m = t(db, "messages").get(messageId);
   if (!m) return [];
-  if (m.is_sent && !m.is_draft && !m.is_spam) noteSentMail(db, m.from_email, [m.to_json, m.cc_json, m.bcc_json].flatMap(parseAddresses).map((email) => ({ name: "", email })));
+  if (m.is_sent && !m.is_draft && !m.is_spam && !String(m.provider_msg_id).startsWith("local:smtp:")) noteSentMail(db, m.from_email, [m.to_json, m.cc_json, m.bcc_json].flatMap(parseAddresses).map((email) => ({ name: "", email })));
   return answeredThreads(db, refsOf(m));
 }
 

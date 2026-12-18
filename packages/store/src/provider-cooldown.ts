@@ -249,11 +249,12 @@ export function copyOpAdmission(input?: OpAdmission): OpAdmission {
  * Whether an op may run under an admission: a paused account's never; an OAuth account's when it isn't blocked and its
  * kind's lanes let it (plan 259: per kind); anything else's always. The SQL store states the same rule in its claim.
  */
-export function opAdmitter(input?: OpAdmission): (accountId: number, accountKind: string | undefined, opKind: string) => boolean {
+export function opAdmitter(input?: OpAdmission): (accountId: number, accountKind: string | undefined, opKind: string, native?: boolean) => boolean {
   const a = copyOpAdmission(input);
   const blocked = new Set(a.blockedAccountIds), verified = new Set(a.verifiedAccountIds), paused = new Set(a.pausedAccountIds);
-  return (id, kind, op) => {
+  return (id, kind, op, native) => {
     if (paused.has(id)) return false;
+    if (native && op === "send") return true;
     if (!isOAuthKind(kind)) return true;
     if (blocked.has(id)) return false;
     const lanes = a.kinds[kind];

@@ -1,4 +1,5 @@
-import { aliasDraft, refusedAliasDraft, senderOf } from "@terno/store";
+import { changeSenders, deliveryOf } from "@terno/store";
+import { aliasDraft, refusedAliasDraft } from "@terno/store";
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { idbInvitationRows, invitationRecords } from "./invitations";
@@ -1736,6 +1737,7 @@ export class IdbMailStore implements MailStore {
           return { touched: [] };
         }
         if (resolution === "retry") {
+          if (op.kind === "send" && JSON.parse(op.target_json).smtpSender !== undefined) throw new RpcError("BAD_REQUEST", L("smtpSender.unknown"));
           if (submissionAccepted(op) || (op.kind === "send" && typeof (JSON.parse(op.target_json) as { recoveryParentId?: unknown }).recoveryParentId === "string") || idbSendCopies(this.db).get(id)?.submission === "accepted") throw new RpcError("BAD_REQUEST", L("errors.send.alreadyAccepted"));
           if (op.kind !== "send" && idbFlags(this.c).clock(op.account_id)) {
             const ids = rearmFlagEffects(idbFlags(this.c), op);
@@ -1855,7 +1857,7 @@ export class IdbMailStore implements MailStore {
       if (typeof target.recipientRecoveryChild === "string") return target.recipientRecoveryChild;
       const receipts = idbRecipientReceipts(this.db), row = requireRecoverySource(receipts.get(id), expected, idbSendCopies(this.db).get(expected.wireOwnerId ?? id));
       if (row.accountId !== op.account_id) throw new RpcError("BAD_REQUEST", L("errors.recipientReceipt.unavailable"));
-      const child = enqueueOp(this.c, { accountId: row.accountId, kind: "send", target: { messageIds: [], recoveryParentId: id }, payload: { recoveryParentId: id } }, now)!;
+      const child = enqueueOp(this.c, { accountId: row.accountId, kind: "send", target: { messageIds: [], recoveryParentId: id, smtpSender: target.smtpSender }, payload: { recoveryParentId: id, smtpSender: target.smtpSender } }, now)!;
       reserveRecipientReceipt(receipts, child, row.accountId, now, prepared, row.wireOwnerId ?? id);
       receipts.put({ ...row, childOpId: child });
       ops.update(op, { target_json: JSON.stringify({ ...target, recipientRecoveryChild: child }) });
@@ -1894,7 +1896,8 @@ export class IdbMailStore implements MailStore {
   readonly compose: MailStore["compose"] = {
     queueSend: async (p) => this.bodyCommand(async () => {
       p = structuredClone(p);
-      const preparedRecipients = (await this.accounts.get(p.accountId))?.kind === "imap" ? await recipientReceiptParts(p, this.o.platform.yield) : null;
+      const mailbox = await this.accounts.get(p.accountId);
+      const preparedRecipients = mailbox && deliveryOf(mailbox, p.sendAs).smtp ? await recipientReceiptParts(p, this.o.platform.yield) : null;
       if (!await attachmentMessageBudgetAsync(p.bodyText, p.bodyHtml, p.attachments ?? [], this.o.platform.yield)) throw new RpcError("BAD_REQUEST", L("attachments.tooLarge"));
       const check = () => { if (this.bodyClosing) throw new Error("The store is closing"); };
       const body = await this.stageBody({ accountId: p.accountId, bodyText: p.bodyText, bodyHtml: p.bodyHtml || null, snippet: "" }, check);
@@ -1914,7 +1917,7 @@ export class IdbMailStore implements MailStore {
         if (p.invitation) checkAnswer(idbInvitationRows(this.c), p.accountId, p.invitation.answer);
         const account = getAccount(this.c, p.accountId);
         if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
-        const { from, replyTo } = senderOf(account, p.sendAs);
+        const { from, replyTo, route, smtp } = deliveryOf(account, p.sendAs);
         if (draft && p.attachments === undefined && JSON.parse(draft.attachments_json ?? "[]").length) throw assetError();
         const attachments = validateAssets(idbAssets(this.db), p.accountId, p.attachments ?? []);
         // plan 371 revision 5: another device's send comes with its threading worked out where it was scheduled
@@ -1924,13 +1927,13 @@ export class IdbMailStore implements MailStore {
         if (p.messageId !== undefined && !MESSAGE_ID_RE.test(p.messageId)) throw new Error("not a Message-ID");
         const messageId = p.messageId ?? `${this.c.uuid()}@${from.email.split("@")[1] || "terno.local"}`;
         const recovery = p.sendAs && draft ? aliasDraft(draftRow(draft), p.bodyText, p.bodyHtml) : undefined;
-        const payload = { aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
+        const payload = { ...route, aliasDraft: recovery, ...(attachments.length ? { attachments } : {}), from, ...(replyTo && { replyTo }), to: p.to, cc: p.cc, bcc: p.bcc, subject: p.subject, text: p.bodyText, ...(p.bodyHtml ? { html: p.bodyHtml } : {}), ...(p.invitation && { calendar: { method: "REPLY" as const, ics: p.invitation.ics } }), messageId, inReplyTo, references, providerThreadId };
         const ingest = ingestMessages(
           this.c,
           [
             {
               accountId: p.accountId,
-              providerMsgId: `local:${messageId}`,
+              providerMsgId: route.smtpSender ? "local:smtp:" + messageId : `local:${messageId}`,
               providerThreadId,
               rfcMessageId: messageId,
               inReplyTo,
@@ -1969,9 +1972,9 @@ export class IdbMailStore implements MailStore {
         // plan 210 (iteration 4): the forward's hand-off goes with its send, its draft's as it was at this revision
         const handoff = draft?.mode === "forward" ? parseHandoff(draft.handoff_json ?? null) : null;
         // plan 321 §5: a forward's send names its forward, so the ops worker checks this device may send it
-        const opId = enqueueOp(this.c, { accountId: p.accountId, kind: "send", target: { messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now)!;
-        if (account.kind === "imap") { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(idbRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
-        if (account.kind === "imap") reserveSendCopy(idbSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !!getAccountConfig<{ appendToSent?: boolean }>(this.c, p.accountId)!.config.appendToSent);
+        const opId = enqueueOp(this.c, { accountId: p.accountId, kind: "send", target: { ...route, messageIds: [localId], ...(handoff && { handoff }), ...(p.forward && { forward: { id: p.forward.id, chunk: p.forward.chunk } }) }, payload }, p.now)!;
+        if (smtp) { if (!preparedRecipients) throw new RpcError("BAD_REQUEST", L("errors.accountGone")); reserveRecipientReceipt(idbRecipientReceipts(this.db), opId, p.accountId, p.now, preparedRecipients); }
+        if (smtp) reserveSendCopy(idbSendCopies(this.db), opId, p.accountId, p.now, p.to.length + p.cc.length + p.bcc.length, !route.smtpSender && !!getAccountConfig<{ appendToSent?: boolean }>(this.c, p.accountId)!.config.appendToSent);
         linkAssets(idbAssets(this.db), "op", opId, attachments);
         if (p.draftId) transferGeneration(this.c, { draftId: p.draftId, draftGeneration: p.draftGeneration ?? "", messageId: localId, opId, transfer: p.writing, now: p.now });
         // sent: its scheduled row goes with it (no cancel kept: it went under its claim, or was never shared)
@@ -3044,6 +3047,14 @@ export class IdbMailStore implements MailStore {
         const claimed = a.ownerClaim ? claimOwner(this.c, { ...a.ownerClaim, email: account.email, accountId: account.id }, a.now) : false;
         return { account, claimed };
       }),
+    changeSender: (id, change) => this.command(() => {
+      const { json, key } = changeSenders(getAccount(this.c, id), change);
+      const accounts = T(this.c, "accounts");
+      accounts.update(accounts.get(id)!, { native_senders: json });
+      const secrets = T(this.c, "secrets");
+      if ("sealed" in change) secrets.put({ name: key, blob: change.sealed });
+      else secrets.delete(key);
+    }),
     update: (id, patch, sync) => this.command(() => withSync(this.c, updateAccount(this.c, id, patch), (a) => a !== null, sync)),
     reorder: (ids) => this.command(() => reorderAccounts(this.c, ids)),
     remove: async (id) => {

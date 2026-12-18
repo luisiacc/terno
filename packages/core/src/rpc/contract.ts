@@ -1,3 +1,4 @@
+import { validSenderRef, isNativeRef } from "../types";
 import { AGENT_ACCESS, type AgentsSetting } from "../agents";
 import type { AttachmentRef } from "../attachments";
 import type { MailNotice } from "../attention";
@@ -104,7 +105,8 @@ const searchCursor = cursor.extend({
 });
 // core's own check (plan 34): zod's email() refuses RFC-valid local parts (a/b, a=b) and Unicode domains, which the builders send as punycode
 const address = z.object({ name: z.string().max(300), email: z.string().max(320).refine(isValidEmail, "Invalid email address") });
-export const aliasSignatureSchema = z.object({ email: address.shape.email, mode: z.enum(["new", "reply"]), id: signatureIdSchema.nullable() });
+const senderRef = z.string().max(364).refine(validSenderRef);
+export const aliasSignatureSchema = z.object({ email: senderRef, mode: z.enum(["new", "reply"]), id: signatureIdSchema.nullable() });
 /** a draft keeps recipients as typed, unfinished ones too ("bob@"); addresses are validated when it is sent */
 export const attachmentRefSchema = z.object({
   assetId: z.string().uuid(), filename: z.string().min(1).max(180), mime: z.string().max(120), size: z.number().int().min(0).max(18 * 1024 * 1024), contentId: z.string().max(300).nullable().optional(),
@@ -517,7 +519,7 @@ export interface ExportedDraft {
 export interface MailboxExport {
   format: "terno-export";
   /** 2: drafts carry their whole shape (1 had only recipients, subject and text) */
-  version: 2;
+  version: 2 | 3;
   exportedAt: number;
   app: string;
   /** ids let an import map filters' account conditions to the same mailbox by address */
@@ -777,7 +779,7 @@ export const exportDraftSchema = z.object({
   uiState: z.enum(["open", "collapsed"]).default("open"),
   // plan 351 (files from before carry none: the account's default)
   signature: draftSignatureSchema.nullable().optional(),
-  sendAs: address.shape.email.nullable().optional(),
+  sendAs: senderRef.refine((s) => !isNativeRef(s) || s.startsWith("smtp:missing:")).nullable().optional(),
 });
 export type ExportCategory = z.output<typeof exportCategorySchema>;
 export type ExportFilter = z.output<typeof exportFilterSchema>;
@@ -787,7 +789,7 @@ export type ExportDraftItem = z.output<typeof exportDraftSchema>;
 const exportFile = z.object({
   // "unica-export": a file exported when the app was called Única
   format: z.enum(["terno-export", "unica-export"]),
-  version: z.union([z.literal(1), z.literal(2)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   accounts: z.array(z.object({ id: id.optional(), email: z.string().max(320), kind: z.string().max(20), displayName: z.string().max(300) })).max(1000).default([]),
   categories: z.array(z.unknown()).max(1000).default([]),
   filters: z.array(z.unknown()).max(5000).default([]),
@@ -986,7 +988,7 @@ const peopleFilter = z
 
 /** compose.send's parameters (plan 94's compose.schedule adds the moment and requires the draft); `withRecipient` refines each */
 const composeSendFields = z.object({
-  sendAs: address.shape.email.optional(),
+  sendAs: senderRef.optional(),
   accountId: id,
   to: z.array(address).max(MAX_RECIPIENTS),
   cc: z.array(address).max(MAX_RECIPIENTS).default([]),
@@ -1254,7 +1256,7 @@ export const contract = {
    * A new one becomes defaults (§2.2): every account's with none when it's the first, else none; `forAccount` (an
    * import) that account's empty slots only; `restore` (Undo of a delete) none (Undo puts back its own).
    */
-  "signatures.save": m<Signature>()(signatureFieldsSchema.extend({ id: signatureIdSchema, base: z.number().int().min(0).nullable(), force: z.boolean().optional(), restore: z.boolean().optional(), forAccount: id.optional(), forAlias: address.shape.email.optional() })),
+  "signatures.save": m<Signature>()(signatureFieldsSchema.extend({ id: signatureIdSchema, base: z.number().int().min(0).nullable(), force: z.boolean().optional(), restore: z.boolean().optional(), forAccount: id.optional(), forAlias: senderRef.optional() })),
   /** deletes it; the defaults it was, now none (Undo puts back those still empty) */
   "signatures.delete": m<{ cleared: { accountId: number; kind: "new" | "reply" }[] }>()(z.object({ id: signatureIdSchema })),
   /** keeps a picture (PNG, JPEG, GIF or WebP by its bytes, already prepared); its hash */
@@ -1264,7 +1266,7 @@ export const contract = {
   /** a picture as an attachment of this account's (content id terno-sig-<hash>@terno), for a draft about to go */
   "signatures.attach": m<AttachmentRef>()(z.object({ accountId: id, hash: signatureImageHashSchema })),
   /** the account's signature as its provider keeps it, with its pictures (Gmail only); null: it has none */
-  "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id, sendAs: address.shape.email.optional() }), { timeoutMs: 120_000 }),
+  "signatures.fetchFrom": m<{ html: string; images: { url: string; mime: string; dataBase64: string }[]; skipped: number } | null>()(z.object({ accountId: id, sendAs: senderRef.optional() }), { timeoutMs: 120_000 }),
 
   /** plan 464: the cards of a conversation's calendar invitations (renderer only: what's in them is mail content) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),
@@ -1527,7 +1529,7 @@ export const contract = {
       handoff: handoff.nullable().optional(),
       // plan 351: absent keeps what's stored, null clears it (the account's default again)
       signature: draftSignatureSchema.nullable().optional(),
-      sendAs: address.shape.email.nullable().optional(),
+      sendAs: senderRef.nullable().optional(),
       // plan 433: likewise (the app's composer only)
       checks: draftChecksSchema.nullable().optional(),
     }),
@@ -1583,7 +1585,7 @@ export const contract = {
       /** plan 351: the signature its new messages get, and its replies and forwards (null: none) */
       signatureNew: signatureIdSchema.nullable().optional(),
       signatureReply: signatureIdSchema.nullable().optional(),
-      defaultSender: address.shape.email.nullable().optional(),
+      defaultSender: senderRef.nullable().optional(),
       aliasSignature: aliasSignatureSchema.optional(),
       /** null: the general setting */
       syncWindowDays: syncWindow.nullable().optional(),
@@ -1914,13 +1916,13 @@ export const contract = {
    * Plan 144: a conversation that waits for an answer stayed open. It reads the switch, the thread and what's stored
    * again, whatever the window thought, and goes on in `aiReply`. Never MCP. Nothing is ever sent from here.
    */
-  "ai.prepareReply": m<AiPrepareReply>()(z.object({ threadId: id, accountId: id, sendAs: address.shape.email.optional(), to: z.array(address).max(MAX_RECIPIENTS), cc: z.array(address).max(MAX_RECIPIENTS).default([]), answeringMessageId: id.optional(), timezone: z.string().min(1).max(100) })),
+  "ai.prepareReply": m<AiPrepareReply>()(z.object({ threadId: id, accountId: id, sendAs: senderRef.optional(), to: z.array(address).max(MAX_RECIPIENTS), cc: z.array(address).max(MAX_RECIPIENTS).default([]), answeringMessageId: id.optional(), timezone: z.string().min(1).max(100) })),
   /** the window went elsewhere: before the first word it stops, after it it finishes and is kept */
   "ai.replyLeave": m<{ ok: true }>()(z.object({ threadId: id })),
   /** Stop, or the person asked for something else */
   "ai.replyStop": m<{ ok: true }>()(z.object({ threadId: id, dismiss: z.boolean() })),
   /** Conditional on the row as it was seen. Null: refused, and the row isn't what it was. `to` and `cc`: who a reply goes to now. */
-  "ai.replyAct": m<PreparedReply | null>()(z.object({ threadId: id, sendAs: address.shape.email.optional(), rowId: z.string().min(1).max(64), revision: z.number().int().min(0), action: z.enum(["use", "restore", "dismiss", "undismiss"]), to: z.array(address).max(MAX_RECIPIENTS).default([]), cc: z.array(address).max(MAX_RECIPIENTS).default([]), timezone: z.string().min(1).max(100).default("UTC") })),
+  "ai.replyAct": m<PreparedReply | null>()(z.object({ threadId: id, sendAs: senderRef.optional(), rowId: z.string().min(1).max(64), revision: z.number().int().min(0), action: z.enum(["use", "restore", "dismiss", "undismiss"]), to: z.array(address).max(MAX_RECIPIENTS).default([]), cc: z.array(address).max(MAX_RECIPIENTS).default([]), timezone: z.string().min(1).max(100).default("UTC") })),
   "ai.replyStatus": m<{ blockedBy: { kind: AiErrorKind } | null }>()(empty),
   /**
    * Plan 161: which phrases of a sentence (after "from" or "de") name someone who has written to you, from the
@@ -1962,7 +1964,7 @@ export const contract = {
       requestId,
       session: z.string().min(1).max(64),
       accountId: id,
-      sendAs: address.shape.email.optional(),
+      sendAs: senderRef.optional(),
       kind: z.enum(["reply", "new"]),
       threadId: id.optional(),
       /** the message being answered, or a forward's; default: the thread's newest not from the user */

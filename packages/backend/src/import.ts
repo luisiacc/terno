@@ -1,3 +1,4 @@
+import { isNativeRef, senderEmail } from "@terno/core";
 import { attachmentFingerprint, portableAttachmentFingerprint, exportAttachment, importAttachments, validateExportedAttachments } from "./attachments";
 import { RpcError, type ExportedAttachment } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -152,7 +153,7 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
       forwardOf: await ref(d.forward_of_message_id),
       uiState: d.ui_state,
       updatedAt: d.updated_at,
-      sendAs: d.send_as ?? null,
+      sendAs: d.send_as && isNativeRef(d.send_as) ? "smtp:missing:" + senderEmail(d.send_as) : d.send_as ?? null,
       signature: parseDraftSignature(d.signature_json ?? null),
     });
   }
@@ -168,14 +169,19 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
   for (const o of await store.ops.recent(100_000)) {
     if (o.state === "succeeded") continue;
     const payload = JSON.parse(o.payload_json);
-    if (o.kind === "send") delete payload.aliasDraft;
+    const target = JSON.parse(o.target_json);
+    if (o.kind === "send") {
+      delete payload.aliasDraft;
+      delete payload.smtpSender;
+      delete target.smtpSender;
+    }
     if (o.kind === "send" && payload.attachments?.length) payload.attachments = await exportParts(o.account_id, payload.attachments);
-    ops.push({ accountEmail: emailOf(o.account_id), kind: o.kind, state: o.state, createdAt: o.created_at, lastError: o.last_error === null ? null : decodeText(o.last_error).message, target: JSON.parse(o.target_json), payload });
+    ops.push({ accountEmail: emailOf(o.account_id), kind: o.kind, state: o.state, createdAt: o.created_at, lastError: o.last_error === null ? null : decodeText(o.last_error).message, target, payload });
     await b.yieldTurn();
   }
   return {
     format: "terno-export",
-    version: 2,
+    version: drafts.some((d) => isNativeRef(d.sendAs)) ? 3 : 2,
     exportedAt: b.now(),
     app: b.options.version,
     accounts: accounts.map((a) => ({ id: a.id, email: a.email, kind: a.kind, displayName: a.displayName })),
@@ -199,7 +205,7 @@ async function exportedSignatures(b: Backend, drafts: readonly { signature?: Dra
     const img = await b.signatures.image(hash);
     if (img) signatureImagesOut[hash] = img;
   }
-  const signatureDefaults = (await b.store.accounts.list()).map((a) => ({ email: a.email, new: a.signatureNew, reply: a.signatureReply, ...(a.aliasSignatures?.length && { aliases: a.aliasSignatures }) }));
+  const signatureDefaults = (await b.store.accounts.list()).map((a) => ({ email: a.email, new: a.signatureNew, reply: a.signatureReply, ...(a.aliasSignatures?.length && { aliases: a.aliasSignatures.filter((s) => !isNativeRef(s.email)) }) }));
   return { signatures: list, signatureImages: signatureImagesOut, signatureDefaults: mergeDefaults(waiting, signatureDefaults) };
 }
 
@@ -254,7 +260,7 @@ async function restoreDefaults(b: Backend, defaults: Defaults): Promise<Defaults
     if (!w) continue;
     wanted.delete(a.email.toLowerCase());
     if (a.kind === "gmail") for (const aliasSignature of w.aliases ?? []) {
-      if (!aliasSignature.id || !ids.has(aliasSignature.id)) continue;
+      if (isNativeRef(aliasSignature.email) || !aliasSignature.id || !ids.has(aliasSignature.id)) continue;
       if (a.aliasSignatures?.some((s) => sameSender(s.email, aliasSignature.email) && s.mode === aliasSignature.mode)) continue;
       await b.store.accounts.update(a.id, { aliasSignature });
       touched = true;

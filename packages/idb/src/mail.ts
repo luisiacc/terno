@@ -1,3 +1,4 @@
+import { nativePrefs } from "@terno/core";
 import { categoryReferenceCeiling, nextCategoryId, reserveCategoryIds } from "./category-identities";
 import { keepCancel } from "./scheduled";
 import type { ClosedOrder } from "./closed-order";
@@ -798,9 +799,9 @@ export function findIngestMessage(c: Ctx, msg: Pick<IncomingMessage, "accountId"
   const byProvider = msg.providerMsgId === null ? undefined : messages.by("provider", msg.accountId, msg.providerMsgId)[0];
   if (byProvider) return byProvider;
   // plan 259 (review round 4): a draft on the server is never a sent message's copy
-  if (msg.isDraft || T(c, "accounts").get(msg.accountId)?.kind === "imap") return undefined;
+  if (msg.isDraft || msg.providerMsgId?.startsWith("local:smtp:") || T(c, "accounts").get(msg.accountId)?.kind === "imap") return undefined;
   const rfcLookup = normalizeMessageId(msg.rfcMessageId);
-  return rfcLookup ? messages.by("rfc", msg.accountId, rfcLookup).filter((m) => String(m.provider_msg_id ?? "").startsWith("local:")).sort((x, y) => x.id - y.id)[0] : undefined;
+  return rfcLookup ? messages.by("rfc", msg.accountId, rfcLookup).filter((m) => String(m.provider_msg_id ?? "").startsWith("local:") && !String(m.provider_msg_id).startsWith("local:smtp:")).sort((x, y) => x.id - y.id)[0] : undefined;
 }
 
 export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: number, observation?: FlagObservation, preparedRecipients?: { text: string; normalized: string; toJson: string; ccJson: string; bccJson: string }): IngestResult {
@@ -894,7 +895,7 @@ export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: n
       // plan 17: sent mail teaches your addresses and who you write to; mail of yours may answer another thread
       if (!msg.isDraft) {
         own ??= ownAddresses(c.db);
-        if (msg.isSent && !msg.isSpam) {
+        if (msg.isSent && !msg.isSpam && !msg.providerMsgId?.startsWith("local:smtp:")) {
           noteSentMail(c.db, fromEmail, [...msg.to, ...msg.cc, ...msg.bcc]);
           own.add(addressKey(fromEmail));
         }
@@ -1759,6 +1760,7 @@ const toAccount = (r: R): Account => ({
   email: r.email,
   displayName: r.display_name,
   color: categoryColor(r.color),
+  ...nativePrefs(r.native_senders),
   ...accountPrefs(JSON.parse(r.provider_config) as AccountPrefs, r.display_name),
   syncState: { ...DEFAULT_SYNC, ...JSON.parse(r.sync_state) },
 });
@@ -2057,7 +2059,7 @@ function locationBlockers(c: Ctx): (o: R) => boolean {
 
 function admittedOps(c: Ctx, input?: OpAdmission): (o: R) => boolean {
   const admits = opAdmitter(input);
-  return (o) => admits(o.account_id as number, T(c, "accounts").get(o.account_id)?.kind as string | undefined, o.kind as string);
+  return (o) => admits(o.account_id as number, T(c, "accounts").get(o.account_id)?.kind as string | undefined, o.kind as string, o.kind === "send" && JSON.parse(o.target_json).smtpSender !== undefined);
 }
 export function claimReadyOps(c: Ctx, now: number, limit: number, admission?: OpAdmission): OpRow[] {
   const ops = T(c, "ops");

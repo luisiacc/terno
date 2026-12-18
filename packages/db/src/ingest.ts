@@ -221,9 +221,9 @@ export function findIngestMessage(db: Db, msg: Pick<IncomingMessage, "accountId"
   // left took the outgoing row's place, and the real Sent copy came in beside it)
   return db.get(
     `SELECT id, thread_id, provider_msg_id IS ? AS by_provider FROM messages
-     WHERE account_id = ? AND (provider_msg_id = ? OR (? AND rfc_message_id = ? AND provider_msg_id LIKE 'local:%' AND (SELECT kind FROM accounts WHERE id=?) <> 'imap'))
+     WHERE account_id = ? AND (provider_msg_id = ? OR (? AND rfc_message_id = ? AND provider_msg_id LIKE 'local:%' AND provider_msg_id NOT LIKE 'local:smtp:%' AND (SELECT kind FROM accounts WHERE id=?) <> 'imap'))
      ORDER BY by_provider DESC, id LIMIT 1`,
-    msg.providerMsgId, msg.accountId, msg.providerMsgId, msg.isDraft ? 0 : 1, normalizeMessageId(msg.rfcMessageId), msg.accountId,
+    msg.providerMsgId, msg.accountId, msg.providerMsgId, msg.isDraft || msg.providerMsgId?.startsWith("local:smtp:") ? 0 : 1, normalizeMessageId(msg.rfcMessageId), msg.accountId,
   );
 }
 
@@ -375,7 +375,7 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
       // plan 17: sent mail teaches your addresses and who you write to; mail of yours may answer another thread
       if (!msg.isDraft) {
         own ??= ownAddresses(db);
-        if (msg.isSent && !msg.isSpam) {
+        if (msg.isSent && !msg.isSpam && !msg.providerMsgId?.startsWith("local:smtp:")) {
           // Teaching a correspondent can synchronously recompute its threads.
           flushRefs();
           if (preparedRecipients?.correspondentChunks) noteSentMailPrepared(db, fromEmail, preparedRecipients.correspondentChunks);

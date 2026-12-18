@@ -155,7 +155,7 @@ const toInfo = (s: ScheduledSend): ScheduledInfo => ({
 const dueAt = (s: ScheduledSend, skew: number): number => s.retryAt ?? (s.syncId ? s.sendAt - skew : s.sendAt);
 
 /** refusals that a later try would meet again: what it answers is gone, it's too large, a file is missing */
-const NEVER_GOES = new Set(["errors.gmail.sendAs", "errors.replySourceGone", "attachments.tooLarge", "attachments.unavailable"]);
+const NEVER_GOES = new Set(["errors.gmail.sendAs", "smtpSender.gone", "smtpSender.refused", "errors.replySourceGone", "attachments.tooLarge", "attachments.unavailable"]);
 
 /** never sent again: the draft changed or went (or its account), or the message itself can't go as it is */
 function permanent(error: unknown): boolean {

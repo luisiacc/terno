@@ -360,7 +360,7 @@ export function answeredThreads(db: Db, refs: readonly string[]): number[] {
  */
 export function ownMailChanged(db: Db, messageId: number): number[] {
   const m = db.get<{ is_sent: number; is_draft: number; is_spam: number; from_email: string; to_json: string; cc_json: string; bcc_json: string; references_json: string; in_reply_to: string | null }>(
-    "SELECT is_sent, is_draft, is_spam, from_email, to_json, cc_json, bcc_json, references_json, in_reply_to FROM messages WHERE id = ?",
+    "SELECT is_sent, is_draft, is_spam, from_email, to_json, cc_json, bcc_json, references_json, in_reply_to FROM messages WHERE id = ? AND coalesce(provider_msg_id, '') NOT LIKE 'local:smtp:%'",
     messageId,
   );
   if (!m) return [];
@@ -427,7 +427,7 @@ export function backfillSlice(db: Db, limit: number): SliceResult {
     const max = db.get<{ m: number | null }>("SELECT max(id) AS m FROM messages")!.m ?? 0;
     const to = Math.min(max, state.after + n);
     for (const m of db.all<{ from_email: string; to_json: string; cc_json: string; bcc_json: string }>(
-      "SELECT from_email, to_json, cc_json, bcc_json FROM messages WHERE id > ? AND id <= ? AND is_sent = 1 AND is_draft = 0 AND is_spam = 0",
+      "SELECT from_email, to_json, cc_json, bcc_json FROM messages WHERE id > ? AND id <= ? AND is_sent = 1 AND is_draft = 0 AND is_spam = 0 AND coalesce(provider_msg_id, '') NOT LIKE 'local:smtp:%'",
       state.after,
       to,
     )) {
