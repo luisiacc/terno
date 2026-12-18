@@ -146,6 +146,67 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     await until(() => pulls() > pulled, () => share.calls.slice(-5));
   });
 
+  it("caps a decision grant at four pages and stops on abort without opening a socket", async () => {
+    let away = false;
+    const { share, n } = await paired({ away: () => away });
+    await n.devices.records()!.settled();
+    n.devices.stop();
+    const phone = n.again([memoryKind("act", null).adapter]);
+    away = true;
+    const stop = new AbortController();
+    let pages = 0;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId) return;
+      if (++pages === 5) stop.abort();
+      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, records: [], cursors: [], homes: [], more: true });
+    };
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe(false);
+    expect(pages).toBe(4);
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe(false);
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe(false);
+    expect(pages).toBe(5);
+  });
+
+  it("plan 490: cold and warm silent wakes read only decisions, then the foreground catches up on settings", async () => {
+    let away = false;
+    const { share, o, n, oSet } = await paired({ away: () => away });
+    await n.devices.records()!.settled();
+    const act = memoryKind("act", null);
+    const theme = memoryKind("set", "settings");
+    n.devices.stop();
+    const phone = n.again([theme.adapter, act.adapter]);
+    const desktopAct = memoryKind("act", null);
+    o.devices.stop();
+    const desktop = o.again([oSet.adapter, desktopAct.adapter]);
+    await desktop.devices.start();
+    const writer = desktop.devices.records()!;
+    await writer.settled();
+    await writer.writeLocal("act", "decision", { value: "done" });
+    await writer.writeLocal("set", "theme", { value: "blue" });
+    await vi.waitFor(() => expect(share.ofKind("act")).toHaveLength(1));
+    away = true;
+    const seen: string[] = [];
+    share.before = (route, _, install) => { if (install === n.access.installId) seen.push(route); };
+    const signal = new AbortController().signal;
+    expect(await phone.devices.pullDecisions(signal)).toBe(true);
+    expect(act.table.get("decision")).toBe("done");
+    expect(theme.table.has("theme")).toBe(false);
+    await writer.writeLocal("act", "decision", { value: "undo" });
+    await vi.waitFor(() => expect(share.seq).toBeGreaterThan(0));
+    await vi.waitFor(async () => {
+      await phone.devices.pullDecisions(signal);
+      expect(act.table.get("decision")).toBe("undo");
+    });
+    expect(new Set(seen)).toEqual(new Set(["records/pull"]));
+    away = false;
+    await phone.devices.start();
+    await phone.devices.records()!.settled();
+    expect(theme.table.get("theme")).toBe("blue");
+    await phone.devices.setSwitch("syncSettings", false);
+    away = true;
+    expect(await phone.devices.pullDecisions(signal)).toBe(false);
+  });
+
   it("plan 487: a phone leaving during a pull waits until the front to ask for another page", async () => {
     let away = false;
     const { share, n } = await paired({ away: () => away });

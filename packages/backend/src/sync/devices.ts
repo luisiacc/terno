@@ -6,6 +6,7 @@ import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import type { DeviceIntent, ShareAccess } from "../cloud/pro";
 import type { NetworkPolicy } from "../net-policy";
+import { PhoneRegistration, type WatchPhone } from "./phone";
 import { RecordListener } from "./live";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
@@ -100,6 +101,7 @@ export interface DevicesPro {
 }
 
 export interface DevicesHost {
+  watchPhone?: WatchPhone;
   store: Pick<MailStore, "syncRecords" | "secrets">;
   secrets: SecretAccess;
   pro: DevicesPro;
@@ -151,6 +153,8 @@ export class DevicesService {
   private settled: { pro: boolean; accountId: string; session: string } | null = null;
   private status: DevicesStatus = "unavailable";
   private engine: RecordsEngine | null = null;
+  private coldEngine = false;
+  private readonly phone?: PhoneRegistration;
   private listener: RecordListener | null = null;
   private stopped = false;
   private listed: DevicesListResponse | null = null;
@@ -197,6 +201,7 @@ export class DevicesService {
   private deferred = { proChanged: false, wake: false, knock: false };
 
   constructor(private readonly host: DevicesHost) {
+    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now());
     this.keyring = new ShareKeyring(host.secrets, host.store, {
       ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}),
       log: (level, message, extra) => host.log(level, message, extra),
@@ -418,6 +423,8 @@ export class DevicesService {
     const access = this.access;
     const open = this.host.recordsSocket;
     const epoch = this.local.epoch;
+    if (!this.stopped) this.phone?.update(access, epoch, !!engine && this.status === "paired" && !!access?.pro,
+      !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.());
     if (this.stopped || !open || !engine || epoch === null || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
     if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
     this.stopListening();
@@ -633,8 +640,9 @@ export class DevicesService {
       this.stopEngine();
       return this.become("removed");
     }
-    if (local.switches.syncSettings && !this.records()) {
-      const engine = this.makeEngine(access, local.epoch, keys);
+    if (local.switches.syncSettings && (!this.records() || this.coldEngine)) {
+      const engine = this.records() ?? this.makeEngine(access, local.epoch, keys);
+      this.coldEngine = false;
       this.engine = engine;
       // what was noted while no engine ran is written before the engine reads its state (A8, A11)
       await this.noting;
@@ -767,7 +775,34 @@ export class DevicesService {
     return engine;
   }
 
+  /** A content-free wake authorizes one read of decisions, never a join, upload, entitlement refresh or socket. */
+  pullDecisions(signal: AbortSignal): Promise<boolean> {
+    return this.serial(async () => {
+      const eligible = () => !this.stopped && !signal.aborted && this.behind() && this.host.online?.() !== false;
+      if (!eligible()) return false;
+      const access = await this.host.pro.shareAccess();
+      if (!access?.pro || (this.acct && this.acct !== access.accountId)) return false;
+      const local = await this.readLocal(access.accountId);
+      if (!local.paired || local.stopped || !local.switches.syncSettings || !local.epoch || local.starting || this.notProHeard) return false;
+      let engine = this.records();
+      if (engine && (this.local.epoch !== local.epoch || this.access?.session !== access.session)) return false;
+      if (!engine) {
+        const keys = await this.keyring.keys(access.accountId, local.epoch);
+        if (!keys || !eligible()) return false;
+        // Keep this engine so a later mail grant can match waiting decisions before the first foreground start.
+        this.acct = access.accountId;
+        this.local = local;
+        this.access = access;
+        this.coldEngine = true;
+        this.engine = engine = this.makeEngine(access, local.epoch, keys);
+      }
+      if (!eligible()) return false;
+      return engine.pullDecisions(new ShareTransport(access, this.time, () => {}, () => this.host.now()), signal);
+    });
+  }
+
   private stopEngine(): void {
+    this.coldEngine = false;
     this.stopListening();
     this.engine?.stop();
     this.engine = null;
@@ -1846,6 +1881,7 @@ export class DevicesService {
   /** the backend is stopping: no timer or request outlives it */
   stop(): void {
     this.stopped = true;
+    this.phone?.close();
     this.cancelOwnPairing();
     this.stopEngine();
     this.joiner.stop();

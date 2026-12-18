@@ -189,6 +189,7 @@ async function settleList<V>(ctx: SettleContext, turn: () => Promise<void>, kind
   // each a store command: a turn between slices of the slicer's budget (a first settle may move hundreds)
   let slice = performance.now();
   const paced = async (work: () => Promise<void>) => {
+    if (ctx.signal?.aborted) return;
     await work();
     if (performance.now() - slice < BULK_SLICE.targetMs / 2) return;
     await turn();

@@ -76,6 +76,7 @@ import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
+import type { WatchPhone } from "./sync/phone";
 import { DevicesService } from "./sync/devices";
 import type { JoinBox } from "./sync/joining";
 import { CallShareClient, CLEAR_PENDING_KEY } from "./sync/calls";
@@ -133,6 +134,7 @@ export interface BackendCoreOptions {
    * Plan 320 (the post-quantum review, A5): a dedicated worker that signs ML-DSA-65 where WebCrypto has none (the web
    * build), made the first time an epoch's key needs it; the desktop signs through Electron's WebCrypto and sets none.
    */
+  watchPhone?: WatchPhone;
   signingWorker?: () => SignerPort;
   aiFactory?: AiFactory;
   /** offer the offline demo model in Settings (dev, demo and test hosts) */
@@ -634,6 +636,7 @@ export class BackendCore {
       joinMailbox: (email) => this.joinMailboxOf(email),
       inFront: () => this.inFront.size > 0,
       recordsSocket: this.net.recordsSocket,
+      watchPhone: options.watchPhone,
       online: () => this.connectivity.online,
       // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
       away: () => this.front.away,
@@ -1616,6 +1619,17 @@ export class BackendCore {
   /** plan 381: what a start away from the screen left for the front (Devices' start) */
   private startingDevices: Promise<void> | null = null;
   private atFront: (() => Promise<void>) | null = null;
+
+  /** A decision wake only refreshes the local projection and its notifications. */
+  async decisionWake(signal: AbortSignal): Promise<boolean> {
+    if (!this.front.away || this.stopped || signal.aborted) return false;
+    const finished = await this.devices.pullDecisions(signal);
+    if (this.stopped || signal.aborted || !this.front.away) return false;
+    await this.reminders.refresh();
+    await this.sendCounts();
+    await this.attention.settle();
+    return finished;
+  }
 
   /**
    * Plan 381: one bounded look for a background wake (iOS's app refresh), `until` on the monotonic clock (performance.now).
