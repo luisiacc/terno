@@ -11,14 +11,14 @@ import { useReduceMotion } from "./reduce-motion";
  * `unstable_settings` so a screen reached by a link still has the tab's root under it, and Back names it. Reduce Motion:
  * a push or pop is instant (plan 399 §6). Going back is felt (plan 437 §7).
  */
-export function TabStack({ children }: { children?: ReactNode }) {
+export function TabStack({ children, animate = true }: { children?: ReactNode; animate?: boolean }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   return (
     <Stack
       screenLayout={feltLayout}
       screenOptions={{
-        ...(reduced ? { animation: "none" as const } : {}),
+        ...(reduced || !animate ? { animation: "none" as const } : {}),
         headerLargeTitleEnabled: true,
         headerTransparent: Platform.OS === "ios",
         headerLargeTitleShadowVisible: false,
