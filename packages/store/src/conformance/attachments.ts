@@ -110,8 +110,8 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
     it("changes shared SMTP membership and credentials together, including after the first address leaves", async () => {
       const [a] = await fresh();
       const id = a!;
-      const first = { id: crypto.randomUUID(), email: "team@brand.test", name: "Team", preset: "smtp2go" as const };
-      const second = { ...first, id: crypto.randomUUID(), connectionId: first.id, email: "desk@brand.test" };
+      const first = { id: "bbccbbaa-1111-4111-8111-123456789abc", email: "team@brand.test", name: "Team", preset: "smtp2go" as const };
+      const second = { ...first, id: "bbccbbaa-1111-4111-8111-123456789def", connectionId: first.id, email: "desk@brand.test" };
       const key = senderSecret(id, first.id);
       const blob = new Uint8Array([1]);
       const sealed = new Uint8Array([2]);
