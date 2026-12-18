@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import plist from "plist";
 import { describe, expect, it } from "vitest";
-import { archiveArgs, buildNumber, BUNDLE_ID, distribution, exportArgs, exportOptions, iconProblem, KEY_VARS, preflight, PROFILE, signedProblem, TEAM_ID, withDistribution } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, BUNDLE_ID, distribution, testflightCommand, iconProblem, KEY_VARS, preflight, PROFILE, signedProblem, TEAM_ID, withDistribution } from "./testflight-steps.mjs";
 
 const env = { APPLE_API_KEY: "/keys/AuthKey_TEST.p8", APPLE_API_KEY_ID: "KEYID", APPLE_API_ISSUER: "issuer-uuid" };
 const ok = { env, exists: () => true, dirty: false, xcode: "Xcode 26.4", checkout: "/repo/terno" };
@@ -34,7 +34,8 @@ describe("TestFlight steps (plan 373)", () => {
     }
     // prebuild --clean deletes apps/mobile/ios, key and all, after this check
     for (const inside of ["/repo/terno/apps/mobile/ios/AuthKey_TEST.p8", "/repo/terno/AuthKey_TEST.p8"])
-      expect(preflight({ ...ok, env: { ...env, APPLE_API_KEY: inside } })[0]).toContain("outside the checkout");
+      for (const exportOnly of [true, false])
+        expect(preflight({ ...ok, exportOnly, env: { ...env, APPLE_API_KEY: inside } })[0]).toContain("outside the checkout");
     expect(preflight({ ...ok, env: { ...env, APPLE_API_KEY: "/repo/terno-keys/AuthKey_TEST.p8" } })).toEqual([]);
   });
 
@@ -105,20 +106,26 @@ describe("TestFlight steps (plan 373)", () => {
     const archive = archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath });
     expect(archive).toEqual(expect.arrayContaining(["generic/platform=iOS", "Release", "archive"]));
     expect(archive.some((a) => a.includes("=") && a !== "generic/platform=iOS" || a.startsWith("-authentication") || a === "-allowProvisioningUpdates")).toBe(false);
-    const args = { archivePath, exportPath: "/o/export", optionsPath: "/o/E.plist", env };
     expect(preflight({ ...ok, exportOnly: true, env: {} })).toEqual([]);
-    expect(exportArgs({ ...args, exportOnly: true })).toEqual(["-exportArchive", "-archivePath", archivePath, "-exportPath", "/o/export", "-exportOptionsPlist", "/o/E.plist"]);
-    const upload = exportArgs({ ...args, exportOnly: false });
-    expect(upload).toContain("-allowProvisioningUpdates");
-    expect(upload.slice(-6)).toEqual(["-authenticationKeyPath", env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER]);
+    expect(() => testflightCommand(["--export-only=false"], env)).toThrow();
   });
 
-  it("uses the same profile and internal-only distribution settings for both destinations", () => {
-    for (const exportOnly of [true, false]) expect(plist.parse(exportOptions(signing, exportOnly))).toEqual({
-      method: "app-store-connect", destination: exportOnly ? "export" : "upload", teamID: TEAM_ID, signingStyle: "manual",
-      signingCertificate: hash, provisioningProfiles: { [BUNDLE_ID]: profile.UUID }, uploadSymbols: true,
-      manageAppVersionAndBuildNumber: false, testFlightInternalTestingOnly: true,
-    });
+  it("ties credentials to the parsed upload destination and strips them from all child environments", () => {
+    const paths = { archivePath: "/o/Terno.xcarchive", exportPath: "/o/export", optionsPath: "/o/E.plist", signing };
+    for (const local of [true, false]) {
+      const command = testflightCommand(local ? ["--export-only"] : [], { ...env, LANG: "en_US.UTF-8" });
+      expect(command.buildEnv).toEqual({ LANG: "en_US.UTF-8" });
+      expect(command.exportOnly).toBe(local);
+      const { args, options } = command.prepareExport(paths);
+      expect(plist.parse(options)).toEqual({
+        method: "app-store-connect", destination: local ? "export" : "upload", teamID: TEAM_ID, signingStyle: "manual",
+        signingCertificate: hash, provisioningProfiles: { [BUNDLE_ID]: profile.UUID }, uploadSymbols: true,
+        manageAppVersionAndBuildNumber: false, testFlightInternalTestingOnly: true,
+      });
+      const expected = ["-exportArchive", "-archivePath", paths.archivePath, "-exportPath", paths.exportPath, "-exportOptionsPlist", paths.optionsPath];
+      if (!local) expected.push("-allowProvisioningUpdates", "-authenticationKeyPath", env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER);
+      expect(args).toEqual(expected);
+    }
   });
 
   it("checks the archived icon compiled from the Icon Composer file", () => {

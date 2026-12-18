@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, relative } from "node:path";
+import { parseArgs } from "node:util";
 import plugins from "expo/config-plugins";
 import plist from "plist";
 
@@ -23,14 +24,12 @@ export function buildNumber(date) {
  */
 export function preflight({ env, exists, dirty, xcode, checkout, exportOnly }) {
   const problems = [];
-  if (!exportOnly) {
-    const missing = KEY_VARS.filter((name) => !env[name]);
-    const key = env.APPLE_API_KEY;
-    if (missing.length) problems.push(`Set ${missing.join(", ")}: an App Store Connect team API key with the Admin role (plan 373).`);
-    else if (!isAbsolute(key)) problems.push("APPLE_API_KEY must be the absolute path of the key's .p8 file, not the key itself or a relative path.");
-    else if (isInside(checkout, key)) problems.push("Keep the .p8 key outside the checkout: the build deletes and remakes apps/mobile/ios, and a key in the repository could be committed.");
-    else if (!exists(key)) problems.push("There's no file at APPLE_API_KEY's path. Check the path of the key's .p8 file.");
-  }
+  const missing = KEY_VARS.filter((name) => !env[name]);
+  const key = env.APPLE_API_KEY;
+  if (!exportOnly && missing.length) problems.push(`Set ${missing.join(", ")}: an App Store Connect team API key with the Admin role (plan 373).`);
+  else if (key && !isAbsolute(key)) problems.push("APPLE_API_KEY must be the absolute path of the key's .p8 file, not the key itself or a relative path.");
+  else if (key && isInside(checkout, key)) problems.push("Keep the .p8 key outside the checkout. Prebuild replaces apps/mobile/ios and would delete a key stored there.");
+  else if (!exportOnly && !exists(key)) problems.push("There's no file at APPLE_API_KEY's path. Check the path of the key's .p8 file.");
   if (dirty) problems.push("The working tree has uncommitted changes. Commit them first, so the build matches a commit.");
   const [major = 0, minor = 0] = (/(\d+)\.(\d+)/.exec(xcode) ?? []).slice(1).map(Number);
   if (major < MIN_XCODE[0] || (major === MIN_XCODE[0] && minor < MIN_XCODE[1]))
@@ -91,24 +90,29 @@ export function archiveArgs({ workspace, scheme, archivePath }) {
   return ["-workspace", workspace, "-scheme", scheme, "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archivePath, "archive"];
 }
 
-export function exportArgs({ archivePath, exportPath, optionsPath, env, exportOnly }) {
-  const args = ["-exportArchive", "-archivePath", archivePath, "-exportPath", exportPath, "-exportOptionsPlist", optionsPath];
-  if (!exportOnly) args.push("-allowProvisioningUpdates", "-authenticationKeyPath", env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER);
-  return args;
-}
-
-export function exportOptions(signing, exportOnly) {
-  return plist.build({
-    method: "app-store-connect",
-    destination: exportOnly ? "export" : "upload",
-    teamID: TEAM_ID,
-    signingStyle: "manual",
-    signingCertificate: signing.hash,
-    provisioningProfiles: { [BUNDLE_ID]: signing.uuid },
-    uploadSymbols: true,
-    manageAppVersionAndBuildNumber: false,
-    testFlightInternalTestingOnly: true,
-  });
+/** Derive the destination and the only command that needs API credentials from the same CLI option. */
+export function testflightCommand(argv, env) {
+  const { values } = parseArgs({ args: argv, options: { "export-only": { type: "boolean", default: false } } });
+  const exportOnly = values["export-only"];
+  const buildEnv = { ...env };
+  for (const key of KEY_VARS) delete buildEnv[key];
+  function prepareExport({ archivePath, exportPath, optionsPath, signing }) {
+    const args = ["-exportArchive", "-archivePath", archivePath, "-exportPath", exportPath, "-exportOptionsPlist", optionsPath];
+    if (!exportOnly) args.push("-allowProvisioningUpdates", "-authenticationKeyPath", env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER);
+    const options = plist.build({
+      method: "app-store-connect",
+      destination: exportOnly ? "export" : "upload",
+      teamID: TEAM_ID,
+      signingStyle: "manual",
+      signingCertificate: signing.hash,
+      provisioningProfiles: { [BUNDLE_ID]: signing.uuid },
+      uploadSymbols: true,
+      manageAppVersionAndBuildNumber: false,
+      testFlightInternalTestingOnly: true,
+    });
+    return { args, options };
+  }
+  return { exportOnly, buildEnv, prepareExport };
 }
 
 /** The archived app's icon, checked before upload: the Icon Composer file compiled into Assets.car as "icon". */
