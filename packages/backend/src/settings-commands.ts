@@ -126,6 +126,7 @@ export class SettingsCommands {
     // plan 328: Photos from Contacts turned off: they go at once, and an enable still waiting on macOS commits nothing
     if (patch.contactPhotos === false) b.photos.disable();
     // plan 41: the badge follows at once; notifications turned off drop what was pending; plan 207: so does its number
+    if (next.phoneMailPush !== was.phoneMailPush) b.mailWatches?.changed(true);
     if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.attention.refresh();
     // plan 183: the socket opens or closes with the switch (off cuts every agent)
     if (next.agents.enabled !== was.agents.enabled) await b.agentConnector?.sync();

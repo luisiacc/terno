@@ -710,6 +710,10 @@ export class RecordsEngine implements SendsLink {
   }
 
   /** the `holds` token of a mail account (`accountKey`) in this epoch; null for a key that names none */
+  mailHandle(account: MailAccountRef): string {
+    return this.token(accountKey(account))!;
+  }
+
   private token(key: string): string | null {
     if (!key) return "";
     const had = this.tokens.get(key);

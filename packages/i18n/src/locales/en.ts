@@ -5231,6 +5231,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.notify.ask": "Get a notification when new mail needs you.",
   "mobile.notify.turnOn": "Turn On",
   "mobile.settings.notify": "Notify me of new mail",
+  "mobile.settings.mailPush": "Faster mail checks",
+  "mobile.settings.mailPush.hint": "Requires paired device sync. Google sends your email address and Microsoft sends account and message IDs to Terno. Terno discards these details. For iCloud and IMAP, keep Terno open on your Mac.",
   "mobile.settings.notify.hint": "New mail from people you’ve written to, replies in your conversations, and mail Gmail marks important, found when Terno checks in the background. iOS decides how often it checks.",
   "mobile.settings.notify.hintWhatMatters": "New mail that needs you in “What matters”, found when Terno checks in the background. iOS decides how often it checks.",
   "mobile.settings.notify.denied": "Notifications from Terno are off in iOS Settings. Allow them there to hear about new mail.",

@@ -24,7 +24,7 @@ vi.mock("../ui/list-look", () => ({ listGround: (p: { bg: string; canvas: string
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useMemo: <T,>(f: () => T) => f() }));
 vi.mock("../ui/thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
 vi.mock("expo-router", () => ({ Stack: { Screen: "Screen" } }));
-vi.mock("../host/lifecycle-native", () => ({ lifecycleNative: () => null }));
+vi.mock("../host/lifecycle-native", () => ({ lifecycleNative: () => ({ registerPhone: () => {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({ call: async (method: string) => (h.calls.push(method), { ok: true }) }) }));
 vi.mock("../lib/boot", () => ({
   useBoot: () => h.boot,
@@ -48,6 +48,18 @@ function* elements(node: ReactNode): Generator<ReactElement<Record<string, unkno
   }
 }
 
+it("keeps mail push separate from visible notifications and shows provider disclosure", () => {
+  page(2, "above");
+  const section = [...elements(General())].find((e) => typeof e.type === "function" && "permission" in e.props)!;
+  const body = [...elements((section.type as (p: object) => ReactNode)(section.props))];
+  expect(body.some((r) => r.props.note === t("mobile.settings.mailPush.hint"))).toBe(true);
+  const row = body.find((e) => e.props.label === t("mobile.settings.mailPush"))!;
+  const toggle = row.props.accessory as { on: boolean; onChange(value: boolean): void };
+  expect(toggle.on).toBe(false);
+  toggle.onChange(true);
+  expect(h.saved.pop()).toEqual({ phoneMailPush: true });
+});
+
 const WORDS = [t("settings.appearance.preview.none"), t("settings.appearance.preview.one"), t("settings.appearance.preview.two")];
 
 /** Preview's rows as the page draws them with the phone's setting at `lines` (and its sender line at `sender`) */
@@ -59,7 +71,7 @@ function previewRows(lines: 0 | 1 | 2, sender: "above" | "below" = "above") {
 
 function page(lines: 0 | 1 | 2, sender: "above" | "below", cards = false, html: "auto" | "paper" = "auto") {
   // the desktop's own is never the phone's here, so a page reading it would tick the wrong row (Codex's code review, 2)
-  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, phoneListCards: cards, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: html, firstScreen: null, notifications: true, notificationPreview: true, dockBadge: true, senderIcons: true }, accounts: [], devAi: null, host: { kind: "mobile", capabilities: { siteIcons: h.siteIcons } } };
+  h.boot = { settings: { phoneSenderLine: sender, phonePreviewLines: lines, phoneListCards: cards, previewLines: lines === 1 ? 2 : 1, undoSend: true, undoSendSeconds: 5, remoteImages: "ask", htmlMailAppearance: html, firstScreen: null, notifications: true, notificationPreview: true, phoneMailPush: false, dockBadge: true, senderIcons: true }, accounts: [], devAi: null, host: { kind: "mobile", capabilities: { siteIcons: h.siteIcons } } };
 }
 
 /** Sender's two rows, and the live preview's rows as drawn, with the phone's settings at `sender` and `lines` */

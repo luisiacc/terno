@@ -101,6 +101,11 @@ function Notifications({ settings: s, lead, permission, request, change }: {
         {denied && <Row first={false} label={t("mobile.settings.notify.openSettings")} accessory={{ kind: "open" }} onPress={() => void Linking.openSettings()} />}
         <Row first={false} label={t("settings.general.notifyPreview")} lines={[{ text: t("settings.general.notifyPreview.hint") }]} accessory={{ kind: "switch", on: s.notificationPreview, disabled: !on, onChange: (notificationPreview) => change({ notificationPreview }) }} />
       </Section>
+      {Platform.OS === "ios" && lifecycleNative()?.registerPhone && (
+        <Section note={t("mobile.settings.mailPush.hint")}>
+          <Row first label={t("mobile.settings.mailPush")} accessory={{ kind: "switch", on: s.phoneMailPush, onChange: (phoneMailPush) => change({ phoneMailPush }) }} />
+        </Section>
+      )}
       <Section note={t(lead === "whatMatters" ? "mobile.settings.badge.hintWhatMatters" : "mobile.settings.badge.hint")}>
         <Row first label={t(lead === "whatMatters" ? "settings.general.badgeWhatMattersWeb" : "settings.general.badgeWeb")} accessory={{ kind: "switch", on: s.dockBadge, onChange: (dockBadge) => change({ dockBadge }) }} />
       </Section>

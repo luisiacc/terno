@@ -55,13 +55,24 @@ export function installLifecycle(): void {
   const wakes = phoneWakes(port, {
     active,
     which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
-    async pull(signal) {
+    async pull(signal, kind, left) {
       mailbox.boot({ retryFailedMail: true });
       const open = await mailbox.opened();
       if (open?.which !== "mail" || signal.aborted || active() || !open.engine.online()) return "idle";
       const { backend, store } = open.engine;
-      const updated = await backend.decisionWake(signal);
+      const mail = kind === "mail";
+      const phase = mail ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(5000, left() - 12000)))]) : signal;
+      const updated = await backend.decisionWake(phase);
+      const hint = mail && !signal.aborted && left() > 11000
+        ? await backend.mailHint(AbortSignal.any([signal, AbortSignal.timeout(2500)])).catch(() => null) : null;
       if (!signal.aborted && updated === "updated") await attention.sweepReminders(new Set((await store.reminders.list()).filter((r) => r.dueAt <= Date.now()).map((r) => r.threadId)));
+      if (hint !== null && left() > 9500 && !signal.aborted && !active() && mailbox.get().which === "mail") {
+        await open.engine.startMail();
+        if (!signal.aborted && !active()) {
+          const check = await backend.backgroundCheck({ until: performance.now() + left(), signal, hint });
+          if (check.finished) return "updated";
+        }
+      }
       return updated;
     },
     posted: (ms) => attention.posted(ms),

@@ -13,7 +13,11 @@ export class PhoneRegistration {
   private pending = false;
   private readonly stop = new AbortController();
 
-  constructor(private readonly watch: WatchPhone, private readonly now: () => number) {}
+  constructor(private readonly watch: WatchPhone, private readonly now: () => number, private readonly changed?: () => void) {}
+
+  get registered() {
+    return !!this.wanted?.enabled && !!this.sent?.target && this.sent.session === this.wanted.access.session && this.sent.epoch === this.wanted.epoch;
+  }
 
   update(access: ShareAccess | null, epoch: number | null, enabled: boolean, online: boolean) {
     if (this.stop.signal.aborted) return;
@@ -29,6 +33,7 @@ export class PhoneRegistration {
       });
     }
     this.send();
+    this.changed?.();
   }
 
   private send() {
@@ -47,6 +52,7 @@ export class PhoneRegistration {
       if (result.registered === !!target) this.sent = { session, target, epoch, at: this.now() };
     }, () => {}).finally(() => {
       this.pending = false;
+      this.changed?.();
       // A failed submission waits for the next foreground or network event.
       if (wanted !== this.wanted || target !== this.target) this.send();
     });

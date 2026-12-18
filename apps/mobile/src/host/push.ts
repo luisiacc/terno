@@ -4,7 +4,7 @@ import type { Which } from "./mailbox";
 interface WakeHost {
   active(): boolean;
   which(): Which;
-  pull(signal: AbortSignal): Promise<"updated" | "idle" | "failed">;
+  pull(signal: AbortSignal, kind: PhonePush["kind"], left: () => number): Promise<"updated" | "idle" | "failed">;
   posted(ms: number): Promise<boolean>;
 }
 
@@ -22,7 +22,7 @@ export function phoneWakes(port: Pick<LifecyclePort, "pushDone">, host: WakeHost
       const timer = setTimeout(() => stop.abort(), left());
       let result: "updated" | "idle" | "failed" = "failed";
       try {
-        const complete = await host.pull(stop.signal);
+        const complete = await host.pull(stop.signal, event.kind, left);
         if (stop.signal.aborted || host.active() || host.which() !== "mail") result = "idle";
         else if (complete !== "updated") result = complete;
         else if (left() > 0 && await host.posted(left())) result = "updated";

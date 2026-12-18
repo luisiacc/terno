@@ -102,6 +102,7 @@ export interface DevicesPro {
 
 export interface DevicesHost {
   watchPhone?: WatchPhone;
+  phoneChanged?(): void;
   store: Pick<MailStore, "syncRecords" | "secrets">;
   secrets: SecretAccess;
   pro: DevicesPro;
@@ -201,7 +202,7 @@ export class DevicesService {
   private deferred = { proChanged: false, wake: false, knock: false };
 
   constructor(private readonly host: DevicesHost) {
-    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now());
+    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.phoneChanged);
     this.keyring = new ShareKeyring(host.secrets, host.store, {
       ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}),
       log: (level, message, extra) => host.log(level, message, extra),
@@ -248,6 +249,12 @@ export class DevicesService {
   // ───────────────────────────── what other parts call ─────────────────────────────
 
   /** the records engine while this Mac syncs (plans 348 and 321 ask it for their changes); null otherwise */
+  mailAccess(registered = false) {
+    const engine = this.records();
+    if (!engine || !this.access?.pro || (registered && !this.phone?.registered)) return null;
+    return { engine, access: this.access };
+  }
+
   records(): RecordsEngine | null {
     return this.engine && !this.engine.stopped ? this.engine : null;
   }

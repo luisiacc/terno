@@ -62,7 +62,7 @@ export interface ResponseEvent {
 export interface PhonePush {
   id: string;
   at: number;
-  kind: "sync";
+  kind: "sync" | "mail";
 }
 
 export interface LifecyclePort {

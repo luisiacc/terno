@@ -9,7 +9,7 @@ public class TernoLifecycleAppDelegate: ExpoAppDelegateSubscriber {
 
   public func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                           fetchCompletionHandler completion: @escaping (UIBackgroundFetchResult) -> Void) {
-    guard application.applicationState != .active, let kind = userInfo["terno"] as? String, kind == "sync" else { return completion(.noData) }
+    guard application.applicationState != .active, let kind = userInfo["terno"] as? String, kind == "sync" || kind == "mail" else { return completion(.noData) }
     LifecycleCenter.shared.push(kind, completion: completion)
   }
 

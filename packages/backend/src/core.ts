@@ -76,6 +76,7 @@ import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
+import { assistedArrival, MailWatches, postWake, wantsMailPush } from "./sync/mail-wakes";
 import type { WatchPhone } from "./sync/phone";
 import { DevicesService } from "./sync/devices";
 import type { JoinBox } from "./sync/joining";
@@ -469,6 +470,7 @@ export class BackendCore {
    * added). Plans 348 and 321 register their record kinds in `syncKinds` and ask `devices.records()` for their changes.
    */
   readonly devices: DevicesService;
+  readonly mailWatches?: MailWatches;
   /** plan 320 §2: background AI answers asked once per Terno account (only on Terno AI, paired, the switch on) */
   readonly callShare: CallShareClient;
   readonly syncKinds = new KindRegistry().register(deviceAdapter);
@@ -607,6 +609,9 @@ export class BackendCore {
       beforeSigningOut: (accountId) => this.devices.beforeLeaving(accountId),
       log: (level, message, extra) => this.log(level, message, extra),
     });
+    if (options.watchPhone) this.mailWatches = new MailWatches({
+      store: this.store, link: () => this.devices.mailAccess(true), now: () => this.now(), provider: (id) => this.provider(id),
+    });
     this.devices = new DevicesService({
       store: this.store,
       secrets: this.secrets,
@@ -637,6 +642,7 @@ export class BackendCore {
       inFront: () => this.inFront.size > 0,
       recordsSocket: this.net.recordsSocket,
       watchPhone: options.watchPhone,
+      phoneChanged: () => this.mailWatches?.changed(),
       online: () => this.connectivity.online,
       // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
       away: () => this.front.away,
@@ -1643,7 +1649,24 @@ export class BackendCore {
    * go on until the app is suspended, and finish on the next wake or in front. Never the Pro account's records or a join:
    * those are for the screen (plan 370 §3).
    */
-  async backgroundCheck(o: { until: number; signal?: AbortSignal }): Promise<{ finished: boolean }> {
+  private mailGrant?: Promise<{ finished: boolean }>;
+
+  backgroundCheck(o: { until: number; signal?: AbortSignal; hint?: number }): Promise<{ finished: boolean }> {
+    return this.mailGrant ??= this.checkMail(o).finally(() => { this.mailGrant = undefined; });
+  }
+
+  async mailHint(signal: AbortSignal) {
+    if (!this.options.watchPhone || signal.aborted || !this.front.away || !await wantsMailPush(this.store)) return null;
+    await this.devices.prepareDecisions();
+    const link = this.devices.mailAccess();
+    if (!link || signal.aborted) return null;
+    const { hint } = await postWake(link.access, { op: "hint" }, signal);
+    if (!hint) return null;
+    const account = (await this.store.accounts.list()).find((a) => link.engine.mailHandle(a) === hint);
+    return account?.id ?? null;
+  }
+
+  private async checkMail(o: { until: number; signal?: AbortSignal; hint?: number }): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
     // iOS's expiry (Astra's review, 6): nothing more is waited for, and the ops go quiet with what time is left
     const signal = o.signal;
@@ -1657,6 +1680,11 @@ export class BackendCore {
     await within(this.scheduled.refresh().catch(() => undefined), drainFrom, signal);
     this.kickWorker();
     const passes: Promise<void>[] = [];
+    const link = this.mailWatches && this.devices.mailAccess();
+    if (link && this.mailWatches && this.front.away && this.connectivity.online && drainFrom > performance.now()) {
+      const deadline = AbortSignal.timeout(Math.max(1, Math.floor(drainFrom - performance.now())));
+      passes.push(this.mailWatches.behind(link, signal ? AbortSignal.any([signal, deadline]) : deadline).catch(() => {}));
+    }
     /** plan 387 (Astra's review, 6): IMAP passes this check starts, closed at its settle unless the front took them */
     const behind = new AbortController();
     const owned: number[] = [];
@@ -1677,7 +1705,7 @@ export class BackendCore {
         else passes.push(this.syncAccount(account.id).catch(() => {}));
       }
       // a TLS connect and a login take a second or two each: a few accounts a check, the least recently checked first
-      for (const { id } of imap.sort((a, b) => a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
+      for (const { id } of imap.sort((a, b) => Number(b.id === o.hint) - Number(a.id === o.hint) || a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
         owned.push(id);
         this.behindAdmitted.set(id, this.now());
         passes.push(this.syncAccount(id, undefined, { signal: behind.signal }).catch(() => {}));
@@ -2187,6 +2215,7 @@ export class BackendCore {
     const openingRetirement = this.store.cancelOpening?.();
     void this.ready.catch(() => {});
     this.aiAssist.stop();
+    this.mailWatches?.close();
     this.devices.stop();
     this.summaries.stop();
     this.followups.stop();
@@ -2688,6 +2717,7 @@ export class BackendCore {
 
   async emitAccounts(): Promise<void> {
     const stored = await this.store.accounts.list();
+    this.mailWatches?.accounts(stored);
     // plan 211: the workers hear of a switch before any window does
     this.gate.set(stored);
     const accounts = await this.accountViews(stored);
@@ -3582,6 +3612,9 @@ export class BackendCore {
       const pass = this.evictions.pass();
       let observation: FlagObservation | null = null;
       const before = await this.store.accounts.get(accountId);
+      const assist = before?.kind === "imap" && before.syncState.lastSyncAt != null && (this.options.host?.kind ?? "desktop") === "desktop"
+        ? this.devices.mailAccess() : null;
+      let inboxArrivals: number[] = [];
       if (!this.current(life)) return;
       const checkCurrent = () => {
         captureRetry?.check();
@@ -3625,7 +3658,8 @@ export class BackendCore {
             newMail = true;
             await this.forwardHomes.beforeIngest(accountId);
           }
-          await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids);
+            if (assist && ids.length) inboxArrivals = inboxArrivals.concat(ids).slice(-128); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
           if (messages.some((m) => m.ternoJoin)) this.joinMessagesSeen?.(accountId);
         },
         // the account's own window, else the general one
@@ -3756,6 +3790,8 @@ export class BackendCore {
           }
         } finally {
           arrivals.end();
+          if (assist && before && inboxArrivals.length && this.current(life) && this.devices.records() === assist.engine)
+            void assistedArrival(assist, this.store, before, inboxArrivals, this.abort.signal, this.now()).catch(() => {});
           // plan 191: not a first sync's (its live mail is the mailbox, not news)
           if (agentArrivals.length && before?.syncState.lastSyncAt != null && this.current(life)) this.agentWaits.arrived(accountId, agentArrivals);
           // plan 304 (Codex critique #1–#4): whatever the pass stored (live or not, Spam, a first read of Junk, a body)

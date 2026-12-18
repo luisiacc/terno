@@ -340,6 +340,7 @@ export interface AppSettings {
   notifications: boolean;
   /** plan 41: notifications name the sender and the subject (off: only how many) */
   notificationPreview: boolean;
+  phoneMailPush: boolean;
   /** plan 107: folders below Starred, in the order added (set through folders.favorite, never settings.update) */
   favoriteFolders: FavoriteFolder[];
   /** plan 326: spaces offered (Settings → Spaces); off by default */
@@ -523,7 +524,7 @@ export interface MailboxExport {
   categories: Category[];
   filters: Filter[];
   /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454, 455: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
-  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
+  settings: Omit<AppSettings, "phoneMailPush" | "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -728,6 +729,7 @@ const settingsPatch = z.object({
   useSpaces: z.boolean().optional(),
   notifications: z.boolean().optional(),
   notificationPreview: z.boolean().optional(),
+  phoneMailPush: z.boolean().optional(),
   sidebarAccountsFolded: z.boolean().optional(),
   sidebarPinnedAccounts: z.array(z.number().int().positive()).max(SIDEBAR_PINNED_MAX).optional(),
   // plan 456: written whole only by an import or another device (the app pins one person at a time, people.pin); kept

@@ -275,6 +275,7 @@ export const DEFAULT_SETTINGS: General = {
   accountCounts: false,
   notifications: true,
   notificationPreview: true,
+  phoneMailPush: false,
   // plan 443: the sidebar's Accounts open, none kept while collapsed
   sidebarAccountsFolded: false,
   sidebarPinnedAccounts: [],
