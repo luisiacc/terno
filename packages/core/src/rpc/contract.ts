@@ -107,6 +107,7 @@ const calendarDraftSchema = z.object({
   title: z.string().max(CALENDAR_TITLE_MAX),
   location: z.string().max(1000).nullable().optional(),
   notes: z.string().max(CALENDAR_NOTES_MAX).nullable().optional(),
+  meetingUrl: z.string().max(4096).nullable().optional(),
   start: calendarTimeSchema,
   end: calendarTimeSchema,
   allDay: z.boolean(),

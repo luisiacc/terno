@@ -3,6 +3,7 @@
 // one after another, each for the opening it was asked in; a repeating event asks which occurrences a change reaches, and
 // a delete of an event whose guests were told asks whether to tell them. The host gives the cells and the words.
 
+import { meetingLink } from "@terno/core";
 import type { CalendarEventDraft, CalendarEventView, CalendarInstance, CalendarScope, CalendarTime } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
 import { t } from "@terno/i18n";
@@ -108,6 +109,7 @@ export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   title: e.title,
   location: e.location,
   notes: e.notes,
+  meetingUrl: e.meetingUrl ?? null,
   start: e.start,
   end: e.end,
   allDay: e.allDay,
@@ -257,7 +259,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   const saveEditing = (scope?: CalendarScope): Promise<boolean> => {
     const asked = get().editing;
     // Dismissal and blur can also request a save while the form is waiting for a valid end.
-    if (!asked || (!asked.drop && endBeforeStart(asked.draft) && unsavedIn(asked))) return Promise.resolve(false);
+    if (!asked || (asked.draft.meetingUrl?.trim() && !meetingLink(asked.draft.meetingUrl)) || (!asked.drop && endBeforeStart(asked.draft) && unsavedIn(asked))) return Promise.resolve(false);
     // Blur and Done can request the very same immutable snapshot before the first save normalizes it.
     if (queued?.asked === asked && queued.scope === scope) return queued.run;
     // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
@@ -547,8 +549,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       await replace(i, () => verifiedInstance(i, action !== "open"), async (place, opening) => {
         if (action === "duplicate") {
           // Copy one occurrence. Its invitations, repeat rule and source email belong to the original.
-          const { calendarId, title, location, notes, start, end, allDay, alerts, busy, visibility, emailAlerts } = place.event;
-          const draft = { calendarId, title, location, notes, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy, ...(visibility && { visibility }), ...(emailAlerts && { emailAlerts }) };
+          const { calendarId, title, location, notes, meetingUrl, start, end, allDay, alerts, busy, visibility, emailAlerts } = place.event;
+          const draft = { calendarId, title, location, notes, meetingUrl, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy, ...(visibility && { visibility }), ...(emailAlerts && { emailAlerts }) };
           host.engine.select(null);
           set({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, ...opening }, scopeAsk: null });
           return;

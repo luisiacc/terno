@@ -1121,3 +1121,17 @@ it("a change of time zone preserves the inclusive last day of a series", async (
   await t.save({ id: e.id, scope: "all", draft: await inZone("America/New_York") });
   expect(await t.range(NOW, NOW + 10 * DAY)).toHaveLength(6);
 });
+
+it("keeps a meeting separate from notes and the room across saves, export and removal", async () => {
+  const t = await setup();
+  const draft = await t.draft({ location: "Studio B", notes: "Agenda", meetingUrl: "meet.google.com/abc-defg-hij" });
+  const { id } = await t.save({ draft });
+  const meetingUrl = "https://meet.google.com/abc-defg-hij";
+  expect(await t.client.call("calendar.event", { id })).toMatchObject({ meetingUrl, notes: "Agenda", location: "Studio B" });
+  const output = await t.client.call("calendar.export", { id });
+  expect(output.ics.replace(/\r\n /g, "")).toContain(meetingUrl);
+  expect((await t.save({ id, draft: { ...draft, meetingUrl: undefined, title: "Later" } })).meetingUrl).toBe(meetingUrl);
+  expect((await t.save({ id, draft: { ...draft, meetingUrl: null } })).meetingUrl).toBeUndefined();
+  expect((await t.client.call("calendar.export", { id })).ics).not.toContain(meetingUrl);
+  await expect(t.save({ id, draft: { ...draft, meetingUrl: "javascript:alert(1)" } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
