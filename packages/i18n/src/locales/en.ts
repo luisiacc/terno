@@ -4911,7 +4911,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.sounds.title": "Sounds & Haptics",
   "mobile.sounds.haptics": "Haptics",
   "mobile.sounds.sounds": "Sounds",
-  "mobile.sounds.note": "A light tap you feel, and a short sound as you open an email and go back. A phone on silent stays silent.",
+  "mobile.sounds.note": "A light tap you feel, and a short sound when you open an email, go back or send a message. A phone on silent stays silent.",
   "mobile.sounds.open": "Opening an email",
   "mobile.sounds.back": "Going back",
   "mobile.sound.tap": "Tap",

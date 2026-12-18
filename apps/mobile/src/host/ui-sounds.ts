@@ -3,7 +3,7 @@ import { AppState } from "react-native";
 import { feedbackNative } from "../../modules/terno-feedback";
 import type { BackSound, OpenSound } from "../lib/feedback";
 import { feedbackRecord } from "./feedback-record";
-import { BACK_FILES, OPEN_FILES } from "./ui-sound-files";
+import { BACK_FILES, OPEN_FILES, SENT_FILE } from "./ui-sound-files";
 
 /** the longest sound is 0.55 s: a player that never says it finished is freed this long after it starts */
 const FREED_AFTER = 1200;
@@ -33,6 +33,9 @@ let watching = false;
  * (or a moment after, if it never says), so none is open while the app is idle, in the reel's session (plan 398).
  */
 export const uiSounds = {
+  sent(): void {
+    sounded("sent", SENT_FILE);
+  },
   /** a conversation opened, in the sound chosen, or `sound` (Settings playing a choice) */
   open(sound?: OpenSound): void {
     const chosen = sound ?? feedbackRecord.get().open;

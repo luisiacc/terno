@@ -18,3 +18,4 @@ import backAir from "../../modules/terno-feedback/sounds/back-air.wav";
 // every choice has its file (a missing one would be silence, the default too: Codex's code review of §14, 4)
 export const OPEN_FILES: Partial<Record<OpenSound, number>> = { tap: openTap, rise: openRise, warm: openWarm, hollow: openHollow, pad: openPad } satisfies Record<OpenSound, number>;
 export const BACK_FILES: Partial<Record<BackSound, number>> = { bubble: backBubble, marimba: backMarimba, wood: backWood, felt: backFelt, air: backAir } satisfies Record<BackSound, number>;
+export { default as SENT_FILE } from "../../modules/terno-feedback/sounds/sent.wav";

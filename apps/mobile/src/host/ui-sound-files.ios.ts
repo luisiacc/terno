@@ -6,3 +6,4 @@ import type { BackSound, OpenSound } from "../lib/feedback";
  */
 export const OPEN_FILES: Partial<Record<OpenSound, number>> = {};
 export const BACK_FILES: Partial<Record<BackSound, number>> = {};
+export const SENT_FILE = undefined;

@@ -4,6 +4,7 @@ import { getLocale } from "@terno/i18n";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useClient } from "../client-context";
 import { EngineFailed } from "../ui/engine-failed";
+import { SendSoundProvider } from "./use-send-sound";
 import { bootShown, steady, type Boot, type HeldBoot } from "./client-scope";
 
 /**
@@ -53,7 +54,9 @@ export function BootProvider({ children }: { children: ReactNode }) {
       <TakeContext.Provider value={mine ? mine.take : () => {}}>
         <SpacesContext.Provider value={mine ? mine.takeSpaces : () => {}}>
           <BootContext.Provider value={boot}>
-            <CountsContext.Provider value={counts}>{children}</CountsContext.Provider>
+            <SendSoundProvider enabled={boot?.settings.sendSound}>
+              <CountsContext.Provider value={counts}>{children}</CountsContext.Provider>
+            </SendSoundProvider>
           </BootContext.Provider>
         </SpacesContext.Provider>
       </TakeContext.Provider>

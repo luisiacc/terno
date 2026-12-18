@@ -4842,7 +4842,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.sounds.title": "Sonidos y vibraciones",
   "mobile.sounds.haptics": "Vibraciones",
   "mobile.sounds.sounds": "Sonidos",
-  "mobile.sounds.note": "Un toque suave que se siente, y un sonido breve al abrir un correo y al volver. Con el teléfono en silencio, no suena nada.",
+  "mobile.sounds.note": "Un toque suave que se siente, y un sonido breve al abrir un correo, volver o enviar un mensaje. Con el teléfono en silencio, no suena nada.",
   "mobile.sounds.open": "Al abrir un correo",
   "mobile.sounds.back": "Al volver",
   "mobile.sound.tap": "Toque",
