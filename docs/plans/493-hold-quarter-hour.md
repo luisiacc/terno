@@ -17,3 +17,9 @@ Exercise the real grid with the browser clock, including early release, motion, 
 ## Revisions after the Codex review
 
 Only arm on empty primary presses. Exclude macOS control-click and extended hit areas around short events. Ignore jitter on both axes and latch movement past four pixels. Track the pointer that started the gesture, cancel the preview as well as the timer on interruption, and test title focus after release. Use the normal editor handoff so existing drafts and scope decisions stay guarded.
+
+## Revisions after the code review
+
+A pressed event can disappear during a refresh. Listen for capture loss on the document during an active gesture, including when the target has disappeared. Ignore secondary touch pointers and suppress the double-click that can follow a held second click. Keep an ordinary double-click available for the next press.
+
+The original build never focused a title on a stationary press. The first revision reproduced the capture-loss problem. The browser test now checks both views, a quick release, small movement across a boundary, lost capture, secondary touch, the second click, Escape, navigation, longer drags and saving the chosen duration.

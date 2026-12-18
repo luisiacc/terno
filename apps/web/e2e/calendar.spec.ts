@@ -2005,12 +2005,12 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   const title = page.getByTestId("calendar-title");
   const when = page.getByTestId("calendar-section-when");
   const columns = page.getByTestId("calendar-day-column");
-  const press = async (column: Locator) => {
+  const press = async (column: Locator, clickCount = 1) => {
     const box = (await column.boundingBox())!;
     const x = box.x + box.width / 2;
     const y = box.y + box.height * 10.5 / 24 - 2;
     await page.mouse.move(x, y);
-    await page.mouse.down();
+    await page.mouse.down({ clickCount });
     return { x, y };
   };
 
@@ -2020,7 +2020,22 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await page.clock.fastForward(2100);
   await expect(card).toHaveCount(0);
 
-  const point = await press(wed);
+  // A removed capture target reports the loss on document, outside the grid.
+  await wed.evaluate((el) => el.addEventListener("pointerdown", (e) => {
+    el.setAttribute("data-press", String((e as PointerEvent).pointerId));
+  }, { once: true }));
+  const slot = await press(wed);
+  const pointerId = Number(await wed.getAttribute("data-press"));
+  await page.evaluate((pointerId) => document.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId })), pointerId);
+  await page.clock.fastForward(2100);
+  await page.mouse.up();
+  await expect(card).toHaveCount(0);
+
+  await wed.dispatchEvent("pointerdown", { pointerId, pointerType: "touch", isPrimary: false, clientX: slot.x, clientY: slot.y });
+  await page.clock.fastForward(2100);
+  await expect(card).toHaveCount(0);
+
+  const point = await press(wed, 2);
   // Jitter across 10:30 should keep the original quarter hour.
   await page.clock.fastForward(1200);
   await expect(card).toHaveCount(0);
@@ -2028,9 +2043,16 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await page.clock.fastForward(900);
   await expect(title).toBeFocused();
   await expect(when).toContainText(/10:15.*10:30/);
-  await page.mouse.up();
+  // A held second click must not become the normal one-hour double click on release.
+  await page.mouse.up({ clickCount: 2 });
+  await expect(when).toContainText(/10:15.*10:30/);
   await expect(title).toBeFocused();
   await shot(page, "quarter-hour");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+
+  await page.mouse.dblclick(point.x, point.y);
+  await expect(when).toContainText(/10:00.*11:00/);
   await page.keyboard.press("Escape");
   await expect(card).toHaveCount(0);
 
