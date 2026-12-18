@@ -1,3 +1,5 @@
+import { CALENDAR_COLORS } from "@terno/client/calendar/colors";
+import { calendarColor } from "@terno/client/calendar/format";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import type { CalendarInfo } from "@terno/core";
@@ -32,4 +34,14 @@ it("keeps duplicate sibling names distinct even with the localized primary label
   ], [account]);
   expect(rows.map((c) => c.rowName)).toEqual(["Primary calendar", "Primary calendar (2)", "Projects", "Projects (2)"]);
   expect(rows[3]!.label).toBe("Projects (2) · Studio");
+});
+
+it("keeps all 24 calendar colors distinct without changing the automatic colors of siblings", () => {
+  expect(new Set(CALENDAR_COLORS).size).toBe(24);
+  for (const color of CALENDAR_COLORS) {
+    const [first, second] = presentCalendars([{ ...main, color }, { ...main, id: 12, primary: false }], [account]);
+    expect(calendarColor(first, [])).toBe(color);
+    expect(second!.color).not.toBe(color);
+  }
+  expect(calendarColor({ ...main, color: "unrecognized" }, [])).toBe("slate");
 });

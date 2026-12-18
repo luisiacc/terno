@@ -6,7 +6,7 @@ import type { Account, CalendarConnection, CalendarSyncInfo } from "@terno/core"
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
-import { CategoryDot } from "@terno/ui/components/category-dot";
+import { CalendarDot } from "~/calendar/calendar-colors";
 import { CalendarOptions } from "~/calendar/calendar-options";
 import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
@@ -94,7 +94,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
   };
   const label = renaming ? (
     <span className="flex min-w-0 items-center gap-2">
-      <CategoryDot color={color} />
+      <CalendarDot color={color} />
       <CommitInput
         value={c.name}
         autoFocus
@@ -111,7 +111,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
       />
     </span>
   ) : (
-    <span className="flex min-w-0 items-center gap-2"><CategoryDot color={color} /><span className="truncate" title={c.label}>{c.primary ? c.name : c.rowName}</span></span>
+    <span className="flex min-w-0 items-center gap-2"><CalendarDot color={color} /><span className="truncate" title={c.label}>{c.primary ? c.name : c.rowName}</span></span>
   );
   return (
     <SettingsRow find={false} label={label} hint={<span className="block pl-4 wrap-anywhere">{hint}</span>} testId={`calendar-item-${c.id}`}>
@@ -158,7 +158,7 @@ function ImportRow({ calendars }: { calendars: readonly DisplayCalendar[] }) {
           <input ref={input} type="file" accept=".ics,text/calendar" hidden onChange={(e) => void pick(e.target.files?.[0])} data-testid="calendar-import-file" />
           <Select disabled={busy || calendars.length === 1} value={target.id} onValueChange={(v) => setPicked(Number(v))} items={calendars.map((c) => ({ value: c.id, label: c.label }))}>
             <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label={t("settings.calendar.importInto")} data-testid="calendar-import-target" title={target.label}>
-              <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(target, accounts)} /><SelectValue className="truncate" /></span>
+              <span className="flex min-w-0 items-center gap-2"><CalendarDot color={calendarColor(target, accounts)} /><SelectValue className="truncate" /></span>
             </SelectTrigger>
             <CalendarOptions calendars={calendars} />
           </Select>

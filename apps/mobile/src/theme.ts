@@ -2,6 +2,7 @@
  * The phone's one style (plan 370): Atelier's palette in light and dark, from
  * docs/design/mobile/kit.css (oklch converted to sRGB hex; React Native takes hex).
  */
+import { extraColor, type CalendarColor } from "@terno/client/calendar/colors";
 import { CATEGORY_COLORS, categoryColor } from "@terno/core";
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { Platform, useColorScheme } from "react-native";
@@ -198,3 +199,5 @@ export function usePalette(): Palette {
 
 /** A category's or account's mark in this palette (CATEGORY_COLORS' order is the marks' c1…c8) */
 export const markOf = (p: Palette, color: unknown): string => p.marks[CATEGORY_COLORS.indexOf(categoryColor(color))] ?? p.ink2;
+
+export const calendarMark = (p: Palette, color: CalendarColor): string => extraColor(color)?.[p === dark ? 1 : 0] ?? markOf(p, color);

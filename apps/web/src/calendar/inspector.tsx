@@ -11,7 +11,7 @@ import { CALENDAR_NOTES_MAX, calendarDescription, formatAddressList, isValidEmai
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { EventDatePicker } from "./event-date-picker";
-import { CategoryDot } from "@terno/ui/components/category-dot";
+import { CalendarDot } from "~/calendar/calendar-colors";
 import { CalendarDisclosure } from "./disclosure";
 import { CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -149,12 +149,12 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         {writable ? (
           <Select value={draft.calendarId} disabled={destinations.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !guestCalendars.has(Number(v)) && { guests: undefined }) })} items={items}>
             <SelectTrigger aria-label={t("calendar.field.calendar")} look="inline" size="sm" className="min-w-0 text-sm" title={invited !== undefined && destinations.length < 2 ? t("calendar.refused.invitedMove") : home?.label} data-testid="calendar-calendar">
-              <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(home, accounts)} /><SelectValue className="block min-w-0 truncate" /></span>
+              <span className="flex min-w-0 items-center gap-2"><CalendarDot color={calendarColor(home, accounts)} /><SelectValue className="block min-w-0 truncate" /></span>
             </SelectTrigger>
             <CalendarOptions calendars={destinations} />
           </Select>
         ) : <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-          <CategoryDot color={calendarColor(home, accounts)} /><span className="truncate" title={home?.label}>{home?.label}</span>
+          <CalendarDot color={calendarColor(home, accounts)} /><span className="truncate" title={home?.label}>{home?.label}</span>
         </span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {!event && <span id={`${headingId}-save`} className={cn("text-xs text-muted-foreground", !draft.title.trim() && "invisible")}>{t("calendar.inspector.autosave")}</span>}

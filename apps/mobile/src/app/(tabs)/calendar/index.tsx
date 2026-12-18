@@ -15,7 +15,7 @@ import { useNowLine, useToday } from "../../../lib/calendar-shown";
 import { haptic } from "../../../lib/haptics";
 import { useCalendar, useCell } from "../../../lib/use-calendar";
 import { CALENDAR_EVENT_ROUTE, dayOfParam } from "../../../routes";
-import { markOf, metrics, usePalette, type Palette } from "../../../theme";
+import { calendarMark, metrics, usePalette, type Palette } from "../../../theme";
 import { useMenuSheetClose } from "../../../ui/action-sheet";
 import { barTitled } from "../../../ui/bar-title";
 import { Empty } from "../../../ui/empty";
@@ -170,7 +170,7 @@ function WeekStrip({ days, anchor, today, onPick, onSwipe }: { days: number[]; a
 }
 
 /** an instance's calendar's mark, and its faint fill under Day's block */
-const colorOf = (p: Palette, i: CalendarInstance, calendars: readonly CalendarInfo[], accounts: readonly Account[]) => markOf(p, calendarColor(calendars.find((c) => c.id === i.calendarId), accounts));
+const colorOf = (p: Palette, i: CalendarInstance, calendars: readonly CalendarInfo[], accounts: readonly Account[]) => calendarMark(p, calendarColor(calendars.find((c) => c.id === i.calendarId), accounts));
 /** declined or cancelled: struck through, quieter (the desktop's List) */
 const struck = (i: CalendarInstance) => i.myAnswer === "declined" || i.status === "cancelled";
 

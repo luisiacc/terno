@@ -7,7 +7,7 @@ import { addDays, bandLayout, dayStart, inBand, onDay, type BandItem } from "@te
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
-import { CategoryDot, categoryEdge, categorySoft } from "@terno/ui/components/category-dot";
+import { CalendarDot, calendarPaint, calendarTint } from "~/calendar/calendar-colors";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -127,7 +127,7 @@ function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: b
       )}
     >
       <span className="sr-only">{instanceLabel(i)}</span>
-      <CategoryDot color={color} />
+      <CalendarDot color={color} />
       <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[9rem]:whitespace-normal @min-[9rem]:line-clamp-2" : "truncate")}>{i.title || t("calendar.untitled")}</span>
       <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "@max-[9rem]:col-start-2")}>{i.allDay ? t("calendar.allDay") : wide ? timeText(i.startMs) : monthTime(i.startMs)}</span>
     </button>
@@ -169,12 +169,11 @@ function Bar({ item, color, selected }: { item: BandItem; color: ReturnType<type
       onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
       className={cn(
         "absolute flex h-4.5 min-w-0 items-center truncate rounded-sm px-1.5 text-left text-xs font-medium outline-none transition-shadow pointer-fine:hover:inset-ring pointer-fine:hover:inset-ring-current focus-visible:ring-2 focus-visible:ring-ring",
-        categorySoft(color),
-        categoryEdge(color),
+        calendarTint,
         selected && "border px-1.25",
         i.myAnswer === "declined" && "line-through",
       )}
-      style={{ top: HEAD_PX + item.row * LINE_PX, left: `calc(${(item.first / 7) * 100}% + 4px)`, width: `calc(${((item.last - item.first + 1) / 7) * 100}% - 8px)` }}
+      style={{ ...calendarPaint(color), top: HEAD_PX + item.row * LINE_PX, left: `calc(${(item.first / 7) * 100}% + 4px)`, width: `calc(${((item.last - item.first + 1) / 7) * 100}% - 8px)` }}
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <span aria-hidden className="truncate">{i.title || t("calendar.untitled")}</span>

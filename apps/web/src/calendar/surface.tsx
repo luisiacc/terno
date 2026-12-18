@@ -12,7 +12,8 @@ import { calendarGroups, type DisplayCalendar } from "./calendar-groups";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
-import { categoryEdge } from "@terno/ui/components/category-dot";
+import { calendarPaint } from "./calendar-colors";
+import { CalendarMenu } from "./calendar-menu";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { Shortcut } from "@terno/ui/components/shortcut";
@@ -22,7 +23,7 @@ import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { client } from "~/rpc/connection";
+import { updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
 import { calendarDescription, EventMenu } from "./event-menu";
@@ -89,7 +90,7 @@ function CalendarPicker() {
           className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
         />
       </div>
-      <section aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5">
+      <CalendarMenu calendars={calendars} accounts={accounts}>
         <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
         {groups.map(({ id, name, calendars: rows }) => {
           if (!name) return rows.map((c) => row(c, false));
@@ -112,7 +113,7 @@ function CalendarPicker() {
             </CalendarDisclosure>
           );
         })}
-      </section>
+      </CalendarMenu>
     </div>
   );
 }
@@ -124,12 +125,14 @@ function DemoLabel() {
 function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar; nested: boolean; color: ReturnType<typeof calendarColor> }) {
   const name = c.rowName;
   return (
-    <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-colors pointer-fine:hover:bg-sidebar-accent" data-testid={`calendar-row-${c.id}`}>
+    <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-colors pointer-fine:hover:bg-sidebar-accent" data-calendar-id={c.id} data-testid={`calendar-row-${c.id}`}>
       <Checkbox
         aria-label={[name, c.accountName !== name && c.accountName, !c.writable && t("calendar.readOnly")].filter(Boolean).join(" · ")}
+        aria-haspopup="menu"
         checked={c.visible}
-        onCheckedChange={(on) => void client.call("calendar.updateCalendar", { id: c.id, visible: on === true })}
-        className={cn(categoryEdge(color), "data-checked:border-transparent", COLOR_CHECK[color])}
+        onCheckedChange={(on) => updateCalendar(c.id, { visible: on === true })}
+        style={calendarPaint(color)}
+        className="border-(color:--calendar-color) data-checked:border-transparent data-checked:bg-(--calendar-color) dark:data-checked:bg-(--calendar-color)"
       />
       <span className="min-w-0 truncate" title={c.label}>{name}</span>
       {!c.writable && <span className="ml-auto text-sidebar-muted" title={t("calendar.readOnly")}><Lock aria-hidden className="size-[1.15em]" /></span>}
@@ -137,18 +140,6 @@ function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar
     </label>
   );
 }
-
-/** a calendar's check in its color (the categories' fills), in dark too (the check's own dark fill is primary) */
-const COLOR_CHECK: Record<ReturnType<typeof calendarColor>, string> = {
-  rose: "data-checked:bg-cat-rose dark:data-checked:bg-cat-rose",
-  amber: "data-checked:bg-cat-amber dark:data-checked:bg-cat-amber",
-  lime: "data-checked:bg-cat-lime dark:data-checked:bg-cat-lime",
-  emerald: "data-checked:bg-cat-emerald dark:data-checked:bg-cat-emerald",
-  cyan: "data-checked:bg-cat-cyan dark:data-checked:bg-cat-cyan",
-  brown: "data-checked:bg-cat-brown dark:data-checked:bg-cat-brown",
-  violet: "data-checked:bg-cat-violet dark:data-checked:bg-cat-violet",
-  slate: "data-checked:bg-cat-slate dark:data-checked:bg-cat-slate",
-};
 
 // One thumb, independent of the labels. CSS can reverse the trip from its current position.
 function ViewPicker({ view }: { view: CalendarView }) {
