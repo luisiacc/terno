@@ -61,6 +61,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await expect(page.locator("#sending-host, #sending-user")).toHaveCount(0);
     await expect(page.locator("#sending-pass")).toHaveValue("");
     await expect(page.getByText(/Workers Free limits sending to verified recipients/)).toBeVisible();
+    await expect(page.locator("#sending-pass")).toHaveAccessibleDescription(/Email Sending: Edit/);
     await shots("cloudflare");
     await page.locator("#sending-pass").fill("synthetic-token");
     await picker.click();
@@ -79,6 +80,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
   });
   await scenario("verify an alias without re-entering SMTP credentials", async () => {
     await page.getByTestId("smtp-add-alias").first().click();
+    await expect(page.locator("#sending-address")).toBeFocused();
     const picker = page.locator("#sending-provider");
     await expect(picker).toContainText("SMTP2GO · " + email);
     await expect(page.locator("#sending-host, #sending-user, #sending-pass")).toHaveCount(0);
@@ -105,8 +107,13 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await page.getByRole("option", { name: /desk@example.test/ }).click();
     await expect(sender).toContainText(alias);
     const remove = page.getByRole("button", { name: "Remove " + email + "?" });
-    await page.getByRole("button", { name: "Remove " + alias + "?" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const row = page.getByRole("button", { name: "Manage " + email });
+    await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(remove).toHaveCount(0);
     await shots("settings");
+    await row.press("Enter");
+    await expect(page.getByTestId("alias-signature-new")).toHaveCount(1);
+    await shots("manage");
     await remove.click();
     const dialog = page.getByRole("dialog").filter({ hasText: "Your other addresses" }).last();
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();

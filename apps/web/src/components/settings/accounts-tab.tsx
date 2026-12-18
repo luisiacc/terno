@@ -1,3 +1,4 @@
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { senderConnection, nativeRef, senderEmail, senderChoices, isNativeRef } from "@terno/core";
 import { providerName, SenderSetup, RemoveSender } from "./native-sender";
 import { SentCopies } from "./sent-copies";
@@ -251,22 +252,30 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
     {Array.from(groups, ([key, choices]) => {
       const provider = account.nativeSenders?.find((s) => senderConnection(s) === key);
       return <div key={key}>
-        {provider && <div className="flex items-center justify-between gap-2 pt-3">
-          <span className="text-sm font-medium">{providerName(provider.preset)}</span>
+        {provider && <div className="flex items-center justify-between gap-2 pt-3 pb-1">
+          <span className="text-sm font-semibold">{providerName(provider.preset)}</span>
           {native && <SenderSetup account={account} existing={provider} />}
         </div>}
         {choices.map(({ ref: email, isDefault }) => {
           const local = account.nativeSenders?.find((s) => nativeRef(s) === email);
+          const signatures = (["new", "reply"] as const).map((mode) => (
+            <SettingsRow key={mode} find={false} error={errors[email + mode]} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
+              {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => run(email + mode, () => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } }))} />}
+            </SettingsRow>
+          ));
+          if (local) return <Collapsible key={email} className="border-b border-border last:border-b-0">
+            <CollapsibleTrigger className="rounded-md py-2" aria-label={t("smtpSender.manage", { email: local.email })} data-testid="smtp-address">
+              <span className="min-w-0 flex-1 text-sm wrap-anywhere">{local.email}</span>
+              <span className="text-xs text-muted-foreground">{t("smtpSender.manageAction")}</span>
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              {signatures}
+              <div className="flex justify-end pb-3 pt-1"><RemoveSender account={account} sender={local} /></div>
+            </CollapsiblePanel>
+          </Collapsible>;
           return <div key={email} role="group" aria-label={labelFor(email)}>
-            <div className="flex items-center justify-between gap-2 pt-2">
-              <span className="text-sm font-medium wrap-anywhere">{local?.email ?? labelFor(email)}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</span>
-              {local && <RemoveSender account={account} sender={local} />}
-            </div>
-            {(["new", "reply"] as const).map((mode) => (
-              <SettingsRow key={mode} find={false} error={errors[email + mode]} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
-                {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => run(email + mode, () => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } }))} />}
-              </SettingsRow>
-            ))}
+            <div className="pt-2 text-sm font-medium wrap-anywhere">{labelFor(email)}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</div>
+            {signatures}
           </div>;
         })}
       </div>;

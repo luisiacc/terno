@@ -63,6 +63,7 @@ function DialogContent(props: DialogSurfaceProps) {
 }
 
 type DialogSurfaceProps = DialogPrimitive.Popup.Props & {
+  nestedBackdrop?: boolean
   showCloseButton?: boolean
   closeClassName?: string
   /** Plan 129: the user can drag it aside, and it stays there for the session under this id. Its margin and DialogHeader are the handles; mark others `data-dialog-handle`. */
@@ -75,6 +76,7 @@ type DialogSurfaceProps = DialogPrimitive.Popup.Props & {
 function DialogSurface({
   className,
   children,
+  nestedBackdrop,
   showCloseButton = true,
   closeClassName,
   movable,
@@ -84,7 +86,7 @@ function DialogSurface({
   const move = useDialogMove(movable)
   return (
     <>
-      <DialogOverlay still={still} />
+      <DialogOverlay still={still} forceRender={nestedBackdrop} />
       <DialogPrimitive.Popup
         render={(elementProps, state) => <ModalHostPopup open={state.open} elementProps={elementProps} />}
         data-slot="dialog-content"
@@ -132,6 +134,7 @@ function DialogFooter({
   children,
   ...props
 }: React.ComponentProps<"div"> & {
+  nestedBackdrop?: boolean
   showCloseButton?: boolean
 }) {
   return (
