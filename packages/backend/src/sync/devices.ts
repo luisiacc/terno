@@ -102,7 +102,7 @@ export interface DevicesPro {
 
 export interface DevicesHost {
   watchPhone?: WatchPhone;
-  phoneChanged?(): void;
+  phoneChanged?(force?: boolean): void;
   store: Pick<MailStore, "syncRecords" | "secrets">;
   secrets: SecretAccess;
   pro: DevicesPro;
@@ -768,6 +768,7 @@ export class DevicesService {
       stopped: (failure) => void this.engineStopped(engine, failure),
       homes: (homes) => this.host.homes?.(homes),
       deviceSeen: (installId, value) => this.deviceSeen(installId, value),
+      renewMail: () => this.host.phoneChanged?.(true),
       pulled: () => {
         this.members = null;
         this.membersGen++;

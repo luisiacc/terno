@@ -494,6 +494,42 @@ describe("plan 381: a background check on the phone", () => {
     await expect.poll(() => refresh.mock.calls.length).toBe(2);
   });
 
+  it.each([false, true])("keeps the fourth IMAP account's push when a scheduled check overlaps (expired=%s)", async (expired) => {
+    const synced: number[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: (ctx) => ({
+      async verify() {},
+      async sync() { synced.push(ctx.account.id); },
+      async execute() {}, async close() {},
+    }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true });
+    const ids = [1, 2, 3, 4].map((i) => createAccount(sqlDb(backend.store), { kind: "imap", email: `m${i}@example.com`, displayName: "Me", color: "brown" }).id);
+    await backend.start();
+    const stop = new AbortController();
+    const scheduled = backend.backgroundCheck({ until: until(), signal: stop.signal });
+    const ack = vi.fn(async () => {});
+    const pushed = backend.backgroundCheck({ until: until(), hint: { accounts: [{ accountId: ids[3]!, id: "fourth" }], renew: false, ack } });
+    if (expired) stop.abort();
+    expect((await scheduled).finished).toBe(!expired);
+    expect((await pushed).finished).toBe(true);
+    expect(synced.filter((id) => id === ids[3])).toHaveLength(1);
+    expect(ack).toHaveBeenCalledWith(["fourth"]);
+  });
+
+  it("an overlapping push for a covered account acknowledges once without a second check", async () => {
+    const sync = vi.fn(async () => {});
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, sync, async execute() {}, async close() {} }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true });
+    const accountId = createAccount(sqlDb(backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" }).id;
+    await backend.start();
+    const ack = vi.fn(async () => {});
+    await Promise.all([
+      backend.backgroundCheck({ until: until() }),
+      backend.backgroundCheck({ until: until(), hint: { accounts: [{ accountId, id: "one" }], renew: false, ack } }),
+    ]);
+    expect(sync).toHaveBeenCalledOnce();
+    expect(ack).toHaveBeenCalledWith(["one"]);
+  });
+
   it("plan 387 (Astra's review, 6): a check reaches a few IMAP accounts, the least recently checked first, so none starves", async () => {
     const synced: number[] = [];
     const providers: ProviderRegistry = { ...scripted([]), create: (ctx) => ({ async verify() {}, async sync() { synced.push(ctx.account.id); }, async execute() {}, async close() {} }) };

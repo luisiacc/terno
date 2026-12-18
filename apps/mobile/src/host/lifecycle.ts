@@ -1,7 +1,7 @@
 import { AppState } from "react-native";
 import { mailbox } from "../rpc";
 import { phoneWakes } from "./push";
-import { backgroundChecks } from "./background";
+import { backgroundChecks, POST_MS } from "./background";
 import { phoneMailboxFiles } from "./connect";
 import { lifecycleNative } from "./lifecycle-native";
 import { answerResponse, storeFind, tapTarget, type FindMessage } from "./notices";
@@ -69,8 +69,9 @@ export function installLifecycle(): void {
       if (hint !== null && left() > 9500 && !signal.aborted && !active() && mailbox.get().which === "mail") {
         await open.engine.startMail();
         if (!signal.aborted && !active()) {
-          const check = await backend.backgroundCheck({ until: performance.now() + left(), signal, hint });
-          if (check.finished) return "updated";
+          const check = await backend.backgroundCheck({ until: performance.now() + left() - POST_MS, signal, hint });
+          if (check.updated) return "updated";
+          if (!check.finished && updated !== "updated") return "failed";
         }
       }
       return updated;

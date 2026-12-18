@@ -24,8 +24,8 @@ export function phoneWakes(port: Pick<LifecyclePort, "pushDone">, host: WakeHost
       try {
         const complete = await host.pull(stop.signal, event.kind, left);
         if (stop.signal.aborted || host.active() || host.which() !== "mail") result = "idle";
-        else if (complete !== "updated") result = complete;
-        else if (left() > 0 && await host.posted(left())) result = "updated";
+        else if (event.kind === "sync" && complete !== "updated") result = complete;
+        else if (left() > 0 && await host.posted(left())) result = complete;
       } catch {
         // The normal foreground pull and scheduled check remain available.
       } finally {

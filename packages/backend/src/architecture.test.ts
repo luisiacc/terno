@@ -56,6 +56,7 @@ const ALLOWED: Record<string, { patterns: string[]; why: string }> = {
   "apps/cloud/src/share/object.ts": { patterns: ["global fetch"], why: "plan 487: the Durable Object’s incoming WebSocket upgrade handler" },
   "apps/cloud/src/creem.ts": { patterns: ["global fetch"], why: "plan 298: the Worker's calls to Creem's API, a fixed origin (test-api.creem.io while local)" },
   "apps/cloud/src/relay/index.ts": { patterns: ["global fetch"], why: "plan 298: the relay's calls to the AI providers' fixed endpoints, with the Worker's own keys" },
+  "apps/cloud/src/push/pubsub.ts": { patterns: ["global fetch"], why: "plan 491: the Worker manages opted-in Gmail topics at oauth2.googleapis.com and pubsub.googleapis.com with a Pub/Sub-only identity and no redirects" },
   "apps/cloud/src/provider.ts": { patterns: ["global fetch"], why: "plan 320: the Worker reads Google's and Microsoft's published sign-in keys (JWKS), fixed HTTPS URLs, never request data" },
   "apps/cloud/src/report.ts": { patterns: ["global fetch"], why: "plan 303: the Worker's own bug reports to Sentry's ingest (*.sentry.io over HTTPS only, no redirect), never request data" },
   "apps/desktop/src/mailbox/opening.fixture.ts": { patterns: ["globalThis.fetch"], why: "test fixture: replaces fetch with a guard that fails any network route" },

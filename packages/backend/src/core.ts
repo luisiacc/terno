@@ -76,7 +76,7 @@ import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
-import { assistedArrival, MailWatches, postWake, wantsMailPush } from "./sync/mail-wakes";
+import { assistedArrival, MailWatches, resolveMailHint, type MailHint } from "./sync/mail-wakes";
 import type { WatchPhone } from "./sync/phone";
 import { DevicesService } from "./sync/devices";
 import type { JoinBox } from "./sync/joining";
@@ -642,7 +642,7 @@ export class BackendCore {
       inFront: () => this.inFront.size > 0,
       recordsSocket: this.net.recordsSocket,
       watchPhone: options.watchPhone,
-      phoneChanged: () => this.mailWatches?.changed(),
+      phoneChanged: (force) => this.mailWatches?.changed(force),
       online: () => this.connectivity.online,
       // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
       away: () => this.front.away,
@@ -1649,24 +1649,40 @@ export class BackendCore {
    * go on until the app is suspended, and finish on the next wake or in front. Never the Pro account's records or a join:
    * those are for the screen (plan 370 §3).
    */
-  private mailGrant?: Promise<{ finished: boolean }>;
+  private mailGrant?: { task: Promise<{ finished: boolean }>; checked: Set<number>; inserted: boolean };
 
-  backgroundCheck(o: { until: number; signal?: AbortSignal; hint?: number }): Promise<{ finished: boolean }> {
-    return this.mailGrant ??= this.checkMail(o).finally(() => { this.mailGrant = undefined; });
+  async backgroundCheck(o: { until: number; signal?: AbortSignal; hint?: MailHint }): Promise<{ finished: boolean; updated?: boolean }> {
+    const running = this.mailGrant;
+    if (running) {
+      const result = await within(running.task, o.until, o.signal);
+      if (!result || o.signal?.aborted) return { finished: false };
+      const covered = !o.hint || (!o.hint.renew && o.hint.accounts.every((a) => running.checked.has(a.accountId)));
+      if (result.finished && covered) return this.finishGrant(o, running, true);
+      if (performance.now() + BACKGROUND_DRAIN_MS + BACKGROUND_SETTLE_MS >= o.until) return { finished: false };
+      return this.backgroundCheck(o);
+    }
+    const checked = new Set<number>();
+    const grant = this.mailGrant = { task: this.checkMail(o).finally(() => { this.mailGrant = undefined; }), checked, inserted: false };
+    const result = await grant.task;
+    return this.finishGrant(o, grant, result.finished);
   }
 
-  async mailHint(signal: AbortSignal) {
-    if (!this.options.watchPhone || signal.aborted || !this.front.away || !await wantsMailPush(this.store)) return null;
-    await this.devices.prepareDecisions();
-    const link = this.devices.mailAccess();
-    if (!link || signal.aborted) return null;
-    const { hint } = await postWake(link.access, { op: "hint" }, signal);
-    if (!hint) return null;
-    const account = (await this.store.accounts.list()).find((a) => link.engine.mailHandle(a) === hint);
-    return account?.id ?? null;
+  private async finishGrant(o: { hint?: MailHint; signal?: AbortSignal }, grant: { checked: Set<number>; inserted: boolean }, finished: boolean) {
+    if (!o.hint) return { finished };
+    const ids = o.hint.accounts.filter((a) => grant.checked.has(a.accountId)).map((a) => a.id);
+    if (ids.length && !o.signal?.aborted) await o.hint.ack(ids).catch(() => {});
+    return { finished: finished && (!o.hint.accounts.length || ids.length > 0), updated: grant.inserted };
   }
 
-  private async checkMail(o: { until: number; signal?: AbortSignal; hint?: number }): Promise<{ finished: boolean }> {
+  async mailHint(signal: AbortSignal): Promise<MailHint | null> {
+    if (!this.options.watchPhone || !this.front.away || this.stopped) return null;
+    return resolveMailHint(this.store, async () => {
+      await this.devices.prepareDecisions();
+      return this.front.away && !this.stopped ? this.devices.mailAccess() : null;
+    }, signal);
+  }
+
+  private async checkMail(o: { until: number; signal?: AbortSignal; hint?: MailHint }): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
     // iOS's expiry (Astra's review, 6): nothing more is waited for, and the ops go quiet with what time is left
     const signal = o.signal;
@@ -1683,7 +1699,7 @@ export class BackendCore {
     const link = this.mailWatches && this.devices.mailAccess();
     if (link && this.mailWatches && this.front.away && this.connectivity.online && drainFrom > performance.now()) {
       const deadline = AbortSignal.timeout(Math.max(1, Math.floor(drainFrom - performance.now())));
-      passes.push(this.mailWatches.behind(link, signal ? AbortSignal.any([signal, deadline]) : deadline).catch(() => {}));
+      passes.push(this.mailWatches.behind(link, signal ? AbortSignal.any([signal, deadline]) : deadline, o.hint?.renew).catch(() => {}));
     }
     /** plan 387 (Astra's review, 6): IMAP passes this check starts, closed at its settle unless the front took them */
     const behind = new AbortController();
@@ -1705,7 +1721,8 @@ export class BackendCore {
         else passes.push(this.syncAccount(account.id).catch(() => {}));
       }
       // a TLS connect and a login take a second or two each: a few accounts a check, the least recently checked first
-      for (const { id } of imap.sort((a, b) => Number(b.id === o.hint) - Number(a.id === o.hint) || a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
+      const requested = new Set(o.hint?.accounts.map((a) => a.accountId));
+      for (const { id } of imap.sort((a, b) => Number(requested.has(b.id)) - Number(requested.has(a.id)) || a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
         owned.push(id);
         this.behindAdmitted.set(id, this.now());
         passes.push(this.syncAccount(id, undefined, { signal: behind.signal }).catch(() => {}));
@@ -3614,7 +3631,8 @@ export class BackendCore {
       const before = await this.store.accounts.get(accountId);
       const assist = before?.kind === "imap" && before.syncState.lastSyncAt != null && (this.options.host?.kind ?? "desktop") === "desktop"
         ? this.devices.mailAccess() : null;
-      let inboxArrivals: number[] = [];
+      let assisted = false;
+      const interested = assist && before && assist.engine.requestedMail(before);
       if (!this.current(life)) return;
       const checkCurrent = () => {
         captureRetry?.check();
@@ -3658,8 +3676,11 @@ export class BackendCore {
             newMail = true;
             await this.forwardHomes.beforeIngest(accountId);
           }
-          await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids);
-            if (assist && ids.length) inboxArrivals = inboxArrivals.concat(ids).slice(-128); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          const { inserted } = await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          if (o?.live && inserted.length && this.mailGrant) this.mailGrant.inserted = true;
+          if (interested && !assisted && before && o?.live && inserted.length && this.current(life) && this.devices.records() === assist.engine) {
+            assisted = await assistedArrival(assist, this.store, before, inserted, this.abort.signal, this.now()).catch(() => false);
+          }
           if (messages.some((m) => m.ternoJoin)) this.joinMessagesSeen?.(accountId);
         },
         // the account's own window, else the general one
@@ -3790,8 +3811,6 @@ export class BackendCore {
           }
         } finally {
           arrivals.end();
-          if (assist && before && inboxArrivals.length && this.current(life) && this.devices.records() === assist.engine)
-            void assistedArrival(assist, this.store, before, inboxArrivals, this.abort.signal, this.now()).catch(() => {});
           // plan 191: not a first sync's (its live mail is the mailbox, not news)
           if (agentArrivals.length && before?.syncState.lastSyncAt != null && this.current(life)) this.agentWaits.arrived(accountId, agentArrivals);
           // plan 304 (Codex critique #1–#4): whatever the pass stored (live or not, Spam, a first read of Junk, a body)
@@ -3833,6 +3852,7 @@ export class BackendCore {
         else await statusRun.end({ ...(firstChunk ? { status: "syncing" as const } : { status: "idle" as const, lastSyncAt: this.now() }), lastError: null, lastErrorI18n: null, connection: null, progress: kept });
         traced.say("ok");
         if (!firstChunk) this.mailHere(accountId);
+        if (!o.quick && caughtUp && !o.signal?.aborted) this.mailGrant?.checked.add(accountId);
         // the card hears the end too (a sync done: nothing left to show)
         // (only an account that showed some: a regular poll sends nothing)
         if (progress !== null || before?.syncState.progress) this.server.emit("syncProgress", { accountId, progress: kept });

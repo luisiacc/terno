@@ -12,6 +12,21 @@ const pushes = (share: FakeShare) => share.calls.filter((c) => c.route === "reco
 const pulls = (share: FakeShare) => share.calls.filter((c) => c.route === "records/pull").length;
 
 describe("plan 320 §5: the records engine", () => {
+  it("recovers missed Graph lifecycle wakes from the foreground pull once per revision", async () => {
+    const share = new FakeShare();
+    const renewMail = vi.fn();
+    const { engine } = await engineOn(share, { install: "inst_aaaaaaaa", keys: await shareKeys(), kinds: [], renewMail });
+    await engine.start();
+    expect(renewMail).not.toHaveBeenCalled();
+    share.renewMail = 3;
+    await engine.pull();
+    await engine.pull();
+    expect(renewMail).toHaveBeenCalledOnce();
+    share.renewMail++;
+    await engine.pull();
+    expect(renewMail).toHaveBeenCalledTimes(2);
+  });
+
   it("a change goes up signed and applies on another Mac; an edit keeps the fields a newer build added", async () => {
     const share = new FakeShare();
     const keys = await shareKeys();

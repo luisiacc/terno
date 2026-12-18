@@ -214,6 +214,7 @@ export interface EngineHost {
   deviceSeen?(installId: string, value: string): void;
   /** a pull and what follows it (a first join) finished: what Devices shows may have changed */
   pulled?(): void;
+  renewMail?(): void;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -709,7 +710,15 @@ export class RecordsEngine implements SendsLink {
     if (seq > this.pulledSeq) void this.pull();
   }
 
-  /** the `holds` token of a mail account (`accountKey`) in this epoch; null for a key that names none */
+  readonly identity = Symbol();
+  private lastRenewal = 0;
+  private listening = new Set<string>();
+  private interestUntil = 0;
+
+  requestedMail(account: MailAccountRef) {
+    return this.host.now() < this.interestUntil && this.listening.has(this.mailHandle(account));
+  }
+
   mailHandle(account: MailAccountRef): string {
     return this.token(accountKey(account))!;
   }
@@ -778,6 +787,12 @@ export class RecordsEngine implements SendsLink {
         return null;
       }
       const page = res.value;
+      if (page.renewMail && page.renewMail > this.lastRenewal) {
+        this.lastRenewal = page.renewMail;
+        this.host.renewMail?.();
+      }
+      this.listening = new Set(page.listening);
+      this.interestUntil = this.host.now() + 3600000;
       if (addrs.length) {
         this.lastHomes = this.pulledHomes(page.homes, began);
         this.host.homes?.(this.lastHomes);

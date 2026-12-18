@@ -5,7 +5,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 function setup() {
   const port = { pushDone: vi.fn() };
-  const host = { active: vi.fn(() => false), which: vi.fn((): "demo" | "mail" => "mail"), pull: vi.fn(async (_signal: AbortSignal): Promise<"idle" | "updated"> => "updated"), posted: vi.fn(async () => true) };
+  const host = { active: vi.fn(() => false), which: vi.fn((): "demo" | "mail" => "mail"), pull: vi.fn(async (_signal: AbortSignal): Promise<"idle" | "updated" | "failed"> => "updated"), posted: vi.fn(async () => true) };
   const wakes = phoneWakes(port, host);
   const push = (age = 0) => wakes.push({ id: "one", kind: "sync", at: Date.now() - age });
   return { port, host, wakes, push };
@@ -29,6 +29,18 @@ it("completes after posting and reports a failed pull", async () => {
   host.pull.mockRejectedValueOnce(new Error("offline"));
   await push();
   expect(port.pushDone.mock.calls).toEqual([["one", "updated"], ["one", "failed"]]);
+});
+
+it.each(["idle", "failed", "updated"] as const)("settles notices before reporting a mail check as %s", async (result) => {
+  vi.useFakeTimers();
+  const { host, port, wakes } = setup();
+  host.pull.mockImplementationOnce(async () => {
+    vi.advanceTimersByTime(12000);
+    return result;
+  });
+  await wakes.push({ id: "mail", kind: "mail", at: Date.now() - 10000 });
+  expect(host.posted).toHaveBeenCalledWith(1000);
+  expect(port.pushDone).toHaveBeenCalledWith("mail", result);
 });
 
 it("counts startup against expiry and aborts work when the screen takes over", async () => {
