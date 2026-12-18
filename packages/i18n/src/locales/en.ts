@@ -5854,7 +5854,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.inspector.autosave": "Enter or click away to save",
   "calendar.inspector.new": "New event",
   "calendar.field.title": "Title",
-  "calendar.field.createTitle": "Add a title",
+  "calendar.field.createTitle": "Add a title and press Enter",
   "calendar.field.titlePlaceholder": "Title",
   "calendar.demo.offline": "Google Calendar demo. Changes stay here and guests won’t be notified.",
   "calendar.demo.short": "Gmail demo",

@@ -25,7 +25,7 @@ import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { Time, TimeField } from "@terno/ui/components/time-field";
 import { cn } from "@terno/ui/lib/utils";
-import { AlarmClock, CalendarDays, Clock, Mail, NotepadText, Pin, Trash2, Users } from "@terno/ui/icons";
+import { AlarmClock, CalendarDays, Clock, Mail, NotepadText, Pencil, Pin, Trash2, Users } from "@terno/ui/icons";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
@@ -41,7 +41,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const scopeAsk = useEditing((s) => s.scopeAsk);
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
-  const { destinations, items, guestCalendars } = useEventDestinations(calendars, accounts, editing?.draft);
+  const invited = editing?.event?.invites && editing.event.invites.state !== "unsent" ? editing.event.calendarId : undefined;
+  const { destinations, items, guestCalendars } = useEventDestinations(calendars, accounts, editing?.draft, invited);
   const expansion = useEventExpansion();
   const titleRef = useRef<HTMLInputElement>(null);
   const askRef = useRef<HTMLDivElement>(null);
@@ -147,7 +148,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
       <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
         {writable ? (
           <Select value={draft.calendarId} disabled={destinations.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !guestCalendars.has(Number(v)) && { guests: undefined }) })} items={items}>
-            <SelectTrigger aria-label={t("calendar.field.calendar")} look="inline" size="sm" className="min-w-0 text-sm" title={home?.label} data-testid="calendar-calendar">
+            <SelectTrigger aria-label={t("calendar.field.calendar")} look="inline" size="sm" className="min-w-0 text-sm" title={invited !== undefined && destinations.length < 2 ? t("calendar.refused.invitedMove") : home?.label} data-testid="calendar-calendar">
               <span className="flex min-w-0 items-center gap-2"><CategoryDot color={calendarColor(home, accounts)} /><SelectValue className="block min-w-0 truncate" /></span>
             </SelectTrigger>
             <CalendarOptions calendars={destinations} />
@@ -156,7 +157,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           <CategoryDot color={calendarColor(home, accounts)} /><span className="truncate" title={home?.label}>{home?.label}</span>
         </span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {!event && draft.title.trim() && <span id={`${headingId}-save`} className="sr-only">{t("calendar.inspector.autosave")}</span>}
+          {!event && <span id={`${headingId}-save`} className={cn("text-xs text-muted-foreground", !draft.title.trim() && "invisible")}>{t("calendar.inspector.autosave")}</span>}
           {event && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
             onClick={() => void deleteEditing()} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
           <CloseButton ref={closeRef} label={t("common.close")} data-testid="calendar-inspector-close"
@@ -249,8 +250,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             }}
             className="-mx-2 mb-1 h-9 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none font-semibold md:text-xl"
           /> : <h2 id={headingId} className="mb-1 shrink-0 text-xl font-semibold" data-testid="calendar-detail-title">
-            <Button ref={editRef} variant="ghost" className="h-auto min-h-9 w-full justify-start px-0 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
-              onClick={() => useEventForm.setState({ title: true })}>{draft.title || t("calendar.untitled")}</Button>
+            <Button ref={editRef} title={t("common.edit")} variant="ghost" className="group h-auto min-h-9 w-full justify-start px-0 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
+              onClick={() => useEventForm.setState({ title: true })}>
+              <span className="min-w-0">{draft.title || t("calendar.untitled")}</span>
+              <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-reveal:opacity-100" />
+            </Button>
           </h2>}
           {group("when", <Clock aria-hidden className={glyph} />, <>
             {when.date}<span className="block text-muted-foreground tabular-nums">{when.time}</span>
@@ -314,7 +318,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </div>
           {tooLong && <p className="text-xs text-destructive" role="alert">{t("calendar.link.tooLong")}</p>}
           {group("options", <AlarmClock aria-hidden className={glyph} />,
-            <span className="block truncate text-muted-foreground" title={t("calendar.details.options")}>{schedule || t("calendar.details.options")}</span>,
+            <>
+              <span className="block text-muted-foreground">{t("calendar.details.options")}</span>
+              {schedule && <span className="block truncate text-xs text-muted-foreground" title={schedule}>{schedule}</span>}
+            </>,
               <div className={cn(fieldGrid, "py-1")}>
                 <Field label={t("calendar.field.repeat")}>
                   {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={stage} finish={finish} writable={writable} />}
@@ -382,6 +389,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
   const told = new Set(event?.invites?.sentTo);
   const answers = new Map((event?.attendees ?? []).filter((a) => simulated || told.has(a.email.toLowerCase())).map((a) => [a.email.toLowerCase(), a]));
   const all = draft.guests ?? [];
+  const optionalCount = all.filter((g) => g.optional).length;
   const listed = all.filter((g) => answers.has(g.email.toLowerCase()));
   const added = all.filter((g) => !answers.has(g.email.toLowerCase()));
   const [text, setText] = useState(() => formatAddressList(added.map((g) => ({ name: g.name ?? "", email: g.email }))));
@@ -400,7 +408,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
               <li key={g.email} className="flex min-h-6 min-w-0 items-center gap-1.5 text-sm">
                 <span className="min-w-0 flex-1 wrap-anywhere py-0.5" title={g.email}>{g.name || g.email}{g.optional && " · " + t("calendar.field.optional")}</span>
                 <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
-                <CloseButton label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
+                <CloseButton size="sm" label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
               </li>
             );
           })}
@@ -408,7 +416,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       )}
       <div
         // the filled field its neighbours are (Input's look), the chips and the caret inside it
-        className="flex min-h-8 min-w-0 items-center rounded-lg border border-transparent bg-field px-2.5 shadow-(--depth-field) transition-colors hover:border-input focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
+        className="flex min-h-8 min-w-0 items-center rounded-lg border border-input bg-background px-2.5 shadow-(--depth-field) transition-colors hover:border-ring focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
         // the guests are saved when the field is left (each chip isn't a save of its own)
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void saveEditing();
@@ -432,7 +440,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       </div>
       {all.length > 0 && <Popover>
         <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 self-start" data-testid="calendar-roles" />}>
-          {t("calendar.field.optionalGuests")} · {all.filter((g) => g.optional).length}
+          {t("calendar.field.optionalGuests")}{optionalCount > 0 && ` · ${optionalCount}`}
         </PopoverTrigger>
         <PopoverContent align="end" className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
           <h3 className="font-medium">{t("calendar.field.optionalGuests")}</h3>

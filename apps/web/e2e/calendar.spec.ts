@@ -143,6 +143,7 @@ test.describe("calendar", () => {
       await expect(title).toBeFocused();
       await expect(title).toHaveValue("Design review");
       await expect(title).toHaveAccessibleDescription("Enter or click away to save");
+      await expect(page.getByText("Enter or click away to save")).toBeVisible();
       await shot(page, "new-event");
       await title.press("Enter");
       await expect(page.getByTestId("calendar-detail-title")).toHaveText("Design review");
@@ -1571,6 +1572,7 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.getByTestId("calendar-section-guests").click();
   await page.getByTestId("calendar-guests-input").click();
   await page.keyboard.type("ana@example.org,");
+  await expect(page.getByTestId("calendar-roles")).toHaveText("Optional guests");
   await page.getByTestId("calendar-roles").click();
   await page.getByLabel("Optional attendance for ana@example.org").click();
   await page.keyboard.press("Escape");
@@ -1824,6 +1826,7 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("calendar-section-guests").click();
     await expect(page.getByTestId("calendar-guest-answers")).toContainText("Theo Kim · Optional");
     await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-options")).toContainText("Repeat, reminders and availability");
     await expect(page.getByTestId("calendar-options")).toContainText("3 reminders");
     await expect(page.getByTestId("calendar-title")).toHaveCount(0);
     await shot(page, "google-demo");
