@@ -11,8 +11,8 @@ it("targets the Google calendar and account without treating IDs as URL syntax",
 });
 
 it("opens the provider's shared calendars page for personal and work accounts", () => {
-  const outlook = { provider: "outlook" } as const;
-  expect(sharingLink(outlook, "sam@outlook.com")).toBe("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars");
-  expect(sharingLink(outlook, "sam@example.com")).toBe("https://outlook.office.com/calendar/options/calendar/SharedCalendars");
+  const outlook = { provider: "outlook", tenant: "consumers" } as const;
+  expect(sharingLink(outlook, "sam@custom.example")).toBe("https://outlook.live.com/calendar/0/options/calendar/SharedCalendars");
+  expect(sharingLink({ ...outlook, tenant: "organizations" }, "sam@example.com")).toBe("https://outlook.office.com/calendar/options/calendar/SharedCalendars");
   expect(sharingLink(outlook, undefined)).toBeNull();
 });

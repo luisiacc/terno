@@ -76,12 +76,21 @@ describe("connecting a Google calendar (plan 475 stage 2)", () => {
     expect(t.connect.mock.calls[1]![0]).toMatchObject({ calendar: true, loginHint: "sam@gmail.com" });
     expect(state.connections).toEqual([expect.objectContaining({ accountId: t.account.id, provider: "google", grant: "granted" })]);
     expect(new TextDecoder().decode(await t.secret())).toContain("with-calendar");
-    await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "google"));
+    await until(async () => (await t.client.call("calendar.state", {})).connections.some((c) => c.checkedAt !== null));
     const google = (await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "google")!;
     expect(google).toMatchObject({ sharing: { provider: "google", calendarId: "sam@gmail.com" }, accountId: t.account.id, name: "Sam", writable: true });
     await until(async () => (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) })).length > 0);
     expect((await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) })).map((i) => i.title)).toEqual(["Standup"]);
     expect(new Set(t.google.tokens)).toEqual(new Set(["Bearer lent-token"]));
+    const sharing = async () => (await t.client.call("calendar.state", {})).calendars.find((c) => c.id === google.id)?.sharing;
+    await t.backend.store.accounts.setSyncState(t.account.id, { authRequired: true });
+    expect(await sharing()).toBeUndefined();
+    await t.backend.calendar.remote.setGrant(t.account.id, "refused");
+    await t.backend.store.accounts.setSyncState(t.account.id, { authRequired: false });
+    await t.backend.calendar.remote.setGrant(t.account.id, "granted");
+    expect(await sharing()).toBeUndefined();
+    await t.backend.calendar.remote.sync(t.account.id, true);
+    expect(await sharing()).toEqual(google.sharing);
   });
 
   it("a consent without the calendar changes nothing: the mail credential and account stay, and it says why", async () => {

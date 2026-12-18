@@ -81,8 +81,8 @@ describe("connecting an Outlook calendar (plan 475 stage 3)", () => {
     expect(t.connect.mock.calls[1]![0]).toMatchObject({ calendar: true, loginHint: "sam@outlook.com" });
     expect(state.connections).toEqual([expect.objectContaining({ accountId: t.account.id, provider: "outlook", grant: "granted" })]);
     expect(new TextDecoder().decode(await t.secret())).toContain("with-calendar");
-    await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "graph"));
-    expect((await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph")).toMatchObject({ accountId: t.account.id, name: "Calendar", primary: true, writable: true, sharing: { provider: "outlook" } });
+    await until(async () => (await t.client.call("calendar.state", {})).connections.some((c) => c.checkedAt !== null));
+    expect((await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph")).toMatchObject({ accountId: t.account.id, name: "Calendar", primary: true, writable: true, sharing: { provider: "outlook", tenant: "consumers" } });
     const range = () => t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) });
     await until(async () => (await range()).length > 0);
     expect((await range()).map((i) => i.title)).toEqual(["Standup"]);

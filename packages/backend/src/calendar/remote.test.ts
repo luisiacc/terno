@@ -15,7 +15,7 @@ function setup(o: { on?: boolean; accounts?: Account[]; grants?: Record<string, 
   let now = 1_000_000;
   let on = o.on ?? true;
   let accounts = o.accounts ?? [gmail, outlook, imap];
-  const store = { settings: { get: async (k: string, d: unknown) => (settings.has(k) ? settings.get(k) : d), set: async (k: string, v: unknown) => void settings.set(k, structuredClone(v)) } } as unknown as MailStore;
+  const store = { accounts: { config: async () => ({ config: { tenant: "consumers" } }) }, settings: { get: async (k: string, d: unknown) => (settings.has(k) ? settings.get(k) : d), set: async (k: string, v: unknown) => void settings.set(k, structuredClone(v)) } } as unknown as MailStore;
   const changed = vi.fn(async () => {});
   const tokens = vi.fn(async () => ({ token: async () => "t", invalidate() {} }));
   const host: RemoteHost = { outbox: new CalendarOutbox(store), store, now: () => now, uuid: () => "u", yieldTurn: async () => void (await later()), write: (fn) => fn(), enabled: async () => on, accounts: async () => accounts, tokens, changed, dropMirrors: async () => 0,

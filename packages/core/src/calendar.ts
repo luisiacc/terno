@@ -16,7 +16,7 @@ export interface CalendarInfo {
   shared?: boolean;
   name: string;
   /** Available only on connected calendars with explicit sharing rights. */
-  sharing?: { provider: "google"; calendarId: string } | { provider: "outlook" };
+  sharing?: { provider: "google"; calendarId: string } | { provider: "outlook"; tenant: "consumers" | "organizations" };
   /** A named calendar color, null for the automatic color. */
   color: string | null;
   visible: boolean;
