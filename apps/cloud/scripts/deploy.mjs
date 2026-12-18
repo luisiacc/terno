@@ -161,7 +161,12 @@ if (!Object.keys(ai).length) fail(`no AI keys in ${envFile} (pass --env-file)`);
 if (ENV.live) for (const k of AI_KEYS) if (!ai[k]) fail(`${k} is missing from ${envFile}: production needs every provider Pro routes to`);
 
 const repoEnv = withDotEnv();
+// Optional until Apple provisions push. The deployment's own key never goes into a client build.
+const apnsKey = process.env.TERNO_APNS_KEY_FILE;
+const apnsId = process.env.TERNO_APNS_KEY_ID;
+if (!!apnsKey !== !!apnsId) fail("APNs needs both TERNO_APNS_KEY_FILE and TERNO_APNS_KEY_ID");
 const secrets = {
+  ...(apnsKey && apnsId ? { APNS_PRIVATE_KEY: readSecret(apnsKey, "APNs key"), APNS_KEY_ID: apnsId } : {}),
   CREEM_API_KEY: state.creemKey,
   SIGNING_KEY: state.signing.privateKey,
   SIGNING_KEY_ID: state.signing.keyId,

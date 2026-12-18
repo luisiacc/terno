@@ -53,6 +53,10 @@ const STEPS: readonly string[][] = [
     "ALTER TABLE sends_next RENAME TO sends",
     "CREATE INDEX sends_sweep ON sends(sweep_at)",
   ],
+  // 8: one expiring, session-bound silent notification destination per paired iPhone
+  [`CREATE TABLE phones (install TEXT PRIMARY KEY, session TEXT NOT NULL, epoch INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE, sandbox INTEGER NOT NULL, expires INTEGER NOT NULL, next INTEGER NOT NULL DEFAULT 0,
+    due INTEGER, attempts INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0, generation TEXT NOT NULL) WITHOUT ROWID`],
 ];
 export const SCHEMA_VERSION = STEPS.length;
 

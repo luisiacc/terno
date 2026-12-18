@@ -13,6 +13,7 @@ import { DAY, HOUR, epochOf, initialized, isMember, Meta, requireMember, require
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
+import { Phones, type PhoneRequest } from "./phones";
 import { LiveRecords } from "./live";
 import * as pairing from "./pairing";
 import { grantSession, grantStands, preCall, preJoin, sweepGrants, type PreJoinArgs } from "./presession";
@@ -70,6 +71,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
   readonly pairs = new Waiters<true>(this.waiting);
   readonly joinWaiters = new Waiters<true>(this.waiting);
   readonly limits = { calls: new Window(SHARE_BOUNDS.callsPerHour, HOUR), puts: new Window(SHARE_BOUNDS.putsPerDay, DAY) };
+  private readonly phones: Phones;
   private readonly live: LiveRecords;
   /** when the alarm is set for (null: none), read once on wake */
   private alarmAt: number | null = null;
@@ -83,6 +85,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.storage = ctx.storage;
     this.sql = ctx.storage.sql;
     this.meta = new Meta(this.sql);
+    this.phones = new Phones(this, env);
     this.live = new LiveRecords(ctx, env.DB, this);
     void ctx.blockConcurrencyWhile(async () => {
       migrate(this.storage);
@@ -107,15 +110,22 @@ export class AccountShare extends DurableObject<Env> implements Core {
 
   recordsChanged(writer: string, seq: number): void {
     this.live.changed(writer, seq);
+    this.phones.changed(writer);
+  }
+
+  async phone(install: string, session: string, request: PhoneRequest) {
+    this.ready();
+    return this.phones.register(install, session, request);
   }
 
   now(): number {
     return Date.now() + this.skew;
   }
 
-  armAlarm(): void {
-    if (this.alarmAt !== null) return;
-    this.alarmAt = Date.now() + DAY;
+  armAlarm(delay = DAY): void {
+    const at = Date.now() + delay;
+    if (this.alarmAt !== null && this.alarmAt <= at) return;
+    this.alarmAt = at;
     void this.storage.setAlarm(this.alarmAt);
   }
 
@@ -277,10 +287,10 @@ export class AccountShare extends DurableObject<Env> implements Core {
       if (sweepSends(this, now, PAGE) === PAGE) full = true;
       if (sweepGrants(this, now)) grantsLeft = true;
     });
-    if (full || grantsLeft || this.expiring()) {
-      this.alarmAt = Date.now() + (full ? 1_000 : DAY);
-      await this.storage.setAlarm(this.alarmAt);
-    } else await this.storage.deleteAlarm();
+    await this.phones.drain();
+    if (this.wiped) return;
+    if (full || grantsLeft || this.expiring()) this.armAlarm(full ? 1_000 : DAY);
+    else if (this.alarmAt === null) await this.storage.deleteAlarm();
   }
 
   /** anything that can expire: stored answers, held leases, expiring records, pairings, shared sends (each an index probe) */
@@ -289,7 +299,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
       this.sql.exec(
         `SELECT EXISTS (SELECT 1 FROM calls WHERE state = 1) OR EXISTS (SELECT 1 FROM calls WHERE state = 0)
            OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) OR EXISTS (SELECT 1 FROM joins)
-           OR EXISTS (SELECT 1 FROM sends) AS any`,
+           OR EXISTS (SELECT 1 FROM sends) OR EXISTS (SELECT 1 FROM phones) AS any`,
       ).one().any === 1
     );
   }

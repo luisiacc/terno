@@ -4,6 +4,9 @@ import type { AccountShare } from "./share/object";
 /** The Worker's bindings and `.dev.vars` (plan 298 §1). */
 export interface Env extends CloudConfig {
   DB: D1Database;
+  /** Apple provider authentication, separate from App Store Connect. */
+  APNS_KEY_ID?: string;
+  APNS_PRIVATE_KEY?: string;
   ENVIRONMENT: string;
   PUBLIC_ORIGIN: string;
   CREEM_API_KEY: string;

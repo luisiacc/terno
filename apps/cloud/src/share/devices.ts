@@ -106,6 +106,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
     core.sql.exec("DELETE FROM meta WHERE k >= 'seeded:' AND k < 'seeded;'");
     core.sql.exec("DELETE FROM calls");
     core.sql.exec("DELETE FROM pairings");
+    core.sql.exec("DELETE FROM phones");
     core.sql.exec("DELETE FROM devices");
     core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, ?)", installId, e.epoch, now, now);
     rekeyHomes(core, e.homes ?? []);
@@ -122,6 +123,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
 
 /** a device leaving: its leases, pairings and joins end (their waiters hear it), its homes stay for take-over */
 function leave(core: Core, installId: string): void {
+  core.sql.exec("DELETE FROM phones WHERE install = ?", installId);
   for (const key of dropLeases(core, installId)) core.answers.wake(key, null);
   endPairingsOf(core, installId);
   endJoinsOf(core, installId);

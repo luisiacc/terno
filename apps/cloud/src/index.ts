@@ -3,7 +3,7 @@
  * entitlements and the AI relay. It runs locally (`pnpm --filter @terno/cloud dev`) and on staging against Creem's test
  * mode, and in production (plan 340) against its live mode; it refuses every request when configured otherwise.
  */
-import { LIVE_PATH, DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
+import { PHONE_PATH, LIVE_PATH, DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { appleClaim, appleNotifications, appleTransactions } from "./apple/routes";
@@ -24,6 +24,7 @@ import { relay, relayRoute } from "./relay";
 import { reportError } from "./report";
 import { providerNonce, providerSignIn } from "./provider";
 import { sweepShareObjects } from "./share/cron";
+import { phone } from "./share/phones";
 import { issueTicket, subscribe } from "./share/live";
 import { share } from "./share/routes";
 
@@ -61,6 +62,7 @@ const ROUTES: Readonly<Record<string, Handler>> = {
   // plan 320 §3.4
   "POST /v1/auth/step-up/verify": stepUpVerify,
   "POST /v1/auth/signout-others": signOutOthers,
+  [`POST ${PHONE_PATH}`]: phone,
   [`POST ${LIVE_PATH}`]: issueTicket,
   [`GET ${LIVE_PATH}`]: subscribe,
   ...Object.fromEntries(SHARE_ROUTES.map((r) => [`POST ${sharePath(r)}`, (c: Ctx) => share(c, r)])),

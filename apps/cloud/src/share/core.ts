@@ -121,7 +121,7 @@ export interface Core {
   /** the object's clock (ms) */
   now(): number;
   /** one alarm, armed while something can expire (§3.3) */
-  armAlarm(): void;
+  armAlarm(delay?: number): void;
   recordsChanged(writer: string, seq: number): void;
   readonly answers: Waiters<{ ct: string }>;
   readonly pairs: Waiters<true>;

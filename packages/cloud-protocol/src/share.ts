@@ -237,6 +237,14 @@ const b64 = (maxBytes: number) => z.string().max(Math.ceil(maxBytes / 3) * 4).re
 const b32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 /** Plan 487: a decimal sequence on a change, an empty frame when the server ends the subscription. */
 export const liveRecord = (kind: string) => kind === "act" || kind === "needsYou" || kind === "reminder";
+export const PHONE_PATH = "/v1/share/phone";
+export const phoneTarget = z.object({ token: z.string().regex(/^(?:[a-f0-9]{2}){16,256}$/), sandbox: z.boolean() }).strict();
+export type PhoneTarget = z.infer<typeof phoneTarget>;
+export const phoneRequest = z.union([
+  z.object({ target: phoneTarget.nullable(), epoch: z.number().int().positive() }).strict(),
+  z.object({ status: z.literal(true) }).strict(),
+]);
+export const phoneResponse = z.object({ registered: z.boolean(), delivered: z.boolean() });
 export const LIVE_PATH = "/v1/share/live";
 export const LIVE_PROTOCOL = "terno-live-v1";
 export const liveTicket = b32;
