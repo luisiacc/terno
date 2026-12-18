@@ -1,12 +1,11 @@
 // Plan 483. An occurrence's own dates and wall times, with the last included day for all-day events.
 import { alertLabel } from "@terno/client/calendar/draft";
 import { eventWhen } from "@terno/client/calendar/format";
-import type { CalendarEventDraft, CalendarEventView } from "@terno/core";
+import { meetingLink, type CalendarEventDraft, type CalendarEventView } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Button } from "@terno/ui/components/button";
-import { AlarmClock, Check, Link2, NotepadText, Pin, Repeat, UserRound, Users } from "@terno/ui/icons";
+import { Meeting } from "./meeting";
+import { AlarmClock, Check, NotepadText, Pin, Repeat, UserRound, Users } from "@terno/ui/icons";
 import type { ReactNode } from "react";
-import { snack } from "~/lib/snack";
 import { repeatSummary } from "./scheduling";
 
 function Row({ icon: Icon, label, children }: { icon: typeof Pin; label: string; children: ReactNode }) {
@@ -16,20 +15,12 @@ function Row({ icon: Icon, label, children }: { icon: typeof Pin; label: string;
   </div>;
 }
 
-export function Meeting({ link, simulated }: { link: string; simulated?: boolean }) {
-  if (simulated) return <span className="text-sm">{t("calendar.field.meetingDemo")}</span>;
-  return <Button size="sm" variant="outline" onClick={async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      snack.success(t("calendar.field.copiedMeeting"));
-    } catch { snack.error(t("calendar.menu.copyFailed")); }
-  }}>{t("calendar.field.copyMeeting")}</Button>;
-}
-
 export function EventDetails({ event, draft, simulated, headingId }: {
   event: CalendarEventView; draft: CalendarEventDraft; simulated?: boolean; headingId: string;
 }) {
   const { date, time, scheduled } = eventWhen(draft);
+  const location = meetingLink(event.location);
+  const link = meetingLink(event.meetLink) ?? meetingLink(event.meetingUrl) ?? (location?.provider ? location : null);
   const alerts = [...event.alerts.map(alertLabel), ...(event.emailAlerts ?? []).map((m) => t("calendar.alert.email") + " · " + alertLabel(m))];
   const status = [!event.busy && t("calendar.field.free"), event.visibility && event.visibility !== "default" && t(`calendar.visibility.${event.visibility}`)].filter(Boolean);
   return <>
@@ -40,8 +31,8 @@ export function EventDetails({ event, draft, simulated, headingId }: {
       {scheduled && <p className="text-xs text-muted-foreground">{scheduled}</p>}
     </div>
     {event.rrule && <Row icon={Repeat} label={t("calendar.field.repeat")}>{repeatSummary(draft, event.rrule)}</Row>}
-    {event.location && <Row icon={Pin} label={t("calendar.field.location")}>{event.location}</Row>}
-    {event.meetLink && <Row icon={Link2} label={t("calendar.field.meeting")}><Meeting link={event.meetLink} simulated={simulated} /></Row>}
+    {event.location && (!link || link.href !== location?.href) && <Row icon={Pin} label={t("calendar.field.location")}>{event.location}</Row>}
+    {link && <Meeting link={link} simulated={simulated && !!event.meetLink} />}
     {event.organizer && <Row icon={UserRound} label={t("calendar.details.organizer")}>
       <span className="text-muted-foreground">{t("calendar.details.organizer")} · </span>{event.organizer}
     </Row>}

@@ -1,5 +1,5 @@
 // Plan 483. Day can show one occurrence twice. Keep the exact opener, even when Month closes its overflow list.
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popover";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { getApp } from "~/state/app";
@@ -48,27 +48,20 @@ function anchorFor(origin: EventOrigin | null, editing: Editing) {
 export function useEventExpansion() {
   const popup = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
+  const resting = useRef<number | null>(null);
   const [limit, setLimit] = useState<string>();
-  const panelRef = useCallback((node: HTMLDivElement | null) => {
-    panel.current = node;
-    if (!node) setLimit(undefined);
-  }, []);
-  const onOpenChange = (open: boolean) => {
+  // Keep one baseline across section switches, even while two panels are animating.
+  const expand = () => {
     const card = popup.current;
-    if (!open || !card || panel.current) return;
+    if (!card || limit) return;
     const { top, height } = card.getBoundingClientRect();
-    // Base UI flips just before the collision boundary. Allow for that bias and pixel rounding.
+    resting.current = height;
     const inset = FLOAT_INSET + 2;
     setLimit(card.dataset.side === "top" ? `${height}px` : `max(${height}px, 100dvh - ${top + inset}px)`);
   };
-  // Only the part that grew the card needs compensating. Notes and other fields can resize independently.
-  const growth = () => {
-    if (!panel.current || !body.current) return 0;
-    const overflow = body.current.scrollHeight - body.current.clientHeight;
-    return Math.max(0, panel.current.getBoundingClientRect().height - overflow);
-  };
-  return { popup, body, limit, setLimit, growth, panelRef, onOpenChange };
+  const growth = () => limit && popup.current && resting.current !== null
+    ? popup.current.getBoundingClientRect().height - resting.current : 0;
+  return { popup, body, limit, setLimit, growth, expand };
 }
 
 export function EventPopover({ origin, editing, expansion, still, labelledBy, initialFocus, children }: {
@@ -86,7 +79,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
   // A move can replace the preview with a different anchor in the same form.
   useLayoutEffect(() => {
     expansion.setLimit(undefined);
-  }, [view, editing.draft.start, editing.draft.end]);
+  }, [view, editing.session]);
   if (!placement) return null;
   const { popup, limit, growth } = expansion;
   const dismiss = (escape: boolean) => {

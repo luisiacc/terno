@@ -826,6 +826,7 @@ async function calPass(design, mode, dir) {
 
     // the launch review: its guests' answers, the invitations as sent (the seed's send leaves the outbox once the app runs)
     await events.filter({ hasText: "Launch review" }).click();
+    await inspector.getByTestId("calendar-section-guests").click();
     await inspector.getByTestId("calendar-guest-answers").waitFor();
     await inspector.locator("[data-testid=calendar-invites][data-state=sent]").waitFor({ timeout: 30_000 });
     await s("k02-event-inspector");

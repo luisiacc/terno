@@ -3,7 +3,6 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { afterMinutes, elapsed } from "@terno/client/calendar/draft";
 import type { CalendarEventDraft, CalendarTime } from "@terno/core";
 import { t } from "@terno/i18n";
-import { Button } from "@terno/ui/components/button";
 import { ComboboxPicker, ComboboxPickerInput, ComboboxPickerItem, ComboboxPickerPopup } from "@terno/ui/components/combobox-picker";
 import { NumberField } from "@terno/ui/components/number-field";
 import { Switch } from "@terno/ui/components/switch";
@@ -18,33 +17,36 @@ export function zoneSummary({ start, end }: CalendarEventDraft) {
   return [city(start), ...(zoneOf(start) !== zoneOf(end) ? [city(end)] : [])].join(" → ") + " · " + t("calendar.field.elapsed", { count: elapsed(start, end, device) });
 }
 
-export function ZoneEditor({ draft, writable, apply }: { draft: CalendarEventDraft; writable: boolean; apply: (patch: Partial<CalendarEventDraft>) => void }) {
+export function ZoneEditor({ draft, writable, stage }: { draft: CalendarEventDraft; writable: boolean; stage: (patch: Partial<CalendarEventDraft>) => void }) {
   const [start, setStart] = useState(draft.start);
   const [end, setEnd] = useState(draft.end);
   const [different, setDifferent] = useState(zoneOf(start) !== zoneOf(end));
   const minutes = elapsed(start, end, device);
+  const change = (start: CalendarTime, end: CalendarTime) => {
+    setStart(start);
+    setEnd(end);
+    if (elapsed(start, end, device) >= 0) stage({ start, end });
+  };
   const zones = useMemo(() => [...new Set([zoneOf(draft.start), zoneOf(draft.end), device, "UTC", ...Intl.supportedValuesOf("timeZone")])], [draft]);
   return <>
     <ZonePicker label={t("calendar.field.zoneStart")} zones={zones} value={zoneOf(start)} disabled={!writable} pick={(zone) => {
-      setStart(inZone(start, zone));
-      if (!different) setEnd(inZone(end, zone));
+      change(inZone(start, zone), different ? end : inZone(end, zone));
     }} />
     <label className="flex items-center justify-between gap-2">{t("calendar.field.differentZone")}
       <Switch disabled={!writable} checked={different} onCheckedChange={(on) => {
         setDifferent(on);
-        if (!on) setEnd(inZone(end, zoneOf(start)));
+        if (!on) change(start, inZone(end, zoneOf(start)));
       }} />
     </label>
-    {different && <ZonePicker label={t("calendar.field.zoneEnd")} zones={zones} value={zoneOf(end)} disabled={!writable} pick={(zone) => setEnd(inZone(end, zone))} />}
+    {different && <ZonePicker label={t("calendar.field.zoneEnd")} zones={zones} value={zoneOf(end)} disabled={!writable} pick={(zone) => change(start, inZone(end, zone))} />}
     <p className="text-xs text-muted-foreground">{t("calendar.field.timeHint")}</p>
     <div className="flex items-center justify-between gap-2">
       <span>{t("calendar.field.duration")}</span>
       <NumberField className="w-32" aria-label={t("calendar.field.duration")} disabled={!writable} value={minutes} min={0}
-        onValueChange={(v) => { if (v !== null && v >= 0 && v <= 5256000) setEnd(afterMinutes(start, end, v, device)); }} />
+        onValueChange={(v) => { if (v !== null && v >= 0 && v <= 5256000) change(start, afterMinutes(start, end, v, device)); }} />
       <span>{t("calendar.field.minutes").toLowerCase()}</span>
     </div>
     {minutes < 0 && <p role="alert" className="text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
-    {writable && <Button size="sm" className="self-end" disabled={minutes < 0} data-testid="calendar-apply" onClick={() => apply({ start, end })}>{t("calendar.field.apply")}</Button>}
   </>;
 }
 
