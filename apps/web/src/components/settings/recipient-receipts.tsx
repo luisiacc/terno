@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Pagination } from "@terno/ui/components/pagination";
@@ -11,6 +12,7 @@ type Receipt = ResultOf<"ops.recipientReceipts">[number];
 type Entry = { role: "to" | "cc" | "bcc"; email: string; outcome: "accepted" | "rejected" | "unknown" };
 
 export function RecipientReceipts({ accountId }: { accountId: number }) {
+  const [discard, setDiscard] = useState<Receipt | null>(null);
   const [rows, setRows] = useState<Receipt[] | null>(null);
   const [selected, setSelected] = useState<{ row: Receipt; entries: Entry[] } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(false), [page, setPage] = useState(0), [detailPage, setDetailPage] = useState(0);
@@ -27,7 +29,7 @@ export function RecipientReceipts({ accountId }: { accountId: number }) {
         if (active && deferred) { deferred = false; load(generation.current); }
       });
     };
-    const reload = () => { const version = ++generation.current; setBusy(false); setSelected(null); setError(false); load(version); };
+    const reload = () => { setDiscard(null); const version = ++generation.current; setBusy(false); setSelected(null); setError(false); load(version); };
     reload();
     const off = client.on("recipientReceiptRetired", ({ opId }) => { generation.current++; setBusy(false); setSelected(null); setRows((current) => current?.filter((row) => row.opId !== opId) ?? null); });
     const close = client.onClose(() => { generation.current++; setBusy(false); setSelected(null); setRows(null); setError(true); });
@@ -62,9 +64,14 @@ export function RecipientReceipts({ accountId }: { accountId: number }) {
     } catch { if (generation.current === version) setError(true); }
     finally { if (generation.current === version) setBusy(false); }
   };
-  const action = async (row: Receipt, kind: "recover" | "clear") => {
+  const action = async (row: Receipt, kind: "recover" | "clear" | "markSent" | "discard") => {
     generation.current++; setBusy(true); setError(false); setSelected(null);
-    try { if (kind === "clear") await clearRecipientDetails(row.opId); else await client.call("ops.recoverRejectedRecipients", { opId: row.opId }); await refresh(generation.current); }
+    try {
+      if (kind === "clear") await clearRecipientDetails(row.opId);
+      else if (kind === "recover") await client.call("ops.recoverRejectedRecipients", { opId: row.opId });
+      else await client.call("ops.resolveUnknown", { opId: row.opId, resolution: kind });
+      await refresh(generation.current);
+    }
     catch { if (mounted.current) { setError(true); void refresh(generation.current).catch(() => {}); } }
     finally { if (mounted.current) setBusy(false); }
   };
@@ -75,9 +82,28 @@ export function RecipientReceipts({ accountId }: { accountId: number }) {
     {!rows && !error && <p role="status">{t("account.recipientReceipts.loading")}</p>}
     {rows?.length === 0 && <p>{t("account.recipientReceipts.empty")}</p>}
     {rows?.slice(current * 25, (current + 1) * 25).map((row) => <div key={row.opId} role="group" aria-label={new Date(row.createdAt).toLocaleString()} className="flex flex-wrap items-center justify-between gap-2" data-testid="recipient-receipt-row">
-      <span>{new Date(row.createdAt).toLocaleString()}{row.outcomeUncertain ? ` · ${t("account.recipientReceipts.uncertain")}` : row.state === "pending" ? ` · ${t("account.recipientReceipts.pending")}` : ""}</span>
-      <div className="flex gap-1"><Button variant="ghost" size="sm" disabled={busy || row.retired} onClick={() => void details(row)}>{t("account.recipientReceipts.details")}</Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(row, "clear")}>{t("account.recipientReceipts.clear")}</Button></div>
+      <span>{new Date(row.createdAt).toLocaleString()}{row.outcomeUncertain ? ` · ${t("account.recipientReceipts.uncertain")}` : row.state === "pending" && !row.settled ? ` · ${t("account.recipientReceipts.pending")}` : ""}</span>
+      <div className="flex flex-wrap gap-1">
+        <Button variant="ghost" size="sm" disabled={busy || row.retired} onClick={() => void details(row)}>{t("account.recipientReceipts.details")}</Button>
+        {row.nativeSmtp && row.outcomeUncertain ? <>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void action(row, "markSent")}>{t("smtpSender.markSent")}</Button>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDiscard(row)}>{t("smtpSender.discard")}</Button>
+        </> : <Button variant="ghost" size="sm" disabled={busy} onClick={() => void action(row, "clear")}>{t("account.recipientReceipts.clear")}</Button>}
+      </div>
+      {row.nativeSmtp && row.outcomeUncertain && <p className="w-full text-muted-foreground">{t("smtpSender.unknown")}</p>}
     </div>)}
+    <Dialog open={!!discard} onOpenChange={(open) => { if (!open) setDiscard(null); }}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{t("smtpSender.discard")}</DialogTitle>
+          <DialogDescription>{t("smtpSender.discardHint")}</DialogDescription>
+        </DialogHeader>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setDiscard(null)}>{t("common.cancel")}</Button>
+          <Button disabled={!discard || busy} onClick={() => { if (discard) void action(discard, "discard"); setDiscard(null); }}>{t("smtpSender.discard")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
     {rows && <Pagination aria-label={t("account.recipientReceipts")} page={current} pageSize={25} total={rows.length} onPageChange={setPage} />}
     {selected && <div className="flex flex-col gap-2"><ul>{selected.entries.slice(detailCurrent * 25, (detailCurrent + 1) * 25).map((entry, index) => <li key={`${detailCurrent}:${index}`} className="break-all">{entry.role.toUpperCase()} · {entry.email} · {t(`account.recipientReceipts.${entry.outcome}`)}</li>)}</ul>
       <Pagination aria-label={t("account.recipientReceipts.recipients")} page={detailCurrent} pageSize={25} total={selected.entries.length} onPageChange={setDetailPage} />

@@ -10,3 +10,10 @@ export function submissionAccepted(op: SubmissionOp | null): boolean {
 export function acceptedSubmissionTarget(op: SubmissionOp): string {
   return JSON.stringify({ ...JSON.parse(op.target_json), submissionAccepted: true });
 }
+
+/** The receipt UI needs the route even after its account has removed the address. */
+export function submissionInfo(op: Pick<OpRow, "kind" | "state" | "target_json"> | null | undefined) {
+  if (op?.kind !== "send") return null;
+  const target = JSON.parse(op.target_json);
+  return { state: op.state, accepted: target.submissionAccepted === true, ...(target.smtpSender !== undefined && { nativeSmtp: true }) };
+}

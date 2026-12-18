@@ -1,3 +1,4 @@
+import { nativeRef } from "@terno/core";
 import { join } from "node:path";
 import { addRecipients, axeBothModes, expect, focusList, freshStart, scenario, test } from "./fixtures";
 
@@ -57,5 +58,29 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     expect(server.smtp[1]).toMatchObject({ from: email, rcpt: ["reader@example.test"] });
     expect(server.smtp[1]!.raw).toContain("From: Team <team@example.test>");
     expect(server.smtp[1]!.raw).not.toContain("smtp:");
+  });
+  await scenario("resolve an uncertain submission without sending again", async () => {
+    const accountId = account!.id;
+    const sender = (await store.accounts.get(accountId))!.nativeSenders![0]!;
+    const { opId } = await store.compose.queueSend({
+      accountId, sendAs: nativeRef(sender), to: [{ name: "", email: "reader@example.test" }], cc: [], bcc: [],
+      subject: "Missing reply", bodyText: "Example", recordReply: false, now: Date.now(),
+    });
+    expect((await store.ops.claimReady(Date.now(), 100)).some((op) => op.id === opId)).toBe(true);
+    await store.ops.markUnknown(opId, "connection closed", Date.now());
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await page.getByTestId("tab-accounts").click();
+    const add = page.getByTestId("smtp-add").first();
+    if (!await add.isVisible()) await page.getByTestId("account-toggle").first().click();
+    const row = page.getByTestId("recipient-receipt-row").filter({ hasText: "Check with the sending provider" });
+    await expect(row).toBeVisible();
+    await row.scrollIntoViewIfNeeded();
+    await shots("recovery");
+    await row.getByRole("button", { name: "Discard local copy" }).click();
+    await page.getByRole("dialog").filter({ hasText: "It can’t recall" }).last().getByRole("button", { name: "Cancel", exact: true }).click();
+    await row.getByRole("button", { name: "Mark as sent" }).click();
+    await expect(row).toHaveCount(0);
+    expect((await store.ops.get(opId))?.state).toBe("succeeded");
+    expect(server.smtp).toHaveLength(2);
   });
 });

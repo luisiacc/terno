@@ -50,10 +50,12 @@ describe("a send that couldn't go (Astra's step 4 review, 8; plan 449, Codex 9)"
     t.push("op", op({ state: "failed", lastError: "Mailbox full." }));
     t.push("op", op({ state: "failed", lastError: "Mailbox full." }));
     t.push("op", op({ id: "o3", state: "unknown" }));
+    t.push("op", op({ id: "o4", state: "unknown", nativeSmtp: true }));
     expect(said).toEqual([
       ["A message is waiting for you to sign in to its account again. Sign in from Settings.", false],
       ["Couldn’t send: Send “Hi” Mailbox full.", true],
       ["Not sure it was sent: Send “Hi” Check Sent before trying again.", true],
+      ["Not sure it was sent: Send “Hi” Delivery is uncertain. Check with the sending provider before sending another copy.", true],
     ]);
   });
 

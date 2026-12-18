@@ -33,7 +33,7 @@ import { MESSAGE_ID_RE, withoutJoinMessages, type AnsweredRead } from "@terno/st
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
 import { sqlSendCopies } from "./send-copies";
-import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted } from "@terno/store";
+import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted, submissionInfo } from "@terno/store";
 import { isFolderOp, movesToFolder, type FolderFilterMove } from "@terno/store";
 import { leaveFolder, moveMessagesToFolder, moveThreadsToFolder, settleFolderOp } from "./folder-move";
 import { carryFolder, clearFolder, countFolderMessages, listFolders, rebuildFolders, replaceFolders, threadsOfMessages } from "./folders";
@@ -929,7 +929,7 @@ export class SqlMailStore implements MailStore {
     get: async (id) => this.copyOp(getOp(this.db, id)),
     sendSubmission: async (id) => {
       const op = this.db.get<Pick<import("@terno/store").OpRow, "kind" | "state" | "target_json">>("SELECT kind,state,target_json FROM ops WHERE id=?", id);
-      return op?.kind === "send" ? { state: op.state, accepted: submissionAccepted(op) } : null;
+      return submissionInfo(op);
     },
     sentSeen: async (id) => {
       const op = getOp(this.db, id);

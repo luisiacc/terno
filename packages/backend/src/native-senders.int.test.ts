@@ -133,10 +133,10 @@ it("cancels the pending test connection on window disconnect", async () => {
   } finally { hold.resolve(); caller.close(); await running; }
 });
 
-async function queued(send: ProviderRegistry["smtp"]) {
+async function queued(send: NonNullable<ProviderRegistry["smtp"]>, recipients = ["elsewhere@brand.test"]) {
   const t = await setup(send);
   const sendAs = nativeRef(await t.confirm());
-  const message = { accountId: t.id, sendAs, subject: "Test", bodyText: "Keep me", to: [{ name: "", email: "elsewhere@brand.test" }], cc: [], bcc: [] };
+  const message = { accountId: t.id, sendAs, subject: "Test", bodyText: "Keep me", to: recipients.map((email) => ({ name: "", email })), cc: [], bcc: [] };
   const store = t.backend.store;
   const draft = (await store.drafts.save(message, 1))!;
   const { opId } = await store.compose.queueSend({ ...message, recordReply: true, now: 2, draftId: draft.id, draftRevision: draft.revision, draftGeneration: draft.generation });
@@ -172,4 +172,61 @@ it("an exhausted temporary SMTP refusal returns the original editable draft", as
   }
   expect((await store.ops.get(opId))?.state).toBe("failed");
   expect(await store.drafts.list()).toMatchObject([{ send_as: sendAs, body_text: "Keep me" }]);
+});
+
+it.each(["markSent", "discard"] as const)("an uncertain SMTP send stays actionable after removal until %s", async (resolution) => {
+  const { backend, store, opId, client, id, submitted } = await queued(async () => { throw new ProviderError("lost reply", false, true); });
+  await backend.runWorker();
+  const sender = (await store.accounts.get(id))!.nativeSenders![0]!;
+  await client.call("accounts.removeSender", { id, senderId: sender.id });
+  await expect(client.call("ops.resolveUnknown", { opId, resolution: "retry" })).rejects.toThrow();
+  const receipts = () => client.call("ops.recipientReceipts", { accountId: id });
+  expect(await receipts()).toMatchObject([{ opId, nativeSmtp: true, outcomeUncertain: true }]);
+  await client.call("ops.resolveUnknown", { opId, resolution });
+  expect((await receipts()).some((r) => r.outcomeUncertain)).toBe(false);
+  expect((await store.ops.get(opId))?.state).toBe(resolution === "markSent" ? "succeeded" : "failed");
+  expect(submitted).toHaveLength(1);
+});
+
+it("keeps the original server and bytes through two rounds of rejected recipients", async () => {
+  const recipients = ["one@example.test", "two@example.test", "three@example.test"];
+  const wire = new TextEncoder().encode("Subject: Test\r\n\r\nKeep me\r\n");
+  const attempts: { host: string; raw: Uint8Array; to: string[] }[] = [];
+  const { backend, store, opId, sendAs } = await queued(async (config, payload, hooks) => {
+    const raw = hooks?.recovery?.raw ?? await hooks!.prepare!(wire);
+    const to = hooks?.recovery?.envelope.to ?? payload.to.map((r) => r.email);
+    await hooks!.beforeSubmission!();
+    attempts.push({ host: config.host, raw, to });
+    hooks!.accepted!();
+    return { raw, rejected: to.slice(1), outcomes: to.map((email, i) => ({ email, outcome: i ? "rejected" : "accepted" })) };
+  }, recipients);
+  await backend.runWorker();
+  const child = await backend.recoverRejectedRecipients(opId);
+  await backend.runWorker();
+  const last = await backend.recoverRejectedRecipients(child);
+  await backend.runWorker();
+  for (const id of [opId, child, last]) {
+    const op = (await store.ops.get(id))!;
+    expect(op.state).toBe("succeeded");
+    expect(JSON.parse(op.target_json)).toMatchObject({ smtpSender: sendAs, submissionAccepted: true });
+  }
+  expect(attempts).toEqual(recipients.map((_, i) => ({ host: input.host, raw: wire, to: recipients.slice(i) })));
+});
+
+it("never releases a send that was accepted before a recording failure", async () => {
+  const { backend, submitted, store, opId } = await queued(async (_config, _payload, hooks) => {
+    hooks!.accepted!();
+    throw new Error("post-acceptance failure");
+  });
+  await backend.runWorker();
+  await backend.runWorker();
+  expect(await store.ops.sendSubmission(opId)).toMatchObject({ accepted: true, state: "unknown" });
+  await expect(store.ops.resolveUnknown(opId, "retry", 4)).rejects.toThrow();
+  expect(await store.drafts.list()).toEqual([]);
+  expect(submitted).toHaveLength(1);
+});
+
+it("reports a test login refusal without the server transcript or password", async () => {
+  const { start } = await setup(undefined, async () => { throw new ProviderAuthError(input.password); });
+  await expect(start()).rejects.toMatchObject({ message: "The outgoing server rejected the login. Check the username and app password." });
 });

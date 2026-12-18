@@ -2125,7 +2125,7 @@ export const contract = {
   /** A new token in the token file; agents connected now are cut off and must read it again. */
   "agents.rotateToken": m<{ disconnected: number; tokenSince: number }>()(empty),
 
-  "ops.recipientReceipts": m<{ opId: string; createdAt: number; count: number; parts: number; state: "pending" | "accepted"; retired: boolean; childOpId: string | null; sourceAvailable: boolean; outcomeUncertain: boolean }[]>()(z.object({ accountId: id })),
+  "ops.recipientReceipts": m<{ opId: string; createdAt: number; count: number; parts: number; state: "pending" | "accepted"; retired: boolean; childOpId: string | null; sourceAvailable: boolean; outcomeUncertain: boolean; nativeSmtp?: boolean; settled?: boolean }[]>()(z.object({ accountId: id })),
   "ops.recipientReceiptPart": m<string | null>()(z.object({ opId: z.string().uuid(), kind: z.enum(["envelope", "outcomes"]), index: z.number().int().min(0).max(3000) })),
   "ops.recoverRejectedRecipients": m<{ opId: string }>()(z.object({ opId: z.string().uuid() })),
   "ops.forgetRecipientReceipt": m<{ ok: true }>()(z.object({ opId: z.string().uuid() })),

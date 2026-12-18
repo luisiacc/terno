@@ -550,7 +550,7 @@ export interface MailStore {
     claimReady(now: number, limit: number, admission?: OpAdmission): Promise<OpRow[]>;
     get(id: string): Promise<OpRow | null>;
     /** Point-read only send control/target metadata, without materializing the immutable wire payload. */
-    sendSubmission(id: string): Promise<{ state: OpState; accepted: boolean } | null>;
+    sendSubmission(id: string): Promise<{ state: OpState; accepted: boolean; nativeSmtp?: boolean } | null>;
     /**
      * Plan 392: the account's mail as last synced holds this send's message: its own local copy taken over by the
      * server's (Gmail, Outlook), or another row of the account with its Message-ID (IMAP's own row). Drafts never count.

@@ -97,7 +97,7 @@ export function watchSendOps(rpc: RpcLike, say: (text: string, error: boolean) =
     if ((op.state === "unknown" || op.state === "failed") && !said.has(op.id)) {
       said.add(op.id);
       const summary = localized(op.summary, op.summaryI18n);
-      if (op.state === "unknown") void say(`${t("actions.send.unknown", { summary })} ${t("actions.send.unknownHint")}`, true);
+      if (op.state === "unknown") void say(`${t("actions.send.unknown", { summary })} ${t(op.nativeSmtp ? "smtpSender.unknown" : "actions.send.unknownHint")}`, true);
       else void say([t("actions.send.failed", { summary }), localized(op.lastError, op.lastErrorI18n)].filter(Boolean).join(" "), true);
     }
   };

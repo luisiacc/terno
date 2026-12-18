@@ -39,7 +39,7 @@ import { recipientReceiptParts, reserveRecipientReceipt, publishRecipientReceipt
 import { idbRecipientReceipts } from "./recipient-receipts";
 import { MESSAGE_ID_RE, type AnsweredRead } from "@terno/store";
 import { idbSendCopies } from "./send-copies";
-import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted } from "@terno/store";
+import { reserveSendCopy, startCopyWire, appendCopyWire, sealCopyWire, acceptCopySubmission, recordCopy, forgetCopySlice, pruneSavedCopySlice, resetCopyWireSlice, copyWarningText, clearRecipientWarning, sendWarningFlags, submissionAccepted, submissionInfo } from "@terno/store";
 import { addMessageLabels, carryFolder, clearFolder, confirmRebuilt, countFolderMessages, fillSentDates, listFolders, rebuildFolders, replaceFolders, sentDatesPending, startSentDates } from "./folders";
 import { placeMessage } from "./message-folders";
 import { COOLDOWN_TICKETS, bindCooldown, decodeCooldown, encodeCooldown, mailboxDigest, mailboxKeyValid, PROVIDER_COOLDOWN_KEY, copyOpAdmission } from "@terno/store";
@@ -1590,7 +1590,7 @@ export class IdbMailStore implements MailStore {
     get: (id) => this.early(() => this.copyOp(getOp(this.c, id))),
     sendSubmission: (id) => this.early(() => {
       const op = getOp(this.c, id);
-      return op?.kind === "send" ? { state: op.state, accepted: submissionAccepted(op) } : null;
+      return submissionInfo(op);
     }),
     // (Codex code review round 2 #3) a loaded read: the messages table may still be loading for an early one
     sentSeen: (id) => this.read(() => {
