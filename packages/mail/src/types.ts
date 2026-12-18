@@ -357,6 +357,11 @@ export interface JoinMailbox {
 }
 
 export interface MailProvider {
+  /** Device-owned, renewable notification leases. Provider credentials stay in this adapter. */
+  mailPush?: {
+    renew(input: { topic?: string; callback: string; route: string; subscription: string | null; signal: AbortSignal }): Promise<{ expires: number; subscription: string | null }>;
+    remove?(subscription: string, signal: AbortSignal): Promise<void>;
+  };
   /** Plan 320 §4.7 item 6: the hidden join messages' place (absent: this provider can't keep one; the join uses a code) */
   joinMailbox?: JoinMailbox;
   /** Plan 351: the signatures the provider keeps, read on a person's click (Gmail only: Graph and IMAP document none). */

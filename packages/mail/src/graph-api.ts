@@ -1591,6 +1591,34 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
     quickChecks: true,
     joinMailbox,
 
+    mailPush: {
+      async renew({ callback, route, subscription, signal }) {
+        if (new URL(callback).protocol !== "https:" || !/^[A-Za-z0-9_-]{43}$/.test(route)) throw invalid();
+        const expirationDateTime = new Date(Date.now() + 6 * 86400000).toISOString();
+        const create = () => api("/subscriptions", { method: "POST", signal, body: JSON.stringify({
+          resource: "/me/mailFolders('inbox')/messages", changeType: "created", clientState: route,
+          notificationUrl: callback, lifecycleNotificationUrl: callback, expirationDateTime,
+        }) });
+        let result: unknown;
+        if (subscription) {
+          try {
+            result = await api("/subscriptions/" + encodeURIComponent(subscription), { method: "PATCH", signal, body: JSON.stringify({ expirationDateTime }) });
+          } catch (error) {
+            if (!(error instanceof GraphApiError && (error.status === 404 || error.status === 410))) throw error;
+            result = await create();
+          }
+        } else result = await create();
+        if (!isRecord(result) || typeof result.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(result.id) || typeof result.expirationDateTime !== "string") throw invalid();
+        const expires = Date.parse(result.expirationDateTime);
+        if (!Number.isSafeInteger(expires) || expires <= Date.now()) throw invalid();
+        return { subscription: result.id, expires };
+      },
+      async remove(id, signal) {
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw invalid();
+        await api("/subscriptions/" + id, { method: "DELETE", signal, empty: true });
+      },
+    },
+
     async verify() {
       await mailbox({});
     },

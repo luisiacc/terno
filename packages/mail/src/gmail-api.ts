@@ -1552,6 +1552,18 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
 
   return {
     flagSnapshots: true,
+    mailPush: {
+      async renew({ topic, signal }) {
+        if (!topic || !/^projects\/[a-z0-9-]+\/topics\/terno-[a-zA-Z0-9_-]{43}$/.test(topic)) throw new Error("Invalid push topic");
+        const result = await api<{ expiration?: string }>("/watch", {
+          method: "POST", signal, preparationSignal: signal,
+          body: JSON.stringify({ topicName: topic, labelIds: ["INBOX"], labelFilterBehavior: "INCLUDE" }),
+        });
+        const expires = Number(result.expiration);
+        if (!Number.isSafeInteger(expires) || expires <= Date.now()) throw new Error("Invalid watch expiration");
+        return { expires, subscription: null };
+      },
+    },
     // plan 176: a quick pass is one /history read when nothing is new
     quickChecks: true,
     /**
