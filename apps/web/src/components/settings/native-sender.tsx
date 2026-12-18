@@ -212,7 +212,7 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
             <Label htmlFor="sending-port">{t("smtpSender.port")}</Label>
             <NumberField id="sending-port" aria-label={t("account.smtpPort")} format={{ useGrouping: false }} steppers={false} min={1} max={65535} value={port} onValueChange={(v) => { custom.current = true; changePort(v); }} />
           </div>
-          <div className="shrink-0 space-y-1">
+          <div className="flex shrink-0 flex-col gap-1">
             <Label htmlFor="sending-connection">{t("smtpSender.tls")}</Label>
             <Select items={connections} disabled={busy} value={secure ? "tls" : "starttls"} onValueChange={(v) => { custom.current = true; setPassword(""); setSecure(v === "tls"); if (port === 465 || port === 587) setPort(v === "tls" ? 465 : 587); }}>
               <SelectTrigger id="sending-connection" className="w-full"><SelectValue /></SelectTrigger>

@@ -54,6 +54,10 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await expect(page.locator("#sending-pass")).toHaveValue("");
     await page.locator("#sending-host").fill("smtp.example.test");
     await page.locator("#sending-pass").fill("synthetic-password");
+    const positions = await page.getByTestId("smtp-setup").locator('#sending-host, [data-slot="number-field-group"], #sending-connection')
+      .evaluateAll((controls) => controls.map((el) => el.getBoundingClientRect().top));
+    expect(positions).toHaveLength(3);
+    expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(1);
     await shots("setup");
     await axeBothModes(page, '[data-testid="smtp-setup"]');
     await page.getByRole("button", { name: "Send code" }).click();
