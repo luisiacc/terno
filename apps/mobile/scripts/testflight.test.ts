@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import plist from "plist";
 import { describe, expect, it } from "vitest";
-import { archiveArgs, buildNumber, BUNDLE_ID, distribution, testflightCommand, iconProblem, KEY_VARS, preflight, PROFILE, signedProblem, TEAM_ID, withDistribution } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, BUNDLE_ID, distribution, testflightCommand, iconProblem, KEY_VARS, preflight, PROFILE, signedEntitlements, signedProblem, TEAM_ID, withDistribution } from "./testflight-steps.mjs";
 
 const env = { APPLE_API_KEY: "/keys/AuthKey_TEST.p8", APPLE_API_KEY_ID: "KEYID", APPLE_API_ISSUER: "issuer-uuid" };
 const ok = { env, exists: () => true, dirty: false, xcode: "Xcode 26.4", checkout: "/repo/terno" };
@@ -60,6 +60,16 @@ describe("TestFlight steps (plan 373)", () => {
       { Entitlements: { ...entitlements, "beta-reports-active": false } },
     ]) expect(() => distribution([{ ...profile, ...invalid }], identities, 500)).toThrow(PROFILE);
     expect(() => distribution([profile], identities.replace("Distribution", "Development"), 500)).toThrow(PROFILE);
+  });
+
+  it("requests XML even when codesign defaults to human-readable text", () => {
+    const read = (cmd: string, args: string[]) => {
+      expect(cmd).toBe("codesign");
+      expect(args).toEqual(["-d", "--entitlements", "-", "--xml", "Terno.app"]);
+      return plist.build(entitlements);
+    };
+    expect(signedEntitlements("Terno.app", read)).toEqual(entitlements);
+    expect(signedProblem(signedEntitlements("Terno.app", () => ""))).toContain("production");
   });
 
   it("rejects debug signatures and missing or mismatched push entitlements on distribution builds", () => {

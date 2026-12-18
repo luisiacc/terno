@@ -61,6 +61,12 @@ export function distribution(profiles, identities, now) {
   throw new Error(`Install the “${PROFILE}” App Store profile with push enabled for ${BUNDLE_ID} and its Apple Distribution identity (plan 492).`);
 }
 
+// Modern codesign displays a human-readable summary unless asked for a plist.
+export function signedEntitlements(built, read) {
+  const xml = read("codesign", ["-d", "--entitlements", "-", "--xml", built]);
+  return xml ? plist.parse(xml) : null;
+}
+
 export function signedProblem(entitlements) {
   if (entitlements?.["aps-environment"] !== "production" || entitlements["application-identifier"] !== TEAM_ID + "." + BUNDLE_ID ||
       entitlements["com.apple.developer.team-identifier"] !== TEAM_ID || entitlements["get-task-allow"] !== false)

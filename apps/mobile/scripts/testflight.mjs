@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import plugins from "expo/config-plugins";
 import plist from "plist";
-import { archiveArgs, buildNumber, distribution, testflightCommand, iconProblem, preflight, signedProblem, withDistribution } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, distribution, testflightCommand, iconProblem, preflight, signedEntitlements, signedProblem, withDistribution } from "./testflight-steps.mjs";
 
 const { exportOnly, buildEnv, prepareExport } = testflightCommand(process.argv.slice(2), process.env);
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,7 +41,7 @@ function assertCanSign({ hash }) {
 
 function checkSignature(built, signing) {
   run("codesign", ["--verify", "--strict", built]);
-  const problem = signedProblem(plist.parse(read("codesign", ["-d", "--entitlements", "-", built])));
+  const problem = signedProblem(signedEntitlements(built, read));
   if (problem) throw new Error(problem);
   if (profile(join(built, "embedded.mobileprovision")).UUID !== signing.uuid)
     throw new Error("The signed app used a different provisioning profile.");
