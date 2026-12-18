@@ -23,12 +23,14 @@ const BAND_ROW_PX = 22;
 const GUTTER = "w-14";
 /** a press that moves less than this is a click */
 const CLICK_SLOP = 4;
+const HOLD_MS = 2000;
 const MIN = 60_000;
 
-type Drag =
-  | { kind: "create"; nearby?: CalendarInstance; y: number; day: number; from: number; to: number }
-  | { kind: "move"; instance: CalendarInstance; x: number; y: number; dayDelta: number; minutes: number; moved: boolean }
-  | { kind: "resize"; instance: CalendarInstance; y: number; minutes: number; moved: boolean };
+type Drag = { pointerId: number; y: number; moved: boolean } & (
+  | { kind: "create"; nearby?: CalendarInstance; x: number; day: number; from: number; to: number }
+  | { kind: "move"; instance: CalendarInstance; x: number; dayDelta: number; minutes: number }
+  | { kind: "resize"; instance: CalendarInstance; minutes: number }
+);
 
 /** The clock, a minute at a time, while the grid shows (its one timer). */
 function useNow(): number {
@@ -84,6 +86,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
 
   // first shown: the hour before now on a stretch with today, else 8 in the morning
   useLayoutEffect(() => {
+    setDrag(null);
     const el = scroller.current;
     if (!el) return;
     const start = days.includes(today) ? Math.max(0, minutesOf(Date.now()) / 60 - 1.5) : 8;
@@ -91,6 +94,26 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     el.scrollTop = Math.round(start * 2) * HOUR_PX / 2 - HOUR_PX / 4;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days[0], days.length]);
+
+  // Jitter keeps the original press and deadline. A drag never rearms the hold.
+  const held = drag?.kind === "create" && !drag.nearby && !drag.moved ? drag : null;
+  useLayoutEffect(() => {
+    if (!held) return;
+    const timer = window.setTimeout(() => {
+      setDrag(null);
+      const startMs = snapped(held.day, held.from);
+      void newEvent({ startMs, endMs: startMs + 15 * MIN });
+    }, HOLD_MS);
+    const cancel = () => setDrag(null);
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") cancel(); };
+    window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [held]);
 
   /** the day column and minute of the day under a pointer */
   const at = (e: { clientX: number; clientY: number }) => {
@@ -102,15 +125,15 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
 
   const beginRange = (e: ReactPointerEvent, nearby?: CalendarInstance) => {
     const { day, minutes } = at(e);
-    const from = Math.floor(minutes / 15) * 15;
+    const from = Math.min(24 * 60 - 15, Math.floor(minutes / 15) * 15);
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ kind: "create", nearby, y: e.clientY, day, from, to: from + 15 });
+    setDrag({ kind: "create", pointerId: e.pointerId, nearby, x: e.clientX, y: e.clientY, moved: false, day: days[day]!, from, to: from + 15 });
   };
   const onColumnDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button === 0 && e.target === e.currentTarget) beginRange(e);
+    if (!drag && e.button === 0 && !(isMac && e.ctrlKey) && e.target === e.currentTarget) beginRange(e);
   };
   const onBlockDown = (e: ReactPointerEvent, instance: CalendarInstance, resize = false) => {
-    if (e.button !== 0 || (isMac && e.ctrlKey)) return;
+    if (drag || e.button !== 0 || (isMac && e.ctrlKey)) return;
     e.stopPropagation();
     // The extra area around short events is for clicks. A drag in empty time still creates a range.
     if (!resize) {
@@ -118,16 +141,18 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
       if (e.clientY < bounds.top || e.clientY >= bounds.bottom) return beginRange(e, instance);
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag(resize ? { kind: "resize", instance, y: e.clientY, minutes: 0, moved: false } : { kind: "move", instance, x: e.clientX, y: e.clientY, dayDelta: 0, minutes: 0, moved: false });
+    const press = { pointerId: e.pointerId, instance, y: e.clientY, minutes: 0, moved: false };
+    setDrag(resize ? { ...press, kind: "resize" } : { ...press, kind: "move", x: e.clientX, dayDelta: 0 });
   };
   const onMove = (e: ReactPointerEvent) => {
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dy = e.clientY - drag.y;
+    const moved = drag.moved || Math.abs(dy) > CLICK_SLOP || (drag.kind !== "resize" && Math.abs(e.clientX - drag.x) > CLICK_SLOP);
     if (drag.kind === "create") {
+      if (!moved) return;
       const { minutes } = at(e);
-      setDrag({ ...drag, to: Math.max(drag.from + 15, Math.ceil(minutes / 15) * 15) });
+      setDrag({ ...drag, moved, to: Math.max(drag.from + 15, Math.ceil(minutes / 15) * 15) });
     } else {
-      const dy = e.clientY - drag.y;
-      const moved = drag.moved || Math.abs(dy) > CLICK_SLOP || (drag.kind === "move" && Math.abs(e.clientX - drag.x) > CLICK_SLOP);
       const minutes = Math.round(((dy / HOUR_PX) * 60) / 15) * 15;
       if (drag.kind === "move") {
         const rect = columns.current!.getBoundingClientRect();
@@ -136,14 +161,16 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
       } else setDrag({ ...drag, moved, minutes });
     }
   };
+  const onCancel = (e: ReactPointerEvent) => {
+    if (drag?.pointerId === e.pointerId) setDrag(null);
+  };
   const onUp = (e: ReactPointerEvent) => {
     const d = drag;
+    if (!d || d.pointerId !== e.pointerId) return;
     setDrag(null);
-    if (!d) return;
     if (d.kind === "create") {
       if (Math.abs(d.y - e.clientY) <= CLICK_SLOP) return void (d.nearby ? openInstance(d.nearby) : leaveEditing());
-      const day = days[d.day]!;
-      return void newEvent({ startMs: snapped(day, d.from), endMs: snapped(day, Math.min(d.to, 24 * 60)) });
+      return void newEvent({ startMs: snapped(d.day, d.from), endMs: snapped(d.day, d.to) });
     }
     if (!d.moved) return void openInstance(d.instance);
     if (!writable(d.instance)) return;
@@ -204,7 +231,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
               </span>
             ))}
           </div>
-          <div ref={columns} className="relative grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
+          <div ref={columns} className="relative grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onLostPointerCapture={onCancel}>
             {days.map((d, index) => (
               <div key={d} className={cn("relative border-l border-hairline", !wide && d === today && "bg-muted/25")} data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
                 if (e.target !== e.currentTarget) return;
@@ -232,7 +259,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 ))}
                 {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" item={whole(item)} resizing={drag?.kind === "resize"} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
                 {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
-                {drag?.kind === "create" && (!drag.nearby || drag.to > drag.from + 15) && drag.day === index && (
+                {drag?.kind === "create" && (!drag.nearby || drag.to > drag.from + 15) && drag.day === d && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
                 )}
               </div>

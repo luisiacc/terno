@@ -1,0 +1,19 @@
+# 493. Hold to create a 15-minute event
+
+## Request
+
+> i can't create 15min events because it just stays waiting for me to drag, there has to be like a delay where if 2s pass, it recognizes that it wants a 15min event
+
+## Design
+
+Day and Week share TimeGrid. The pointer-down preview selects a quarter hour, but releasing within four pixels is a click and discards it. On an empty slot, keep that preview and open its normal unsaved, title-focused 15-minute draft after two seconds with the pointer still down. Consume the release. Start at the quarter-hour boundary under the original press. Allow small pointer jitter. A normal drag still sets its own duration immediately. Quick clicks, double clicks, event hit areas and moving or resizing events keep their behavior.
+
+Cancel a pending hold on drag, release, lost capture, pointer cancellation, Escape, window blur, navigation or unmount. Use one temporary timeout only during a qualifying press. No automatic save, background polling, storage changes or changes to other views.
+
+## Verification
+
+Exercise the real grid with the browser clock, including early release, motion, opening before release, duration, focus, cancellation and a longer drag. Inspect both themes and run affected calendar checks, web type checking and lint.
+
+## Revisions after the Codex review
+
+Only arm on empty primary presses. Exclude macOS control-click and extended hit areas around short events. Ignore jitter on both axes and latch movement past four pixels. Track the pointer that started the gesture, cancel the preview as well as the timer on interruption, and test title focus after release. Use the normal editor handoff so existing drafts and scope decisions stay guarded.
