@@ -91,10 +91,10 @@ export function AccountWriting({ accountId, memory }: { accountId: number; memor
       <SettingsRow find="account.instructions" stacked labelFor label={t("aiDraft.account.instructions")} hint={t("aiDraft.account.instructionsHint")}>
         {(a) => <CommitInput multiline a11y={a} data-testid="account-writing-instructions" memory={memory} value={own?.instructions ?? ""} placeholder={t("aiDraft.account.instructionsPlaceholder")} maxLength={WRITING_INSTRUCTIONS_MAX} onCommit={(instructions) => save({ account: { accountId, prefs: { instructions } } })} />}
       </SettingsRow>
-      <SettingsRow find="account.replies" label={t("replies.account")} hint={t("replies.accountHint")}>
+      <SettingsRow find="account.replies" labelFor label={t("replies.account")} hint={t("replies.accountHint")}>
         {(a) => <Switch {...a} checked={own?.prepareReplies ?? true} data-testid="account-prepare-replies" onCheckedChange={(prepareReplies) => void save({ account: { accountId, prefs: { prepareReplies } } }).catch(failed)} />}
       </SettingsRow>
-      <SettingsRow find="account.useGeneral" label={t("aiDraft.account.useGeneral")} hint={t("aiDraft.account.useGeneralHint")}>
+      <SettingsRow find="account.useGeneral" labelFor label={t("aiDraft.account.useGeneral")} hint={t("aiDraft.account.useGeneralHint")}>
         {(a) => <Switch {...a} checked={own?.useGeneral ?? true} data-testid="account-writing-general" onCheckedChange={(useGeneral) => void save({ account: { accountId, prefs: { useGeneral } } }).catch(failed)} />}
       </SettingsRow>
     </>

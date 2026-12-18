@@ -375,7 +375,7 @@ test.describe("the account menu", () => {
       await page.getByTestId("account-menu-settings").click();
       const sw = page.locator(`[data-testid=settings-account][data-account-id="${b}"]`).getByTestId("account-all-inbox");
       await expect(sw).toHaveAccessibleName("Show in all-accounts Inbox");
-      await expect(sw).toHaveAccessibleDescription(/out of the all-accounts Inbox, Sent, People and Follow-ups, and the unread count/);
+      await expect(sw).toHaveAccessibleDescription(/combined Inbox, Sent, People, Follow-ups and unread count/);
       await sw.click();
       await expect(sw).toHaveAttribute("aria-checked", "false");
       await expect.poll(async () => (await server.backend.store.accounts.get(b))!.unified).toBe(false);

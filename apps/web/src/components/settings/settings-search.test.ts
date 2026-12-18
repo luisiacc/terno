@@ -120,6 +120,12 @@ describe("the entries a search runs on", async () => {
   ] as unknown as Parameters<typeof findEntries>[1];
   const categories = [{ id: 7, name: "Receipts" }] as unknown as Parameters<typeof findEntries>[2];
 
+  it("distinguishes identically named accounts by their address in the result path", () => {
+    const projects = accounts.map((account, i) => ({ ...account, displayName: "Work", email: `team-${i}@example.test` }));
+    const found = findSettings(findEntries(ctx, projects, []), "work sender name").filter((f) => f.entry.data.id === "account.sender");
+    expect(found.map((f) => f.entry.place.at(-1)?.text).sort()).toEqual(["Work · team-0@example.test", "Work · team-1@example.test"]);
+  });
+
   it("has one result per account for an account's setting, found by the account's name too", () => {
     const entries = findEntries(ctx, accounts, categories);
     // plan 351: each account's two defaults, and the signatures themselves

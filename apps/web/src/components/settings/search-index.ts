@@ -291,6 +291,8 @@ const ITEM = 3;
  */
 export function findEntries(ctx: FindContext, accounts: readonly Account[], categories: readonly Category[]): FindEntry<FindTarget>[] {
   const out: FindEntry<FindTarget>[] = [];
+  const names = new Map<string, number>();
+  for (const { displayName } of accounts) names.set(displayName, (names.get(displayName) ?? 0) + 1);
   for (const raw of SETTINGS_INDEX) {
     const e: IndexEntry = raw;
     const section = { text: settingsTabLabel(e.tab), weight: PLACE };
@@ -308,7 +310,8 @@ export function findEntries(ctx: FindContext, accounts: readonly Account[], cate
     if (e.scope === "account") {
       for (const a of accounts) {
         if (e.when && !e.when(ctx, a)) continue;
-        out.push({ key: `${e.id}:${a.id}`, ...base, place: [section, ...group, { text: a.displayName, weight: ITEM }], data: { ...target, scope: { kind: "account", id: a.id } } });
+        const name = names.get(a.displayName) === 1 ? a.displayName : `${a.displayName} · ${a.email}`;
+        out.push({ key: `${e.id}:${a.id}`, ...base, place: [section, ...group, { text: name, weight: ITEM }], data: { ...target, scope: { kind: "account", id: a.id } } });
       }
     } else if (e.scope === "category") {
       for (const c of categories) {

@@ -188,7 +188,7 @@ const NONE = "none";
 /** "Edit signatures…": to Settings → Signatures. */
 function EditSignaturesLink() {
   return (
-    <Button variant="link-secondary" className="text-xs" onClick={() => openSettings("signatures")} data-testid="account-signatures-edit">
+    <Button variant="link-secondary" className="text-xs underline decoration-current/40 hover:decoration-current" onClick={() => openSettings("signatures")} data-testid="account-signatures-edit">
       {t("account.signature.edit")}
     </Button>
   );
@@ -235,7 +235,7 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
     <div className="space-y-2 py-3" {...findAttrs("account.sendAs")}>
       <p className="text-xs text-muted-foreground" id={hintId}>{t(native ? "smtpSender.hint" : "account.sendAs.hint")}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {gmail && <Button aria-describedby={errors.refresh ? `${hintId} ${errorId}` : hintId} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
+        {gmail && <Button aria-describedby={errors.refresh ? `${hintId} ${errorId}` : hintId} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as"><RefreshCw aria-hidden />{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
         {native && <SenderSetup account={account} describedBy={hintId} />}
       </div>
       {errors.refresh && <p id={errorId} role="alert" className="text-xs text-destructive-ink" data-testid="send-as-refresh-error">{errors.refresh}</p>}
@@ -306,18 +306,8 @@ function AccountEditor({ account, generalWindow, isOwner, edits }: { edits: Retu
           {(a) => <ColorPicker a11y={a} name={`account-color-${account.id}`} testId="account-color" value={account.color} onChange={(color) => save({ color }).catch((e: unknown) => { snack.error(errorText(e)); throw e; })} />}
         </SettingsRow>
       </SettingsGroup>
-      <SettingsGroup title={t("settings.tab.signatures")} testId="account-part-signatures">
-        {/* plan 351: which of the signatures its mail gets (they're made in Settings → Signatures) */}
-        <SettingsRow find="account.signatureNew" label={t("account.signatureNew")}>
-          {(a) => <SignatureSelect a11y={a} testId="account-signature-new" value={account.signatureNew} onChange={(id) => save({ signatureNew: id })} />}
-        </SettingsRow>
-        <SettingsRow find="account.signatureReply" label={t("account.signatureReply")} hint={<EditSignaturesLink />}>
-          {(a) => <SignatureSelect a11y={a} testId="account-signature-reply" value={account.signatureReply} onChange={(id) => save({ signatureReply: id })} />}
-        </SettingsRow>
-      </SettingsGroup>
-      {(account.kind === "gmail" || native || !!account.nativeSenders?.length) && <SendingAddresses account={account} native={native} />}
       <SettingsGroup title={t("account.part.mailbox")} testId="account-part-mailbox">
-        <SettingsRow find="account.syncWindow" labelFor label={t("account.syncWindow")} hint={t("account.syncWindow.hint", { days: generalWindow })}>
+        <SettingsRow find="account.syncWindow" labelFor label={t("account.syncWindow")} hint={t(account.syncWindowDays === null ? "account.syncWindow.hint" : "account.syncWindow.custom", { days: generalWindow })}>
           {(a) => (
             <DaysField
               a11y={a}
@@ -332,40 +322,50 @@ function AccountEditor({ account, generalWindow, isOwner, edits }: { edits: Retu
         </SettingsRow>
         {/* plan 238: in the all-accounts Inbox, or only under its row */}
         {allInbox && (
-          <SettingsRow find="account.allInbox" label={t("account.allInbox")} hint={t("account.allInbox.hint")}>
+          <SettingsRow find="account.allInbox" labelFor label={t("account.allInbox")} hint={t("account.allInbox.hint")}>
             {(a) => <Switch {...a} data-testid="account-all-inbox" checked={inAllInbox(account)} onCheckedChange={(on) => void setInAllInbox(account.id, on)} />}
           </SettingsRow>
         )}
         {/* plan 86: Gmail's Promotions and Social, under the account and out of the Inbox */}
         {account.kind === "gmail" && (
-          <SettingsRow find="account.separateTabs" label={t("account.separateTabs")} hint={t("account.separateTabs.hint")}>
+          <SettingsRow find="account.separateTabs" labelFor label={t("account.separateTabs")} hint={t("account.separateTabs.hint")}>
             {(a) => <Switch {...a} data-testid="account-separate-tabs" checked={separatesTabs(account)} onCheckedChange={(on) => void setSeparateTabs(account.id, on)} />}
           </SettingsRow>
         )}
         {/* plan 275: Outlook's Focused Inbox Other, the same preference */}
         {account.kind === "outlook" && (
-          <SettingsRow find="account.separateOther" label={t("account.separateOther")} hint={t("account.separateOther.hint")}>
+          <SettingsRow find="account.separateOther" labelFor label={t("account.separateOther")} hint={t("account.separateOther.hint")}>
             {(a) => <Switch {...a} data-testid="account-separate-other" checked={separatesTabs(account)} onCheckedChange={(on) => void setSeparateTabs(account.id, on)} />}
           </SettingsRow>
         )}
         {/* plan 484: the forwards and aliases learned to reach it */}
         <AccountRoutes key={`routes:${account.id}`} accountId={account.id} />
       </SettingsGroup>
+      <SettingsGroup title={t("settings.tab.signatures")} testId="account-part-signatures">
+        {/* plan 351: which of the signatures its mail gets (they're made in Settings → Signatures) */}
+        <SettingsRow find="account.signatureNew" label={t("account.signatureNew")}>
+          {(a) => <SignatureSelect a11y={a} testId="account-signature-new" value={account.signatureNew} onChange={(id) => save({ signatureNew: id })} />}
+        </SettingsRow>
+        <SettingsRow find="account.signatureReply" label={t("account.signatureReply")} hint={<EditSignaturesLink />}>
+          {(a) => <SignatureSelect a11y={a} testId="account-signature-reply" value={account.signatureReply} onChange={(id) => save({ signatureReply: id })} />}
+        </SettingsRow>
+      </SettingsGroup>
+      {(account.kind === "gmail" || native || !!account.nativeSenders?.length) && <SendingAddresses account={account} native={native} />}
       {(switchOffered || aiOn) && (
         <SettingsGroup title={t("account.part.ai")} testId="account-part-ai">
           {switchOffered && (
-            <SettingsRow find="account.ai" label={t("account.ai")} hint={t("account.ai.hint")}>
+            <SettingsRow find="account.ai" labelFor label={t("account.ai")} hint={t("account.ai.hint")}>
               {(a) => <Switch {...a} data-testid="account-ai" checked={aiOn} onCheckedChange={(on) => void client.call("accounts.update", { id: account.id, ai: on })} />}
             </SettingsRow>
           )}
           {aiOffered && (
-            <SettingsRow find="account.feed" label={t("account.feed")} hint={t("account.feed.hint")}>
+            <SettingsRow find="account.feed" labelFor label={t("account.feed")} hint={t("account.feed.hint")}>
               {(a) => <Switch {...a} data-testid="account-feed" checked={account.feed !== false} onCheckedChange={(on) => void setAccountFeed(account.id, on)} />}
             </SettingsRow>
           )}
           {/* plan 142 */}
           {aiOn && (
-            <SettingsRow find="account.followups" label={t("account.followups")} hint={t("account.followups.hint")}>
+            <SettingsRow find="account.followups" labelFor label={t("account.followups")} hint={t("account.followups.hint")}>
               {(a) => <Switch {...a} data-testid="account-followups" checked={account.followups !== false} onCheckedChange={(on) => void client.call("accounts.update", { id: account.id, followups: on })} />}
             </SettingsRow>
           )}
@@ -502,7 +502,7 @@ export function AccountsTab({ settings, update }: { settings: AppSettings; updat
         <SettingsRow find="accounts.syncWindow" labelFor label={t("account.defaultSyncWindow")} hint={t("settings.general.syncWindow.hint")}>
           {(a) => <DaysField a11y={a} testId="sync-window" memory={edits.days("all")} value={settings.syncWindowDays} onSave={(days) => update({ syncWindowDays: days ?? settings.syncWindowDays }, { quiet: true })} />}
         </SettingsRow>
-        <SettingsRow find="accounts.counts" label={t("account.counts")} hint={t("account.counts.hint")} testId="account-counts-row">
+        <SettingsRow find="accounts.counts" labelFor label={t("account.counts")} hint={t("account.counts.hint")} testId="account-counts-row">
           {(a) => <Switch {...a} data-testid="account-counts" checked={settings.accountCounts} onCheckedChange={(on) => void update({ accountCounts: on })} />}
         </SettingsRow>
       </SettingsGroup>

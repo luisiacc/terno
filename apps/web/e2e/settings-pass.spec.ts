@@ -236,7 +236,14 @@ test("account pages keep the selected identity in view and return to the account
   await expect(title).toContainText(first!.email);
   await expect(title).toContainText(first!.displayName);
   expect(await title.getByText(first!.email).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByTestId("account-window")).toHaveAccessibleDescription(/shared default of 180 days/);
   await shots("detail");
+  const separate = page.getByTestId("account-separate-tabs");
+  await expect(separate).toBeChecked();
+  await page.getByText("Separate Promotions and Social", { exact: true }).click();
+  await expect(separate).not.toBeChecked();
+  await page.getByText("Separate Promotions and Social", { exact: true }).click();
+  await expect(separate).toBeChecked();
   await page.getByTestId("account-remove").scrollIntoViewIfNeeded();
   await expect(title).toBeInViewport();
   await expect(back).toBeInViewport();
@@ -432,6 +439,7 @@ test.describe("editable, persisted and in effect", () => {
       await expect(item.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Freelance (nuevo)");
       await expect(item.getByRole("radio", { name: "Violet" })).toBeChecked();
       await expect(item.getByLabel("Sync window")).toHaveValue("30");
+      await expect(item.getByLabel("Sync window")).toHaveAccessibleDescription(/Custom window/);
       // emptied: back to the general window
       await item.getByLabel("Sync window").fill("");
       await item.getByLabel("Sync window").press("Enter");
