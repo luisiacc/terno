@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { GRAPH_WAKE_PATH, GOOGLE_WAKE_PATH, MAIL_WAKE_PATH, toBase64Url } from "@terno/cloud-protocol";
 import { startWorker, type Harness } from "./harness";
-import { DAY, objectSql, rand, shared, type Device } from "./share-kit";
+import { advance, DAY, objectSql, rand, shared, type Device } from "./share-kit";
 
 let h: Harness;
 let keys: CryptoKeyPair;
 const calls: string[] = [];
+let failDelete = "";
 const email = "test-push@example.com";
 const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 beforeAll(async () => {
@@ -18,6 +19,7 @@ beforeAll(async () => {
   }, pubsub: async (req) => {
     const url = new URL(req.url);
     calls.push(req.method + " " + url.pathname);
+    if (failDelete && url.pathname.endsWith(failDelete)) return new Response(null, { status: 503 });
     if (url.pathname === "/token") return Response.json({ access_token: "fake", expires_in: 3600 });
     return Response.json({});
   } });
@@ -27,7 +29,7 @@ afterAll(() => h.dispose());
 const call = async (who: Device, input: object) => {
   const response = await h.post(MAIL_WAKE_PATH, input, who.auth);
   if (!response.ok) throw new Error("mail request: " + response.status);
-  return await response.json() as { lease: { route: string; claimed: boolean; topic: string }; hint?: string; removed?: unknown[] };
+  return await response.json() as { lease: { route: string; claimed: boolean; topic: string }; hints?: {id: string; holds: string}[]; renew?: boolean; removed?: unknown[] };
 };
 async function listen(N: Device, holds: string[]) {
   await N.share("phone", { epoch: 1, target: { token: "0".repeat(64), sandbox: true } });
@@ -48,7 +50,11 @@ it("validates Graph handshakes and binds callbacks to a live lease and opted-in 
   expect((await call(N, claim)).lease.claimed).toBe(false);
   const send = (change = {}) => h.post(GRAPH_WAKE_PATH, { value: [{ clientState: lease.route, subscriptionId: "sub1",
     changeType: "created", resourceData: { id: "private-message" }, ...change }] });
-  const hint = async () => (await call(N, { op: "hint" })).hint;
+  const hint = async () => {
+    const first = (await call(N, { op: "hint" })).hints?.[0];
+    if (first) await call(N, { op: "ack", ids: [first.id] });
+    return first?.holds;
+  };
   await send({ clientState: rand() });
   await send({ subscriptionId: "other" });
   expect(await hint()).toBeUndefined();
@@ -56,9 +62,29 @@ it("validates Graph handshakes and binds callbacks to a live lease and opted-in 
   expect(await hint()).toBe(holds);
   await send();
   expect(await hint()).toBeUndefined();
+  const notification = { clientState: lease.route, subscriptionId: "sub1", changeType: "created" };
+  await h.post(GRAPH_WAKE_PATH, { value: [
+    { ...notification, resourceData: { id: "private-message" } },
+    { ...notification, resourceData: { id: "new" } },
+  ] });
+  expect(await hint()).toBe(holds);
   await send({ lifecycleEvent: "missed" });
   expect(await hint()).toBe(holds);
+  await send({ lifecycleEvent: "missed" });
+  expect(await hint()).toBe(holds);
+  const revision = async (device: Device) =>
+    (await device.share("records/pull", { kinds: ["act"], cursors: [{ holds, after: 0 }] })).body.renewMail;
+  expect(await revision(N)).toBeUndefined();
+  await send({ lifecycleEvent: "reauthorizationRequired" });
+  const reauth = await revision(N);
+  expect(reauth).toBeGreaterThan(0);
+  expect(await revision(O)).toBeUndefined();
+  expect((await call(N, { op: "hint" })).renew).toBe(true);
+  const renewal = (await call(N, claim)).lease;
+  expect(renewal).toMatchObject({ claimed: true, subscription: "sub1" });
+  await call(N, { op: "commit", route: lease.route, subscription: "sub1", expires: Date.now() + 5 * DAY });
   await send({ lifecycleEvent: "subscriptionRemoved" });
+  expect(await revision(N)).toBeGreaterThan(reauth);
   expect((await call(N, claim)).lease.claimed).toBe(true);
   await call(N, { op: "listen", holds: [] });
   await send({ resourceData: { id: "again" } });
@@ -87,9 +113,12 @@ it("provisions Gmail in the configured project, verifies push identity and ignor
   expect((await deliver({ aud: "other" })).status).toBe(400);
   expect((await deliver({ exp: 1 })).status).toBe(400);
   expect((await deliver()).status).toBe(204);
-  expect((await call(N, { op: "hint" })).hint).toBe(holds);
+  const queued = (await call(N, { op: "hint" })).hints!;
+  expect(queued[0]?.holds).toBe(holds);
+  expect((await call(N, { op: "hint" })).hints).toEqual(queued);
+  await call(N, { op: "ack", ids: [queued[0]!.id] });
   await deliver();
-  expect((await call(N, { op: "hint" })).hint).toBeUndefined();
+  expect((await call(N, { op: "hint" })).hints?.[0]?.holds).toBeUndefined();
   expect(h.logs.join(" ")).not.toContain(body.message.data);
 });
 
@@ -97,10 +126,69 @@ it("routes desktop IMAP hints only to another listening install with the same op
   const { O, N } = await shared(h, "imap-wake");
   const holds = rand();
   await listen(N, [holds]);
+  const pulls = async () => (await O.share("records/pull", { kinds: ["act"], cursors: [{ holds, after: 0 }] })).body.listening;
+  expect(await pulls()).toEqual([holds]);
   await call(O, { op: "arrived", holds: rand() });
   await call(N, { op: "arrived", holds });
-  expect((await call(N, { op: "hint" })).hint).toBeUndefined();
+  expect((await call(N, { op: "hint" })).hints?.[0]?.holds).toBeUndefined();
   await call(O, { op: "arrived", holds });
-  expect((await call(N, { op: "hint" })).hint).toBe(holds);
+  expect((await call(N, { op: "hint" })).hints?.[0]?.holds).toBe(holds);
+  await advance(h, O.accountId, 1000);
+  await (await h.shareObject(O.accountId)).debug({ alarm: true });
+  expect(await objectSql(h, O.accountId, "SELECT mail_due,delivered FROM phones")).toEqual([{ mail_due: 0, delivered: 1 }]);
+  const saved = (await call(N, { op: "hint" })).hints![0]!;
+  const extra = Array.from({ length: 4 }, () => rand());
+  await call(N, { op: "listen", holds: [holds, ...extra] });
+  for (const h of [...extra, holds]) await call(O, { op: "arrived", holds: h });
+  await call(N, { op: "ack", ids: [saved.id] });
+  expect((await call(N, { op: "hint" })).hints).toHaveLength(5);
+  await call(N, { op: "listen", holds: [] });
+  expect(await pulls()).toBeUndefined();
   expect(await objectSql(h, O.accountId, "SELECT count(*) AS n FROM mail_events")).toEqual([{ n: 0 }]);
+});
+
+it("isolates cleanup failures while retiring more than twenty leases", async () => {
+  const { O } = await shared(h, "sweep");
+  const routes = Array.from({ length: 23 }, () => rand());
+  for (const [index, route] of routes.entries()) {
+    await h.db.prepare("INSERT INTO mail_leases(route,account_id,epoch,holds,kind,expires,busy_until) VALUES(?,?,1,?,?,0,0)")
+      .bind(route, O.accountId, rand(), index === 22 ? "outlook" : "gmail").run();
+  }
+  failDelete = routes[0]!;
+  await h.scheduled();
+  const remaining = await h.db.prepare("SELECT route FROM mail_leases WHERE account_id=?").bind(O.accountId).all();
+  expect(remaining.results).toEqual([{ route: failDelete }]);
+  failDelete = "";
+});
+
+it("retires a shared route only after the last listening phone leaves", async () => {
+  const { O, N } = await shared(h, "shared-lease");
+  const holds = rand();
+  await listen(N, [holds]);
+  await O.share("phone", { epoch: 1, target: { token: "0".repeat(64), sandbox: true } });
+  await objectSql(h, O.accountId, "UPDATE phones SET token=? WHERE install=?", "b".repeat(64), O.id);
+  await listen(N, [holds]);
+  await call(O, { op: "listen", holds: [holds] });
+  const claim = { op: "claim", kind: "outlook", holds };
+  const { lease } = await call(N, claim);
+  await call(N, { op: "commit", route: lease.route, subscription: "s2", expires: Date.now() + 5 * DAY });
+  expect((await call(O, claim)).lease.claimed).toBe(false);
+  expect((await call(N, { op: "listen", holds: [] })).removed).toEqual([]);
+  expect((await call(O, claim)).lease.claimed).toBe(false);
+  expect((await call(O, { op: "listen", holds: [] })).removed).toEqual([{ holds, subscription: "s2" }]);
+  await h.db.prepare("UPDATE mail_leases SET busy_until=0 WHERE route=?").bind(lease.route).run();
+  expect((await call(O, { op: "listen", holds: [] })).removed).toEqual([{ holds, subscription: "s2" }]);
+  await call(O, { op: "retired", holds, subscription: "s2" });
+  expect((await call(O, { op: "listen", holds: [] })).removed).toEqual([]);
+});
+
+it("retires an orphaned lease when a reinstall takes over the same Apple token", async () => {
+  const { O, N } = await shared(h, "token-moved");
+  const holds = rand();
+  await listen(N, [holds]);
+  const { lease } = await call(N, { op: "claim", kind: "outlook", holds });
+  await call(N, { op: "commit", route: lease.route, subscription: "old", expires: Date.now() + 5 * DAY });
+  await O.share("phone", { epoch: 1, target: { token: "0".repeat(64), sandbox: true } });
+  expect(await h.db.prepare("SELECT expires,renew FROM mail_leases WHERE route=?").bind(lease.route).first()).toEqual({ expires: 0, renew: 2 });
+  expect((await call(O, { op: "hint" })).hints).toBeUndefined();
 });

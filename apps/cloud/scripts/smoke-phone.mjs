@@ -70,11 +70,40 @@ try {
   const page = (await N.share("records/pull", { kinds: ["act"], cursors: [{ holds: "", after: 0 }] })).body;
   if (page.records.length !== 1 || page.records[0].id !== row.id ||
       !Buffer.from(body).equals(await openRecord(keys.kSeal, ad, fromBase64Url(page.records[0].ct)))) throw new Error("Decision round trip failed");
+  const graph = rand(), imap = rand();
+  const wake = async (input) => (await N.share("mail-wakes", input)).body;
+  await wake({ op: "listen", holds: [graph, imap] });
+  const { lease } = await wake({ op: "claim", kind: "outlook", holds: graph });
+  await wake({ op: "commit", route: lease.route, subscription: "fixture", expires: Date.now() + 600000 });
+  const endpoint = "/v1/push/graph";
+  const handshake = await h.post(endpoint + "?watch=fixture&validationToken=test%2Bonly", {});
+  if (await handshake.text() !== "test+only") throw new Error("Unexpected validation reply");
+  const event = { clientState: lease.route, subscriptionId: "fixture", changeType: "created", resourceData: { id: "synthetic" } };
+  await h.post(endpoint, { value: [{ ...event, subscriptionId: "different" }] });
+  if ((await wake({ op: "hint" })).hints?.length) throw new Error("Unexpected hint");
+  await h.post(endpoint, { value: [event] });
+  await O.share("mail-wakes", { op: "arrived", holds: imap });
+  const { hints } = await wake({ op: "hint" });
+  if (hints?.length !== 2 || ![graph, imap].every((v) => hints.some((hint) => hint.holds === v))) throw new Error("Missing hints");
+  await wake({ op: "ack", ids: hints.map((hint) => hint.id) });
+  await h.post(endpoint, { value: [event] });
+  if ((await wake({ op: "hint" })).hints?.length) throw new Error("Duplicate Graph event");
+  await h.post(endpoint, { value: [{ clientState: lease.route, subscriptionId: "fixture", lifecycleEvent: "reauthorizationRequired" }] });
+  const returned = (await N.share("records/pull", { kinds: ["act"], cursors: [{ holds: graph, after: 0 }] })).body;
+  if (!returned.renewMail || !(await wake({ op: "hint" })).renew) throw new Error("Missing foreground or background renewal signal");
+  const renewal = (await wake({ op: "claim", kind: "outlook", holds: graph })).lease;
+  if (!renewal.claimed || renewal.subscription !== "fixture") throw new Error("Graph renewal lost the subscription");
+  await wake({ op: "commit", route: lease.route, subscription: "fixture", expires: Date.now() + 600000 });
+  const google = await fetch(origin + "/v1/push/google", { method: "POST", body: "{}", redirect: "error" });
+  if (google.status !== 400) throw new Error("Unsigned Pub/Sub notification accepted");
+  await wake({ op: "listen", holds: [] });
+  console.log("Verified Graph handshake, routing, foreground and background reauthorization, duplicate and invalid callbacks, desktop-assisted Inbox hint, acknowledgement and unsigned Pub/Sub rejection");
   if ((await phone({ epoch: 1, target: null })).registered) throw new Error("Withdrawal failed");
   console.log("Decrypted decision and withdrew destination");
 } finally {
   // The normal share cron wipes the expired fixture object. No permission to use either session remains.
   sql(`DELETE FROM subscriptions WHERE id = '${grant}' AND account_id = ${account};
+    DELETE FROM mail_leases WHERE account_id = ${account};
     DELETE FROM sessions WHERE account_id = ${account};
     UPDATE share_objects SET pro_seen_at = 0 WHERE account_id = ${account};
     DELETE FROM dev_outbox WHERE to_email = '${email}';

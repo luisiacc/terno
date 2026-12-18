@@ -9,6 +9,7 @@ CREATE TABLE mail_leases (
   expires INTEGER NOT NULL,
   busy_until INTEGER NOT NULL,
   owner TEXT,
+  renew INTEGER NOT NULL DEFAULT 0,
   UNIQUE (account_id, epoch, holds)
 );
 CREATE INDEX mail_leases_expiry ON mail_leases(expires);

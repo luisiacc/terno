@@ -67,7 +67,17 @@ export function pull(core: Core, call: ShareCall): ShareReply {
     else more = true;
     cursors.push({ holds: cursor.holds, after });
   }
-  return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []) });
+  const requested = new Set(body.cursors.map((c) => c.holds));
+  const listening = new Set<string>();
+  let renewMail = 0;
+  for (const phone of core.sql.exec<{ install: string; mail: string }>("SELECT install,mail FROM phones WHERE expires>? AND mail!='[]'", core.now())) {
+    if (phone.install === call.installId) {
+      renewMail = core.meta.num("mail_renew");
+      continue;
+    }
+    for (const h of JSON.parse(phone.mail) as string[]) if (requested.has(h)) listening.add(h);
+  }
+  return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []), ...(listening.size && { listening: [...listening] }), ...(renewMail && { renewMail }) });
 }
 
 /**

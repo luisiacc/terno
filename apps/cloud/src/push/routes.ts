@@ -19,6 +19,7 @@ interface Lease {
   expires: number;
   busy_until: number;
   owner: string | null;
+  renew: number;
   subscription: string | null;
 }
 
@@ -34,25 +35,36 @@ export async function mailWakes(c: Ctx) {
   const db = c.env.DB;
   if (body.op === "arrived") {
     await throttle(db, "arrive:" + s.installId, 120, 3600000, c.now);
-    if (!await object.mail(0, body.holds, "", s.installId)) throw denied();
+    if (!await object.mail(0, body.holds, [], s.installId)) throw denied();
     return ok();
   }
-  const state = await object.mailbox(s.installId, s.tokenHash, body.op === "listen" ? body.holds : undefined, body.op === "hint");
+  const state = await object.mailbox(s.accountId, s.installId, s.tokenHash, body.op === "listen" ? body.holds : undefined, body.op === "ack" ? body.ids : undefined);
   if (!state) throw denied();
   const { epoch, holds } = state;
-  if (body.op === "hint") return ok({ hint: state.hint });
+  if (body.op === "ack") return ok();
+  if (body.op === "hint") {
+    if (!state.hints.length) return ok();
+    const renew = await db.prepare("SELECT 1 FROM mail_leases WHERE account_id=? AND epoch=? AND renew=1 LIMIT 1")
+      .bind(s.accountId, epoch).first();
+    return ok({ hints: state.hints, renew: !!renew });
+  }
   if (body.op === "listen") {
-    if (!state.removed.length) return ok();
-    // Retire with the daily sweep. Another phone can reclaim the same lease before that.
-    const rows = await db.prepare(`UPDATE mail_leases SET expires=0, busy_until=0, owner=NULL
-      WHERE account_id=? AND epoch=? AND holds IN (${state.removed.map(() => "?").join(",")}) RETURNING holds,subscription`)
-      .bind(s.accountId, epoch, ...state.removed).all<Lease>();
+    // Short exclusive window for DELETE. Reoffer failed withdrawals on the next reconciliation.
+    const rows = await db.prepare(`UPDATE mail_leases SET busy_until=? WHERE account_id=? AND epoch=? AND renew=2
+      AND kind='outlook' AND subscription IS NOT NULL AND owner=? AND expires>? AND busy_until<=?
+      AND holds NOT IN (SELECT value FROM json_each(?)) RETURNING holds,subscription`)
+      .bind(c.now + 60000, s.accountId, epoch, s.installId, c.now, c.now, JSON.stringify(holds)).all<Lease>();
     return ok({ removed: rows.results.flatMap((r) => r.subscription ? [{ holds: r.holds, subscription: r.subscription }] : []) });
+  }
+  if (body.op === "retired") {
+    await db.prepare(`DELETE FROM mail_leases WHERE account_id=? AND epoch=? AND holds=? AND owner=? AND subscription=? AND renew=2`)
+      .bind(s.accountId, epoch, body.holds, s.installId, body.subscription).run();
+    return ok();
   }
   if (body.op === "commit") {
     if (body.expires <= c.now || body.expires > c.now + 8 * DAY || !holds.length) throw denied();
-    const committed = await db.prepare(`UPDATE mail_leases SET expires=?,subscription=?,busy_until=0,owner=NULL
-      WHERE account_id=? AND epoch=? AND route=? AND owner=? AND busy_until>? AND kind=?
+    const committed = await db.prepare(`UPDATE mail_leases SET expires=?,subscription=?,busy_until=0,owner=NULL,renew=0
+      WHERE account_id=? AND epoch=? AND route=? AND owner=? AND renew!=2 AND busy_until>? AND kind=?
       AND holds IN (${holds.map(() => "?").join(",")})`).bind(body.expires, body.subscription, s.accountId, epoch, body.route,
         s.installId, c.now, body.subscription ? "outlook" : "gmail", ...holds).run();
     if (!committed.meta.changes) throw denied();
@@ -60,17 +72,20 @@ export async function mailWakes(c: Ctx) {
   }
   if (!holds.includes(body.holds)) throw denied();
   if (body.kind === "gmail") project(c.env);
+  const count = await db.prepare("SELECT count(*) AS n FROM mail_leases WHERE account_id=? AND (epoch!=? OR holds!=?)")
+    .bind(s.accountId, epoch, body.holds).first<{ n: number }>();
+  if ((count?.n ?? 0) >= 64) throw new Refusal("too_many_tries", 429);
   await throttle(db, "claim:" + s.accountId, 150, 3600000, c.now);
   const lease = await db.prepare(`INSERT INTO mail_leases(route,account_id,epoch,holds,kind,expires,busy_until,owner)
-      VALUES(?,?,?,?,?,0,?,?) ON CONFLICT(account_id,epoch,holds) DO UPDATE SET owner=excluded.owner,busy_until=excluded.busy_until
-      WHERE mail_leases.busy_until<=? AND mail_leases.expires<=? AND mail_leases.kind=excluded.kind RETURNING *`)
+      VALUES(?,?,?,?,?,0,?,?) ON CONFLICT(account_id,epoch,holds) DO UPDATE SET owner=excluded.owner,busy_until=excluded.busy_until,renew=1
+      WHERE mail_leases.busy_until<=? AND (mail_leases.expires<=? OR mail_leases.renew!=0) AND mail_leases.kind=excluded.kind RETURNING *`)
     .bind(randomToken(), s.accountId, epoch, body.holds, body.kind, c.now + 120000, s.installId, c.now, c.now + 2 * DAY).first<Lease>();
   const current = lease ?? await db.prepare("SELECT * FROM mail_leases WHERE account_id=? AND epoch=? AND holds=?")
     .bind(s.accountId, epoch, body.holds).first<Lease>();
   if (!current || current.kind !== body.kind) throw denied();
   if (lease && body.kind === "gmail" && lease.expires <= c.now) await provision(c.env, lease.route);
   return ok({ lease: {
-    route: current.route, claimed: !!lease, expires: current.expires,
+    route: current.route, claimed: !!lease, expires: !lease && current.renew ? 0 : current.expires,
     subscription: current.expires > c.now ? current.subscription : null,
     ...(body.kind === "gmail" && { topic: resources(c.env, current.route).topic }),
   } });
@@ -86,7 +101,9 @@ export async function gmail(c: Ctx) {
   const body = await readJson(c.req, googleBody);
   const match = /\/subscriptions\/terno-([A-Za-z0-9_-]{43})$/.exec(body.subscription);
   if (!match || body.subscription !== resources(c.env, match[1]!).subscription) throw denied();
-  await dispatch(c, match[1]!, "gmail", body.message.messageId);
+  const row = await c.env.DB.prepare("SELECT * FROM mail_leases WHERE route=? AND kind='gmail' AND renew!=2 AND expires>?")
+    .bind(match[1], c.now).first<Lease>();
+  if (row) await shareObject(c.env, row.account_id).mail(row.epoch, row.holds, [await sha256(row.route + ":" + body.message.messageId)]);
   return new Response(null, { status: 204 });
 }
 
@@ -103,38 +120,52 @@ export async function graph(c: Ctx) {
     return new Response(token, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
   }
   const body = await readJson(c.req, graphBody, 256 * 1024);
-  const seen = new Set<string>();
+  const groups = new Map<string, z.infer<typeof notice>[]>();
   for (const item of body.value) {
     const parsed = notice.safeParse(item);
     if (!parsed.success) continue;
     const e = parsed.data;
-    const id = e.lifecycleEvent ?? (e.changeType && e.resourceData?.id);
-    if (!id || (!e.lifecycleEvent && seen.has(e.clientState))) continue;
-    seen.add(e.clientState);
-    await dispatch(c, e.clientState, "outlook", id, e.subscriptionId, e.lifecycleEvent);
+    const group = groups.get(e.clientState) ?? [];
+    group.push(e);
+    groups.set(e.clientState, group);
+  }
+  if (groups.size) {
+    const result = await c.env.DB.prepare(`SELECT * FROM mail_leases WHERE kind='outlook' AND renew!=2 AND expires>?
+      AND route IN (SELECT value FROM json_each(?))`).bind(c.now, JSON.stringify([...groups.keys()])).all<Lease>();
+    for (let i = 0; i < result.results.length; i += 6) await Promise.all(result.results.slice(i, i + 6).map(async (row) => {
+      const events = groups.get(row.route)!.filter((e) => e.subscriptionId === row.subscription);
+      const removed = events.some((e) => e.lifecycleEvent === "subscriptionRemoved");
+      const renew = removed || events.some((e) => e.lifecycleEvent === "reauthorizationRequired");
+      if (renew) {
+        await c.env.DB.prepare("UPDATE mail_leases SET renew=1,subscription=? WHERE route=? AND subscription=? AND renew!=2")
+          .bind(removed ? null : row.subscription, row.route, row.subscription).run();
+      }
+      const ids = events.flatMap((e) => e.lifecycleEvent ? [e.lifecycleEvent + c.rid]
+        : e.changeType && e.resourceData ? [e.resourceData.id] : []);
+      if (ids.length) await shareObject(c.env, row.account_id).mail(row.epoch, row.holds,
+        await Promise.all(ids.map((id) => sha256(row.route + ":" + row.subscription + ":" + id))), undefined, renew);
+    }));
   }
   return new Response(null, { status: 202 });
 }
 
-async function dispatch(c: Ctx, route: string, kind: string, id: string, subscription?: string, lifecycle?: string) {
-  const row = await c.env.DB.prepare("SELECT * FROM mail_leases WHERE route=? AND kind=? AND expires>?")
-    .bind(route, kind, c.now).first<Lease>();
-  if (!row || (subscription && subscription !== row.subscription)) return;
-  const event = await sha256(route + ":" + id);
-  await shareObject(c.env, row.account_id).mail(row.epoch, row.holds, event);
-  if (lifecycle && lifecycle !== "missed") {
-    await c.env.DB.prepare("UPDATE mail_leases SET expires=?,subscription=? WHERE route=? AND subscription=?")
-      .bind(c.now + 60000, lifecycle === "subscriptionRemoved" ? null : subscription, route, subscription).run();
-  }
-}
-
 export async function sweepMail(env: Env, now: number) {
   const db = env.DB;
-  const old = await db.prepare(`UPDATE mail_leases SET busy_until=? WHERE route IN
-    (SELECT route FROM mail_leases WHERE expires<=? AND busy_until<=? ORDER BY expires LIMIT 20) RETURNING *`)
-    .bind(now + 300000, now, now).all<Lease>();
-  for (const row of old.results) {
-    if (row.kind === "gmail") await provision(env, row.route, true);
-    await db.prepare("DELETE FROM mail_leases WHERE route=? AND busy_until=?").bind(row.route, now + 300000).run();
+  await db.prepare("DELETE FROM mail_leases WHERE kind!='gmail' AND expires<=? AND busy_until<=?").bind(now, now).run();
+  // Google has a finite topic quota. Prioritize cleanup, without one failed delete blocking the batch.
+  for (let page = 0; page < 10; page++) {
+    const old = await db.prepare(`UPDATE mail_leases SET busy_until=?,owner=NULL WHERE route IN
+      (SELECT route FROM mail_leases WHERE kind='gmail' AND expires<=? AND busy_until<=? ORDER BY expires LIMIT 10) RETURNING *`)
+      .bind(now + 300000, now, now).all<Lease>();
+    if (!old.results.length) break;
+    for (const row of old.results) {
+      try {
+        await provision(env, row.route, true);
+        await db.prepare("DELETE FROM mail_leases WHERE route=? AND busy_until=?").bind(row.route, now + 300000).run();
+      } catch {
+        await db.prepare("UPDATE mail_leases SET busy_until=? WHERE route=? AND busy_until=?")
+          .bind(now + DAY, row.route, now + 300000).run();
+      }
+    }
   }
 }

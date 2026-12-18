@@ -60,6 +60,7 @@ const STEPS: readonly string[][] = [
   [
     "ALTER TABLE phones ADD COLUMN mail TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE phones ADD COLUMN hint TEXT",
+    "ALTER TABLE phones ADD COLUMN mail_due INTEGER NOT NULL DEFAULT 0",
     "CREATE TABLE mail_events (id TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID",
     "CREATE INDEX mail_events_at ON mail_events(at)",
   ],

@@ -14,7 +14,12 @@ export function project(env: Env) {
 }
 
 /** This is a Google Cloud infrastructure identity. It has no mailbox scopes. */
-async function credential(env: Env) {
+let signing: Promise<string> | undefined;
+function credential(env: Env) {
+  return signing ??= issue(env).finally(() => { signing = undefined; });
+}
+
+async function issue(env: Env) {
   const identity = env.PUBSUB_IDENTITY!;
   const now = Math.floor(Date.now() / 1000);
   if (cached?.identity === identity && cached.expires > now + 120) return cached.bearer;
@@ -28,7 +33,7 @@ async function credential(env: Env) {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(6000),
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: text + "." + toBase64Url(new Uint8Array(signature)) }),
   });
-  if (!response.ok) throw unavailable();
+  if (!response.ok) { await response.body?.cancel(); throw unavailable(); }
   const data = await response.json<{ access_token: string; expires_in: number }>();
   if (!data.access_token || !data.expires_in) throw unavailable();
   cached = { identity, expires: now + data.expires_in, bearer: data.access_token };
@@ -49,6 +54,7 @@ export async function provision(env: Env, route: string, remove = false) {
       redirect: "manual", signal: AbortSignal.timeout(6000), body: body && JSON.stringify(body),
     });
     await response.body?.cancel();
+    if (response.status === 401 && cached?.bearer === token) cached = undefined;
     if (!response.ok && !(method === "DELETE" && response.status === 404) && !(method === "PUT" && response.status === 409)) throw unavailable();
   };
   if (remove) {
@@ -62,7 +68,7 @@ export async function provision(env: Env, route: string, remove = false) {
     { role: "roles/pubsub.publisher", members: ["serviceAccount:gmail-api-push@system.gserviceaccount.com"] },
   ] } });
   await request(subscription, "PUT", {
-    topic, messageRetentionDuration: "600s",
+    topic, messageRetentionDuration: "600s", expirationPolicy: {},
     pushConfig: { pushEndpoint: endpoint, oidcToken: { serviceAccountEmail: env.PUBSUB_PUSH_IDENTITY, audience: endpoint } },
   });
 }

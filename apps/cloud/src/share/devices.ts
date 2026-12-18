@@ -107,6 +107,8 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
     core.sql.exec("DELETE FROM calls");
     core.sql.exec("DELETE FROM pairings");
     core.sql.exec("DELETE FROM phones");
+    core.sql.exec("DELETE FROM mail_events");
+    core.meta.del("mail_renew");
     core.sql.exec("DELETE FROM devices");
     core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, ?)", installId, e.epoch, now, now);
     rekeyHomes(core, e.homes ?? []);

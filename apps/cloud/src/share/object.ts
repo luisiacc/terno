@@ -113,19 +113,58 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.phones.changed(writer);
   }
 
-  async mailbox(install: string, session: string, holds?: string[], consume = false) {
+  async mailbox(account: string, install: string, session: string, holds?: string[], ack?: string[]) {
     this.ready();
-    return this.phones.mailbox(install, session, holds, consume);
+    const state = this.phones.mailbox(install, session, holds, ack);
+    if (state?.holds.length) this.meta.set("mail_account", account);
+    if (state?.removed.length) {
+      // A new phone must see the retirement before claiming the same provider lease.
+      await this.ctx.blockConcurrencyWhile(async () => {
+        await this.env.DB.prepare(`UPDATE mail_leases SET renew=2,owner=?,busy_until=0,expires=CASE WHEN kind='gmail' THEN 0 ELSE expires END
+          WHERE account_id=? AND epoch=? AND holds IN (SELECT value FROM json_each(?)) AND (expires>0 OR owner IS NOT NULL)`)
+          .bind(install, account, state.epoch, JSON.stringify(state.removed)).run();
+      });
+    }
+    if (state?.changed) this.mailChanged(install);
+    return state;
   }
 
-  async mail(epoch: number, holds: string, event: string, writer?: string) {
+  private mailChanged(writer: string, renew = false) {
+    const seq = this.meta.num("seq") + 1;
+    this.meta.set("seq", seq);
+    if (renew) this.meta.set("mail_renew", seq);
+    this.live.changed(writer, seq);
+  }
+
+  private async retireOrphans() {
+    if (this.wiped) return;
+    const account = this.meta.get("mail_account");
+    if (!account) return;
+    const live = new Set(this.sql.exec<{ mail: string }>("SELECT mail FROM phones WHERE expires>? AND mail!='[]'", this.now())
+      .toArray().flatMap((p) => JSON.parse(p.mail) as string[]));
+    await this.ctx.blockConcurrencyWhile(async () => {
+      await this.env.DB.prepare(`UPDATE mail_leases SET expires=0,renew=2,owner=NULL
+        WHERE account_id=? AND expires>0 AND renew!=2 AND (epoch!=? OR holds NOT IN (SELECT value FROM json_each(?)))`)
+        .bind(account, epochOf(this), JSON.stringify([...live])).run();
+      if (!live.size) this.meta.del("mail_account");
+      this.mailChanged("");
+    });
+  }
+
+  async mail(epoch: number, holds: string, events: string[], writer?: string, renew = false) {
     this.ready();
-    return this.phones.mail(epoch || (writer ? this.meta.num("epoch") : 0), holds, event, writer);
+    const accepted = this.phones.mail(writer ? epochOf(this) : epoch, holds, events, writer);
+    // The screen can repair Graph even when iOS never grants a background wake.
+    if (accepted && renew) this.mailChanged("", true);
+    return accepted;
   }
 
   async phone(install: string, session: string, request: PhoneRequest) {
     this.ready();
-    return this.phones.register(install, session, request);
+    const result = this.phones.register(install, session, request);
+    if (!result) return null;
+    if (result.displaced || ("target" in request && request.target === null)) await this.retireOrphans();
+    return { registered: result.registered, delivered: result.delivered };
   }
 
   now(): number {
@@ -157,6 +196,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
       if (SIGNED.has(call.route)) await this.verify(call);
       const reply = await ROUTES[call.route](this, call);
       if (reply.status === 200) {
+        if (call.route === "start-over" || call.route === "devices/remove") await this.retireOrphans();
         if (call.route === "start-over") this.live.close();
         if (call.route === "devices/remove") {
           const body = call.body as { installId: string; lostOrStolen?: unknown };
@@ -256,6 +296,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
   async unpair(installId: string): Promise<void> {
     this.ready();
     devices.unpair(this, installId);
+    await this.retireOrphans();
     this.live.close(installId);
   }
 
@@ -300,7 +341,9 @@ export class AccountShare extends DurableObject<Env> implements Core {
       if (sweepSends(this, now, PAGE) === PAGE) full = true;
       if (sweepGrants(this, now)) grantsLeft = true;
     });
+    const count = this.sql.exec<{ n: number }>("SELECT count(*) AS n FROM phones").one().n;
     await this.phones.drain();
+    if (!this.wiped && count !== this.sql.exec<{ n: number }>("SELECT count(*) AS n FROM phones").one().n) await this.retireOrphans();
     if (this.wiped) return;
     if (full || grantsLeft || this.expiring()) this.armAlarm(full ? 1_000 : DAY);
     else if (this.alarmAt === null) await this.storage.deleteAlarm();
