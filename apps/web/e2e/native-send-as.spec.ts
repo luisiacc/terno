@@ -94,8 +94,10 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     const dialog = page.getByRole("dialog").filter({ hasText: "Your other addresses" }).last();
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(remove).toHaveCount(0);
+    await expect(page.getByTestId("smtp-add-alias")).toBeFocused();
     await expect(sender).toContainText(alias);
     await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
   });
   await scenario("send with the new default", async () => {
     await focusList(page);

@@ -20,10 +20,12 @@ interface SenderSetupProps {
   existing?: NativeSender;
 }
 
+const setupId = (id: number, connection?: string) => "smtp-setup-" + id + (connection ? "-" + connection : "");
+
 export function SenderSetup({ account, describedBy, existing }: SenderSetupProps) {
   const [open, setOpen] = useState(false);
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger render={<Button variant="link-secondary" aria-describedby={describedBy} aria-label={existing && t("smtpSender.addFor", { email: existing.email })} data-testid={existing ? "smtp-add-alias" : "smtp-add"} />}>
+    <DialogTrigger render={<Button id={setupId(account.id, existing && senderConnection(existing))} variant="link-secondary" aria-describedby={describedBy} aria-label={existing && t("smtpSender.addFor", { email: existing.email })} data-testid={existing ? "smtp-add-alias" : "smtp-add"} />}>
       {t(existing ? "smtpSender.addAlias" : "smtpSender.add")}
     </DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" data-testid="smtp-setup">
@@ -200,6 +202,7 @@ export function RemoveSender({ account, sender }: { account: Account; sender: Na
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const title = t("smtpSender.remove", { email: sender.email });
   async function remove() {
     setBusy(true);
@@ -208,8 +211,10 @@ export function RemoveSender({ account, sender }: { account: Account; sender: Na
     finally { setBusy(false); }
   }
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger render={<Button variant="link-secondary" aria-label={title} />}>{t("common.remove")}</DialogTrigger>
-    <DialogContent className="sm:max-w-sm">
+    <DialogTrigger render={<Button ref={trigger} variant="link-secondary" aria-label={title} />}>{t("common.remove")}</DialogTrigger>
+    <DialogContent className="sm:max-w-sm" finalFocus={() => trigger.current
+      ?? document.getElementById(setupId(account.id, senderConnection(sender)))
+      ?? document.getElementById(setupId(account.id))}>
       <DialogHeader><DialogTitle className="wrap-anywhere">{title}</DialogTitle><DialogDescription>{t(connectionMembers(account, senderConnection(sender)).length > 1 ? "smtpSender.removeAliasHint" : "smtpSender.removeHint")}</DialogDescription></DialogHeader>
       {error && <p role="alert" className="text-sm text-destructive-ink">{error}</p>}
       <div className="flex justify-end gap-2">
