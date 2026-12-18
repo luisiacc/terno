@@ -96,7 +96,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "meeting" | "place" | "guests" | "notes" | "options";
-export const useEventForm = create<{ title: boolean; section: EventSection | null }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; paired?: boolean }>(() => ({ title: false, section: null }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -111,7 +111,7 @@ export function editingKey(editing: Editing) {
 let opener: HTMLElement | null = null;
 useEditing.subscribe(({ editing }, previous) => {
   if (editing?.session === previous.editing?.session || typeof document === "undefined") return;
-  useEventForm.setState({ title: !!editing?.fresh, section: null });
+  useEventForm.setState({ title: !!editing?.fresh, section: null, paired: undefined });
   const at = document.activeElement;
   const inside = at?.closest("[data-testid=calendar-inspector]");
   if (editing) {

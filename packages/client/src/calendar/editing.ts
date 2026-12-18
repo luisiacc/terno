@@ -109,7 +109,7 @@ export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   title: e.title,
   location: e.location,
   notes: e.notes,
-  meetingUrl: e.meetingUrl ?? null,
+  ...(e.meetingUrl && { meetingUrl: e.meetingUrl }),
   start: e.start,
   end: e.end,
   allDay: e.allDay,
@@ -122,7 +122,9 @@ export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   ...(e.canInvite && { guests: e.attendees.map((a) => ({ email: a.email, name: a.name, ...(a.optional && { optional: true }) })) }),
 });
 
-const sameDraft = (a: CalendarEventDraft, b: CalendarEventDraft) => JSON.stringify(a) === JSON.stringify(b);
+function sameDraft({ meetingUrl: a, ...left }: CalendarEventDraft, { meetingUrl: b, ...right }: CalendarEventDraft) {
+  return (a || null) === (b || null) && JSON.stringify(left) === JSON.stringify(right);
+}
 
 /**
  * Stage 6: the guests go with a save only when the user changed them here, so a stale editor never puts back a list
@@ -244,8 +246,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
   let saving: Promise<unknown> = Promise.resolve();
   let queued: { asked: Editing; scope?: CalendarScope; run: Promise<boolean> } | undefined;
-  /** The guests each opening last asked a save for, and the event it showed then. */
-  const askedGuests = new Map<number, { event: CalendarEventView | null; guests: string }>();
+  /** Last submitted guests and meeting link, relative to the event shown at dispatch. */
+  const askedFields = new Map<number, { event: CalendarEventView | null; guests: string; meetingUrl: string | null }>();
   /** What each opening last saved (its event and occurrence): a save queued behind it goes on from there. */
   const savedIn = new Map<number, Pick<Editing, "event" | "occurrenceKey" | "recurring">>();
 
@@ -265,22 +267,27 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
     // behind another never takes the list that one brought back for an edit: verification #4), or the list an earlier save
     // of the same event asked for (taking someone back off before it answered is a change: round 3 #7)
-    const asOf = askedGuests.get(asked.session);
+    const asOf = askedFields.get(asked.session);
     const baseline = asOf && asOf.event === asked.event ? asOf.guests : JSON.stringify(asked.event ? (draftOf(asked.event).guests ?? null) : null);
     const guests = JSON.stringify(asked.draft.guests ?? null);
     const guestsEdited = !asked.event || guests !== baseline;
-    // A scope question pauses before dispatch. The answer must still see the guest edit.
-    if (guestsEdited && (!asked.recurring || scope)) askedGuests.set(asked.session, { event: asked.event, guests });
-    if (askedGuests.size > 20) askedGuests.delete(askedGuests.keys().next().value!);
-    const run = saving.then(() => saveNow(asked, guestsEdited, scope));
+    const meetingUrl = asked.draft.meetingUrl || null;
+    const originalLink = asOf && asOf.event === asked.event ? asOf.meetingUrl : asked.event?.meetingUrl ?? null;
+    const meetingEdited = meetingUrl !== originalLink;
+    // A scope question pauses before dispatch. The answer must still see the edits.
+    if ((guestsEdited || meetingEdited) && (!asked.recurring || scope)) askedFields.set(asked.session, { event: asked.event, guests, meetingUrl });
+    if (askedFields.size > 20) askedFields.delete(askedFields.keys().next().value!);
+    const run = saving.then(() => saveNow(asked, guestsEdited, meetingEdited, scope));
     queued = { asked, scope, run };
-    saving = run.catch(() => {}).finally(() => {
+    // Release the in-flight entry before a caller awaiting this attempt can retry.
+    const release = () => {
       if (queued?.run === run) queued = undefined;
-    });
+    };
+    saving = run.then(release, release);
     return run;
   };
 
-  const saveNow = async (asked: Editing, guestsEdited: boolean, scope?: CalendarScope): Promise<boolean> => {
+  const saveNow = async (asked: Editing, guestsEdited: boolean, meetingEdited: boolean, scope?: CalendarScope): Promise<boolean> => {
     const live = get().editing;
     const here = live?.session === asked.session;
     // the opening as its last save left it (the id it made), with the draft this save was asked for
@@ -300,6 +307,9 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
     try {
       const before = editing.event;
+      // Omission keeps a newer link from another client. An explicit null removes the link.
+      if (!meetingEdited) delete draft.meetingUrl;
+      else draft.meetingUrl = draft.meetingUrl || null;
       const { event: saved, undo: token, occurrenceKey } = await host.rpc.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
       editing.drop?.finish(true);
       // the same opening: what was saved is the event now (its id, its occurrence in its new times); what was typed meanwhile stays
@@ -315,6 +325,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       await host.engine.refresh();
       return true;
     } catch (e) {
+      askedFields.delete(editing.session);
       host.error(messageOf(e));
       if (editing.drop) {
         editing.drop.finish(false);

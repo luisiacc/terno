@@ -97,20 +97,23 @@ const ordinal = ({ week, weekday: day }: NonNullable<CalendarRepeat["monthly"]>)
   : t("calendar.repeat.ordinal", { week, weekday: weekday(day, "long") });
 
 function RepeatEditor({ draft, stage, writable }: { draft: CalendarEventDraft; stage: Apply; writable: boolean }) {
-  const [r, setRepeat] = useState(draft.repeat ?? null);
+  const [original] = useState(draft.repeat);
+  const [r, setRepeat] = useState(original ?? null);
+  const date = partsOf(draft.start).date;
+  const validate = (rule: CalendarRepeat | null) => {
+    if (rule?.freq === "weekly" && rule.weekdays?.length === 0) return { first: date, error: t("calendar.repeat.chooseDay") };
+    const first = rule ? firstRepeatDate(date, rule) : date;
+    return { first, error: rule?.until !== undefined && rule.until < first ? t("calendar.repeat.invalidEnd") : undefined };
+  };
   const set = (next: CalendarRepeat | null) => {
     setRepeat(next);
-    if (next?.freq === "weekly" && !next.weekdays?.length && next.weekdays !== undefined) return;
-    if (next?.until !== undefined && next.until < firstRepeatDate(date, next)) return;
-    stage({ repeat: next });
+    // Dismissal must never commit an intermediate selection from an incomplete rule.
+    stage({ repeat: validate(next).error ? original : next });
   };
-  const date = partsOf(draft.start).date;
   const day = dayOf(date);
   const days = r?.weekdays ?? [day.getDay()];
   const end = r?.until !== undefined ? "until" : r?.count ? "after" : "forever";
-  const first = r ? firstRepeatDate(date, r) : date;
-  const error = r?.freq === "weekly" && !days.length ? t("calendar.repeat.chooseDay")
-    : r?.until !== undefined && r.until < first ? t("calendar.repeat.invalidEnd") : undefined;
+  const { first, error } = validate(r);
   const pattern = { weekday: day.getDay(), week: Math.ceil(day.getDate() / 7) };
   const monthly = [pattern, { ...pattern, week: -1 }];
   if (r?.monthly && !monthly.some((m) => m.week === r.monthly!.week && m.weekday === r.monthly!.weekday)) monthly.push(r.monthly);

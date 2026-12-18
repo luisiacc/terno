@@ -7,7 +7,7 @@ import { Meeting, MeetingActions, MeetingMark } from "./meeting";
 import { EventPopover, useEventExpansion, type EventOrigin } from "./event-popover";
 import { Choice, Reminders, Repeat, TimeZones, repeatSummary, reminderSummary } from "./scheduling";
 import { dayDate } from "@terno/client/calendar/view";
-import { formatAddressList, isValidEmail, meetingLink, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
+import { CALENDAR_NOTES_MAX, calendarDescription, formatAddressList, isValidEmail, meetingLink, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { EventDatePicker } from "./event-date-picker";
@@ -49,7 +49,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const scopeAtPress = useRef<typeof scopeAsk>(null);
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
-  const { title, section } = useEventForm();
+  const { title, section, paired } = useEventForm();
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
   const [invalidGuest, setInvalidGuest] = useState<string | null>(null);
@@ -101,12 +101,13 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const place = meetingLink(draft.location);
   const legacy = !manual && !native && place?.provider ? place : null;
   const badLink = !!draft.meetingUrl?.trim() && !manual;
+  const tooLong = (calendarDescription(draft)?.length ?? 0) > CALENDAR_NOTES_MAX;
   const when = eventWhen(draft);
   const active = badLink ? "meeting" : section;
   const change = (next: EventSection | null) => {
     if (incomplete || invalid || guestError || badLink || scopeAsk) return;
     if (next) expansion.expand();
-    useEventForm.setState({ section: next });
+    useEventForm.setState({ section: next, paired: next === "notes" || next === "guests" ? compact : undefined });
   };
   const finish = () => {
     if (useEditing.getState().editing?.session === editing.session) void saveEditing();
@@ -115,7 +116,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     if (useEditing.getState().editing?.session === editing.session) edit(patch);
   };
   const participants = draft.guests ?? event?.attendees ?? [];
-  const compact = guestsShown && sender !== null && !event?.organizer && !draft.notes && !participants.length;
+  // Keep the two add actions aligned while the first note or guest is entered.
+  const compact = guestsShown && sender !== null && !event?.organizer && (paired ?? (!draft.notes && !participants.length));
   const group = (name: EventSection, icon: ReactNode, summary: ReactNode, children: ReactNode, actions?: ReactNode) => (
     <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className={compact && (name === "notes" || name === "guests") ? "contents" : "shrink-0"}>
       <div className="row-start-1 flex items-center gap-2">
@@ -233,15 +235,19 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
+                const input = e.currentTarget;
+                const value = input.value;
                 void saveEditing().then((saved) => {
-                  if (saved && useEditing.getState().editing?.session === editing.session) {
+                  if (saved && document.activeElement === input && input.value === value && useEditing.getState().editing?.session === editing.session) {
                     useEventForm.setState({ title: false });
-                    requestAnimationFrame(() => editRef.current?.focus({ preventScroll: true }));
+                    requestAnimationFrame(() => {
+                      if (document.activeElement === document.body && useEditing.getState().editing?.session === editing.session) editRef.current?.focus({ preventScroll: true });
+                    });
                   }
                 });
               }
             }}
-            className="mb-1 h-9 shrink-0 border-transparent bg-transparent px-0 shadow-none font-semibold md:text-xl"
+            className="-mx-2 mb-1 h-9 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none font-semibold md:text-xl"
           /> : <h2 id={headingId} className="mb-1 shrink-0 text-xl font-semibold" data-testid="calendar-detail-title">
             <Button ref={editRef} variant="ghost" className="h-auto min-h-9 w-full justify-start px-0 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
               onClick={() => useEventForm.setState({ title: true })}>{draft.title || t("calendar.untitled")}</Button>
@@ -267,7 +273,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </div>)}
           <div className="my-1 shrink-0 border-y border-hairline py-1">
             {native && <Meeting link={native} simulated={home?.simulated} />}
-            {(!native || draft.meetingUrl) && group("meeting", <MeetingMark link={manual ?? legacy} />,
+            {(!native || active === "meeting" || (manual && manual.href !== native.href)) && group("meeting", <MeetingMark link={manual ?? legacy} />,
               manual || legacy ? manual?.provider ?? manual?.host ?? legacy?.provider : <span className="text-muted-foreground">{t("calendar.link.add")}</span>,
               <>
                 <div className="flex items-center gap-1">
@@ -306,6 +312,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   onBlur={finish} rows={3} data-testid="calendar-notes" />)}
             </div>
           </div>
+          {tooLong && <p className="text-xs text-destructive" role="alert">{t("calendar.link.tooLong")}</p>}
           {group("options", <AlarmClock aria-hidden className={glyph} />,
             <span className="block truncate text-muted-foreground" title={t("calendar.details.options")}>{schedule || t("calendar.details.options")}</span>,
               <div className={cn(fieldGrid, "py-1")}>
@@ -351,7 +358,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
       </div>
       {sendable && (
         <div className="flex shrink-0 justify-end border-t border-hairline px-4 py-2.5">
-          <Button size="sm" disabled={!!guestError || incomplete || invalid || badLink || !!scopeAsk} data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
+          <Button size="sm" disabled={!!guestError || incomplete || invalid || badLink || tooLong || !!scopeAsk} data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
             {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
           </Button>
         </div>

@@ -23,3 +23,13 @@ Cover recognition, round trips, new and existing events, editing, navigation, sc
 ## Revisions after the Codex review
 
 Keep manual URLs in event detail, independent of personal notes. Encode a final, locale-independent meeting paragraph at the provider, invitation and iCalendar boundary. Decode only that format, preserving unrelated notes and keeping replacement links from incoming updates. Preserve master links on edits from exceptions and enforce the full description budget. Native links take precedence, demo conferences stay inert, and a pure legacy meeting location can be moved explicitly. Use HTTPS, exact hosts and local marks. Keep one inline section open at a time, with invalid edits held for correction. Check section switching and scope decisions.
+
+## Revisions after the code review
+
+- Dismissing a repeat rule with no weekdays or an invalid end restores the opening rule. A time zone combination with a negative duration likewise restores both original times.
+- Preserve the series location when a single occurrence replaced its legacy video URL. Omit unchanged links from saves so another client’s edit survives a rename. Send explicit removals and keep pending links through a failed save and retry.
+- Show a distinct manual link alongside the provider conference on read-only events. Keep the manual editor mounted while the link is empty so the user can replace it.
+- Use one description codec in core. Respect the combined notes and URL budget, explain how to shorten it in both locales, and require a separate final paragraph to distinguish exported links from lines of ordinary notes.
+- Restore focus after a title save only while the user still has that title active. Hold the layout of Add guests and Add notes while typing so the input stays in place.
+
+Local brand assets come from [Google Meet on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Google_Meet_icon_(2020).svg), [Zoom on SVGL](https://svgl.app/library/zoom.svg) and [Microsoft Teams on SVGL](https://svgl.app/library/microsoft-teams.svg). Displaying them makes no network requests.

@@ -20,7 +20,9 @@ export function EventDetails({ event, draft, simulated, headingId }: {
 }) {
   const { date, time, scheduled } = eventWhen(draft);
   const location = meetingLink(event.location);
-  const link = meetingLink(event.meetLink) ?? meetingLink(event.meetingUrl) ?? (location?.provider ? location : null);
+  const native = meetingLink(event.meetLink);
+  const manual = meetingLink(event.meetingUrl);
+  const link = native ?? manual ?? (location?.provider ? location : null);
   const alerts = [...event.alerts.map(alertLabel), ...(event.emailAlerts ?? []).map((m) => t("calendar.alert.email") + " · " + alertLabel(m))];
   const status = [!event.busy && t("calendar.field.free"), event.visibility && event.visibility !== "default" && t(`calendar.visibility.${event.visibility}`)].filter(Boolean);
   return <>
@@ -33,6 +35,7 @@ export function EventDetails({ event, draft, simulated, headingId }: {
     {event.rrule && <Row icon={Repeat} label={t("calendar.field.repeat")}>{repeatSummary(draft, event.rrule)}</Row>}
     {event.location && (!link || link.href !== location?.href) && <Row icon={Pin} label={t("calendar.field.location")}>{event.location}</Row>}
     {link && <Meeting link={link} simulated={simulated && !!event.meetLink} />}
+    {manual && manual.href !== link?.href && <Meeting link={manual} />}
     {event.organizer && <Row icon={UserRound} label={t("calendar.details.organizer")}>
       <span className="text-muted-foreground">{t("calendar.details.organizer")} · </span>{event.organizer}
     </Row>}

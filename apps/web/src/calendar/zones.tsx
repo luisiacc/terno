@@ -18,6 +18,7 @@ export function zoneSummary({ start, end }: CalendarEventDraft) {
 }
 
 export function ZoneEditor({ draft, writable, stage }: { draft: CalendarEventDraft; writable: boolean; stage: (patch: Partial<CalendarEventDraft>) => void }) {
+  const [original] = useState({ start: draft.start, end: draft.end });
   const [start, setStart] = useState(draft.start);
   const [end, setEnd] = useState(draft.end);
   const [different, setDifferent] = useState(zoneOf(start) !== zoneOf(end));
@@ -25,7 +26,7 @@ export function ZoneEditor({ draft, writable, stage }: { draft: CalendarEventDra
   const change = (start: CalendarTime, end: CalendarTime) => {
     setStart(start);
     setEnd(end);
-    if (elapsed(start, end, device) >= 0) stage({ start, end });
+    stage(elapsed(start, end, device) >= 0 ? { start, end } : original);
   };
   const zones = useMemo(() => [...new Set([zoneOf(draft.start), zoneOf(draft.end), device, "UTC", ...Intl.supportedValuesOf("timeZone")])], [draft]);
   return <>

@@ -11,7 +11,7 @@
 //   again as its occurrences on the next read (graph-sync.ts).
 // Outlook's answer to a write is written back as a read would write it.
 
-import { descriptionOf } from "./meeting";
+import { calendarDescription } from "@terno/core";
 import type { RemoteAnswer } from "./remote";
 import { graphMyAnswer, eventToGraph, recurrenceToGraph, type GraphEvent } from "@terno/calendar/graph";
 import type { CalendarRecord, EventRecord } from "@terno/store";
@@ -77,7 +77,7 @@ function bodyOf(row: EventRecord, cal: CalendarRecord, made: boolean, there: Gra
     if (row.allDay && typeof own === "string" && own && full.start && full.end) Object.assign(body, { start: { ...full.start, timeZone: own }, end: { ...full.end, timeZone: own } });
   }
   if (changed("busy", row.busy)) body.showAs = full.showAs;
-  const notes = descriptionOf(row.detail);
+  const notes = calendarDescription(row.detail);
   const read = row.detail.graphNotes;
   if (made || read === undefined || String(read ?? "").trim() !== (notes ?? "").trim()) body.body = { contentType: "text", content: notes ?? "" };
   const alerts = row.detail.graphAlerts;

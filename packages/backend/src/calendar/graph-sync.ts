@@ -14,7 +14,7 @@
 // here one at a time (graph-push.ts sends them). A family with a change of its own waiting to be sent is left as it is
 // (the delta link isn't moved past it), as Google's sync does.
 
-import { descriptionOf } from "./meeting";
+import { calendarDescription } from "@terno/core";
 import { calendarFromGraph, eventFromGraph, graphMyAnswer, type GraphCalendarEntry, type GraphEvent } from "@terno/calendar/graph";
 import type { CalendarEvent } from "@terno/calendar/model";
 import { MICROSOFT_CALENDAR_SCOPES } from "@terno/mail/portable";
@@ -155,7 +155,7 @@ function inputOf(e: CalendarEvent, g: GraphEvent, cal: CalendarRecord, stored: r
 /** The fields of a row Terno sends Outlook, as read from it (the baselines a later change is compared with). */
 function graphReadOf(input: EventInput | null): Record<string, unknown> {
   return {
-    graphNotes: descriptionOf(input?.detail ?? {}),
+    graphNotes: calendarDescription(input?.detail ?? {}),
     graphAlerts: input?.detail?.alerts ?? [],
     graphRead: input ? { title: input.title ?? "", location: input.location ?? null, busy: input.busy !== false, allDay: input.allDay === true, start: input.start, end: input.end } : undefined,
   };

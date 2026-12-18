@@ -141,10 +141,10 @@ const until = async (check: () => Promise<boolean>) => {
 describe("changing a connected Google calendar (plan 475 stage 2)", () => {
   it("an event made here is inserted under its own id, telling nobody; read back it's the same event, never two", async () => {
     const t = await setup();
-    const { event } = await t.client.call("calendar.save", { draft: t.draft() });
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ notes: "Agenda", meetingUrl: "https://zoom.us/j/123" }) });
     await until(async () => t.google.events.size === 1);
     const insert = t.google.writes()[0]!;
-    expect(insert).toMatchObject({ method: "POST", body: expect.objectContaining({ summary: "Design review" }) });
+    expect(insert).toMatchObject({ method: "POST", body: expect.objectContaining({ summary: "Design review", description: "Agenda\n\nMeeting link: https://zoom.us/j/123" }) });
     expect(insert.query.get("sendUpdates")).toBe("none");
     expect(insert.body).not.toHaveProperty("iCalUID");
     await t.sync();
@@ -153,6 +153,7 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
     const row = (await t.backend.store.calendar.event(event.id))!;
     expect(row).toMatchObject({ remoteId: insert.body!.id, uid: `${insert.body!.id}@google.com` });
     expect(t.google.writes()).toHaveLength(1);
+    expect(await t.client.call("calendar.event", { id: event.id })).toMatchObject({ meetingUrl: "https://zoom.us/j/123", notes: "Agenda" });
   });
 
   it("an insert whose answer was lost is found under its id on the retry, not made twice, and an edit made there since stays (Astra's verification #3)", async () => {

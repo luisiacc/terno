@@ -188,16 +188,17 @@ describe("changing a connected Outlook calendar (plan 475 stage 3)", () => {
   it("an event made here is created under its own transaction id, telling nobody; read back it's the same event, never two", async () => {
     const t = await setup();
     expect((await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph")).toMatchObject({ writable: true });
-    const { event } = await t.client.call("calendar.save", { draft: t.draft({ notes: "Bring the numbers", alerts: [15] }) });
+    const { event } = await t.client.call("calendar.save", { draft: t.draft({ notes: "Bring the numbers", meetingUrl: "https://zoom.us/j/123", alerts: [15] }) });
     await until(async () => t.graph.events.size === 1);
     const create = t.graph.writes()[0]!;
-    expect(create).toMatchObject({ method: "POST", path: "/me/calendars/def/events", body: expect.objectContaining({ subject: "Design review", transactionId: expect.any(String), body: { contentType: "text", content: "Bring the numbers" }, isReminderOn: true, reminderMinutesBeforeStart: 15 }) });
+    expect(create).toMatchObject({ method: "POST", path: "/me/calendars/def/events", body: expect.objectContaining({ subject: "Design review", transactionId: expect.any(String), body: { contentType: "text", content: "Bring the numbers\n\nMeeting link: https://zoom.us/j/123" }, isReminderOn: true, reminderMinutesBeforeStart: 15 }) });
     expect(create.body).not.toHaveProperty("attendees");
     await t.sync();
     await t.sync();
     expect(await t.titles()).toEqual(["Design review"]);
     expect(await t.backend.store.calendar.event(event.id)).toMatchObject({ remoteId: "ev1", uid: "uid-ev1" });
     expect(t.graph.writes()).toHaveLength(1);
+    expect(await t.client.call("calendar.event", { id: event.id })).toMatchObject({ meetingUrl: "https://zoom.us/j/123", notes: "Bring the numbers" });
   });
 
   it("a create whose answer was lost is found by its transaction id on the retry, never made twice; an edit made in Outlook since stays", async () => {
