@@ -54,6 +54,25 @@ async function setup(o: { kinds?: ("imap" | "gmail")[]; on?: boolean; clock?: { 
 const madrid = (local: string) => Date.parse(`${local}:00+01:00`); // winter: UTC+1
 
 describe("Calendar on and off (plan 475)", () => {
+  it("shows a hidden calendar alone in one refresh, scoped to the listed IDs", async () => {
+    const t = await setup({ kinds: ["imap", "imap", "imap"] });
+    const read = () => t.client.call("calendar.state", {});
+    const [a, b] = (await read()).calendars;
+    const ids = [a!.id, b!.id];
+    await t.client.call("calendar.updateCalendar", { id: b!.id, visible: false, color: "cobalt" });
+    const before = await read();
+    await t.client.call("calendar.setVisibility", { ids, only: b!.id });
+    const after = await read();
+    expect(after.revision).toBe(before.revision + 1);
+    expect(after.calendars.map((c) => c.visible)).toEqual([false, true, true]);
+    expect(after.calendars[1]!.color).toBe("cobalt");
+    expect(after.calendars.every((c) => !c.sharing)).toBe(true);
+    await expect(t.client.call("calendar.setVisibility", { ids, only: 9999 })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await read()).toEqual(after);
+    await t.client.call("calendar.setVisibility", { ids, only: null });
+    expect((await read()).calendars.map((c) => c.visible)).toEqual([true, true, true]);
+  });
+
   it("is off until turned on: nothing to read, nothing made, and an agent finds it off too", async () => {
     const t = await setup({ on: false });
     expect(await t.client.call("calendar.state", {})).toMatchObject({ enabled: false, calendars: [] });

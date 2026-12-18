@@ -31,7 +31,7 @@ async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: str
     tokens.push(String(req.headers.authorization));
     prefer.push(String(req.headers.prefer));
     res.setHeader("content-type", "application/json");
-    if (url.pathname === "/v1.0/me/calendars") return void res.end(JSON.stringify({ value: [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, owner: { address: "sam@outlook.com" } }] }));
+    if (url.pathname === "/v1.0/me/calendars") return void res.end(JSON.stringify({ value: [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, canShare: true, owner: { address: "sam@outlook.com" } }] }));
     if (url.pathname === "/v1.0/me/calendarView/delta") return void res.end(JSON.stringify({ value: [{ id: "e1", iCalUId: "e1-uid", changeKey: "ck", type: "singleInstance", subject: "Standup", start: { dateTime: "2027-02-01T09:00:00.0000000", timeZone: "UTC" }, end: { dateTime: "2027-02-01T09:15:00.0000000", timeZone: "UTC" }, originalStartTimeZone: "UTC" }], "@odata.deltaLink": `${root}/me/calendarView/delta?$deltatoken=d1` }));
     res.statusCode = 404;
     res.end("{}");
@@ -82,7 +82,7 @@ describe("connecting an Outlook calendar (plan 475 stage 3)", () => {
     expect(state.connections).toEqual([expect.objectContaining({ accountId: t.account.id, provider: "outlook", grant: "granted" })]);
     expect(new TextDecoder().decode(await t.secret())).toContain("with-calendar");
     await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "graph"));
-    expect((await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph")).toMatchObject({ accountId: t.account.id, name: "Calendar", primary: true, writable: true });
+    expect((await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph")).toMatchObject({ accountId: t.account.id, name: "Calendar", primary: true, writable: true, sharing: { provider: "outlook" } });
     const range = () => t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) });
     await until(async () => (await range()).length > 0);
     expect((await range()).map((i) => i.title)).toEqual(["Standup"]);

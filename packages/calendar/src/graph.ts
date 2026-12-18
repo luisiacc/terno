@@ -478,6 +478,7 @@ export interface GraphCalendarEntry {
   name?: string;
   isDefaultCalendar?: boolean;
   canEdit?: boolean;
+  canShare?: boolean;
   owner?: { name?: string; address?: string };
   [field: string]: unknown;
 }

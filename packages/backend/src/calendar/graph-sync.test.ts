@@ -93,6 +93,13 @@ describe("Outlook calendars, mirrored (plan 475 stage 3)", () => {
     ]);
     await syncGraphCalendars(t.host, t.account, "sam@outlook.com", { ...g.api, calendars: async () => ({ items: [DEFAULT], next: "more", delta: null }) });
     expect(await t.calendars()).toHaveLength(2);
+    g.lists([{ ...DEFAULT, canShare: true }, { ...TEAM, canShare: true }]);
+    await syncGraphCalendars(t.host, t.account, "sam@outlook.com", g.api);
+    expect((await t.cal()).sync.canShare).toBe(true);
+    expect((await t.cal("team")).sync.canShare).toBeFalsy();
+    g.lists([DEFAULT]);
+    await syncGraphCalendars(t.host, t.account, "sam@outlook.com", g.api);
+    expect((await t.cal()).sync.canShare).toBeFalsy();
     g.lists([{ ...DEFAULT, name: "Mine" }]);
     expect(await syncGraphCalendars(t.host, t.account, "sam@outlook.com", g.api)).toBe(true);
     expect((await t.calendars()).map((c) => c.name)).toEqual(["Mine"]);
