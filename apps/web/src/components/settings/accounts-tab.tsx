@@ -1,6 +1,5 @@
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { senderConnection, nativeRef, senderEmail, senderChoices, isNativeRef } from "@terno/core";
-import { providerName, SenderSetup, RemoveSender } from "./native-sender";
+import { providerName, SenderSetup, SenderDetails } from "./native-sender";
 import { SentCopies } from "./sent-copies";
 import { AccountRoutes } from "./account-routes";
 import { RecipientReceipts } from "./recipient-receipts";
@@ -263,16 +262,9 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
               {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => run(email + mode, () => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } }))} />}
             </SettingsRow>
           ));
-          if (local) return <Collapsible key={email} className="border-b border-border last:border-b-0">
-            <CollapsibleTrigger className="rounded-md py-2" aria-label={t("smtpSender.manage", { email: local.email })} data-testid="smtp-address">
-              <span className="min-w-0 flex-1 text-sm wrap-anywhere">{local.email}</span>
-              <span className="text-xs text-muted-foreground">{t("smtpSender.manageAction")}</span>
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              {signatures}
-              <div className="flex justify-end pb-3 pt-1"><RemoveSender account={account} sender={local} /></div>
-            </CollapsiblePanel>
-          </Collapsible>;
+          if (local) return <SenderDetails key={email} account={account} sender={local} error={errors[email + "new"] ?? errors[email + "reply"]}>
+            {signatures}
+          </SenderDetails>;
           return <div key={email} role="group" aria-label={labelFor(email)}>
             <div className="pt-2 text-sm font-medium wrap-anywhere">{labelFor(email)}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</div>
             {signatures}

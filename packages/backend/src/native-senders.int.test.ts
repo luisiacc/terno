@@ -446,3 +446,18 @@ it("explains a rejected Cloudflare token for new and saved logins", async () => 
   refuse = true;
   await expect(startAlias(first.id)).rejects.toThrow(/Cloudflare.*token/);
 });
+
+it("reports invalidated verification instead of blaming a valid token when the provider aborts", async () => {
+  const running = deferred<void>(), finish = deferred<void>();
+  const { client, id } = await setup(undefined, async () => {
+    running.resolve();
+    await finish.promise;
+    throw new ProviderAuthError("revoked");
+  });
+  const requestId = crypto.randomUUID();
+  const pending = client.call("accounts.testSender", { id, requestId, email: input.email, name: "", preset: "cloudflare", password: input.password });
+  await running.promise;
+  try { await client.call("accounts.cancelSender", { id, challenge: requestId }); }
+  finally { finish.resolve(); }
+  await expect(pending).rejects.toThrow("This code expired");
+});

@@ -1,5 +1,6 @@
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { Check, Plus } from "@terno/ui/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { connectionMembers, sameSender, senderConnection, SMTP_PRESETS, validSenderAddress, type Account, type NativeSender, type SmtpPreset } from "@terno/core";
 import { serversFor, smtpImplicitTls } from "@terno/mail/mail-servers";
 import { t } from "@terno/i18n";
@@ -121,7 +122,9 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
     const server = serversFor(email)?.servers.smtp;
     if ((server?.host ?? "") !== host) setPassword("");
     setHost(server?.host ?? "");
-    changePort(server?.port ?? 465);
+    const suggestedPort = server?.port ?? 465;
+    setPort(suggestedPort);
+    setSecure(smtpImplicitTls(suggestedPort));
   }
   function changeEmail(value: string) {
     if (provider === "custom") {
@@ -230,7 +233,25 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
   </>;
 }
 
-export function RemoveSender({ account, sender }: { account: Account; sender: NativeSender }) {
+export function SenderDetails({ account, sender, error, children }: {
+  account: Account; sender: NativeSender; error?: string | null; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const errorId = useId();
+  return <Collapsible open={open} onOpenChange={setOpen} className="border-b border-border last:border-b-0">
+    <CollapsibleTrigger className="rounded-md py-2" aria-label={t("smtpSender.manage", { email: sender.email })} aria-describedby={!open && error ? errorId : undefined}>
+      <span className="min-w-0 flex-1 text-sm wrap-anywhere">{sender.email}</span>
+      <span className="text-xs text-muted-foreground">{t("smtpSender.manageAction")}</span>
+    </CollapsibleTrigger>
+    {!open && error && <p id={errorId} role="alert" className="pb-2 text-xs text-destructive-ink">{error}</p>}
+    <CollapsiblePanel role="group" aria-label={sender.email}>
+      {children}
+      <div className="flex justify-end pb-3 pt-1"><RemoveSender account={account} sender={sender} /></div>
+    </CollapsiblePanel>
+  </Collapsible>;
+}
+
+function RemoveSender({ account, sender }: { account: Account; sender: NativeSender }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

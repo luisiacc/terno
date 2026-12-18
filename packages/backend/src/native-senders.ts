@@ -133,7 +133,9 @@ export class NativeSenders {
       setup.delivered = true;
       return { challenge };
     } catch (error) {
+      const live = senderLive();
       clear();
+      if (!live) throw expired();
       if (error instanceof RpcError) throw error;
       if (error instanceof ProviderAuthError) {
         throw new RpcError("BAD_REQUEST", L(sender.preset === "cloudflare" ? "smtpSender.tokenRefused" : "smtpSender.auth"));

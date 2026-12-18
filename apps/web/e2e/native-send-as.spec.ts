@@ -1,3 +1,4 @@
+import { RpcError } from "@terno/core/rpc";
 import { nativeRef } from "@terno/core";
 import { join } from "node:path";
 import { addRecipients, axeBothModes, expect, focusList, freshStart, scenario, test } from "./fixtures";
@@ -17,6 +18,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
       await page.screenshot({ path: join(dir, name + "-" + colorScheme + ".png") });
     }
   };
+  await server.backend.server.invoke("signatures.save", { id: "g_smtpdesk", name: "Desk team", text: "Desk", html: "<div>Desk</div>", base: null }, { clientId: "setup", origin: "dev" });
   await freshStart(page);
   await scenario("confirm a new sending address", async () => {
     await page.keyboard.press("ControlOrMeta+Comma");
@@ -37,6 +39,13 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await picker.click();
     await page.getByRole("option", { name: "Custom SMTP" }).click();
     await expect(page.locator("#sending-host")).toHaveValue("smtp.gmail.com");
+    await picker.click();
+    await page.getByRole("option", { name: "SMTP2GO" }).click();
+    await address.fill("team@proton.me");
+    await picker.click();
+    await page.getByRole("option", { name: "Custom SMTP" }).click();
+    await expect(page.locator("#sending-host")).toHaveValue("127.0.0.1");
+    await expect(page.locator("#sending-connection")).toHaveText("STARTTLS");
     await address.fill(email);
     await page.locator("#sending-name").fill("Team");
     await page.locator("#sending-host").fill("smtp.example.test");
@@ -114,6 +123,26 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await row.press("Enter");
     await expect(page.getByTestId("alias-signature-new")).toHaveCount(1);
     await shots("manage");
+    const group = page.getByRole("group", { name: email, exact: true });
+    await expect(group.getByTestId("alias-signature-new")).toBeVisible();
+    const handlers = (server.backend.server as unknown as { handlers: Record<string, (...args: unknown[]) => Promise<unknown>> }).handlers;
+    const update = handlers["accounts.update"]!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let saving = false;
+    handlers["accounts.update"] = async () => { saving = true; await pending; throw new RpcError("BAD_REQUEST", "Signature save failed"); };
+    try {
+      await page.getByTestId("alias-signature-new").click();
+      await page.getByRole("option", { name: "Desk team", exact: true }).click();
+      await expect.poll(() => saving).toBe(true);
+      await row.click();
+    } finally {
+      release();
+      handlers["accounts.update"] = update;
+    }
+    await expect(row).toHaveAccessibleDescription("Signature save failed");
+    await row.click();
+    await expect(page.getByTestId("alias-signature-new")).toHaveText("None");
     await remove.click();
     const dialog = page.getByRole("dialog").filter({ hasText: "Your other addresses" }).last();
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
