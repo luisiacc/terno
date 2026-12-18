@@ -1,3 +1,4 @@
+import type { WatchPhone } from "./phone";
 import { formatHlc, toBase64Url } from "@terno/cloud-protocol";
 import { AGENT_METHODS } from "@terno/core";
 import { contract, type RpcError } from "@terno/core/rpc";
@@ -24,7 +25,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}) {
+async function paired(nMore: { watchPhone?: WatchPhone; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -146,6 +147,61 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     await until(() => pulls() > pulled, () => share.calls.slice(-5));
   });
 
+  it("starts native registration only after a Pro pull confirms a second member and stops at the last removal", async () => {
+    let away = false;
+    const off = vi.fn();
+    const watchPhone = vi.fn(() => off);
+    const { n, o, share } = await paired({ watchPhone, away: () => away });
+    await n.devices.records()!.settled();
+    expect(watchPhone).toHaveBeenCalledOnce();
+    expect(n.last().pushEligible).toBe(true);
+    const peer = share.devices.get(o.access.installId)!;
+    share.devices.delete(o.access.installId);
+    await n.devices.records()!.pull();
+    expect(n.last().pushEligible).toBe(false);
+    expect(n.devices.mailAccess()).toBeNull();
+    expect(off).toHaveBeenCalledOnce();
+    n.devices.stop();
+    const lone = n.again([memoryKind("act", null).adapter]);
+    away = true;
+    const count = share.calls.length;
+    expect(await lone.devices.pullDecisions(new AbortController().signal)).toBe("idle");
+    expect(await lone.devices.backgroundMailAccess()).toBeNull();
+    expect(share.calls).toHaveLength(count);
+    away = false;
+    await lone.devices.start();
+    await lone.devices.records()!.settled();
+    expect(watchPhone).toHaveBeenCalledOnce();
+    share.devices.set(o.access.installId, peer);
+    await lone.devices.records()!.pull();
+    expect(watchPhone).toHaveBeenCalledTimes(2);
+    away = true;
+    n.access.pro = false;
+    expect(await lone.devices.backgroundMailAccess()).toBeNull();
+    away = false;
+    await lone.devices.proChanged();
+    expect(off).toHaveBeenCalledTimes(2);
+    expect(lone.last().pushEligible).toBe(false);
+  });
+
+  it("stops a background pull after server eligibility loss even with a cached Pro session", async () => {
+    let away = false;
+    const { n, share } = await paired({ away: () => away });
+    await n.devices.records()!.settled();
+    n.devices.stop();
+    const cold = n.again([memoryKind("act", null).adapter]);
+    away = true;
+    let calls = 0;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId) return;
+      calls++;
+      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, pushEligible: false, records: [], cursors: [], homes: [], more: true });
+    };
+    for (let i = 0; i < 2; i++) expect(await cold.devices.pullDecisions(new AbortController().signal)).toBe("idle");
+    expect(await cold.devices.backgroundMailAccess()).toBeNull();
+    expect(calls).toBe(1);
+  });
+
   it("caps a decision grant at four pages and stops on abort without opening a socket", async () => {
     let away = false;
     const { share, n } = await paired({ away: () => away });
@@ -158,7 +214,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     share.before = (route, _, install) => {
       if (route !== "records/pull" || install !== n.access.installId) return;
       if (++pages === 5) stop.abort();
-      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, records: [], cursors: [], homes: [], more: true });
+      return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, pushEligible: true, records: [], cursors: [], homes: [], more: true });
     };
     expect(await phone.devices.pullDecisions(stop.signal)).toBe("idle");
     expect(pages).toBe(4);

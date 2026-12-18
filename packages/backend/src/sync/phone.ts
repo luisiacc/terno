@@ -1,4 +1,5 @@
 import { PHONE_PATH, phoneResponse, type PhoneTarget } from "@terno/cloud-protocol";
+import type { SyncRecordsStore } from "@terno/store";
 import type { ShareAccess } from "../cloud/pro";
 
 /** A token can rotate without a relaunch. The native host registers only while the person has sync on. */
@@ -11,9 +12,19 @@ export class PhoneRegistration {
   private sent: { session: string; target: PhoneTarget | null; epoch: number; at: number } | null = null;
   private wanted: { access: ShareAccess; epoch: number; enabled: boolean } | null = null;
   private pending = false;
+  private generation = 0;
+  private submitted = false;
   private readonly stop = new AbortController();
 
-  constructor(private readonly watch: WatchPhone, private readonly now: () => number, private readonly changed?: () => void) {}
+  constructor(
+    private readonly watch: WatchPhone, private readonly now: () => number, private readonly changed?: (force?: boolean) => void,
+    private readonly state?: SyncRecordsStore["state"],
+  ) {}
+
+  invalidate() {
+    this.generation++;
+    this.sent = null;
+  }
 
   get registered() {
     return !!this.wanted?.enabled && !!this.sent?.target && this.sent.session === this.wanted.access.session && this.sent.epoch === this.wanted.epoch;
@@ -42,17 +53,32 @@ export class PhoneRegistration {
     const { access, epoch, enabled } = wanted;
     const target = enabled ? this.target : null;
     if (enabled && !target) return;
-    const { client, session } = access;
+    const { client, session, accountId, installId } = access;
     const sent = this.sent;
     if (sent?.session === session && sent.epoch === epoch && sent.target?.token === target?.token &&
         sent.target?.sandbox === target?.sandbox && this.now() - sent.at < 86_400_000) return;
     this.pending = true;
     this.sent = null;
-    void client.post(PHONE_PATH, { epoch, target }, phoneResponse, { session }, this.stop.signal).then((result) => {
-      if (result.registered === !!target) this.sent = { session, target, epoch, at: this.now() };
-    }, () => {}).finally(() => {
+    const generation = this.generation;
+    const key = `phone:${epoch}:${installId}`;
+    const submit = async () => {
+      // Leave a marker before registering so an offline opt-out survives a restart.
+      if (target) {
+        if (this.state) await this.state.set(accountId, [{ k: key, v: "1" }]);
+        if (generation !== this.generation || this.target !== target || this.wanted?.access.session !== session || this.wanted.epoch !== epoch) return;
+        this.submitted = true;
+      } else if (!this.submitted && !await this.state?.get(accountId, key)) return;
+      const result = await client.post(PHONE_PATH, { epoch, target }, phoneResponse, { session }, this.stop.signal);
+      if (result.registered !== !!target) return;
+      if (!target) {
+        this.submitted = false;
+        await this.state?.set(accountId, [{ k: key, v: null }]);
+      }
+      if (generation === this.generation) this.sent = { session, target, epoch, at: this.now() };
+    };
+    void submit().catch(() => {}).finally(() => {
       this.pending = false;
-      this.changed?.();
+      this.changed?.(!!this.sent?.target);
       // A failed submission waits for the next foreground or network event.
       if (wanted !== this.wanted || target !== this.target) this.send();
     });

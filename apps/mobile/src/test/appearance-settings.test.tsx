@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   calls: [] as string[],
   siteIcons: true,
   paired: true,
+  pushEligible: true,
 }));
 
 vi.mock("react-native", () => ({ Linking: { openSettings: async () => {} }, Platform: { OS: "ios", Version: "18.0" }, ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s }, View: "View" }));
@@ -33,7 +34,7 @@ vi.mock("../lib/boot", () => ({
 }));
 vi.mock("../lib/settings", () => ({ languageName: () => "English", perAppLanguage: () => true }));
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: "mail" }) }));
-vi.mock("../lib/pro", () => ({ useDevicesState: () => ({ state: { status: h.paired ? "paired" : "unavailable", switches: { syncSettings: true } } }) }));
+vi.mock("../lib/pro", () => ({ useDevicesState: () => ({ state: { status: h.paired ? "paired" : "unavailable", switches: { syncSettings: true }, pushEligible: h.pushEligible } }) }));
 vi.mock("../lib/notify-permission", () => ({ useNotifyPermission: () => ({ permission: "granted", request: async () => "granted" }) }));
 vi.mock("../ui/grouped", () => ({ Row: "Row", Section: "Section" }));
 vi.mock("../ui/kit", () => ({ Loading: "Loading" }));
@@ -60,6 +61,10 @@ it("keeps mail push separate from visible notifications and shows provider discl
   expect(toggle.on).toBe(false);
   toggle.onChange(true);
   expect(h.saved.pop()).toEqual({ phoneMailPush: true });
+  h.pushEligible = false;
+  const alone = [...elements((section.type as (p: object) => ReactNode)(section.props))].find((e) => e.props.label === t("mobile.settings.mailPush"))!;
+  expect(alone.props.accessory).toMatchObject({ disabled: true });
+  h.pushEligible = true;
   h.paired = false;
   const locked = [...elements((section.type as (p: object) => ReactNode)(section.props))].find((e) => e.props.label === t("mobile.settings.mailPush"))!;
   expect(locked.props.accessory).toMatchObject({ disabled: true });

@@ -88,7 +88,7 @@ function Notifications({ settings: s, lead, permission, request, change }: {
   change: (patch: SettingsChange) => void;
 }) {
   const { state } = useDevicesState();
-  const paired = state?.status === "paired" && state.switches.syncSettings;
+  const paired = state?.status === "paired" && state.switches.syncSettings && state.pushEligible;
   const denied = permission === "denied";
   const allowed = permission === "granted" || permission === "provisional";
   const on = s.notifications && allowed;

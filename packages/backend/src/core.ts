@@ -1677,8 +1677,7 @@ export class BackendCore {
   async mailHint(signal: AbortSignal): Promise<MailHint | null> {
     if (!this.options.watchPhone || !this.front.away || this.stopped) return null;
     return resolveMailHint(this.store, async () => {
-      await this.devices.prepareDecisions();
-      return this.front.away && !this.stopped ? this.devices.mailAccess() : null;
+      return this.front.away && !this.stopped ? this.devices.backgroundMailAccess() : null;
     }, signal);
   }
 
@@ -1696,7 +1695,7 @@ export class BackendCore {
     await within(this.scheduled.refresh().catch(() => undefined), drainFrom, signal);
     this.kickWorker();
     const passes: Promise<void>[] = [];
-    const link = this.mailWatches && this.devices.mailAccess();
+    const link = this.mailWatches && this.front.away && this.connectivity.online && await this.devices.backgroundMailAccess();
     if (link && this.mailWatches && this.front.away && this.connectivity.online && drainFrom > performance.now()) {
       const deadline = AbortSignal.timeout(Math.max(1, Math.floor(drainFrom - performance.now())));
       passes.push(this.mailWatches.behind(link, signal ? AbortSignal.any([signal, deadline]) : deadline, o.hint?.renew).catch(() => {}));

@@ -202,7 +202,7 @@ export class DevicesService {
   private deferred = { proChanged: false, wake: false, knock: false };
 
   constructor(private readonly host: DevicesHost) {
-    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.phoneChanged);
+    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.phoneChanged, host.store.syncRecords.state);
     this.keyring = new ShareKeyring(host.secrets, host.store, {
       ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}),
       log: (level, message, extra) => host.log(level, message, extra),
@@ -251,7 +251,7 @@ export class DevicesService {
   /** the records engine while this Mac syncs (plans 348 and 321 ask it for their changes); null otherwise */
   mailAccess(registered = false) {
     const engine = this.records();
-    if (!engine || !this.access?.pro || (registered && !this.phone?.registered)) return null;
+    if (!engine?.pushEligible || !this.access?.pro || this.status !== "paired" || (registered && !this.phone?.registered)) return null;
     return { engine, access: this.access };
   }
 
@@ -430,7 +430,8 @@ export class DevicesService {
     const access = this.access;
     const open = this.host.recordsSocket;
     const epoch = this.local.epoch;
-    if (!this.stopped && this.status !== "unavailable") this.phone?.update(access, epoch, !!engine && this.status === "paired" && !!access?.pro,
+    if (!this.stopped && this.status !== "unavailable") this.phone?.update(
+      engine && !engine.pushConfirmed ? null : access, epoch, !!engine?.pushEligible && this.status === "paired" && !!access?.pro,
       !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.());
     if (this.stopped || !open || !engine || epoch === null || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
     if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
@@ -704,6 +705,7 @@ export class DevicesService {
       self: { installId: self, name: this.host.deviceName() },
       devices,
       switches: this.local.switches,
+      pushEligible: !!this.mailAccess(),
       // another device's code, past its pairing's end, isn't shown
       pairing: !this.pairing || (this.pairing.shared && this.pairing.until !== null && this.pairing.until <= this.serverNow()) ? null : { ...this.pairing, until: this.pairing.until !== null ? this.localTime(this.pairing.until) : null, ...(this.pairing.asked !== undefined ? { asked: this.localTime(this.pairing.asked) } : {}) },
       stepUpUntil: this.stepUp() ? this.localTime(this.stepUpUntil!) : null,
@@ -769,6 +771,12 @@ export class DevicesService {
       homes: (homes) => this.host.homes?.(homes),
       deviceSeen: (installId, value) => this.deviceSeen(installId, value),
       renewMail: () => this.host.phoneChanged?.(true),
+      pushChanged: () => {
+        if (this.engine !== engine || this.stopped) return;
+        this.phone?.invalidate();
+        this.updateListener();
+        this.publish();
+      },
       pulled: () => {
         this.members = null;
         this.membersGen++;
@@ -809,11 +817,16 @@ export class DevicesService {
     return { engine, access };
   }
 
+  async backgroundMailAccess() {
+    const link = await this.serial(() => this.decisionEngine());
+    return link && await link.engine.canWake() && this.behind() ? link : null;
+  }
+
   pullDecisions(signal: AbortSignal): Promise<DecisionResult> {
     return this.serial(async () => {
       if (signal.aborted) return "idle";
       const ready = await this.decisionEngine();
-      if (!ready || signal.aborted || !this.behind()) return "idle";
+      if (!ready || !await ready.engine.canWake() || signal.aborted || !this.behind()) return "idle";
       const t = new ShareTransport(ready.access, this.time, () => {}, () => this.host.now());
       return ready.engine.pullDecisions(t, signal);
     });

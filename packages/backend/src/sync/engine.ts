@@ -215,6 +215,7 @@ export interface EngineHost {
   /** a pull and what follows it (a first join) finished: what Devices shows may have changed */
   pulled?(): void;
   renewMail?(): void;
+  pushChanged?(): void;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -616,7 +617,12 @@ export class RecordsEngine implements SendsLink {
         if (stopped.aborted || !this.host.away?.()) return interrupted();
         const cursors = order.map((holds) => ({ holds, after: after(holds) }));
         const result = await t.call("records/pull", { kinds, cursors }, recordsPullResponse, { signal: stopped });
-        if (!result.ok || stopped.aborted || result.value.epoch !== this.host.epoch) return interrupted();
+        if (!result.ok || stopped.aborted || result.value.epoch !== this.host.epoch) {
+          if (!stopped.aborted && (result.ok || isTerminal(result.failure))) await this.updatePush(null);
+          return interrupted();
+        }
+        await this.updatePush(result.value);
+        if (!this.pushEligible) return updated ? "updated" : "idle";
         const value = result.value;
         if (value.records.some((r) => !kinds.includes(r.kind) || !named.has(r.holds))) return interrupted();
         const progress = value.cursors.filter((c) => named.has(c.holds) && c.after > after(c.holds));
@@ -710,13 +716,34 @@ export class RecordsEngine implements SendsLink {
     if (seq > this.pulledSeq) void this.pull();
   }
 
+  /** A foreground start needs a fresh answer. Only a background wake can use a previous confirmation. */
+  private pushRevision: number | null | undefined;
+  get pushEligible() { return this.pushRevision != null; }
+  get pushConfirmed() { return this.pushRevision !== undefined; }
+  private get pushKey() { return `push:${this.host.epoch}:${this.host.installId}`; }
+
+  async canWake() {
+    await this.load();
+    return !this.halted && (this.pushConfirmed ? this.pushEligible : this.state.has(this.pushKey));
+  }
+
+  private async updatePush(page: RecordsPullResponse | null) {
+    const revision = page?.pushEligible && page.epoch === this.host.epoch ? page.devicesRev ?? 0 : null;
+    if (this.halted || this.pushRevision === revision) return;
+    const was = this.pushRevision;
+    this.pushRevision = revision;
+    if (this.state.has(this.pushKey) !== this.pushEligible)
+      await this.writeState([{ k: this.pushKey, v: this.pushEligible ? "1" : null }]);
+    if (was !== undefined || this.pushEligible) this.host.pushChanged?.();
+  }
+
   readonly identity = Symbol();
   private lastRenewal = 0;
   private listening = new Set<string>();
   private interestUntil = 0;
 
   requestedMail(account: MailAccountRef) {
-    return this.host.now() < this.interestUntil && this.listening.has(this.mailHandle(account));
+    return !this.halted && this.pushEligible && this.host.now() < this.interestUntil && this.listening.has(this.mailHandle(account));
   }
 
   mailHandle(account: MailAccountRef): string {
@@ -787,6 +814,7 @@ export class RecordsEngine implements SendsLink {
         return null;
       }
       const page = res.value;
+      await this.updatePush(page);
       if (page.renewMail && page.renewMail > this.lastRenewal) {
         this.lastRenewal = page.renewMail;
         this.host.renewMail?.();

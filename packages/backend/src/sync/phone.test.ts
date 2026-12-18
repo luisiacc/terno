@@ -34,3 +34,31 @@ it("registers on a paired phone, serializes rotation, and reconciles an offline 
   expect(post.mock.calls.at(-1)?.[1]).toEqual({ epoch: 1, target: null });
   phone.close();
 });
+
+it("a never-eligible phone makes no Apple calls or withdrawal requests", async () => {
+  const a = access(new FakeShare(), "inst_aaaaaaaa");
+  const post = vi.spyOn(a.client, "post");
+  const watch = vi.fn(() => () => {});
+  const phone = new PhoneRegistration(watch, Date.now);
+  phone.update(a, 1, false, true);
+  phone.update({ ...a, pro: false }, 1, false, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(post).not.toHaveBeenCalled();
+  expect(watch).not.toHaveBeenCalled();
+  phone.close();
+});
+
+it("re-registers after a missed peer replacement even during the normal cache window", async () => {
+  const a = access(new FakeShare(), "inst_aaaaaaaa");
+  const post = vi.spyOn(a.client, "post").mockResolvedValue({ registered: true, delivered: false });
+  const phone = new PhoneRegistration((tell) => {
+    tell({ sandbox: true, token: "ab".repeat(32) });
+    return () => {};
+  }, Date.now);
+  phone.update(a, 1, true, true);
+  await vi.waitFor(() => expect(phone.registered).toBe(true));
+  phone.invalidate();
+  phone.update(a, 1, true, true);
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  phone.close();
+});
