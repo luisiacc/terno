@@ -1141,7 +1141,7 @@ export interface MailStore {
      * name and color in their columns; sender name, signature and sync window in the provider config, in one unit. `sync`
      * (plan 348): the records layer's write for it, in the same unit, when the account is there
      */
-    changeSender(id: number, change: { sender: import("@terno/core").NativeSender; sealed: Uint8Array } | { remove: string }): Promise<void>;
+    changeSender(id: number, change: import("./sender").SenderChange): Promise<void>;
     update(id: number, patch: AccountPatch, sync?: SyncChange | null): Promise<Account | null>;
     /** plan 169: positions in the given order, in one unit; accounts it leaves out keep their order after those */
     reorder(ids: readonly number[]): Promise<Account[]>;

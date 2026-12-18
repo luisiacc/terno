@@ -642,8 +642,25 @@ export type UserActionKind = "archive" | "trash" | "spam" | "star" | "reply" | "
 
 export type OpState = "queued" | "running" | "succeeded" | "failed" | "unknown";
 
+export const SMTP_PRESETS = {
+  smtp2go: { host: "mail.smtp2go.com", port: 465, secure: true },
+  cloudflare: { host: "smtp.mx.cloudflare.net", port: 465, secure: true, user: "api_token" },
+} as const;
+export type SmtpPreset = keyof typeof SMTP_PRESETS;
+
 /** A sender choice travels as one value through autosave, holds and schedules. A colon cannot occur in our email grammar. */
-export interface NativeSender extends Address { id: string }
+export interface NativeSender extends Address {
+  id: string;
+  /** The first sender owns the key name even after its address is removed. */
+  connectionId?: string;
+  preset?: SmtpPreset;
+}
+export const senderConnection = (s: NativeSender) => s.connectionId ?? s.id;
+export function connectionMembers(account: Pick<Account, "nativeSenders">, connectionId: string) {
+  return (account.nativeSenders ?? []).filter((s) => senderConnection(s) === connectionId);
+}
+export const sameNativeSender = (a: NativeSender, b: NativeSender) =>
+  a.id === b.id && a.email === b.email && a.name === b.name && senderConnection(a) === senderConnection(b) && a.preset === b.preset;
 export const nativeRef = (s: NativeSender) => "smtp:" + s.id + ":" + s.email;
 export const isNativeRef = (ref?: string | null): boolean => !!ref?.startsWith("smtp:");
 export const senderEmail = (ref: string): string => isNativeRef(ref) ? ref.slice(ref.indexOf(":", 5) + 1) : ref;
@@ -662,9 +679,20 @@ export function nativePrefs(json: unknown): Pick<Account, "nativeSenders"> {
     const list: NativeSender[] = JSON.parse(json);
     if (!Array.isArray(list) || !list.length || list.length > MAX_NATIVE_SENDERS ||
       list.some((s) => !s || typeof s.id !== "string" || !senderId.test(s.id) || !validSenderAddress(s.email) ||
+        (s.connectionId !== undefined && (typeof s.connectionId !== "string" || !senderId.test(s.connectionId))) ||
+        (s.preset !== undefined && (typeof s.preset !== "string" || !Object.hasOwn(SMTP_PRESETS, s.preset))) ||
         typeof s.name !== "string" || s.name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(s.name)) ||
       new Set(list.map((s) => s.id)).size !== list.length || new Set(list.map((s) => s.email.toLowerCase())).size !== list.length) return {};
-    return { nativeSenders: list.map(({ email, name, id }) => ({ email, name, id })) };
+    const providers = new Map<string, SmtpPreset | undefined>();
+    for (const sender of list) {
+      const key = senderConnection(sender);
+      if (providers.has(key) && providers.get(key) !== sender.preset) return {};
+      providers.set(key, sender.preset);
+    }
+    if (list.some((s) => providers.has(s.id) && senderConnection(s) !== s.id)) return {};
+    return { nativeSenders: list.map(({ email, name, id, connectionId, preset }) => ({
+      email, name, id, ...(connectionId && { connectionId }), ...(preset && { preset }),
+    })) };
   } catch { return {}; }
 }
 

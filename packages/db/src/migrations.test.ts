@@ -1395,3 +1395,11 @@ it("migration v105 leaves existing accounts without native senders", () => {
   migrate(db);
   expect(db.all("SELECT * FROM accounts")).toEqual(accounts.map((a) => ({ ...a, native_senders: null })));
 });
+
+it("migration v106 preserves existing single-address SMTP records byte for byte", () => {
+  const { db } = legacyMail(105, { threads: 2, seed: 12 });
+  const saved = JSON.stringify([{ id: crypto.randomUUID(), name: "Desk", email: "desk@example.test" }]);
+  db.run("UPDATE accounts SET native_senders = ?", saved);
+  migrate(db);
+  expect(db.get("SELECT native_senders FROM accounts LIMIT 1")).toEqual({ native_senders: saved });
+});

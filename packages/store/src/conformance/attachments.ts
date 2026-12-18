@@ -1,3 +1,4 @@
+import { senderSecret } from "../sender";
 import { afterEach, describe, expect, it } from "vitest";
 import { encodeText, ATTACHMENT_ACCOUNT_BYTES, ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, bytesBase64, type AttachmentRef } from "@terno/core";
 import type { MailStore } from "../mail-store";
@@ -106,6 +107,30 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
       await expect(create(259200001)).resolves.toMatchObject({ size: 0 });
       await expect(store.attachments.info(a!, ref.assetId)).rejects.toThrow();
     });
+    it("changes shared SMTP membership and credentials together, including after the first address leaves", async () => {
+      const [a] = await fresh();
+      const id = a!;
+      const first = { id: crypto.randomUUID(), email: "team@brand.test", name: "Team", preset: "smtp2go" as const };
+      const second = { ...first, id: crypto.randomUUID(), connectionId: first.id, email: "desk@brand.test" };
+      const key = senderSecret(id, first.id);
+      const blob = new Uint8Array([1]);
+      const sealed = new Uint8Array([2]);
+      const expected = { members: [first], blob };
+      const change = { sender: second, sealed, expected };
+      await store.accounts.changeSender(id, { sender: first, sealed: blob });
+      await expect(store.accounts.changeSender(id, { ...change, expected: { members: [first], blob: sealed } })).rejects.toMatchObject({ code: "STALE" });
+      expect(await store.secrets.get(key)).toEqual(blob);
+      await store.accounts.changeSender(id, change);
+      await expect(store.accounts.changeSender(id, { remove: first.id, expected })).rejects.toMatchObject({ code: "STALE" });
+      expect(await store.secrets.get(key)).toEqual(sealed);
+      expect((await store.accounts.get(id))!.nativeSenders).toEqual([first, second]);
+      await store.accounts.changeSender(id, { remove: first.id, sealed: blob, expected: { members: [first, second], blob: sealed } });
+      expect((await store.accounts.get(id))!.nativeSenders).toEqual([second]);
+      expect(await store.secrets.get(key)).toEqual(blob);
+      await store.accounts.changeSender(id, { remove: second.id });
+      expect(await store.secrets.get(key)).toBeNull();
+    });
+
     it("keeps native SMTP Sent and its files separate from an incoming message with the same Message-ID", async () => {
       const [a] = await fresh();
       const sender = { email: "desk@brand.test", name: "Support", id: "bbccbbaa-1111-4111-8111-123456789abc" };

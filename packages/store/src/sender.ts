@@ -1,5 +1,5 @@
 import { MAX_NATIVE_SENDERS, isNativeRef, nativeRef, type NativeSender } from "@terno/core";
-import { addressKey, sameSender } from "@terno/core";
+import { addressKey, connectionMembers, sameNativeSender, sameSender, senderConnection } from "@terno/core";
 import type { Account, Address } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -26,17 +26,45 @@ export function addVerifiedSenders(own: Set<string>, accounts: readonly Account[
 
 export const senderSecret = (accountId: number, id: string) => "account:" + accountId + ":smtp_" + id.replaceAll("-", "");
 
-export function changeSenders(account: Account | null, change: { sender: NativeSender; sealed: Uint8Array } | { remove: string }) {
+export interface SenderSnapshot {
+  members: readonly NativeSender[];
+  blob?: Uint8Array;
+}
+export type SenderChange = ({ sender: NativeSender; sealed: Uint8Array } | { remove: string; sealed?: Uint8Array }) & {
+  expected?: SenderSnapshot;
+  check?: () => void;
+};
+
+/** Compare the login we opened and its grants in the same write that publishes their replacement. */
+export function changeSenders(account: Account | null, change: SenderChange, read: (key: string) => Uint8Array | null) {
   if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
+  change.check?.();
   const list = account.nativeSenders ?? [];
-  if ("remove" in change) {
-    const removed = list.find((s) => s.id === change.remove);
-    if (!removed) throw new RpcError("NOT_FOUND", L("smtpSender.gone"));
-    return { revoked: nativeRef(removed), json: JSON.stringify(list.filter((s) => s.id !== change.remove)), key: senderSecret(account.id, change.remove) };
+  const sender = "remove" in change ? list.find((s) => s.id === change.remove) : change.sender;
+  if (!sender) throw new RpcError("NOT_FOUND", L("smtpSender.gone"));
+  const connection = senderConnection(sender);
+  const key = senderSecret(account.id, connection);
+  const members = connectionMembers(account, connection);
+  const { expected } = change;
+  const stale = () => new RpcError("STALE", L("smtpSender.changed"));
+  if (expected) {
+    if (expected.members.length !== members.length || members.some((s, i) => !sameNativeSender(s, expected.members[i]!))) throw stale();
+    if (expected.blob) {
+      const stored = read(key);
+      if (!stored || stored.length !== expected.blob.length || !expected.blob.every((b, i) => b === stored[i])) throw stale();
+    }
   }
-  const { sender } = change;
+  if ("remove" in change) {
+    const last = members.length === 1;
+    if ((!last && !expected) || (change.sealed && (last || !expected?.blob))) throw stale();
+    return { revoked: nativeRef(sender), json: JSON.stringify(list.filter((s) => s.id !== sender.id)), key, deleteLogin: last };
+  }
   assertCanAddSender(account, sender);
-  return { revoked: null, json: JSON.stringify([...list, sender]), key: senderSecret(account.id, sender.id) };
+  if (list.some((s) => senderConnection(s) === sender.id)) throw stale();
+  if (sender.connectionId) {
+    if (!expected?.blob || !members.length || members[0]!.preset !== sender.preset) throw stale();
+  } else if (members.length || read(key)) throw stale();
+  return { revoked: null, json: JSON.stringify([...list, sender]), key, deleteLogin: false };
 }
 
 /** Enqueue calls this again in its write transaction, after yielding recipient preparation. */

@@ -679,6 +679,7 @@ const es = {
   "smtpSender.edit": "Editar datos",
   "smtpSender.unavailable": "{email} · No disponible",
   "smtpSender.words": "SMTP, servidor de salida, añadir dirección de envío, remitente personalizado, alias SMTP",
+  "smtpSender.changed": "Esta cuenta de envío cambió. Vuelve a iniciar la configuración.",
   "account.sendAs": "Enviar como",
   "account.sendAs.hint": "Añade y verifica direcciones en Gmail. Elige aquí el remitente predeterminado y las firmas de este dispositivo.",
   "account.sendAs.refresh": "Actualizar direcciones",

@@ -3048,12 +3048,12 @@ export class IdbMailStore implements MailStore {
         return { account, claimed };
       }),
     changeSender: (id, change) => this.command(() => {
-      const { json, key, revoked } = changeSenders(getAccount(this.c, id), change);
+      const { json, key, revoked, deleteLogin } = changeSenders(getAccount(this.c, id), change, (name) => (T(this.c, "secrets").get(name)?.blob as Uint8Array | undefined) ?? null);
       const accounts = T(this.c, "accounts");
       accounts.update(accounts.get(id)!, { native_senders: json });
       const secrets = T(this.c, "secrets");
-      if ("sealed" in change) secrets.put({ name: key, blob: change.sealed });
-      else secrets.delete(key);
+      if (change.sealed) secrets.put({ name: key, blob: change.sealed });
+      else if (deleteLogin) secrets.delete(key);
       if (revoked) {
         const scheduled = T(this.c, "scheduled_sends");
         const drafts = T(this.c, "drafts");

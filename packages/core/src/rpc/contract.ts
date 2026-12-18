@@ -883,6 +883,15 @@ const imapServer = z.object({
   user: z.string().min(1).max(320),
 });
 
+const senderTest = z.object({
+  id, requestId: z.string().uuid(), email: address.shape.email, name: z.string().trim().max(200).regex(/^[^\p{Cc}\p{Cf}]*$/u),
+});
+export const smtpLogin = z.object({
+  host: z.string().trim().min(1).max(253).regex(/^[\w.-]+$/),
+  port: imapServer.shape.port, secure: z.boolean(),
+  user: z.string().trim().min(1).max(320).regex(/^[^\p{Cc}]+$/u), password: z.string().min(1).max(1000).regex(/^[^\0\r\n]+$/),
+}).strict();
+
 const reminderSchema = z.object({ threadId: id, dueAt: z.number().int().positive(), kind: z.enum(REMINDER_KINDS), setAt: z.number().int().nonnegative() });
 
 /** Plan 87: a reminder as the renderer sees it; `due`: its time came (by the backend's clock) */
@@ -1577,12 +1586,12 @@ export const contract = {
    * With `accountId` (plan 25: signing that account in again) the token must be that account's, else nothing changes.
    */
   "accounts.connectGmailToken": m<Account>()(z.object({ accessToken: z.string().min(1).max(4096), expiresIn: z.number().int().min(60).max(86_400), accountId: id.optional(), syncWindowDays: syncWindow.optional() }), { timeoutMs: 60_000 }),
-  "accounts.testSender": m<{ challenge: string }>()(z.object({
-    id, requestId: z.string().uuid(), email: address.shape.email, name: z.string().trim().max(200).regex(/^[^\p{Cc}\p{Cf}]*$/u),
-    host: z.string().trim().min(1).max(253).regex(/^[\w.-]+$/),
-    port: imapServer.shape.port, secure: z.boolean(),
-    user: z.string().trim().min(1).max(320).regex(/^[^\p{Cc}]+$/u), password: z.string().min(1).max(1000).regex(/^[^\0\r\n]+$/),
-  }).strict(), { timeoutMs: 120_000 }),
+  "accounts.testSender": m<{ challenge: string }>()(z.union([
+    senderTest.extend(smtpLogin.shape).strict(),
+    senderTest.extend({ preset: z.literal("smtp2go"), user: smtpLogin.shape.user, password: smtpLogin.shape.password }).strict(),
+    senderTest.extend({ preset: z.literal("cloudflare"), password: smtpLogin.shape.password }).strict(),
+    senderTest.extend({ connectionId: z.string().uuid() }).strict(),
+  ]), { timeoutMs: 120_000 }),
   "accounts.confirmSender": m<{ ok: true }>()(z.object({ id, challenge: z.string().uuid(), code: z.string().trim().min(1).max(16) }).strict()),
   "accounts.cancelSender": m<{ ok: true }>()(z.object({ id, challenge: z.string().uuid() }).strict()),
   "accounts.removeSender": m<{ ok: true }>()(z.object({ id, senderId: z.string().uuid() }).strict()),

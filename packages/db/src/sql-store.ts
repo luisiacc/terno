@@ -2040,10 +2040,10 @@ export class SqlMailStore implements MailStore {
         return { account, claimed };
       }),
     changeSender: async (id, change) => this.db.tx(() => {
-      const { json, key, revoked } = changeSenders(getAccount(this.db, id), change);
+      const { json, key, revoked, deleteLogin } = changeSenders(getAccount(this.db, id), change, (name) => getSecret(this.db, name));
       this.db.run("UPDATE accounts SET native_senders = ? WHERE id = ?", json, id);
-      if ("sealed" in change) putSecret(this.db, key, change.sealed);
-      else deleteSecret(this.db, key);
+      if (change.sealed) putSecret(this.db, key, change.sealed);
+      else if (deleteLogin) deleteSecret(this.db, key);
       if (revoked) this.db.run(
         "DELETE FROM scheduled_sends WHERE sync_id IS NULL AND EXISTS (SELECT 1 FROM drafts WHERE id = scheduled_sends.draft_id AND account_id = ? AND send_as = ? COLLATE NOCASE)",
         id, revoked,

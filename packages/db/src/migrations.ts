@@ -2275,6 +2275,8 @@ INSERT INTO route_backfill (before_id) SELECT id + 1 FROM messages ORDER BY id D
 ` },
   { version: 104, name: "Gmail sender on drafts (plan 487)", sql: "ALTER TABLE drafts ADD COLUMN send_as TEXT;" },
   { version: 105, name: "Local SMTP senders (plan 490)", sql: "ALTER TABLE accounts ADD COLUMN native_senders TEXT;" },
+  // Older writers would erase connection IDs when changing a different sender (plan 491).
+  { version: 106, name: "Shared SMTP login compatibility", sql: "SELECT 1;" },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

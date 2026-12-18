@@ -688,6 +688,7 @@ const en = {
   "smtpSender.edit": "Edit details",
   "smtpSender.unavailable": "{email} · Unavailable",
   "smtpSender.words": "SMTP, outgoing server, add sending address, custom sender, SMTP alias",
+  "smtpSender.changed": "This sending account changed. Start setup again.",
   "account.sendAs": "Send mail as",
   "account.sendAs.hint": "Add and verify addresses in Gmail. Choose the default sender and signatures for this device here.",
   "account.sendAs.refresh": "Refresh addresses",
