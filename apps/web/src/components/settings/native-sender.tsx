@@ -1,3 +1,4 @@
+import { openLink } from "~/lib/open-link";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { Check, Plus } from "@terno/ui/icons";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -168,8 +169,15 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
       setError(e instanceof Error ? e.message : t("smtpSender.temporary"));
     } finally { setBusy(false); }
   }
-  const loginReady = saved || (!!password && (preset === "cloudflare" || (!!user.trim() && (!!preset || (!!host.trim() && !!port)))));
-  const ready = !missing && (challenge ? !!code.trim() : validSenderAddress(address) && !same && loginReady);
+  function nextStep() {
+    if (!validSenderAddress(address)) return t("smtpSender.needAddress");
+    if (saved) return;
+    if (!preset && (!host.trim() || !port)) return t("smtpSender.needServer");
+    if (preset !== "cloudflare" && !user.trim()) return t("smtpSender.needUser");
+    if (!password) return t(preset === "cloudflare" ? "smtpSender.needToken" : "smtpSender.needPassword");
+  }
+  const next = challenge ? undefined : nextStep();
+  const ready = !missing && (challenge ? !!code.trim() : !same && !next);
   const connections = [{ value: "tls", label: t("smtpSender.implicit") }, { value: "starttls", label: t("smtpSender.starttls") }];
   return <>
     <DialogHeader>
@@ -185,7 +193,7 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
           <Label htmlFor="sending-provider">{t("smtpSender.provider")}</Label>
           <ProviderPicker account={account} value={provider} busy={busy} onChange={changeProvider} />
           {preset && <p id="sending-endpoint" className="text-xs text-muted-foreground">{t("smtpSender.endpoint", { host: SMTP_PRESETS[preset].host, port: SMTP_PRESETS[preset].port })}</p>}
-          {preset === "cloudflare" && <p className="text-sm text-muted-foreground">{t("smtpSender.cfScope")}</p>}
+          {preset === "cloudflare" && <p className="pt-1 text-sm">{t("smtpSender.cfScope")}</p>}
         </div>
         <div className="col-span-2 space-y-1">
           <Label htmlFor="sending-address">{t("account.email")}</Label>
@@ -220,14 +228,20 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
           <Label htmlFor="sending-pass">{t(preset === "cloudflare" ? "smtpSender.token" : "smtpSender.password")}</Label>
           <Input id="sending-pass" aria-describedby={preset ? "sending-help" : undefined} required type="password" autoComplete="new-password" maxLength={1000} value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>}
-        {preset && <p id="sending-help" className="col-span-2 text-xs text-muted-foreground">{t(preset === "cloudflare" ? "smtpSender.cloudflareHelp" : "smtpSender.smtp2goHelp")}</p>}
+        {preset && <div className="col-span-2 text-xs text-muted-foreground">
+          <span id="sending-help">{t(preset === "cloudflare" ? "smtpSender.cloudflareHelp" : "smtpSender.smtp2goHelp")}</span>{" "}
+          <Button type="button" variant="link" className="text-xs" onClick={() => openLink(preset === "cloudflare"
+            ? "https://developers.cloudflare.com/email-service/api/send-emails/smtp/"
+            : "https://support.smtp2go.com/hc/en-gb/articles/223087627-SMTP-Settings")}>{t("smtpSender.guide")}</Button>
+        </div>}
         {provider === "custom" && host && validSenderAddress(address) && !same && <p className="col-span-2 text-xs wrap-anywhere text-muted-foreground">{t("smtpSender.login", { host, email: address })}</p>}
       </fieldset>}
       {(error || same || missing) && <p role="alert" className="text-sm text-destructive-ink">{missing ? t("smtpSender.changed") : same ? t("smtpSender.same") : error}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2">
+        {next && !same && !missing && !error && <p id="sending-next" className="mr-auto min-w-32 flex-1 text-xs text-muted-foreground">{next}</p>}
         {challenge && <Button type="button" variant="link-secondary" className="mr-auto" disabled={busy} onClick={editDetails}>{t("smtpSender.edit")}</Button>}
         <Button type="button" variant="ghost" onClick={close}>{t("common.cancel")}</Button>
-        <Button type="submit" loading={busy} disabled={!ready || busy}>{t(challenge ? "smtpSender.confirm" : "smtpSender.send")}</Button>
+        <Button type="submit" aria-describedby={next && !same && !missing && !error ? "sending-next" : undefined} loading={busy} disabled={!ready || busy}>{t(challenge ? "smtpSender.confirm" : "smtpSender.send")}</Button>
       </div>
     </form>
   </>;

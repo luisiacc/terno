@@ -56,7 +56,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await page.locator("#sending-pass").fill("synthetic-password");
     await shots("setup");
     await axeBothModes(page, '[data-testid="smtp-setup"]');
-    await page.getByRole("button", { name: "Send test code" }).click();
+    await page.getByRole("button", { name: "Send code" }).click();
     await expect(page.locator("#sending-code")).toBeVisible();
     await shots("code");
     expect(server.smtp).toHaveLength(1);
@@ -69,8 +69,10 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await page.getByRole("option", { name: "Cloudflare Email Sending" }).click();
     await expect(page.locator("#sending-host, #sending-user")).toHaveCount(0);
     await expect(page.locator("#sending-pass")).toHaveValue("");
-    await expect(page.getByText(/Workers Free limits sending to verified recipients/)).toBeVisible();
+    await expect(page.getByText(/Workers Free can only send to verified recipients/)).toBeVisible();
     await expect(page.locator("#sending-pass")).toHaveAccessibleDescription(/Email Sending: Edit/);
+    await expect(page.getByRole("button", { name: "Send code" })).toHaveAccessibleDescription("Enter your Cloudflare API token.");
+    await expect(page.getByRole("button", { name: "Setup guide" })).toBeVisible();
     await shots("cloudflare");
     await page.locator("#sending-pass").fill("synthetic-token");
     await picker.click();
@@ -79,7 +81,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await page.locator("#sending-user").fill("team");
     await page.locator("#sending-pass").fill("synthetic-password");
     await shots("smtp2go");
-    await page.getByRole("button", { name: "Send test code" }).click();
+    await page.getByRole("button", { name: "Send code" }).click();
     await expect(page.locator("#sending-code")).toBeVisible();
     const code = /code is ([A-F0-9]{8})/.exec(server.smtp[1]!.raw)?.[1];
     expect(code).toBeTruthy();
@@ -104,7 +106,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await shots("picker");
     await page.keyboard.press("Escape");
     await axeBothModes(page, '[data-testid="smtp-setup"]');
-    await page.getByRole("button", { name: "Send test code" }).click();
+    await page.getByRole("button", { name: "Send code" }).click();
     await expect(page.locator("#sending-code")).toBeVisible();
     expect(server.smtp[2]).toMatchObject({ from: alias, rcpt: [alias] });
     await page.locator("#sending-code").fill(/code is ([A-F0-9]{8})/.exec(server.smtp[2]!.raw)![1]!);
