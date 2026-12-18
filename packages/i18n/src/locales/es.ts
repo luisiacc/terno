@@ -5163,7 +5163,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.notify.turnOn": "Activar",
   "mobile.settings.notify": "Avisarme del correo nuevo",
   "mobile.settings.mailPush": "Revisar el correo más rápido",
-  "mobile.settings.mailPush.hint": "Requiere sincronización entre dispositivos vinculados. Google envía tu dirección de correo y Microsoft envía identificadores de cuenta y mensaje a Terno. Terno descarta estos datos. Para iCloud e IMAP, mantén Terno abierto en tu Mac.",
+  "mobile.settings.mailPush.hint": "Requiere sincronización entre dispositivos vinculados. Si el servicio no está disponible, las revisiones habituales continúan. Google envía tu dirección de correo y un número de cambio. Microsoft envía identificadores de cuenta y mensaje a Terno. Terno descarta estos datos. Para iCloud e IMAP, mantén Terno abierto en tu Mac.",
   "mobile.settings.notify.hint": "Correo nuevo de personas a las que has escrito, respuestas en tus conversaciones y lo que Gmail marca como importante, cuando Terno revisa en segundo plano. iOS decide cada cuánto revisa.",
   "mobile.settings.notify.hintWhatMatters": "Correo nuevo que te necesita en «Lo importante», cuando Terno revisa en segundo plano. iOS decide cada cuánto revisa.",
   "mobile.settings.notify.denied": "Las notificaciones de Terno están desactivadas en Ajustes de iOS. Actívalas allí para enterarte del correo nuevo.",

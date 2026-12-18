@@ -67,6 +67,7 @@ const SERVER: AppSettings = {
   accountCounts: false,
   notifications: true,
   notificationPreview: true,
+  phoneMailPush: false,
   sidebarAccountsFolded: false,
   sidebarPinnedAccounts: [], peoplePinned: [],
   theme: "dark",
