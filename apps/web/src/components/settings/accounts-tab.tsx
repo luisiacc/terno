@@ -26,6 +26,7 @@ import { useSignatures } from "~/lib/signatures";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { patchAccount, setAccountFeed, type AccountEdit } from "~/lib/accounts";
 import { accountAiSwitchOffered, aiFeaturesOffered } from "~/lib/ai";
+import { fieldEdits } from "./field-edits";
 import { DaysField } from "./days-field";
 import { AccountWriting } from "./ai-drafting";
 import { AccountRemoveDialog } from "../account-remove-dialog";
@@ -278,7 +279,9 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
   </SettingsGroup>;
 }
 
-function AccountEditor({ account, generalWindow, isOwner }: { account: Account; generalWindow: number; isOwner: boolean }) {
+const accountEdits = () => ({ text: fieldEdits<string>(), days: fieldEdits<number | null>() });
+
+function AccountEditor({ account, generalWindow, isOwner, edits }: { edits: ReturnType<typeof accountEdits>; account: Account; generalWindow: number; isOwner: boolean }) {
   const native = useApp((s) => !!s.host?.capabilities.nativeSmtp);
   const [removing, setRemoving] = useState(false);
   // the text fields keep what was typed and say a failure under it: the account changes once the backend has it
@@ -294,10 +297,10 @@ function AccountEditor({ account, generalWindow, isOwner }: { account: Account; 
     <div data-testid="account-editor" data-setting-scope={`account:${account.id}`}>
       <SettingsGroup title={t("account.part.identity")} testId="account-part-identity">
         <SettingsRow find="account.name" labelFor label={t("account.name")} hint={t("account.name.hint")}>
-          {(a) => <CommitInput a11y={a} className="w-56" data-testid="account-name" value={account.displayName} validate={(v) => (v.trim() ? null : t("settings.nameEmpty"))} onCommit={(v) => save({ displayName: v.trim() })} />}
+          {(a) => <CommitInput a11y={a} className="w-56" data-testid="account-name" memory={edits.text(`${account.id}:name`)} value={account.displayName} validate={(v) => (v.trim() ? null : t("settings.nameEmpty"))} onCommit={(v) => save({ displayName: v.trim() })} />}
         </SettingsRow>
         <SettingsRow find="account.sender" labelFor label={t("account.sender")} hint={t("account.sender.hint")}>
-          {(a) => <CommitInput a11y={a} className="w-56" data-testid="account-sender" value={account.senderName} onCommit={(v) => save({ senderName: v.trim() })} />}
+          {(a) => <CommitInput a11y={a} className="w-56" data-testid="account-sender" memory={edits.text(`${account.id}:sender`)} value={account.senderName} onCommit={(v) => save({ senderName: v.trim() })} />}
         </SettingsRow>
         <SettingsRow find="account.color" label={t("settings.color")}>
           {(a) => <ColorPicker a11y={a} name={`account-color-${account.id}`} testId="account-color" value={account.color} onChange={(color) => save({ color }).catch((e: unknown) => { snack.error(errorText(e)); throw e; })} />}
@@ -319,6 +322,7 @@ function AccountEditor({ account, generalWindow, isOwner }: { account: Account; 
             <DaysField
               a11y={a}
               testId="account-window"
+              memory={edits.days(String(account.id))}
               value={account.syncWindowDays}
               placeholder={String(generalWindow)}
               allowEmpty
@@ -365,7 +369,7 @@ function AccountEditor({ account, generalWindow, isOwner }: { account: Account; 
               {(a) => <Switch {...a} data-testid="account-followups" checked={account.followups !== false} onCheckedChange={(on) => void client.call("accounts.update", { id: account.id, followups: on })} />}
             </SettingsRow>
           )}
-          {aiOn && <AccountWriting accountId={account.id} />}
+          {aiOn && <AccountWriting accountId={account.id} memory={edits.text(`${account.id}:writing`)} />}
         </SettingsGroup>
       )}
       <SettingsGroup title={t("account.part.connection")} testId="account-part-connection">
@@ -473,11 +477,12 @@ export function AccountsTab({ settings, update }: { settings: AppSettings; updat
   const accounts = useApp((s) => s.accounts);
   const id = useApp((s) => s.settingsAccount);
   const owner = useApp((s) => s.owner);
+  const [edits] = useState(accountEdits);
   const selected = accounts.find((a) => a.id === id);
   if (selected) return (
     <div data-testid="accounts-tab">
       <div data-testid="settings-account" data-account-id={selected.id}>
-        <AccountEditor key={selected.id} account={selected} generalWindow={settings.syncWindowDays} isOwner={owner?.accountId === selected.id} />
+        <AccountEditor key={selected.id} edits={edits} account={selected} generalWindow={settings.syncWindowDays} isOwner={owner?.accountId === selected.id} />
       </div>
     </div>
   );
@@ -495,7 +500,7 @@ export function AccountsTab({ settings, update }: { settings: AppSettings; updat
           plan 207's, was first) */}
       <SettingsGroup title={t("account.all")} testId="accounts-all-group">
         <SettingsRow find="accounts.syncWindow" labelFor label={t("account.defaultSyncWindow")} hint={t("settings.general.syncWindow.hint")}>
-          {(a) => <DaysField a11y={a} testId="sync-window" value={settings.syncWindowDays} onSave={(days) => update({ syncWindowDays: days ?? settings.syncWindowDays }, { quiet: true })} />}
+          {(a) => <DaysField a11y={a} testId="sync-window" memory={edits.days("all")} value={settings.syncWindowDays} onSave={(days) => update({ syncWindowDays: days ?? settings.syncWindowDays }, { quiet: true })} />}
         </SettingsRow>
         <SettingsRow find="accounts.counts" label={t("account.counts")} hint={t("account.counts.hint")} testId="account-counts-row">
           {(a) => <Switch {...a} data-testid="account-counts" checked={settings.accountCounts} onCheckedChange={(on) => void update({ accountCounts: on })} />}

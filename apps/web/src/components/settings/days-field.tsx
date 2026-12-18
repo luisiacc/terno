@@ -1,6 +1,6 @@
 import { NumberField } from "@terno/ui/components/number-field";
 import { t } from "@terno/i18n";
-import { useState } from "react";
+import { useFieldEdit, type FieldEdit } from "./field-edits";
 import { parseSyncWindow, SYNC_WINDOW_MAX, SYNC_WINDOW_MIN } from "~/lib/settings-values";
 
 /**
@@ -15,6 +15,7 @@ export function DaysField({
   testId,
   placeholder,
   allowEmpty,
+  memory,
 }: {
   value: number | null;
   /** null: emptied (only with allowEmpty) */
@@ -23,36 +24,14 @@ export function DaysField({
   testId?: string;
   placeholder?: string;
   allowEmpty?: boolean;
+  memory?: FieldEdit<number | null>;
 }) {
   const errorId = `${a11y.id}-days-error`;
-  const [draft, setDraft] = useState<number | null>(value);
-  const [error, setError] = useState<string | null>(null);
-  // the stored value changed: show it in the same element (keyboard focus stays)
-  const [shown, setShown] = useState(value);
-  if (value !== shown) {
-    setShown(value);
-    // unless what is in the field is an edit of its own, typed since
-    if (draft === shown) {
-      setDraft(value);
-      setError(null);
-    }
-  }
-  /** what was typed or stepped to, or typed text that isn't a number */
-  const commit = async (days: number | string | null) => {
-    if (allowEmpty && days === null) {
-      setError(null);
-      if (value !== null) await onSave(null).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-      return;
-    }
+  const { value: draft, error, change, commit: save } = useFieldEdit(value, onSave, memory);
+  const commit = (days: number | string | null) => {
+    if (allowEmpty && days === null) return save(null);
     const r = parseSyncWindow(days === null ? "" : String(days));
-    if ("error" in r) return setError(r.error);
-    setError(null);
-    if (r.days === value) return;
-    try {
-      await onSave(r.days);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    return "error" in r ? save(typeof days === "number" ? days : draft, r.error) : save(r.days);
   };
   return (
     <span className="flex flex-col items-end gap-1">
@@ -70,10 +49,7 @@ export function DaysField({
           placeholder={placeholder}
           aria-invalid={error ? true : undefined}
           aria-describedby={[a11y["aria-describedby"], error ? errorId : null].filter(Boolean).join(" ") || undefined}
-          onValueChange={(days) => {
-            setDraft(days);
-            if (error) setError(null);
-          }}
+          onValueChange={change}
           onValueCommitted={(days) => void commit(days)}
           // Enter saves too, read as leaving the field reads it (the locale's rules), the field keeping focus
           commitOnEnter

@@ -269,6 +269,60 @@ test("account pages keep the selected identity in view and return to the account
   await expect(list.first()).toBeFocused();
 });
 
+test("a long account list keeps its place, and edits belong to the right page", async ({ app: page, server }) => {
+  const { store } = server.backend;
+  for (let i = 0; i < 9; i++) await store.accounts.create({ kind: "gmail", email: `project-${i}@example.test`, displayName: "Project", color: "brown", now: Date.now() });
+  await fresh(page);
+  await openVia(page, "gear", "accounts");
+  const list = page.getByTestId("account-toggle");
+  const scroller = page.getByTestId("settings-scroller");
+  const top = () => scroller.evaluate((el) => el.scrollTop);
+  const back = page.getByTestId("accounts-back");
+  const days = page.getByLabel("Sync window for all accounts");
+  await days.fill("3");
+  await days.press("Enter");
+  await expect(days).toHaveAttribute("aria-invalid", "true");
+  await list.last().focus();
+  await expect.poll(top).toBeGreaterThan(0);
+  const position = await top();
+  await list.last().press("Enter");
+  await expect(page.getByTestId("settings-title")).toContainText("project-8@example.test");
+  expect(await top()).toBe(0);
+  await back.click();
+  await expect(list.last()).toBeFocused();
+  expect(await top()).toBe(position);
+  await expect(days).toHaveValue("3");
+  await expect(days).toHaveAttribute("aria-invalid", "true");
+
+  const handlers = (server.backend.server as unknown as { handlers: Record<string, (...a: unknown[]) => unknown> }).handlers;
+  const original = handlers["accounts.update"]!;
+  let release!: () => void;
+  const waiting = new Promise<void>((r) => (release = r));
+  handlers["accounts.update"] = async () => {
+    await waiting;
+    throw new Error("Could not save the new name");
+  };
+  await list.last().click();
+  const name = page.getByTestId("account-name");
+  await name.fill("Unfinished name");
+  await back.click();
+  await list.first().click();
+  release();
+  await expect(name).not.toHaveValue("Unfinished name");
+  await back.click();
+  await list.last().click();
+  await expect(name).toHaveValue("Unfinished name");
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  handlers["accounts.update"] = original;
+  await name.press("Escape");
+  await expect(name).toHaveValue("Project");
+  await page.getByTestId("account-remove").click();
+  await page.getByTestId("account-remove-dialog-confirm").click();
+  await expect(list.last()).toBeFocused();
+  await expect(list.last()).toContainText("project-7@example.test");
+  expect(await top()).toBeGreaterThan(0);
+});
+
 test.describe("editable, persisted and in effect", () => {
 
   test("Accounts edit, persist and take effect, and keyboard edits keep focus", async ({ app: page, server }) => {

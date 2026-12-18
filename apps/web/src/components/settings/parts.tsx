@@ -12,6 +12,7 @@ import { t } from "@terno/i18n";
 import { useId, useRef, useState } from "react";
 import { COLOR_LABEL } from "~/lib/color-labels";
 import { setApp, type SettingsTab } from "~/state/app";
+import { useFieldEdit, type FieldEdit } from "./field-edits";
 import type { SettingId } from "./search-index";
 
 export { COLOR_LABEL };
@@ -191,6 +192,7 @@ export function SettingsNote({ children, testId }: { children: React.ReactNode; 
 export function CommitInput({
   value,
   onCommit,
+  memory,
   validate,
   a11y,
   multiline,
@@ -199,35 +201,15 @@ export function CommitInput({
 }: {
   value: string;
   onCommit: (value: string) => Promise<void>;
+  memory?: FieldEdit<string>;
   validate?: (value: string) => string | null;
   a11y: RowA11y | { id?: string; "aria-label"?: string; "aria-describedby"?: string };
   multiline?: boolean;
   className?: string;
 } & Omit<React.InputHTMLAttributes<HTMLInputElement & HTMLTextAreaElement>, "value" | "onChange" | "className">) {
-  const [text, setText] = useState(value);
-  const [error, setError] = useState<string | null>(null);
-  // the stored value changed (a save, another window): show it in the same element (focus stays),
-  // unless the field holds an edit of its own (typed since; a save's echo must not eat what came after)
-  const [shown, setShown] = useState(value);
-  if (value !== shown) {
-    setShown(value);
-    if (text === shown) {
-      setText(value);
-      setError(null);
-    }
-  }
+  const { value: text, change, error, commit: save, reset } = useFieldEdit(value, onCommit, memory);
   const errorId = `${useId()}-error`;
-  const commit = async () => {
-    const problem = validate?.(text) ?? null;
-    if (problem) return setError(problem);
-    setError(null);
-    if (text === value) return;
-    try {
-      await onCommit(text);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
+  const commit = () => save(text, validate?.(text));
   const shared = {
     ...rest,
     ...a11y,
@@ -235,8 +217,7 @@ export function CommitInput({
     "aria-invalid": error ? (true as const) : undefined,
     "aria-describedby": [a11y["aria-describedby"], error ? errorId : null].filter(Boolean).join(" ") || undefined,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      setText(e.target.value);
-      if (error) setError(null);
+      change(e.target.value);
     },
     onBlur: () => void commit(),
   };
@@ -253,8 +234,7 @@ export function CommitInput({
             if (e.key === "Escape" && text !== value) {
               // the field's own Esc: put the stored value back, the dialog stays
               e.stopPropagation();
-              setText(value);
-              setError(null);
+              reset();
             }
           }}
         />

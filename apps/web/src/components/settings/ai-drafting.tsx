@@ -10,6 +10,7 @@ import { shortcutText } from "@terno/ui/components/shortcut";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
+import type { FieldEdit } from "./field-edits";
 import { CommitInput, SettingsGroup, SettingsNote, SettingsRow, type SettingsUpdate } from "./parts";
 
 /** Plan 133 §7: what the renderer reads through `writing.prefs.*`, never `AppSettings`: nothing here reaches MCP. */
@@ -80,7 +81,7 @@ export function DraftingGroup({ settings, update }: { settings: AppSettings; upd
 }
 
 /** Settings → Accounts, after Signature (§7): this account's own instructions, on top of the general ones. */
-export function AccountWriting({ accountId }: { accountId: number }) {
+export function AccountWriting({ accountId, memory }: { accountId: number; memory: FieldEdit<string> }) {
   const [prefs, save] = usePrefs();
   if (!prefs?.global.enabled) return null;
   const own = prefs.accounts[String(accountId)];
@@ -88,7 +89,7 @@ export function AccountWriting({ accountId }: { accountId: number }) {
   return (
     <>
       <SettingsRow find="account.instructions" stacked labelFor label={t("aiDraft.account.instructions")} hint={t("aiDraft.account.instructionsHint")}>
-        {(a) => <CommitInput multiline a11y={a} data-testid="account-writing-instructions" value={own?.instructions ?? ""} placeholder={t("aiDraft.account.instructionsPlaceholder")} maxLength={WRITING_INSTRUCTIONS_MAX} onCommit={(instructions) => save({ account: { accountId, prefs: { instructions } } })} />}
+        {(a) => <CommitInput multiline a11y={a} data-testid="account-writing-instructions" memory={memory} value={own?.instructions ?? ""} placeholder={t("aiDraft.account.instructionsPlaceholder")} maxLength={WRITING_INSTRUCTIONS_MAX} onCommit={(instructions) => save({ account: { accountId, prefs: { instructions } } })} />}
       </SettingsRow>
       <SettingsRow find="account.replies" label={t("replies.account")} hint={t("replies.accountHint")}>
         {(a) => <Switch {...a} checked={own?.prepareReplies ?? true} data-testid="account-prepare-replies" onCheckedChange={(prepareReplies) => void save({ account: { accountId, prefs: { prepareReplies } } }).catch(failed)} />}
