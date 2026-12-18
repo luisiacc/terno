@@ -89,6 +89,13 @@ describe("plan 161: a round rates the set it froze", () => {
     for (const shots of [undefined, null, [], shotFiles("ai").slice(2)]) expect(() => roundSet({ set: "ai", screens: AI, shots })).toThrow("shots aren't the ai set's");
   });
 
+  it("rates the account overview, groups and smaller page in both modes", () => {
+    const shots = shotFiles("accounts");
+    const screens = ["account_settings"];
+    expect(roundSet({ set: "accounts", screens, shots }).screens).toEqual(screens);
+    expect(shots).toHaveLength(12);
+  });
+
   it("rates both modes of the account and provider forms, including a small custom SMTP form", () => {
     const shots = shotFiles("senders");
     const screens = ["sending_providers"];

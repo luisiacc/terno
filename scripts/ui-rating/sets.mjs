@@ -50,6 +50,12 @@ export const ASKTASK_SMALL = ["t01-progress", "t02-choice-person", "t05-draft-la
 const ASKTASK_SHOTS = ["t01-progress", "t02-choice-person", "t03-choice-from", "t04-choice-source", "t05-draft-landed", "t06-reminder-undo", "t07-ready-row", "t08-declined"];
 
 export const SETS = {
+  accounts: {
+    brief: "brief-accounts.md",
+    seed: "/tmp/terno-scratch/rating/senders-seed",
+    screens: ["account_settings"],
+    shots: ["a01-list", "a02-account", "a03-sending", "a04-mailbox", "a05-connection", "a06-account-small"],
+  },
   senders: {
     brief: "brief-senders.md",
     seed: "/tmp/terno-scratch/rating/senders-seed",

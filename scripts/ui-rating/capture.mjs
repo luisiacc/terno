@@ -6,7 +6,7 @@
 // `--screens people` shoots People (plan 281), on the local stand-in unless `--ai real`; `--screens council`, plans
 // 433–435's composer lines and Send later switch, on their seed; `--screens asktask`, Ask doing tasks
 // (plan 446), on the stand-in only.
-//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask|signatures|senders] [--ai real|stub]
+//   node scripts/ui-rating/capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway|people|council|asktask|signatures|senders|accounts] [--ai real|stub]
 import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -935,6 +935,35 @@ async function askTaskPass(design, mode, dir) {
   } finally { await close(); }
 }
 
+/** Plan 492. One mailbox with several senders, and a shorter one at a smaller window size. */
+async function accountsPass(design, mode, dir) {
+  const seed = process.env.UI_RATING_SEED || SETS.accounts.seed;
+  const { app, page, close } = await launch({ design, dark: mode === "dark", seed });
+  const capture = async (name, part) => {
+    await page.mouse.move(0, 0);
+    const target = page.getByTestId(part);
+    await target.waitFor();
+    if (part.startsWith("account-part-")) await target.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(200);
+    await shot(page, `${name}-${mode}`, dir);
+  };
+  try {
+    await page.keyboard.press("Meta+,");
+    await page.getByTestId("tab-accounts").click();
+    await capture("a01-list", "accounts-tab");
+    const rows = page.getByTestId("account-toggle");
+    await rows.first().click();
+    await capture("a02-account", "account-editor");
+    await capture("a03-sending", "account-part-sending");
+    await capture("a04-mailbox", "account-part-mailbox");
+    await capture("a05-connection", "account-part-connection");
+    await page.getByTestId("accounts-back").click();
+    await resize(app, 1100, 700);
+    await rows.last().press("Enter");
+    await capture("a06-account-small", "account-editor");
+  } finally { await close(); }
+}
+
 /** Plan 491. No credentials or submissions, even in the demo. */
 async function sendersPass(design, mode, dir) {
   const seed = process.env.UI_RATING_SEED || SETS.senders.seed;
@@ -1007,7 +1036,7 @@ const [design, dir, only] = args.filter((a, i) => !a.startsWith("--") && args[i 
 if (!design || !dir) throw new Error("usage: capture.mjs <design> <outDir> [light|dark] [--screens everyday|ai|whatmatters|putaway] [--ai real|stub]");
 try {
   mkdirSync(dir, { recursive: true });
-  for (const mode of only ? [only] : ["light", "dark"]) await (set === "senders" ? sendersPass(design, mode, dir) : set === "signatures" ? signaturesPass(design, mode, dir) : set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : set === "asktask" ? askTaskPass(design, mode, dir) : pass(design, mode, dir));
+  for (const mode of only ? [only] : ["light", "dark"]) await (set === "accounts" ? accountsPass(design, mode, dir) : set === "senders" ? sendersPass(design, mode, dir) : set === "signatures" ? signaturesPass(design, mode, dir) : set === "ai" ? aiPass(design, mode, dir, ai) : set === "whatmatters" ? wmPass(design, mode, dir, ai) : set === "putaway" ? paPass(design, mode, dir) : set === "people" ? peoplePass(design, mode, dir, ai) : set === "council" ? councilPass(design, mode, dir) : set === "asktask" ? askTaskPass(design, mode, dir) : pass(design, mode, dir));
   // every file of the set, or the capture failed
   const missing = shotFiles(set).filter((f) => (!only || f.endsWith(`-${only}.png`)) && !existsSync(join(dir, f)));
   if (missing.length) throw new Error(`capture ${set} is missing ${missing.join(", ")}`);

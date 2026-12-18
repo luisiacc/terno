@@ -157,3 +157,12 @@ pnpm --filter @terno/backend-dev exec tsx src/senders-seed.ts --out /tmp/terno-s
 pnpm ui:rate --screens senders --out /tmp/terno-scratch/rating/senders-r01
 pnpm ui:gate /tmp/terno-scratch/rating/senders-r01
 ```
+
+## Account settings (plan 492)
+
+Use `--screens accounts` with the fictional mailbox from `senders-seed.ts`. The `account_settings` screen covers the overview, two account pages, sending addresses, mailbox and connection settings in both modes.
+
+```sh
+pnpm ui:rate --screens accounts --seed /tmp/terno-scratch/rating/senders-seed --out /tmp/terno-scratch/rating/accounts-r01
+pnpm ui:gate /tmp/terno-scratch/rating/accounts-r01
+```
