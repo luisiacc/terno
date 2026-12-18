@@ -21,3 +21,12 @@ Check the menu in English and Spanish, light and dark, keyboard dismissal, hidde
 ## Revisions after the Codex review
 
 Limit writes to calendars listed in the active Space. Use the same saved visibility, reminder and refresh behavior as manually toggling the checkboxes, including in other windows displaying those calendars. Show the target before hiding others. Write directly inside the service queue and notify once even after partial failure. Match the scoped range and visibility bounds. Track explicit sharing evidence in provider metadata, clear it on missing or revoked access, and require a connected owner. Preserve all 24 choices in the shared formatter and on mobile when local calendars sync. Test ordinary clicks and the existing draft handoff.
+
+## Code review and verification
+
+- Require a successful provider sync after granting access and discard that confirmation on disconnect, refusal or authentication failure. Hide sharing while the account requires sign-in. Use the tenant from Microsoft sign-in, including personal accounts on custom domains. Provider tests used local fixtures. No live sharing settings were changed.
+- Close the menu when its row disappears or the Space or membership changes. Test a membership change that keeps the target. Arrow keys navigate six columns and Escape returns to the checkbox. A selection closes the menu.
+- Skip the cross-device tracker's full list read for each visibility-only write. Yield during large batches. The range and visibility calls accept the full list, with a test covering 5,000 IDs and bounded list reads.
+- Allocate automatic calendar colors in sidebar order before applying overrides. Changing a primary or secondary color leaves other rows alone. Check all 24 choices on web and mobile.
+- Lint and the seven affected package type checks passed. 291 tests in 27 unit files and all 53 Calendar browser cases across six designs passed. Inspected English and Spanish screenshots and the checked palette in light and dark. The menu passed the light and dark accessibility checks.
+- The Calendar-wide UI gate failed. All five Codex reports completed, with 300 score cells below 9. All five Claude reports were missing due to the weekly usage limit. The broader feedback includes crowded overlapping events in narrow Week layouts and the height of the expanded editor. This round covered the menu before the follow-up keyboard and review fixes.
