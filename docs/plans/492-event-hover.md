@@ -15,3 +15,7 @@ Check hover geometry and adjacent targets in the existing calendar browser flow 
 ## Revisions after the Codex review
 
 Balance inline padding with negative margins. Leave an 8 px gap between the two adjacent hit areas, accounting for both expanded edges in the paired row and one beside Join. Check both gaps in the browser.
+
+## Code review and verification
+
+The code review found no regressions. The new browser assertion measured zero space at both edges on the previous build and 8 px on the updated build. Compared light and dark hover screenshots and checked the adjacent controls. Lint, web type checking, all five design source checks and 52 calendar browser checks across six designs passed.
