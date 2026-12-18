@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@terno/ui/components/input";
 import { Label } from "@terno/ui/components/label";
 import { NumberField } from "@terno/ui/components/number-field";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { client } from "~/rpc/connection";
 
 export function providerName(preset?: SmtpPreset) {
@@ -34,20 +34,45 @@ export function SenderSetup({ account, describedBy, existing }: SenderSetupProps
   </Dialog>;
 }
 
+function ProviderPicker({ account, value, busy, onChange }: { account: Account; value: string; busy: boolean; onChange(value: string): void }) {
+  const saved = (account.nativeSenders ?? []).filter((s, i, all) =>
+    all.findIndex((other) => senderConnection(other) === senderConnection(s)) === i,
+  ).map((s) => ({ value: senderConnection(s), label: t("smtpSender.saved", { provider: providerName(s.preset), email: s.email }) }));
+  const fresh = [
+    { value: "custom", label: providerName() },
+    { value: "smtp2go", label: providerName("smtp2go") },
+    { value: "cloudflare", label: providerName("cloudflare") },
+  ];
+  const providers = [...saved, ...fresh];
+  const current = providers.find((p) => p.value === value);
+  return <Select items={providers} disabled={busy} value={value} onValueChange={(v) => { if (v) onChange(v); }}>
+    <SelectTrigger id="sending-provider" className="w-full min-w-0">
+      <SelectValue className="min-w-0"><span className="truncate" title={current?.label}>{current?.label}</span></SelectValue>
+    </SelectTrigger>
+    <SelectContent className="w-(--anchor-width)">
+      {!!saved.length && <>
+        <SelectGroup>
+          <SelectLabel>{t("smtpSender.savedGroup")}</SelectLabel>
+          {saved.map((p) => <SelectItem key={p.value} value={p.value} className="h-auto min-h-7 py-1 [&>span]:min-w-0">
+            <span className="min-w-0 wrap-anywhere whitespace-normal">{p.label}</span>
+          </SelectItem>)}
+        </SelectGroup>
+        <SelectSeparator />
+      </>}
+      <SelectGroup>
+        {!!saved.length && <SelectLabel>{t("smtpSender.newGroup")}</SelectLabel>}
+        {fresh.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
+      </SelectGroup>
+    </SelectContent>
+  </Select>;
+}
+
 function SenderForm({ account, existing, close }: SenderSetupProps & { close(): void }) {
   const id = account.id;
   const [provider, setProvider] = useState(existing ? senderConnection(existing) : "custom");
   const preset = provider === "cloudflare" || provider === "smtp2go" ? provider : undefined;
   const saved = !preset && provider !== "custom";
-  const providers = (account.nativeSenders ?? []).filter((s, i, all) =>
-    all.findIndex((other) => senderConnection(other) === senderConnection(s)) === i,
-  ).map((s) => ({ value: senderConnection(s), label: t("smtpSender.saved", { provider: providerName(s.preset), email: s.email }) }));
-  const missing = saved && !providers.some((p) => p.value === provider);
-  providers.push(
-    { value: "custom", label: providerName() },
-    { value: "smtp2go", label: providerName("smtp2go") },
-    { value: "cloudflare", label: providerName("cloudflare") },
-  );
+  const missing = saved && !account.nativeSenders?.some((s) => senderConnection(s) === provider);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
@@ -151,16 +176,7 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
       </div> : <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-3">
         <div className="col-span-2 space-y-1">
           <Label htmlFor="sending-provider">{t("smtpSender.provider")}</Label>
-          <Select items={providers} disabled={busy} value={provider} onValueChange={(value) => { if (value) changeProvider(value); }}>
-            <SelectTrigger id="sending-provider" className="w-full min-w-0">
-              <SelectValue className="min-w-0"><span className="truncate">{providers.find((p) => p.value === provider)?.label}</span></SelectValue>
-            </SelectTrigger>
-            <SelectContent className="w-(--anchor-width)">
-              {providers.map((p) => <SelectItem key={p.value} value={p.value} className="[&>span]:min-w-0 [&>span]:shrink">
-                <span className="truncate" title={p.label}>{p.label}</span>
-              </SelectItem>)}
-            </SelectContent>
-          </Select>
+          <ProviderPicker account={account} value={provider} busy={busy} onChange={changeProvider} />
           {preset && <p className="text-xs text-muted-foreground">{t("smtpSender.endpoint", { host: SMTP_PRESETS[preset].host, port: SMTP_PRESETS[preset].port })}</p>}
         </div>
         <div className="col-span-2 space-y-1">

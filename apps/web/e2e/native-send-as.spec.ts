@@ -8,7 +8,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
   const { store } = server.backend;
   const [account] = await store.accounts.list();
   expect(account!.kind).toBe("gmail");
-  const email = "team@example.test";
+  const email = "production-and-client-services@international.example.test";
   const alias = "desk@example.test";
   const shots = async (name: string) => {
     const dir = process.env.NATIVE_SEND_SHOTS;
@@ -60,7 +60,7 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await page.getByRole("option", { name: "Cloudflare Email Sending" }).click();
     await expect(page.locator("#sending-host, #sending-user")).toHaveCount(0);
     await expect(page.locator("#sending-pass")).toHaveValue("");
-    await expect(page.getByText(/Email Routing alone/)).toBeVisible();
+    await expect(page.getByText(/Workers Free limits sending to verified recipients/)).toBeVisible();
     await shots("cloudflare");
     await page.locator("#sending-pass").fill("synthetic-token");
     await picker.click();
@@ -86,6 +86,10 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await page.locator("#sending-name").fill("Desk");
     await shots("alias");
     await picker.click();
+    const saved = page.getByRole("option", { name: "SMTP2GO · " + email });
+    await expect(saved).toBeVisible();
+    expect(await saved.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+    await expect(page.getByText("New connection", { exact: true })).toBeVisible();
     await shots("picker");
     await page.keyboard.press("Escape");
     await axeBothModes(page, '[data-testid="smtp-setup"]');
