@@ -1,5 +1,6 @@
 import { AppState } from "react-native";
 import { mailbox } from "../rpc";
+import { phoneWakes } from "./push";
 import { backgroundChecks } from "./background";
 import { phoneMailboxFiles } from "./connect";
 import { lifecycleNative } from "./lifecycle-native";
@@ -22,7 +23,9 @@ export function installLifecycle(): void {
   const yours = async () => {
     mailbox.boot();
     const open = await mailbox.opened();
-    return open?.which === "mail" ? open.engine : null;
+    if (open?.which !== "mail") return null;
+    await open.engine.startMail();
+    return open.engine;
   };
   /** where a notification's message is in yours now (null: gone, or yours isn't open) */
   const find: FindMessage = async (ref) => {
@@ -39,6 +42,7 @@ export function installLifecycle(): void {
     opened: async () => {
       const open = await mailbox.opened();
       if (!open) return null;
+      await open.engine.startMail();
       const { backend, store } = open.engine;
       return { which: open.which, mailbox: { hasAccounts: async () => (await store.accounts.list()).length > 0, check: (until, signal) => backend.backgroundCheck({ until, signal }) } };
     },
@@ -48,6 +52,21 @@ export function installLifecycle(): void {
     log,
   });
 
+  const wakes = phoneWakes(port, {
+    active,
+    which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
+    async pull(signal) {
+      mailbox.boot({ retryFailedMail: true });
+      const open = await mailbox.opened();
+      if (open?.which !== "mail" || signal.aborted || active()) return false;
+      const { backend, store } = open.engine;
+      const updated = await backend.decisionWake(signal);
+      if (!signal.aborted && updated) await attention.sweepReminders(new Set((await store.reminders.list()).map((r) => r.threadId)));
+      return updated;
+    },
+    posted: (ms) => attention.posted(ms),
+  });
+  port.addListener("phonePush", (e) => void wakes.push(e));
   attention.categories();
   port.addListener("refresh", (e) => void checks.refresh(e));
   port.addListener("refreshExpired", (e) => checks.expired(e.id));
@@ -89,6 +108,7 @@ export function installLifecycle(): void {
     was = state;
     if (state === "background") void checks.left();
     if (state === "active") {
+      wakes.cancel();
       // a code past its end goes (Notification Center keeps it until it's taken away)
       void attention.sweepCodes();
       // the permission may have been given in iOS Settings meanwhile
@@ -104,6 +124,7 @@ export function installLifecycle(): void {
     shown = which;
     if (which === "demo") {
       checks.cancel();
+      wakes.cancel();
       void attention.clear();
     }
   });

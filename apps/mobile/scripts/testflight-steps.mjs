@@ -43,18 +43,11 @@ export function authArgs(env) {
   return ["-allowProvisioningUpdates", "-authenticationKeyPath", env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER];
 }
 
-/**
- * The archive is unsigned. With automatic signing Xcode always archives for development, and a development profile
- * needs a registered device, which the team doesn't have (testers install through TestFlight). The export signs for
- * the store with Apple's cloud-managed certificate. CODE_SIGNING_ALLOWED=NO on the command line reaches the Pods
- * too, which is harmless: they're static libraries and resource bundles that aren't signed anyway.
- */
-export function archiveArgs({ workspace, scheme, archivePath }) {
-  return ["-workspace", workspace, "-scheme", scheme, "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archivePath, "CODE_SIGNING_ALLOWED=NO", "archive"];
+/** Xcode carries the development push entitlement from the signed archive into the distribution export. */
+export function archiveArgs({ workspace, scheme, archivePath, env }) {
+  return ["-workspace", workspace, "-scheme", scheme, "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archivePath, ...authArgs(env), "archive"];
 }
 
-/** The export makes the cloud-managed distribution certificate and the App Store profile, signs, and uploads. It
- * registers no App ID from an unsigned archive: `dev.terno.mobile` is registered in the developer portal. */
 export function exportArgs({ archivePath, exportPath, optionsPath, env }) {
   return ["-exportArchive", "-archivePath", archivePath, "-exportPath", exportPath, "-exportOptionsPlist", optionsPath, ...authArgs(env)];
 }
@@ -96,15 +89,11 @@ export function teamOf(subject) {
   return /(?:^|[=,])OU=([A-Z0-9]{10})(?=,|$)/m.exec(subject)?.[1] ?? null;
 }
 
-/**
- * An unsigned archive carries no entitlements: the export takes them from the archived binary's signature only. Fine
- * while the app has none; the day it has some (keychain groups, push, associated domains), the upload must stop
- * rather than ship a build without them. `entitlements` is the generated Terno.entitlements as JSON.
- */
+/** Verify both prebuild and the signed app before uploading. */
 export function entitlementsProblem(entitlements) {
-  const keys = Object.keys(entitlements ?? {});
-  if (!keys.length) return null;
-  return `The app now has entitlements (${keys.join(", ")}), and this script's unsigned archive would drop them. Register an iPhone on the team and sign the archive automatically again (plan 373).`;
+  if (!["development", "production"].includes(entitlements?.["aps-environment"]))
+    return "The app is missing aps-environment. Enable Push Notifications for dev.terno.mobile and refresh its provisioning profile.";
+  return null;
 }
 
 /** The archived app's icon, checked before upload: the Icon Composer file compiled into Assets.car as "icon". */

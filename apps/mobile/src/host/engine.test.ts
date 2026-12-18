@@ -144,6 +144,24 @@ describe("plan 376: the phone's engine", () => {
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
+  it("a cold decision wake leaves mail stopped until the first grant or activation", async () => {
+    const start = vi.spyOn(BackendCore.prototype, "start");
+    let changed!: (active: boolean) => void;
+    let active = false;
+    const engine = await startEngine(options(join(dir, "push.db"), {
+      watchPhone: () => () => {},
+      screen: { active: () => active, behind: () => true, listen: (c) => ((changed = c), () => {}) },
+    }), createMemoryTransportPair()[1]);
+    expect(await engine.backend.decisionWake(new AbortController().signal)).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+    active = true;
+    changed(true);
+    await engine.startMail();
+    expect(start).toHaveBeenCalledOnce();
+    start.mockRestore();
+    await engine.stop();
+  });
+
   it("plan 381 §8: launched behind, it starts away; on the screen it's back before it wakes; leaving, away again", async () => {
     let changed: ((active: boolean) => void) | null = null;
     const engine = await startEngine(options(join(dir, "away.db"), { screen: { active: () => false, behind: () => true, listen: (c) => ((changed = c), () => {}) } }), createMemoryTransportPair()[1]);

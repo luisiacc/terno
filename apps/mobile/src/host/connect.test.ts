@@ -16,7 +16,7 @@ const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: str
 // plan 381: the phone's attention host and network, faked
 const phoneHost = { badge() {}, notify() {} };
 const phoneNotices = { host: vi.fn(() => phoneHost) };
-vi.mock("./phone-notices", () => ({ notices: phoneNotices }));
+vi.mock("./phone-notices", () => ({ notices: phoneNotices, watchPhone: undefined }));
 let networkChanged: (state: { type: string }) => void;
 vi.mock("expo-network", () => ({
   getNetworkStateAsync: async () => ({ isConnected: true, type: "WIFI" }),

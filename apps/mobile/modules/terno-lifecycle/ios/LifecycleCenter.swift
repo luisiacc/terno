@@ -22,6 +22,7 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
   private let lock = NSLock()
   private var task: BGAppRefreshTask?
   private var taskId = 0
+  private var pushes: [String: (UIBackgroundFetchResult) -> Void] = [:]
   private var responses: [String: () -> Void] = [:]
   private var queued: [(String, [String: Any])] = []
   private var listening = false
@@ -124,6 +125,36 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
 
   func cancel() {
     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshIdentifier)
+  }
+
+  // MARK: silent push (independent of BGTaskScheduler and notification actions)
+
+  func token(_ token: Data) {
+    #if DEBUG
+    let sandbox = true
+    #else
+    let sandbox = false
+    #endif
+    emit("phoneToken", ["token": token.map { String(format: "%02x", $0) }.joined(), "sandbox": sandbox])
+  }
+
+  func push(_ kind: String, completion: @escaping (UIBackgroundFetchResult) -> Void) {
+    let id = UUID().uuidString
+    lock.lock()
+    guard pushes.count < 4 else { lock.unlock(); return completion(.noData) }
+    pushes[id] = completion
+    lock.unlock()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.completePush(id, result: .failed) }
+    emit("phonePush", ["id": id, "kind": kind, "at": Date().timeIntervalSince1970 * 1000])
+    wakeJS()
+  }
+
+  func completePush(_ id: String, result: UIBackgroundFetchResult) {
+    lock.lock()
+    let completion = pushes.removeValue(forKey: id)
+    queued.removeAll { $0.0 == "phonePush" && $0.1["id"] as? String == id }
+    lock.unlock()
+    if let completion { DispatchQueue.main.async { completion(result) } }
   }
 
   // MARK: notifications

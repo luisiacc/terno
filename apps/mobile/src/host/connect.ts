@@ -15,7 +15,7 @@ import { whichOf, type Which } from "./mailbox";
 import { expoFileSystem, fileUrl, mobilePlatform, pathOf, secureKeyStore, systemAuthBrowser } from "./expo";
 import { phoneClients } from "./oauth-clients";
 import { storeNames } from "./notices";
-import { notices } from "./phone-notices";
+import { notices, watchPhone } from "./phone-notices";
 import { signInSheet } from "./sign-in-sheet";
 import { TernoSqlite } from "terno-sqlite";
 import { jsiSqliteDriver } from "./sqlite-driver";
@@ -65,6 +65,7 @@ function phoneOptions(which: Which): EngineOptions {
     // only yours connects accounts: the sample mail has no clients to sign in with (Astra's plan 379 review)
     ...(!demo && { oauth: phoneClients(app.expo.extra?.oauth) }),
     // plan 380 §1: Pro's server, yours only (the sample mail never sells or reaches it, chooseCloud's rule)
+    watchPhone: demo ? undefined : watchPhone,
     cloud: phoneCloud(app.expo.extra?.cloud, demo),
     // the model ("iPhone 16 Pro"): iOS gives an app the phone's own name only with an entitlement Apple grants rarely
     deviceName: Device.modelName ?? Device.deviceName ?? undefined,

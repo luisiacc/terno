@@ -33,11 +33,10 @@ describe("TestFlight steps (plan 373)", () => {
     expect(preflight({ ...ok, env: { ...env, APPLE_API_KEY: "/repo/terno-keys/AuthKey_TEST.p8" } })).toEqual([]);
   });
 
-  it("archives unsigned, so no registered device is needed, and signs and uploads in the export with the key", () => {
-    const archive = archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath: "/o/Terno.xcarchive" });
-    expect(archive).toEqual(expect.arrayContaining(["generic/platform=iOS", "Release", "CODE_SIGNING_ALLOWED=NO", "archive"]));
-    // automatic signing would archive for development, and a development profile needs a device on the team
-    expect(archive).not.toContain("-authenticationKeyPath");
+  it("uses provisioning for the signed archive and distribution export", () => {
+    const archive = archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath: "/o/Terno.xcarchive", env });
+    expect(archive).toEqual(expect.arrayContaining(["generic/platform=iOS", "Release", "-allowProvisioningUpdates", "-authenticationKeyPath", "archive"]));
+    expect(archive).not.toContain("CODE_SIGNING_ALLOWED=NO");
     // a team or style on the command line reaches every Pods target too
     expect(archive.some((a) => a.startsWith("DEVELOPMENT_TEAM=") || a.startsWith("CODE_SIGN_STYLE="))).toBe(false);
     const exported = exportArgs({ archivePath: "/o/Terno.xcarchive", exportPath: "/o/export", optionsPath: "/o/E.plist", env });
@@ -46,9 +45,9 @@ describe("TestFlight steps (plan 373)", () => {
     expect(exported.slice(at + 1, at + 6)).toEqual([env.APPLE_API_KEY, "-authenticationKeyID", env.APPLE_API_KEY_ID, "-authenticationKeyIssuerID", env.APPLE_API_ISSUER]);
   });
 
-  it("stops before archiving once the app has entitlements an unsigned archive would drop", () => {
-    expect(entitlementsProblem({})).toBeNull();
-    expect(entitlementsProblem({ "aps-environment": "production" })).toContain("aps-environment");
+  it("requires the push entitlement before signing and before upload", () => {
+    expect(entitlementsProblem({})).toContain("aps-environment");
+    for (const mode of ["development", "production"]) expect(entitlementsProblem({ "aps-environment": mode })).toBeNull();
   });
 
   it("exports for the App Store, uploads, keeps our build number, internal testing only", () => {

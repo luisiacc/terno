@@ -1,0 +1,37 @@
+import type { LifecyclePort, PhonePush } from "./lifecycle-native";
+import type { Which } from "./mailbox";
+
+interface WakeHost {
+  active(): boolean;
+  which(): Which;
+  pull(signal: AbortSignal): Promise<boolean>;
+  posted(ms: number): Promise<boolean>;
+}
+
+/** Native completion expires at 25 s from receipt. Overlap is independent of BGAppRefresh and its completion. */
+export function phoneWakes(port: Pick<LifecyclePort, "pushDone">, host: WakeHost) {
+  const running = new Set<AbortController>();
+  const cancel = () => { for (const stop of running) stop.abort(); };
+  return {
+    cancel,
+    async push(event: PhonePush) {
+      const left = () => 23_000 - Math.max(0, Date.now() - event.at);
+      if (host.active() || host.which() !== "mail" || left() <= 0) return port.pushDone(event.id, "idle");
+      const stop = new AbortController();
+      running.add(stop);
+      const timer = setTimeout(() => stop.abort(), left());
+      let result: "updated" | "idle" | "failed" = "failed";
+      try {
+        const complete = await host.pull(stop.signal);
+        if (stop.signal.aborted || host.active() || host.which() !== "mail") result = "idle";
+        else if (left() > 0 && await host.posted(left()) && complete) result = "updated";
+      } catch {
+        // The normal foreground pull and scheduled check remain available.
+      } finally {
+        clearTimeout(timer);
+        running.delete(stop);
+        port.pushDone(event.id, result);
+      }
+    },
+  };
+}

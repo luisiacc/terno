@@ -73,8 +73,11 @@ const optionsPath = join(out, "ExportOptions.plist");
 writeFileSync(optionsPath, exportOptions());
 try {
   const env = process.env;
-  run("xcodebuild", archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath }));
+  run("xcodebuild", archiveArgs({ workspace: "ios/Terno.xcworkspace", scheme: "Terno", archivePath, env }));
   const built = join(archivePath, "Products/Applications/Terno.app");
+  const signed = execFileSync("codesign", ["-d", "--entitlements", ":-", built], { encoding: "utf8" });
+  const problem = entitlementsProblem(JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", "-"], { input: signed, encoding: "utf8" })));
+  if (problem) throw new Error(problem);
   const icon = iconProblem(plist(join(built, "Info.plist")), existsSync(join(built, "Assets.car")));
   if (icon) throw new Error(icon);
   run("xcodebuild", exportArgs({ archivePath, exportPath: join(out, "export"), optionsPath, env }));

@@ -1,3 +1,4 @@
+import type { BackendCoreOptions } from "@terno/backend/portable";
 import { AppState } from "react-native";
 import { lifecycleNative } from "./lifecycle-native";
 import { phoneAttention, pendingOpen, type PhoneAttention } from "./notices";
@@ -7,6 +8,12 @@ import { phoneAttention, pendingOpen, type PhoneAttention } from "./notices";
  * `lifecycle.ts` so the engine's options can take it without the mailbox (which `lifecycle.ts` drives) in a cycle.
  */
 const port = lifecycleNative();
+
+export const watchPhone: BackendCoreOptions["watchPhone"] = port?.registerPhone ? (changed) => {
+  const listener = port.addListener("phoneToken", changed);
+  port.registerPhone();
+  return () => listener.remove();
+} : undefined;
 
 export const notices: PhoneAttention | null = port
   ? phoneAttention(port, { active: () => AppState.currentState === "active", now: Date.now, log: (message, error) => console.warn(message, error) })

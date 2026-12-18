@@ -8,6 +8,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "dev.terno.mobile",
+      "entitlements": { "aps-environment": "development" },
       "appleTeamId": "49B5PS2NA3",
       "buildNumber": "1",
       "icon": "../desktop/resources/icon.icon",
@@ -20,7 +21,7 @@
           "en",
           "es"
         ],
-        "UIBackgroundModes": ["fetch"],
+        "UIBackgroundModes": ["fetch", "remote-notification"],
         "BGTaskSchedulerPermittedIdentifiers": ["dev.terno.mobile.refresh"],
         "NSSpeechRecognitionUsageDescription": "Terno turns what you say into text on this iPhone, only while you dictate. What you say never leaves it."
       }
