@@ -18,7 +18,7 @@ import { ternoSpeech } from "../../modules/terno-speech";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
 import { attachToDraft } from "../lib/attach";
-import { DictationSession, dictationNames, spaced } from "../lib/dictation";
+import { DictationSession, activePhase, dictationNames, spaced } from "../lib/dictation";
 import { useSendSound } from "../lib/use-send-sound";
 import { useBoot } from "../lib/boot";
 import { fromChoices } from "../lib/compose-open";
@@ -266,7 +266,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   };
   const [dictation] = useState(() => new DictationSession(ternoSpeech, { locale: () => localeTag(), commit: (text) => heard.current(text) }));
   const dictated = useSyncExternalStore(useCallback((l: () => void) => dictation.subscribe(l), [dictation]), () => dictation.state);
-  const listening = dictated.phase === "listening" || dictated.phase === "asking" || dictated.phase === "finishing";
+  const phase = activePhase(dictated.phase);
+  const listening = phase !== null;
   // whichever way the composer closes, what was heard goes in before the draft is stored (Codex's code review, 3)
   useEffect(() => composer.beforeClose(open, () => dictation.flush()), [open, dictation]);
   const [micOffered, setMicOffered] = useState(false);
@@ -306,7 +307,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") return;
       // what was heard stays (§3): it goes in before the draft is stored
-      dictation.flush();
+      dictation.leave(state);
       void session.flush();
     });
     return () => sub.remove();
@@ -412,7 +413,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const send = async (asked: { empty?: boolean; note?: boolean } = {}, later?: Later) => {
     if (held || !sameDraftSender(f, session.fields)) return;
     // every word heard is in before it goes: the recognizer's last final, or the ghost (Codex's code review, 4)
-    if (dictation.listening || dictation.state.phase === "finishing") {
+    if (dictation.active) {
       // one Send waits; it goes on only if this composer is still the one open (a pull down meanwhile stores the draft
       // instead: Codex's round 2, 1)
       if (sendWaits.current) return;
@@ -580,7 +581,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const mode: ToolsMode = writing
     ? { kind: "busy", reading: ai.phase === "reading" }
     : listening
-      ? { kind: "listening", level: dictated.level }
+      ? { kind: "listening", phase, subscribe: dictation.subscribeLevel }
       : inserted
       ? { kind: "snippet", name: inserted.name }
       : ai.phase === "idle" && ai.suggestion === null && write.untouched && refineClosedOn !== f.bodyText && ai.last === "write" && offered

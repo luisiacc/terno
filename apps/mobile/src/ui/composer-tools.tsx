@@ -2,10 +2,13 @@ import type { OneButton } from "@terno/client/one-button";
 import { t } from "@terno/i18n";
 import type { Ref } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type HostInstance } from "react-native";
+import type { DictationSession } from "../lib/dictation";
 import { usePalette } from "../theme";
 import { AiMark } from "./ai-mark";
+import { DictationWave } from "./dictation-wave";
 import { Icon, type IconName } from "./icon";
 import { Pill, ripple, showsPressed } from "./kit";
+import { useReduceMotion } from "./reduce-motion";
 import { type } from "./type";
 
 /** what the bar shows, one at a time (plan 462 §§1–3) */
@@ -20,8 +23,7 @@ export type ToolsMode =
   | { kind: "filled"; again: boolean }
   /** a snippet just went in: its Undo, for a moment */
   | { kind: "snippet"; name: string }
-  /** dictating: the mic lit by the voice, Done */
-  | { kind: "listening"; level: number };
+  | { kind: "listening"; phase: "starting" | "listening" | "finishing"; subscribe: DictationSession["subscribeLevel"] };
 
 export interface ToolsActs {
   attach: () => void;
@@ -84,15 +86,7 @@ export function ComposerTools({ mode, disabled, acts, aiRef }: { mode: ToolsMode
         </View>
       );
     case "listening":
-      return (
-        <View style={styles.row}>
-          <Listening level={mode.level} onPress={acts.stopListening} />
-          <Text accessibilityLiveRegion="polite" style={[type.subhead, styles.grow, { color: p.ink2 }]}>
-            {t("mobile.compose.dictate.listening")}
-          </Text>
-          <Pill label={t("mobile.compose.ai.done")} onPress={acts.stopListening} />
-        </View>
-      );
+      return <Listening mode={mode} onPress={acts.stopListening} />;
     case "tools":
       return (
         <View style={styles.row}>
@@ -131,14 +125,39 @@ function Round({ icon, label, onPress, disabled = false }: { icon: IconName; lab
   );
 }
 
-/** the mic while it listens: filled in the accent, a ring that follows the voice's level (no motion of its own) */
-function Listening({ level, onPress }: { level: number; onPress: () => void }) {
+const STATUS = {
+  starting: "mobile.compose.dictate.starting",
+  listening: "mobile.compose.dictate.listening",
+  finishing: "mobile.compose.dictate.finishing",
+} as const;
+
+function Listening({ mode, onPress }: { mode: Extract<ToolsMode, { kind: "listening" }>; onPress: () => void }) {
   const p = usePalette();
-  const ring = 2 + Math.round(Math.min(1, Math.max(0, level)) * 5);
+  const reduced = useReduceMotion();
+  const finishing = mode.phase === "finishing";
   return (
-    <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.compose.dictate.stop")} hitSlop={4} onPress={onPress} style={[styles.round, { backgroundColor: p.accent, borderWidth: ring, borderColor: `${p.accent}40` }]}>
-      <Icon name="mic" size={18} color={p.onAccent} />
-    </Pressable>
+    <View style={styles.row}>
+      <Pressable
+        {...ripple(p, "icon")}
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.compose.dictate.stop")}
+        accessibilityState={{ disabled: finishing }}
+        disabled={finishing}
+        hitSlop={5}
+        onPress={onPress}
+        style={({ pressed }) => [styles.round, { backgroundColor: p.accent }, (finishing || showsPressed(pressed)) && styles.dim]}
+      >
+        <Icon name="mic" size={18} color={p.onAccent} />
+      </Pressable>
+      {mode.phase === "listening" && !reduced ? (
+        <DictationWave subscribe={mode.subscribe} />
+      ) : (
+        <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.subhead, styles.grow, { color: p.ink2 }]}>
+          {t(STATUS[mode.phase])}
+        </Text>
+      )}
+      <Pill label={t("mobile.compose.ai.done")} disabled={finishing} onPress={onPress} />
+    </View>
   );
 }
 

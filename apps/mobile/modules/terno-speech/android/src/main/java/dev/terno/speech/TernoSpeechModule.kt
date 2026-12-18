@@ -36,7 +36,13 @@ class TernoSpeechModule : Module() {
   /** bumped by whatever ends listening (stop, cancel, the background, destroy): a start still checking its language never begins after it (Codex's code review, 1) */
   private var starts = 0
 
-  private class Run(val session: Int, val recognizer: SpeechRecognizer, val intent: Intent) {
+  private class Run(val session: Int, val recognizer: SpeechRecognizer, val intent: Intent, var pending: Promise?) {
+    // startListening only queues work. Some recognizers deliver sound before their ready callback.
+    fun ready() {
+      pending?.resolve(null)
+      pending = null
+    }
+
     var phrase = 1
     var heard = ""
     var lastFinal = 0
@@ -195,17 +201,16 @@ class TernoSpeechModule : Module() {
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 2)
         if (names.isNotEmpty()) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(names))
       }
-      val next = Run(session, recognizer, intent)
+      val next = Run(session, recognizer, intent, promise)
       recognizer.setRecognitionListener(listener(next))
       run = next
       try {
         recognizer.startListening(next.intent)
       } catch (e: Exception) {
-        teardown(next)
-        return@resolveLocale promise.reject("audio", e.message ?: "The microphone couldn't start", null)
+        teardown(next, "audio")
+        return@resolveLocale
       }
-      watchSilence(next)
-      promise.resolve(null)
+      if (run === next) watchSilence(next)
     }
   }
 
@@ -228,14 +233,15 @@ class TernoSpeechModule : Module() {
   }
 
   private fun listener(r: Run) = object : RecognitionListener {
-    override fun onReadyForSpeech(params: Bundle?) {}
-    override fun onBeginningOfSpeech() {}
+    override fun onReadyForSpeech(params: Bundle?) = r.ready()
+    override fun onBeginningOfSpeech() = r.ready()
     override fun onBufferReceived(buffer: ByteArray?) {}
     override fun onEndOfSpeech() {}
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
     override fun onRmsChanged(rmsdB: Float) {
       if (run !== r || r.stopping) return
+      r.ready()
       val now = SystemClock.elapsedRealtime()
       if (now - r.lastLevelAt < LEVEL_INTERVAL_MS) return
       r.lastLevelAt = now
@@ -245,6 +251,7 @@ class TernoSpeechModule : Module() {
 
     override fun onPartialResults(partialResults: Bundle?) {
       if (run !== r) return
+      r.ready()
       val text = text(partialResults) ?: return
       if (text.isNotBlank()) {
         r.lastSound = SystemClock.elapsedRealtime()
@@ -257,6 +264,7 @@ class TernoSpeechModule : Module() {
 
     override fun onResults(results: Bundle?) {
       if (run !== r) return
+      r.ready()
       val text = text(results)
       if (!text.isNullOrBlank()) r.lastSound = SystemClock.elapsedRealtime()
       sendFinal(r, if (text.isNullOrBlank()) r.heard else text)
@@ -328,11 +336,13 @@ class TernoSpeechModule : Module() {
 
   private fun finish(r: Run, reason: String) {
     if (run !== r) return
-    teardown(r)
+    teardown(r, if (reason == "error") "recognizer" else "cancelled")
     send("end", r, "reason" to reason)
   }
 
-  private fun teardown(r: Run) {
+  private fun teardown(r: Run, code: String = "cancelled") {
+    r.pending?.reject(code, "Dictation ended before the microphone was ready", null)
+    r.pending = null
     r.silence?.let { main.removeCallbacks(it) }
     r.grace?.let { main.removeCallbacks(it) }
     try {

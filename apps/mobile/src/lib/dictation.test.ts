@@ -173,7 +173,7 @@ describe("DictationSession", () => {
     speech.send("final", { session: id, phrase: 1, text: "see you then" });
     speech.send("end", { session: id, reason: "stopped" });
     expect(committed).toEqual(["see you then"]);
-    expect(s.state).toEqual({ phase: "idle", ghost: "", level: 0, code: null });
+    expect(s.state).toEqual({ phase: "idle", ghost: "", code: null });
   });
 
   it("a final that never comes: the ghost stands for it after FINISH_MS; flush keeps it at once", async () => {
@@ -221,7 +221,7 @@ describe("DictationSession", () => {
     const speech = fakeSpeech({ start: Object.assign(new Error("stopped"), { code: "cancelled" }) });
     const { s, committed } = session(speech);
     await s.start();
-    expect(s.state).toEqual({ phase: "idle", ghost: "", level: 0, code: null });
+    expect(s.state).toEqual({ phase: "idle", ghost: "", code: null });
     expect(committed).toEqual([]);
     expect(speech.listening()).toBe(0);
   });
@@ -243,7 +243,7 @@ describe("DictationSession", () => {
     const phases: string[] = [];
     s.subscribe(() => phases.push(s.state.phase));
     await s.start();
-    expect(phases).toEqual(["asking", "denied"]);
+    expect(phases).toEqual(["starting", "denied"]);
     expect(speech.native.start).not.toHaveBeenCalled();
     expect(speech.listening()).toBe(0);
   });
@@ -266,13 +266,33 @@ describe("DictationSession", () => {
     speech.native.request.mockImplementationOnce(() => new Promise<SpeechPermission>((r) => (answer = r)));
     const { s } = session(speech);
     const started = s.start();
-    await vi.waitFor(() => expect(s.state.phase).toBe("asking"));
+    await vi.waitFor(() => expect(s.state.phase).toBe("starting"));
     s.stop();
     expect(s.state.phase).toBe("idle");
     answer("granted");
     await started;
     expect(speech.native.start).not.toHaveBeenCalled();
     expect(s.state.phase).toBe("idle");
+  });
+
+  it("survives the permission sheet going inactive but cancels a start in the background", async () => {
+    for (const state of ["inactive", "background"] as const) {
+      const speech = fakeSpeech({ permission: "undetermined" });
+      const { s } = session(speech);
+      let allow!: (p: SpeechPermission) => void;
+      speech.native.request.mockImplementationOnce(() => new Promise<SpeechPermission>((r) => (allow = r)));
+      const start = s.start();
+      await vi.waitFor(() => expect(speech.native.request).toHaveBeenCalledOnce());
+      s.leave(state);
+      allow("granted");
+      await start;
+      expect(speech.native.start).toHaveBeenCalledTimes(state === "inactive" ? 1 : 0);
+      if (s.active) {
+        s.leave("inactive");
+        expect(speech.native.cancel).toHaveBeenCalledOnce();
+      }
+      expect(s.active).toBe(false);
+    }
   });
 
   it("a language without on-device recognition, or no module, is unavailable", async () => {
@@ -296,16 +316,63 @@ describe("DictationSession", () => {
     expect(s.state.phase).toBe("listening");
   });
 
-  it("the level follows the voice, held to 0…1, and goes back to 0 at the end", async () => {
+  it("passes repeated levels directly to the wave, without updating the composer", async () => {
     const speech = fakeSpeech();
     const { s } = session(speech);
     await s.start();
-    speech.send("level", { session: speech.session, level: 0.4 });
-    expect(s.state.level).toBe(0.4);
-    speech.send("level", { session: speech.session, level: 3 });
-    expect(s.state.level).toBe(1);
-    speech.send("end", { session: speech.session, reason: "silence" });
-    expect(s.state).toEqual({ phase: "idle", ghost: "", level: 0, code: null });
+    const sessionId = speech.session;
+    const draw = vi.fn();
+    s.subscribe(draw);
+    const snapshot = s.state;
+    const levels: number[] = [];
+    const off = s.subscribeLevel((level) => levels.push(level));
+    for (const level of [0.4, 0.4, 3, -1, 0, NaN]) speech.send("level", { session: sessionId, level });
+    speech.send("level", { session: sessionId - 1, level: 0.8 });
+    expect(levels).toEqual([0.4, 0.4, 1, 0, 0]);
+    for (let n = 0; n < 500; n++) speech.send("level", { session: sessionId, level: n % 2 });
+    expect(s.state).toBe(snapshot);
+    expect(draw).not.toHaveBeenCalled();
+    s.stop();
+    speech.send("level", { session: sessionId, level: 0.9 });
+    speech.send("end", { session: sessionId, reason: "stopped" });
+    expect(speech.listening()).toBe(0);
+    off();
+    await s.start();
+    speech.send("level", { session: speech.session, level: 0.9 });
+    expect(levels).toHaveLength(505);
+    s.end();
+  });
+
+  it("settles a pending permission check on Send and ignores a second tap", async () => {
+    const speech = fakeSpeech();
+    const { s } = session(speech);
+    let answer!: (p: SpeechPermission) => void;
+    speech.native.permission.mockImplementationOnce(() => new Promise<SpeechPermission>((r) => (answer = r)));
+    const checking = s.start();
+    expect(s.active).toBe(true);
+    await s.start();
+    expect(speech.native.permission).toHaveBeenCalledTimes(1);
+    await s.settle();
+    answer("granted");
+    await checking;
+    expect(s.active).toBe(false);
+    expect(speech.native.start).not.toHaveBeenCalled();
+  });
+
+  it("waits for microphone readiness, and a stopped start cannot turn listening back on", async () => {
+    const speech = fakeSpeech();
+    const { s } = session(speech);
+    let ready!: () => void;
+    speech.native.start.mockImplementationOnce(() => new Promise<void>((r) => (ready = r)));
+    const starting = s.start();
+    await vi.waitFor(() => expect(speech.native.start).toHaveBeenCalledOnce());
+    expect(s.state.phase).toBe("starting");
+    s.stop();
+    expect(speech.native.cancel).toHaveBeenCalledOnce();
+    ready();
+    await starting;
+    expect(s.state.phase).toBe("idle");
+    expect(speech.listening()).toBe(0);
   });
 
   it("an end from the module keeps what was heard; an error end says failed with the error's code", async () => {

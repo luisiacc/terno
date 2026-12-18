@@ -14,7 +14,11 @@ import type { SpeechEvents, SpeechSubscription, TernoSpeechNative } from "../../
  * - Events from another session (an earlier one, another composer's) are dropped, and so is a phrase given twice.
  * - Nothing is subscribed while idle.
  */
-export type DictationPhase = "idle" | "asking" | "listening" | "finishing" | "unavailable" | "denied" | "failed";
+export type DictationPhase = "idle" | "starting" | "listening" | "finishing" | "unavailable" | "denied" | "failed";
+
+export function activePhase(phase: DictationPhase) {
+  return phase === "starting" || phase === "listening" || phase === "finishing" ? phase : null;
+}
 
 /** Allow the native 2.5 s final deadline and delivery of the result before falling back to the partial. */
 export const FINISH_MS = 2750;
@@ -36,8 +40,6 @@ export interface DictationState {
   phase: DictationPhase;
   /** what's being heard, not yet a phrase; "" when nothing is */
   ghost: string;
-  /** the voice's loudness while listening, 0…1 */
-  level: number;
   /** why it's "failed" (the module's code: "busy", "audio", "recognizer", …); the composer words it */
   code: string | null;
 }
@@ -55,7 +57,7 @@ export interface DictationOptions {
   events?: DictationEvents;
 }
 
-const IDLE: DictationState = { phase: "idle", ghost: "", level: 0, code: null };
+const IDLE: DictationState = { phase: "idle", ghost: "", code: null };
 
 /** shared by every composer: the module is one, so a session number is never reused */
 const sessions = { next: 1 };
@@ -63,6 +65,7 @@ const sessions = { next: 1 };
 export class DictationSession {
   private s: DictationState = IDLE;
   private readonly listeners = new Set<() => void>();
+  private readonly meters = new Set<(level: number) => void>();
   private subscriptions: SpeechSubscription[] = [];
   /** the listening session's number, or 0 */
   private session = 0;
@@ -70,6 +73,7 @@ export class DictationSession {
   private phrase = 0;
   /** bumped by anything that ends a start in progress (stop while asking, end) */
   private attempt = 0;
+  private asking = false;
   private ended = false;
   private finishTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly waiting: (() => void)[] = [];
@@ -93,9 +97,15 @@ export class DictationSession {
     return this.s;
   }
 
-  get listening(): boolean {
-    return this.s.phase === "listening";
+  get active(): boolean {
+    return activePhase(this.s.phase) !== null;
   }
+
+  /** Every sample counts for the waveform, including consecutive zeros. None belongs in the draft snapshot. */
+  readonly subscribeLevel = (listener: (level: number) => void): (() => void) => {
+    this.meters.add(listener);
+    return () => this.meters.delete(listener);
+  };
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -103,22 +113,25 @@ export class DictationSession {
   }
 
   async start(names: string[] = []): Promise<void> {
-    if (this.ended || this.s.phase === "asking" || this.s.phase === "listening") return;
+    if (this.ended || this.active) return;
     const native = this.native;
     if (!native) return this.set({ ...IDLE, phase: "unavailable" });
     const attempt = ++this.attempt;
     const stale = () => this.ended || attempt !== this.attempt;
+    this.set({ ...IDLE, phase: "starting" });
     let permission;
     try {
       permission = await native.permission();
       if (stale()) return;
       if (permission === "undetermined") {
-        this.set({ ...IDLE, phase: "asking" });
+        this.asking = true;
         permission = await native.request();
       }
     } catch {
       if (!stale()) this.set({ ...IDLE, phase: "failed", code: "permission" });
       return;
+    } finally {
+      if (!stale()) this.asking = false;
     }
     if (stale()) return;
     if (permission !== "granted") return this.set({ ...IDLE, phase: "denied" });
@@ -127,9 +140,9 @@ export class DictationSession {
     this.session = session;
     this.phrase = 0;
     this.listen(session);
-    this.set({ ...IDLE, phase: "listening" });
     try {
       await native.start(session, this.o.locale(), names);
+      if (this.session === session && this.s.phase === "starting") this.set({ ...this.s, phase: "listening" });
     } catch (e) {
       if (this.session !== session) return;
       this.unlisten();
@@ -148,9 +161,9 @@ export class DictationSession {
 
   /** Done: the recognizer finishes the phrase in progress and ends; what was heard goes in */
   stop(): void {
-    if (this.s.phase === "asking") return this.drop();
+    if (this.s.phase === "starting") return this.flush();
     if (this.s.phase !== "listening") return;
-    this.set({ ...this.s, phase: "finishing", level: 0 });
+    this.set({ ...this.s, phase: "finishing" });
     this.native?.stop();
     const session = this.session;
     this.finishTimer = setTimeout(() => {
@@ -166,9 +179,15 @@ export class DictationSession {
     return new Promise((resolve) => this.waiting.push(resolve));
   }
 
+  /** iOS goes inactive for the permission sheet itself. A trip to the background always ends the attempt. */
+  leave(state: string): void {
+    if (state === "inactive" && this.asking) return;
+    this.flush();
+  }
+
   /** a close that can't wait (a pull down, Back, the background): what was heard goes in now, the ghost as a phrase */
   flush(): void {
-    const ghost = this.s.phase === "listening" || this.s.phase === "finishing" ? this.s.ghost : "";
+    const ghost = this.s.ghost;
     this.drop();
     this.keep(ghost);
   }
@@ -183,12 +202,13 @@ export class DictationSession {
     this.cancel();
     this.ended = true;
     this.listeners.clear();
+    this.meters.clear();
   }
 
   /** a start still checking or asking never listens; listening ends */
   private drop(): void {
     this.close();
-    if (this.s.phase === "asking" || this.s.phase === "listening" || this.s.phase === "finishing") this.set(IDLE);
+    if (this.active) this.set(IDLE);
   }
 
   /** the native session ends without a final, nothing of it is heard any more, and a start in progress goes */
@@ -196,6 +216,7 @@ export class DictationSession {
     if (this.finishTimer) clearTimeout(this.finishTimer);
     this.finishTimer = null;
     this.attempt++;
+    this.asking = false;
     if (this.session) this.native?.cancel();
     this.unlisten();
     this.session = 0;
@@ -221,9 +242,9 @@ export class DictationSession {
         this.keep(e.text);
       }),
       events.addListener("level", (e) => {
-        if (!mine(e) || this.s.phase !== "listening") return;
+        if (!mine(e) || this.s.phase !== "listening" || !Number.isFinite(e.level)) return;
         const level = Math.min(1, Math.max(0, e.level));
-        if (level !== this.s.level) this.set({ ...this.s, level });
+        for (const meter of this.meters) meter(level);
       }),
       events.addListener("error", (e) => {
         if (mine(e)) this.set({ ...this.s, code: e.code });
