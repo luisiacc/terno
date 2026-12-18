@@ -123,7 +123,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className={compact && (name === "notes" || name === "guests") ? "contents" : "shrink-0"}>
       <div className="row-start-1 flex items-center gap-4">
         <CollapsibleTrigger chevron={!compact || (name !== "notes" && name !== "guests")} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
-          className="-mx-2 min-h-9 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 py-1.5 text-sm hover:bg-muted">
+          className="-mx-2 min-h-9 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 pt-1.5 pb-1.25 text-sm hover:bg-muted">
           {icon}<span className="min-w-0 flex-1 wrap-anywhere">{summary}</span>
         </CollapsibleTrigger>
         {actions}
