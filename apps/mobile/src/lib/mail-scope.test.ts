@@ -47,6 +47,15 @@ describe("plan 419 §1: the Mail tab's scope", () => {
     expect(mailAccount.of("demo")).toBeNull();
   });
 
+  it("Back from Ask selects Inbox again without changing the account", () => {
+    mailAccount.set("demo", 2);
+    const before = mailAccount.opens();
+    mailAccount.open("demo");
+    expect(mailAccount.of("demo")).toBe(2);
+    expect(mailAccount.opens()).toBe(before + 1);
+    mailAccount.set("demo", null);
+  });
+
   it("a page naming its account reads it only while it's in the scope (Astra's review, 2)", () => {
     expect(namedReads(mailScopeOf(all, null), null)).toEqual({});
     expect(namedReads(mailScopeOf(all, null), 3)).toEqual({ accountId: 3 });

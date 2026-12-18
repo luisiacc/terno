@@ -81,8 +81,8 @@ export const mailAccount = {
     chosen = id === null ? null : { which, id };
     for (const l of listeners) l();
   },
-  /** the Inbox opened for you (a notification's tap): its account chosen, and the Inbox starts at its Inbox pill (Astra's review, 7) */
-  open(which: Which, id: number | null) {
+  /** Show the Inbox pill for a notification's account, or the current one on Back from Ask. */
+  open(which: Which, id: number | null = mailAccount.of(which)) {
     opens += 1;
     mailAccount.set(which, id);
   },

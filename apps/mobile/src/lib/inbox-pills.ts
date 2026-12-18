@@ -33,17 +33,16 @@ export interface PillState {
 export const pillsAt = (key: string, opens: number): PillState => ({ key, pill: "main", shown: ["main"], opens });
 
 /**
- * The state as the screen draws it now (Astra's review of plan 419, 6, 7): an Inbox opened for you (a notification's tap)
- * starts at the Inbox pill; a new scope keeps the pill chosen, if it's there, and mounts only it; a pill gone (Promotions,
+ * The state as the screen draws it now (Astra's review of plan 419, 6, 7): Back from Ask or a notification chooses Inbox
+ * without dropping the other lists in that scope. A new scope mounts only the chosen pill. A pill gone (Promotions,
  * once no account separates it) gives way to Inbox, and is forgotten, so it never comes back by itself. The chosen pill
  * is always mounted. The same object when nothing changed.
  */
 export function settlePills(s: PillState, key: string, opens: number, available: readonly InboxPill[]): PillState {
-  if (opens !== s.opens) return pillsAt(key, opens);
-  const pill = available.includes(s.pill) ? s.pill : "main";
+  const pill = opens === s.opens && available.includes(s.pill) ? s.pill : "main";
   let shown = s.key === key ? s.shown.filter((x) => available.includes(x)) : [pill];
   if (!shown.includes(pill)) shown = [...shown, pill];
-  return s.key === key && pill === s.pill && shown.length === s.shown.length ? s : { key, pill, shown, opens };
+  return s.key === key && opens === s.opens && pill === s.pill && shown.length === s.shown.length ? s : { key, pill, shown, opens };
 }
 
 /** A pill chosen: shown from now on, beside those already mounted */

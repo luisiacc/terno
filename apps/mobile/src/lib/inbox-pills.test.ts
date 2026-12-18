@@ -34,10 +34,13 @@ describe("the pill chosen, as drawn (Astra's review of plan 419, 6, 7)", () => {
     expect(settlePills(s, "b", 0, every).pill).toBe("main");
   });
 
-  it("an Inbox opened from a notification starts at its Inbox pill, the same account's too", () => {
+  it("an explicit Inbox open selects Inbox, keeping the visited lists only in the same scope", () => {
     const s = settlePills(choosePill(pillsAt("a", 0), "newsletters"), "a", 0, every);
     expect(s.pill).toBe("newsletters");
-    expect(settlePills(s, "a", 1, every)).toEqual(pillsAt("a", 1));
+    const back = settlePills(s, "a", 1, every);
+    expect(back).toEqual({ ...pillsAt("a", 1), shown: ["main", "newsletters"] });
+    expect(settlePills(back, "a", 1, every)).toBe(back);
+    expect(settlePills(s, "b", 1, every)).toEqual(pillsAt("b", 1));
   });
 
   it("nothing changed: the same state, so the screen doesn't set it again", () => {
