@@ -1,4 +1,4 @@
-// Plans 482 and 490. Reminders save as they change. Repeat and time zones keep a single Apply.
+// Plans 490–491. Stage complete scheduling changes in the event draft and save once per picker.
 import { useRef, useState, type ReactNode } from "react";
 import { alertLabel, dayOf, firstRepeatDate, partsOf, repeatChoiceOf, repeatChoices, repeatOfChoice, type RepeatChoice } from "@terno/client/calendar/draft";
 import { CALENDAR_ALERTS_MAX, type CalendarEventDraft, type CalendarRepeat } from "@terno/core";
@@ -29,7 +29,7 @@ export function Choice<V extends string>({ id, label, value, options, onChange, 
 }
 
 function Picker({ id, label, summary, testId, children, wide, onOpenChange }: {
-  id: string; label: string; summary: string; testId: string; wide?: boolean; onOpenChange?: (open: boolean) => void; children: (close: () => void) => ReactNode;
+  id: string; label: string; summary: string; testId: string; wide?: boolean; onOpenChange?: (open: boolean) => void; children: () => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const toggle = (next: boolean) => {
@@ -43,7 +43,7 @@ function Picker({ id, label, summary, testId, children, wide, onOpenChange }: {
       </PopoverTrigger>
       <PopoverContent align="end" aria-label={label}
         onKeyDownCapture={(e) => {
-          // The closed combobox consumes Escape to clear its value. Here Escape cancels the whole edit.
+          // The closed combobox consumes Escape to clear its value. Here Escape dismisses the picker.
           if (e.key !== "Escape" || !(e.target instanceof HTMLInputElement) || !e.target.matches('[role="combobox"][aria-expanded="false"]')) return;
           e.preventDefault();
           e.stopPropagation();
@@ -51,22 +51,17 @@ function Picker({ id, label, summary, testId, children, wide, onOpenChange }: {
         }}
         className={`flex max-h-(--available-height) max-w-(--available-width) flex-col gap-3 overflow-y-auto p-3 text-sm ${wide ? "w-96" : "w-84"}`}>
         <h3 className="font-medium">{label}</h3>
-        {children(() => toggle(false))}
+        {children()}
       </PopoverContent>
     </Popover>
   );
 }
 
-function ApplyButton({ error, onClick }: { error?: string; onClick: () => void }) {
-  return <>
-    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    <Button size="sm" className="self-end" disabled={!!error} data-testid="calendar-apply" onClick={onClick}>{t("calendar.field.apply")}</Button>
-  </>;
-}
+type Batch = Props & { finish: () => void };
 
-export function TimeZones({ id, draft, writable, save }: Props) {
-  return <Picker id={id} label={t("calendar.field.zones")} summary={zoneSummary(draft)} testId="calendar-zones">
-    {(close) => <ZoneEditor draft={draft} writable={writable} apply={(patch) => { close(); save(patch); }} />}
+export function TimeZones({ id, draft, writable, save, finish }: Batch) {
+  return <Picker id={id} label={t("calendar.field.zones")} testId="calendar-zones" summary={zoneSummary(draft)} onOpenChange={(open) => { if (!open) finish(); }}>
+    {() => <ZoneEditor draft={draft} writable={writable} stage={save} />}
   </Picker>;
 }
 
@@ -85,12 +80,12 @@ export function repeatSummary(draft: CalendarEventDraft, rule: string | null) {
   ].filter(Boolean).join(" · ");
 }
 
-export function Repeat({ id, draft, writable, save, rule }: Props & { rule: string | null }) {
+export function Repeat({ id, draft, writable, save, finish, rule }: Batch & { rule: string | null }) {
   const value = repeatChoiceOf(draft, rule);
   const summary = repeatSummary(draft, rule);
-  return <Picker id={id} label={t("calendar.field.repeat")} testId="calendar-repeat" summary={summary}>
-    {(close) => value === "custom" ? <p className="break-words text-muted-foreground">{rule}</p> :
-      <RepeatEditor draft={draft} apply={(patch) => { close(); save(patch); }} writable={writable} />}
+  return <Picker id={id} label={t("calendar.field.repeat")} testId="calendar-repeat" summary={summary} onOpenChange={(open) => { if (!open) finish(); }}>
+    {() => value === "custom" ? <p className="break-words text-muted-foreground">{rule}</p> :
+      <RepeatEditor draft={draft} stage={save} writable={writable} />}
   </Picker>;
 }
 
@@ -101,13 +96,19 @@ const ordinal = ({ week, weekday: day }: NonNullable<CalendarRepeat["monthly"]>)
   ? t("calendar.repeat.last", { weekday: weekday(day, "long") })
   : t("calendar.repeat.ordinal", { week, weekday: weekday(day, "long") });
 
-function RepeatEditor({ draft, apply, writable }: { draft: CalendarEventDraft; apply: Apply; writable: boolean }) {
-  const [r, set] = useState(draft.repeat ?? null);
+function RepeatEditor({ draft, stage, writable }: { draft: CalendarEventDraft; stage: Apply; writable: boolean }) {
+  const [r, setRepeat] = useState(draft.repeat ?? null);
+  const set = (next: CalendarRepeat | null) => {
+    setRepeat(next);
+    if (next?.freq === "weekly" && !next.weekdays?.length && next.weekdays !== undefined) return;
+    if (next?.until !== undefined && next.until < firstRepeatDate(date, next)) return;
+    stage({ repeat: next });
+  };
   const date = partsOf(draft.start).date;
   const day = dayOf(date);
   const days = r?.weekdays ?? [day.getDay()];
   const end = r?.until !== undefined ? "until" : r?.count ? "after" : "forever";
-  const first = r && r !== draft.repeat ? firstRepeatDate(date, r) : date;
+  const first = r ? firstRepeatDate(date, r) : date;
   const error = r?.freq === "weekly" && !days.length ? t("calendar.repeat.chooseDay")
     : r?.until !== undefined && r.until < first ? t("calendar.repeat.invalidEnd") : undefined;
   const pattern = { weekday: day.getDay(), week: Math.ceil(day.getDate() / 7) };
@@ -150,7 +151,7 @@ function RepeatEditor({ draft, apply, writable }: { draft: CalendarEventDraft; a
       {end === "until" && <Input type="date" disabled={!writable} aria-label={t("calendar.repeat.endDate")} value={r.until} min={first} onChange={(e) => set({ ...r, until: e.target.value })} />}
     </>}
     {first !== date && <p className="text-xs text-muted-foreground">{t("calendar.repeat.first", { date: dayOf(first).toLocaleDateString(getLocale(), { dateStyle: "medium" }) })}</p>}
-    {writable && <ApplyButton error={error} onClick={() => apply({ repeat: r })} />}
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
   </>;
 }
 
