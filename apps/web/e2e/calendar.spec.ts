@@ -10,6 +10,7 @@ import type { Locator, Page } from "@playwright/test";
 import { seedDemo, seedDemoCalendar } from "@terno/backend";
 import { draftOf } from "@terno/client/calendar/editing";
 import { msg } from "@terno/store/conformance";
+import { E2E_NOW } from "./constants";
 import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, test } from "./fixtures";
 
 const SHOTS = process.env.CALENDAR_SHOTS;
@@ -1993,4 +1994,80 @@ test("a compact event keeps the room and optional video link separate", async ({
   await page.getByTestId("calendar-inspector-close").click();
   await expect(card).toHaveCount(0);
   expect((await read())?.repeat).toBeNull();
+});
+
+test("holding an empty quarter hour opens one 15-minute draft without dragging", async ({ app: page, server }) => {
+  await server.backend.server.invoke("settings.update", { calendarEnabled: true }, { clientId: "setup", origin: "dev" });
+  await page.clock.install({ time: E2E_NOW });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const card = page.getByTestId("calendar-inspector");
+  const title = page.getByTestId("calendar-title");
+  const when = page.getByTestId("calendar-section-when");
+  const columns = page.getByTestId("calendar-day-column");
+  const press = async (column: Locator) => {
+    const box = (await column.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height * 10.5 / 24 - 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    return { x, y };
+  };
+
+  const wed = columns.nth(3);
+  await press(wed);
+  await page.mouse.up();
+  await page.clock.fastForward(2100);
+  await expect(card).toHaveCount(0);
+
+  const point = await press(wed);
+  // Jitter across 10:30 should keep the original quarter hour.
+  await page.clock.fastForward(1200);
+  await expect(card).toHaveCount(0);
+  await page.mouse.move(point.x + 1, point.y + 3);
+  await page.clock.fastForward(900);
+  await expect(title).toBeFocused();
+  await expect(when).toContainText(/10:15.*10:30/);
+  await page.mouse.up();
+  await expect(title).toBeFocused();
+  await shot(page, "quarter-hour");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+
+  await page.keyboard.press("d");
+  await expect(columns).toHaveCount(1);
+  const day = columns.first();
+  await press(day);
+  await page.keyboard.press("Escape");
+  await page.clock.fastForward(2100);
+  await page.mouse.up();
+  await expect(card).toHaveCount(0);
+
+  const range = page.getByTestId("calendar-range");
+  const before = await range.innerText();
+  await press(day);
+  await page.getByTestId("calendar-next").press("Enter");
+  await expect(range).not.toHaveText(before);
+  await page.clock.fastForward(2100);
+  await page.mouse.up();
+  await expect(card).toHaveCount(0);
+
+  const drag = await press(day);
+  await page.mouse.move(drag.x, drag.y + 36);
+  await page.clock.fastForward(2100);
+  await expect(card).toHaveCount(0);
+  await page.mouse.up();
+  await expect(when).toContainText(/10:15.*11:15/);
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+
+  await press(day);
+  await page.clock.fastForward(2100);
+  await expect(title).toBeFocused();
+  await page.mouse.up();
+  await expect(when).toContainText(/10:15.*10:30/);
+  await title.fill("Quick sync");
+  await title.press("Enter");
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Quick sync");
+  await expect(when).toContainText(/10:15.*10:30/);
 });
