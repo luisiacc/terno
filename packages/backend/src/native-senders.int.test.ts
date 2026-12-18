@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nativeRef } from "@terno/core";
+import { senderSecret } from "@terno/store";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry, ProviderAuthError, ProviderError, type ProviderRegistry, type SendPayload } from "@terno/mail";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { deferred } from "./test/imap-idle-fixture";
 
@@ -40,6 +41,10 @@ async function setup(send?: ProviderRegistry["smtp"], test?: ProviderRegistry["s
   cleanup.push(async () => { client.close(); await backend.stop(); rmSync(dir, { recursive: true, force: true }); });
   await backend.store.ready;
   const id = createAccount(sqlDb(backend.store), { kind: "gmail", email: "owner@example.test", displayName: "Owner", color: "brown" }).id;
+  const startAlias = async (connectionId: string, email = "support@brand.test") => {
+    const { challenge } = await client.call("accounts.testSender", { id, email, name: "Support", requestId: crypto.randomUUID(), connectionId });
+    return { id, challenge, code: /code is ([A-F0-9]{8})/.exec(tests.at(-1)!.text)![1]! };
+  };
   const start = async () => {
     const { challenge } = await client.call("accounts.testSender", { ...input, id, requestId: crypto.randomUUID() });
     return { id, challenge, code: /code is ([A-F0-9]{8})/.exec(tests.at(-1)!.text)![1]! };
@@ -48,7 +53,7 @@ async function setup(send?: ProviderRegistry["smtp"], test?: ProviderRegistry["s
     await client.call("accounts.confirmSender", await start());
     return (await backend.store.accounts.get(id))!.nativeSenders![0]!;
   };
-  return { backend, client, id, tests, submitted, start, confirm, advance() { now += 601_000; } };
+  return { backend, client, id, tests, submitted, start, startAlias, confirm, advance() { now += 601_000; } };
 }
 
 it("only a one-use code in the requesting window commits a local sender, and exports carry no authority", async () => {
@@ -262,4 +267,146 @@ it("revokes an in-flight sender before the body even if the same address is adde
   await running;
   expect((await store.ops.get(opId))?.state).toBe("failed");
   expect(await store.drafts.list()).toMatchObject([{ body_text: "Keep me" }]);
+});
+
+it("shares one sealed login while verifying, delivering and removing aliases independently", async () => {
+  const logins: string[] = [];
+  const smtp: NonNullable<ProviderRegistry["smtp"]> = async (config) => {
+    logins.push(config.host + ":" + config.user);
+    expect(config.password).toBe(input.password);
+    return { raw: new Uint8Array(), rejected: [] };
+  };
+  const { backend, client, id, confirm, startAlias, tests, submitted } = await setup(smtp, smtp);
+  const root = await confirm();
+  const { store } = backend;
+  const addresses = async () => (await store.accounts.get(id))!.nativeSenders!;
+  const keys = async () => (await store.secrets.names()).filter((n) => n.includes(":smtp_"));
+  const challenge = await startAlias(root.id);
+  expect(tests[1]).toMatchObject({ from: { email: "support@brand.test" }, to: [{ email: "support@brand.test" }] });
+  await expect(client.call("accounts.confirmSender", { ...challenge, code: "wrong" })).rejects.toThrow();
+  expect(await addresses()).toHaveLength(1);
+  await client.call("accounts.confirmSender", challenge);
+  const second = (await addresses())[1]!;
+  expect(second.connectionId).toBe(root.id);
+  expect(await keys()).toHaveLength(1);
+  for (const s of [input.host, input.password, input.user]) expect(JSON.stringify(await addresses())).not.toContain(s);
+  const { opId } = await store.compose.queueSend({ accountId: id, sendAs: nativeRef(second), subject: "Help", bodyText: "Reply", to: [{ name: "", email: "reader@brand.test" }], cc: [], bcc: [], recordReply: true, now: 1 });
+  await client.call("accounts.removeSender", { id, senderId: root.id });
+  expect(await addresses()).toEqual([second]);
+  await backend.runWorker();
+  expect((await store.ops.get(opId))?.state).toBe("succeeded");
+  expect(submitted[0]?.from.email).toBe(second.email);
+  const third = await startAlias(root.id, "ops@brand.test");
+  await client.call("accounts.confirmSender", third);
+  expect(logins).toEqual(Array(4).fill(input.host + ":" + input.user));
+  expect(await keys()).toHaveLength(1);
+  for (const sender of await addresses()) await client.call("accounts.removeSender", { id, senderId: sender.id });
+  expect(await keys()).toEqual([]);
+});
+
+it("cannot redirect a stored login or reuse a pending proof after its connection disappears", async () => {
+  const { backend, id, client, confirm, tests, startAlias } = await setup();
+  const root = await confirm();
+  const other = createAccount(sqlDb(backend.store), { kind: "gmail", email: "owner2@example.test", displayName: "Other", color: "brown" }).id;
+  const p = { id, requestId: crypto.randomUUID(), email: "help@brand.test", name: "", connectionId: root.id };
+  await expect(client.call("accounts.testSender", { ...input, ...p })).rejects.toThrow();
+  await expect(client.call("accounts.testSender", { ...p, id: other })).rejects.toThrow();
+  expect(tests).toHaveLength(1);
+  const pending = await startAlias(root.id);
+  await client.call("accounts.removeSender", { id, senderId: root.id });
+  await expect(client.call("accounts.confirmSender", pending)).rejects.toThrow();
+  expect((await backend.store.accounts.get(id))!.nativeSenders).toBeUndefined();
+  expect((await backend.store.secrets.names()).some((s) => s.includes(":smtp_"))).toBe(false);
+});
+
+it.each(["cloudflare", "smtp2go"] as const)("fixes the %s endpoint on the backend and reuses it for another sender", async (preset) => {
+  const credentials = preset === "cloudflare" ? { host: "smtp.mx.cloudflare.net", user: "api_token" } : { host: "mail.smtp2go.com", user: "team" };
+  const calls: unknown[] = [];
+  const { client, tests, id, backend, startAlias } = await setup(undefined, async (config) => {
+    calls.push(config);
+    return { raw: new Uint8Array(), rejected: [] };
+  });
+  const p = { id, email: input.email, name: input.name, requestId: crypto.randomUUID(), password: input.password };
+  const request = preset === "cloudflare" ? { ...p, preset } : { ...p, preset, user: input.user };
+  await expect(client.call("accounts.testSender", { ...request, host: input.host })).rejects.toThrow();
+  const { challenge } = await client.call("accounts.testSender", request);
+  await client.call("accounts.confirmSender", { id, challenge, code: /code is ([A-F0-9]{8})/.exec(tests[0]!.text)![1]! });
+  const first = (await backend.store.accounts.get(id))!.nativeSenders![0]!;
+  await client.call("accounts.confirmSender", await startAlias(first.id));
+  expect((await backend.store.accounts.get(id))!.nativeSenders!.map((s) => s.preset)).toEqual([preset, preset]);
+  expect(calls).toHaveLength(2);
+  for (const config of calls) expect(config).toMatchObject({ ...credentials, port: 465, secure: true, password: input.password });
+});
+
+it("cancelling while encryption is pending prevents publishing a verified sender", async () => {
+  const { client, id, backend, start } = await setup();
+  const proof = await start();
+  const started = deferred<void>(), hold = deferred<void>();
+  const seal = backend.secrets.seal.bind(backend.secrets);
+  vi.spyOn(backend.secrets, "seal").mockImplementationOnce(async (...args) => {
+    started.resolve();
+    await hold.promise;
+    return seal(...args);
+  });
+  const confirming = client.call("accounts.confirmSender", proof);
+  await started.promise;
+  try { await client.call("accounts.cancelSender", { id, challenge: proof.challenge }); }
+  finally { hold.resolve(); }
+  await expect(confirming).rejects.toThrow();
+  expect((await backend.store.accounts.get(id))!.nativeSenders).toBeUndefined();
+});
+
+it("upgrades a legacy login only after confirmation and rejects a changed proof or grant", async () => {
+  const { backend, id, client, startAlias, tests } = await setup();
+  const { store } = backend;
+  const { name, email, ...smtp } = input;
+  const sender = { id: crypto.randomUUID(), name, email };
+  const key = senderSecret(id, sender.id);
+  const legacy = JSON.stringify({ id, sender, smtp });
+  const sealed = await backend.secrets.seal(key, legacy, "signIn");
+  await store.accounts.changeSender(id, { sender, sealed });
+  const pending = await startAlias(sender.id);
+  expect(await store.secrets.get(key)).toEqual(sealed);
+  await backend.setSecret(key, JSON.stringify({ id, sender: { ...sender, name: "Changed" }, smtp }));
+  await expect(client.call("accounts.confirmSender", pending)).rejects.toMatchObject({ code: "STALE" });
+  await expect(startAlias(sender.id)).rejects.toThrow();
+  expect(tests).toHaveLength(1);
+  await backend.setSecret(key, legacy);
+  await client.call("accounts.confirmSender", await startAlias(sender.id));
+  expect(JSON.parse((await backend.getSecret(key))!).senders).toHaveLength(2);
+});
+
+it("allows removal even with an unavailable keychain and prunes stale grants when it returns", async () => {
+  const { backend, id, client, startAlias, confirm } = await setup();
+  const first = await confirm();
+  const key = senderSecret(id, first.id);
+  await client.call("accounts.confirmSender", await startAlias(first.id));
+  const before = await backend.store.secrets.get(key);
+  vi.spyOn(backend.secrets, "open").mockRejectedValueOnce(new Error("keychain unavailable"));
+  await client.call("accounts.removeSender", { id, senderId: first.id });
+  expect(await backend.store.secrets.get(key)).toEqual(before);
+  await client.call("accounts.confirmSender", await startAlias(first.id, "team@brand.test"));
+  const senders = (await backend.store.accounts.get(id))!.nativeSenders!;
+  expect(senders.map((s) => s.email)).toEqual(["support@brand.test", "team@brand.test"]);
+  expect(JSON.parse((await backend.getSecret(key))!).senders).toEqual(senders);
+});
+
+it("removing one alias does not interrupt a sibling during submission", async () => {
+  const started = deferred<() => boolean>(), hold = deferred<void>();
+  const { backend, client, id, store, opId, startAlias } = await queued(async (config) => {
+    started.resolve(config.senderLive!);
+    await hold.promise;
+    return { raw: new Uint8Array(), rejected: [] };
+  });
+  const original = (await store.accounts.get(id))!.nativeSenders![0]!;
+  await client.call("accounts.confirmSender", await startAlias(original.id));
+  const sibling = (await store.accounts.get(id))!.nativeSenders![1]!;
+  const running = backend.runWorker();
+  const live = await started.promise;
+  try {
+    await client.call("accounts.removeSender", { id, senderId: sibling.id });
+    expect(live()).toBe(true);
+  } finally { hold.resolve(); }
+  await running;
+  expect((await store.ops.get(opId))?.state).toBe("succeeded");
 });

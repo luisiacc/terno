@@ -583,7 +583,7 @@ export class BackendCore {
       smtp: options.providers.smtp, store: this.store, secrets: this.secrets,
       signal: (id) => this.lifetime(id).abort.signal,
       write: (id, work) => this.accountWrite(this.lifetime(id), work),
-      open: (key) => this.getSecret(key, "mailLogin"),
+      open: (key) => this.openStored(key, "mailLogin"),
       changed: async (removed) => {
         if (removed) {
           this.scheduled.poke();
