@@ -1,6 +1,6 @@
 import { senderSecret } from "../sender";
 import { afterEach, describe, expect, it } from "vitest";
-import { encodeText, ATTACHMENT_ACCOUNT_BYTES, ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, bytesBase64, type AttachmentRef } from "@terno/core";
+import { nativeRef, encodeText, ATTACHMENT_ACCOUNT_BYTES, ATTACHMENT_CHUNK, MAX_ATTACHMENT_BYTES, bytesBase64, type AttachmentRef } from "@terno/core";
 import type { MailStore } from "../mail-store";
 import type { StoreHarness } from "./store";
 import { ingest, msg, threadOf, withAccounts } from "./fixtures";
@@ -121,13 +121,25 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
       await expect(store.accounts.changeSender(id, { ...change, expected: { members: [first], blob: sealed } })).rejects.toMatchObject({ code: "STALE" });
       expect(await store.secrets.get(key)).toEqual(blob);
       await store.accounts.changeSender(id, change);
+      const schedule = async (sendAs: string) => {
+        const d = (await store.drafts.save({ ...send(id, []), sendAs }, 2))!;
+        await store.scheduled.put({ accountId: id, sendAs, draftId: d.id, generation: d.generation!, revision: d.revision, sendAt: 500, setAt: 2, paramsJson: "{}" }, { count: 10, bytes: 100 });
+        expect(await store.scheduled.get(d.id)).toBeTruthy();
+        return d.id;
+      };
+      const removed = await schedule(nativeRef(first));
+      const retained = await schedule(nativeRef(second));
       await expect(store.accounts.changeSender(id, { remove: first.id, expected })).rejects.toMatchObject({ code: "STALE" });
       expect(await store.secrets.get(key)).toEqual(sealed);
       expect((await store.accounts.get(id))!.nativeSenders).toEqual([first, second]);
       await store.accounts.changeSender(id, { remove: first.id, sealed: blob, expected: { members: [first, second], blob: sealed } });
+      store = await h.reopen(store);
+      expect(await store.scheduled.get(removed)).toBeNull();
+      expect(await store.scheduled.get(retained)).toBeTruthy();
       expect((await store.accounts.get(id))!.nativeSenders).toEqual([second]);
       expect(await store.secrets.get(key)).toEqual(blob);
       await store.accounts.changeSender(id, { remove: second.id });
+      expect(await store.scheduled.get(retained)).toBeNull();
       expect(await store.secrets.get(key)).toBeNull();
     });
 
