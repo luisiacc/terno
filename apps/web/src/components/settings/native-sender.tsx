@@ -80,19 +80,24 @@ function SenderForm({ account, existing, close }: SenderSetupProps & { close(): 
     setError("");
     setPassword("");
     setUser(value === "custom" ? address : "");
+    if (value === "custom") suggestServer(address);
   }
   function changePort(value: number | null) {
     if (port !== value) setPassword("");
     setPort(value);
     if (value === 465 || value === 587) setSecure(smtpImplicitTls(value));
   }
+  function suggestServer(email: string) {
+    if (custom.current) return;
+    const server = serversFor(email)?.servers.smtp;
+    if ((server?.host ?? "") !== host) setPassword("");
+    setHost(server?.host ?? "");
+    changePort(server?.port ?? 465);
+  }
   function changeEmail(value: string) {
-    if (provider === "custom" && (!user || user === address)) setUser(value.trim());
-    if (provider === "custom" && !custom.current) {
-      const server = serversFor(value.trim())?.servers.smtp;
-      if ((server?.host ?? "") !== host) setPassword("");
-      setHost(server?.host ?? "");
-      changePort(server?.port ?? 465);
+    if (provider === "custom") {
+      if (!user || user === address) setUser(value.trim());
+      suggestServer(value.trim());
     }
     setEmail(value);
     setError("");
