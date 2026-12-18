@@ -1,7 +1,6 @@
-import { meetingLink } from "@terno/core";
 import { expect, it } from "vitest";
 import { meetingOf, outlookConference } from "./event-options";
-import { descriptionFields, descriptionOf } from "./meeting";
+import { meetingLink, calendarDescriptionFields, calendarDescription } from "@terno/core";
 
 it("recognizes conferencing hosts locally and keeps other HTTPS links generic", () => {
   expect(meetingLink(" meet.google.com/qwe ")).toMatchObject({ provider: "Google Meet", href: "https://meet.google.com/qwe" });
@@ -15,10 +14,12 @@ it("recognizes conferencing hosts locally and keeps other HTTPS links generic", 
 
 it("round trips only a final meeting paragraph and preserves other links", () => {
   const detail = { notes: "Read https://example.org", meetingUrl: "https://us02web.zoom.us/j/123?pwd=A%2Fb#join" };
-  const text = descriptionOf(detail)!;
-  expect(descriptionFields(text.replaceAll("\n","\r\n"))).toEqual(detail);
-  expect(descriptionFields(text + "\nMore")).toEqual({ notes: text + "\nMore" });
-  expect(descriptionOf(descriptionFields(text))).toBe(text);
+  const text = calendarDescription(detail)!;
+  expect(calendarDescriptionFields(text.replaceAll("\n","\r\n"))).toEqual(detail);
+  expect(calendarDescriptionFields(text + "\nMore")).toEqual({ notes: text + "\nMore" });
+  const ordinary = "Agenda\nMeeting link: https://example.org";
+  expect(calendarDescriptionFields(ordinary)).toEqual({ notes: ordinary });
+  expect(calendarDescription(calendarDescriptionFields(text))).toBe(text);
 });
 
 it("recognizes native Teams and Zoom conferences without trusting arbitrary conference domains", () => {

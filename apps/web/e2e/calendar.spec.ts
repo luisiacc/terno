@@ -1113,7 +1113,8 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await expect(page.getByTestId("calendar-edit")).toBeFocused();
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await second.click();
+  // The card can cover the concurrent block in Day. Switch via its agenda entry.
+  await page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Team check-in" }).click();
   await expect(title).toHaveText("Team check-in");
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await expect(inspector).toHaveAttribute("data-original", "true");
@@ -1509,9 +1510,9 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await expect(page.getByTestId("calendar-time-grid")).toBeVisible();
   await page.keyboard.press("c");
   await scenario("guest suggestions stay inside the window and the last option is reachable", async () => {
+    await page.setViewportSize({ width: 1100, height: 540 });
     await page.getByTestId("calendar-section-guests").click();
     const input = page.getByTestId("calendar-guests-input");
-    await page.setViewportSize({ width: 1100, height: 540 });
     await input.click();
     await page.keyboard.type("zena");
     const list = page.getByTestId("recipient-suggestions");
@@ -1549,6 +1550,15 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.getByRole("option", { name: "Europe/Madrid" }).click();
   await page.getByLabel("Duration", { exact: true }).fill("75");
   await shot(page, "scheduling-zones");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("calendar-zones")).toContainText("Madrid · 75 min");
+  // An invalid final zone must discard the intermediate duration when the picker closes.
+  await page.getByTestId("calendar-zones").click();
+  await page.getByLabel("Duration", { exact: true }).fill("45");
+  await page.getByRole("switch", { name: "End in another time zone" }).click();
+  await page.getByLabel("End time zone", { exact: true }).fill("Tokyo");
+  await page.getByRole("option", { name: "Asia/Tokyo" }).click();
+  await expect(page.getByText("The end is before the start. Change one of them to save.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-zones")).toContainText("Madrid · 75 min");
   await page.getByTestId("calendar-options").click();
@@ -1854,6 +1864,32 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("calendar-alert").click();
     await expect(page.getByLabel("Reminder unit").last()).toHaveText("week");
     await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("calendar-inspector-close").click();
+    const service = server.backend.calendar;
+    const event = service.event;
+    let writable = false;
+    service.event = async (...params) => {
+      const result = await event.apply(service, params);
+      return result && { ...result, writable, meetingUrl: "https://zoom.us/j/123" };
+    };
+    try {
+      const workshop = page.getByTestId("calendar-time-grid").getByRole("button", { name: /Product workshop/ });
+      await workshop.click();
+      await expect(card).toContainText("Simulated Google Meet call");
+      await expect(card).toContainText("Zoom");
+      await page.getByTestId("calendar-inspector-close").click();
+      writable = true;
+      await workshop.click();
+      await page.getByTestId("calendar-section-meeting").click();
+      const field = page.getByTestId("calendar-meeting");
+      await field.fill("");
+      await expect(field).toBeFocused();
+      await field.fill("meet.google.com/qwe");
+      await expect(field).toHaveValue("meet.google.com/qwe");
+    } finally {
+      service.event = event;
+    }
   });
 });
 
@@ -1869,7 +1905,31 @@ test("a compact event keeps the room and optional video link separate", async ({
   const link = page.getByTestId("calendar-meeting");
   await expect(link).toHaveCount(0);
   await expect(page.getByTestId("calendar-start-date")).toHaveCount(0);
-  await page.getByTestId("calendar-title").fill("Hybrid planning");
+  const service = server.backend.calendar;
+  const save = service.save;
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => { resume = resolve; });
+  service.save = async (params) => {
+    await hold;
+    return save.call(service, params);
+  };
+  try {
+    const title = page.getByTestId("calendar-title");
+    await title.fill("Hybrid planning");
+    await title.press("Enter");
+    await section("notes").click();
+    const notes = page.getByTestId("calendar-notes");
+    const top = (await notes.boundingBox())!.y;
+    await notes.fill("Agenda");
+    expect((await notes.boundingBox())!.y).toBe(top);
+    resume();
+    await expect(page.getByTestId("calendar-delete")).toBeVisible();
+    await expect(notes).toBeFocused();
+    await notes.fill("");
+  } finally {
+    resume();
+    service.save = save;
+  }
   await section("place").click();
   await page.getByTestId("calendar-location").fill("Studio B");
   await section("meeting").click();
@@ -1906,4 +1966,14 @@ test("a compact event keeps the room and optional video link separate", async ({
   await page.getByRole("button", { name: "Remove meeting link" }).click();
   await expect.poll(async () => (await read())?.meetingUrl).toBeUndefined();
   expect((await read())?.location).toBe("Studio B");
+  await page.getByTestId("calendar-options").click();
+  const repeat = page.getByTestId("calendar-repeat");
+  await repeat.click();
+  await page.getByRole("radio", { name: "Every week" }).click();
+  await page.getByRole("button", { name: "Thursday", pressed: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(repeat).toHaveText("Never");
+  await page.getByTestId("calendar-inspector-close").click();
+  await expect(card).toHaveCount(0);
+  expect((await read())?.repeat).toBeNull();
 });

@@ -2,8 +2,7 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
-import { descriptionOf } from "./meeting";
-import { CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
+import { calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
 import { eventVisibility, meetingOf, outlookConference, providerGuests } from "./event-options";
 import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
@@ -1081,7 +1080,7 @@ export class CalendarService {
       if (d.meetingUrl?.trim() && !link) throw invalid();
       const meetingUrl = d.meetingUrl === undefined || (exception && (exception.detail.meetingUrl ?? null) === (link?.href ?? null))
         ? was.meetingUrl : link?.href;
-      if ((descriptionOf({ notes, meetingUrl })?.length ?? 0) > CALENDAR_NOTES_MAX) throw invalid();
+      if ((calendarDescription({ notes, meetingUrl })?.length ?? 0) > CALENDAR_NOTES_MAX) throw new RpcError("BAD_REQUEST", L("calendar.link.tooLong"));
       return { ...was, notes, meetingUrl, alerts,
         ...(google && { emailAlerts }),
         ...(cal.source !== "graph" && visibility && (visibility !== "default" || eventVisibility(was) !== "default" || !!was.visibility) && { visibility }),
@@ -1187,6 +1186,7 @@ export class CalendarService {
     const keep = moved ? [] : overrides;
     const exception = target.id === base.id ? undefined : target;
     if (exception && d.busy === exception.busy) fields.busy = base.busy;
+    if (exception && fields.location === exception.location) fields.location = base.location;
     const detail: Record<string, unknown> = detailOf(base.detail, exception);
     if (moved) delete detail.exdates;
     const from = cal.id !== base.calendarId ? await this.senderOf((await store.calendar(base.calendarId))!) : sender;
@@ -1317,7 +1317,7 @@ export class CalendarService {
         const at = sent.parts.indexOf(m.part);
         try {
           const cancel = m.part.kind === "cancel";
-          const shown = cancel ? { ...(m.part.shown ?? shownNow(head)), location: null, notes: "" } : { ...shownNow(head), location: head.location, notes: descriptionOf(head.detail) ?? "" };
+          const shown = cancel ? { ...(m.part.shown ?? shownNow(head)), location: null, notes: "" } : { ...shownNow(head), location: head.location, notes: calendarDescription(head.detail) ?? "" };
           const op = await this.queueInvite(account, m.part.to, cancel ? "cancel" : was ? "update" : "invite", shown, cancel ? "CANCEL" : "REQUEST", m.ics, now);
           sent.parts[at] = { ...m.part, op };
           // who this REQUEST reached now has what it shows (what they had before kept, should it not go)

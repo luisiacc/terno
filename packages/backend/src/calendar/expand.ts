@@ -2,7 +2,7 @@
 // from its start up to a horizon (two years ahead, or its end when it has one), at most the store's cap at a time; a view
 // that reads past the horizon extends it (`CalendarService.range`). An override's instances are its own rows.
 
-import { descriptionOf } from "./meeting";
+import { calendarDescription } from "@terno/core";
 import type { CalendarEvent, EventTime } from "@terno/calendar/model";
 import { expandSeries, prepareSeries, type ExpandCursor } from "@terno/calendar/recurrence";
 import { CALENDAR_LIMITS, type EventRecord, type InstanceInput } from "@terno/store";
@@ -36,7 +36,7 @@ export function engineEvent(e: EventRecord): CalendarEvent {
     busy: e.busy,
     title: e.title,
     location: e.location,
-    description: descriptionOf(e.detail),
+    description: calendarDescription(e.detail),
     organizer: e.organizer ? { email: e.organizer, name: null } : null,
     attendees: [],
     alerts: (Array.isArray(e.detail.alerts) ? e.detail.alerts : []).filter((n): n is number => typeof n === "number").map((minutesBefore) => ({ action: "display" as const, minutesBefore })),

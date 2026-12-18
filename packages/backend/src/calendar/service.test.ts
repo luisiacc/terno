@@ -583,6 +583,21 @@ describe(".ics files (plan 475)", () => {
     "",
   ].join("\r\n");
 
+  it("updates and removes an organizer's link independently of saved notes", async () => {
+    const t = await setup();
+    const calendarId = await t.calendarId();
+    const read = async (sequence: number, url?: string) => {
+      const text = (sequence ? "Changed" : "Agenda") + (url ? "\\n\\nMeeting link: " + url : "");
+      const ics = ICS.replace("SUMMARY:Lunch", `SUMMARY:Lunch\r\nSEQUENCE:${sequence}\r\nDESCRIPTION:${text}`);
+      await t.client.call("calendar.import", { calendarId, ics });
+      const lunch = (await t.range(NOW, NOW + 7 * DAY)).find((i) => i.title === "Lunch")!;
+      return t.client.call("calendar.event", { id: lunch.eventId });
+    };
+    expect(await read(0, "https://zoom.us/j/123")).toMatchObject({ meetingUrl: "https://zoom.us/j/123", notes: "Agenda" });
+    expect(await read(1, "https://zoom.us/j/456")).toMatchObject({ meetingUrl: "https://zoom.us/j/456", notes: "Agenda" });
+    expect((await read(2))?.meetingUrl).toBeUndefined();
+  });
+
   it("imports a file's events (a series with a changed occurrence, a floating time), the same file twice changing nothing; exports one back", async () => {
     const t = await setup();
     const calendarId = await t.calendarId();
@@ -679,7 +694,7 @@ describe("as organizer (plan 475 stage 6)", () => {
 
   it("saving keeps the guests (once each, never the organizer) and tells nobody; Send invitations sends one REQUEST from the account", async () => {
     const t = await setup();
-    const e = await t.save({ draft: await t.draft({ guests, location: "Room 4" }) });
+    const e = await t.save({ draft: await t.draft({ guests, location: "Room 4", meetingUrl: "https://zoom.us/j/123" }) });
     expect(e).toMatchObject({ organizer: "sam0@example.com", canInvite: true, invites: { state: "unsent", from: "sam0@example.com" } });
     expect(e.attendees).toEqual([
       { email: "ana@example.org", name: "Ana Ruiz", answer: "needsAction" },
@@ -691,6 +706,8 @@ describe("as organizer (plan 475 stage 6)", () => {
     const [sent] = await sends(t);
     expect(sent).toMatchObject({ from: { email: "sam0@example.com" }, to: [{ email: "ana@example.org" }, { email: "ben@example.org" }], subject: "Invitation: Design review", calendar: { method: "REQUEST" } });
     expect(sent!.text).toContain("Room 4");
+    expect(sent!.text).toContain("https://zoom.us/j/123");
+    expect(sent!.calendar!.ics).toContain("https://zoom.us/j/123");
     expect(sent!.calendar!.ics).toMatch(/ORGANIZER[^:]*:mailto:sam0@example.com/);
     expect(sent!.calendar!.ics.replace(/\r\n[ \t]/g, "")).toMatch(/ATTENDEE[^:]*RSVP=TRUE[^:]*:mailto:ana@example.org/);
     expect(sent!.calendar!.ics).toContain("SEQUENCE:0");
@@ -1079,16 +1096,16 @@ it("delivers a reminder four weeks before the event without a tight wake loop", 
   expect(handoff.alerts[0]).toMatchObject({ at: NOW + H });
 });
 
-it("a series rename from an exception keeps the master's privacy and reminders", async () => {
+it("a series rename from an exception keeps the master's privacy, meeting link and reminders", async () => {
   const t = await setup();
-  const draft = await t.draft({ repeat: { freq: "daily", interval: 1 }, visibility: "private", alerts: [30], emailAlerts: [60] });
+  const draft = await t.draft({ repeat: { freq: "daily", interval: 1 }, location: "https://zoom.us/j/888", meetingUrl: "https://zoom.us/j/123", visibility: "private", alerts: [30], emailAlerts: [60] });
   t.backend.calendar.simulateGoogleCalendars([draft.calendarId]);
   const master = await t.save({ draft });
   const first = (await t.range(NOW, NOW + 5 * DAY))[0]!;
-  const special = { ...draft, visibility: "public" as const, alerts: [15], emailAlerts: [20] };
+  const special = { ...draft, location: null, meetingUrl: "https://zoom.us/j/987", visibility: "public" as const, alerts: [15], emailAlerts: [20] };
   const exception = await t.save({ id: master.id, occurrenceKey: first.occurrenceKey, scope: "this", draft: special });
   await t.save({ id: exception.id, scope: "all", draft: { ...special, title: "Renamed" } });
-  expect(await t.client.call("calendar.event", { id: master.id })).toMatchObject({ title: "Renamed", visibility: "private", alerts: [30], emailAlerts: [60] });
+  expect(await t.client.call("calendar.event", { id: master.id })).toMatchObject({ title: "Renamed", location: "https://zoom.us/j/888", meetingUrl: "https://zoom.us/j/123", visibility: "private", alerts: [30], emailAlerts: [60] });
 });
 
 it("keeps email reminders when moving between simulated Google calendars", async () => {
@@ -1133,5 +1150,6 @@ it("keeps a meeting separate from notes and the room across saves, export and re
   expect((await t.save({ id, draft: { ...draft, meetingUrl: undefined, title: "Later" } })).meetingUrl).toBe(meetingUrl);
   expect((await t.save({ id, draft: { ...draft, meetingUrl: null } })).meetingUrl).toBeUndefined();
   expect((await t.client.call("calendar.export", { id })).ics).not.toContain(meetingUrl);
+  await expect(t.save({ id, draft: { ...draft, notes: "A".repeat(20000) } })).rejects.toMatchObject({ message: "Shorten the notes or meeting link to save this event." });
   await expect(t.save({ id, draft: { ...draft, meetingUrl: "javascript:alert(1)" } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });

@@ -41,6 +41,37 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
 }
 
 describe("the shared editing logic (plan 475)", () => {
+  it("keeps a meeting link on retry when creating an event failed", async () => {
+    const meetingUrl = "https://zoom.us/j/123";
+    let first = true;
+    const f = fixture({
+      "calendar.save": () => {
+        if (first) {
+          first = false;
+          throw new Error("Offline");
+        }
+        return { event: view(7, { meetingUrl }), undo: "u", occurrenceKey: null };
+      },
+    });
+    await f.edit.newEvent({ startMs: NINE, endMs: NINE + 3_600_000 });
+    f.edit.edit({ title: "Call", meetingUrl });
+    expect(await f.edit.saveEditing()).toBe(false);
+    expect(await f.edit.saveEditing()).toBe(true);
+    expect(f.calls.filter(([m]) => m === "calendar.save")[1]![1]).toMatchObject({ draft: { meetingUrl } });
+  });
+
+  it("omits an untouched meeting link so a rename cannot overwrite another client's change", async () => {
+    const f = fixture({
+      "calendar.event": () => view(7, { meetingUrl: "https://zoom.us/j/123" }),
+      "calendar.save": () => ({ event: view(7, { title: "New", meetingUrl: "https://zoom.us/j/456" }), undo: "u", occurrenceKey: null }),
+    });
+    await f.edit.openInstance({ eventId: 7, occurrenceKey: "", recurring: false });
+    f.edit.edit({ title: "New" });
+    await f.edit.saveEditing();
+    expect(f.calls.find(([m]) => m === "calendar.save")![1]).not.toHaveProperty("draft.meetingUrl");
+    expect(f.editing.get().editing?.draft.meetingUrl).toBe("https://zoom.us/j/456");
+  });
+
   it.each([true, false])("can close an unchanged occurrence across the repeated hour (writable %s)", async (writable) => {
     const time = (clock: string) => ({ kind: "zoned" as const, local: "2026-11-01T" + clock, zone: "America/New_York" });
     const f = fixture({ "calendar.event": () => view(7, {
