@@ -131,7 +131,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
 
   membershipChanged() {
     // Reuse the foreground sequence. Never schedule a silent push to announce membership.
-    if (this.ctx.getWebSockets().length) this.mailChanged("");
+    this.mailChanged("");
   }
 
   private mailChanged(writer: string, renew = false) {

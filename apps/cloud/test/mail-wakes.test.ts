@@ -7,6 +7,7 @@ let h: Harness;
 let keys: CryptoKeyPair;
 const calls: string[] = [];
 let failDelete = "";
+let provisioning: (() => Promise<void>) | undefined;
 const email = "test-push@example.com";
 const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 beforeAll(async () => {
@@ -18,6 +19,7 @@ beforeAll(async () => {
     PROVIDER_TEST_JWKS: JSON.stringify({ google: { keys: [pub] } }),
   }, pubsub: async (req) => {
     const url = new URL(req.url);
+    if (req.method === "PUT" && url.pathname.includes("/subscriptions/")) await provisioning?.();
     calls.push(req.method + " " + url.pathname);
     if (failDelete && url.pathname.endsWith(failDelete)) return new Response(null, { status: 503 });
     if (url.pathname === "/token") return Response.json({ access_token: "fake", expires_in: 3600 });
@@ -216,4 +218,35 @@ it("retires the surviving phone and pending claims when its last peer leaves", a
   expect((await h.post(MAIL_WAKE_PATH, claim, N.auth)).status).toBe(403);
   expect((await h.post(MAIL_WAKE_PATH, { op: "arrived", holds }, N.auth)).status).toBe(403);
   expect(await h.db.prepare("SELECT renew,expires,owner FROM mail_leases WHERE route=?").bind(lease.route).first()).toEqual({ renew: 2, expires: 0, owner: null });
+});
+
+it("remembers a removed Graph subscription during a Pro lapse without waking the phone", async () => {
+  const { N } = await shared(h, "graph-lapse");
+  const holds = rand();
+  const claim = { op: "claim", kind: "outlook", holds };
+  await listen(N, [holds]);
+  const { lease } = await call(N, claim);
+  await call(N, { op: "commit", route: lease.route, subscription: "old", expires: Date.now() + 5 * DAY });
+  await h.db.prepare("UPDATE subscriptions SET suspended_at=1 WHERE account_id=?").bind(N.accountId).run();
+  const event = { clientState: lease.route, subscriptionId: "old", lifecycleEvent: "subscriptionRemoved" };
+  expect((await h.post(GRAPH_WAKE_PATH, { value: [event] })).status).toBe(202);
+  expect(await objectSql(h, N.accountId, "SELECT id FROM mail_events")).toEqual([]);
+  await h.db.prepare("UPDATE subscriptions SET suspended_at=NULL WHERE account_id=?").bind(N.accountId).run();
+  expect((await call(N, claim)).lease).toMatchObject({ claimed: true, subscription: null });
+});
+
+it("releases a claim immediately if the claimant opts out during provisioning while a peer still listens", async () => {
+  const { O, N } = await shared(h, "claim-race");
+  const holds = rand();
+  await listen(O, [holds]);
+  await objectSql(h, O.accountId, "UPDATE phones SET token=? WHERE install=?", "b".repeat(64), O.id);
+  await listen(N, [holds]);
+  const claim = { op: "claim", kind: "gmail", holds };
+  provisioning = async () => { await call(N, { op: "listen", holds: [] }); };
+  try {
+    expect((await h.post(MAIL_WAKE_PATH, claim, N.auth)).status).toBe(403);
+  } finally {
+    provisioning = undefined;
+  }
+  expect((await call(O, claim)).lease.claimed).toBe(true);
 });

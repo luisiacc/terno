@@ -91,8 +91,9 @@ export async function mailWakes(c: Ctx) {
     const check = async () => {
       const live = await object.mailbox(s.accountId, s.installId, s.tokenHash);
       if (live?.epoch === epoch && live.holds.includes(body.holds)) return;
-      await db.prepare("UPDATE mail_leases SET renew=2,expires=0,owner=NULL WHERE route=? AND owner=? AND busy_until=?")
-        .bind(lease.route, s.installId, lease.busy_until).run();
+      // Another phone may still need the same lease. Only orphan cleanup retires it.
+      await db.prepare("UPDATE mail_leases SET owner=NULL,busy_until=0 WHERE route=? AND owner=? AND busy_until=? AND renew!=2")
+        .bind(lease.route, lease.owner, lease.busy_until).run();
       throw denied();
     };
     await check();
@@ -159,8 +160,9 @@ export async function graph(c: Ctx) {
   if (groups.size) {
     const result = await c.env.DB.prepare(`SELECT * FROM mail_leases WHERE kind='outlook' AND renew!=2 AND expires>?
       AND route IN (SELECT value FROM json_each(?))`).bind(c.now, JSON.stringify([...groups.keys()])).all<Lease>();
-    const live = await activeLeases(c, result.results);
-    for (let i = 0; i < live.length; i += 6) await Promise.all(live.slice(i, i + 6).map(async (row) => {
+    const rows = result.results;
+    const live = new Set(await activeLeases(c, rows));
+    for (let i = 0; i < rows.length; i += 6) await Promise.all(rows.slice(i, i + 6).map(async (row) => {
       const events = groups.get(row.route)!.filter((e) => e.subscriptionId === row.subscription);
       const removed = events.some((e) => e.lifecycleEvent === "subscriptionRemoved");
       const renew = removed || events.some((e) => e.lifecycleEvent === "reauthorizationRequired");
@@ -168,6 +170,7 @@ export async function graph(c: Ctx) {
         await c.env.DB.prepare("UPDATE mail_leases SET renew=1,subscription=? WHERE route=? AND subscription=? AND renew!=2")
           .bind(removed ? null : row.subscription, row.route, row.subscription).run();
       }
+      if (!live.has(row)) return;
       const ids = events.flatMap((e) => e.lifecycleEvent ? [e.lifecycleEvent + c.rid]
         : e.changeType && e.resourceData ? [e.resourceData.id] : []);
       if (ids.length) await shareObject(c.env, row.account_id).mail(row.epoch, row.holds,

@@ -29,24 +29,24 @@ async function connect(key: string) {
 it("delivers only the sequence on connect and on another device's committed What matters changes", async () => {
   const { O, N, keys } = await shared(h, "live");
   const push = (by: Device, ...records: ReturnType<typeof record>[]) => by.share("records/push", { epoch: 1, records }, { keys });
-  await push(O, record({ kind: "act" }));
+  const first = (await push(O, record({ kind: "act" }))).body.seq;
   const key = await ticket(N);
   const { socket, heard } = await connect(key);
   expect(socket.protocol).toBe(protocol);
-  await vi.waitFor(() => expect(heard).toEqual(["1"]));
+  await vi.waitFor(() => expect(heard).toEqual([String(first)]));
   expect((await connect(key)).socket.protocol).toBe("");
   await push(N, record({ kind: "act" }));
   const done = record({ kind: "needsYou" });
   await push(O, done, record({ kind: "act" }));
-  await vi.waitFor(() => expect(heard).toEqual(["1", "4"]));
+  await vi.waitFor(() => expect(heard).toEqual([String(first), String(first + 3)]));
   await push(O, done);
   await push(O, record({ kind: "reminder" }));
-  await vi.waitFor(() => expect(heard).toEqual(["1", "4", "5"]));
+  await vi.waitFor(() => expect(heard).toEqual([String(first), String(first + 3), String(first + 4)]));
   expect(h.logs.some((line) => line.includes(key))).toBe(false);
   await h.db.prepare("UPDATE sessions SET revoked_at = ? WHERE install_id = ?").bind(Date.now(), N.id).run();
   expect((await push(O, record({ kind: "act" }))).status).toBe(200);
   await vi.waitFor(() => expect(socket.readyState).toBeGreaterThanOrEqual(WebSocket.CLOSING));
-  expect(heard).toEqual(["1", "4", "5", ""]);
+  expect(heard).toEqual([String(first), String(first + 3), String(first + 4), ""]);
 });
 
 it("admits only members with a fresh ticket from a live session and disconnects a removed device", async () => {
@@ -73,4 +73,15 @@ it("signals the remaining member when a peer unpairs without a mail subscription
   await vi.waitFor(() => expect(heard).toHaveLength(1));
   expect((await h.post("/v1/auth/signout", { unpair: true }, O.auth)).status).toBe(200);
   await vi.waitFor(() => expect(Number(heard[1])).toBe(Number(heard[0]) + 1));
+});
+
+it("catches up on a peer leaving while the socket was disconnected", async () => {
+  const { O, N } = await shared(h, "live-disconnected");
+  const pull = async () => (await N.share("records/pull", { kinds: ["act"], cursors: [{ holds: "", after: 0 }] })).body;
+  const before = await pull();
+  expect(before.pushEligible).toBe(true);
+  expect((await h.post("/v1/auth/signout", { unpair: true }, O.auth)).status).toBe(200);
+  const { heard } = await connect(await ticket(N));
+  await vi.waitFor(() => expect(Number(heard[0])).toBeGreaterThan(before.seq));
+  expect((await pull()).pushEligible).toBe(false);
 });
