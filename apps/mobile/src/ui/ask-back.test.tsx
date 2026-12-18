@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Release = { translationX: number; translationY: number; velocityX: number; canceled: boolean };
 type Pan = {
   enabled: boolean;
-  onTouchesDown(e: { numberOfTouches: number; handlerTag: number }): void;
+  hitSlop?: unknown;
+  activeOffsetX: number;
+  failOffsetY: [number, number];
+  onTouchesDown(e: { numberOfTouches: number; handlerTag: number; changedTouches: { absoluteX: number }[] }): void;
   onDeactivate(e: Release): void;
 };
 
@@ -30,13 +33,26 @@ beforeEach(() => {
 });
 
 describe("Back from the iPhone Ask root", () => {
-  it("starts at the left edge, yields to scrolling and fails if a second finger joins", () => {
+  it("leaves a diagonal start (9 across, 8 down) to the scroll view", () => {
     const pan = gesture();
-    expect(pan).toMatchObject({ enabled: true, hitSlop: { left: 0, width: 24 }, maxPointers: 1, activeOffsetX: 8, failOffsetX: -8, failOffsetY: [-10, 10] });
-    pan.onTouchesDown({ numberOfTouches: 1, handlerTag: 7 });
+    expect(pan.enabled).toBe(true);
+    expect(pan.activeOffsetX).toBeGreaterThan(9);
+    expect(pan.failOffsetY[1]).toBeLessThan(pan.activeOffsetX);
+  });
+
+  it("checks the starting edge without filtering out a second touch elsewhere on the page", () => {
+    const pan = gesture();
+    // iOS hitSlop filters each incoming touch, including a second finger after activation.
+    expect(pan.hitSlop).toBeUndefined();
+    const down = (x: number, n: number) => pan.onTouchesDown({ numberOfTouches: n, handlerTag: 7, changedTouches: [{ absoluteX: x }] });
+    down(10, 1);
     expect(h.fail).not.toHaveBeenCalled();
-    pan.onTouchesDown({ numberOfTouches: 2, handlerTag: 7 });
+    down(150, 2);
     expect(h.fail).toHaveBeenCalledWith(7);
+    down(25, 1);
+    expect(h.fail).toHaveBeenCalledTimes(2);
+    down(10, 2);
+    expect(h.fail).toHaveBeenCalledTimes(3);
   });
 
   it.each([pull, { ...pull, translationX: 38, velocityX: 600 }])("returns to the Inbox on a pull or flick ($translationX pt)", (event) => {

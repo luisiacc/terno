@@ -6,7 +6,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { haptic } from "../lib/haptics";
 import { mailAccount } from "../lib/mail-scope";
 import { useMailbox } from "../lib/mailbox-context";
-import { EDGE } from "./swipe-math";
+import { EDGE, START } from "./swipe-math";
 
 /** Ask is a tab root, so iOS has no screen to pop. Only here does Back cross to Mail (plan 495). */
 export function AskBack({ children }: { children: ReactNode }) {
@@ -24,14 +24,14 @@ export function AskBack({ children }: { children: ReactNode }) {
   };
   const pan = usePanGesture({
     enabled: useIsFocused(),
-    hitSlop: { left: 0, width: EDGE },
     maxPointers: 1,
-    activeOffsetX: 8,
+    activeOffsetX: START,
     failOffsetX: -8,
     failOffsetY: [-10, 10],
     onTouchesDown: (e) => {
       "worklet";
-      if (e.numberOfTouches > 1) GestureStateManager.fail(e.handlerTag);
+      // iOS applies hitSlop to every touch, which would hide a second finger outside the edge.
+      if (e.numberOfTouches !== 1 || e.changedTouches[0]!.absoluteX > EDGE) GestureStateManager.fail(e.handlerTag);
     },
     onDeactivate: (e) => {
       "worklet";

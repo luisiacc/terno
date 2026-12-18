@@ -53,6 +53,12 @@ describe("plan 419 §1: the Mail tab's scope", () => {
     mailAccount.open("demo");
     expect(mailAccount.of("demo")).toBe(2);
     expect(mailAccount.opens()).toBe(before + 1);
+    // Back in the other mailbox has no account of its own and must leave this choice alone.
+    mailAccount.open("mail");
+    expect(mailAccount.of("demo")).toBe(2);
+    expect(mailAccount.of("mail")).toBeNull();
+    mailAccount.open("mail", null);
+    expect(mailAccount.of("demo")).toBeNull();
     mailAccount.set("demo", null);
   });
 

@@ -74,17 +74,21 @@ export function chooseIn(space: Pick<SpaceView, "space" | "ids">, choice: MailCh
 let chosen: { which: Which; id: number } | null = null;
 let opens = 0;
 const listeners = new Set<() => void>();
+function notify() {
+  for (const l of listeners) l();
+}
 
 export const mailAccount = {
   of: (which: Which) => (chosen?.which === which ? chosen.id : null),
   set(which: Which, id: number | null) {
     chosen = id === null ? null : { which, id };
-    for (const l of listeners) l();
+    notify();
   },
   /** Show the Inbox pill for a notification's account, or the current one on Back from Ask. */
-  open(which: Which, id: number | null = mailAccount.of(which)) {
+  open(which: Which, id?: number | null) {
     opens += 1;
-    mailAccount.set(which, id);
+    if (id === undefined) notify();
+    else mailAccount.set(which, id);
   },
   /** how many times the Inbox was opened for you */
   opens: () => opens,
