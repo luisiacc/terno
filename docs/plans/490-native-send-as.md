@@ -75,3 +75,38 @@ The independent read-only review confirmed that changing only the provider would
 
 - **Attachments.** Pass the selected route through desktop and phone attachment staging and backend validation, including hold, schedule and final enqueue. Revalidate files on a change of sender. Keep files on the draft when the new provider disallows a type and explain the conflict before sending.
 - **Generated replies.** Include the sender id in client equality, signature selection, AI preparation keys and insertion guards on both platforms. Test switching routes with an identical email while a reply is being prepared. Keep the local route id out of provider prompts.
+
+## Implementation after approval
+
+> Yes, refactor the send path and implement native Send As
+
+The mailbox owns the draft, local thread, attachments and Sent entry. The outbox freezes a separate delivery choice when it consumes the draft. Native delivery uses the configured server with its own login on every attempt. It does not configure Gmail or add a second inbox. There is no Terno relay. The outgoing provider can reject or rewrite From and may save its own copy.
+
+- **One sender choice.** The existing sendAs field carries a primary, a Gmail address or an indivisible SMTP reference containing a random sender ID and the display address. This avoids adding a second coordinated field to drafts, holds, signatures and schedules. Only a matching entry for this mailbox and a matching sealed record can authorize submission. An unavailable reference stays visible until the person chooses another sender. Recreating an address does not redirect old mail.
+- **Local state.** SQLite migration 105 adds a nullable JSON column to accounts. IndexedDB advances to version 52. Secret storage uses the existing audited, account-scoped cipher and commits the sealed record and public fields together. Setup holds at most ten pending requests, permits three tests per minute and five guesses per ten-minute code. A renderer-generated request ID lets the same window cancel during connection setup. The backend generates the code and the permanent sender ID. Entering the code demonstrates access to that message, subject to the relay and Sent-copy limitations above.
+- **Device support.** Accounts exposes setup on desktop. The browser retains Gmail identities and has no SMTP sockets. Mobile shares the transport, sender selection and failure guidance. This pass does not add a dedicated phone setup screen. A native send has a local Sent entry, no parent mailbox upload and no matching against a later provider Message-ID. Export format 3 retains an unresolved choice without a live sender ID. Files without native drafts stay on format 2.
+- **Recovery.** Settings → Accounts → Recipient outcomes lets the person check the sending provider, inspect the recipients and either mark an uncertain send as sent or confirm discarding its local copy. It never infers delivery from the parent mailbox. Only proven rejected recipients can use the original envelope subset and saved bytes for another attempt.
+
+## Changes after code review
+
+1. Imported the portable mail entry in the shared runtime. Added a browser bundle check and rebuilt the phone workers.
+2. Checked the sender before every credential write, including the later LOGIN and CRAM-MD5 responses. The existing body fence runs after the DATA invitation.
+3. Separated a temporary worker pause from revocation. An undispatched attempt goes back to the queue without spending its retry. Acceptance and uncertainty still take precedence.
+4. Preserved the localized temporary refusal through retry exhaustion so a definitive failure restores one editable draft.
+5. Made cancellation available before connecting. Closing the dialog or window invalidates the pending proof. Editing details keeps non-secret fields and clears the password.
+6. Excluded local SMTP rows from the IndexedDB sender backfill as well as incremental learning and SQLite.
+7. Returned affected local holds and schedules to Drafts in the sender removal transaction. Other senders and shared schedules remain untouched.
+8. Classified unavailable SMTP transport as a permanent scheduling error.
+9. Compared portable sender choices during import deduplication so a round trip cannot clone a native draft.
+10. Exposed persistent recovery actions for ambiguous SMTP outcomes. The phone points to the sending provider. Added regressions for two rounds of rejected recipients and failure after acceptance.
+11. Removed a misplaced capture transport from the network failure fixture. Only the loopback SMTP fixture advertises native setup in browser tests.
+
+## Verification
+
+- Lint passed. All packages passed typechecking across the workspace run and targeted reruns after corrections. The final focused set passed 86 tests covering setup and cancellation, send, scheduling, SMTP dialogue, composer choices, search and phone notices. Browser bundling, phone worker freshness, and the native store cases passed separately. Both stores retained the local file on a matching incoming Message-ID. Removing the mailbox discarded the pending proof and the sealed login.
+- Playwright passed setup, editing details, code confirmation, choosing the default, dispatch through a loopback SMTP server and manual recovery in all six desktop designs. The Gmail, signature import, recipient history and Settings search scenarios also passed. Checked the actual setup, confirmation, Settings, composer and recovery screens in light and dark. No real mailbox, credentials or external test email were used.
+- The everyday UI gate did not pass. Five Codex reports scored the wider mail screens 7 or 7.5 overall. Claude's weekly limit prevented all five reports. The everyday set does not rate the native setup dialog.
+- The first full run started during development. The first web worker imported Node mail code, and the first desktop test renderer predated the cancellable request ID. Both were rebuilt for the retries. The packaged smoke build automatically uploaded six source maps for terno@1.1.11+30177d9020-dirty to the project's Sentry release.
+- The full suite remained red. The 21 web retries and the native desktop renderer scenario passed on the rebuilt bundles. On separate runs, the 10 MB draft, What Matters and IndexedDB search tests passed. Account-folder counts and print focus still failed. Plan 487 documents both on the base, along with the 19 unit failures in navigation, Review, category index expectations and the site copy scan. The same category index expectation affects WASM and packaged smoke.
+- The packaged upgrade and memory checks passed. Warm startup took 1,145 ms against 1,000 ms. The inline reply performance test timed out, and the performance retry had 19 failures across database, workload and backend tests. These have not all been compared with the base.
+- Measured ingest separately with the same benchmark on a temporary source snapshot of fcd580c26 and the final implementation. The base was 0.896–0.907 times the historical reference. The feature was 0.875–0.899, with 0.891 in the final run against a 0.900 requirement. Neither an alternative provider lookup nor batching collision checks improved it. Both experiments were removed. The 24 ingestion and portable lookup unit tests passed. The throughput gate is still open.
