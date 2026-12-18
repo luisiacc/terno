@@ -818,6 +818,12 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await close.click();
   await page.keyboard.press("l");
   const checkDivider = async (view: string, height: number) => {
+    const agenda = page.getByTestId("calendar-agenda");
+    const gap = view === "calendar-agenda" ? 4 : 0;
+    await expect(agenda).toHaveCSS("scroll-padding-top", `${40 + gap}px`);
+    const heading = (await agenda.getByTestId("calendar-agenda-day").first().boundingBox())!;
+    const first = (await agenda.getByTestId("calendar-event").first().boundingBox())!;
+    expect(first.y - heading.y - heading.height).toBe(gap);
     const selected = event(view, "Site review");
     const neighbor = event(view, "Second review");
     await neighbor.hover({ position: { x: 16, y: 12 } });
@@ -1771,7 +1777,13 @@ test.describe("Google Calendar demo", () => {
     await shot(page, "busy-list");
     const list = page.getByTestId("calendar-agenda");
     await expect(page.getByTestId("calendar-next")).toHaveAccessibleName("Next 6 weeks");
-    const firstDate = list.getByTestId("calendar-agenda-day").first();
+    const dates = list.getByTestId("calendar-agenda-day");
+    expect(await dates.evaluateAll((headings) => headings.slice(0, 2).map((heading) => {
+      const date = heading.getBoundingClientRect();
+      const first = heading.parentElement!.nextElementSibling!.querySelector("button")!.getBoundingClientRect();
+      return [date.height, first.top - date.bottom];
+    }))).toEqual([[40, 4], [40, 4]]);
+    const firstDate = dates.first();
     const top = (await firstDate.boundingBox())!.y;
     await list.evaluate((el) => { el.scrollTop = 24; });
     await expect(list).toHaveJSProperty("scrollTop", 24);
