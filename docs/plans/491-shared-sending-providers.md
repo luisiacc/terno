@@ -36,3 +36,22 @@ DNS or provider provisioning, silently granting a domain, credential sync, chang
 - Track submissions by sender, invalidate pending proofs on connection changes and notify schedules even if removal rewrites a login. Keep accepted and uncertain send evidence and restore only definitively unsent drafts.
 - Removing a sibling normally reseals the grant list. If the keychain is unavailable, retire only the public sender, which is required for delivery. Keep the opaque login for its other addresses until the next successful change prunes the grant, or until final removal deletes the login without opening it.
 - Derive presets on the backend. Clear passwords on all destination changes, including automatic suggestions. Explain final removal separately and test existing reply selection.
+
+## Using forwarded addresses
+
+Keep the forwarding rule pointed at the connected inbox. In **Settings → Accounts → Send mail as**, choose **Add sending address**. For ordinary mail through SMTP2GO, authorize the address or domain there and enter the SMTP user from **Sending → SMTP Users**. For a different mail service, choose **Custom SMTP**. No Gmail settings change is needed when using this route.
+
+Cloudflare Email Routing covers incoming mail. The Cloudflare SMTP preset needs Email Sending enabled for the domain and a token with the Email Sending edit permission. Cloudflare restricts this service to transactional mail and limits Workers Free to verified recipients. The provider references above describe these restrictions.
+
+The code goes to the address being added. Confirm it in Terno, then use **Add alias** alongside the provider to verify a second address. Accepting the test proves access to the code and a successful test submission. The provider still decides which From addresses and recipients it allows. A forwarded message that hides its original recipient can require choosing From manually.
+
+## Changes after the code review
+
+The review found five bugs and a gap in reply tests. Reproduced all five before fixing them.
+
+- Key active sends and removals by mailbox and sender together. An unrelated mailbox cannot abort a live submission with another mailbox's sender ID.
+- Recheck cancellation at the IndexedDB write boundary and test rollback after reopen.
+- Keep the login intact and revoke the selected public address if the keychain refuses to seal the new grant list. Prune stale grants on the next successful change.
+- Refresh suggestions when returning to custom SMTP after changing the address in a preset. Preserve a manually specified destination and clear the password when the destination changes.
+- Explain rejected Cloudflare tokens for both fresh and saved connections. Exercise ambiguous replies with the default in second place.
+- Focus returns to the surviving provider action when a sender disappears. The provider list separates saved logins from new connections and allows enough height for long addresses. The senders UI rating round uses a synthetic mailbox containing public identities only.

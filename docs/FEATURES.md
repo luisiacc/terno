@@ -3,6 +3,7 @@
 Everything Terno does today, with links to the plan behind each part. For the AI features, see [AI](AI.md).
 
 - Unlimited accounts: Gmail via OAuth, plus any IMAP/SMTP server.
+- [Send mail as](plans/491-shared-sending-providers.md) on desktop. In **Settings → Accounts**, open a mailbox and choose **Add sending address**. Connect SMTP2GO, Cloudflare Email Sending or a custom SMTP server. Confirm the code at the new address, then use **Add alias** to reuse the login for another address. Each alias has its own signature options. Replies use the matching address when only one of your addresses is visible in To or Cc.
 - Categories that span accounts, with smart categorization: Terno learns from how you file (sender, list, domain and content, all on this Mac, no AI needed), files new mail on its own only when it is sure and says why, suggests the rest, and after every filing offers "everything from this sender / about these topics" in one keystroke, all undoable.
 - Filters built with AI from a plain-language description, then refined in a visual editor. The AI can run on this Mac (Ollama, LM Studio, any local OpenAI-compatible server) or in the cloud with your own key (Claude, OpenAI, OpenRouter, Groq, Together, Azure).
 - **Your mail is stored only on this Mac:** Terno has no server of its own that keeps it. Everything else that uses the internet follows its own setting or your choice: updates, website icons, remote images (blocked until you load them per message, or with "Always load remote images"), cloud AI, error reports and unsubscribe.
