@@ -33,7 +33,13 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await shots("code");
     expect(server.smtp).toHaveLength(1);
     expect(server.smtp[0]).toMatchObject({ from: email, rcpt: [email] });
-    const code = /code is ([A-F0-9]{8})/.exec(server.smtp[0]!.raw)?.[1];
+    await page.getByRole("button", { name: "Edit details" }).click();
+    await expect(page.locator("#sending-host")).toHaveValue("smtp.example.test");
+    await expect(page.locator("#sending-pass")).toHaveValue("");
+    await page.locator("#sending-pass").fill("synthetic-password");
+    await page.getByRole("button", { name: "Send test code" }).click();
+    await expect(page.locator("#sending-code")).toBeVisible();
+    const code = /code is ([A-F0-9]{8})/.exec(server.smtp[1]!.raw)?.[1];
     expect(code).toBeTruthy();
     await page.locator("#sending-code").fill(code!);
     await page.getByRole("button", { name: "Confirm address" }).click();
@@ -54,10 +60,10 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await page.getByTestId("compose-body").fill("Welcome!");
     await shots("compose");
     await page.getByTestId("compose-send").click();
-    await expect.poll(() => server.smtp.length).toBe(2);
-    expect(server.smtp[1]).toMatchObject({ from: email, rcpt: ["reader@example.test"] });
-    expect(server.smtp[1]!.raw).toContain("From: Team <team@example.test>");
-    expect(server.smtp[1]!.raw).not.toContain("smtp:");
+    await expect.poll(() => server.smtp.length).toBe(3);
+    expect(server.smtp[2]).toMatchObject({ from: email, rcpt: ["reader@example.test"] });
+    expect(server.smtp[2]!.raw).toContain("From: Team <team@example.test>");
+    expect(server.smtp[2]!.raw).not.toContain("smtp:");
   });
   await scenario("resolve an uncertain submission without sending again", async () => {
     const accountId = account!.id;
@@ -81,6 +87,6 @@ test("native Send As confirms a test code and delivers from a Gmail mailbox over
     await row.getByRole("button", { name: "Mark as sent" }).click();
     await expect(row).toHaveCount(0);
     expect((await store.ops.get(opId))?.state).toBe("succeeded");
-    expect(server.smtp).toHaveLength(2);
+    expect(server.smtp).toHaveLength(3);
   });
 });

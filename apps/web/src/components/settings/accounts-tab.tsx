@@ -221,7 +221,7 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
   ];
   const selected = choices.find((c) => sameSender(c.value, account.defaultSender));
   const missing = account.defaultSender && !selected;
-  if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: labelFor(account.defaultSender) });
+  if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: t("smtpSender.unavailable", { email: senderEmail(account.defaultSender) }) });
   return <>
     <SettingsRow find="account.sendAs" label={t("account.sendAs")} hint={t(native ? "smtpSender.hint" : "account.sendAs.hint")} stacked={gmail && native} error={errors.refresh} errorTestId="send-as-refresh-error" errorMarksControl={false}>
       {(a) => <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

@@ -298,7 +298,12 @@ export function findEntries(ctx: FindContext, accounts: readonly Account[], cate
     // a group named as its section ("Categories" in Categories) says nothing more
     const group = e.group && t(e.group) !== section.text ? [{ text: t(e.group), weight: PLACE }] : [];
     const words = [...(e.words ? splitWords(t(e.words)) : []), ...englishOf(e)];
-    const base = { name: text(e.label), words, hint: e.hint ? t(e.hint) : null };
+    const smtp = ctx.nativeSmtp && e.id === "account.sendAs";
+    if (smtp) {
+      words.push(...splitWords(t("smtpSender.words")));
+      if (getLocale() !== DEFAULT_LOCALE) words.push(...splitWords(L("smtpSender.words").message));
+    }
+    const base = { name: text(e.label), words, hint: smtp ? t("smtpSender.hint") : e.hint ? t(e.hint) : null };
     const target = { id: e.id as SettingId, tab: e.tab, page: e.page ?? null, under: (e.under ?? null) as SettingId | null };
     if (e.scope === "account") {
       for (const a of accounts) {

@@ -132,7 +132,7 @@ describe("the entries a search runs on", async () => {
 
   it("offers native sending and recipient recovery under every SMTP-capable mailbox", () => {
     const entries = findEntries({ ...ctx, nativeSmtp: true }, accounts, categories);
-    for (const term of ["send as", "aliases"]) {
+    for (const term of ["send as", "aliases", "SMTP", "outgoing server", "add sending address"]) {
       expect(findSettings(entries, term).filter((r) => r.entry.data.id === "account.sendAs").map((r) => r.entry.key)).toEqual(["account.sendAs:1", "account.sendAs:2"]);
     }
     expect(entries.filter((r) => r.data.id === "account.recipientReceipts")).toHaveLength(2);

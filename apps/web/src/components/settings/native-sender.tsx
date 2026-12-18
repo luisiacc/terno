@@ -62,6 +62,14 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
     setEmail(value);
     setError("");
   }
+  function editDetails() {
+    void client.call("accounts.cancelSender", { id, challenge }).catch(() => {});
+    pending.current = "";
+    setError("");
+    setChallenge("");
+    setCode("");
+  }
+
   async function submit() {
     if (!port || busy) return;
     setBusy(true);
@@ -124,7 +132,8 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
         {host && validSenderAddress(address) && !same && <p className="col-span-2 text-xs wrap-anywhere text-muted-foreground">{t("smtpSender.login", { host, email: address })}</p>}
       </fieldset>}
       {(error || same) && <p role="alert" className="text-sm text-destructive-ink">{same ? t("smtpSender.same") : error}</p>}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {challenge && <Button type="button" variant="link-secondary" className="mr-auto" disabled={busy} onClick={editDetails}>{t("smtpSender.edit")}</Button>}
         <Button type="button" variant="ghost" onClick={close}>{t("common.cancel")}</Button>
         <Button type="submit" loading={busy} disabled={!ready || busy}>{t(challenge ? "smtpSender.confirm" : "smtpSender.send")}</Button>
       </div>
