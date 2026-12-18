@@ -57,9 +57,14 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
   }, [rows]);
   const eventHeight = besideDay ? 52 : EVENT_PX;
   const headingSpace = DAY_PX + (besideDay ? 0 : 4);
+  // A move can shift a heading to a former event slot without changing the row count.
+  const getItemKey = useCallback((index: number) => {
+    const row = rows[index]!;
+    return row.kind === "day" ? `d${row.day}` : `e${row.day}:${row.instance.eventId}:${row.instance.occurrenceKey}`;
+  }, [rows]);
   const virtual = useVirtualizer({
     initialOffset: !besideDay && listPosition.key === key ? listPosition.offset : 0,
-    count: rows.length, getScrollElement: () => scroller.current, rangeExtractor,
+    count: rows.length, getScrollElement: () => scroller.current, rangeExtractor, getItemKey,
     estimateSize: (i) => rows[i]!.kind === "day" ? headingSpace : eventHeight, overscan: 8,
   });
   // On a view change the first frame can still have only a day's events. Wait for the full range.
@@ -95,7 +100,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
           const row = rows[v.index]!;
           if (row.kind === "day")
             return (
-              <li key={`d${row.day}`} className="pointer-events-none absolute inset-x-0 z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
+              <li key={v.key} className="pointer-events-none absolute inset-x-0 z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
                 <h3 className="pointer-events-auto sticky top-0 flex items-end gap-2 border-b border-hairline bg-background px-6 pb-1.5 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
                   {besideDay ? (
                     <>
@@ -117,7 +122,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
           const sel = selected?.eventId === i.eventId && selected.occurrenceKey === i.occurrenceKey;
           const over = i.endMs <= now;
           return (
-            <li key={`e${row.day}:${i.eventId}:${i.occurrenceKey}`} className="absolute inset-x-0 px-3" style={{ top: v.start, height: v.size }}>
+            <li key={v.key} className="absolute inset-x-0 px-3" style={{ top: v.start, height: v.size }}>
               <button
                 type="button"
                 {...eventMenuProps(i)}
