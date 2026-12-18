@@ -30,8 +30,8 @@ export interface SpeechSubscription {
 
 export interface TernoSpeechNative {
   /**
-   * on-device recognition for this BCP-47 tag is there now: the tag itself or another region of its language (iOS
-   * prefers the person's region, then the language's main one); Android before 13, or anything it can't tell, is false
+   * on-device recognition for this BCP-47 tag is there now: prefer the phone's region in the same language, then the
+   * catalog region. Android before 13, or anything it can't tell, is false
    */
   available(locale: string): Promise<boolean>;
   /** the microphone and speech recognition together */
@@ -39,7 +39,7 @@ export interface TernoSpeechNative {
   /** asks for what's undetermined, then answers as `permission` */
   request(): Promise<SpeechPermission>;
   /** starts listening; rejects with a `code` of SpeechStartError if it can't */
-  start(session: number, locale: string): Promise<void>;
+  start(session: number, locale: string, names: string[]): Promise<void>;
   /** finish: the phrase in progress gives its final, then `end` "stopped" */
   stop(): void;
   /** drop: `end` "cancelled" at once, no final */

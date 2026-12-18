@@ -45,6 +45,7 @@ final class SpeechCore: @unchecked Sendable {
   private final class Run {
     let session: Int
     let recognizer: SFSpeechRecognizer
+    let names: [String]
     let engine = AVAudioEngine()
     let saved: (category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions)
     var observers: [NSObjectProtocol] = []
@@ -72,9 +73,10 @@ final class SpeechCore: @unchecked Sendable {
     var stopping = false
     var stopReason = "stopped"
 
-    init(session: Int, recognizer: SFSpeechRecognizer, saved: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)) {
+    init(session: Int, recognizer: SFSpeechRecognizer, names: [String], saved: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)) {
       self.session = session
       self.recognizer = recognizer
+      self.names = names
       self.saved = (saved.0, saved.1, saved.2)
     }
   }
@@ -113,7 +115,7 @@ final class SpeechCore: @unchecked Sendable {
 
   // MARK: - Listening
 
-  func start(session: Int, locale: String, _ done: @escaping (Failure?) -> Void) {
+  func start(session: Int, locale: String, names: [String], _ done: @escaping (Failure?) -> Void) {
     queue.async { [self] in
       if self.run != nil { return done(Failure(code: "busy", message: "Dictation is already listening")) }
       if self.permission() != .granted { return done(Failure(code: "denied", message: "Terno may not use the microphone or speech recognition")) }
@@ -124,9 +126,10 @@ final class SpeechCore: @unchecked Sendable {
       recognizer.queue = self.resultQueue
 
       let audio = AVAudioSession.sharedInstance()
-      let run = Run(session: session, recognizer: recognizer, saved: (audio.category, audio.mode, audio.categoryOptions))
+      let run = Run(session: session, recognizer: recognizer, names: names, saved: (audio.category, audio.mode, audio.categoryOptions))
       do {
-        try audio.setCategory(.record, mode: .measurement, options: [.duckOthers])
+        // Leave system microphone processing on. The record category does not support ducking.
+        try audio.setCategory(.record, mode: .default)
         try audio.setActive(true)
       } catch {
         self.restore(run)
@@ -139,7 +142,7 @@ final class SpeechCore: @unchecked Sendable {
         self.restore(run)
         return done(Failure(code: "audio", message: "There's no microphone to listen with"))
       }
-      run.feeding = Self.request()
+      run.feeding = Self.request(run.names)
       input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, weak run] buffer, _ in
         guard let self, let run else { return }
         self.tap(run, buffer)
@@ -255,7 +258,7 @@ final class SpeechCore: @unchecked Sendable {
   private func endPhrase(_ run: Run) {
     guard !run.ended, let request = run.taskRequest else { return }
     run.ended = true
-    run.lock.withLock { run.feeding = run.stopping ? nil : Self.request() }
+    run.lock.withLock { run.feeding = run.stopping ? nil : Self.request(run.names) }
     request.endAudio()
     awaitFinal(run)
   }
@@ -291,7 +294,7 @@ final class SpeechCore: @unchecked Sendable {
     // the recognizer ended the phrase itself (or failed): the microphone moves to a new request; after a pause it
     // already has
     let next = run.lock.withLock { () -> SFSpeechAudioBufferRecognitionRequest in
-      if run.feeding == nil || !run.ended { run.feeding = Self.request() }
+      if run.feeding == nil || !run.ended { run.feeding = Self.request(run.names) }
       return run.feeding!
     }
     beginPhrase(run, next)
@@ -389,10 +392,11 @@ final class SpeechCore: @unchecked Sendable {
 
   // MARK: - Helpers
 
-  private static func request() -> SFSpeechAudioBufferRecognitionRequest {
+  private static func request(_ names: [String]) -> SFSpeechAudioBufferRecognitionRequest {
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.requiresOnDeviceRecognition = true
     request.shouldReportPartialResults = true
+    request.contextualStrings = names
     request.taskHint = .dictation
     request.addsPunctuation = true
     return request
@@ -407,18 +411,16 @@ final class SpeechCore: @unchecked Sendable {
     return min(1, max(0, (db + 50) / 50))
   }
 
-  /// the device's recognizer for a BCP-47 tag that recognizes on the device: the tag itself, else the same language in
-  /// the region the person uses, else in the language's main region, else any region of it
+  /// The tag is a formatting default. Prefer the phone's own dialect in the same language (plan 494).
   static func recognizer(for tag: String) -> SFSpeechRecognizer? {
-    let key = { (l: Locale) in l.identifier.replacingOccurrences(of: "_", with: "-").lowercased() }
     let wanted = Locale(identifier: tag)
     let language = wanted.language.languageCode?.identifier ?? tag.lowercased()
     let supported = SFSpeechRecognizer.supportedLocales().filter { $0.language.languageCode?.identifier == language }
     let region = { (l: Locale) in l.region?.identifier }
-    var order: [Locale] = supported.filter { key($0) == key(wanted) }
-    let preferred = ([wanted.region?.identifier, Locale.current.language.languageCode?.identifier == language ? region(Locale.current) : nil]
+    var order: [Locale] = []
+    let preferred = ([Locale.current.language.languageCode?.identifier == language ? region(Locale.current) : nil]
       + Locale.preferredLanguages.map { Locale(identifier: $0) }.filter { $0.language.languageCode?.identifier == language }.map(region)
-      + [Locale.Language(identifier: language).maximalIdentifier.split(separator: "-").last.map(String.init)])
+      + [region(wanted), Locale.Language(identifier: language).maximalIdentifier.split(separator: "-").last.map(String.init)])
       .compactMap { $0 }
     for r in preferred { order += supported.filter { region($0) == r } }
     order += supported.sorted { $0.identifier < $1.identifier }

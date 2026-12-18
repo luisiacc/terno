@@ -18,7 +18,7 @@ import { ternoSpeech } from "../../modules/terno-speech";
 import { pickFiles, type PickFrom, type Picked } from "../host/pick-files";
 import { nextTask } from "../host/yield";
 import { attachToDraft } from "../lib/attach";
-import { DictationSession, spaced } from "../lib/dictation";
+import { DictationSession, dictationNames, spaced } from "../lib/dictation";
 import { useSendSound } from "../lib/use-send-sound";
 import { useBoot } from "../lib/boot";
 import { fromChoices } from "../lib/compose-open";
@@ -299,7 +299,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     if (held) return;
     setProblem(null);
     Keyboard.dismiss();
-    void dictation.start();
+    void dictation.start(dictationNames(session.fields.toText));
   };
   // the last words are stored before the app goes to the background (review, 3)
   useEffect(() => {

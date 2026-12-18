@@ -83,8 +83,8 @@ class TernoSpeechModule : Module() {
       permissions.askForPermissions({ promise.resolve(status(it, asked = true)) }, Manifest.permission.RECORD_AUDIO)
     }
 
-    AsyncFunction("start") { session: Int, locale: String, promise: Promise ->
-      onMain { start(session, locale, promise) }
+    AsyncFunction("start") { session: Int, locale: String, names: List<String>, promise: Promise ->
+      onMain { start(session, locale, names, promise) }
     }
 
     Function("stop") {
@@ -122,8 +122,7 @@ class TernoSpeechModule : Module() {
 
   private fun granted(): Boolean = appContext.permissions?.hasGrantedPermissions(Manifest.permission.RECORD_AUDIO) == true
 
-  // the installed on-device language for a BCP-47 tag: the tag, else the same language in the phone's region, else
-  // any region of it; null where the device can't say (before Android 13) or hasn't one
+  // The probe asks only about the language. No recipient names or optional formatting during discovery.
   private fun resolveLocale(tag: String, done: (String?) -> Unit) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return done(null)
     val ctx = appContext.reactContext ?: return done(null)
@@ -158,12 +157,13 @@ class TernoSpeechModule : Module() {
   }
 
   private fun pick(tag: String, installed: List<String>): String? {
-    val key = { s: String -> s.replace('_', '-').lowercase(Locale.ROOT) }
-    installed.firstOrNull { key(it) == key(tag) }?.let { return it }
-    val language = Locale.forLanguageTag(tag.replace('_', '-')).language
-    val same = installed.filter { Locale.forLanguageTag(it).language == language }
-    val region = Locale.getDefault().takeIf { it.language == language }?.country
-    return same.firstOrNull { region != null && Locale.forLanguageTag(it).country == region } ?: same.firstOrNull()
+    fun locale(s: String) = Locale.forLanguageTag(s.replace('_', '-'))
+    val wanted = locale(tag)
+    val same = installed.filter { locale(it).language == wanted.language }
+    val phone = Locale.getDefault()
+    return same.firstOrNull { phone.language == wanted.language && phone.country.isNotEmpty() && locale(it).country == phone.country }
+      ?: same.firstOrNull { locale(it) == wanted }
+      ?: same.firstOrNull()
   }
 
   private fun recognizerIntent(tag: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -171,10 +171,9 @@ class TernoSpeechModule : Module() {
     putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
   }
 
-  private fun start(session: Int, locale: String, promise: Promise) {
+  private fun start(session: Int, locale: String, names: List<String>, promise: Promise) {
     if (run != null) return promise.reject("busy", "Dictation is already listening", null)
     if (!granted()) return promise.reject("denied", "Terno may not use the microphone", null)
     // checked again now: the language's model can go between `available` and the tap
@@ -190,7 +189,13 @@ class TernoSpeechModule : Module() {
       val recognizer = try { SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx) } catch (e: Exception) {
         return@resolveLocale promise.reject("unavailable", e.message ?: "On-device speech recognition isn't available", null)
       }
-      val next = Run(session, recognizer, recognizerIntent(tag))
+      val intent = recognizerIntent(tag).apply {
+        // Android 13+ can return formatted text followed by the raw result.
+        putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 2)
+        if (names.isNotEmpty()) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(names))
+      }
+      val next = Run(session, recognizer, intent)
       recognizer.setRecognitionListener(listener(next))
       run = next
       try {
@@ -337,7 +342,7 @@ class TernoSpeechModule : Module() {
     if (run === r) run = null
   }
 
-  private fun text(bundle: Bundle?): String? = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+  private fun text(bundle: Bundle?): String? = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { !it.isNullOrBlank() }
 
   private fun send(name: String, r: Run, vararg body: Pair<String, Any>) {
     sendEvent(name, mapOf("session" to r.session, *body))

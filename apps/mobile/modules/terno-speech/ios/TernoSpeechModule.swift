@@ -35,8 +35,8 @@ public final class TernoSpeechModule: Module {
       self.core.request { promise.resolve($0.rawValue) }
     }
 
-    AsyncFunction("start") { (session: Int, locale: String, promise: Promise) in
-      self.core.start(session: session, locale: locale) { failure in
+    AsyncFunction("start") { (session: Int, locale: String, names: [String], promise: Promise) in
+      self.core.start(session: session, locale: locale, names: names) { failure in
         if let failure { promise.reject(failure.code, failure.message) } else { promise.resolve(nil) }
       }
     }

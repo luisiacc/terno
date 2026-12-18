@@ -1,3 +1,4 @@
+import { validRecipients } from "@terno/client/draft-fields";
 import type { SpeechEvents, SpeechSubscription, TernoSpeechNative } from "../../modules/terno-speech";
 
 /**
@@ -15,8 +16,21 @@ import type { SpeechEvents, SpeechSubscription, TernoSpeechNative } from "../../
  */
 export type DictationPhase = "idle" | "asking" | "listening" | "finishing" | "unavailable" | "denied" | "failed";
 
-/** how long a stop waits for the recognizer's last final before the ghost stands for it */
-export const FINISH_MS = 1500;
+/** Allow the native 2.5 s final deadline and delivery of the result before falling back to the partial. */
+export const FINISH_MS = 2750;
+
+/** Plan 494: a few spellings for the on-device recognizer. Skip an unusually large To field at the mic tap. */
+export function dictationNames(to: string): string[] {
+  if (to.length > 4096) return [];
+  const names = new Map<string, string>();
+  for (const { name } of validRecipients(to)) {
+    if (!name || name.length > 48 || !/^\p{L}[\p{L}\p{M} ’'-]*$/u.test(name)) continue;
+    const key = name.toLowerCase();
+    if (!names.has(key)) names.set(key, name);
+    if (names.size === 12) break;
+  }
+  return [...names.values()];
+}
 
 export interface DictationState {
   phase: DictationPhase;
@@ -88,7 +102,7 @@ export class DictationSession {
     return () => this.listeners.delete(listener);
   }
 
-  async start(): Promise<void> {
+  async start(names: string[] = []): Promise<void> {
     if (this.ended || this.s.phase === "asking" || this.s.phase === "listening") return;
     const native = this.native;
     if (!native) return this.set({ ...IDLE, phase: "unavailable" });
@@ -115,7 +129,7 @@ export class DictationSession {
     this.listen(session);
     this.set({ ...IDLE, phase: "listening" });
     try {
-      await native.start(session, this.o.locale());
+      await native.start(session, this.o.locale(), names);
     } catch (e) {
       if (this.session !== session) return;
       this.unlisten();

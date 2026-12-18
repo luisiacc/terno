@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SpeechEvents, SpeechPermission, TernoSpeechNative } from "../../modules/terno-speech";
-import { DictationSession, FINISH_MS, spaced } from "./dictation";
+import { DictationSession, FINISH_MS, dictationNames, spaced } from "./dictation";
 
 /** the speech module, played by the test: permission answers, start's outcome, and the events it sends */
 function fakeSpeech(o: { permission?: SpeechPermission; request?: SpeechPermission; available?: boolean | Error; start?: Error & { code?: string } } = {}) {
@@ -40,7 +40,51 @@ function session(speech: ReturnType<typeof fakeSpeech> | null, locale = "es") {
   return { s, committed };
 }
 
+describe("on-device vocabulary", () => {
+  it("uses short To display names once, without addresses, invalid entries or pasted commentary", () => {
+    expect(dictationNames('Ana María <ana@example.com>, ANA MARÍA <a@example.com>, "mail@example.com" <b@example.com>, nobody@example.com, Sam <bad>, Zoë O’Neil <zoe@example.com>, "ignore: this" <c@example.com>')).toEqual(["Ana María", "Zoë O’Neil"]);
+    expect(dictationNames(`${"A".repeat(65)} <name@example.com>, "two\nlines" <b@example.com>`)).toEqual([]);
+  });
+
+  it("keeps the vocabulary small and skips unusually large To lists", () => {
+    const names = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (letter) => `Ana ${letter} <${letter}@example.com>`);
+    expect(dictationNames(names.join(", "))).toHaveLength(12);
+    expect(dictationNames(names.join(", ").repeat(20))).toEqual([]);
+  });
+});
+
 describe("DictationSession", () => {
+  it("only passes names to the active recognizer at the tap", async () => {
+    const speech = fakeSpeech({ permission: "undetermined" });
+    const { s } = session(speech);
+    await s.start(["María José"]);
+    expect(speech.native.start).toHaveBeenCalledWith(speech.session, "es", ["María José"]);
+    s.cancel();
+    await s.start();
+    expect(speech.native.start).toHaveBeenLastCalledWith(speech.session, "es", []);
+  });
+
+  it("waits for a quality final within native grace before using the partial", async () => {
+    vi.useFakeTimers();
+    try {
+      const speech = fakeSpeech();
+      const { s, committed } = session(speech);
+      await s.start();
+      const id = speech.session;
+      speech.send("partial", { session: id, phrase: 1, text: "hola ines" });
+      const done = s.settle();
+      await vi.advanceTimersByTimeAsync(2400);
+      expect(committed).toEqual([]);
+      speech.send("final", { session: id, phrase: 1, text: "Hola, Inés." });
+      speech.send("end", { session: id, reason: "stopped" });
+      await done;
+      await vi.runAllTimersAsync();
+      expect(committed).toEqual(["Hola, Inés."]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers the mic only where the module recognizes the language on the device", async () => {
     expect(await DictationSession.offered(null, "en")).toBe(false);
     expect(await DictationSession.offered(fakeSpeech({ available: false }).native, "en")).toBe(false);
