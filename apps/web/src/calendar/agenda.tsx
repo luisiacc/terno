@@ -123,7 +123,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                 data-testid="calendar-event"
                 title={instanceLabel(i)}
                 onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
-                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
+                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md border-b border-transparent bg-clip-padding px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
                 {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>}
