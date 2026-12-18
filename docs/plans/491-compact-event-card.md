@@ -33,3 +33,13 @@ Keep manual URLs in event detail, independent of personal notes. Encode a final,
 - Restore focus after a title save only while the user still has that title active. Hold the layout of Add guests and Add notes while typing so the input stays in place.
 
 Local brand assets come from [Google Meet on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Google_Meet_icon_(2020).svg), [Zoom on SVGL](https://svgl.app/library/zoom.svg) and [Microsoft Teams on SVGL](https://svgl.app/library/microsoft-teams.svg). Displaying them makes no network requests.
+
+## Visual review and verification
+
+The Calendar rating round on 4d84f7da3 covered five screens in five styles. The gate recorded 315 scores below 9 and five missing Claude reports because that provider reached its weekly limit. The round predates the final refinements. The gate remains open.
+
+Based on the completed reports, add a pencil on title hover and keyboard focus, show the save hint while creating, keep the scheduling disclosure name above any summary, clarify the guest field boundary, enlarge guest removal targets and omit the empty optional count. The shared placeholder token stays in place. After invitations go out, limit calendar choices to destinations that keep the sending account.
+
+Checked new events, hybrid meetings and guest editing in light and dark. The tests exercise provider requests and responses using fixtures, with no live accounts or real guest notifications. Lint, web, core, client and backend type checks, and 364 targeted unit tests passed. Browser coverage includes slow saves, event switching, invalid picker dismissal, manual and provider links, and invitation controls.
+
+All 52 browser checks passed across six designs on the final build.

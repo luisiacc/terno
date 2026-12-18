@@ -5556,7 +5556,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.inspector.autosave": "Guarda con Intro o al salir del título",
   "calendar.inspector.new": "Nuevo evento",
   "calendar.field.title": "Título",
-  "calendar.field.createTitle": "Añade un título",
+  "calendar.field.createTitle": "Añade un título y pulsa Intro",
   "calendar.field.titlePlaceholder": "Título",
   "calendar.demo.offline": "Demo de Google Calendar. Los cambios se guardan aquí y no se avisa a los invitados.",
   "calendar.demo.short": "Demo de Gmail",
