@@ -1908,6 +1908,19 @@ test("a compact event keeps the room and optional video link separate", async ({
   const link = page.getByTestId("calendar-meeting");
   await expect(link).toHaveCount(0);
   await expect(page.getByTestId("calendar-start-date")).toHaveCount(0);
+  const meeting = section("meeting");
+  await meeting.hover();
+  await shot(page, "meeting-hover");
+  const insets = await meeting.evaluate((row) => {
+    const { left, right } = row.getBoundingClientRect();
+    return [row.firstElementChild!.getBoundingClientRect().left - left, right - row.lastElementChild!.getBoundingClientRect().right];
+  });
+  expect(insets).toEqual([8, 8]);
+  const gap = async (a: Locator, b: Locator) => {
+    const [first, second] = await Promise.all([a.boundingBox(), b.boundingBox()]);
+    return second!.x - first!.x - first!.width;
+  };
+  expect(await gap(section("guests"), section("notes"))).toBeGreaterThanOrEqual(8);
   const service = server.backend.calendar;
   const save = service.save;
   let resume!: () => void;
@@ -1947,6 +1960,7 @@ test("a compact event keeps the room and optional video link separate", async ({
   await expect(link).toHaveCount(0);
   await expect(section("place")).toContainText("Studio B");
   await expect(page.getByTestId("calendar-join")).toBeVisible();
+  expect(await gap(meeting, page.getByTestId("calendar-join"))).toBeGreaterThanOrEqual(8);
   await shot(page, "hybrid");
   await axeBothModes(page, "[data-testid=calendar-inspector]");
   await page.getByTestId("calendar-inspector-close").click();
