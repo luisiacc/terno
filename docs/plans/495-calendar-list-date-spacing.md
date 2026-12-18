@@ -15,3 +15,7 @@ Measure the first row below multiple dates in the existing List browser flow and
 ## Revisions after the Codex review
 
 Keep the sticky wrapper sized to the whole group. Measure two headings before scrolling, check focus clearance in both views and verify Day keeps its original spacing. Exercise the List editor placement cases at the new offsets.
+
+## Code review
+
+The original List started both measured rows exactly at the divider. The first revision reserved the gap but review identified stale sizes after moving an event between two populated dates. A regression test reproduced a 6 px overlap at the second heading. The virtualizer and React now share the same date and occurrence keys. The test measures both dates after moving an event and keeps the row count fixed.

@@ -1435,6 +1435,23 @@ test("scheduling options grow below the trigger without moving the editor", { ta
     await page.getByTestId("calendar-inspector-close").click();
     await expect(card).toHaveCount(0);
   }
+
+  // Moving between populated dates shifts the second heading without changing the row count.
+  const schedule = (day: number, id?: string) => rpc.invoke("calendar.save", { id, draft: {
+    calendarId, title: `Session ${day}`, allDay: false,
+    start: { kind: "zoned", local: `2026-10-${day}T18:00`, zone: "UTC" },
+    end: { kind: "zoned", local: `2026-10-${day}T19:00`, zone: "UTC" },
+  } }, dev);
+  const { event } = await schedule(22);
+  await expect(page.getByRole("button", { name: /Session 22/ })).toBeVisible();
+  await schedule(23, event.id);
+  await expect(page.getByRole("button", { name: /Session 23/ })).toBeVisible();
+  for (const index of [0, 1]) {
+    const heading = (await page.getByTestId("calendar-agenda-day").nth(index).boundingBox())!;
+    const first = (await rows.nth(index).boundingBox())!;
+    expect(heading.height).toBe(40);
+    expect(first.y - heading.y - heading.height).toBe(4);
+  }
 });
 
 test("reminders autosave complete values and stay with their event", async ({ app: page, server }) => {
@@ -1777,13 +1794,7 @@ test.describe("Google Calendar demo", () => {
     await shot(page, "busy-list");
     const list = page.getByTestId("calendar-agenda");
     await expect(page.getByTestId("calendar-next")).toHaveAccessibleName("Next 6 weeks");
-    const dates = list.getByTestId("calendar-agenda-day");
-    expect(await dates.evaluateAll((headings) => headings.slice(0, 2).map((heading) => {
-      const date = heading.getBoundingClientRect();
-      const first = heading.parentElement!.nextElementSibling!.querySelector("button")!.getBoundingClientRect();
-      return [date.height, first.top - date.bottom];
-    }))).toEqual([[40, 4], [40, 4]]);
-    const firstDate = dates.first();
+    const firstDate = list.getByTestId("calendar-agenda-day").first();
     const top = (await firstDate.boundingBox())!.y;
     await list.evaluate((el) => { el.scrollTop = 24; });
     await expect(list).toHaveJSProperty("scrollTop", 24);
