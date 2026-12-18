@@ -147,3 +147,13 @@ Rules for whoever runs it:
 - **Fix the app, not the evidence.** Don't change the demo data or what's captured to flatter a screen, and don't drop a feature to raise a score without the owner's say.
 - **Raters can be wrong.** A finding that contradicts a product rule (`AGENTS.md`) goes to the owner rather than into the code. It stays in the numbers until then.
 - **Report the numbers as they are,** including what stayed under the bar.
+
+## Sending providers
+
+The `senders` set covers Accounts, a saved login, provider selection, SMTP2GO, Cloudflare and custom SMTP in a smaller window. The demo has public addresses only. No message is submitted.
+
+```sh
+pnpm --filter @terno/backend-dev exec tsx src/senders-seed.ts --out /tmp/terno-scratch/rating/senders-seed
+pnpm ui:rate --screens senders --out /tmp/terno-scratch/rating/senders-r01
+pnpm ui:gate /tmp/terno-scratch/rating/senders-r01
+```

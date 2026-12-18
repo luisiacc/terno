@@ -89,6 +89,16 @@ describe("plan 161: a round rates the set it froze", () => {
     for (const shots of [undefined, null, [], shotFiles("ai").slice(2)]) expect(() => roundSet({ set: "ai", screens: AI, shots })).toThrow("shots aren't the ai set's");
   });
 
+  it("rates both modes of the account and provider forms, including a small custom SMTP form", () => {
+    const shots = shotFiles("senders");
+    const screens = ["sending_providers"];
+    expect(roundSet({ set: "senders", screens, shots }).screens).toEqual(screens);
+    expect(shots).toHaveLength(12);
+    for (const shot of ["accounts", "alias", "providers", "smtp2go", "cloudflare", "custom-small"]) {
+      for (const mode of ["light", "dark"]) expect(shots.some((file) => file.endsWith("-" + shot + "-" + mode + ".png"))).toBe(true);
+    }
+  });
+
   it("requires the signature menu's actual sources, including both owners of the shared alias", () => {
     const sources = [
       "luis.cordero@gmail.com", "support@example.test via luis.cordero@gmail.com", "studio@example.test",

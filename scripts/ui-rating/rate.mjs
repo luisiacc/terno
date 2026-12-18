@@ -3,7 +3,7 @@
 // no project instructions, no memory, no earlier round, no idea how many rounds there were or what changed.
 // `--screens ai` rates plan 161's AI screens with their own brief, on Pro's real models (keys from the owner's .env,
 // keys.mjs), or on the local stand-in with `--ai stub`.
-//   node scripts/ui-rating/rate.mjs --out <dir> [--screens everyday|ai|whatmatters|putaway|people|council|asktask|signatures] [--seed <dir>] [--ai real|stub] [--designs lumen,macos] [--raters claude,codex] [--parallel 6] [--allow-dirty]
+//   node scripts/ui-rating/rate.mjs --out <dir> [--screens everyday|ai|whatmatters|putaway|people|council|asktask|signatures|senders] [--seed <dir>] [--ai real|stub] [--designs lumen,macos] [--raters claude,codex] [--parallel 6] [--allow-dirty]
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -31,7 +31,7 @@ const keys = ai === "real" ? readKeys(envFile()) : null;
  * Plan 214: What matters' set starts every launch from a seed (harness.mjs `seedProfile`): the demo mailbox's database after
  * `pnpm dev:demo-ai` prepared it, its readers' queues emptied. Frozen with the round and hashed into round.json.
  */
-const SEEDS = { signatures: SETS.signatures.seed, whatmatters: "/tmp/terno-scratch/rating/wm-seed", putaway: "/tmp/terno-scratch/rating/pa-seed", council: "/tmp/terno-scratch/rating/council-seed" };
+const SEEDS = { senders: SETS.senders.seed, signatures: SETS.signatures.seed, whatmatters: "/tmp/terno-scratch/rating/wm-seed", putaway: "/tmp/terno-scratch/rating/pa-seed", council: "/tmp/terno-scratch/rating/council-seed" };
 const seed = SEEDS[set] ? flag("seed", SEEDS[set]) : null;
 if (seed && !existsSync(join(seed, "terno.db"))) throw new Error(`--seed ${seed} holds no terno.db: this set rates a prepared mailbox (see docs/ui-rating.md)`);
 /** Put away's and the council's launches read the clock at the rating's instant, so their seeded mail is always this week */
@@ -139,6 +139,7 @@ const COMMANDS = {
 
 /** What a rater tries by hand: the whole set in Lumen, the default; in the other styles, what the style draws differently. */
 const HANDS_ON = {
+  senders: () => "Open Settings with ⌘, and choose Accounts. Try adding an alias for the first account, changing providers and using the keyboard at both window sizes. Stop before submission. Use only fictional addresses under .test and leave all passwords and tokens blank. Never send a test code or any mail.",
   signatures: () => "Open Settings with ⌘, and choose Signatures. Try picking the Studio address, each of the two Support addresses and the longest address by mouse and keyboard. Check Escape and reopening. The demo has no Gmail connection. Judge the picker up to choosing a source, excluding the demo provider response.",
   everyday: (full) => full
     ? "Try at least: moving through the list by keyboard, opening and leaving a conversation, replying and putting the draft away, a new message, search and getting out of it, the palette, selecting and archiving with undo, the right-click menu, a smaller window (about 1100x700)."
