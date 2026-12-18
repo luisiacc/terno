@@ -6,6 +6,8 @@
 export interface Undo {
   readonly run: () => unknown;
   state: "ready" | "running" | "done";
+  /** plan 496: told once it has undone, whoever ran it (z, the snack, a row's own tick); never when it failed */
+  undone?: () => void;
 }
 
 export const createUndo = (run: () => unknown): Undo => ({ run, state: "ready" });
@@ -29,6 +31,7 @@ export async function runClaimed(undo: Undo): Promise<void> {
     undo.state = "ready";
     throw error;
   }
+  undo.undone?.();
 }
 
 /** Runs it if it's ready: false when it isn't (running or done already); a failure makes it ready again and rethrows. */

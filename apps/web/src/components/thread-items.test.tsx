@@ -284,6 +284,41 @@ describe("plan 355: two or more items are a row each", () => {
     await act(async () => finishUndo());
   });
 
+  it("plan 496: undone (z, the snack) after its conversation closed: opened again it's to do, never struck", async () => {
+    const { runUndo } = await import("~/lib/snack");
+    card = true;
+    await render(7);
+    await answer(0, [dated(1, 7, "Answer Bruno", NOW + DAY)]);
+    const base = vi.mocked(client.call).getMockImplementation()!;
+    vi.mocked(client.call).mockImplementation(((method: string, args: unknown) =>
+      method === "dated.act" ? Promise.resolve({ undoId: "u1" }) : method === "dated.undo" ? Promise.resolve({}) : (base as (m: string, a: unknown) => unknown)(method, args)) as never);
+    await act(async () => rowButton(0, "thread-dated-done").click());
+    const undo = useDoneHere.getState().undos.get("dated:1")!;
+    // the feed's last row is done: its conversation closes before the card has folded
+    act(() => root!.unmount());
+    root = null;
+    await act(async () => runUndo(undo));
+    await render(7);
+    await answer(pending.length - 1, [{ ...dated(1, 7, "Answer Bruno", NOW + DAY), revision: 2 }]);
+    expect(document.querySelector<HTMLElement>("[data-testid=thread-dated] li")!.dataset.state).toBe("live");
+    expect(rowButton(0, "thread-dated-done").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("plan 496 (Codex code review): an Undo finishing after a newer Done began leaves that Done's note", async () => {
+    const { createUndo } = await import("@terno/client/undo");
+    const { noteDone, noteDoneUndo } = await import("~/state/today");
+    const first = createUndo(() => {});
+    const second = createUndo(() => {});
+    noteDone(7, ["dated:1"]);
+    noteDoneUndo(7, ["dated:1"], first);
+    noteDone(7, ["dated:1"]);
+    first.undone!();
+    expect([...useDoneHere.getState().keys]).toEqual(["dated:1"]);
+    noteDoneUndo(7, ["dated:1"], second);
+    second.undone!();
+    expect(useDoneHere.getState().keys.size).toBe(0);
+  });
+
   it("Codex code review of iteration 4: a late failure in a conversation left never touches the open one's", async () => {
     const { noteDone } = await import("~/state/today");
     noteDone(8, ["dated:5"]);

@@ -197,28 +197,32 @@ export function noteDone(threadId: number, keys: readonly string[], done = true)
   const undos = new Map(same ? s.undos : []);
   for (const k of keys) {
     if (done) next.add(k);
-    else {
-      next.delete(k);
-      undos.delete(k);
-    }
+    else next.delete(k);
+    // (plan 496, Codex code review) a new Done has no Undo yet: the last one's, still finishing, never lets this note go
+    undos.delete(k);
   }
   useDoneHere.setState({ threadId, keys: next, undos });
 }
 
-/** Plan 355 (iteration 5): an untick done, its note let go, unless a newer Done of the key holds another Undo by now. */
-export function releaseDone(threadId: number, key: string, undo: Undo): void {
+/** Plan 355 (iteration 5): a Done undone, its note let go, unless a newer Done of the key holds another Undo by now. */
+function releaseDone(threadId: number, key: string, undo: Undo): void {
   const s = useDoneHere.getState();
   if (s.threadId !== threadId || s.undos.get(key) !== undo) return;
   noteDone(threadId, [key], false);
 }
 
-/** Plan 355 (iteration 5): the Undo of a Done noted here, kept for its row's tick (the snack's and z's own). */
+/**
+ * Plan 355 (iteration 5): the Undo of a Done noted here, kept for its row's tick (the snack's and z's own). Plan 496: it lets
+ * the note go however it's run: a card that closed before it folded (the feed's last row done) never would, and the item
+ * came back struck.
+ */
 export function noteDoneUndo(threadId: number, keys: readonly string[], undo: Undo | null): void {
   const s = useDoneHere.getState();
   if (s.threadId !== threadId || !undo) return;
   const undos = new Map(s.undos);
   for (const k of keys) if (s.keys.has(k)) undos.set(k, undo);
   useDoneHere.setState({ undos });
+  undo.undone = () => keys.forEach((k) => releaseDone(threadId, k, undo));
 }
 
 /** The card gone (nothing left to do): what was done there is forgotten, so an Undo after brings it back as new. */

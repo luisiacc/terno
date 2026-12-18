@@ -15,7 +15,7 @@ import { actOnReaderItem, actOnTodayRow, closeReaderLater } from "~/lib/today-ta
 import { client } from "~/rpc/connection";
 import { getApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { forgetDone, noteDone, releaseDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
+import { forgetDone, noteDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
 import { AI_CARD, AI_INSET } from "./ai-card";
 import type { ItemActs } from "./item-actions";
 import { TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskText, TaskTick, TaskTickSpace, type TaskRowState } from "./task-row";
@@ -271,7 +271,7 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
   const threadId = detail.thread.id;
   const done = useDoneHere((s) => (s.threadId === threadId ? s.keys : NO_KEYS));
   const undos = useDoneHere((s) => (s.threadId === threadId ? s.undos : NO_UNDOS));
-  // (iteration 5) a struck row's tick unticks with its Done's own Undo (the snack's and z's), its note let go with it; one
+  // (iteration 5) a struck row's tick unticks with its Done's own Undo (the snack's and z's), which lets its note go; one
   // already running or used (z, another member of a merged row) asks nothing, and a failure says so, as z's does
   const untick = (key: string) => {
     const undo = undos.get(key);
@@ -284,7 +284,6 @@ export default function ThreadItems({ detail, items }: { detail: ThreadDetail; i
         snack.error((error as { message?: string }).message ?? t("dated.actFailed"));
         return false;
       }
-      releaseDone(threadId, key, undo);
       return true;
     };
   };
