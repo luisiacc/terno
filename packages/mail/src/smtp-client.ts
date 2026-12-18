@@ -23,6 +23,7 @@ export interface SmtpTimeouts {
 export const SMTP_TIMEOUTS: SmtpTimeouts = { connectMs: 20_000, greetingMs: 15_000, socketMs: 60_000 };
 
 export interface SmtpClientOptions {
+  senderLive?: (() => boolean) | undefined;
   sockets: MailSocketApi;
   host: string;
   port: number;
@@ -225,6 +226,8 @@ export class SmtpSession {
   private async authenticate(): Promise<void> {
     // nodemailer's rule (allowsAuth): no AUTH advertised, no sign-in; a relay that refuses mail without one says so at
     // MAIL FROM (530). Over required STARTTLS this is the advertisement after TLS, which can't be stripped
+    if (this.options.senderLive && (!this.options.senderLive() || !this.extensions.authOffered))
+      throw this.fail(smtpError("Authentication required", "EAUTH", null, "AUTH"));
     if (!this.extensions.authOffered) return;
     const { user, password } = this.options;
     const mechanism: AuthMechanism = this.extensions.auth[0] ?? "PLAIN";
@@ -327,6 +330,10 @@ export class SmtpSession {
     }
     // some servers answer DATA with 250 (emailjs#24), as nodemailer allows
     if (!/^[23]/.test(data)) throw smtpError("Data command failed", "EENVELOPE", data, "DATA");
+    if (this.options.senderLive && !this.options.senderLive()) {
+      this.close();
+      throw smtpError("Sender unavailable", "EAUTH", null, "DATA");
+    }
     this.dataStarted = true;
     for (const piece of dotStuffed(raw)) await this.write(piece);
     await this.write(raw.length && raw[raw.length - 1] === 0x0a ? utf8ToBytes(".\r\n") : utf8ToBytes("\r\n.\r\n"));

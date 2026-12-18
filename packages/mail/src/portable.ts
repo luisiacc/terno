@@ -15,3 +15,4 @@ export type { IncomingProcessor, IncomingProcessorOptions, IncomingProcessingInp
 export * from "./provider-http";
 export * from "./gmail-quota";
 export * from "./mbox";
+export { submitSmtp } from "./smtp-send";

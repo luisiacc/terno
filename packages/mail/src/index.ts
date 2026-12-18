@@ -19,3 +19,4 @@ export * from "./incoming";
 export * from "./provider-http";
 
 export { sentCopyWarning, type SentCopyHooks } from "./sent-copy";
+export { submitSmtp } from "./smtp-send";

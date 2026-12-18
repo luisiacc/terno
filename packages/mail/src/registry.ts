@@ -40,6 +40,7 @@ function demoOverSmtp(ctx: Parameters<typeof createDemoProvider>[0], port: numbe
  */
 export function createRegistry(options: RegistryOptions = {}): ProviderRegistry {
   return {
+    smtp: nodeImapRuntime.smtp.send,
     create(ctx) {
       if (ctx.config.demo) return options.demoSmtpPort ? demoOverSmtp(ctx, options.demoSmtpPort) : createDemoProvider(ctx);
       const kind = ctx.account.kind;

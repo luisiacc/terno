@@ -573,6 +573,8 @@ export interface GmailRenewalOptions {
 }
 
 export interface ProviderRegistry {
+  /** Socket hosts only. Used with an independent, verified sending address. */
+  smtp?: import("./imap-runtime").ImapRuntime["smtp"]["send"];
   /** demo registries never verify anything, so they never establish an owner */
   readonly kind?: "demo";
   /** web: Gmail connects through the page's Google sign-in instead of connectGmail */

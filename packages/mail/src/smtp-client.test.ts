@@ -120,6 +120,23 @@ const basic = (line: string, socket: Socket, state: { data: boolean }) => {
 };
 
 describe("the portable SMTP client (plan 387)", () => {
+  it("requires AUTH for independent senders even when the relay accepts anonymous mail", async () => {
+    const s = await smtpServer({ disabledCommands: ["AUTH"], authOptional: true });
+    await expect(sendOverSmtp({ ...s.config, senderLive: () => true }, payload(), undefined,
+      { sockets: nodeMailSockets({ ca: certificates.ca }), buildRaw: portable })).rejects.toMatchObject({ retryable: false });
+    expect(s.received).toHaveLength(0);
+  });
+
+  it.each([true, false])("a revocation during the envelope stops the body (pipeline %s)", async (pipeline) => {
+    let live = true;
+    const s = await smtpServer({ hidePIPELINING: !pipeline, onMailFrom(_from, _session, cb) { live = false; cb(); } });
+    const sockets = recording(nodeMailSockets({ ca: certificates.ca }));
+    await expect(sendOverSmtp({ ...s.config, senderLive: () => live }, payload(), undefined,
+      { sockets: sockets.api, buildRaw: portable })).rejects.toMatchObject({ retryable: false, ambiguous: false });
+    expect(s.logins).toHaveLength(1);
+    expect(sockets.writes.join("")).not.toContain("Synthetic body");
+  });
+
   it.each(["PLAIN", "LOGIN", "CRAM-MD5"])("signs in with %s after a required STARTTLS, as [127.0.0.1], and pipelines the envelope", async (method) => {
     const s = await smtpServer({ authMethods: [method] });
     const sockets = recording(nodeMailSockets({ ca: certificates.ca }));

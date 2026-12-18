@@ -1,3 +1,4 @@
+import { submitSmtp } from "./smtp-send";
 import { loggedImapConnect } from "./login-log";
 import { RpcError } from "@terno/core/rpc";
 import { sentCopyWarning, type SentCopyHooks } from "./sent-copy";
@@ -1990,10 +1991,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   async function send(payload: SendPayload, op: ProviderOp): Promise<{ providerMsgId: string; warning?: Localized }> {
     const password = await ctx.getSecret("password");
     if (!password) throw new ProviderAuthError(L("errors.imap.noPassword"));
-    const { raw, rejected, outcomes, recipientOutcomeUnknown } = await runtime.smtp.send({ ...config.smtp, password, allowInsecure: options.allowInsecure, socketTimeoutMs: timeouts.smtpSocketMs }, payload, { prepare: op.sentCopy?.prepare, accepted: op.submissionAccepted, beforeSubmission: op.beforeSubmission, recovery: op.recovery });
-    if (outcomes) op.recipientOutcomes?.(outcomes);
-    const warning = recipientOutcomeUnknown ? L("errors.smtp.recipientOutcomeUnknown") : rejected.length ? L("errors.smtp.notDeliveredTo", { recipients: rejected.join(", ") }) : undefined;
-    op.submissionWarning?.(warning);
+    const { raw, warning } = await submitSmtp(runtime.smtp.send, { ...config.smtp, password, allowInsecure: options.allowInsecure, socketTimeoutMs: timeouts.smtpSocketMs }, payload, op);
     if ((op.sentCopyRequested ?? config.appendToSent) && !op.recovery) {
       try {
         await op.sentCopy?.accepted(warning);

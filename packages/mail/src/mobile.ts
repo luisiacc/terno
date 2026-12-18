@@ -43,6 +43,7 @@ export function mobileRegistry(options: MobileRegistryOptions): ProviderRegistry
   const runtime = options.mailSockets && phoneImapRuntime(options.mailSockets);
   const allowInsecure = options.imap?.allowInsecure;
   return {
+    ...(runtime && { smtp: runtime.smtp.send }),
     create(ctx) {
       if (ctx.config.demo) return createDemoProvider(ctx);
       switch (ctx.account.kind) {

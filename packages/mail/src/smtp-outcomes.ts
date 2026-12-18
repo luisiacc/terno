@@ -7,6 +7,8 @@ import { isNetworkError } from "./net-errors";
 import { ProviderAuthError, ProviderError } from "./types";
 
 export interface SmtpConfig {
+  /** Independently authenticated identity. A revoked session may send neither credentials nor content. */
+  senderLive?: () => boolean;
   host: string;
   port: number;
   secure: boolean;

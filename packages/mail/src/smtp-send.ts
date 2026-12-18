@@ -24,6 +24,7 @@ export interface SmtpSendDeps extends SmtpSocketDeps {
 
 const session = (config: SmtpConfig, deps: SmtpSocketDeps, connectMs?: number) => new SmtpSession({
   sockets: deps.sockets,
+  senderLive: config.senderLive,
   host: config.host,
   port: config.port,
   secure: config.secure,
@@ -93,4 +94,13 @@ export async function verifyOverSmtp(config: SmtpConfig, deps: SmtpSocketDeps): 
   } finally {
     await s.quit();
   }
+}
+
+/** Both IMAP and independent senders publish the same acceptance and per-recipient evidence. */
+export async function submitSmtp(send: NonNullable<import("./types").ProviderRegistry["smtp"]>, config: SmtpConfig, payload: SendPayload, op: import("./types").ProviderOp) {
+  const { raw, rejected, outcomes, recipientOutcomeUnknown } = await send(config, payload, { prepare: op.sentCopy?.prepare, accepted: op.submissionAccepted, beforeSubmission: op.beforeSubmission, recovery: op.recovery });
+  if (outcomes) op.recipientOutcomes?.(outcomes);
+  const warning = recipientOutcomeUnknown ? L("errors.smtp.recipientOutcomeUnknown") : rejected.length ? L("errors.smtp.notDeliveredTo", { recipients: rejected.join(", ") }) : undefined;
+  op.submissionWarning?.(warning);
+  return { raw, warning };
 }
