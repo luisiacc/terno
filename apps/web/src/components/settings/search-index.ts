@@ -10,6 +10,7 @@ type PlainKey = { [K in TextKey]: ParamsArg<K> extends [] ? K : never }[TextKey]
 
 /** What decides whether a setting can exist here at all (not whether a switch above it is on: that's `under`). */
 export interface FindContext {
+  nativeSmtp?: boolean;
   settings: AppSettings;
   desktop: boolean;
   devMode: boolean;
@@ -104,7 +105,7 @@ export const SETTINGS_INDEX = [
   { id: "account.sender", tab: "accounts", label: "account.sender", hint: "account.sender.hint", scope: "account" },
   { id: "account.color", tab: "accounts", label: "settings.color", scope: "account" },
   // plan 351: each account's default signatures (the signatures themselves are their own section)
-  { id: "account.sendAs", tab: "accounts", label: "account.sendAs", hint: "account.sendAs.hint", words: "account.sendAs.words", scope: "account", when: (_c, a) => a?.kind === "gmail" },
+  { id: "account.sendAs", tab: "accounts", label: "account.sendAs", hint: "account.sendAs.hint", words: "account.sendAs.words", scope: "account", when: (c, a) => a?.kind === "gmail" || !!c.nativeSmtp || !!a?.nativeSenders?.length },
   { id: "account.signatureNew", tab: "accounts", label: "account.signatureNew", words: "settings.find.words.signatures", scope: "account" },
   { id: "account.signatureReply", tab: "accounts", label: "account.signatureReply", words: "settings.find.words.signatures", scope: "account" },
   { id: "account.syncWindow", tab: "accounts", label: "account.syncWindow", words: "settings.find.words.syncWindow", scope: "account" },
@@ -120,7 +121,7 @@ export const SETTINGS_INDEX = [
   { id: "account.useGeneral", tab: "accounts", label: "aiDraft.account.useGeneral", hint: "aiDraft.account.useGeneralHint", scope: "account", when: accountAi },
   { id: "account.connection", tab: "accounts", label: "account.status", words: "settings.find.words.connection", scope: "account" },
   { id: "account.sentCopies", tab: "accounts", label: "account.sentCopies", hint: "account.sentCopies.hint", scope: "account", when: (_c, a) => a?.kind === "imap" },
-  { id: "account.recipientReceipts", tab: "accounts", label: "account.recipientReceipts", hint: "account.recipientReceipts.hint", scope: "account", when: (_c, a) => a?.kind === "imap" },
+  { id: "account.recipientReceipts", tab: "accounts", label: "account.recipientReceipts", hint: "account.recipientReceipts.hint", scope: "account", when: (c, a) => a?.kind === "imap" || !!c.nativeSmtp || !!a?.nativeSenders?.length },
   { id: "account.remove", tab: "accounts", label: "account.remove", hint: "account.remove.hint", words: "settings.find.words.remove", scope: "account" },
 
   // My Account (plan 297): the plan, then the Terno account (Accounts' before)

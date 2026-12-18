@@ -81,7 +81,7 @@ function ImportOption({ source, grouped, onChoose }: { source: ImportSource; gro
 function ImportButton({ status, onChange }: ImportProps) {
   const all = useApp((s) => s.accounts);
   const gmail = all.filter((a) => a.kind === "gmail");
-  const sources = senders(gmail);
+  const sources = senders(gmail.map((a) => ({ ...a, nativeSenders: [] })));
   const trigger = useRef<HTMLButtonElement>(null);
   const busy = status === "busy";
   if (!sources.length) return null;

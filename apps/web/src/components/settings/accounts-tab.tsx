@@ -1,3 +1,5 @@
+import { nativeRef, senderEmail, senderChoices, isNativeRef } from "@terno/core";
+import { SenderSetup, RemoveSender } from "./native-sender";
 import { SentCopies } from "./sent-copies";
 import { AccountRoutes } from "./account-routes";
 import { RecipientReceipts } from "./recipient-receipts";
@@ -192,7 +194,10 @@ function EditSignaturesLink() {
   );
 }
 
-function GmailSendAs({ account }: { account: Account }) {
+function SendingAddresses({ account, native }: { account: Account; native: boolean }) {
+  const gmail = account.kind === "gmail";
+  const senders = senderChoices(account);
+  const labelFor = (ref: string) => isNativeRef(ref) ? t("smtpSender.route", { email: senderEmail(ref) }) : ref;
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const run = async (field: string, save: () => Promise<unknown>) => {
@@ -210,21 +215,24 @@ function GmailSendAs({ account }: { account: Account }) {
     setBusy(false);
   };
   const choices = [
-    { value: "gmail", label: t("account.sendAs.default") },
+    ...(gmail ? [{ value: "gmail", label: t("account.sendAs.default") }] : []),
     { value: account.email, label: account.email },
-    ...(account.sendAs ?? []).map(({ email }) => ({ value: email, label: email })),
+    ...senders.map(({ ref }) => ({ value: ref, label: labelFor(ref) })),
   ];
   const selected = choices.find((c) => sameSender(c.value, account.defaultSender));
   const missing = account.defaultSender && !selected;
-  if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: account.defaultSender });
+  if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: labelFor(account.defaultSender) });
   return <>
-    <SettingsRow find="account.sendAs" label={t("account.sendAs")} hint={t("account.sendAs.hint")} error={errors.refresh} errorTestId="send-as-refresh-error" errorMarksControl={false}>
-      {(a) => <Button aria-describedby={a["aria-describedby"]} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
+    <SettingsRow find="account.sendAs" label={t("account.sendAs")} hint={t(native ? "smtpSender.hint" : "account.sendAs.hint")} stacked={gmail && native} error={errors.refresh} errorTestId="send-as-refresh-error" errorMarksControl={false}>
+      {(a) => <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {gmail && <Button aria-describedby={a["aria-describedby"]} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
+        {native && <SenderSetup account={account} describedBy={a["aria-describedby"]} />}
+      </div>}
     </SettingsRow>
-    {(!!account.sendAs?.length || !!account.defaultSender) && (
-      <SettingsRow find={false} label={t("account.sendAs.choose")} error={errors.default ?? (missing ? t("errors.gmail.sendAs") : null)}>
+    {(!!senders.length || !!account.defaultSender) && (
+      <SettingsRow find={false} label={t("account.sendAs.choose")} error={errors.default ?? (missing ? t(isNativeRef(account.defaultSender) ? "smtpSender.gone" : "errors.gmail.sendAs") : null)}>
         {(a) => (
-          <Select items={choices} value={selected?.value ?? account.defaultSender ?? "gmail"} onValueChange={(v) => void run("default", () => client.call("accounts.update", { id: account.id, defaultSender: v === "gmail" ? null : String(v) }))}>
+          <Select items={choices} value={selected?.value ?? account.defaultSender ?? (gmail ? "gmail" : account.email)} onValueChange={(v) => void run("default", () => client.call("accounts.update", { id: account.id, defaultSender: v === "gmail" ? null : String(v) }))}>
             <SelectTrigger {...a} size="sm" className="w-auto max-w-56 min-w-40" data-testid="account-default-sender"><SelectValue /></SelectTrigger>
             <SelectContent>
               {choices.map(({ value, label }) => <SelectItem key={value} value={value} disabled={!!missing && value === account.defaultSender}>{label}</SelectItem>)}
@@ -233,20 +241,25 @@ function GmailSendAs({ account }: { account: Account }) {
         )}
       </SettingsRow>
     )}
-    {account.sendAs?.map(({ email, isDefault }) => (
-      <div key={email} role="group" aria-label={email}>
-        <div className="pt-2 text-sm font-medium wrap-anywhere">{email}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</div>
+    {senders.map(({ ref: email, isDefault }) => {
+      const local = account.nativeSenders?.find((s) => nativeRef(s) === email);
+      return <div key={email} role="group" aria-label={labelFor(email)}>
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <span className="text-sm font-medium wrap-anywhere">{labelFor(email)}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</span>
+          {local && <RemoveSender account={account} sender={local} />}
+        </div>
         {(["new", "reply"] as const).map((mode) => (
           <SettingsRow key={mode} find={false} error={errors[email + mode]} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
             {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => run(email + mode, () => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } }))} />}
           </SettingsRow>
         ))}
-      </div>
-    ))}
+      </div>;
+    })}
   </>;
 }
 
 function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: Account; generalWindow: number; isOwner: boolean; /** the account's name in its row: each part is named by it too */ nameId: string }) {
+  const native = useApp((s) => !!s.host?.capabilities.nativeSmtp);
   const [removing, setRemoving] = useState(false);
   // the text fields keep what was typed and say a failure under it: the account changes once the backend has it
   const save = (patch: AccountEdit) => patchAccount(account.id, patch, { optimistic: "color" in patch });
@@ -276,7 +289,7 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
         <SettingsRow find="account.signatureReply" label={t("account.signatureReply")} hint={<EditSignaturesLink />}>
           {(a) => <SignatureSelect a11y={a} testId="account-signature-reply" value={account.signatureReply} onChange={(id) => save({ signatureReply: id })} />}
         </SettingsRow>
-        {account.kind === "gmail" && <GmailSendAs account={account} />}
+        {(account.kind === "gmail" || native || !!account.nativeSenders?.length) && <SendingAddresses account={account} native={native} />}
       </AccountPart>
       <AccountPart title={t("account.part.mailbox")} nameId={nameId} testId="account-part-mailbox">
         <SettingsRow find="account.syncWindow" labelFor label={t("account.syncWindow")} hint={t("account.syncWindow.hint", { days: generalWindow })}>
@@ -338,7 +351,8 @@ function AccountEditor({ account, generalWindow, isOwner, nameId }: { account: A
           {() => <Reconnect account={account} />}
         </SettingsRow>
         <CaptureRecovery key={`capture:${account.id}`} accountId={account.id} />
-        {account.kind === "imap" && <><SentCopies key={`copy:${account.id}`} accountId={account.id} /><RecipientReceipts key={`recipients:${account.id}`} accountId={account.id} /></>}
+        {account.kind === "imap" && <SentCopies key={`copy:${account.id}`} accountId={account.id} />}
+        {(account.kind === "imap" || native || !!account.nativeSenders?.length) && <RecipientReceipts key={`recipients:${account.id}`} accountId={account.id} />}
         <SettingsRow find="account.remove" label={t("account.remove")} hint={isOwner ? t("account.remove.hintOwner") : t("account.remove.hint")}>
           {({ id: _id, "aria-labelledby": _l, ...a }) => (
             <>

@@ -1,3 +1,4 @@
+import { isNativeRef } from "@terno/core";
 import { MAX_ATTACHMENT_BYTES, MAX_MIME_BYTES, attachmentFilename, attachmentMessageBudgetAsync, browserPreviewType, opensInPlace, type AttachmentRef } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
@@ -133,7 +134,7 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
       // (one file at a time, and none when the batch is past what a message carries: it's refused for its size below, and
       // opening every archive of a refused batch at once could take more memory than the window has; Codex code review #3)
       const total = files.reduce((n, f) => n + f.size, 0);
-      if (getApp().accounts.find((a) => a.id === draft.accountId)?.kind === "gmail" && total <= MAX_ATTACHMENT_BYTES) {
+      if (getApp().accounts.find((a) => a.id === draft.accountId)?.kind === "gmail" && !isNativeRef(draft.sendAs) && total <= MAX_ATTACHMENT_BYTES) {
         const refusals: (string | null)[] = [];
         for (const f of files) refusals.push(await gmailRefusal(fileSource(f)));
         if (refusals.some(Boolean)) {

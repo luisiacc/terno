@@ -1,3 +1,4 @@
+import { senderChoices } from "@terno/core";
 import { sameSender, signatureImageCid, SIGNATURE_IMAGE_MAX, type Account, type AttachmentRef, type Signature, type SignatureFields, type Snippet, type SnippetFields } from "@terno/core";
 import { formatList, t } from "@terno/i18n";
 import type { ListBackend } from "./autosaved-list";
@@ -57,8 +58,8 @@ export function usedFor(s: Signature, accounts: readonly Account[]): string | nu
   const both = accounts.filter((a) => a.signatureNew === s.id && a.signatureReply === s.id).map((a) => a.email);
   const onlyNew = accounts.filter((a) => a.signatureNew === s.id && a.signatureReply !== s.id).map((a) => a.email);
   const onlyReply = accounts.filter((a) => a.signatureReply === s.id && a.signatureNew !== s.id).map((a) => a.email);
-  for (const account of accounts) for (const alias of account.sendAs ?? []) {
-    const used = account.aliasSignatures?.filter((a) => sameSender(a.email, alias.email) && a.id === s.id);
+  for (const account of accounts) for (const alias of senderChoices(account)) {
+    const used = account.aliasSignatures?.filter((a) => sameSender(a.email, alias.ref) && a.id === s.id);
     if (used?.length) (used.length === 2 ? both : used[0]!.mode === "new" ? onlyNew : onlyReply).push(alias.email);
   }
   const parts = [

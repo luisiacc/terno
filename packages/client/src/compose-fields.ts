@@ -1,3 +1,4 @@
+import { senderChoices, isNativeRef } from "@terno/core";
 import { sameSender, attachmentMessageBudget, personKey, type AttachmentRef, formatAddressList, forwardQuote, forwardSubject, type ForwardWording, parseAddressList, repairAddress, repairAddresses, type Account, type Address, type MessageDetail, type ThreadDetail } from "@terno/core";
 import type { DraftMode } from "@terno/core/rpc";
 import { formatList, t } from "@terno/i18n";
@@ -16,7 +17,7 @@ const uuid = (): string => (globalThis as unknown as { crypto: { randomUUID(): s
 export function senders(accounts: readonly Account[]) {
   const options = accounts.flatMap((a) => [
     { id: a.id, email: a.email, name: a.displayName, sendAs: null, value: String(a.id) },
-    ...(a.sendAs ?? []).map((s) => ({ id: a.id, email: s.email, name: s.name, sendAs: s.email, value: String(a.id) + ":" + s.email })),
+    ...senderChoices(a).map((s) => ({ id: a.id, email: s.email, name: s.name, sendAs: s.ref, value: String(a.id) + ":" + s.ref })),
   ]);
   const owners = new Map(accounts.map((a) => [a.id, a.email]));
   const seen = new Set<string>();
@@ -28,7 +29,8 @@ export function senders(accounts: readonly Account[]) {
   }
   return options.map((a) => {
     const via = a.sendAs && duplicates.has(a.email.toLowerCase()) ? owners.get(a.id)! : null;
-    const label = via ? `${a.email} · ${via}` : a.email;
+    const email = isNativeRef(a.sendAs) ? t("smtpSender.route", { email: a.email }) : a.email;
+    const label = via ? `${email} · ${via}` : email;
     return { ...a, via, label, fullLabel: a.name && a.name !== a.email ? `${a.name} · ${label}` : label };
   });
 }
@@ -36,20 +38,20 @@ export function senders(accounts: readonly Account[]) {
 type DraftSender = Pick<DraftFields, "accountId" | "sendAs">;
 export const sameDraftSender = (a: DraftSender, b: DraftSender) => a.accountId === b.accountId && sameSender(a.sendAs, b.sendAs);
 
-export const ownAddresses = (accounts: readonly Account[]) => accounts.flatMap((a) => [a.email, ...(a.sendAs ?? []).map((s) => s.email)]);
+export const ownAddresses = (accounts: readonly Account[]) => accounts.flatMap((a) => [a.email, ...senderChoices(a).map((s) => s.email)]);
 
 /** Never use personKey for authorization. Dots and plus tags may have separate Gmail identities. */
 export function replySender(account: Account, message?: MessageDetail): string | undefined {
-  const aliases = account.sendAs;
+  const aliases = senderChoices(account);
   if (message && (aliases?.length || account.defaultSender)) {
     const addresses = message.isSent ? [message.from] : [...message.to, ...message.cc];
     const seen = new Set(addresses.map((a) => a.email.toLowerCase()));
     const hits = (aliases ?? []).filter((a) => seen.has(a.email.toLowerCase()));
-    if (hits.length + Number(seen.has(account.email.toLowerCase())) === 1) return hits[0]?.email;
+    if (hits.length + Number(seen.has(account.email.toLowerCase())) === 1) return hits[0]?.ref;
   }
   // A local preference survives a revocation. The composer shows the unavailable sender until explicitly replaced.
   if (account.defaultSender) return sameSender(account.defaultSender, account.email) ? undefined : account.defaultSender;
-  return aliases?.find((a) => a.isDefault)?.email;
+  return aliases.find((a) => a.isDefault)?.ref;
 }
 
 export function preparedSender(detail: ThreadDetail, accounts: readonly Account[]): string | undefined {

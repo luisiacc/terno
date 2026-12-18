@@ -1,3 +1,4 @@
+import { senderEmail } from "@terno/core";
 import type { DraftFields } from "@terno/client/draft-fields";
 import type { FieldState } from "@terno/client/recipient-field";
 import type { Account } from "@terno/core";
@@ -34,7 +35,7 @@ export function ComposerEnvelope({ f, account, fromLabel, folded, onFold, editab
 }) {
   const p = usePalette();
   const subjectFolds = f.mode === "reply" || f.mode === "replyAll";
-  const from = fromLabel ?? f.sendAs ?? account?.email ?? "";
+  const from = fromLabel ?? senderEmail(f.sendAs ?? account?.email ?? "");
   const subject = (
     <View style={[styles.field, { borderBottomColor: p.hair }]}>
       <Text style={[type.body, { color: p.ink2 }]}>{t("compose.subject")}:</Text>

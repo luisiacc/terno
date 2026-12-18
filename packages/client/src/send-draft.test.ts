@@ -1,4 +1,4 @@
-import { senders } from "./compose-fields";
+import { replySender, senders } from "./compose-fields";
 import type { Account } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
@@ -356,4 +356,18 @@ describe("plan 449: Send later from the phone", () => {
     expect(await sendDraft(rpc, s, { holdSeconds: null, signature: null, now: () => 1_000, later: { at: 90_000 } })).toEqual({ kind: "failed", message: "Couldn’t schedule: offline" });
     expect(s.edit({ bodyText: "y" })).toBe(true);
   });
+});
+
+it("distinguishes a Gmail alias and a native SMTP address with the same spelling", () => {
+  const email = "support@example.test";
+  const native = { id: "bbccbbaa-1111-4111-8111-123456789abc", name: "Desk", email };
+  const account = { id: 7, email: "owner@example.test", nativeSenders: [native] } as Account;
+  const message = { to: [{ email }], cc: [] } as unknown as import("@terno/core").MessageDetail;
+  expect(replySender(account, message)).toBe("smtp:" + native.id + ":" + email);
+  account.sendAs = [{ isDefault: true, name: "Alias", email }];
+  const choices = senders([account]);
+  expect(new Set(choices.map((a) => a.label)).size).toBe(3);
+  expect(replySender(account, message)).toBe(email);
+  account.defaultSender = choices[2]!.sendAs!;
+  expect(replySender(account, message)).toBe(account.defaultSender);
 });

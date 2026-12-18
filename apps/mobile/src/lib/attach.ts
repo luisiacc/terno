@@ -1,3 +1,4 @@
+import { isNativeRef } from "@terno/core";
 import { fileTooLarge, gmailRefusal, incomingRef, stageFiles, type FileSource } from "@terno/client/attachment-stage";
 import { mergeAttachmentRefs } from "@terno/client/compose-fields";
 import type { DraftSession } from "@terno/client/draft-session";
@@ -40,7 +41,7 @@ export async function attachToDraft(to: AttachTo, picked: readonly FileSource[])
   const said: string[] = [];
   // plan 293: each file Gmail won't send is said and left out; a batch too big to send is refused for its size below, so
   // no archive of it is opened (one file at a time, as the desktop)
-  if (account.kind === "gmail" && files.reduce((n, f) => n + f.size, 0) <= MAX_ATTACHMENT_BYTES) {
+  if (account.kind === "gmail" && !isNativeRef(to.session.fields.sendAs) && files.reduce((n, f) => n + f.size, 0) <= MAX_ATTACHMENT_BYTES) {
     const kept: FileSource[] = [];
     for (const f of files) {
       let refusal: string | null;

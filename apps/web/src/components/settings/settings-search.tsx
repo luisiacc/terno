@@ -96,6 +96,7 @@ export function SettingsSearch() {
   const openAtLogin = useLoginItem((s) => s.state?.can === true);
   // asked here too: find may open before General has (plan 366)
   useEffect(() => void readLoginItem(), []);
+  const nativeSmtp = useApp((s) => !!s.host?.capabilities.nativeSmtp);
   const contactPhotos = useApp((s) => s.host?.capabilities.contactPhotos === true);
   // plan 320: Devices shows under Pro (the backend's word once it's been asked, Pro's before)
   const devices = useApp((s) => devicesShown(s.devices) || s.plan.plan.tier === "pro");
@@ -103,6 +104,7 @@ export function SettingsSearch() {
   if (!settings) return null;
   const desktop = !!window.ternoDesktop;
   const ctx: FindContext = {
+    nativeSmtp,
     settings,
     desktop,
     devMode,

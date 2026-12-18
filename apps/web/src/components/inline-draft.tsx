@@ -1,3 +1,4 @@
+import { senderEmail, isNativeRef } from "@terno/core";
 import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
@@ -225,12 +226,12 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
   const severalFrom = options.length > 1 || !current;
   // with several accounts the one sending always shows, in a word, in the To row: a reply from the wrong address is a costly, invisible error
   const sender = accounts.find((a) => a.id === d.accountId);
-  const fixedFrom = d.followup && !d.sendAs && !sender?.sendAs?.length;
+  const fixedFrom = d.followup && !d.sendAs && !sender?.sendAs?.length && !sender?.nativeSenders?.length;
   const fromRow = !fixedFrom && severalFrom && (fromOpen || !!d.sendAs || threadAccountId === undefined || d.accountId !== threadAccountId);
   const accountLocked = draftSenderLocked(d);
   const offered = accountLocked ? options.filter((a) => a.id === d.accountId) : options;
   const locked = accountLocked && (!offered.length || (offered.length === 1 && !!current));
-  const email = current?.label ?? d.sendAs ?? sender?.email ?? "";
+  const email = current?.label ?? senderEmail(d.sendAs ?? sender?.email ?? "");
   const changeSender = (value: string) => {
     const next = offered.find((a) => a.value === value);
     if (!next || next === current) return;
@@ -239,7 +240,7 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
   };
   // An address used as a display name must never suggest a different sending mailbox.
   const name = sender && accountLabels(accounts).get(sender.id)?.text;
-  const senderName = !d.sendAs && !sender?.sendAs?.length && name && !name.includes("@") ? name : email;
+  const senderName = !d.sendAs && !sender?.sendAs?.length && !sender?.nativeSenders?.length && name && !name.includes("@") ? name : email;
   const senderTip = t("compose.fromTip", { email });
   /** The × took its row and itself away: the caret goes back to the text, where it was */
   const backToText = () => controllerFor(d.key)?.focus("keep");
@@ -268,7 +269,7 @@ export function DraftFieldsForm({ d, accounts: every, showSubject, threadAccount
   return (
     <div data-draft-key={d.key}>
       {fromRow && (
-        <Row label={t("compose.from")} note={senderProblem && <FieldProblem id={senderProblem} message={t("errors.gmail.sendAs")} />} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
+        <Row label={t("compose.from")} note={senderProblem && <FieldProblem id={senderProblem} message={t(isNativeRef(d.sendAs) ? "smtpSender.gone" : "errors.gmail.sendAs")} />} remove={fromRemovable ? { label: t("compose.hideFrom"), testId: "compose-hide-from", disabled: d.sending, onRemove: () => (setFromOpen(false), backToText()) } : undefined}>
           {/* Only a choice may change From. Base UI can propose the initial value when an item disappears. */}
           <Select disabled={d.sending || locked} value={current?.value ?? ""} onValueChange={(v, details) => { if (v !== null && details.reason === "item-press") changeSender(v); }} items={offered.map((a) => ({ value: a.value, label: a.fullLabel }))}>
             <SelectTrigger id={`${id}-from`} size="sm" aria-label={t("compose.from")} aria-invalid={senderProblem ? true : undefined} aria-describedby={senderProblem} className="-ml-2.5 h-7 min-w-0 border-0 bg-transparent bg-none shadow-none focus-visible:underline focus-visible:ring-0 [text-shadow:none] dark:bg-transparent dark:hover:bg-muted" data-testid="compose-from" title={locked && sender ? `${email} · ${t("attachments.senderLocked")}` : email}>
@@ -644,7 +645,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
     } finally { if (!transferred) request.stop(); }
   };
 
-  const me = replyFrom || (account?.sendAs?.length ? account.email : account?.displayName || account?.email || "");
+  const me = (replyFrom && senderEmail(replyFrom)) || (account?.sendAs?.length || account?.nativeSenders?.length ? account.email : account?.displayName || account?.email || "");
   const replyWaiting = useReplies((r) => r.shown?.threadId === threadId && r.shown.phase === "ready");
   const label = d ? draftTitle(d) : "";
   const drop = useComposerDrop(d?.key ?? "", d?.sending ?? false);
@@ -658,7 +659,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
           <button type="button" onClick={() => void openCompose("reply", threadId)} title={me ? t("compose.bar.from", { name: me }) : undefined} data-testid="quick-reply" className="group/qr flex h-full min-w-0 flex-1 items-center gap-[7px] rounded-xl pl-[7px] text-left text-sm text-foreground-soft outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             <span aria-hidden className="flex size-6 shrink-0 items-center justify-center text-muted-foreground group-hover/qr:text-foreground"><Reply className="size-4" /></span>
             <span className="truncate">{replyTo ? t("compose.bar.reply", { name: replyTo }) : t("actions.reply")}</span>
-            {me && (accounts.length > 1 || !!replyFrom || !!account?.sendAs?.length) && <span data-testid="quick-reply-from" className="shrink-[3] truncate text-muted-foreground">{t("compose.fromLabel", { name: me })}</span>}
+            {me && (accounts.length > 1 || !!replyFrom || !!account?.nativeSenders?.length || !!account?.sendAs?.length) && <span data-testid="quick-reply-from" className="shrink-[3] truncate text-muted-foreground">{t("compose.fromLabel", { name: me })}</span>}
             {/* plan 161, pass 2: while a reply is ready, R uses it, and the card says so: one R on screen */}
             {!replyWaiting && <span aria-hidden data-testid="quick-reply-key" className="inline-flex @max-[560px]:hidden"><Shortcut keys="r" /></span>}
           </button>

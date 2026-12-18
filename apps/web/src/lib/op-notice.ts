@@ -16,6 +16,6 @@ export function opNotice(op: OpInfo): OpNotice | null {
   if (op.state !== "failed" && op.state !== "unknown") return null;
   const summary = localized(op.summary, op.summaryI18n);
   const send = op.kind === "send";
-  if (op.state === "unknown") return { tone: "warning", title: t(send ? "actions.send.unknown" : "actions.op.unknown", { summary }), description: t(send ? "actions.send.unknownHint" : "actions.op.unknownHint") };
+  if (op.state === "unknown") return { tone: "warning", title: t(send ? "actions.send.unknown" : "actions.op.unknown", { summary }), description: op.nativeSmtp ? t("smtpSender.unknown") : t(send ? "actions.send.unknownHint" : "actions.op.unknownHint") };
   return { tone: "error", title: t(send ? "actions.send.failed" : "actions.op.failed", { summary }), description: localized(op.lastError, op.lastErrorI18n) ?? undefined };
 }
