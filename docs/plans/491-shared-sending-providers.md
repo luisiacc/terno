@@ -28,3 +28,11 @@ Use fake SMTP and loopback delivery with synthetic mail. Cover sealed membership
 ## Out of scope
 
 DNS or provider provisioning, silently granting a domain, credential sync, changing a live endpoint under a queued send, bulk sending, Gmail admin changes, a Terno relay, and a new mobile setup screen. The browser worker still has no SMTP sockets.
+
+## Revisions after the Codex review
+
+- Raise SQLite and IndexedDB versions without scanning mail. Older writers would discard connection IDs and might delete a sibling's login.
+- Check both the original sealed bytes and the membership in the write transaction. Bind account, connection and exact grants inside the sealed record. A proof remains cancellable until that write.
+- Track submissions by sender, invalidate pending proofs on connection changes and notify schedules even if removal rewrites a login. Keep accepted and uncertain send evidence and restore only definitively unsent drafts.
+- Removing a sibling normally reseals the grant list. If the keychain is unavailable, retire only the public sender, which is required for delivery. Keep the opaque login for its other addresses until the next successful change prunes the grant, or until final removal deletes the login without opening it.
+- Derive presets on the backend. Clear passwords on all destination changes, including automatic suggestions. Explain final removal separately and test existing reply selection.
