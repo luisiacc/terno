@@ -57,6 +57,8 @@ export interface PaneState {
  * then are kept, and nothing is left running.
  */
 export function trackSettingsPane(scroller: HTMLElement, state: () => PaneState): { changed(): void; dispose(): void } {
+  // While moving among mailboxes, keep each editor's place. A fresh link still starts at the top.
+  const accountTops = new Map<number, number>();
   let back: ((write: boolean) => void) | null = null;
   const note = (fresh = false) => {
     const s = state();
@@ -86,8 +88,13 @@ export function trackSettingsPane(scroller: HTMLElement, state: () => PaneState)
     changed() {
       back?.(false);
       const { tab, account } = state();
-      if (tab !== place.tab) scroller.scrollTop = 0;
-      else if (account !== place.account) scroller.scrollTop = account === null ? place.listTop : 0;
+      if (tab !== place.tab) {
+        accountTops.clear();
+        scroller.scrollTop = 0;
+      } else if (account !== place.account) {
+        if (place.account !== null) accountTops.set(place.account, place.top);
+        scroller.scrollTop = account === null ? place.listTop : accountTops.get(account) ?? 0;
+      }
       note();
     },
     dispose() {

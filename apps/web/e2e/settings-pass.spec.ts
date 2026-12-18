@@ -272,6 +272,7 @@ test("account pages keep the selected identity in view and return to the account
   await tab.press("Space");
   await expect(list.nth(1)).toBeFocused();
   await list.first().click();
+  expect(await pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await tab.click();
   await expect(list.first()).toBeFocused();
 });

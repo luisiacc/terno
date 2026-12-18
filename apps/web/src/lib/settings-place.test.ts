@@ -156,6 +156,14 @@ describe("where Settings opens", () => {
     state.account = getApp().settingsAccount;
     editor.tracker.changed();
     expect(editor.el.scrollTop).toBe(300);
+    openSettings("accounts", 3);
+    state.account = getApp().settingsAccount;
+    editor.tracker.changed();
+    expect(editor.el.scrollTop).toBe(850);
+    openSettings("accounts", 4);
+    state.account = getApp().settingsAccount;
+    editor.tracker.changed();
+    expect(editor.el.scrollTop).toBe(120);
     close(editor);
     setApp({ accounts: [] });
   });
