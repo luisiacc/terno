@@ -19,3 +19,9 @@ Keep the sticky wrapper sized to the whole group. Measure two headings before sc
 ## Code review
 
 The original List started both measured rows exactly at the divider. The first revision reserved the gap but review identified stale sizes after moving an event between two populated dates. A regression test reproduced a 6 px overlap at the second heading. The virtualizer and React now share the same date and occurrence keys. The test measures both dates after moving an event and keeps the row count fixed.
+
+## Verification
+
+Inspected light and dark List screenshots. All 53 Calendar browser checks passed across six designs, including the move regression, sticky heading, scroll restoration and editor placement. Lint, web type checking and 55 targeted unit tests passed.
+
+The broader Calendar rating on dbe990940 recorded 315 scores below 9. The weekly limit prevented the five Claude reports. None of the completed reports flagged the gap under the date divider.
