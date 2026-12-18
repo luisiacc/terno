@@ -121,9 +121,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const compact = guestsShown && sender !== null && !event?.organizer && (paired ?? (!draft.notes && !participants.length));
   const group = (name: EventSection, icon: ReactNode, summary: ReactNode, children: ReactNode, actions?: ReactNode) => (
     <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className={compact && (name === "notes" || name === "guests") ? "contents" : "shrink-0"}>
-      <div className="row-start-1 flex items-center gap-2">
+      <div className="row-start-1 flex items-center gap-4">
         <CollapsibleTrigger chevron={!compact || (name !== "notes" && name !== "guests")} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
-          className="min-h-9 min-w-0 flex-1 rounded-md py-1.5 text-sm hover:bg-muted">
+          className="-mx-2 min-h-9 min-w-0 flex-1 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
           {icon}<span className="min-w-0 flex-1 wrap-anywhere">{summary}</span>
         </CollapsibleTrigger>
         {actions}
@@ -249,8 +249,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               }
             }}
             className="-mx-2 mb-1 h-9 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none font-semibold md:text-xl"
-          /> : <h2 id={headingId} className="mb-1 shrink-0 text-xl font-semibold" data-testid="calendar-detail-title">
-            <Button ref={editRef} title={t("common.edit")} variant="ghost" className="group h-auto min-h-9 w-full justify-start px-0 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
+          /> : <h2 id={headingId} className="-mx-2 mb-1 shrink-0 text-xl font-semibold" data-testid="calendar-detail-title">
+            <Button ref={editRef} title={t("common.edit")} variant="ghost" className="group h-auto min-h-9 w-full justify-start px-2 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
               onClick={() => useEventForm.setState({ title: true })}>
               <span className="min-w-0">{draft.title || t("calendar.untitled")}</span>
               <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-reveal:opacity-100" />
@@ -296,7 +296,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   onBlur={finish} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); finish(); change(null); } }} className="h-8" data-testid="calendar-location" />
                 {writable && legacy && <Button variant="ghost" size="sm" onClick={() => set({ location: null, meetingUrl: legacy.href })}>{t("calendar.link.move")}</Button>}
               </>)}
-            <div className={compact ? "grid grid-cols-2 gap-x-2" : undefined}>
+            <div className={compact ? "grid grid-cols-2 gap-x-6" : undefined}>
               {guestsShown && sender !== null && group("guests", <Users aria-hidden className={glyph} />,
                 active === "guests" && guestNames ? t("calendar.field.guests") : guestNames ? <span className="line-clamp-2">{guestNames}{participants.length > 2 && ` +${participants.length - 2}`}</span> : <span className="text-muted-foreground">{t("calendar.field.addGuests")}</span>,
                 <>
