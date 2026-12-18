@@ -18,7 +18,7 @@ export class PhoneRegistration {
   update(access: ShareAccess | null, epoch: number | null, enabled: boolean, online: boolean) {
     if (this.stop.signal.aborted) return;
     this.wanted = access && epoch !== null && online ? { access, epoch, enabled } : null;
-    if (!enabled || !access || epoch === null) {
+    if (!enabled || !access || epoch === null || (!online && !this.target)) {
       this.off?.();
       this.off = undefined;
       this.target = null;

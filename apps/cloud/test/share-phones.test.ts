@@ -47,6 +47,23 @@ it("wakes a different paired phone only for committed decisions and keeps one tr
   expect(h.logs.join(" ")).not.toContain(target.token);
 });
 
+it("transfers a token within an account and withdraws it even after another sign-in", async () => {
+  const { O, N, keys } = await shared(h, "phone-transfer");
+  const register = { target, epoch: 1 };
+  await N.share("phone", register);
+  await objectSql(h, O.accountId, "UPDATE phones SET next=?", Date.now() + DAY);
+  await O.share("records/push", { epoch: 1, records: [record({ kind: "act" })] }, { keys });
+  const rows = () => objectSql(h, O.accountId, "SELECT install,generation,due FROM phones");
+  const [before] = await rows();
+  await N.share("phone", register);
+  expect((await rows())[0]).toEqual(before);
+  expect((await O.share("phone", register)).body.registered).toBe(true);
+  expect(await rows()).toMatchObject([{ install: O.id, due: before!.due }]);
+  await objectSql(h, O.accountId, "UPDATE phones SET session='previous'");
+  await O.share("phone", { target: null, epoch: 1 });
+  expect(await rows()).toEqual([]);
+});
+
 it("withdraws destinations on disable, expiry, removal and a lapse of Pro", async () => {
   const { O, N, keys } = await shared(h, "phone-off");
   const register = () => N.share("phone", { target, epoch: 1 });
@@ -77,6 +94,7 @@ it("signs the Apple request with ES256, sends a collapsed silent wake and distin
   const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const env = { ENVIRONMENT: "staging", APNS_KEY_ID: "TEST", APNS_PRIVATE_KEY: Buffer.from(await crypto.subtle.exportKey("pkcs8", keys.privateKey)).toString("base64") };
   const dest = { token: "ab".repeat(32), sandbox: true };
+  await expect(deliver({ ...env, APNS_PRIVATE_KEY: "invalid" }, dest, () => true, async () => new Response())).rejects.toThrow();
   const send = async (status: number) => deliver(env, dest, () => true, async (url, init) => {
     expect(url).toBe("https://api.sandbox.push.apple.com/3/device/" + dest.token);
     const headers = new Headers(init?.headers);

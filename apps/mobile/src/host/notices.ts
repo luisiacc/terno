@@ -293,7 +293,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
 
     async sweepReminders(current) {
       const obsolete = (_thread: string, data: NoticeData | null, id: string) =>
-        id.startsWith("reminder-") && data?.threadId !== undefined && !current.has(data.threadId);
+        id.startsWith("reminder-") && (data?.threadId === undefined ? current.size === 0 : !current.has(data.threadId));
       await posting;
       for (const [id, notice] of unposted) if (obsolete(notice.thread, parseNoticeData(notice.data), id)) unposted.delete(id);
       await sweep(obsolete).catch(failed("sweep"));

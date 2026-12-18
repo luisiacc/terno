@@ -129,12 +129,19 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
 
   // MARK: silent push (independent of BGTaskScheduler and notification actions)
 
+  // A development-signed Release also gets a sandbox token. Store builds have no embedded profile.
+  private func developmentPushProfile() -> Bool {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+          let data = try? Data(contentsOf: url),
+          let start = data.range(of: Data("<plist".utf8)),
+          let end = data.range(of: Data("</plist>".utf8), in: start.upperBound..<data.endIndex),
+          let plist = try? PropertyListSerialization.propertyList(from: data[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+          let values = plist["Entitlements"] as? [String: Any] else { return false }
+    return values["aps-environment"] as? String == "development"
+  }
+
   func token(_ token: Data) {
-    #if DEBUG
-    let sandbox = true
-    #else
-    let sandbox = false
-    #endif
+    let sandbox = developmentPushProfile()
     emit("phoneToken", ["token": token.map { String(format: "%02x", $0) }.joined(), "sandbox": sandbox])
   }
 

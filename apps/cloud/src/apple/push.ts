@@ -40,7 +40,11 @@ export async function deliver(env: Env, target: PhoneTarget, current: () => bool
   const now = Date.now();
   if (!cached || cached.id !== id || now - cached.at >= 45 * 60_000)
     cached = { id, at: now, token: sign(id, env.APNS_PRIVATE_KEY, now) };
-  const jwt = await cached.token;
+  const signing = cached;
+  const jwt = await signing.token.catch((error: unknown) => {
+    if (cached === signing) cached = undefined;
+    throw error;
+  });
   if (!current()) return "refused";
   const host = target.sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
   const response = await send(`https://${host}/3/device/${target.token}`, {
@@ -52,6 +56,7 @@ export async function deliver(env: Env, target: PhoneTarget, current: () => bool
     },
     body: WAKE_BODY,
   });
+  if ([200, 410, 429].includes(response.status) || response.status >= 500) await response.body?.cancel();
   if (response.status === 200) return "accepted";
   if (response.status === 410) return "expired";
   if (response.status === 429 || response.status >= 500) return "retry";

@@ -4,6 +4,17 @@ import { PhoneRegistration } from "./phone";
 import { access } from "./testing/fixtures";
 import { FakeShare } from "./testing/fake-share";
 
+it("asks Apple again after a reconnect if the first registration gave no token", () => {
+  const a = access(new FakeShare(), "inst_aaaaaaaa");
+  const watch = vi.fn(() => () => {});
+  const phone = new PhoneRegistration(watch, Date.now);
+  phone.update(a, 1, true, true);
+  phone.update(a, 1, true, false);
+  phone.update(a, 1, true, true);
+  expect(watch).toHaveBeenCalledTimes(2);
+  phone.close();
+});
+
 it("registers on a paired phone, serializes rotation, and reconciles an offline disable", async () => {
   const a = access(new FakeShare(), "inst_aaaaaaaa");
   const post = vi.spyOn(a.client, "post").mockResolvedValue({ registered: true, delivered: false });

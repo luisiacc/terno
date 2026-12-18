@@ -38,19 +38,30 @@ interface Destination extends Record<string, SqlStorageValue> {
 const spacing = 20 * 60_000;
 
 export class Phones {
-  constructor(private readonly core: Core, private readonly env: Env) {}
+  constructor(private readonly core: Core, private readonly env: Env, private readonly wiped: () => boolean) {}
 
   register(install: string, session: string, body: PhoneRequest) {
     const { sql } = this.core;
     if (!isMember(this.core, install) || ("epoch" in body && epochOf(this.core) !== body.epoch)) return null;
     if ("target" in body) {
-      if (!body.target) sql.exec("DELETE FROM phones WHERE install = ? AND session = ?", install, session);
+      if (!body.target) sql.exec("DELETE FROM phones WHERE install = ?", install);
       else {
         const { token, sandbox } = body.target;
-        sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation) VALUES(?,?,?,?,?,?,?)
-          ON CONFLICT(install) DO UPDATE SET session=excluded.session,token=excluded.token,sandbox=excluded.sandbox,
-          expires=excluded.expires,generation=excluded.generation,delivered=CASE WHEN phones.token=excluded.token THEN delivered ELSE 0 END
-          ON CONFLICT(token) DO NOTHING`, install, session, body.epoch, token, Number(sandbox), this.core.now() + 30 * DAY, crypto.randomUUID());
+        const expires = this.core.now() + 30 * DAY;
+        this.core.storage.transactionSync(() => {
+          // An unchanged renewal must not invalidate a send which already claimed its wake.
+          if (sql.exec("UPDATE phones SET expires=? WHERE install=? AND session=? AND token=? AND sandbox=?",
+            expires, install, session, token, Number(sandbox)).rowsWritten) return;
+          const previous = sql.exec<{ due: number | null; next: number; attempts: number }>(
+            "DELETE FROM phones WHERE token=? OR install=? RETURNING due,next,attempts", token, install,
+          ).toArray();
+          const next = Math.max(0, ...previous.map((r) => r.next));
+          const pending = previous.flatMap((r) => r.due !== null ? [r.due] : r.attempts ? [r.next] : []);
+          const due = pending.length ? Math.max(next, Math.min(...pending)) : null;
+          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due) VALUES(?,?,?,?,?,?,?,?,?)`,
+            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due);
+          if (due !== null) this.core.armAlarm(due - this.core.now());
+        });
         this.core.armAlarm();
       }
     }
@@ -71,25 +82,40 @@ export class Phones {
     const { sql } = this.core;
     const now = this.core.now();
     sql.exec("DELETE FROM phones WHERE expires <= ?", now);
-    const rows = sql.exec<Destination>("UPDATE phones SET next = ?1, due = NULL, attempts = attempts + 1 WHERE due <= ?2 RETURNING *", now + spacing, now).toArray();
-    await Promise.all(rows.map((row) => this.send(row)));
+    const rows = sql.exec<Destination>(`UPDATE phones SET next = ?1, due = NULL, attempts = attempts + 1
+      WHERE install IN (SELECT install FROM phones WHERE due <= ?2 ORDER BY due LIMIT 6) RETURNING *`, now + spacing, now).toArray();
+    if (rows.length) {
+      const db = this.env.DB;
+      const live = `SELECT token_hash, install_id, account_id FROM sessions WHERE token_hash IN (${rows.map(() => "?").join(",")})
+        AND revoked_at IS NULL AND expires_at > ?`;
+      const args = [...rows.map((r) => r.session), Date.now()];
+      try {
+        const [sessions, subs] = await db.batch([
+          db.prepare(live).bind(...args),
+          db.prepare(`SELECT * FROM subscriptions WHERE account_id IN (SELECT account_id FROM (${live}))`).bind(...args),
+        ]);
+        if (this.wiped()) return;
+        const pro = choosePro(subs!.results as unknown as SubscriptionRow[], Date.now(), { sandbox: sandboxTaken(this.env) });
+        await Promise.all(rows.map((r) => this.send(r, !!pro && (sessions!.results as { token_hash: string; install_id: string }[]).some((s) => s.token_hash === r.session && s.install_id === r.install))));
+      } catch {
+        if (this.wiped()) return;
+        for (const row of rows) this.retry(row);
+      }
+    }
+    if (this.wiped()) return;
     const next = sql.exec<{ due: number | null }>("SELECT min(due) AS due FROM phones").one().due;
     if (next !== null) this.core.armAlarm(Math.max(1, next - this.core.now()));
   }
 
-  private async send(row: Destination) {
+  private async send(row: Destination, eligible: boolean) {
     const { sql } = this.core;
-    const current = () => row.epoch === epochOf(this.core) && isMember(this.core, row.install) && !!sql.exec(
+    const current = () => !this.wiped() && row.epoch === epochOf(this.core) && isMember(this.core, row.install) && !!sql.exec(
       "SELECT 1 FROM phones WHERE install = ? AND generation = ? AND expires > ?", row.install, row.generation, this.core.now(),
     ).toArray().length;
     try {
-      const now = Date.now();
-      const { results } = await this.env.DB.prepare(`SELECT * FROM subscriptions WHERE account_id = (
-        SELECT account_id FROM sessions WHERE token_hash = ? AND install_id = ? AND revoked_at IS NULL AND expires_at > ?)`)
-        .bind(row.session, row.install, now).all<SubscriptionRow>();
       if (!current()) return;
       const target: PhoneTarget = { token: row.token, sandbox: !!row.sandbox };
-      const result = choosePro(results, now, { sandbox: sandboxTaken(this.env) }) ? await deliver(this.env, target, current) : "expired";
+      const result = eligible ? await deliver(this.env, target, current) : "expired";
       if (!current()) return;
       if (result === "expired") sql.exec("DELETE FROM phones WHERE install = ?", row.install);
       else if (result === "retry") this.retry(row);
@@ -100,6 +126,6 @@ export class Phones {
   }
 
   private retry(row: Destination) {
-    this.core.sql.exec(row.attempts >= 3 ? "UPDATE phones SET attempts = 0 WHERE install = ?" : "UPDATE phones SET due = next WHERE install = ?", row.install);
+    this.core.sql.exec(row.attempts >= 3 ? "UPDATE phones SET attempts = 0 WHERE generation = ?" : "UPDATE phones SET due = next WHERE generation = ?", row.generation);
   }
 }

@@ -94,6 +94,8 @@ export interface Engine {
   backend: BackendCore;
   store: SqlMailStore;
   seeded: boolean;
+  failed?: Promise<unknown>;
+  online(): boolean;
   startMail(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -236,7 +238,16 @@ export async function startEngine(options: EngineOptions, transport: Transport):
       }
     })();
     // A decision push opens only the local store. A refresh, an action or the screen starts mail once.
-    if (startedAway && options.watchPhone && !screen?.active()) startDeferred = startMail;
+    let failed: Promise<unknown> | undefined;
+    if (startedAway && options.watchPhone && !screen?.active()) {
+      failed = new Promise((report) => {
+        startDeferred = () => {
+          const task = startMail();
+          void task.catch(report);
+          return task;
+        };
+      });
+    }
     else await startMail();
     const opened = store!;
     const db = database!;
@@ -258,7 +269,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
           if (!db.isOpen) owned.delete(options.path);
         }
       })());
-    return { backend: up, store: opened, seeded, stop, startMail };
+    return { backend: up, store: opened, seeded, stop, failed, online: () => started ? online : onlineHeard ?? online, startMail: startDeferred ?? startMail };
   } catch (error) {
     stopWaking();
     stopNetwork();

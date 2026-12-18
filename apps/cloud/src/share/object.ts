@@ -85,7 +85,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.storage = ctx.storage;
     this.sql = ctx.storage.sql;
     this.meta = new Meta(this.sql);
-    this.phones = new Phones(this, env);
+    this.phones = new Phones(this, env, () => this.wiped);
     this.live = new LiveRecords(ctx, env.DB, this);
     void ctx.blockConcurrencyWhile(async () => {
       migrate(this.storage);
@@ -122,11 +122,14 @@ export class AccountShare extends DurableObject<Env> implements Core {
     return Date.now() + this.skew;
   }
 
+  private alarmWrite?: Promise<void>;
+
   armAlarm(delay = DAY): void {
     const at = Date.now() + delay;
     if (this.alarmAt !== null && this.alarmAt <= at) return;
     this.alarmAt = at;
-    void this.storage.setAlarm(this.alarmAt);
+    this.alarmWrite = this.storage.setAlarm(this.alarmAt);
+    this.ctx.waitUntil(this.alarmWrite);
   }
 
   private ready(): void {
@@ -291,6 +294,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
     if (this.wiped) return;
     if (full || grantsLeft || this.expiring()) this.armAlarm(full ? 1_000 : DAY);
     else if (this.alarmAt === null) await this.storage.deleteAlarm();
+    await this.alarmWrite;
   }
 
   /** anything that can expire: stored answers, held leases, expiring records, pairings, shared sends (each an index probe) */

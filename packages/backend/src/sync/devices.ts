@@ -11,7 +11,7 @@ import { RecordListener } from "./live";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
 import type { CallsAccess } from "./calls";
-import { RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
+import { type DecisionResult, RecordsEngine, UNRECORDED_KEY, withUnrecorded } from "./engine";
 import type { HomesEngine } from "./homes";
 import { HomesLink } from "./homes-link";
 import type { SendsLink } from "./sends-link";
@@ -423,7 +423,7 @@ export class DevicesService {
     const access = this.access;
     const open = this.host.recordsSocket;
     const epoch = this.local.epoch;
-    if (!this.stopped) this.phone?.update(access, epoch, !!engine && this.status === "paired" && !!access?.pro,
+    if (!this.stopped && this.status !== "unavailable") this.phone?.update(access, epoch, !!engine && this.status === "paired" && !!access?.pro,
       !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.());
     if (this.stopped || !open || !engine || epoch === null || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
     if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
@@ -775,29 +775,39 @@ export class DevicesService {
     return engine;
   }
 
-  /** A content-free wake authorizes one read of decisions, never a join, upload, entitlement refresh or socket. */
-  pullDecisions(signal: AbortSignal): Promise<boolean> {
+  /** Resume local matching even if iOS killed us between a decision and its mail arriving. */
+  prepareDecisions(): Promise<void> {
+    return this.serial(async () => { if (!this.engine) await this.decisionEngine(); });
+  }
+
+  private async decisionEngine() {
+    if (this.stopped || !this.behind()) return null;
+    const access = await this.host.pro.shareAccess();
+    if (!access?.pro || (this.acct && this.acct !== access.accountId)) return null;
+    const local = await this.readLocal(access.accountId);
+    if (!local.paired || local.stopped || !local.switches.syncSettings || !local.epoch || local.starting || this.notProHeard) return null;
+    let engine = this.records();
+    if (engine && (this.local.epoch !== local.epoch || this.access?.session !== access.session)) return null;
+    if (!engine) {
+      const keys = await this.keyring.keys(access.accountId, local.epoch);
+      if (!keys || this.stopped || !this.behind()) return null;
+      // Keep this engine so a later mail grant can match waiting decisions before the first foreground start.
+      this.acct = access.accountId;
+      this.local = local;
+      this.access = access;
+      this.coldEngine = true;
+      this.engine = engine = this.makeEngine(access, local.epoch, keys);
+    }
+    return { engine, access };
+  }
+
+  pullDecisions(signal: AbortSignal): Promise<DecisionResult> {
     return this.serial(async () => {
-      const eligible = () => !this.stopped && !signal.aborted && this.behind() && this.host.online?.() !== false;
-      if (!eligible()) return false;
-      const access = await this.host.pro.shareAccess();
-      if (!access?.pro || (this.acct && this.acct !== access.accountId)) return false;
-      const local = await this.readLocal(access.accountId);
-      if (!local.paired || local.stopped || !local.switches.syncSettings || !local.epoch || local.starting || this.notProHeard) return false;
-      let engine = this.records();
-      if (engine && (this.local.epoch !== local.epoch || this.access?.session !== access.session)) return false;
-      if (!engine) {
-        const keys = await this.keyring.keys(access.accountId, local.epoch);
-        if (!keys || !eligible()) return false;
-        // Keep this engine so a later mail grant can match waiting decisions before the first foreground start.
-        this.acct = access.accountId;
-        this.local = local;
-        this.access = access;
-        this.coldEngine = true;
-        this.engine = engine = this.makeEngine(access, local.epoch, keys);
-      }
-      if (!eligible()) return false;
-      return engine.pullDecisions(new ShareTransport(access, this.time, () => {}, () => this.host.now()), signal);
+      if (signal.aborted) return "idle";
+      const ready = await this.decisionEngine();
+      if (!ready || signal.aborted || !this.behind()) return "idle";
+      const t = new ShareTransport(ready.access, this.time, () => {}, () => this.host.now());
+      return ready.engine.pullDecisions(t, signal);
     });
   }
 

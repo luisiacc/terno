@@ -160,10 +160,10 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
       if (++pages === 5) stop.abort();
       return Response.json({ time: share.now(), gen: 0, seq: share.seq, epoch: 1, records: [], cursors: [], homes: [], more: true });
     };
-    expect(await phone.devices.pullDecisions(stop.signal)).toBe(false);
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe("idle");
     expect(pages).toBe(4);
-    expect(await phone.devices.pullDecisions(stop.signal)).toBe(false);
-    expect(await phone.devices.pullDecisions(stop.signal)).toBe(false);
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe("idle");
+    expect(await phone.devices.pullDecisions(stop.signal)).toBe("idle");
     expect(pages).toBe(5);
   });
 
@@ -188,7 +188,11 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     const seen: string[] = [];
     share.before = (route, _, install) => { if (install === n.access.installId) seen.push(route); };
     const signal = new AbortController().signal;
-    expect(await phone.devices.pullDecisions(signal)).toBe(true);
+    await phone.devices.prepareDecisions();
+    expect(phone.devices.records()).not.toBeNull();
+    expect(seen).toEqual([]);
+    expect(await phone.devices.pullDecisions(signal)).toBe("updated");
+    expect(await phone.devices.pullDecisions(signal)).toBe("idle");
     expect(act.table.get("decision")).toBe("done");
     expect(theme.table.has("theme")).toBe(false);
     await writer.writeLocal("act", "decision", { value: "undo" });
@@ -204,7 +208,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     expect(theme.table.get("theme")).toBe("blue");
     await phone.devices.setSwitch("syncSettings", false);
     away = true;
-    expect(await phone.devices.pullDecisions(signal)).toBe(false);
+    expect(await phone.devices.pullDecisions(signal)).toBe("idle");
   });
 
   it("plan 487: a phone leaving during a pull waits until the front to ask for another page", async () => {

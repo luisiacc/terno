@@ -58,10 +58,10 @@ export function installLifecycle(): void {
     async pull(signal) {
       mailbox.boot({ retryFailedMail: true });
       const open = await mailbox.opened();
-      if (open?.which !== "mail" || signal.aborted || active()) return false;
+      if (open?.which !== "mail" || signal.aborted || active() || !open.engine.online()) return "idle";
       const { backend, store } = open.engine;
       const updated = await backend.decisionWake(signal);
-      if (!signal.aborted && updated) await attention.sweepReminders(new Set((await store.reminders.list()).map((r) => r.threadId)));
+      if (!signal.aborted && updated === "updated") await attention.sweepReminders(new Set((await store.reminders.list()).filter((r) => r.dueAt <= Date.now()).map((r) => r.threadId)));
       return updated;
     },
     posted: (ms) => attention.posted(ms),

@@ -162,9 +162,11 @@ describe("plan 381 §4: what the phone posts", () => {
       { id: "reminder-7", thread: "thread-7", data: data(7) },
       { id: "reminder-8", thread: "thread-8", data: data(8) },
       { id: "mail", thread: "thread-7", data: data(7) },
+      { id: "reminder-group", thread: "inbox", data: JSON.stringify({ target: { to: "inbox", accountId: null } }) },
     ]);
     await host(port).attention.sweepReminders(new Set([8]));
-    expect(port.removed).toEqual([["reminder-7"]]);
+    await host(port).attention.sweepReminders(new Set());
+    expect(port.removed).toEqual([["reminder-7"], ["reminder-7", "reminder-8", "reminder-group"]]);
   });
 
   it("sweeps: an opened conversation's notifications, codes past their end, everything for the sample mail", async () => {

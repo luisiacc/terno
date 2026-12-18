@@ -31,6 +31,8 @@ export interface MailboxClient {
 
 /** what an open gives back: at least a way to stop it */
 export interface OpenEngine {
+  /** A failure after the local store was ready, when a headless engine first starts mail. */
+  failed?: Promise<unknown>;
   stop(): Promise<void>;
 }
 
@@ -97,6 +99,11 @@ export function mailboxes<C extends MailboxClient, E extends OpenEngine = OpenEn
           void engine.stop().catch(() => {});
           return null;
         }
+        void engine.failed?.then(async (error) => {
+          deps.log?.("[engine] mail didn't start", error);
+          await engine.stop().catch(() => {});
+          if (mine === generation && !switching) set({ which, client, engine: "failed" });
+        });
         set({ which, client, engine: "ready" });
         return engine;
       },

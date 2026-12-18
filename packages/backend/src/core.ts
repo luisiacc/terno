@@ -134,8 +134,8 @@ export interface BackendCoreOptions {
    * Plan 320 (the post-quantum review, A5): a dedicated worker that signs ML-DSA-65 where WebCrypto has none (the web
    * build), made the first time an epoch's key needs it; the desktop signs through Electron's WebCrypto and sets none.
    */
-  watchPhone?: WatchPhone;
   signingWorker?: () => SignerPort;
+  watchPhone?: WatchPhone;
   aiFactory?: AiFactory;
   /** offer the offline demo model in Settings (dev, demo and test hosts) */
   demoAi?: boolean;
@@ -1428,13 +1428,14 @@ export class BackendCore {
       this.scheduledSync.started();
     };
     // plan 381: Devices pulls records and may join, Pro asks Terno's server: away, they wait for the front
-    if (this.front.away)
+    if (this.front.away) {
+      if (this.options.watchPhone) await this.devices.prepareDecisions().catch(() => {});
       this.atFront = async () => {
         this.refreshReminders();
         await this.pro.front().catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
         await devices();
       };
-    else await devices();
+    } else await devices();
     // plan 116: forwards a quit left waiting (or half sent), and new mail a crash left unlooked-at
     void this.forwards.start().catch((error: unknown) => {
       captureError(error, { code: "forward.failed" });
@@ -1621,10 +1622,13 @@ export class BackendCore {
   private atFront: (() => Promise<void>) | null = null;
 
   /** A decision wake only refreshes the local projection and its notifications. */
-  async decisionWake(signal: AbortSignal): Promise<boolean> {
-    if (!this.front.away || this.stopped || signal.aborted) return false;
+  async decisionWake(signal: AbortSignal): Promise<"idle" | "updated" | "failed"> {
+    if (!this.front.away || this.stopped || signal.aborted) return "idle";
+    // The headless engine hasn't run start(). A reminder can post during application itself.
+    await this.attention.refresh();
     const finished = await this.devices.pullDecisions(signal);
-    if (this.stopped || signal.aborted || !this.front.away) return false;
+    if (this.stopped || signal.aborted || !this.front.away) return "idle";
+    if (finished !== "updated") return finished;
     await this.reminders.refresh();
     await this.sendCounts();
     await this.attention.settle();

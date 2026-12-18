@@ -148,11 +148,21 @@ describe("plan 376: the phone's engine", () => {
     const start = vi.spyOn(BackendCore.prototype, "start");
     let changed!: (active: boolean) => void;
     let active = false;
+    let network!: (online: boolean) => void;
     const engine = await startEngine(options(join(dir, "push.db"), {
+      network: { online: async () => false, listen: (c) => ((network = c), () => {}) },
       watchPhone: () => () => {},
       screen: { active: () => active, behind: () => true, listen: (c) => ((changed = c), () => {}) },
     }), createMemoryTransportPair()[1]);
-    expect(await engine.backend.decisionWake(new AbortController().signal)).toBe(false);
+    expect(engine.online()).toBe(false);
+    network(true);
+    expect(engine.online()).toBe(true);
+    const prefs = vi.spyOn(engine.backend.attention, "refresh");
+    const reminders = vi.spyOn(engine.backend.reminders, "refresh");
+    const read = vi.spyOn(engine.backend.devices, "pullDecisions");
+    expect(await engine.backend.decisionWake(new AbortController().signal)).toBe("idle");
+    expect(prefs).toHaveBeenCalledBefore(read);
+    expect(reminders).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     active = true;
     changed(true);

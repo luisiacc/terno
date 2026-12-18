@@ -16,6 +16,28 @@ class FakeClient implements MailboxClient {
   }
 }
 
+it("a deferred mail startup failure closes its generation and lets a fresh client retry", async () => {
+  let fail!: (error: unknown) => void;
+  const failed = new Promise<unknown>((resolve) => { fail = resolve; });
+  const stop = vi.fn(async () => {});
+  let first = true;
+  const m = mailboxes({
+    readOpen: () => "mail", writeOpen: async () => {}, removeLegacy: () => {}, makeClient: () => new FakeClient(),
+    beforeSwitch: async () => null,
+    start: async () => first ? (first = false, { stop, failed }) : { stop },
+  });
+  m.boot();
+  await m.opened();
+  const client = m.get().client;
+  fail(new Error("startup failed"));
+  await vi.waitFor(() => expect(m.get().engine).toBe("failed"));
+  expect(stop).toHaveBeenCalledOnce();
+  m.retry();
+  expect(await m.opened()).not.toBeNull();
+  expect(client.closed).toBe(true);
+  expect(m.get().client).not.toBe(client);
+});
+
 /** Engines the test opens by hand: `finish(i)` brings the i-th up, `fail(i)` fails it */
 function harness(last: Which = "mail") {
   const opens: { which: Which; resolve: () => void; reject: (e: Error) => void; stopped: boolean }[] = [];

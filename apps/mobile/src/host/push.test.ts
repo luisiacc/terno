@@ -5,7 +5,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 function setup() {
   const port = { pushDone: vi.fn() };
-  const host = { active: vi.fn(() => false), which: vi.fn((): "demo" | "mail" => "mail"), pull: vi.fn(async (_signal: AbortSignal) => true), posted: vi.fn(async () => true) };
+  const host = { active: vi.fn(() => false), which: vi.fn((): "demo" | "mail" => "mail"), pull: vi.fn(async (_signal: AbortSignal): Promise<"idle" | "updated"> => "updated"), posted: vi.fn(async () => true) };
   const wakes = phoneWakes(port, host);
   const push = (age = 0) => wakes.push({ id: "one", kind: "sync", at: Date.now() - age });
   return { port, host, wakes, push };
@@ -34,7 +34,7 @@ it("completes after posting and reports a failed pull", async () => {
 it("counts startup against expiry and aborts work when the screen takes over", async () => {
   vi.useFakeTimers();
   const { host, port, push, wakes } = setup();
-  host.pull.mockImplementation((signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve(false))));
+  host.pull.mockImplementation((signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve("idle"))));
   const first = push(22_000);
   await vi.advanceTimersByTimeAsync(1000);
   await first;

@@ -151,7 +151,7 @@ export function withUnrecorded(raw: string | null | undefined, edits: readonly (
 }
 
 /** the state cleared when this Mac moves to another epoch (cursors, marks and joins of the last) */
-const EPOCH_STATE = /^(cursor|lcur|seedmark|deferred|fresh|joining|stash):|^dcur:$/;
+const EPOCH_STATE = /^(wake|cursor|lcur|seedmark|deferred|fresh|joining|stash):|^dcur:$/;
 
 /** what the outbox keeps for a record (the engine seals it at push time, with the clock it then has) */
 interface Payload {
@@ -249,6 +249,8 @@ function writtenOf(value: unknown): number | undefined {
   return typeof w === "number" && Number.isSafeInteger(w) && w >= 0 ? w : undefined;
 }
 
+export type DecisionResult = "updated" | "idle" | "failed";
+
 export class RecordsEngine implements SendsLink {
   private readonly clock: SyncClock;
   private state = new Map<string, string>();
@@ -258,7 +260,7 @@ export class RecordsEngine implements SendsLink {
   /** the newest `seq` this Mac has pulled through (-1: none yet this run) */
   private pulledSeq = -1;
   private lastPullAt = 0;
-  private decisions: Promise<boolean> | null = null;
+  private decisions: Promise<DecisionResult> | null = null;
   private pulling: Promise<boolean> | null = null;
   private pullAgain = false;
   private pushing = false;
@@ -305,7 +307,7 @@ export class RecordsEngine implements SendsLink {
   }
 
   /** Plan 488: the same promise throughout a pull, so readers can share one bounded wait. */
-  get pendingPull(): Promise<boolean> | null {
+  get pendingPull(): Promise<unknown> | null {
     return this.decisions ?? this.pulling;
   }
 
@@ -591,15 +593,17 @@ export class RecordsEngine implements SendsLink {
   // ───────────────────────────── pull ─────────────────────────────
 
   /** A silent push borrows the current mirror and clock. Never advance the regular pull or run its upload/join work. */
-  pullDecisions(t: ShareTransport, signal: AbortSignal): Promise<boolean> {
+  pullDecisions(t: ShareTransport, signal: AbortSignal): Promise<DecisionResult> {
     if (this.decisions) return this.decisions;
     const stopped = AbortSignal.any([signal, this.abort.signal]);
-    const run = async () => {
+    let updated = false;
+    const interrupted = (): DecisionResult => updated ? "updated" : stopped.aborted ? "idle" : "failed";
+    const run = async (): Promise<DecisionResult> => {
       if (this.pulling) await this.pulling;
       await this.load();
-      if (stopped.aborted || this.state.has(K.epochStart) || this.state.has(K.unrecorded)) return false;
+      if (stopped.aborted || this.state.has(K.epochStart) || this.state.has(K.unrecorded)) return interrupted();
       const kinds: string[] = this.host.registry.kinds().filter(liveRecord);
-      if (!kinds.length) return true;
+      if (!kinds.length) return updated ? "updated" : "idle";
       const known = parseJson(this.state.get(K.kinds) ?? "null");
       const compatible = Array.isArray(known) && kinds.every((k) => known.includes(k));
       const named = new Map([...(await this.heldTokens())].slice(0, PULL_MAX_HOLDS));
@@ -608,21 +612,21 @@ export class RecordsEngine implements SendsLink {
       // Give other mailboxes a turn before returning to a busy mailbox's history.
       const order = [...named.keys()];
       for (let page = 0; page < 4; page++) {
-        if (stopped.aborted || !this.host.away?.()) return false;
+        if (stopped.aborted || !this.host.away?.()) return interrupted();
         const cursors = order.map((holds) => ({ holds, after: after(holds) }));
         const result = await t.call("records/pull", { kinds, cursors }, recordsPullResponse, { signal: stopped });
-        if (!result.ok || stopped.aborted || result.value.epoch !== this.host.epoch) return false;
+        if (!result.ok || stopped.aborted || result.value.epoch !== this.host.epoch) return interrupted();
         const value = result.value;
-        if (value.records.some((r) => !kinds.includes(r.kind) || !named.has(r.holds))) return false;
+        if (value.records.some((r) => !kinds.includes(r.kind) || !named.has(r.holds))) return interrupted();
         const progress = value.cursors.filter((c) => named.has(c.holds) && c.after > after(c.holds));
-        await this.applyPulled(value, progress.map((c) => ({ k: cursor(c.holds), v: String(c.after) })), named, stopped);
-        if (!value.more) return true;
+        updated = await this.applyPulled(value, progress.map((c) => ({ k: cursor(c.holds), v: String(c.after) })), named, stopped) || updated;
+        if (!value.more) return updated ? "updated" : "idle";
         const advanced = new Set(progress.map((c) => c.holds));
         order.sort((a, b) => Number(advanced.has(a)) - Number(advanced.has(b)));
       }
-      return false;
+      return updated ? "updated" : "idle";
     };
-    this.decisions = run().catch(() => false).finally(() => { this.decisions = null; });
+    this.decisions = run().catch(interrupted).finally(() => { this.decisions = null; });
     return this.decisions;
   }
 
@@ -786,7 +790,7 @@ export class RecordsEngine implements SendsLink {
    * any seeded marks) only after the last slice. A stop or a storage failure midway leaves the cursors where they were,
    * so the page comes again and what was applied is skipped as not newer (A2, A3).
    */
-  private async applyPulled(page: RecordsPullResponse, cursors: SyncStateWrite[], named: Map<string, string>, signal?: AbortSignal): Promise<void> {
+  private async applyPulled(page: RecordsPullResponse, cursors: SyncStateWrite[], named: Map<string, string>, signal?: AbortSignal): Promise<boolean> {
     const opened: Opened[] = [];
     await this.sliced(page.records, async (chunk) => {
       if (signal?.aborted) throw new Halted();
@@ -863,6 +867,7 @@ export class RecordsEngine implements SendsLink {
     await this.host.store.applyPage(this.host.acct, { mirror: [], state: [...marks, ...cursors, this.clock.write()] }, this.host.now());
     for (const s of [...marks, ...cursors]) this.state.set(s.k, s.v!);
     for (const o of fresh) if (o.kind === DEVICE_KIND && !o.deleted) this.host.deviceSeen?.(o.key, o.value);
+    return fresh.length > 0;
   }
 
   /** a slice's mirror rows and state in one transaction (the state kept here too) */
@@ -903,8 +908,9 @@ export class RecordsEngine implements SendsLink {
     for (const a of new Set(adapters)) {
       if (!a.settle || done.has(a.settle)) continue;
       done.add(a.settle);
-      if (this.halted) throw new Halted();
+      if (this.halted || signal?.aborted) throw new Halted();
       await a.settle({ records, signal });
+      if (this.halted || signal?.aborted) throw new Halted();
       await this.flush(this.host.registry.family(a.family ?? "").filter((x) => x.settle === a.settle));
     }
   }

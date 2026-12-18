@@ -4,7 +4,7 @@ import type { Which } from "./mailbox";
 interface WakeHost {
   active(): boolean;
   which(): Which;
-  pull(signal: AbortSignal): Promise<boolean>;
+  pull(signal: AbortSignal): Promise<"updated" | "idle" | "failed">;
   posted(ms: number): Promise<boolean>;
 }
 
@@ -24,7 +24,8 @@ export function phoneWakes(port: Pick<LifecyclePort, "pushDone">, host: WakeHost
       try {
         const complete = await host.pull(stop.signal);
         if (stop.signal.aborted || host.active() || host.which() !== "mail") result = "idle";
-        else if (left() > 0 && await host.posted(left()) && complete) result = "updated";
+        else if (complete !== "updated") result = complete;
+        else if (left() > 0 && await host.posted(left())) result = "updated";
       } catch {
         // The normal foreground pull and scheduled check remain available.
       } finally {
