@@ -817,16 +817,23 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await expect(event("calendar-time-grid", "Second review")).toBeVisible();
   await close.click();
   await page.keyboard.press("l");
-  const checkDivider = async (view: string) => {
+  const checkDivider = async (view: string, height: number) => {
     const selected = event(view, "Site review");
     const neighbor = event(view, "Second review");
     await neighbor.hover({ position: { x: 16, y: 12 } });
-    await shot(page, view + "-divider");
-    for (const button of [selected, neighbor]) {
-      await expect(button).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(button).toHaveCSS("border-bottom-width", "1px");
-      await expect(button).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
-      await expect(button).toHaveCSS("background-clip", "padding-box");
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect.poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark"))).toBe(colorScheme === "dark");
+      for (const button of [selected, neighbor]) {
+        await expect(button).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(button).toHaveCSS("border-bottom-width", "1px");
+        await expect(button).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+        await expect(button).toHaveCSS("background-clip", "padding-box");
+      }
+      const a = (await selected.boundingBox())!;
+      const b = (await neighbor.boundingBox())!;
+      expect([a.height, b.height, Math.abs(a.y - b.y)]).toEqual([height, height, height]);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${view}-divider-${colorScheme}.png` });
     }
   };
   const row = event("calendar-agenda", "Site review");
@@ -836,7 +843,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await expect(card).toHaveAttribute("data-side", /^(top|bottom)$/);
   await expect(card).toBeInViewport({ ratio: 1 });
   expect(await row.boundingBox()).toEqual(rowPosition);
-  await checkDivider("calendar-agenda");
+  await checkDivider("calendar-agenda", 34);
   await page.getByTestId("calendar-edit").click();
   await expect(page.getByTestId("calendar-title")).toBeInViewport({ ratio: 1 });
   await shot(page, "list-editor");
@@ -852,7 +859,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await event("calendar-day-list", "Site review").press("ContextMenu");
   await item("Open event").click();
   await expect(page.getByTestId("calendar-edit")).toBeFocused();
-  await checkDivider("calendar-day-list");
+  await checkDivider("calendar-day-list", 52);
   await close.click();
   await page.keyboard.press("m");
   await event("calendar-month", "Festival").click({ button: "right" });
