@@ -65,7 +65,7 @@ function ZonePicker({ label, zones, value, disabled, pick }: { label: string; zo
     <ComboboxPickerPopup ref={setScroll} aria-label={label} className="w-(--anchor-width)">
       <div style={{ height: list.getTotalSize() }}>
         {list.getVirtualItems().map((row) =>
-          <ComboboxPickerItem key={shown[row.index]} index={row.index} value={shown[row.index]} className="absolute inset-x-0 top-0" style={{ transform: `translateY(${row.start}px)` }}>
+          <ComboboxPickerItem key={shown[row.index]} index={row.index} value={shown[row.index]} className="absolute inset-x-0 top-0 border-b border-transparent bg-clip-padding" style={{ transform: `translateY(${row.start}px)` }}>
             {display(shown[row.index]!)}
           </ComboboxPickerItem>)}
       </div>

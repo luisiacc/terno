@@ -103,7 +103,7 @@ function CalendarPicker() {
                 </span>
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <div className="flex flex-col gap-0.5 ps-3">
+                <div className="flex flex-col gap-0.5 ps-3 pt-px">
                   {rows.filter((c) => !c.shared).map((c) => row(c, true))}
                   {shared.length > 0 && <h3 className="px-2 pt-1 text-xs text-sidebar-muted">{t("calendar.shared")}</h3>}
                   {shared.map((c) => row(c, true))}
