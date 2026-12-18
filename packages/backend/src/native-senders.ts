@@ -25,7 +25,7 @@ interface Host {
   open(name: string): Promise<string | null>;
   signal(id: number): AbortSignal;
   write(id: number, work: () => Promise<void>): Promise<void>;
-  changed(): Promise<void>;
+  changed(removed: boolean): Promise<void>;
   now(): number;
 }
 
@@ -124,7 +124,7 @@ export class NativeSenders {
     try { await this.host.write(id, () => this.host.store.accounts.changeSender(id, change)); }
     catch (error) { this.host.secrets.committed(op, key, "signIn", "failed"); throw error; }
     this.host.secrets.committed(op, key, "signIn");
-    await this.host.changed();
+    await this.host.changed(op === "delete");
   }
 
   async deliver(id: number, ref: string, op: ProviderOp, live: () => boolean) {

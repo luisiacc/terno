@@ -30,13 +30,14 @@ export function changeSenders(account: Account | null, change: { sender: NativeS
   if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
   const list = account.nativeSenders ?? [];
   if ("remove" in change) {
-    if (!list.some((s) => s.id === change.remove)) throw new RpcError("NOT_FOUND", L("smtpSender.gone"));
-    return { json: JSON.stringify(list.filter((s) => s.id !== change.remove)), key: senderSecret(account.id, change.remove) };
+    const removed = list.find((s) => s.id === change.remove);
+    if (!removed) throw new RpcError("NOT_FOUND", L("smtpSender.gone"));
+    return { revoked: nativeRef(removed), json: JSON.stringify(list.filter((s) => s.id !== change.remove)), key: senderSecret(account.id, change.remove) };
   }
   const { sender } = change;
   if (list.length >= MAX_NATIVE_SENDERS || sameSender(account.email, sender.email) || list.some((s) => s.id === sender.id || sameSender(s.email, sender.email)))
     throw new RpcError("BAD_REQUEST", L("smtpSender.duplicate"));
-  return { json: JSON.stringify([...list, sender]), key: senderSecret(account.id, sender.id) };
+  return { revoked: null, json: JSON.stringify([...list, sender]), key: senderSecret(account.id, sender.id) };
 }
 
 /** Enqueue calls this again in its write transaction, after yielding recipient preparation. */

@@ -130,6 +130,14 @@ describe("the entries a search runs on", async () => {
     expect(findSettings(entries, "receipts color")[0]?.entry.key).toBe("category.color:7");
   });
 
+  it("offers native sending and recipient recovery under every SMTP-capable mailbox", () => {
+    const entries = findEntries({ ...ctx, nativeSmtp: true }, accounts, categories);
+    for (const term of ["send as", "aliases"]) {
+      expect(findSettings(entries, term).filter((r) => r.entry.data.id === "account.sendAs").map((r) => r.entry.key)).toEqual(["account.sendAs:1", "account.sendAs:2"]);
+    }
+    expect(entries.filter((r) => r.data.id === "account.recipientReceipts")).toHaveLength(2);
+  });
+
   it("finds Send mail as for each Gmail account, even before it has aliases", () => {
     const studio = { ...accounts[0]!, id: 3, displayName: "Studio" };
     const entries = findEntries({ ...ctx, accounts: 3 }, [...accounts, studio], categories);

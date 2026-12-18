@@ -121,9 +121,17 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
       expect(JSON.parse(op.target_json)).toMatchObject({ smtpSender: sendAs });
       expect(await store.sendCopies.get(opId)).toMatchObject({ copyRequested: false });
       expect(await store.recipientReceipts.get(opId)).toBeTruthy();
+      const d = (await store.drafts.save({ ...p, attachments: [] }, 2))!;
+      await store.scheduled.put({ accountId, sendAs, draftId: d.id, generation: d.generation, revision: d.revision, sendAt: 500, setAt: 2, paramsJson: "{}" }, { count: 10, bytes: 100 });
+      expect(await store.scheduled.get(d.id)).toBeTruthy();
       await store.accounts.changeSender(accountId, { remove: sender.id });
+      expect(await store.scheduled.get(d.id)).toBeNull();
+      expect(await store.drafts.list()).toMatchObject([{ send_as: sendAs }]);
       await expect(store.compose.queueSend(p)).rejects.toThrow();
-      await store.ops.claimReady(0, 1);
+      const admission = { blockedAccountIds: [accountId], verifiedAccountIds: [], kinds: {} };
+      expect(await store.ops.nextAttemptAt({ ...admission, pausedAccountIds: [accountId] })).toBeNull();
+      expect(await store.ops.nextAttemptAt(admission)).toBe(0);
+      expect(await store.ops.claimReady(0, 1, admission)).toMatchObject([{ id: opId }]);
       await store.ops.markUnknown(opId, "uncertain", 1);
       await expect(store.ops.resolveUnknown(opId, "retry", 2)).rejects.toThrow();
       expect((await store.ops.get(opId))?.state).toBe("unknown");

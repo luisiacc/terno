@@ -584,7 +584,13 @@ export class BackendCore {
       signal: (id) => this.lifetime(id).abort.signal,
       write: (id, work) => this.accountWrite(this.lifetime(id), work),
       open: (key) => this.getSecret(key, "mailLogin"),
-      changed: () => this.emitAccounts(), now: () => this.now(),
+      changed: async (removed) => {
+        if (removed) {
+          this.scheduled.poke();
+          this.server.emit("drafts", { reason: "sender" });
+        }
+        await this.emitAccounts();
+      }, now: () => this.now(),
     });
     if (options.devAi) provideDevAi(this.store, options.devAi);
     this.net = createNetworkPolicy({ siteIcons: () => readSiteIcons(this.store), lookup: options.lookup, providerChanged: () => this.cooldownChanged(), observe: options.onNet });
