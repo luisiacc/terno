@@ -13,7 +13,7 @@ function fakeSpeech(o: { permission?: SpeechPermission; request?: SpeechPermissi
       return o.available ?? true;
     }),
     permission: vi.fn(async () => permission),
-    request: vi.fn(async () => (permission = o.request ?? "granted")),
+    request: vi.fn(async (): Promise<SpeechPermission | "cancelled"> => (permission = o.request ?? "granted")),
     start: vi.fn(async (session: number, locale: string) => {
       started.push({ session, locale });
       if (o.start) throw o.start;
@@ -83,6 +83,73 @@ describe("DictationSession", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps the next buffered iOS phrase if Send lands while a pause is still finalizing", async () => {
+    vi.useFakeTimers();
+    try {
+      const speech = fakeSpeech();
+      const { s, committed } = session(speech);
+      await s.start();
+      const done = s.settle();
+      for (const [phrase, text] of [[1, "Hola, Inés."], [2, "Nos vemos mañana."]] as const) {
+        await vi.advanceTimersByTimeAsync(2400);
+        speech.send("final", { session: speech.session, phrase, text });
+      }
+      speech.send("end", { session: speech.session, reason: "stopped" });
+      await done;
+      expect(committed).toEqual(["Hola, Inés.", "Nos vemos mañana."]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a permission dialog pauses Android, while an actual Activity stop cancels the request", async () => {
+    for (const reply of ["granted", "denied", "cancelled"] as const) {
+      const speech = fakeSpeech({ permission: "undetermined" });
+      const { s } = session(speech);
+      speech.native.request.mockImplementationOnce(async () => {
+        s.leave("background", "android");
+        return reply;
+      });
+      await s.start();
+      expect(s.state.phase).toBe(reply === "granted" ? "listening" : reply === "denied" ? "denied" : "idle");
+      expect(speech.native.start).toHaveBeenCalledTimes(reply === "granted" ? 1 : 0);
+      s.leave("background", "android");
+      expect(s.active).toBe(false);
+    }
+  });
+
+  it("keeps the single level that signalled readiness until the meter mounts, never across sessions", async () => {
+    const speech = fakeSpeech();
+    const { s } = session(speech);
+    speech.native.start.mockImplementationOnce(async (id) => {
+      speech.send("level", { session: id, level: 0.25 });
+    });
+    await s.start();
+    const meter = vi.fn();
+    const off = s.subscribeLevel(meter);
+    expect(meter).toHaveBeenCalledWith(0.25);
+    off();
+    s.cancel();
+    await s.start();
+    speech.send("level", { session: speech.session, level: 0.9 });
+    s.cancel();
+    await s.start();
+    s.subscribeLevel(meter);
+    expect(meter).toHaveBeenCalledOnce();
+    s.end();
+  });
+
+  it("keeps no words after a partial is retracted and recognition gives up", async () => {
+    const speech = fakeSpeech();
+    const { s, committed } = session(speech);
+    await s.start();
+    const id = speech.session;
+    for (const text of ["erroneous", ""]) speech.send("partial", { session: id, phrase: 1, text });
+    speech.send("end", { session: id, reason: "error" });
+    expect(committed).toEqual([]);
   });
 
   it("offers the mic only where the module recognizes the language on the device", async () => {
@@ -283,12 +350,12 @@ describe("DictationSession", () => {
       speech.native.request.mockImplementationOnce(() => new Promise<SpeechPermission>((r) => (allow = r)));
       const start = s.start();
       await vi.waitFor(() => expect(speech.native.request).toHaveBeenCalledOnce());
-      s.leave(state);
+      s.leave(state, "ios");
       allow("granted");
       await start;
       expect(speech.native.start).toHaveBeenCalledTimes(state === "inactive" ? 1 : 0);
       if (s.active) {
-        s.leave("inactive");
+        s.leave("inactive", "ios");
         expect(speech.native.cancel).toHaveBeenCalledOnce();
       }
       expect(s.active).toBe(false);
@@ -368,7 +435,7 @@ describe("DictationSession", () => {
     await vi.waitFor(() => expect(speech.native.start).toHaveBeenCalledOnce());
     expect(s.state.phase).toBe("starting");
     s.stop();
-    expect(speech.native.cancel).toHaveBeenCalledOnce();
+    expect(speech.native.cancel).toHaveBeenCalledWith(speech.native.start.mock.calls[0]![0]);
     ready();
     await starting;
     expect(s.state.phase).toBe("idle");

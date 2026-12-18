@@ -307,7 +307,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") return;
       // what was heard stays (§3): it goes in before the draft is stored
-      dictation.leave(state);
+      dictation.leave(state, Platform.OS);
       void session.flush();
     });
     return () => sub.remove();

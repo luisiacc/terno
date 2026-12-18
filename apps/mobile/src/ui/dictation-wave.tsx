@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { Easing, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
-import type { DictationSession } from "../lib/dictation";
+import { LEVEL_STALE_MS, type DictationSession } from "../lib/dictation";
 import { usePalette } from "../theme";
 import { type } from "./type";
 
@@ -46,7 +46,7 @@ export function DictationWave({ subscribe }: { subscribe: DictationSession["subs
         stale = undefined;
         samples = silence;
         levels.set([]);
-      }, 800);
+      }, LEVEL_STALE_MS);
     });
     return () => {
       off();

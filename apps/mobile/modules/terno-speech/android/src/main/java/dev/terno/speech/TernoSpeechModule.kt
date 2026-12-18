@@ -14,9 +14,13 @@ import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.annotation.RequiresApi
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import expo.modules.interfaces.permissions.PermissionsResponse
 import expo.modules.interfaces.permissions.PermissionsStatus
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.Locale
@@ -33,8 +37,10 @@ class TernoSpeechModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private val mainExecutor = Executor { main.post(it) }
   private var run: Run? = null
-  /** bumped by whatever ends listening (stop, cancel, the background, destroy): a start still checking its language never begins after it (Codex's code review, 1) */
+  /** stop, background and destroy invalidate any outstanding language check */
   private var starts = 0
+  /** Expo can dispatch a synchronous cancel before its asynchronous start. Session ids only increase. */
+  private var cancelledThrough = 0
 
   private class Run(val session: Int, val recognizer: SpeechRecognizer, val intent: Intent, var pending: Promise?) {
     // startListening only queues work. Some recognizers deliver sound before their ready callback.
@@ -86,8 +92,23 @@ class TernoSpeechModule : Module() {
 
     AsyncFunction("request") { promise: Promise ->
       val permissions = appContext.permissions ?: return@AsyncFunction promise.resolve("undetermined")
-      permissions.askForPermissions({ promise.resolve(status(it, asked = true)) }, Manifest.permission.RECORD_AUDIO)
-    }
+      // The permission activity pauses the host. Only a real stop should abandon the request (plan 494).
+      val lifecycle = (appContext.currentActivity as? LifecycleOwner)?.lifecycle
+      if (lifecycle?.currentState != Lifecycle.State.RESUMED) return@AsyncFunction promise.resolve("cancelled")
+      val observer = object : DefaultLifecycleObserver {
+        var stopped = false
+        override fun onStop(owner: LifecycleOwner) {
+          stopped = true
+          lifecycle.removeObserver(this)
+          promise.resolve("cancelled")
+        }
+      }
+      lifecycle.addObserver(observer)
+      permissions.askForPermissions({
+        lifecycle.removeObserver(observer)
+        if (!observer.stopped) promise.resolve(status(it, asked = true))
+      }, Manifest.permission.RECORD_AUDIO)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("start") { session: Int, locale: String, names: List<String>, promise: Promise ->
       onMain { start(session, locale, names, promise) }
@@ -100,10 +121,10 @@ class TernoSpeechModule : Module() {
       }
     }
 
-    Function("cancel") {
+    Function("cancel") { session: Int ->
       onMain {
-        starts++
-        run?.let {
+        cancelledThrough = maxOf(cancelledThrough, session)
+        run?.takeIf { it.session == session }?.let {
           teardown(it)
           send("end", it, "reason" to "cancelled")
         }
@@ -180,13 +201,14 @@ class TernoSpeechModule : Module() {
   }
 
   private fun start(session: Int, locale: String, names: List<String>, promise: Promise) {
+    if (session <= cancelledThrough) return promise.reject("cancelled", "Dictation ended before it started", null)
     if (run != null) return promise.reject("busy", "Dictation is already listening", null)
     if (!granted()) return promise.reject("denied", "Terno may not use the microphone", null)
     // checked again now: the language's model can go between `available` and the tap
     val ticket = ++starts
     resolveLocale(locale) { tag ->
       // stopped, cancelled or sent to the background while the language was checked: the microphone never opens
-      if (ticket != starts) return@resolveLocale promise.reject("cancelled", "Dictation was stopped before it began", null)
+      if (ticket != starts || session <= cancelledThrough) return@resolveLocale promise.reject("cancelled", "Dictation was stopped before it began", null)
       val ctx = appContext.reactContext
       if (tag == null || ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return@resolveLocale promise.reject("unavailable", "On-device speech recognition isn't available for this language", null)
@@ -251,9 +273,9 @@ class TernoSpeechModule : Module() {
 
     override fun onPartialResults(partialResults: Bundle?) {
       if (run !== r) return
-      r.ready()
       val text = text(partialResults) ?: return
       if (text.isNotBlank()) {
+        r.ready()
         r.lastSound = SystemClock.elapsedRealtime()
         r.failures = 0
       }
@@ -264,9 +286,11 @@ class TernoSpeechModule : Module() {
 
     override fun onResults(results: Bundle?) {
       if (run !== r) return
-      r.ready()
       val text = text(results)
-      if (!text.isNullOrBlank()) r.lastSound = SystemClock.elapsedRealtime()
+      if (!text.isNullOrBlank()) {
+        r.ready()
+        r.lastSound = SystemClock.elapsedRealtime()
+      }
       sendFinal(r, if (text.isNullOrBlank()) r.heard else text)
       next(r)
     }
@@ -352,7 +376,12 @@ class TernoSpeechModule : Module() {
     if (run === r) run = null
   }
 
-  private fun text(bundle: Bundle?): String? = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull { !it.isNullOrBlank() }
+  // An explicitly empty partial retracts earlier words. A missing list says nothing about them.
+  private fun text(bundle: Bundle?): String? {
+    val results = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+    if (results.isNullOrEmpty()) return null
+    return results.firstOrNull { !it.isNullOrBlank() } ?: ""
+  }
 
   private fun send(name: String, r: Run, vararg body: Pair<String, Any>) {
     sendEvent(name, mapOf("session" to r.session, *body))

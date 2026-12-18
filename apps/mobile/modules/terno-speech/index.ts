@@ -37,13 +37,13 @@ export interface TernoSpeechNative {
   /** the microphone and speech recognition together */
   permission(): Promise<SpeechPermission>;
   /** asks for what's undetermined, then answers as `permission` */
-  request(): Promise<SpeechPermission>;
+  request(): Promise<SpeechPermission | "cancelled">;
   /** starts listening; rejects with a `code` of SpeechStartError if it can't */
   start(session: number, locale: string, names: string[]): Promise<void>;
   /** finish: the phrase in progress gives its final, then `end` "stopped" */
   stop(): void;
   /** drop: `end` "cancelled" at once, no final */
-  cancel(): void;
+  cancel(session: number): void;
   addListener<E extends keyof SpeechEvents>(event: E, listener: SpeechEvents[E]): SpeechSubscription;
 }
 

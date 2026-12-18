@@ -40,6 +40,7 @@ final class SpeechCore: @unchecked Sendable {
     return q
   }()
   private var run: Run?
+  private var cancelledThrough = 0
 
   /// one listening session, from `start` to its end
   private final class Run {
@@ -117,6 +118,7 @@ final class SpeechCore: @unchecked Sendable {
 
   func start(session: Int, locale: String, names: [String], _ done: @escaping (Failure?) -> Void) {
     queue.async { [self] in
+      guard session > self.cancelledThrough else { return done(Failure(code: "cancelled", message: "Dictation ended before it started")) }
       if self.run != nil { return done(Failure(code: "busy", message: "Dictation is already listening")) }
       if self.permission() != .granted { return done(Failure(code: "denied", message: "Terno may not use the microphone or speech recognition")) }
       // checked again now: a language's model can go between `available` and the tap
@@ -181,9 +183,11 @@ final class SpeechCore: @unchecked Sendable {
   }
 
   /// drop: the session ends at once, no final
-  func cancel() {
+  func cancel(session: Int) {
     queue.async {
-      guard let run = self.run else { return }
+      // A synchronous cancel can overtake the bridge's asynchronous start.
+      self.cancelledThrough = max(self.cancelledThrough, session)
+      guard let run = self.run, run.session == session else { return }
       self.teardown(run)
       self.emit("end", ["session": run.session, "reason": "cancelled"])
     }
@@ -416,15 +420,21 @@ final class SpeechCore: @unchecked Sendable {
     let wanted = Locale(identifier: tag)
     let language = wanted.language.languageCode?.identifier ?? tag.lowercased()
     let supported = SFSpeechRecognizer.supportedLocales().filter { $0.language.languageCode?.identifier == language }
-    let region = { (l: Locale) in l.region?.identifier }
+    var preferred: [String?] = []
+    if Locale.current.language.languageCode?.identifier == language {
+      preferred.append(Locale.current.region?.identifier)
+      for id in Locale.preferredLanguages {
+        let locale = Locale(identifier: id)
+        if locale.language.languageCode?.identifier == language { preferred.append(locale.region?.identifier) }
+      }
+    }
+    preferred.append(wanted.region?.identifier)
+    preferred.append(Locale.Language(identifier: language).maximalIdentifier.split(separator: "-").last.map(String.init))
     var order: [Locale] = []
-    let preferred = ([Locale.current.language.languageCode?.identifier == language ? region(Locale.current) : nil]
-      + Locale.preferredLanguages.map { Locale(identifier: $0) }.filter { $0.language.languageCode?.identifier == language }.map(region)
-      + [region(wanted), Locale.Language(identifier: language).maximalIdentifier.split(separator: "-").last.map(String.init)])
-      .compactMap { $0 }
-    for r in preferred { order += supported.filter { region($0) == r } }
+    for case let region? in preferred { order += supported.filter { $0.region?.identifier == region } }
     order += supported.sorted { $0.identifier < $1.identifier }
-    for locale in order {
+    var tried = Set<Locale>()
+    for locale in order where tried.insert(locale).inserted {
       if let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition { return recognizer }
     }
     return nil

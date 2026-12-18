@@ -20,8 +20,9 @@ export function activePhase(phase: DictationPhase) {
   return phase === "starting" || phase === "listening" || phase === "finishing" ? phase : null;
 }
 
-/** Allow the native 2.5 s final deadline and delivery of the result before falling back to the partial. */
-export const FINISH_MS = 2750;
+/** iOS can finish two requests in sequence on Stop during a pause. Each has a 2.5 s grace period. */
+export const FINISH_MS = 2 * 2500 + 250;
+export const LEVEL_STALE_MS = 800;
 
 /** Plan 494: a few spellings for the on-device recognizer. Skip an unusually large To field at the mic tap. */
 export function dictationNames(to: string): string[] {
@@ -67,6 +68,7 @@ export class DictationSession {
   private readonly listeners = new Set<() => void>();
   private readonly meters = new Set<(level: number) => void>();
   private subscriptions: SpeechSubscription[] = [];
+  private pendingLevel: { level: number; at: number } | null = null;
   /** the listening session's number, or 0 */
   private session = 0;
   /** the last phrase committed in it */
@@ -104,6 +106,9 @@ export class DictationSession {
   /** Every sample counts for the waveform, including consecutive zeros. None belongs in the draft snapshot. */
   readonly subscribeLevel = (listener: (level: number) => void): (() => void) => {
     this.meters.add(listener);
+    const sample = this.pendingLevel;
+    this.pendingLevel = null;
+    if (sample && this.s.phase === "listening" && Date.now() - sample.at < LEVEL_STALE_MS) listener(sample.level);
     return () => this.meters.delete(listener);
   };
 
@@ -134,6 +139,7 @@ export class DictationSession {
       if (!stale()) this.asking = false;
     }
     if (stale()) return;
+    if (permission === "cancelled") return this.set(IDLE);
     if (permission !== "granted") return this.set({ ...IDLE, phase: "denied" });
 
     const session = sessions.next++;
@@ -179,9 +185,9 @@ export class DictationSession {
     return new Promise((resolve) => this.waiting.push(resolve));
   }
 
-  /** iOS goes inactive for the permission sheet itself. A trip to the background always ends the attempt. */
-  leave(state: string): void {
-    if (state === "inactive" && this.asking) return;
+  /** The permission dialog makes iOS inactive and pauses Android. Android reports a real Activity stop via request. */
+  leave(state: string, os: string): void {
+    if (this.asking && (state === "inactive" || os === "android")) return;
     this.flush();
   }
 
@@ -217,7 +223,7 @@ export class DictationSession {
     this.finishTimer = null;
     this.attempt++;
     this.asking = false;
-    if (this.session) this.native?.cancel();
+    if (this.session) this.native?.cancel(this.session);
     this.unlisten();
     this.session = 0;
   }
@@ -242,9 +248,11 @@ export class DictationSession {
         this.keep(e.text);
       }),
       events.addListener("level", (e) => {
-        if (!mine(e) || this.s.phase !== "listening" || !Number.isFinite(e.level)) return;
+        if (!mine(e) || this.s.phase === "finishing" || !Number.isFinite(e.level)) return;
         const level = Math.min(1, Math.max(0, e.level));
-        for (const meter of this.meters) meter(level);
+        // Android's first sound can arrive before start resolves or React mounts the meter.
+        if (!this.meters.size) this.pendingLevel = { level, at: Date.now() };
+        else for (const meter of this.meters) meter(level);
       }),
       events.addListener("error", (e) => {
         if (mine(e)) this.set({ ...this.s, code: e.code });
@@ -264,6 +272,7 @@ export class DictationSession {
   }
 
   private unlisten(): void {
+    this.pendingLevel = null;
     for (const s of this.subscriptions) s.remove();
     this.subscriptions = [];
   }

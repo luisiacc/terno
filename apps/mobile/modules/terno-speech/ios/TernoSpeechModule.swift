@@ -45,8 +45,8 @@ public final class TernoSpeechModule: Module {
       self.core.stop()
     }
 
-    Function("cancel") {
-      self.core.cancel()
+    Function("cancel") { (session: Int) in
+      self.core.cancel(session: session)
     }
   }
 }

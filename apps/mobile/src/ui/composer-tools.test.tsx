@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolsActs } from "./composer-tools";
 
-const h = vi.hoisted(() => ({ reduced: false, renders: 0, path: () => "", opacity: () => 1 }));
+const h = vi.hoisted(() => ({ reduced: false, renders: 0, path: (): string => "", opacity: (): number => 1 }));
 type Children = { children?: ReactNode };
 
 vi.mock("react-native", () => ({
@@ -47,7 +47,11 @@ const { ComposerTools } = await import("./composer-tools");
 let host: HTMLElement;
 let root: Root;
 const stopListening = vi.fn();
-const acts = { stopListening } as ToolsActs;
+const unused = () => { throw new Error("Unexpected tool while dictating"); };
+const acts: ToolsActs = {
+  attach: unused, photos: unused, snippets: unused, mic: unused, press: unused, stop: unused, undo: unused, refine: unused,
+  fillAgain: unused, close: unused, undoSnippet: unused, stopListening,
+};
 const meters = new Set<(level: number) => void>();
 const subscribe = (meter: (level: number) => void) => {
   meters.add(meter);
