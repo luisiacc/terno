@@ -15,7 +15,9 @@ export interface CalendarInfo {
   /** A non-primary calendar the provider lists with non-owner access. Shared writers may still edit. */
   shared?: boolean;
   name: string;
-  /** one of the palette's category colors (CategoryColor), null: the account's */
+  /** Available only on connected calendars with explicit sharing rights. */
+  sharing?: { provider: "google"; calendarId: string } | { provider: "outlook" };
+  /** A named calendar color, null for the automatic color. */
   color: string | null;
   visible: boolean;
   primary: boolean;

@@ -261,11 +261,15 @@ export class CalendarService {
 
   private info(c: CalendarRecord): CalendarInfo {
     const simulated = this.simulated.has(c.id);
+    const writable = this.editable(c);
+    const manage = !simulated && writable && c.access === "owner" && c.sync.canShare === true;
     const shared = !c.primary && (simulated || c.source === "google" || c.source === "graph") && c.access !== "owner" && c.access !== "unknown";
     return {
       id: c.id, accountId: c.accountId, source: simulated ? "google" : c.source,
       ...(simulated && { simulated }), ...(shared && { shared }),
-      name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable: this.editable(c),
+      ...(manage && c.source === "google" && c.remoteId && { sharing: { provider: "google" as const, calendarId: c.remoteId } }),
+      ...(manage && c.source === "graph" && { sharing: { provider: "outlook" as const } }),
+      name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable,
     };
   }
 
@@ -775,6 +779,34 @@ export class CalendarService {
     const { locale, catalog } = await mailLocale(this.host);
     // stage 5: the calendar of no account, the same one on every device (Astra's review, 10)
     return this.cal.createCalendar({ syncId: ternoCalendarId(null), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
+  }
+
+  /** Apply the sidebar selection in one turn and publish a single refreshed range. */
+  async setVisibility(ids: readonly number[], only: number | null): Promise<{ ok: true }> {
+    await this.on();
+    const refresh = new Set<number>();
+    let changed = false;
+    try {
+      await this.serial(async () => {
+        const scope = new Set(ids);
+        const rows = (await this.cal.calendars()).filter((c) => scope.has(c.id));
+        if (only !== null && !rows.some((c) => c.id === only)) throw gone();
+        // Show the target first so an interrupted write cannot hide every calendar.
+        if (only !== null) rows.sort((a, b) => Number(b.id === only) - Number(a.id === only));
+        const now = this.host.now();
+        for (const c of rows) {
+          const visible = only === null || c.id === only;
+          if (c.visible === visible) continue;
+          await this.cal.updateCalendar(c.id, { visible, now });
+          changed = true;
+          if (visible && c.source !== "local" && c.accountId !== null) refresh.add(c.accountId);
+        }
+      });
+    } finally {
+      if (changed) await this.changed();
+      for (const accountId of refresh) void this.remote.sync(accountId, true);
+    }
+    return { ok: true };
   }
 
   async updateCalendar(id: number, patch: { name?: string; color?: string | null; visible?: boolean }): Promise<CalendarInfo> {

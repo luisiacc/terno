@@ -90,16 +90,17 @@ async function applyList(host: GoogleSyncHost, accountId: number, entries: reado
     const c = calendarFromGoogle(entry, { accountId, position: 1000 + i });
     if (!c || !c.remoteId || listed.has(c.remoteId)) continue;
     listed.add(c.remoteId);
+    const canShare = c.access === "owner";
     const was = byRemote.get(c.remoteId);
     if (!was) {
       const made = await store.createCalendar({ syncId: host.uuid(), accountId, source: "google", remoteId: c.remoteId, name: c.name, zone: c.zone, access: c.access === "unknown" ? "reader" : c.access, primary: c.primary, visible: c.visible, position: c.position, now });
-      await store.updateCalendar(made.id, { sync: { defaultReminders: c.defaultReminders }, now });
+      await store.updateCalendar(made.id, { sync: { defaultReminders: c.defaultReminders, canShare }, now });
       changed = true;
       continue;
     }
     const access = c.access === "unknown" ? was.access : c.access;
-    const sync = { ...was.sync, defaultReminders: c.defaultReminders };
-    if (was.name !== c.name || was.zone !== c.zone || was.access !== access || JSON.stringify(was.sync.defaultReminders ?? []) !== JSON.stringify(c.defaultReminders)) {
+    const sync = { ...was.sync, canShare, defaultReminders: c.defaultReminders };
+    if ((was.sync.canShare === true) !== canShare || was.name !== c.name || was.zone !== c.zone || was.access !== access || JSON.stringify(was.sync.defaultReminders ?? []) !== JSON.stringify(c.defaultReminders)) {
       await store.updateCalendar(was.id, { name: c.name, zone: c.zone, ...(access !== "unknown" && { access }), sync, now });
       changed = true;
     }

@@ -103,15 +103,17 @@ export async function syncGraphCalendars(host: CalendarSyncHost, accountId: numb
       const c = calendarFromGraph(entry, { accountId, accountEmail, position: 1000 + i });
       if (!c || !c.remoteId || listed.has(c.remoteId)) continue;
       listed.add(c.remoteId);
+      const canShare = c.access === "owner" && entry.canShare === true;
       const was = byRemote.get(c.remoteId);
       if (!was) {
-        await store.createCalendar({ syncId: host.uuid(), accountId, source: "graph", remoteId: c.remoteId, name: c.name, access: c.access === "unknown" ? "reader" : c.access, primary: c.primary, visible: c.visible, position: c.position, now });
+        const made = await store.createCalendar({ syncId: host.uuid(), accountId, source: "graph", remoteId: c.remoteId, name: c.name, access: c.access === "unknown" ? "reader" : c.access, primary: c.primary, visible: c.visible, position: c.position, now });
+        if (canShare) await store.updateCalendar(made.id, { sync: { canShare }, now });
         changed = true;
         continue;
       }
       const access = c.access === "unknown" ? was.access : c.access;
-      if (was.name !== c.name || was.access !== access) {
-        await store.updateCalendar(was.id, { name: c.name, ...(access !== "unknown" && { access }), now });
+      if (was.name !== c.name || was.access !== access || (was.sync.canShare === true) !== canShare) {
+        await store.updateCalendar(was.id, { name: c.name, sync: { ...was.sync, canShare }, ...(access !== "unknown" && { access }), now });
         changed = true;
       }
     }

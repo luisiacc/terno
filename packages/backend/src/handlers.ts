@@ -1204,6 +1204,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.delete": (p) => b.calendar.delete(p),
     "calendar.undo": ({ token }) => b.calendar.undo(token),
     "calendar.tellGuests": (p) => b.calendar.tellGuests(p),
+    "calendar.setVisibility": ({ ids, only }) => b.calendar.setVisibility(ids, only),
     "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
     "calendar.importFile": ({ accountId, assetId }) => b.calendar.importFile(accountId, assetId),
