@@ -107,7 +107,14 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
       const startMs = snapped(held.day, held.from);
       void newEvent({ startMs, endMs: startMs + 15 * MIN });
     }, HOLD_MS);
-    const cancel = () => setDrag(null);
+    const clearHold = () => {
+      if (timer !== null) window.clearTimeout(timer);
+    };
+    const cancel = () => {
+      // The deadline can arrive before React commits the canceled gesture.
+      clearHold();
+      setDrag(null);
+    };
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape") cancel(); };
     // Capture loss targets document when a refresh removes the pressed block.
     const lost = (e: PointerEvent) => { if (e.pointerId === pointerId) cancel(); };
@@ -115,7 +122,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     window.addEventListener("blur", cancel);
     window.addEventListener("keydown", escape, true);
     return () => {
-      if (timer !== null) window.clearTimeout(timer);
+      clearHold();
       document.removeEventListener("lostpointercapture", lost, true);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("keydown", escape, true);
