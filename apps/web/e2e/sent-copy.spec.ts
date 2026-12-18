@@ -23,11 +23,13 @@ for (const scheme of ["light", "dark"] as const) test(`Sent recovery remains dis
   await page.getByTestId("open-settings").click();
   await page.getByTestId("tab-accounts").click();
   const editor = page.locator(`[data-testid=settings-account][data-account-id="${account.id}"]`);
-  await editor.getByTestId("account-toggle").click();
+  await page.getByTestId("settings-find").fill(`${account.displayName} sent-copy recovery`);
+  await page.locator('[data-setting-id="account.sentCopies"]').first().click();
   const recovery = editor.getByTestId("sent-copy-recovery");
   await expect(recovery.getByTestId("sent-copy-row")).toHaveCount(1);
   await expect(recovery).toContainText("Copy missing");
   await expect(recovery.getByRole("button", { name: "Check and repair" })).toBeEnabled();
+  await expect(recovery.getByRole("button", { name: "Check and repair" })).toBeFocused();
   expect((await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=settings-dialog]").analyze()).violations).toEqual([]);
   await recovery.scrollIntoViewIfNeeded();
   await recovery.getByRole("button", { name: "Clear recovery data" }).focus();

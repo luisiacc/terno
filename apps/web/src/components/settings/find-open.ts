@@ -107,8 +107,14 @@ function seek(target: FindTarget, account: number | null) {
     const root = pane();
     if (!root) return finish(null);
     const scope = scopeOf(root, target);
-    const within = scope ?? root;
-    finish((target.under && settingIn(within, target.under)) || scope?.querySelector<HTMLElement>("[data-setting-open]") || scope || null);
+    const parent = target.under && settingIn(scope ?? root, target.under);
+    if (account !== null && !parent) {
+      // Missing rows must never land the next keystroke in the editable account name.
+      finish(null);
+      document.querySelector<HTMLElement>("[data-testid=accounts-back]")?.focus({ preventScroll: true });
+      return;
+    }
+    finish(parent || scope?.querySelector<HTMLElement>("[data-setting-open]") || scope || null);
   }, WAIT_MS);
   // the person went elsewhere (another section, the page, Settings closed) before it came: it no longer opens
   const style = target.tab === "ai" && target.page === "style";

@@ -161,14 +161,17 @@ describe("where Settings opens", () => {
   });
 
   it("a removed account leaves no editor or editor scroll on return", () => {
-    openSettings("accounts", 7);
+    openSettings("accounts");
     const p = mount();
+    p.scroll(300);
+    state.account = 7;
+    p.tracker.changed();
     p.scroll(700);
     close(p);
     openSettings();
     const list = mount();
     expect(state.account).toBeNull();
-    expect(list.el.scrollTop).toBe(0);
+    expect(list.el.scrollTop).toBe(300);
   });
 
   it("already open: a plain open changes nothing, a link switches section", () => {

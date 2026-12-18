@@ -195,6 +195,7 @@ function EditSignaturesLink() {
 
 function SendingAddresses({ account, native }: { account: Account; native: boolean }) {
   const hintId = useId();
+  const errorId = useId();
   const gmail = account.kind === "gmail";
   const senders = senderChoices(account);
   const groups = new Map<string, typeof senders>();
@@ -229,14 +230,14 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
   const selected = choices.find((c) => sameSender(c.value, account.defaultSender));
   const missing = account.defaultSender && !selected;
   if (missing && account.defaultSender) choices.push({ value: account.defaultSender, label: t("smtpSender.unavailable", { email: senderEmail(account.defaultSender) }) });
-  return <SettingsGroup title={t("account.sendAs")} testId="account-part-sending" find="account.sendAs">
-    <div className="space-y-2 py-3">
+  return <SettingsGroup title={t("account.sendAs")} testId="account-part-sending">
+    <div className="space-y-2 py-3" {...findAttrs("account.sendAs")}>
       <p className="text-xs text-muted-foreground" id={hintId}>{t(native ? "smtpSender.hint" : "account.sendAs.hint")}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {gmail && <Button aria-describedby={hintId} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
+        {gmail && <Button aria-describedby={errors.refresh ? `${hintId} ${errorId}` : hintId} variant="link-secondary" disabled={busy} onClick={() => void refresh()} data-testid="account-refresh-send-as">{busy ? t("account.sendAs.refreshing") : t("account.sendAs.refresh")}</Button>}
         {native && <SenderSetup account={account} describedBy={hintId} />}
       </div>
-      {errors.refresh && <p role="alert" className="text-xs text-destructive-ink" data-testid="send-as-refresh-error">{errors.refresh}</p>}
+      {errors.refresh && <p id={errorId} role="alert" className="text-xs text-destructive-ink" data-testid="send-as-refresh-error">{errors.refresh}</p>}
     </div>
     {(!!senders.length || !!account.defaultSender) && (
       <SettingsRow find={false} label={t("account.sendAs.choose")} error={errors.default ?? (missing ? t(isNativeRef(account.defaultSender) ? "smtpSender.gone" : "errors.gmail.sendAs") : null)}>

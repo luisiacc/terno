@@ -46,10 +46,16 @@ describe("openFound", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(pane.querySelector("section")!.scrollIntoView).toHaveBeenCalled();
     expect(pane.querySelector("[data-found]")).toBeNull();
-    // an account's row that never came: its account comes into view, untinted
+    // A missing account row returns focus to the header without editing the account name.
+    pane.scrollTo = vi.fn();
+    const back = document.createElement("button");
+    back.dataset.testid = "accounts-back";
+    pane.before(back);
     openFound(target({ id: "account.instructions", tab: "accounts", scope: { kind: "account", id: 3 } }));
     await vi.advanceTimersByTimeAsync(1600);
     expect(pane.querySelector("[data-found]")).toBeNull();
+    expect(document.activeElement).toBe(back);
+    back.remove();
   });
 
   it("opens only the account requested and abandons a late result on returning to the overview", async () => {

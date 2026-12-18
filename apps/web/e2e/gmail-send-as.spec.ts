@@ -41,6 +41,15 @@ test("Gmail Send As keeps the selected address and its signature through save an
     await expect(page.getByTestId("send-as-refresh-error")).toContainText("Couldn’t refresh addresses from Gmail");
     await expect(choice).toHaveText("Studio team");
     await shots("refresh-error");
+    const refresh = page.getByTestId("account-refresh-send-as");
+    await expect(refresh).toHaveAccessibleDescription(/Couldn’t refresh addresses from Gmail/);
+    const handlers = (server.backend.server as unknown as { handlers: Record<string, (...a: unknown[]) => unknown> }).handlers;
+    const original = handlers["accounts.refreshSendAs"]!;
+    handlers["accounts.refreshSendAs"] = () => ({});
+    await refresh.click();
+    await expect(page.getByTestId("send-as-refresh-error")).toHaveCount(0);
+    await expect(refresh).not.toHaveAccessibleDescription(/Couldn’t refresh/);
+    handlers["accounts.refreshSendAs"] = original;
     await page.keyboard.press("Escape");
   });
   const from = page.getByTestId("compose-from");

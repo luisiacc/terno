@@ -97,6 +97,8 @@ test("Settings' search finds every kind of setting, says where and why, and open
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("settings-title")).toContainText("Acme Studio");
     await expect(page.getByTestId("account-refresh-send-as")).toBeFocused();
+    await expect(setting(page, "account.sendAs")).toHaveAttribute("data-found", "on");
+    await expect(page.getByTestId("account-part-sending")).not.toHaveAttribute("data-found");
     await expect(page.getByTestId("account-editor")).toHaveCount(1);
     await page.keyboard.press("Meta+f");
     await find(page, "sync window");

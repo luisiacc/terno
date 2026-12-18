@@ -71,15 +71,16 @@ export function trackSettingsPane(scroller: HTMLElement, state: () => PaneState)
   };
   const onScroll = () => note();
   const start = state();
-  if (next.returning && place.tab === start.tab && place.account === start.account && place.top > 0 && !start.page) {
-    back = scrollBack(scroller, place.top, (write) => {
+  // The mailbox may have been removed while Settings was closed.
+  const top = start.account === place.account ? place.top : place.listTop;
+  if (next.returning && place.tab === start.tab && top > 0 && !start.page) {
+    back = scrollBack(scroller, top, (write) => {
       back = null;
       if (write) note();
     });
   }
   if (!back) note(!next.returning);
   next.returning = false;
-  /** the section on show: one pane scrolls them all, so another one starts at its top, not where the last was left */
   scroller.addEventListener("scroll", onScroll, { passive: true });
   return {
     changed() {

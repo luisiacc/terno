@@ -388,12 +388,15 @@ test.describe("editable, persisted and in effect", () => {
       await page.keyboard.press("Meta+Comma");
       await expect(page.getByTestId("tab-accounts")).toHaveAttribute("aria-selected", "true");
       await expect(item.getByTestId("account-editor")).toBeVisible();
+      const ids = (await server.backend.store.accounts.list()).map((a) => a.id);
+      const at = ids.indexOf(imap.id);
+      const next = ids[at + 1] ?? ids[at - 1];
       await item.getByTestId("account-remove").click();
       await expect(page.getByTestId("account-remove-dialog")).toContainText(`Remove ${imap.email}?`);
       await page.getByTestId("account-remove-dialog-confirm").click();
       await expect(item).toHaveCount(0);
       await expect(page.getByTestId("accounts-group")).toBeVisible();
-      await expect(page.locator('[data-testid="account-toggle"]:focus')).toHaveCount(1);
+      await expect(page.locator(`[data-account-id="${next}"] [data-testid=account-toggle]`)).toBeFocused();
       await expect(page.getByTestId(`nav-account-${imap.id}`)).toHaveCount(0);
     });
   });

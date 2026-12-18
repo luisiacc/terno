@@ -23,8 +23,11 @@ for (const [language, theme] of [["en", "light"], ["es", "dark"]] as const) test
   await server.backend.server.invoke("settings.update", { theme, language, senderIcons: false }, ctx);
   await page.addInitScript((value) => localStorage.setItem("terno:language", value), language);
   await page.reload(); await page.locator("[data-ready]").waitFor(); await page.getByTestId("open-settings").click(); await page.getByTestId("tab-accounts").click();
-  const editor = page.locator(`[data-testid=settings-account][data-account-id="${account.id}"]`); await editor.getByTestId("account-toggle").click();
+  const editor = page.locator(`[data-testid=settings-account][data-account-id="${account.id}"]`);
+  await page.getByTestId("settings-find").fill(`${account.displayName} recipient outcomes`);
+  await page.locator('[data-setting-id="account.recipientReceipts"]').first().click();
   const recovery = editor.getByTestId("recipient-recovery"); await expect(recovery.getByTestId("recipient-receipt-row")).toHaveCount(1);
+  await expect(recovery.getByRole("button", { name: language === "en" ? "Show recipients" : "Mostrar destinatarios" })).toBeFocused();
   await recovery.getByRole("button", { name: language === "en" ? "Show recipients" : "Mostrar destinatarios" }).click();
   await expect(recovery).toContainText("accepted@example.test"); await expect(recovery).toContainText("refused@example.test"); await expect(recovery).toContainText("unknown@example.test");
   await expect(recovery.getByRole("button", { name: language === "en" ? "Send to refused recipients" : "Enviar a destinatarios rechazados" })).toBeEnabled();

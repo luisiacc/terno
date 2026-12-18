@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { client } from "~/rpc/connection";
 import { SettingsRow } from "./parts";
 
-/** Mounted only for an expanded IMAP account; requests follow explicit actions. */
+/** Mounted only for an open IMAP account; requests follow explicit actions. */
 export function SentCopies({ accountId }: { accountId: number }) {
   const [rows, setRows] = useState<SentCopyInfo[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export function SentCopies({ accountId }: { accountId: number }) {
     } catch { setError(true); }
     finally { setBusy(null); }
   };
-  return <SettingsRow find="account.sentCopies" label={t("account.sentCopies")} stacked hint={t("account.sentCopies.hint")}>
+  return <SettingsRow find="account.sentCopies" busy={!rows && !error} label={t("account.sentCopies")} stacked hint={t("account.sentCopies.hint")}>
     {() => <div className="flex flex-col gap-2 pb-2" data-testid="sent-copy-recovery">
       {error && <p role="alert" className="text-xs text-destructive-ink">{t("errors.sentCopy.unavailable")}</p>}
       {!rows && !error && <p role="status" className="text-xs text-muted-foreground">{t("account.sentCopies.loading")}</p>}

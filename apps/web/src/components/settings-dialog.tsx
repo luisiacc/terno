@@ -65,6 +65,10 @@ function SettingsPane({ title, account, back, open, tab, page, children }: { tit
   const live = useRef<PaneState>({ tab, page, open, account: id });
   const tracker = useRef<ReturnType<typeof trackSettingsPane>>(null);
   const shown = useRef({ tab, page, id });
+  const rowIndex = useRef(0);
+  useLayoutEffect(() => {
+    if (id !== null) rowIndex.current = getApp().accounts.findIndex((a) => a.id === id);
+  }, [id]);
   useLayoutEffect(() => {
     live.current = { tab, page, open, account: id };
   });
@@ -88,8 +92,10 @@ function SettingsPane({ title, account, back, open, tab, page, children }: { tit
       return;
     }
     const list = scrollerRef.current;
+    const rows = list?.querySelectorAll<HTMLElement>("[data-testid=account-toggle]");
     const target = list?.querySelector<HTMLElement>(`[data-account-id="${previous.id}"] [data-testid=account-toggle]`)
-      ?? list?.querySelector<HTMLElement>("[data-testid=account-toggle], [data-testid=settings-add-account]");
+      ?? rows?.[Math.min(rowIndex.current, rows.length - 1)]
+      ?? list?.querySelector<HTMLElement>("[data-testid=settings-add-account]");
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [tab, page, id, open]);

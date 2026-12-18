@@ -87,6 +87,7 @@ export function SettingsRow({
   errorTestId,
   errorAction,
   errorMarksControl = true,
+  busy,
   find,
 }: {
   /**
@@ -94,6 +95,8 @@ export function SettingsRow({
    * that isn't a setting (a status, an error, a list item)
    */
   find?: SettingId | false;
+  /** Find waits for actions that arrive with the row’s data. */
+  busy?: boolean;
   label: React.ReactNode;
   hint?: React.ReactNode;
   /** announced (role=alert), linked to the control, which is marked invalid */
@@ -135,14 +138,14 @@ export function SettingsRow({
   );
   if (stacked) {
     return (
-      <div className="py-3" data-testid={testId} data-setting={find || undefined}>
+      <div className="py-3" data-testid={testId} aria-busy={busy || undefined} data-setting={find || undefined}>
         {text}
         <div className="mt-2.5">{children(a11y)}</div>
       </div>
     );
   }
   return (
-    <div className="flex min-h-11 items-center justify-between gap-6 py-2.5" data-testid={testId} data-setting={find || undefined}>
+    <div className="flex min-h-11 items-center justify-between gap-6 py-2.5" data-testid={testId} aria-busy={busy || undefined} data-setting={find || undefined}>
       {text}
       <div className="flex shrink-0 items-center gap-2">{children(a11y)}</div>
     </div>
