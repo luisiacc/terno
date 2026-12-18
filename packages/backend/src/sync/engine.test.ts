@@ -20,6 +20,9 @@ describe("plan 320 §5: the records engine", () => {
     expect(renewMail).not.toHaveBeenCalled();
     share.renewMail = 3;
     await engine.pull();
+    expect(renewMail).not.toHaveBeenCalled();
+    share.devices.set("inst_bbbbbbbb", { addedAt: share.now(), seenAt: null });
+    await engine.pull();
     await engine.pull();
     expect(renewMail).toHaveBeenCalledOnce();
     share.renewMail++;

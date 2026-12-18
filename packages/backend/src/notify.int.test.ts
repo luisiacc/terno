@@ -58,7 +58,7 @@ function mail(accountId: number, over: Partial<IncomingMessage> = {}): IncomingM
 /** you wrote to Carlos once: he is someone you have written to */
 const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME }, to: [{ name: "Carlos", email: "carlos@acme.com" }], isSent: true, inInbox: false, isRead: true, date: Date.now() - 86_400_000 * 3 })];
 
-async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; autoSync?: boolean } = {}) {
+async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; phone?: boolean; autoSync?: boolean } = {}) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
   /** plan 335: the digits beside each code notice */
@@ -73,6 +73,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     autoSync: extra.autoSync ?? false,
     ...(extra.catchUpIsNews && { catchUpIsNews: true }),
     ...(extra.away && { away: true }),
+    ...(extra.phone && { watchPhone: () => () => {} }),
     attention: { badge: (c) => badges.push(c), notify: (x, code) => void (notices.push(x), code !== undefined && codes.push(code)) },
     ...(aiFactory && { demoAi: true, aiFactory }),
   });
@@ -383,6 +384,28 @@ describe("plan 381: a background check on the phone", () => {
     await launch;
     await expect(check).resolves.toEqual({ finished: true });
     expect(syncs).toBe(1);
+  });
+
+  it("ordinary mail passes run even when push eligibility stalls or rejects", async () => {
+    const sync = vi.fn(async () => {});
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, sync, async execute() {}, async close() {} }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true, phone: true });
+    createAccount(sqlDb(backend.store), { kind: "imap", email: ME, displayName: "Me", color: "brown" });
+    await backend.start();
+    const lookup = vi.spyOn(backend.devices, "backgroundMailAccess");
+    lookup.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(backend.backgroundCheck({ until: until() })).resolves.toEqual({ finished: true });
+    expect(sync).toHaveBeenCalledOnce();
+    let release!: () => void;
+    lookup.mockReturnValueOnce(new Promise((resolve) => { release = () => resolve(null); }));
+    const stop = new AbortController();
+    const check = backend.backgroundCheck({ until: until(), signal: stop.signal });
+    try {
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
+      expect(lookup).toHaveBeenCalledTimes(2);
+      stop.abort();
+      await expect(check).resolves.toEqual({ finished: false });
+    } finally { release(); }
   });
 
   it("started away, Pro's wake and Devices wait for the front; a check leaves the ops quiet until then", async () => {

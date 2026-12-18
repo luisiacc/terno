@@ -184,6 +184,73 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     expect(lone.last().pushEligible).toBe(false);
   });
 
+  it.each(["warm", "cold"])("waits for confirmation after a %s background wake before trying Apple", async (mode) => {
+    let away = false;
+    const watchPhone = vi.fn(() => () => {});
+    const { n, o, share } = await paired({ away: () => away, watchPhone });
+    await n.devices.records()!.settled();
+    away = true;
+    n.devices.updateListener();
+    if (mode === "cold") n.devices.stop();
+    const phone = mode === "cold" ? n.again([memoryKind("act", null).adapter]) : n;
+    await phone.devices.pullDecisions(new AbortController().signal);
+    expect(await phone.devices.backgroundMailAccess()).not.toBeNull();
+    watchPhone.mockClear();
+    share.devices.delete(o.access.installId);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let requested = false;
+    share.before = (route, _, install) => {
+      if (route !== "records/pull" || install !== n.access.installId) return;
+      requested = true;
+      return pending;
+    };
+    away = false;
+    phone.devices.updateListener();
+    if (mode === "cold") await phone.devices.start();
+    else phone.devices.wake();
+    try {
+      await vi.waitFor(() => expect(requested).toBe(true));
+      expect(phone.devices.mailAccess()).toBeNull();
+      expect(watchPhone).not.toHaveBeenCalled();
+    } finally { release(); }
+    await phone.devices.records()!.settled();
+    expect(watchPhone).not.toHaveBeenCalled();
+    expect(phone.last().pushEligible).toBe(false);
+  });
+
+  it("honors changes immediately and retries failed eligibility writes on the next ordinary pull", async () => {
+    const watchPhone = vi.fn(() => () => {});
+    const { n, o, share } = await paired({ watchPhone });
+    const engine = n.devices.records()!;
+    await engine.settled();
+    const state = n.store.syncRecords.state;
+    const key = `push:1:${n.access.installId}`;
+    const peer = share.devices.get(o.access.installId)!;
+    const save = state.set.bind(state);
+    let fail = false;
+    vi.spyOn(state, "set").mockImplementation(async (acct, writes) => {
+      if (fail && writes.some((w) => w.k === key)) {
+        fail = false;
+        throw new Error("temporary storage failure");
+      }
+      return save(acct, writes);
+    });
+    for (const enabled of [false, true]) {
+      if (enabled) share.devices.set(o.access.installId, peer);
+      else share.devices.delete(o.access.installId);
+      fail = true;
+      expect(await engine.pull()).toBe(true);
+      expect(fail).toBe(false);
+      expect(n.last().pushEligible).toBe(enabled);
+      expect(await engine.canWake()).toBe(enabled);
+      expect(Boolean(await state.get(ACCOUNT, key))).toBe(!enabled);
+      await engine.pull();
+      expect(Boolean(await state.get(ACCOUNT, key))).toBe(enabled);
+    }
+    expect(watchPhone).toHaveBeenCalledTimes(2);
+  });
+
   it("stops a background pull after server eligibility loss even with a cached Pro session", async () => {
     let away = false;
     const { n, share } = await paired({ away: () => away });

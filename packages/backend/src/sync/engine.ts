@@ -215,7 +215,7 @@ export interface EngineHost {
   /** a pull and what follows it (a first join) finished: what Devices shows may have changed */
   pulled?(): void;
   renewMail?(): void;
-  pushChanged?(): void;
+  pushChanged?(invalidate: boolean): void;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -622,7 +622,7 @@ export class RecordsEngine implements SendsLink {
           return interrupted();
         }
         await this.updatePush(result.value);
-        if (!this.pushEligible) return updated ? "updated" : "idle";
+        if (this.pushRevision == null) return updated ? "updated" : "idle";
         const value = result.value;
         if (value.records.some((r) => !kinds.includes(r.kind) || !named.has(r.holds))) return interrupted();
         const progress = value.cursors.filter((c) => named.has(c.holds) && c.after > after(c.holds));
@@ -718,23 +718,34 @@ export class RecordsEngine implements SendsLink {
 
   /** A foreground start needs a fresh answer. Only a background wake can use a previous confirmation. */
   private pushRevision: number | null | undefined;
-  get pushEligible() { return this.pushRevision != null; }
-  get pushConfirmed() { return this.pushRevision !== undefined; }
+  private pushGeneration = 0;
+  private confirmed = false;
+  get pushEligible() { return this.confirmed && this.pushRevision != null; }
+  get pushConfirmed() { return this.confirmed; }
   private get pushKey() { return `push:${this.host.epoch}:${this.host.installId}`; }
+
+  suspendPush() {
+    this.confirmed = false;
+    this.pushGeneration++;
+  }
 
   async canWake() {
     await this.load();
-    return !this.halted && (this.pushConfirmed ? this.pushEligible : this.state.has(this.pushKey));
+    return !this.halted && (this.pushRevision === undefined ? this.state.has(this.pushKey) : this.pushRevision !== null);
   }
 
-  private async updatePush(page: RecordsPullResponse | null) {
+  private async updatePush(page: RecordsPullResponse | null, generation?: number) {
+    if (this.halted || (generation !== undefined && generation !== this.pushGeneration)) return;
     const revision = page?.pushEligible && page.epoch === this.host.epoch ? page.devicesRev ?? 0 : null;
-    if (this.halted || this.pushRevision === revision) return;
-    const was = this.pushRevision;
+    const changed = this.pushRevision !== revision;
+    const fresh = generation !== undefined && !this.host.away?.();
     this.pushRevision = revision;
-    if (this.state.has(this.pushKey) !== this.pushEligible)
-      await this.writeState([{ k: this.pushKey, v: this.pushEligible ? "1" : null }]);
-    if (was !== undefined || this.pushEligible) this.host.pushChanged?.();
+    const notify = changed || (fresh && !this.confirmed);
+    this.confirmed = fresh;
+    if (notify) this.host.pushChanged?.(changed);
+    // A failed marker write must neither hold up the regular pull nor suppress the next attempt.
+    if (this.state.has(this.pushKey) !== (revision !== null))
+      await this.writeState([{ k: this.pushKey, v: revision === null ? null : "1" }]).catch(() => {});
   }
 
   readonly identity = Symbol();
@@ -808,14 +819,15 @@ export class RecordsEngine implements SendsLink {
       if (this.halted || this.host.away?.()) return null;
       const cursors = [...named.keys()].map((h) => ({ holds: h, after: Number(this.state.get(cursorKey(h)) ?? 0) || 0 }));
       const began = this.homesSets;
+      const generation = this.pushGeneration;
       const res = await t.call("records/pull", { kinds, cursors, ...(addrs.length ? { addrs } : {}) }, recordsPullResponse, { signal: this.abort.signal });
       if (!res.ok) {
         if (isTerminal(res.failure)) this.halt(res.failure);
         return null;
       }
       const page = res.value;
-      await this.updatePush(page);
-      if (page.renewMail && page.renewMail > this.lastRenewal) {
+      await this.updatePush(page, generation);
+      if (this.pushEligible && page.renewMail && page.renewMail > this.lastRenewal) {
         this.lastRenewal = page.renewMail;
         this.host.renewMail?.();
       }

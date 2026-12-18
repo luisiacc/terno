@@ -13,12 +13,11 @@ export class PhoneRegistration {
   private wanted: { access: ShareAccess; epoch: number; enabled: boolean } | null = null;
   private pending = false;
   private generation = 0;
-  private submitted = false;
   private readonly stop = new AbortController();
 
   constructor(
-    private readonly watch: WatchPhone, private readonly now: () => number, private readonly changed?: (force?: boolean) => void,
-    private readonly state?: SyncRecordsStore["state"],
+    private readonly watch: WatchPhone, private readonly now: () => number, private readonly state: SyncRecordsStore["state"],
+    private readonly changed?: (force?: boolean) => void,
   ) {}
 
   invalidate() {
@@ -64,16 +63,13 @@ export class PhoneRegistration {
     const submit = async () => {
       // Leave a marker before registering so an offline opt-out survives a restart.
       if (target) {
-        if (this.state) await this.state.set(accountId, [{ k: key, v: "1" }]);
-        if (generation !== this.generation || this.target !== target || this.wanted?.access.session !== session || this.wanted.epoch !== epoch) return;
-        this.submitted = true;
-      } else if (!this.submitted && !await this.state?.get(accountId, key)) return;
+        await this.state.set(accountId, [{ k: key, v: "1" }]);
+      } else if (!await this.state.get(accountId, key)) return;
+      if (generation !== this.generation || this.target !== target || this.wanted?.access.session !== session ||
+          this.wanted.epoch !== epoch || this.wanted.enabled !== enabled) return;
       const result = await client.post(PHONE_PATH, { epoch, target }, phoneResponse, { session }, this.stop.signal);
       if (result.registered !== !!target) return;
-      if (!target) {
-        this.submitted = false;
-        await this.state?.set(accountId, [{ k: key, v: null }]);
-      }
+      if (!target) await this.state.set(accountId, [{ k: key, v: null }]);
       if (generation === this.generation) this.sent = { session, target, epoch, at: this.now() };
     };
     void submit().catch(() => {}).finally(() => {

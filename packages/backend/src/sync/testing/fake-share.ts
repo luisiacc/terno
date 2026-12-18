@@ -182,7 +182,8 @@ export class FakeShare {
           }
           return { holds: c.holds, after: this.seq };
         });
-        return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [], pushEligible: s.pro && this.devices.size > 1, renewMail: this.renewMail });
+        const pushEligible = s.pro && this.devices.size > 1;
+        return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [], pushEligible, ...(pushEligible && { renewMail: this.renewMail }) });
       }
       case "records/push": {
         if (!member) return this.notMember();

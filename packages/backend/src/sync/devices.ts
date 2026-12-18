@@ -202,7 +202,7 @@ export class DevicesService {
   private deferred = { proChanged: false, wake: false, knock: false };
 
   constructor(private readonly host: DevicesHost) {
-    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.phoneChanged, host.store.syncRecords.state);
+    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.store.syncRecords.state, host.phoneChanged);
     this.keyring = new ShareKeyring(host.secrets, host.store, {
       ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}),
       log: (level, message, extra) => host.log(level, message, extra),
@@ -430,6 +430,7 @@ export class DevicesService {
     const access = this.access;
     const open = this.host.recordsSocket;
     const epoch = this.local.epoch;
+    if (this.behind() || this.host.online?.() === false) engine?.suspendPush();
     if (!this.stopped && this.status !== "unavailable") this.phone?.update(
       engine && !engine.pushConfirmed ? null : access, epoch, !!engine?.pushEligible && this.status === "paired" && !!access?.pro,
       !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.());
@@ -449,7 +450,11 @@ export class DevicesService {
   reconnected(renewSocket = true): void {
     if (renewSocket) this.stopListening();
     this.updateListener();
-    if (!this.behind()) void this.records()?.reconnected();
+    if (!this.behind()) {
+      const engine = this.records();
+      void engine?.reconnected();
+      if (engine && !engine.pushConfirmed && !engine.pendingPull) void engine.pull();
+    }
   }
 
   /** plan 381: the phone is behind other apps; nothing here reaches Terno's server until the front */
@@ -771,9 +776,9 @@ export class DevicesService {
       homes: (homes) => this.host.homes?.(homes),
       deviceSeen: (installId, value) => this.deviceSeen(installId, value),
       renewMail: () => this.host.phoneChanged?.(true),
-      pushChanged: () => {
+      pushChanged: (invalidate) => {
         if (this.engine !== engine || this.stopped) return;
-        this.phone?.invalidate();
+        if (invalidate) this.phone?.invalidate();
         this.updateListener();
         this.publish();
       },
@@ -817,16 +822,20 @@ export class DevicesService {
     return { engine, access };
   }
 
-  async backgroundMailAccess() {
-    const link = await this.serial(() => this.decisionEngine());
-    return link && await link.engine.canWake() && this.behind() ? link : null;
+  private async backgroundAccess(signal?: AbortSignal) {
+    if (signal?.aborted) return null;
+    const link = await this.decisionEngine();
+    return link && await link.engine.canWake() && this.behind() && !signal?.aborted ? link : null;
+  }
+
+  backgroundMailAccess(signal?: AbortSignal) {
+    return this.serial(() => this.backgroundAccess(signal));
   }
 
   pullDecisions(signal: AbortSignal): Promise<DecisionResult> {
     return this.serial(async () => {
-      if (signal.aborted) return "idle";
-      const ready = await this.decisionEngine();
-      if (!ready || !await ready.engine.canWake() || signal.aborted || !this.behind()) return "idle";
+      const ready = await this.backgroundAccess(signal);
+      if (!ready) return "idle";
       const t = new ShareTransport(ready.access, this.time, () => {}, () => this.host.now());
       return ready.engine.pullDecisions(t, signal);
     });
