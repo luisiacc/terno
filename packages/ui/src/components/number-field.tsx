@@ -2,7 +2,7 @@
 
 import { createGenericEventDetails } from "@base-ui/react/internals/createBaseUIEventDetails"
 import { NumberField as NumberFieldPrimitive } from "@base-ui/react/number-field"
-import { useRef } from "react"
+import { useRef, useState } from "react"
 import { cn } from "cn"
 import { t } from "@terno/i18n"
 import { Minus, Plus } from "@terno/ui/icons"
@@ -31,6 +31,8 @@ type NumberFieldProps = Omit<NumberFieldPrimitive.Root.Props, "className" | "ren
    * the text and commits nothing, so this is the caller's chance to say why.
    */
   onUnparsed?: (text: string) => void
+  /** Restore a page’s unfinished text (e.g. a lone decimal point) until the next edit. */
+  initialUnparsed?: string
 }
 
 /**
@@ -54,6 +56,7 @@ function NumberField({
   onKeyDown,
   commitOnEnter = false,
   onUnparsed,
+  initialUnparsed,
   onValueCommitted,
   onValueChange,
   value,
@@ -61,7 +64,8 @@ function NumberField({
   ...props
 }: NumberFieldProps) {
   // between an edit and the blur that follows it: did Base UI commit anything?
-  const edit = useRef({ edited: false, committed: false })
+  const [restored, setRestored] = useState(initialUnparsed)
+  const edit = useRef({ edited: !!initialUnparsed, committed: false })
   // commits and unparsed reports so far (an Enter checks whether its blur produced either)
   const seen = useRef({ commits: 0, unparsed: 0 })
   // the number as Base UI last parsed it (uncontrolled; a controlled field reads `value`)
@@ -77,6 +81,7 @@ function NumberField({
       value={value}
       defaultValue={defaultValue}
       onValueChange={(next, details) => {
+        if (restored) setRestored(undefined)
         parsed.current = next
         onValueChange?.(next, details)
       }}
@@ -97,6 +102,7 @@ function NumberField({
       >
         <NumberFieldPrimitive.Input
           data-slot="number-field-input"
+          {...(restored ? { value: restored } : {})}
           placeholder={placeholder}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}
@@ -122,6 +128,7 @@ function NumberField({
             })
           }}
           onChange={() => {
+            if (restored) setRestored(undefined)
             edit.current = { edited: true, committed: false }
           }}
           onBlur={(e) => {

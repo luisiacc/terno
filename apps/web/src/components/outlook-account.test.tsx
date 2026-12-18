@@ -256,6 +256,13 @@ describe("signing an Outlook account in again (plan 259)", () => {
     await render(<AccountsTab settings={{ syncWindowDays: 180, accountCounts: false } as never} update={async () => {}} />);
     expect(q("account-toggle")!.textContent).toContain("ana@outlook.com · Outlook · Up to date");
     await act(async () => q("account-toggle")!.click());
+    const name = q<HTMLInputElement>("account-name")!;
+    await type(name, "Another name");
+    await type(name, account.displayName);
+    await act(async () => setApp({ accounts: [{ ...account, displayName: "Changed elsewhere" }] }));
+    expect(name.value).toBe("Changed elsewhere");
+    await act(async () => name.blur());
+    expect(calls.some((c) => c.method === "accounts.update")).toBe(false);
     const reconnect = q<HTMLButtonElement>("account-reconnect")!;
     expect(reconnect.textContent!.trim()).toBe("Sign in again with Microsoft");
     await act(async () => reconnect.click());

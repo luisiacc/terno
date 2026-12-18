@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fieldEdits } from "./field-edits";
 import { DaysField } from "./days-field";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -128,6 +129,63 @@ describe("DaysField on the shared NumberField (plan 125, revision 2)", () => {
     await enter(field);
     expect(general).not.toHaveBeenCalled();
     expect(again.host.querySelector("[data-testid=sync-window-error]")).not.toBeNull();
+  });
+
+  it("a value typed back to the original follows a change from elsewhere", async () => {
+    const onSave = vi.fn(async () => {});
+    const { host, rerender } = await render(<DaysField a11y={a11y} value={180} onSave={onSave} />);
+    const input = host.querySelector<HTMLInputElement>("#days")!;
+    await type(input, "20");
+    await type(input, "180");
+    await rerender(<DaysField a11y={a11y} value={90} onSave={onSave} />);
+    // Base UI keeps the typed digits during input. Leaving it must adopt the newer value.
+    await act(async () => input.blur());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(input.value).toBe("90");
+  });
+
+  it("saves a reversal behind a pending edit even when the old value is still stored", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const saved: (number | null)[] = [];
+    const onSave = async (next: number | null) => {
+      if (next === 30) await gate;
+      saved.push(next);
+    };
+    const memory = fieldEdits<number | null>()("one");
+    const field = <DaysField memory={memory} a11y={a11y} value={180} onSave={onSave} />;
+    const first = await render(field);
+    const input = first.host.querySelector<HTMLInputElement>("#days")!;
+    await type(input, "30");
+    await enter(input);
+    cleanup?.();
+    const next = await render(field);
+    const reopened = next.host.querySelector<HTMLInputElement>("#days")!;
+    await type(reopened, "180");
+    await enter(reopened);
+    await act(async () => { release(); await gate; });
+    expect(saved).toEqual([30, 180]);
+  });
+
+  it("restores even unparsed text with its error across page changes", async () => {
+    const onSave = vi.fn(async () => {});
+    const memory = fieldEdits<number | null>()("one");
+    const field = <DaysField memory={memory} a11y={a11y} value={180} onSave={onSave} />;
+    const first = await render(field);
+    const input = first.host.querySelector<HTMLInputElement>("#days")!;
+    await type(input, ".");
+    await act(async () => input.blur());
+    cleanup?.();
+    const next = await render(field);
+    const reopened = next.host.querySelector<HTMLInputElement>("#days")!;
+    expect(reopened.value).toBe(".");
+    expect(reopened.getAttribute("aria-invalid")).toBe("true");
+    await act(async () => reopened.focus());
+    await enter(reopened);
+    expect(onSave).not.toHaveBeenCalled();
+    await type(reopened, "45");
+    await enter(reopened);
+    expect(onSave).toHaveBeenCalledWith(45);
   });
 
   it("a stored value that changes shows in place, unless an edit of its own was typed since", async () => {

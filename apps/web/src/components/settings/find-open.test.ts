@@ -70,6 +70,19 @@ describe("openFound", () => {
     expect(pane.scrollTo).not.toHaveBeenCalled();
   });
 
+  it("leaves the current edit alone if recovery actions finish loading later", async () => {
+    pane.innerHTML = `<div data-setting-scope="account:2"><input><div aria-busy="true" data-setting="account.sentCopies"><button>Repair</button></div></div>`;
+    const button = pane.querySelector("button")!;
+    button.getClientRects = () => [new DOMRect()] as unknown as DOMRectList;
+    openFound(target({ id: "account.sentCopies", tab: "accounts", scope: { kind: "account", id: 2 } }));
+    const name = pane.querySelector("input")!;
+    name.focus();
+    button.parentElement!.removeAttribute("aria-busy");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(document.activeElement).toBe(name);
+    expect(pane.querySelector("[data-found]")).toBeNull();
+  });
+
   it("stands down when the person goes to another section before the setting came", async () => {
     pane.innerHTML = `<div data-setting="general.language"></div>`;
     pane.scrollTop = 0;

@@ -120,7 +120,12 @@ function seek(target: FindTarget, account: number | null) {
   const style = target.tab === "ai" && target.page === "style";
   const leftApp = useApp.subscribe((s) => (s.settingsTab !== target.tab || s.settingsAccount !== account || s.dialog !== "settings") && cancel?.());
   const leftPage = useAiDraftUi.subscribe((s) => target.tab === "ai" && s.stylePage !== style && cancel?.());
+  // An explicit choice inside the pane takes precedence over a result still loading.
+  const root = pane();
+  const abandon = () => cancel?.();
   const stop = () => {
+    root?.removeEventListener("focusin", abandon);
+    root?.removeEventListener("pointerdown", abandon);
     observer.disconnect();
     clearTimeout(timer);
     leftApp();
@@ -130,7 +135,8 @@ function seek(target: FindTarget, account: number | null) {
     done = true;
     stop();
   };
-  const root = pane();
+  root?.addEventListener("focusin", abandon);
+  root?.addEventListener("pointerdown", abandon);
   // a loading group's aria-busy going is a change too
   if (root) observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy"] });
   look();

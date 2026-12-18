@@ -27,11 +27,11 @@ export function DaysField({
   memory?: FieldEdit<number | null>;
 }) {
   const errorId = `${a11y.id}-days-error`;
-  const { value: draft, error, change, commit: save } = useFieldEdit(value, onSave, memory);
+  const { value: draft, editing, error, unparsed, change, commit: save } = useFieldEdit(value, onSave, memory);
   const commit = (days: number | string | null) => {
     if (allowEmpty && days === null) return save(null);
     const r = parseSyncWindow(days === null ? "" : String(days));
-    return "error" in r ? save(typeof days === "number" ? days : draft, r.error) : save(r.days);
+    return "error" in r ? save(typeof days === "string" ? draft : days, r.error, typeof days === "string" ? days : undefined) : save(r.days);
   };
   return (
     <span className="flex flex-col items-end gap-1">
@@ -49,11 +49,17 @@ export function DaysField({
           placeholder={placeholder}
           aria-invalid={error ? true : undefined}
           aria-describedby={[a11y["aria-describedby"], error ? errorId : null].filter(Boolean).join(" ") || undefined}
-          onValueChange={change}
-          onValueCommitted={(days) => void commit(days)}
+          onValueChange={(next, details) => {
+            // Base UI holds typed digits until blur, even after another window changes a pristine field.
+            if (editing || details.reason !== "input-blur") change(next);
+          }}
+          onValueCommitted={(days, details) => {
+            if (editing || details.reason !== "input-blur" || days === draft) void commit(days);
+          }}
           // Enter saves too, read as leaving the field reads it (the locale's rules), the field keeping focus
           commitOnEnter
           // text that isn't a number at all: it stays, with the same reason
+          initialUnparsed={unparsed}
           onUnparsed={(text) => void commit(text)}
         />
         {t("settings.days")}

@@ -45,8 +45,13 @@ test("Gmail Send As keeps the selected address and its signature through save an
     await expect(refresh).toHaveAccessibleDescription(/Couldn’t refresh addresses from Gmail/);
     const handlers = (server.backend.server as unknown as { handlers: Record<string, (...a: unknown[]) => unknown> }).handlers;
     const original = handlers["accounts.refreshSendAs"]!;
-    handlers["accounts.refreshSendAs"] = () => ({});
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    handlers["accounts.refreshSendAs"] = async () => { await gate; return {}; };
     await refresh.click();
+    await expect(refresh).toBeDisabled();
+    release();
+    await expect(refresh).toBeEnabled();
     await expect(page.getByTestId("send-as-refresh-error")).toHaveCount(0);
     await expect(refresh).not.toHaveAccessibleDescription(/Couldn’t refresh/);
     handlers["accounts.refreshSendAs"] = original;

@@ -297,8 +297,11 @@ for (const language of ["en", "es"] as const) {
       const settings = page.getByTestId("settings-dialog");
       const item = page.locator(`[data-testid="settings-account"][data-account-id="${imap.id}"]`);
       await item.getByTestId("account-toggle").click();
+      await expect(page.getByTestId("accounts-back")).toHaveAccessibleName(t("settings.tab.accounts"));
+      await expect(page.getByTestId("settings-title")).toContainText(imap.email);
+      await expect(item.getByTestId("account-part-identity")).toHaveAccessibleName(t("account.part.identity"));
       const shots = process.env.ACCOUNT_ERROR_SHOTS;
-      if (shots) await page.screenshot({ path: join(shots, `controls-${language}-status-error.png`) });
+      if (shots) await settings.screenshot({ path: join(shots, `controls-${language}-identity.png`) });
       expect(await settings.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       const status = item.getByText(t("account.status.error", { error: detail }), { exact: true });
       await expect(status).toHaveCount(1);
