@@ -27,3 +27,9 @@ The original build never focused a title on a stationary press. The first revisi
 ## Verification
 
 All 53 Calendar browser checks passed across six designs. Lint, web type checking and 104 targeted unit tests passed. Inspected light and dark screenshots of the 10:15–10:30 draft and preview. The broader Calendar rating gate on 9c70234fd recorded 313 scores below 9 and five missing Claude reports due to the weekly quota.
+
+## Follow-up during plan 494
+
+Two full Calendar runs opened a 10:15–10:30 draft after the document reported lost capture. The existing test advances the clock immediately after the interruption. React can defer cleanup of the previous gesture until after the deadline. Clear the existing timeout in the cancellation handler too, keeping the same cleanup on render and unmount. Verify repeated capture loss in the browser test and rerun the Calendar suite.
+
+The capture-loss check passed nine repeated runs with immediate cancellation. Code review found no further issues.
