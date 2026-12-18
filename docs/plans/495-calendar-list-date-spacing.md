@@ -1,0 +1,17 @@
+# 495. Space below List dates
+
+## Request
+
+> the first item in this list needs a bit more margin top to the divider
+
+## Design
+
+Plan 494 separated adjacent event highlights. List still starts each day’s first event flush against the date divider. Reserve 4 px after the 40 px date heading in the virtualizer, keeping the painted heading at 40 px. Include the space in scroll padding for keyboard focus. Keep the event height and one-pixel separation, sticky headings, and the Day side list unchanged.
+
+## Checks and cost
+
+Measure the first row below multiple dates in the existing List browser flow and check sticky headings and scroll restoration. Inspect light and dark captures. No additional DOM nodes, runtime measurements or work per scroll.
+
+## Revisions after the Codex review
+
+Keep the sticky wrapper sized to the whole group. Measure two headings before scrolling, check focus clearance in both views and verify Day keeps its original spacing. Exercise the List editor placement cases at the new offsets.

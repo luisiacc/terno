@@ -56,10 +56,11 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
     return indexes;
   }, [rows]);
   const eventHeight = besideDay ? 52 : EVENT_PX;
+  const headingSpace = DAY_PX + (besideDay ? 0 : 4);
   const virtual = useVirtualizer({
     initialOffset: !besideDay && listPosition.key === key ? listPosition.offset : 0,
     count: rows.length, getScrollElement: () => scroller.current, rangeExtractor,
-    estimateSize: (i) => rows[i]!.kind === "day" ? DAY_PX : eventHeight, overscan: 8,
+    estimateSize: (i) => rows[i]!.kind === "day" ? headingSpace : eventHeight, overscan: 8,
   });
   // On a view change the first frame can still have only a day's events. Wait for the full range.
   useLayoutEffect(() => {
@@ -88,14 +89,14 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
     );
   }
   return (
-    <div ref={scroller} style={{ scrollPaddingTop: DAY_PX }} className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
+    <div ref={scroller} style={{ scrollPaddingTop: headingSpace }} className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
       <ul className="relative w-full max-w-5xl" style={{ height: virtual.getTotalSize() }}>
         {virtual.getVirtualItems().map((v) => {
           const row = rows[v.index]!;
           if (row.kind === "day")
             return (
               <li key={`d${row.day}`} className="pointer-events-none absolute inset-x-0 z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
-                <h3 className="pointer-events-auto sticky top-0 flex items-end gap-2 border-b border-hairline bg-background px-6 pb-1.5 text-sm" style={{ height: v.size }} data-testid="calendar-agenda-day">
+                <h3 className="pointer-events-auto sticky top-0 flex items-end gap-2 border-b border-hairline bg-background px-6 pb-1.5 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
                   {besideDay ? (
                     <>
                       <span className="font-medium">{t("calendar.dayList")}</span>
