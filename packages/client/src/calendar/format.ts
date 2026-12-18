@@ -1,7 +1,8 @@
 // Plan 475: the Calendar's words for times and days, on both clients, in the app's language (12-hour in English, 24 in Spanish,
 // as the rest of the app). Formatters are made once per language.
 
-import { categoryColor, type CalendarEventDraft, type CalendarInfo, type CalendarInstance, type CategoryColor, type Account } from "@terno/core";
+import { categoryColor, type CalendarEventDraft, type CalendarInfo, type CalendarInstance, type Account } from "@terno/core";
+import { calendarColorName, type CalendarColor } from "./colors";
 import { instantOfTime } from "@terno/calendar/zoned";
 import { dayOf, lastDayOf, partsOf } from "./draft";
 import { dateDay, dayDate, wallOf, type CalendarView } from "./view";
@@ -84,9 +85,9 @@ export function eventWhen({ start, end, allDay }: Pick<CalendarEventDraft, "star
 }
 
 /** A calendar's color: its own, else its account's, else slate. */
-export function calendarColor(c: CalendarInfo | undefined, accounts: readonly Account[]): CategoryColor {
+export function calendarColor(c: CalendarInfo | undefined, accounts: readonly Account[]): CalendarColor {
   if (!c) return "slate";
-  if (c.color) return categoryColor(c.color);
+  if (c.color) return calendarColorName(c.color);
   const account = accounts.find((a) => a.id === c.accountId);
   return account ? categoryColor(account.color) : "cyan";
 }

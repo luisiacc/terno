@@ -7,7 +7,7 @@ import type { Account, CalendarInfo, CalendarInstance, CalendarTime } from "@ter
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { categoryEdge, categoryInk, categorySoft } from "@terno/ui/components/category-dot";
+import { calendarPaint, calendarTint } from "./calendar-colors";
 import { cn } from "@terno/ui/lib/utils";
 import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -225,8 +225,8 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                   {...eventMenuProps(b.instance)}
                   title={instanceLabel(b.instance)}
                   onClick={(e) => void openInstance(b.instance, { keyboard: e.detail === 0 })}
-                  className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", categorySoft(color(b.instance)), categoryEdge(color(b.instance)), isSelected(selected, b.instance) && "border px-1.25")}
-                  style={{ left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
+                  className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", calendarTint, isSelected(selected, b.instance) && "border px-1.25")}
+                  style={{ ...calendarPaint(color(b.instance)), left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
                 >
                   <span className="sr-only">{instanceLabel(b.instance)}</span>
                   <span aria-hidden>{b.instance.title || t("calendar.untitled")}</span>
@@ -328,18 +328,18 @@ function Block({ item, wide, color, selected, dragging, ghost, resizing, writabl
         item.extraHit && !ghost ? "before:absolute before:inset-x-0 before:-inset-y-1.25" : "overflow-hidden",
         short ? "justify-center py-0" : "py-px",
         outlined || selected || dragging ? (narrow ? "border px-0.5" : "border px-1.25") : (narrow ? "px-0.75" : "px-1.5"),
-        categoryEdge(color),
+        "border-(color:--calendar-color)",
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
-        outlined ? "border-dashed" : categoryInk(color),
+        outlined ? "border-dashed" : "text-(color:--calendar-ink)",
         selected && "ring-1 ring-current",
         i.myAnswer === "declined" && "line-through",
         dragging && "border-dashed bg-transparent text-muted-foreground",
         ghost && "pointer-events-none z-20 shadow-menu",
         writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
       )}
-      style={{ top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
+      style={{ ...calendarPaint(color), top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
-      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit]", categorySoft(color))} />}
+      {!outlined && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-(--calendar-color)/15" />}
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>

@@ -6,7 +6,7 @@ import { useClient } from "../../client-context";
 import { useBoot, useChangeSettings } from "../../lib/boot";
 import { providerName } from "../../lib/calendar";
 import { useRpc } from "../../lib/use-rpc";
-import { markOf, usePalette } from "../../theme";
+import { calendarMark, usePalette } from "../../theme";
 import { Row, Section } from "../../ui/grouped";
 import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
@@ -49,7 +49,7 @@ export default function CalendarSettings() {
                   first={i === 0}
                   label={c.name}
                   name={t("settings.calendar.show", { name: c.name })}
-                  lead={<View style={[styles.dot, { backgroundColor: markOf(p, calendarColor(c, boot.accounts)) }]} />}
+                  lead={<View style={[styles.dot, { backgroundColor: calendarMark(p, calendarColor(c, boot.accounts)) }]} />}
                   lines={under ? [{ text: under }] : []}
                   accessory={{ kind: "switch", on: c.visible, onChange: (visible) => show(c.id, visible) }}
                 />

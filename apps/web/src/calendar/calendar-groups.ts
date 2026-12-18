@@ -1,4 +1,5 @@
 // Plan 484. Resolve siblings before visibility or destination filters so that hiding a calendar never recolors another.
+import { extraColor } from "@terno/client/calendar/colors";
 import { t } from "@terno/i18n";
 import { CATEGORY_COLORS, categoryColor, nextColor, type Account, type CalendarInfo } from "@terno/core";
 
@@ -25,7 +26,7 @@ export function presentCalendars(calendars: readonly CalendarInfo[], accounts: r
     siblings.set(c.accountId, (siblings.get(c.accountId) ?? 0) + 1);
     if (c.accountId === null) continue;
     const taken = colors.get(c.accountId) ?? new Set<string>();
-    if (c.primary || c.color) taken.add(categoryColor(c.color ?? owners.get(c.accountId)?.color));
+    if ((c.primary || c.color) && !(c.color && extraColor(c.color))) taken.add(categoryColor(c.color ?? owners.get(c.accountId)?.color));
     colors.set(c.accountId, taken);
   }
   const labels = new Map<number | null, Map<string, number>>();
@@ -40,7 +41,7 @@ export function presentCalendars(calendars: readonly CalendarInfo[], accounts: r
     const taken = colors.get(owner.id)!;
     if (taken.size === CATEGORY_COLORS.length) taken.clear();
     const color = c.color || (c.primary ? owner.color : nextColor([...taken]));
-    taken.add(color);
+    if (!extraColor(color)) taken.add(color);
     const label = c.primary && c.name === accountName && rowName === base ? accountName : `${rowName} · ${accountName}`;
     return { ...c, accountName, color, rowName, label };
   });

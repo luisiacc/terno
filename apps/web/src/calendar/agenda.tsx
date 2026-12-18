@@ -6,7 +6,7 @@ import { addDays, dayStart, onDay } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
-import { CategoryDot } from "@terno/ui/components/category-dot";
+import { CalendarDot } from "~/calendar/calendar-colors";
 import { cn } from "@terno/ui/lib/utils";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
@@ -14,7 +14,7 @@ import { eventMenuProps } from "./event-menu";
 import { calendarColor, dayLong, instanceLabel, spanText } from "@terno/client/calendar/format";
 import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
-import { client } from "~/rpc/connection";
+import { setCalendarVisibility } from "./calendar-preferences";
 import { listPosition, openInstance, useCalendar } from "./state";
 
 type Row = { kind: "day"; day: number; count: number } | { kind: "event"; day: number; heading: number; instance: CalendarInstance };
@@ -86,7 +86,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground" data-testid="calendar-agenda-empty">
         {hidden ? t("calendar.list.hidden") : (empty ?? t("calendar.list.empty"))}
         {hidden && (
-          <Button size="sm" variant="outline" onClick={() => void Promise.all(calendars.map((c) => client.call("calendar.updateCalendar", { id: c.id, visible: true })))} data-testid="calendar-show-all">
+          <Button size="sm" variant="outline" onClick={() => setCalendarVisibility(calendars, null)} data-testid="calendar-show-all">
             {t("calendar.showAll")}
           </Button>
         )}
@@ -133,7 +133,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
                 {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>}
-                <CategoryDot color={calendarColor(byId.get(i.calendarId), accounts)} />
+                <CalendarDot color={calendarColor(byId.get(i.calendarId), accounts)} />
                 <span aria-hidden className={cn("min-w-0 flex-1", besideDay ? "flex flex-col" : "grid items-baseline gap-3", !besideDay && i.location && "grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}>
                   <span className={cn("min-w-0 shrink truncate", over ? "font-medium" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>
                   {besideDay ? (
