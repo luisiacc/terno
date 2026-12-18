@@ -750,6 +750,9 @@ function movedPromise(p: { dueAt?: number; dated?: boolean; timed?: boolean; par
   return { dueAt: due.dueAt, timed: false, brokenDueAt: broken };
 }
 
+/** A reply's subject ("Re:", "RV: Re:", "AW:", "R:"); a forward's alone isn't one. */
+const REPLY_SUBJECT = /^\s*(?:(?:fwd?|rv|wg|tr|reenv)(?:\[\d+\])?\s*:\s*)*(?:re|aw|sv|r)(?:\[\d+\])?\s*:/iu;
+
 /**
  * §3's local checks, before anything's stored: the quote is the mail's (its text or subject), the kind is one of ours, a
  * day parses and is worth keeping (`datedTiming`), at most `DATED_ITEMS_MAX`, one per kind, day and time; an ask only from
@@ -975,7 +978,28 @@ export function checkDates(result: { items: readonly (Omit<DatedResult["items"][
     const span = quoteSpan(i.quote, i.due, input.subject, sentences, input.arrivedAt);
     return span ? { ...i, quote: span } : i;
   };
-  const candidates = [...answered, ...items].filter((i) => !promised.has(i)).map(spanned).filter((i) => !refused(i)).map((i) => (i.kind === "respond" && input.sender?.person && (offerOnly(`${i.quote}\n${contextOf(i.quote, sentences)}`, contextOf(i.quote, paragraphs)) || wishOnly(contextOf(i.quote, sentences), i.due, input.arrivedAt)) ? { ...i, kind: "ask", due: null, time: null } : i)).map((i) => {
+  const allowed = [...answered, ...items].filter((i) => !promised.has(i)).map(spanned).filter((i) => !refused(i));
+  /**
+   * Plan 496 (the owner's sponsor): a reply's subject was written before it, so a person's undated request quoted from that
+   * alone ("invitación a colaborar como patrocinador") is the conversation's old one, never what this message asks ("¿Qué te
+   * parece?", of a meeting's time), and no answer to the real question would settle it. It's the question this message does
+   * ask, naming only whom it answers, unless another request is read from its words; with none found, no item.
+   */
+  const body = norm(input.text);
+  const isRequest = (i: { kind: string }) => i.kind === "ask" || i.kind === "respond";
+  const old = new Set(REPLY_SUBJECT.test(input.subject) && input.sender?.person ? allowed.filter((i) => isRequest(i) && !i.due && quoted(i.quote) && !body.includes(norm(i.quote))) : []);
+  const own = allowed.filter((i) => !old.has(i));
+  // (Codex code review, round 2: a question before any other asking, "Let me know if you have any questions" closing the mail)
+  const asking = old.size && !own.some(isRequest) ? sentences.map((x) => x.said).filter((said) => asksDirectly(said) && !courtesyOnly(said) && !refused({ kind: "ask", text: "", quote: said })) : [];
+  const question = asking.findLast((said) => /[?¿]/u.test(said)) ?? asking.at(-1);
+  // whom it answers: cut from its words, or all they say already ("Answer Bruno")
+  const whom = (text: string): string | null => {
+    const cut = whomOnly(text);
+    const names = new Set([...nameWords(input.from ?? ""), "to", "al"]);
+    return cut !== text || (REPLY_TO.test(norm(text)) && nameWords(text).slice(1).every((w) => names.has(w))) ? cut : null;
+  };
+  const reread = question === undefined ? [] : [...old].flatMap((i) => (whom(i.text) === null ? [] : [{ ...i, text: whom(i.text)!, quote: question }])).slice(0, 1);
+  const candidates = [...own, ...reread].map((i) => (i.kind === "respond" && input.sender?.person && (offerOnly(`${i.quote}\n${contextOf(i.quote, sentences)}`, contextOf(i.quote, paragraphs)) || wishOnly(contextOf(i.quote, sentences), i.due, input.arrivedAt)) ? { ...i, kind: "ask", due: null, time: null } : i)).map((i) => {
     // the claims ledger's third batch: an undated ask for more time carries the day of the deadline it's about (checked as an
     // ask, then the request with that day)
     const due = i.kind === "ask" && !i.due && input.sender?.person ? dueAskedAbout(i, paragraphs, input.arrivedAt) : null;
@@ -1041,7 +1065,8 @@ export function checkDates(result: { items: readonly (Omit<DatedResult["items"][
     const at = sentencesWith(quote, sentences);
     return at.length > 0 && at.every(proposed);
   };
-  let asked = false;
+  // (plan 496) one read off an old subject and left out still says something's asked: never "nothing asked"
+  let asked = old.size > 0;
   const code = findCode(input.subject, input.text);
   // plan 210 (iteration 4, revision 11): "Reply C to confirm" is an ask that waits on the reader from its mail's day and ends
   // with the event it confirms (this mail's one event), whatever day the model gave it (v13 dated it on the mail's own day,

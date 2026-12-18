@@ -478,6 +478,39 @@ describe("plan 470: an answered request leaves as the reply is sent", () => {
     return { ...t, asked, req: req!, release, shown, told: () => told };
   }
 
+  it("plan 496: a reply's request read off its old subject: shown as the question it asks, beside the meeting it names, and your answer ends it", async () => {
+    const t = await setup();
+    const subject = "Re: Congress: invitation to take part as a sponsor";
+    const first = await t.ingest({ from: me, to: [school], isSent: true, inInbox: false, gmailLabels: ["SENT"], subject, bodyText: "It would have to be in the afternoon." });
+    await t.followupsDone();
+    const sponsor = { kind: "ask", text: "Answer Ms. Greer about sponsoring the congress", quote: "invitation to take part as a sponsor", due: null, time: null };
+    t.model.dated = () => dated([{ kind: "event", text: "Meeting with Ms. Greer", quote: "I set the meeting for Wednesday at 2:00 PM", due: "2026-11-11", time: "14:00" }, sponsor]);
+    const theirs = await t.ingest({ from: school, to: [me], isSent: false, inInbox: true, subject, inReplyTo: first.rfc, references: [first.rfc], bodyText: "Perfect. I set the meeting for Wednesday at 2:00 PM.\n\nWhat do you think?" });
+    await t.datedDone();
+    expect((await t.rows()).map((r) => r.why.text)).toContain("Answer Ms. Greer");
+    expect((await t.rows()).map((r) => r.why.text).join()).not.toMatch(/sponsor/u);
+    t.model.sent = () => sent({ answers: [{ label: "q1", verdict: "fulfilled", evidence: "that time works" }] });
+    await t.reply(theirs, "Yes, that time works. See you there.", { subject });
+    await t.followupsDone();
+    expect((await t.rows()).filter((r) => r.section !== "history").map((r) => r.why.text)).not.toContain("Answer Ms. Greer");
+    expect((await t.backend.store.dated.ofThread(theirs.thread)).filter((r) => r.kind === "ask")).toEqual([]);
+  });
+
+  it("plan 496: with no question found in it, the conversation just waits on you, and your answer ends it whatever its reading says", async () => {
+    const t = await setup();
+    const subject = "Re: Congress: invitation to take part as a sponsor";
+    const first = await t.ingest({ from: me, to: [school], isSent: true, inInbox: false, gmailLabels: ["SENT"], subject, bodyText: "It would have to be in the afternoon." });
+    await t.followupsDone();
+    t.model.dated = () => dated([{ kind: "ask", text: "Answer Ms. Greer about sponsoring the congress", quote: "invitation to take part as a sponsor", due: null, time: null }]);
+    const theirs = await t.ingest({ from: school, to: [me], isSent: false, inInbox: true, subject, inReplyTo: first.rfc, references: [first.rfc], bodyText: "Perfect, the afternoon then. I await your word." });
+    await t.datedDone();
+    expect((await t.rows()).map((r) => r.id)).toEqual([expect.stringMatching(/^waiting:/u)]);
+    await t.reply(theirs, "Yes, that works. See you there.", { subject });
+    await t.followupsDone();
+    expect(await t.rows()).toEqual([]);
+    expect((await t.client.call("counts.get", {})).today ?? 0).toBe(0);
+  });
+
   it("plan 488: a bill alone needs no sent-queue lookup even with a reply pending elsewhere", async () => {
     const t = await setup();
     t.model.dated = () => dated([{ kind: "pay", text: "Pay the electricity bill", quote: "Amount due $96.40 by November 20", due: "2026-11-20", time: null }]);

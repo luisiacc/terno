@@ -641,6 +641,36 @@ describe("plan 210 (iteration 3)", () => {
         expect(checkDates({ items: [ask("Answer Sergio", quote)], settled: [] }, person(text)).rows, text).toHaveLength(1);
       }
     });
+    it("plan 496: an undated request quoted from a reply's old subject alone is the question this message asks, naming only whom; with none, no item, yet something asked", () => {
+      const text = "Hola, perfecto. Ya creé la reunión para el miércoles a las 2:00 p. m.\n\n¿Qué te parece?";
+      const topic = "invitación a colaborar como patrocinador";
+      const sponsor = ask("Answer Bruno about sponsoring the congress", topic);
+      const mail = (subject: string, over = text) => ({ ...person(over), subject });
+      const read = (items: ReturnType<typeof ask>[], at: ReturnType<typeof mail>) => checkDates({ items, settled: [] }, at);
+      for (const subject of [`Re: Congreso Andino: ${topic}`, `RV: Re: ${topic}`, `AW: ${topic}`, `R: ${topic}`]) {
+        expect(read([sponsor], mail(subject)).rows, subject).toMatchObject([{ kind: "ask", text: "Answer Bruno", quote: "¿Qué te parece?" }]);
+      }
+      expect(read([{ ...sponsor, text: "Responder a Bruno sobre patrocinar el congreso" }], mail(`Re: ${topic}`)).rows).toMatchObject([{ text: "Responder a Bruno" }]);
+      // already only whom (Codex code review, round 2); never whom with the old topic; a closing courtesy isn't the question
+      const from = { ...mail(`Re: ${topic}`), from: "Bruno Salas" };
+      expect(read([{ ...sponsor, text: "Answer Bruno Salas" }], from).rows).toMatchObject([{ text: "Answer Bruno Salas", quote: "¿Qué te parece?" }]);
+      expect(read([{ ...sponsor, text: "Answer Bruno's sponsorship invitation" }], from)).toMatchObject({ rows: [], asked: true });
+      const closing = "Does Wednesday at 2:00 PM work for you?\n\nLet me know if you have any questions.";
+      expect(read([sponsor], mail(`Re: ${topic}`, closing)).rows).toMatchObject([{ text: "Answer Bruno", quote: "Does Wednesday at 2:00 PM work for you?" }]);
+      // nothing asked in its words, or words that name no one to answer: no item, and never "nothing asked"
+      expect(read([sponsor], mail(`Re: ${topic}`, "Hola, perfecto. Quedo atento."))).toMatchObject({ rows: [], asked: true });
+      expect(read([{ ...sponsor, text: "Sponsor the congress" }], mail(`Re: ${topic}`))).toMatchObject({ rows: [], asked: true });
+      // beside the real question, that one alone
+      const real = ask("Answer Bruno about Wednesday at 2:00 PM", "¿Qué te parece?");
+      expect(read([sponsor, real], mail(`Re: ${topic}`)).rows.map((r) => r.text)).toEqual([real.text]);
+      // asked in its own words, or by the subject its sender wrote for this mail: as it was
+      const again = `Retomo la ${topic}: ¿te interesa?`;
+      expect(read([{ ...sponsor, quote: again }], mail(`Re: ${topic}`, again)).rows).toMatchObject([{ text: sponsor.text }]);
+      const can = ask("Send Bruno the deck", "Can you send me the deck?");
+      for (const subject of ["Can you send me the deck?", "Fwd: Can you send me the deck?"]) expect(read([can], mail(subject, "Thanks!")).rows, subject).toMatchObject([{ text: can.text }]);
+      // a question put to another of its recipients is still theirs
+      expect(read([sponsor], { ...mail(`Re: ${topic}`, "Perfecto.\n\nOren, ¿qué te parece?"), others: ["Oren Katz"] }).rows).toEqual([]);
+    });
     it("the second morning (María's d08): a person's good wishes for something of the reader's are no event (en, es); one that gives its time is", () => {
       const thanks = "YOU'RE THE BEST. Ok so with Rob's parents that's 14. Turkey is ordered.\n\nMom almost cried about the arroz lol.\n\nGood luck at the game this morning, tell Sofia her tía says score one for me!\n\nE";
       const mail = (text: string) => ({ ...person(text), arrivedAt: at(2026, 11, 14, 7, 52), now: at(2026, 11, 14, 7, 52) });
