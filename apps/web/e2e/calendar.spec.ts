@@ -518,6 +518,12 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await expect(menu.getByText("Mostrar solo este calendario")).toBeVisible();
   await expect(menu.getByRole("menuitemradio", { name: "Cobalto" })).toBeVisible();
   await shot(page, "calendar-row-menu-es");
+  await page.keyboard.press("End");
+  await expect(menu.getByRole("menuitemradio", { name: "Pizarra" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitemradio", { name: "Orquídea" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(menu.getByRole("menuitemradio", { name: "Azul cielo" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(checkbox).toBeFocused();
   await page.getByTestId("calendar-open-ask").click();
@@ -1858,6 +1864,25 @@ test.describe("Google Calendar demo", () => {
     await expect(list).toHaveJSProperty("scrollTop", 870);
     await page.getByTestId("calendar-today").click();
     await expect(list).toHaveJSProperty("scrollTop", 0);
+    await scenario("changing a Space's membership closes the menu even if its target remains", async () => {
+      const dev = { clientId: "setup", origin: "dev" as const };
+      const rpc = server.backend.server;
+      const ids = (await server.backend.store.accounts.list()).map((a) => a.id);
+      const { space } = await rpc.invoke("spaces.edit", { edit: { kind: "create", name: "Studio", accounts: ids } }, dev);
+      await rpc.invoke("settings.update", { useSpaces: true }, dev);
+      await page.keyboard.press("Meta+1");
+      await fresh(page);
+      await page.getByTestId(`space-square-${space!.id}`).click();
+      await page.keyboard.press("Meta+2");
+      await team.click({ button: "right" });
+      const menu = page.getByTestId("calendar-row-menu");
+      await expect(menu.getByRole("menuitemradio", { name: "Cobalt", checked: true })).toBeVisible();
+      const owner = (await server.backend.store.calendar.calendars()).find((c) => c.name === "Team calendar")!.accountId!;
+      await rpc.invoke("spaces.edit", { edit: { kind: "accounts", id: space!.id, accounts: [owner] } }, dev);
+      await expect(menu).toHaveCount(0);
+      await expect(sidebar.getByRole("checkbox")).toHaveCount(3);
+      await expect(team).toBeVisible();
+    });
   });
 
   test("same-named destinations stay distinct and a long selected name fits beside the chevron", async ({ app: page, server }) => {

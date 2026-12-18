@@ -1,9 +1,10 @@
+import { CALENDAR_COLORS } from "@terno/client/calendar/colors";
 import { contrast } from "@terno/core/color";
 import { expect, it, vi } from "vitest";
 import { falloff, FLAT_BAR_FADE } from "./light-falloff";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, useColorScheme: () => "light" }));
-const { fields, onField, palettes } = await import("./theme");
+const { fields, onField, calendarMark, palettes } = await import("./theme");
 
 it("plan 428: a search's mark holds the ink at AA, and the row's own tones stay apart from it, in both modes", () => {
   for (const p of Object.values(palettes)) {
@@ -94,5 +95,11 @@ it("plan 530: on the field only what lets the light through differs from the pla
     // what covers something, or floats over the page, is never see-through
     for (const p of [plain, lit]) for (const k of ["ground", "plate", "pressed", "card", "mark", "pill"] as const) expect(p[k]).toMatch(/^#[0-9a-f]{6}$/);
     expect([plain.field, plain.ground, lit.bg, lit.ground]).toEqual([null, plain.bg, "transparent", fields[scheme].base]);
+  }
+});
+
+it("keeps the 24 calendar colors distinct in each phone palette", () => {
+  for (const p of Object.values(palettes)) {
+    expect(new Set(CALENDAR_COLORS.map((color) => calendarMark(p, color))).size).toBe(24);
   }
 });
