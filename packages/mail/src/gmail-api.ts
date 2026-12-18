@@ -1557,7 +1557,7 @@ export function createGmailApiProvider(ctx: ProviderContext, options: GmailApiOp
         if (!topic || !/^projects\/[a-z0-9-]+\/topics\/terno-[a-zA-Z0-9_-]{43}$/.test(topic)) throw new Error("Invalid push topic");
         const result = await api<{ expiration?: string }>("/watch", {
           method: "POST", signal, preparationSignal: signal,
-          body: JSON.stringify({ topicName: topic, labelIds: ["INBOX"], labelFilterBehavior: "INCLUDE" }),
+          body: JSON.stringify({ topicName: topic, labelIds: ["INBOX"], labelFilterBehavior: "include" }),
         });
         const expires = Number(result.expiration);
         if (!Number.isSafeInteger(expires) || expires <= Date.now()) throw new Error("Invalid watch expiration");

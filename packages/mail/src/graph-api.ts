@@ -5,6 +5,8 @@
 // delta cursor (learn.microsoft.com/graph/delta-query-messages): a first sync lists the window newest first, then starts
 // the folder's delta; `@removed` only says a message left that folder. Bodies are `$value` MIME through the incoming
 // pool, as Gmail's are. Writes (flags, moves, folders, send) are stage 2b's, in graph-writes.ts.
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { CAT_OTHER, CAT_PERSONAL, FOLDER_NAME_MAX, FOLDERS_PER_ACCOUNT_MAX, MAX_INCOMING_MIME_BYTES, JOIN_HEADER, isJoinEnvelope, isValidEmail, type MessageCategory } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
@@ -1595,14 +1597,32 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
       async renew({ callback, route, subscription, signal }) {
         if (new URL(callback).protocol !== "https:" || !/^[A-Za-z0-9_-]{43}$/.test(route)) throw invalid();
         const expirationDateTime = new Date(Date.now() + 6 * 86400000).toISOString();
-        const create = () => api("/subscriptions", { method: "POST", signal, body: JSON.stringify({
-          resource: "/me/mailFolders('inbox')/messages", changeType: "created", clientState: route,
-          notificationUrl: callback, lifecycleNotificationUrl: callback, expirationDateTime,
-        }) });
+        // Graph redacts clientState from GET /subscriptions. Identify our callback without exposing it in URLs.
+        const notificationUrl = callback + "?watch=" + bytesToHex(sha256(new TextEncoder().encode(route)));
+        const resource = "/me/mailFolders('inbox')/messages";
+        const extend = (id: string) => api("/subscriptions/" + encodeURIComponent(id), { method: "PATCH", signal, body: JSON.stringify({ expirationDateTime }) });
+        const create = async () => {
+          try {
+            return await api("/subscriptions", { method: "POST", signal, body: JSON.stringify({
+              resource, changeType: "created", clientState: route, notificationUrl, lifecycleNotificationUrl: callback, expirationDateTime,
+            }) });
+          } catch (error) {
+            if (!(error instanceof GraphApiError && error.status === 409)) throw error;
+            // A successful POST whose reply or commit was lost. Never adopt another subscription.
+            const list = await api("/subscriptions", { signal });
+            if (isRecord(list) && Array.isArray(list.value)) {
+              for (const sub of list.value) {
+                if (isRecord(sub) && (sub.clientState == null || sub.clientState === route) && sub.notificationUrl === notificationUrl && sub.changeType === "created" &&
+                    sub.resource === resource && typeof sub.id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(sub.id)) return extend(sub.id);
+              }
+            }
+            throw error;
+          }
+        };
         let result: unknown;
         if (subscription) {
           try {
-            result = await api("/subscriptions/" + encodeURIComponent(subscription), { method: "PATCH", signal, body: JSON.stringify({ expirationDateTime }) });
+            result = await extend(subscription);
           } catch (error) {
             if (!(error instanceof GraphApiError && (error.status === 404 || error.status === 410))) throw error;
             result = await create();
@@ -1615,7 +1635,10 @@ export function createGraphApiProvider(ctx: ProviderContext, options: GraphApiOp
       },
       async remove(id, signal) {
         if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw invalid();
-        await api("/subscriptions/" + id, { method: "DELETE", signal, empty: true });
+        try { await api("/subscriptions/" + id, { method: "DELETE", signal, empty: true }); }
+        catch (error) {
+          if (!(error instanceof GraphApiError && (error.status === 404 || error.status === 410))) throw error;
+        }
       },
     },
 
