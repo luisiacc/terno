@@ -7,6 +7,7 @@ import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry, ProviderAuthError, ProviderError, type ProviderRegistry, type SendPayload } from "@terno/mail";
 import { afterEach, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { deferred } from "./test/imap-idle-fixture";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const stop of cleanup.splice(0)) await stop(); });
@@ -114,8 +115,8 @@ it.each(["revoked", "refused"])("returns a %s send to Drafts once and leaves Gma
 });
 
 it("cancels the pending test connection on window disconnect", async () => {
-  const { promise, resolve } = Promise.withResolvers<() => boolean>();
-  const hold = Promise.withResolvers<void>();
+  const { promise, resolve } = deferred<() => boolean>();
+  const hold = deferred<void>();
   const { backend, id } = await setup(undefined, async (config) => {
     resolve(config.senderLive!);
     await hold.promise;
@@ -144,8 +145,8 @@ async function queued(send: NonNullable<ProviderRegistry["smtp"]>, recipients = 
 }
 
 it("a shutdown pause during SMTP login releases the unsent attempt", async () => {
-  const entered = Promise.withResolvers<void>();
-  const hold = Promise.withResolvers<void>();
+  const entered = deferred<void>();
+  const hold = deferred<void>();
   const { backend, store, opId } = await queued(async (config) => {
     entered.resolve();
     await hold.promise;
@@ -229,4 +230,36 @@ it("never releases a send that was accepted before a recording failure", async (
 it("reports a test login refusal without the server transcript or password", async () => {
   const { start } = await setup(undefined, async () => { throw new ProviderAuthError(input.password); });
   await expect(start()).rejects.toMatchObject({ message: "The outgoing server rejected the login. Check the username and app password." });
+});
+
+it("removing the mailbox drops both its saved SMTP login and a pending test", async () => {
+  const { client, backend, id, confirm, tests } = await setup();
+  await confirm();
+  const { challenge } = await client.call("accounts.testSender", { ...input, id, requestId: crypto.randomUUID(), email: "other@brand.test" });
+  const code = /code is ([A-F0-9]{8})/.exec(tests.at(-1)!.text)![1]!;
+  expect((await backend.store.secrets.names()).some((s) => s.includes(":smtp_"))).toBe(true);
+  await client.call("accounts.remove", { id });
+  await expect(client.call("accounts.confirmSender", { id, challenge, code })).rejects.toThrow();
+  expect((await backend.store.secrets.names()).some((s) => s.includes(":smtp_"))).toBe(false);
+});
+
+it("revokes an in-flight sender before the body even if the same address is added again", async () => {
+  const started = deferred<() => boolean>(), hold = deferred<void>();
+  const { backend, client, id, store, opId, confirm } = await queued(async (config) => {
+    started.resolve(config.senderLive!);
+    await hold.promise;
+    if (!config.senderLive!()) throw new ProviderAuthError("revoked");
+    return { raw: new Uint8Array(), rejected: [] };
+  });
+  const running = backend.runWorker();
+  const live = await started.promise;
+  try {
+    const original = (await store.accounts.get(id))!.nativeSenders![0]!;
+    await client.call("accounts.removeSender", { id, senderId: original.id });
+    expect((await confirm()).id).not.toBe(original.id);
+    expect(live()).toBe(false);
+  } finally { hold.resolve(); }
+  await running;
+  expect((await store.ops.get(opId))?.state).toBe("failed");
+  expect(await store.drafts.list()).toMatchObject([{ body_text: "Keep me" }]);
 });

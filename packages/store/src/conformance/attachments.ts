@@ -106,6 +106,22 @@ export function defineAttachmentConformance(name: string, h: StoreHarness): void
       await expect(create(259200001)).resolves.toMatchObject({ size: 0 });
       await expect(store.attachments.info(a!, ref.assetId)).rejects.toThrow();
     });
+    it("keeps native SMTP Sent and its files separate from an incoming message with the same Message-ID", async () => {
+      const [a] = await fresh();
+      const sender = { email: "desk@brand.test", name: "Support", id: "bbccbbaa-1111-4111-8111-123456789abc" };
+      await store.accounts.changeSender(a!, { sender, sealed: new Uint8Array([42]) });
+      const ref = await upload(a!);
+      const queued = await store.compose.queueSend({ ...send(a!, [ref]), sendAs: "smtp:" + sender.id + ":" + sender.email });
+      const local = (await store.threads.get(queued.threadId))!.messages[0]!;
+      await store.ops.claimReady(0, 1);
+      await store.ops.complete(queued.opId, { sendAccepted: { warning: null } }, 1);
+      await ingest(store, [msg({ accountId: a!, providerMsgId: "incoming", rfcMessageId: local.rfcMessageId!, inInbox: true, isSent: false })], 2);
+      store = await h.reopen(store);
+      const messages = (await store.debug.snapshot()).messages;
+      expect(messages.find((m) => m.id === local.id)!.providerMsgId).toMatch(/^local:smtp:/);
+      expect(messages.find((m) => m.providerMsgId === "incoming")!.id).not.toBe(local.id);
+      expect(await store.attachments.read(a!, ref.assetId, 0)).toBe("AP+A");
+    });
     it("pins native SMTP independently of a matching Gmail alias and never retries an uncertain send", async () => {
       const [a] = await fresh();
       const accountId = a!;
