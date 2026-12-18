@@ -29,6 +29,7 @@ test.describe("connection pill", () => {
     // Settings says the same
     await page.getByTestId("open-settings").click();
     await page.getByTestId("tab-accounts").click();
+    await expect(page.getByTestId("smtp-add")).toHaveCount(0);
     await expect(page.locator(`[data-testid=settings-account][data-account-id="${account!.id}"]`)).toContainText(/Offline, retrying in (\d+ sec|1 min)/);
     await page.keyboard.press("Escape");
     // the network is back; the user doesn't wait for the minute

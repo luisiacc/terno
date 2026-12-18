@@ -237,21 +237,26 @@ export class SmtpSession {
       if (this.authAnswer === null && code) this.authAnswer = code;
       return this.fail(smtpError("Invalid login", "EAUTH", reply, command));
     };
+    const credential = (value: string) => {
+      if (this.options.senderLive && !this.options.senderLive())
+        throw this.fail(smtpError("Sender unavailable", "EAUTH", null, command));
+      return this.command(value, command);
+    };
     let reply: string;
     if (mechanism === "PLAIN") {
-      reply = await this.command(`AUTH PLAIN ${toBase64(utf8ToBytes(`\u0000${user}\u0000${password}`))}`, command);
+      reply = await credential(`AUTH PLAIN ${toBase64(utf8ToBytes(`\u0000${user}\u0000${password}`))}`);
     } else if (mechanism === "LOGIN") {
       reply = await this.command("AUTH LOGIN");
       if (!reply.startsWith("334")) throw refused(reply);
-      reply = await this.command(toBase64(utf8ToBytes(user)), command);
+      reply = await credential(toBase64(utf8ToBytes(user)));
       if (!reply.startsWith("334")) throw refused(reply);
-      reply = await this.command(toBase64(utf8ToBytes(password)), command);
+      reply = await credential(toBase64(utf8ToBytes(password)));
     } else {
       reply = await this.command("AUTH CRAM-MD5");
       const challenge = /^334 (.*)$/.exec(reply.trim());
       if (!challenge) throw refused(reply);
       const digest = bytesToHex(hmac(md5, utf8ToBytes(password), fromBase64(challenge[1]!.trim())));
-      reply = await this.command(toBase64(utf8ToBytes(`${user} ${digest}`)), command);
+      reply = await credential(toBase64(utf8ToBytes(`${user} ${digest}`)));
     }
     if (!reply.startsWith("235")) throw refused(reply);
     this.authAnswer = 235;

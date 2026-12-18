@@ -144,10 +144,6 @@ async function networkRegistry(net: TestNetwork): Promise<import("@terno/mail").
     new ProviderAuthError(ctx.account.kind === "imap" ? L("errors.imap.loginFailed", { detail: "Invalid credentials (Failure)" }) : L("errors.gmail.revoked"));
   return {
     ...demoRegistry,
-    smtp: (config, payload, hooks) => {
-      if (config.host !== "smtp.example.test" || config.password !== "synthetic-password") throw new Error("Unexpected test server");
-      return sendViaSmtp({ ...config, host: "127.0.0.1", port, secure: false, allowInsecure: true }, payload, hooks);
-    },
     create(ctx) {
       const demo = createDemoProvider(ctx, 5);
       return {

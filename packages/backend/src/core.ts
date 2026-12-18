@@ -1,6 +1,6 @@
 import { senderOf } from "@terno/store";
 import { isNativeRef } from "@terno/core";
-import { NativeSenders } from "./native-senders";
+import { NativeSenders, SenderPaused } from "./native-senders";
 import { AccountStatus, type StatusAuthority } from "./account-status";
 import { observeRefusals } from "./refusals";
 import { captureLocator, forwardOfTarget } from "@terno/store";
@@ -1135,6 +1135,7 @@ export class BackendCore {
       onDisconnect: (ctx) => {
         // plan 272: a renderer that went (closed, reloaded) leaves no read running and no bytes kept
         this.originals.dropClient(ctx.clientId);
+        this.nativeSenders.disconnected(ctx.clientId);
         this.aiService.disconnected(ctx.clientId);
         this.writing.disconnected(ctx.clientId);
         this.actions.disconnected(ctx.clientId);
@@ -2315,7 +2316,7 @@ export class BackendCore {
       if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
       senderOf(account, sendAs);
       if (isNativeRef(sendAs)) {
-        if (!this.options.providers.smtp) throw new RpcError("UNAVAILABLE", L("smtpSender.gone"));
+        if (!this.options.providers.smtp) throw new RpcError("BAD_REQUEST", L("smtpSender.gone"));
         return;
       }
     }
@@ -4524,6 +4525,10 @@ export class BackendCore {
       this.categorizer.apply(done.deltas);
       if (done.touched.length) this.notifyChanged(done.touched);
     } catch (caught) {
+      if (caught instanceof SenderPaused && !accepted) {
+        recovery.record = () => this.store.ops.release(op.id, this.now());
+        return recovery.record();
+      }
       if (!sending && !transportStarted && !this.current(life)) return this.parkClosedOp(op);
       const error = caught instanceof FlagObservationError ? new FlagConnectionError() : caught;
       // a message in Terno's words is kept as a catalog message (see opInfo)

@@ -672,6 +672,7 @@ const es = {
   "smtpSender.login": "Terno iniciará sesión en {host} y enviará un correo de prueba a {email}.",
   "smtpSender.implicit": "TLS",
   "smtpSender.starttls": "STARTTLS",
+  "smtpSender.auth": "El servidor de salida rechazó el inicio de sesión. Revisa el usuario y la contraseña de aplicación.",
   "account.sendAs": "Enviar como",
   "account.sendAs.hint": "Añade y verifica direcciones en Gmail. Elige aquí el remitente predeterminado y las firmas de este dispositivo.",
   "account.sendAs.refresh": "Actualizar direcciones",

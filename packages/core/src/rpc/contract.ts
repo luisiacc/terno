@@ -1578,7 +1578,7 @@ export const contract = {
    */
   "accounts.connectGmailToken": m<Account>()(z.object({ accessToken: z.string().min(1).max(4096), expiresIn: z.number().int().min(60).max(86_400), accountId: id.optional(), syncWindowDays: syncWindow.optional() }), { timeoutMs: 60_000 }),
   "accounts.testSender": m<{ challenge: string }>()(z.object({
-    id, email: address.shape.email, name: z.string().trim().max(200).regex(/^[^\p{Cc}\p{Cf}]*$/u),
+    id, requestId: z.string().uuid(), email: address.shape.email, name: z.string().trim().max(200).regex(/^[^\p{Cc}\p{Cf}]*$/u),
     host: z.string().trim().min(1).max(253).regex(/^[\w.-]+$/),
     port: imapServer.shape.port, secure: z.boolean(),
     user: z.string().trim().min(1).max(320).regex(/^[^\p{Cc}]+$/u), password: z.string().min(1).max(1000).regex(/^[^\0\r\n]+$/),

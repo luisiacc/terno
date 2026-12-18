@@ -153,7 +153,7 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
       forwardOf: await ref(d.forward_of_message_id),
       uiState: d.ui_state,
       updatedAt: d.updated_at,
-      sendAs: d.send_as && isNativeRef(d.send_as) ? "smtp:missing:" + senderEmail(d.send_as) : d.send_as ?? null,
+      sendAs: portableSender(d.send_as),
       signature: parseDraftSignature(d.signature_json ?? null),
     });
   }
@@ -406,9 +406,9 @@ async function draftKey(b: Backend, d: DraftInput | DraftRow, portableKeys?: unk
   const norm = (list: unknown) => (list as DraftAddress[]).map((a) => [a.name, a.email, a.auto === true]);
   const contextKey = (c: import("@terno/core/rpc").ReplyContext | null | undefined) => c ? [c.subject, c.sourceId, c.sourceAccountId] : null;
   if ("account_id" in d) {
-    return JSON.stringify([d.account_id, d.send_as?.toLowerCase() ?? null, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
+    return JSON.stringify([d.account_id, portableSender(d.send_as)?.toLowerCase() ?? null, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
   }
-  return JSON.stringify([d.accountId, d.sendAs?.toLowerCase() ?? null, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
+  return JSON.stringify([d.accountId, portableSender(d.sendAs)?.toLowerCase() ?? null, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
 }
 
 /**
@@ -604,4 +604,8 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
     settings,
     ...(aiLeftOut && { aiLeftOut }),
   };
+}
+
+function portableSender(ref: string | null | undefined) {
+  return ref && isNativeRef(ref) ? "smtp:missing:" + senderEmail(ref) : ref ?? null;
 }

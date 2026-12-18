@@ -681,6 +681,7 @@ const en = {
   "smtpSender.login": "Terno will sign in to {host} and send a test email to {email}.",
   "smtpSender.implicit": "TLS",
   "smtpSender.starttls": "STARTTLS",
+  "smtpSender.auth": "The outgoing server rejected the login. Check the username and app password.",
   "account.sendAs": "Send mail as",
   "account.sendAs.hint": "Add and verify addresses in Gmail. Choose the default sender and signatures for this device here.",
   "account.sendAs.refresh": "Refresh addresses",

@@ -1,3 +1,4 @@
+import { build } from "esbuild";
 import { parse } from "@babel/parser";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -177,4 +178,8 @@ it("the address code is ASCII outside comments, so it parses however its bundle 
     const code = readFileSync(join(ROOT, file), "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l));
     expect(code.filter((l) => /[^\t -~]/.test(l)), file).toEqual([]);
   }
+});
+
+it("the shared sending path bundles in a browser worker without a Node mail transport", async () => {
+  await build({ entryPoints: [join(ROOT, "packages/backend/src/native-senders.ts")], bundle: true, platform: "browser", write: false, logLevel: "silent" });
 });

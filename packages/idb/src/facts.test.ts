@@ -273,3 +273,16 @@ describe("plan 419: the newsletter fact's own backfill on IndexedDB (revision 7)
     await store.close();
   });
 });
+
+it("rebuilding facts does not grant a local SMTP sender permanent ownership", async () => {
+  const store = await IdbMailStore.open({ name: "facts-native-" + Date.now(), factory: indexedDB, platform, instantSearch: false });
+  try {
+    const { account } = await store.accounts.create({ kind: "gmail", email: "me@example.com", displayName: "Me", color: "brown", now: 0 });
+    const m = message(account.id, 1, { providerMsgId: "local:smtp:1@test", isSent: true, inInbox: false });
+    await store.sync.ingest([m], { applyFilters: false, now: NOW, classifier: null });
+    await store.debug.resetFacts();
+    while ((await store.facts.backfill({ limit: 100 })).more) { /* exhaust the rebuild */ }
+    const db = (store as unknown as { db: MemDb }).db;
+    expect(db.table("correspondents").get(m.from.email)?.own).not.toBe(1);
+  } finally { await store.close(); }
+});

@@ -15,7 +15,7 @@ export function SenderSetup({ account, describedBy }: { account: Account; descri
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger render={<Button variant="link-secondary" aria-describedby={describedBy} data-testid="smtp-add" />}>{t("smtpSender.add")}</DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" data-testid="smtp-setup">
-      <SenderForm account={account} close={() => setOpen(false)} />
+      {open && <SenderForm account={account} close={() => setOpen(false)} />}
     </DialogContent>
   </Dialog>;
 }
@@ -72,12 +72,9 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
         pending.current = "";
         if (alive.current) close();
       } else {
-        const result = await client.call("accounts.testSender", { id, name, email: address, user, host, password, port, secure });
-        if (!alive.current) {
-          await client.call("accounts.cancelSender", { id, challenge: result.challenge });
-          return;
-        }
-        pending.current = result.challenge;
+        pending.current = crypto.randomUUID();
+        const result = await client.call("accounts.testSender", { id, requestId: pending.current, name, email: address, user, host, password, port, secure });
+        if (!alive.current) return;
         setPassword("");
         setChallenge(result.challenge);
       }

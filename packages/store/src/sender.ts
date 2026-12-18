@@ -35,8 +35,7 @@ export function changeSenders(account: Account | null, change: { sender: NativeS
     return { revoked: nativeRef(removed), json: JSON.stringify(list.filter((s) => s.id !== change.remove)), key: senderSecret(account.id, change.remove) };
   }
   const { sender } = change;
-  if (list.length >= MAX_NATIVE_SENDERS || sameSender(account.email, sender.email) || list.some((s) => s.id === sender.id || sameSender(s.email, sender.email)))
-    throw new RpcError("BAD_REQUEST", L("smtpSender.duplicate"));
+  assertCanAddSender(account, sender);
   return { revoked: null, json: JSON.stringify([...list, sender]), key: senderSecret(account.id, sender.id) };
 }
 
@@ -45,4 +44,10 @@ export function deliveryOf(account: Account, sendAs?: string) {
   const sender = senderOf(account, sendAs);
   const route = sendAs && isNativeRef(sendAs) ? { smtpSender: sendAs } : {};
   return { ...sender, route, smtp: account.kind === "imap" || !!route.smtpSender };
+}
+
+export function assertCanAddSender(account: Account, sender: NativeSender) {
+  const list = account.nativeSenders ?? [];
+  if (list.length >= MAX_NATIVE_SENDERS || sameSender(account.email, sender.email) || list.some((s) => s.id === sender.id || sameSender(s.email, sender.email)))
+    throw new RpcError("BAD_REQUEST", L("smtpSender.duplicate"));
 }

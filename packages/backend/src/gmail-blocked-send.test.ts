@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bytesBase64 } from "@terno/core";
+import { bytesBase64, nativeRef } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
@@ -59,4 +59,12 @@ it("Undo Send's hold and a schedule are refused at once, not when their time com
   const draft = { draftId: 1, draftGeneration: "g", draftRevision: 1 };
   await expect(client.call("compose.hold", { ...message(gmail, [exe]), ...draft, holdSeconds: 10 })).rejects.toMatchObject({ message: "Gmail won’t send tool.msi: it doesn’t allow .msi files." });
   await expect(client.call("compose.schedule", { ...message(gmail, [exe]), ...draft, sendAt: Date.now() + 3_600_000 })).rejects.toMatchObject({ message: "Gmail won’t send tool.msi: it doesn’t allow .msi files." });
+});
+
+it("an existing native sender on a host without SMTP is a permanent scheduling error", async () => {
+  const { backend, client, gmail } = await setup();
+  const sender = { id: crypto.randomUUID(), name: "Desk", email: "desk@brand.test" };
+  await backend.store.accounts.changeSender(gmail, { sender, sealed: new Uint8Array([1]) });
+  const p = { ...message(gmail, []), sendAs: nativeRef(sender), draftId: 1, draftGeneration: "g", draftRevision: 1 };
+  await expect(client.call("compose.schedule", { ...p, sendAt: Date.now() + 3_600_000 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });

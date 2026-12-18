@@ -45,7 +45,7 @@ export function aliasDraft(r: DraftRow, text: string, html?: string) {
 /** Only a definitive pre-submission refusal returns a draft. A timeout may have sent the message. */
 export function refusedAliasDraft(payloadJson: string, error: string): DraftInput | null {
   const key = decodeText(error).i18n?.key;
-  if (key !== "errors.gmail.sendAs" && key !== "smtpSender.gone" && key !== "smtpSender.refused") return null;
+  if (key !== "errors.gmail.sendAs" && key !== "smtpSender.gone" && key !== "smtpSender.refused" && key !== "smtpSender.temporary") return null;
   const { aliasDraft: draft, text, html, attachments } = JSON.parse(payloadJson) as {
     aliasDraft?: ReturnType<typeof aliasDraft>;
     text: string;

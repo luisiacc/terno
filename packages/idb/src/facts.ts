@@ -527,7 +527,7 @@ export function backfillSlice(db: MemDb, queue: FactsQueue, recency: RecencyOrde
     const to = Math.min(max, state.after + n);
     for (let id = state.after + 1; id <= to; id++) {
       const m = messages.get(id);
-      if (!m || !m.is_sent || m.is_draft || m.is_spam) continue;
+      if (!m || !m.is_sent || m.is_draft || m.is_spam || String(m.provider_msg_id).startsWith("local:smtp:")) continue;
       const key = addressKey(m.from_email);
       if (key.includes("@")) upsert(db, key, "own");
       for (const json of [m.to_json, m.cc_json, m.bcc_json]) {

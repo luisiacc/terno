@@ -1,8 +1,8 @@
 import { nativeRef, sameSender, validSenderAddress, type NativeSender } from "@terno/core";
 import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { ProviderError, submitSmtp, type ProviderOp, type ProviderRegistry, type SendPayload } from "@terno/mail";
-import { changeSenders, senderSecret, type MailStore } from "@terno/store";
+import { ProviderAuthError, ProviderError, submitSmtp, type ProviderOp, type ProviderRegistry, type SendPayload } from "@terno/mail/portable";
+import { assertCanAddSender, senderSecret, type MailStore } from "@terno/store";
 import type { SecretAccess } from "./secret-access";
 
 type Input = ParsedParamsOf<"accounts.testSender">;
@@ -29,6 +29,8 @@ interface Host {
   now(): number;
 }
 
+export class SenderPaused extends Error {}
+
 const expired = () => new RpcError("BAD_REQUEST", L("smtpSender.expired"));
 const gone = () => new ProviderError(L("smtpSender.gone"), false);
 const credentials = ({ host, port, secure, user, password }: Input) => ({ host, port, secure, user, password });
@@ -52,22 +54,20 @@ export class NativeSenders {
     const { smtp, store } = this.host;
     if (!smtp) throw new RpcError("UNAVAILABLE", L("errors.imapNeedsDesktop"));
     const signal = this.host.signal(id);
-    const account = await store.accounts.get(id);
-    if (!account || signal.aborted || !validSenderAddress(email)) throw expired();
+    if (signal.aborted || !validSenderAddress(email)) throw expired();
     const sender = { email, name, id: crypto.randomUUID() };
-    changeSenders(account, { sender, sealed: new Uint8Array() });
     const now = this.host.now();
     while (this.recent.length && this.recent[0]! <= now - 60_000) this.recent.shift();
     if (this.recent.length >= 3 || this.pending.size >= 10) throw new RpcError("BAD_REQUEST", L("smtpSender.wait"));
     this.recent.push(now);
     this.pending.get(id)?.clear();
     const code = crypto.randomUUID().slice(0, 8).toUpperCase();
-    const challenge = crypto.randomUUID();
+    const challenge = input.requestId;
     const expires = now + 600_000;
     const clear = () => {
       clearTimeout(timer);
       signal.removeEventListener("abort", clear);
-      if (this.pending.get(id)?.challenge === challenge) this.pending.delete(id);
+      if (this.pending.get(id) === setup) this.pending.delete(id);
     };
     const timer = setTimeout(clear, expires - now);
     signal.addEventListener("abort", clear, { once: true });
@@ -75,6 +75,9 @@ export class NativeSenders {
     this.pending.set(id, setup);
     const senderLive = () => !signal.aborted && this.pending.get(id) === setup && this.host.now() < expires;
     try {
+      const account = await store.accounts.get(id);
+      if (!account || !senderLive()) throw expired();
+      assertCanAddSender(account, sender);
       const address = { name: "", email };
       const result = await smtp({ ...credentials(input), senderLive }, {
         from: address, to: [address], cc: [], bcc: [], text: L("smtpSender.body", { code }).message,
@@ -84,10 +87,15 @@ export class NativeSenders {
       if (result.rejected.length || result.recipientOutcomeUnknown || !senderLive()) throw expired();
       setup.delivered = true;
       return { challenge };
-    } catch {
+    } catch (error) {
       clear();
-      throw new RpcError("BAD_REQUEST", L("smtpSender.temporary"));
+      if (error instanceof RpcError) throw error;
+      throw new RpcError("BAD_REQUEST", L(error instanceof ProviderAuthError ? "smtpSender.auth" : "smtpSender.temporary"));
     }
+  }
+
+  disconnected(owner: string) {
+    for (const setup of this.pending.values()) if (setup.owner === owner) setup.clear();
   }
 
   cancel({ id, challenge }: ParsedParamsOf<"accounts.cancelSender">, owner: string) {
@@ -132,14 +140,19 @@ export class NativeSenders {
     const account = await this.host.store.accounts.get(id);
     const sender = account?.nativeSenders?.find((s) => sameSender(nativeRef(s), ref));
     const { smtp } = this.host;
-    if (!smtp || !sender || sender.email !== payload.from.email || sender.name !== payload.from.name || !live()) throw gone();
+    if (!smtp || !sender || sender.email !== payload.from.email || sender.name !== payload.from.name) throw gone();
+    if (!live()) throw new SenderPaused();
     const key = senderSecret(id, sender.id);
     if (this.removing.has(key)) throw gone();
     const controller = new AbortController();
     const active = this.active.get(key) ?? new Set<AbortController>();
     active.add(controller);
     this.active.set(key, active);
-    const senderLive = () => live() && !controller.signal.aborted;
+    let paused = false;
+    const senderLive = () => {
+      paused ||= !live();
+      return !paused && !controller.signal.aborted;
+    };
     try {
       const record = JSON.parse(await this.host.open(key) ?? "null") as { id: number; sender: NativeSender; smtp: Input } | null;
       if (record?.id !== id || record.sender.id !== sender.id || record.sender.name !== sender.name || record.sender.email !== sender.email || !senderLive()) throw gone();
@@ -148,8 +161,10 @@ export class NativeSenders {
     } catch (error) {
       // Never pass a server transcript or a sender's login refusal to the mailbox status machinery.
       if (error instanceof ProviderError && error.ambiguous) throw new ProviderError(L("smtpSender.unknown"), false, true);
-      if (!senderLive() || (error instanceof ProviderError && error.i18n?.key === "smtpSender.gone")) throw gone();
-      if (error instanceof ProviderError && error.retryable) throw ProviderError.deferred(L("smtpSender.temporary").message);
+      if (controller.signal.aborted) throw gone();
+      if (paused || !live()) throw new SenderPaused();
+      if (error instanceof ProviderError && error.i18n?.key === "smtpSender.gone") throw gone();
+      if (error instanceof ProviderError && error.retryable) throw ProviderError.deferred(L("smtpSender.temporary"));
       throw new ProviderError(L("smtpSender.refused"), false);
     } finally {
       active.delete(controller);

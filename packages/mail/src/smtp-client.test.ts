@@ -336,3 +336,15 @@ describe("verified TLS is a condition of a session (revision 3, the Node adapter
     await expect(trusted.opened).rejects.toMatchObject({ code: expect.stringMatching(/UNABLE_TO_VERIFY|SELF_SIGNED|ALTNAME/) });
   });
 });
+
+it.each(["LOGIN", "CRAM-MD5"])("revocation while waiting for the %s challenge suppresses the credential response", async (method) => {
+  let live = true;
+  const s = await scripted((line, socket) => {
+    if (line.startsWith("EHLO")) socket.write("250-test\r\n250 AUTH " + method + "\r\n");
+    else if (line.startsWith("AUTH")) { live = false; socket.write("334 VXNlcm5hbWU6\r\n"); }
+    else socket.write("535 stop\r\n");
+  });
+  const sockets = recording(nodeMailSockets());
+  await expect(sendOverSmtp({ ...s.config, senderLive: () => live }, payload(), undefined, { sockets: sockets.api, buildRaw: portable })).rejects.toThrow();
+  expect(sockets.writes.at(-1)).toBe("AUTH " + method + "\r\n");
+});
