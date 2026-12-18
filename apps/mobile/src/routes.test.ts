@@ -137,6 +137,13 @@ describe("Ask's question field (plan 431)", () => {
     expect(ask).toMatch(/<Composer\s+conversation=\{followUpKey\(/);
     expect(ask).not.toMatch(/<Composer\s+key=/);
   });
+
+  it("wraps both iPhone Ask states in Back and keeps a pending focus off a hidden field", () => {
+    const ask = readFileSync(join(APP, "ask", "index.tsx"), "utf8");
+    expect(ask).toContain('const page = gate?.kind === "open" ? <AskPage /> : <AskClosed');
+    expect(ask).toContain('Platform.OS === "ios" ? <AskBack>{page}</AskBack> : page');
+    expect(ask).toContain("if (focus === wanted.current || full || !shown) return;");
+  });
 });
 
 describe("Ask as a chat (plan 438)", () => {

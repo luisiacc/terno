@@ -31,6 +31,7 @@ import { useAsk } from "../../../lib/use-ask";
 import { ASK_HISTORY_ROUTE, readerHref } from "../../../routes";
 import { markOf, metrics, usePalette } from "../../../theme";
 import { Answer, Trail, Working } from "../../../ui/ask-answer";
+import { AskBack } from "../../../ui/ask-back";
 import { AskIcon } from "../../../ui/ask-icon";
 import { Avatar, colorOf } from "../../../ui/avatar";
 import { barTitled } from "../../../ui/bar-title";
@@ -58,11 +59,12 @@ export default function AskTab() {
   // the offer's view needs no StoreKit price here: only which case it is
   const gate = boot ? askGate(aiOffer(boot), appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, null)) : null;
   const title = t("mobile.tab.ask");
+  const page = gate?.kind === "open" ? <AskPage /> : <AskClosed gate={gate} title={title} />;
   return (
     <>
       {/* no words in the bar (owner, plan 438): its buttons on the page's own color; the title still names Back */}
       <Stack.Screen options={barTitled(title, p)} />
-      {gate?.kind === "open" ? <AskPage /> : <AskClosed gate={gate} title={title} />}
+      {Platform.OS === "ios" ? <AskBack>{page}</AskBack> : page}
     </>
   );
 }
@@ -426,7 +428,7 @@ function AskPage() {
           ref={list}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
-          // a tab root has no Back to put the keyboard away: a drag on the answer does
+          // dragging the answer puts the keyboard away without leaving Ask
           keyboardDismissMode="interactive"
           onScrollBeginDrag={leave}
           onScroll={onScroll}
@@ -650,10 +652,10 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
   const field = useRef<TextInputInstance>(null);
   const wanted = useRef(0);
   useEffect(() => {
-    if (focus === wanted.current || full) return;
+    if (focus === wanted.current || full || !shown) return;
     wanted.current = focus;
     field.current?.focus();
-  }, [focus, full]);
+  }, [focus, full, shown]);
   const [height, setHeight] = useState(0);
   // the tab screen ends a tab bar's height over the screen's bottom; the floating bar's glass rises the safe area more
   const under = Platform.OS === "ios" && !keyboard ? bottom : 0;
