@@ -25,3 +25,10 @@ Test navigation and scroll memory in isolation, then exercise the overview, keyb
 ## Out of scope
 
 Mail delivery, authentication, storage, routing outside Settings and other settings editors.
+
+## Revisions after the Codex review
+
+- Treat settingsAccount as the live page. Initial focus reads the header, never consumes the ID. Activate the selected tab by click or keyboard to leave the page. Focusing the tab alone keeps it open.
+- Record the overview's scroll separately from the editor. A direct link starts fresh. A normal reopen restores the selected ID only if still available. On return restore focus to the originating row, a surviving neighbour or Add account. Keep sign-in a sibling action.
+- Set the search route atomically, cancel a pending seek on account changes and preserve category disclosures. Key the editor by ID. Check switching, saving on blur and validation errors as well as search focus.
+- Name the pane with an h2 for the account and use SettingsGroup h3 headings. Keep email visible for duplicate names. Check narrow layouts, Close clearance, both languages, removal, and the related test and rating fixtures.
