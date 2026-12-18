@@ -10,7 +10,7 @@
 
 import { RpcError } from "@terno/core/rpc";
 import type { AttendeeAnswer } from "@terno/calendar/model";
-import type { Account, CalendarConnection, CalendarProviderKind } from "@terno/core";
+import type { Account, CalendarConnection, CalendarInfo, CalendarProviderKind } from "@terno/core";
 import type { CalendarRecord, EventRecord } from "@terno/store";
 import type { GoogleTokens } from "./google-api";
 import type { GoogleSyncHost } from "./google-sync";
@@ -104,7 +104,7 @@ export class RemoteCalendars {
   private readonly running = new Map<number, Promise<void>>();
   /** asked again while one ran: once more when it ends */
   private readonly again = new Set<number>();
-  private readonly checked = new Map<number, number>();
+  private readonly checked = new Map<number, { at: number; tenant?: "consumers" | "organizations" }>();
   private readonly trouble = new Map<number, "quota" | "failed">();
   private readonly coolUntil = new Map<number, number>();
   /** the windows showing Calendar now (their client ids) */
@@ -151,6 +151,7 @@ export class RemoteCalendars {
     if (state === null) grants.delete(accountId);
     else grants.set(accountId, { state, at: this.host.now() });
     if (state !== "granted") {
+      this.checked.delete(accountId);
       this.trouble.delete(accountId);
       this.coolUntil.delete(accountId);
       for (const c of this.inFlight.get(accountId) ?? []) c.abort();
@@ -185,6 +186,14 @@ export class RemoteCalendars {
     if (c.accountId === null || this.grantOf(c.accountId) !== "granted") return false;
     const provider = c.source === "graph" ? "outlook" : c.source;
     return this.adapters.some((a) => a.provider === provider && a.push !== undefined);
+  }
+
+  /** A cached owner role alone cannot authorize a sharing shortcut after a disconnect. */
+  sharing(c: CalendarRecord, account: Account): CalendarInfo["sharing"] {
+    const check = this.checked.get(account.id);
+    if (!check || account.syncState.authRequired || !this.canWrite(c) || c.access !== "owner" || c.sync.canShare !== true) return;
+    if (c.source === "google" && c.remoteId) return { provider: "google", calendarId: c.remoteId };
+    if (c.source === "graph" && check.tenant) return { provider: "outlook", tenant: check.tenant };
   }
 
   /** An invitation to this account is answered in its calendar from here: it's connected, and its provider takes answers. */
@@ -251,12 +260,12 @@ export class RemoteCalendars {
   }
 
   /** Each Google and Outlook account's connection, for Settings and the Calendar surface. */
-  async connections(): Promise<CalendarConnection[]> {
+  async connections(accounts?: readonly Account[]): Promise<CalendarConnection[]> {
     const grants = await this.load();
-    return (await this.host.accounts()).flatMap((a): CalendarConnection[] => {
+    return (accounts ?? await this.host.accounts()).flatMap((a): CalendarConnection[] => {
       const adapter = this.adapterFor(a);
       if (!adapter) return [];
-      return [{ accountId: a.id, provider: adapter.provider, grant: grants.get(a.id)?.state ?? "none", trouble: this.trouble.get(a.id) ?? null, checkedAt: this.checked.get(a.id) ?? null }];
+      return [{ accountId: a.id, provider: adapter.provider, grant: grants.get(a.id)?.state ?? "none", trouble: this.trouble.get(a.id) ?? null, checkedAt: this.checked.get(a.id)?.at ?? null }];
     });
   }
 
@@ -331,7 +340,7 @@ export class RemoteCalendars {
       return running;
     }
     if ((this.coolUntil.get(accountId) ?? 0) > now) return Promise.resolve();
-    if (!force && now - (this.checked.get(accountId) ?? -Infinity) < QUIET_MS) return Promise.resolve();
+    if (!force && now - (this.checked.get(accountId)?.at ?? -Infinity) < QUIET_MS) return Promise.resolve();
     const run = this.syncNow(accountId).finally(() => {
       this.running.delete(accountId);
       if (this.again.delete(accountId)) void this.sync(accountId, true);
@@ -372,7 +381,13 @@ export class RemoteCalendars {
         await this.host.yieldTurn();
       }
       if (!live()) return;
-      this.checked.set(accountId, this.host.now());
+      const previous = this.checked.get(accountId);
+      const tenant = adapter.provider === "outlook"
+        ? previous?.tenant ?? (await this.host.store.accounts.config<{ tenant?: unknown }>(accountId))?.config.tenant
+        : undefined;
+      if (!live()) return;
+      if (!previous || previous.tenant !== tenant) changed = true;
+      this.checked.set(accountId, { at: this.host.now(), ...(tenant === "consumers" || tenant === "organizations" ? { tenant } : {}) });
       // trouble cleared is a change the windows show
       if (this.trouble.delete(accountId)) changed = true;
     } catch (error) {
@@ -389,7 +404,7 @@ export class RemoteCalendars {
         this.trouble.set(accountId, "quota");
         break;
       case "auth":
-        // mail's own session has said the account needs signing in again: nothing more here
+        this.checked.delete(accountId);
         break;
       default:
         this.trouble.set(accountId, "failed");

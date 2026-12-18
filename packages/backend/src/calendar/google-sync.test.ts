@@ -69,6 +69,20 @@ const skipped: GoogleEvent = { id: "wk_20270118T080000Z", recurringEventId: "wk"
 const lunch: GoogleEvent = { id: "l1", iCalUID: "l1@google.com", etag: '"7"', summary: "Lunch with Ana", start: madrid("2027-01-05T13:00"), end: madrid("2027-01-05T14:00"), reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 30 }, { method: "email", minutes: 60 }] }, attendees: [{ email: "ana@example.org", responseStatus: "accepted" }, { email: "sam@gmail.com", self: true, responseStatus: "tentative" }], conferenceData: { entryPoints: [{ uri: "https://meet.example/x" }] } };
 
 describe("Google Calendar, mirrored (plan 475 stage 2)", () => {
+  it("requires current manager access for sharing even when an omitted role retains the prior event access", async () => {
+    const t = await setup();
+    const g = google({ list: [[PRIMARY]] });
+    const sync = () => syncCalendarList(t.host, t.account, g.api);
+    await sync();
+    expect((await t.calendars())[0]!.sync.canShare).toBe(true);
+    g.lists([{ ...PRIMARY, accessRole: undefined }]);
+    expect(await sync()).toBe(true);
+    expect((await t.calendars())[0]).toMatchObject({ access: "owner", sync: { canShare: false } });
+    g.lists([{ ...PRIMARY, accessRole: "writer" }]);
+    await sync();
+    expect((await t.calendars())[0]).toMatchObject({ access: "writer", sync: { canShare: false } });
+  });
+
   it("the calendar list: added as Google shows them, renamed ones followed, removed ones dropped with their events; a list cut short drops nothing", async () => {
     const t = await setup();
     const g = google({ list: [[PRIMARY, { id: "team@group.calendar.google.com", summary: "Team", accessRole: "reader", selected: false }, { id: "gone", deleted: true }]] });

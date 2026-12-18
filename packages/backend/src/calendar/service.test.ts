@@ -73,6 +73,17 @@ describe("Calendar on and off (plan 475)", () => {
     expect((await read()).calendars.map((c) => c.visible)).toEqual([true, true, true]);
   });
 
+  it("handles a full provider list and reads the calendars a bounded number of times", async () => {
+    const t = await setup({ kinds: Array(12).fill("imap") });
+    const only = await t.calendarId();
+    const ids = Array.from({ length: 5000 }, (_, i) => i + 1);
+    const reads = vi.spyOn(t.backend.store.calendar, "calendars");
+    await t.client.call("calendar.setVisibility", { ids: ids.slice(0, 12), only });
+    expect(reads.mock.calls.length).toBeLessThan(5);
+    await t.client.call("calendar.setVisibility", { ids, only: null });
+    expect(await t.client.call("calendar.range", { fromMs: NOW, toMs: NOW + DAY, calendarIds: ids })).toEqual([]);
+  });
+
   it("is off until turned on: nothing to read, nothing made, and an agent finds it off too", async () => {
     const t = await setup({ on: false });
     expect(await t.client.call("calendar.state", {})).toMatchObject({ enabled: false, calendars: [] });
