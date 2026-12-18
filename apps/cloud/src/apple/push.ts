@@ -33,7 +33,7 @@ function probe(env: Env, target: PhoneTarget) {
   return (env.ENVIRONMENT === "staging" || (env.ENVIRONMENT === "dev" && env.SHARE_TEST === "1")) && target.sandbox && target.token === "0".repeat(64);
 }
 
-export async function deliver(env: Env, target: PhoneTarget, current: () => boolean, send: typeof fetch = fetch): Promise<Delivery> {
+export async function deliver(env: Env, target: PhoneTarget, current: () => boolean, send: typeof fetch = fetch, kind: "sync" | "mail" = "sync"): Promise<Delivery> {
   if (probe(env, target)) return current() ? "accepted" : "refused";
   const id = env.APNS_KEY_ID;
   if (!id || !env.APNS_PRIVATE_KEY) return "refused";
@@ -48,13 +48,13 @@ export async function deliver(env: Env, target: PhoneTarget, current: () => bool
   if (!current()) return "refused";
   const host = target.sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
   const response = await send(`https://${host}/3/device/${target.token}`, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
+    method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
     headers: {
       authorization: `bearer ${jwt}`, "apns-topic": topic, "apns-push-type": "background", "apns-priority": "5",
-      "apns-collapse-id": "terno-sync", "apns-expiration": String(Math.floor(now / 1000) + 3600),
+      "apns-collapse-id": "terno-" + kind, "apns-expiration": String(Math.floor(now / 1000) + 3600),
       "content-type": "application/json",
     },
-    body: WAKE_BODY,
+    body: kind === "sync" ? WAKE_BODY : JSON.stringify({ aps: { "content-available": 1 }, terno: kind }),
   });
   if ([200, 410, 429].includes(response.status) || response.status >= 500) await response.body?.cancel();
   if (response.status === 200) return "accepted";

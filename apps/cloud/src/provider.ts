@@ -184,3 +184,14 @@ export async function providerSignIn(c: Ctx): Promise<Response> {
   return json({ pro: true, session, accountId, email, ...(await joinHints(c, accountId, installId)) } satisfies ProviderSignInResponse);
 }
 
+
+/** Pub/Sub signs as the configured Google service account, never as a person's Google sign-in. */
+export async function verifyPubSub(c: Ctx, audience: string) {
+  const token = /^Bearer ([^ ]{1,8192})$/i.exec(c.req.headers.get("authorization") ?? "")?.[1];
+  if (!token || !c.env.PUBSUB_PUSH_IDENTITY) throw invalid();
+  const { claims } = await verified(c, "google", token);
+  const now = c.now / 1000;
+  if (typeof claims.iss !== "string" || !GOOGLE_ISSUERS.has(claims.iss) || claims.aud !== audience ||
+      claims.email_verified !== true || claims.email !== c.env.PUBSUB_PUSH_IDENTITY ||
+      typeof claims.exp !== "number" || claims.exp <= now || typeof claims.iat !== "number" || claims.iat > now + 60 || claims.iat < now - 3660) throw invalid();
+}

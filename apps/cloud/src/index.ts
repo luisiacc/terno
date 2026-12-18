@@ -3,7 +3,7 @@
  * entitlements and the AI relay. It runs locally (`pnpm --filter @terno/cloud dev`) and on staging against Creem's test
  * mode, and in production (plan 340) against its live mode; it refuses every request when configured otherwise.
  */
-import { PHONE_PATH, LIVE_PATH, DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
+import { GOOGLE_WAKE_PATH, GRAPH_WAKE_PATH, MAIL_WAKE_PATH, PHONE_PATH, LIVE_PATH, DEVICE_ROUTES, devicePath, SHARE_ROUTES, sharePath } from "@terno/cloud-protocol";
 import { aiCredential, checkoutReturn, entitlement, home, portal } from "./account";
 import { admin, ADMIN_ROUTES, adminEnabled, isAdminPath } from "./admin";
 import { appleClaim, appleNotifications, appleTransactions } from "./apple/routes";
@@ -24,6 +24,7 @@ import { relay, relayRoute } from "./relay";
 import { reportError } from "./report";
 import { providerNonce, providerSignIn } from "./provider";
 import { sweepShareObjects } from "./share/cron";
+import { gmail, graph, mailWakes, sweepMail } from "./push/routes";
 import { phone } from "./share/phones";
 import { issueTicket, subscribe } from "./share/live";
 import { share } from "./share/routes";
@@ -35,6 +36,9 @@ type Handler = (c: Ctx) => Promise<Response>;
 
 const ROUTES: Readonly<Record<string, Handler>> = {
   "GET /": home,
+  [`POST ${MAIL_WAKE_PATH}`]: mailWakes,
+  [`POST ${GOOGLE_WAKE_PATH}`]: gmail,
+  [`POST ${GRAPH_WAKE_PATH}`]: graph,
   "POST /v1/installs": createInstall,
   "POST /v1/checkout": checkout,
   "GET /v1/return": checkoutReturn,
@@ -130,6 +134,7 @@ export default {
         // plan 320: provider sign-in nonces past their 15 minutes go every day at the latest (the privacy page's promise)
         await env.DB.prepare("DELETE FROM provider_nonces WHERE expires_at <= ?").bind(controller.scheduledTime).run();
         await sweepShareObjects(env, controller.scheduledTime);
+        await sweepMail(env, controller.scheduledTime);
       }
     } catch (error) {
       status = 500;

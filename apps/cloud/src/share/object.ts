@@ -113,6 +113,16 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.phones.changed(writer);
   }
 
+  async mailbox(install: string, session: string, holds?: string[], consume = false) {
+    this.ready();
+    return this.phones.mailbox(install, session, holds, consume);
+  }
+
+  async mail(epoch: number, holds: string, event: string, writer?: string) {
+    this.ready();
+    return this.phones.mail(epoch || (writer ? this.meta.num("epoch") : 0), holds, event, writer);
+  }
+
   async phone(install: string, session: string, request: PhoneRequest) {
     this.ready();
     return this.phones.register(install, session, request);

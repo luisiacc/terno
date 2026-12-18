@@ -97,6 +97,7 @@ it("signs the Apple request with ES256, sends a collapsed silent wake and distin
   await expect(deliver({ ...env, APNS_PRIVATE_KEY: "invalid" }, dest, () => true, async () => new Response())).rejects.toThrow();
   const send = async (status: number) => deliver(env, dest, () => true, async (url, init) => {
     expect(url).toBe("https://api.sandbox.push.apple.com/3/device/" + dest.token);
+    expect(init?.redirect).toBe("manual");
     const headers = new Headers(init?.headers);
     expect(headers.get("apns-push-type")).toBe("background");
     expect(headers.get("apns-priority")).toBe("5");

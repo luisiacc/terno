@@ -33,6 +33,7 @@ interface Destination extends Record<string, SqlStorageValue> {
   attempts: number;
   epoch: number;
   expires: number;
+  hint: string | null;
 }
 
 const spacing = 20 * 60_000;
@@ -52,14 +53,15 @@ export class Phones {
           // An unchanged renewal must not invalidate a send which already claimed its wake.
           if (sql.exec("UPDATE phones SET expires=? WHERE install=? AND session=? AND token=? AND sandbox=?",
             expires, install, session, token, Number(sandbox)).rowsWritten) return;
-          const previous = sql.exec<{ due: number | null; next: number; attempts: number }>(
-            "DELETE FROM phones WHERE token=? OR install=? RETURNING due,next,attempts", token, install,
+          const previous = sql.exec<{ due: number | null; next: number; attempts: number; mail: string; hint: string | null; install: string }>(
+            "DELETE FROM phones WHERE token=? OR install=? RETURNING due,next,attempts,mail,hint,install", token, install,
           ).toArray();
+          const same = previous.find((r) => r.install === install);
           const next = Math.max(0, ...previous.map((r) => r.next));
           const pending = previous.flatMap((r) => r.due !== null ? [r.due] : r.attempts ? [r.next] : []);
           const due = pending.length ? Math.max(next, Math.min(...pending)) : null;
-          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due) VALUES(?,?,?,?,?,?,?,?,?)`,
-            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due);
+          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due,mail,hint) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due, same?.mail ?? "[]", same?.hint ?? null);
           if (due !== null) this.core.armAlarm(due - this.core.now());
         });
         this.core.armAlarm();
@@ -76,6 +78,41 @@ export class Phones {
       "UPDATE phones SET due = max(?, next) WHERE install != ? AND expires > ? AND due IS NULL RETURNING due", now + 500, writer, now,
     ).toArray();
     for (const row of scheduled) this.core.armAlarm(row.due - now);
+  }
+
+  mailbox(install: string, session: string, holds?: string[], consume = false) {
+    const { sql } = this.core;
+    if (!isMember(this.core, install)) return null;
+    const row = sql.exec<{ mail: string; hint: string | null; epoch: number }>(
+      "SELECT mail,hint,epoch FROM phones WHERE install=? AND session=? AND expires>?", install, session, this.core.now(),
+    ).toArray()[0];
+    if (!row || row.epoch !== epochOf(this.core)) return null;
+    const before = JSON.parse(row.mail) as string[];
+    const current = holds ?? before;
+    if (holds || consume) sql.exec("UPDATE phones SET mail=?,hint=? WHERE install=?", JSON.stringify(current),
+      !consume && row.hint && current.includes(row.hint) ? row.hint : null, install);
+    const removed = before.filter((h) => !current.includes(h));
+    if (removed.length) {
+      const others = new Set(sql.exec<{ mail: string }>("SELECT mail FROM phones WHERE expires>?", this.core.now()).toArray()
+        .flatMap((r) => JSON.parse(r.mail) as string[]));
+      return { epoch: row.epoch, holds: current, removed: removed.filter((h) => !others.has(h)), hint: undefined };
+    }
+    return { epoch: row.epoch, holds: current, removed: [], hint: row.hint ?? undefined };
+  }
+
+  mail(epoch: number, holds: string, event: string, writer?: string) {
+    const { sql } = this.core;
+    if (epoch !== epochOf(this.core) || (writer && !isMember(this.core, writer))) return false;
+    const now = this.core.now();
+    if (!writer) {
+      if (!sql.exec("INSERT OR IGNORE INTO mail_events VALUES(?,?)", event, now).rowsWritten) return true;
+      sql.exec("DELETE FROM mail_events WHERE id IN (SELECT id FROM mail_events ORDER BY at DESC LIMIT -1 OFFSET 512)");
+    }
+    const due = sql.exec<{ due: number }>(`UPDATE phones SET hint=?1,due=coalesce(due,max(next,?2))
+      WHERE install!=?3 AND expires>?4 AND EXISTS (SELECT 1 FROM json_each(phones.mail) WHERE value=?1) RETURNING due`,
+      holds, now + 500, writer ?? "", now).toArray();
+    for (const row of due) this.core.armAlarm(row.due - now);
+    return true;
   }
 
   async drain() {
@@ -115,7 +152,7 @@ export class Phones {
     try {
       if (!current()) return;
       const target: PhoneTarget = { token: row.token, sandbox: !!row.sandbox };
-      const result = eligible ? await deliver(this.env, target, current) : "expired";
+      const result = eligible ? await deliver(this.env, target, current, fetch, row.hint ? "mail" : "sync") : "expired";
       if (!current()) return;
       if (result === "expired") sql.exec("DELETE FROM phones WHERE install = ?", row.install);
       else if (result === "retry") this.retry(row);

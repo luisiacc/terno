@@ -5,6 +5,10 @@ import type { AccountShare } from "./share/object";
 export interface Env extends CloudConfig {
   DB: D1Database;
   /** Apple provider authentication, separate from App Store Connect. */
+  PUBSUB_IDENTITY?: string;
+  PUBSUB_PUSH_IDENTITY?: string;
+  PUBSUB_PROJECT?: string;
+  PUBSUB_KEY?: string;
   APNS_KEY_ID?: string;
   APNS_PRIVATE_KEY?: string;
   ENVIRONMENT: string;
