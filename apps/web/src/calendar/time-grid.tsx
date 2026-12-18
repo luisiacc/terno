@@ -96,24 +96,31 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   }, [days[0], days.length]);
 
   // Jitter keeps the original press and deadline. A drag never rearms the hold.
+  const holdOpened = useRef(false);
+  const pointerId = drag?.pointerId;
   const held = drag?.kind === "create" && !drag.nearby && !drag.moved ? drag : null;
   useLayoutEffect(() => {
-    if (!held) return;
-    const timer = window.setTimeout(() => {
+    if (pointerId === undefined) return;
+    const timer = held && window.setTimeout(() => {
+      holdOpened.current = true;
       setDrag(null);
       const startMs = snapped(held.day, held.from);
       void newEvent({ startMs, endMs: startMs + 15 * MIN });
     }, HOLD_MS);
     const cancel = () => setDrag(null);
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape") cancel(); };
+    // Capture loss targets document when a refresh removes the pressed block.
+    const lost = (e: PointerEvent) => { if (e.pointerId === pointerId) cancel(); };
+    document.addEventListener("lostpointercapture", lost, true);
     window.addEventListener("blur", cancel);
     window.addEventListener("keydown", escape, true);
     return () => {
-      window.clearTimeout(timer);
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("lostpointercapture", lost, true);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("keydown", escape, true);
     };
-  }, [held]);
+  }, [held, pointerId]);
 
   /** the day column and minute of the day under a pointer */
   const at = (e: { clientX: number; clientY: number }) => {
@@ -124,16 +131,17 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   };
 
   const beginRange = (e: ReactPointerEvent, nearby?: CalendarInstance) => {
+    holdOpened.current = false;
     const { day, minutes } = at(e);
     const from = Math.min(24 * 60 - 15, Math.floor(minutes / 15) * 15);
     e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({ kind: "create", pointerId: e.pointerId, nearby, x: e.clientX, y: e.clientY, moved: false, day: days[day]!, from, to: from + 15 });
   };
   const onColumnDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!drag && e.button === 0 && !(isMac && e.ctrlKey) && e.target === e.currentTarget) beginRange(e);
+    if (!drag && e.isPrimary && e.button === 0 && !(isMac && e.ctrlKey) && e.target === e.currentTarget) beginRange(e);
   };
   const onBlockDown = (e: ReactPointerEvent, instance: CalendarInstance, resize = false) => {
-    if (drag || e.button !== 0 || (isMac && e.ctrlKey)) return;
+    if (drag || !e.isPrimary || e.button !== 0 || (isMac && e.ctrlKey)) return;
     e.stopPropagation();
     // The extra area around short events is for clicks. A drag in empty time still creates a range.
     if (!resize) {
@@ -231,10 +239,10 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
               </span>
             ))}
           </div>
-          <div ref={columns} className="relative grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onLostPointerCapture={onCancel}>
+          <div ref={columns} className="relative grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
             {days.map((d, index) => (
               <div key={d} className={cn("relative border-l border-hairline", !wide && d === today && "bg-muted/25")} data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
-                if (e.target !== e.currentTarget) return;
+                if (holdOpened.current || e.target !== e.currentTarget) return;
                 const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
                 void newEvent({ startMs: from, endMs: from + 60 * MIN });
               }}>
