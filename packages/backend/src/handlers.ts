@@ -1859,6 +1859,11 @@ export function createHandlers(b: Backend): Handlers {
 
     "accounts.reconnect": async ({ id, password }) => (await b.accountViews([await reconnectAccount(b, id, password)]))[0]!,
 
+    "accounts.testSender": (p, ctx) => b.nativeSenders.test(p, ctx.clientId),
+    "accounts.confirmSender": async (p, ctx) => { await b.nativeSenders.confirm(p, ctx.clientId); return { ok: true as const }; },
+    "accounts.cancelSender": (p, ctx) => { b.nativeSenders.cancel(p, ctx.clientId); return { ok: true as const }; },
+    "accounts.removeSender": async (p) => { await b.nativeSenders.remove(p); return { ok: true as const }; },
+
     "accounts.refreshSendAs": async ({ id }) => {
       await b.refreshSendAs(id);
       return { ok: true as const };

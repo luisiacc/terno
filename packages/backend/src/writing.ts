@@ -752,7 +752,7 @@ export class WritingService {
         to: addressesOf(p.to),
         cc: addressesOf(p.cc),
         subject: p.subject,
-        account: { id: account.id, sender: p.sendAs ? senderOf(account, p.sendAs).from : account.senderName, signature: await this.signatureOf(p, account) },
+        account: { id: account.id, sender: p.sendAs ? senderOf(account, p.sendAs).from : account.senderName, senderChoice: p.sendAs, signature: await this.signatureOf(p, account) },
         prefs: { global: prefs.global, account: prefs.accounts[String(account.id)] ?? null },
         target: { provider: ai.providerId, model: ai.model, endpoint: ai.endpoint, capacity: ai.contextTokens },
         zone: p.timezone,

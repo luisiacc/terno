@@ -1,3 +1,6 @@
+import { senderOf } from "@terno/store";
+import { isNativeRef } from "@terno/core";
+import { NativeSenders } from "./native-senders";
 import { AccountStatus, type StatusAuthority } from "./account-status";
 import { observeRefusals } from "./refusals";
 import { captureLocator, forwardOfTarget } from "@terno/store";
@@ -7,7 +10,7 @@ import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, re
 import { prepareCopyWire, readCopyWire } from "./sent-copy";
 import type { PendingGmailRenewal } from "./identity";
 import type { AiTasks } from "@terno/ai";
-import { sameSender, isAccountKind, isOAuthKind, hasRecipient, syncFacts, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type SendAs, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
+import { isAccountKind, isOAuthKind, hasRecipient, syncFacts, signInMethod, accessAllows, aiFeaturesAvailable, AGENT_METHODS, ruleAwaitsBody, agentRefusal, agentsMaySend, asciiEmail, canonicalAuthored, decodeText, encodeText, messageOf, aiCanRun, managedRuns, textRef, type Account, type SendAs, type AccountKind, type OAuthKind, type AccountPrefs, type DevAiKeys, type FavoriteFolder, type FavoriteFoldersSnapshot, type Space, type SpaceEditError, type SpacesSnapshot, type AccountSyncState, type SyncProgress, type OpState, type ThreadAction, type DevicesState, type ForwardSyncState } from "@terno/core";
 import { breadcrumb, captureError, log, type FieldValueOf } from "@terno/core/diag";
 import { RpcError, RpcServer, type AppSettings, type CallContext, type HostInfo, type MethodName, type OpInfo, type ResultOf, type SyncDetails, type Transport } from "@terno/core/rpc";
 import { hasKey, L } from "@terno/i18n";
@@ -354,6 +357,7 @@ export class BackendCore {
   readonly store: MailStore;
   /** plan 293: every seal, open, write and delete of a stored secret, and its record */
   readonly secrets: SecretAccess;
+  readonly nativeSenders: NativeSenders;
   readonly server: RpcServer;
   readonly options: Required<Pick<BackendCoreOptions, "now" | "sliceBudgetMs" | "syncIntervalMs">> & BackendCoreOptions;
   private readonly incoming: IncomingPipeline;
@@ -575,6 +579,13 @@ export class BackendCore {
     this.platform = options.platform;
     this.store = options.store;
     this.secrets = new SecretAccess(options.cipher, this.store, () => this.options.now());
+    this.nativeSenders = new NativeSenders({
+      smtp: options.providers.smtp, store: this.store, secrets: this.secrets,
+      signal: (id) => this.lifetime(id).abort.signal,
+      write: (id, work) => this.accountWrite(this.lifetime(id), work),
+      open: (key) => this.getSecret(key, "mailLogin"),
+      changed: () => this.emitAccounts(), now: () => this.now(),
+    });
     if (options.devAi) provideDevAi(this.store, options.devAi);
     this.net = createNetworkPolicy({ siteIcons: () => readSiteIcons(this.store), lookup: options.lookup, providerChanged: () => this.cooldownChanged(), observe: options.onNet });
     // the web host POSTs through the policy (no-cors); other hosts pass theirs (Node's in backend.ts)
@@ -1154,7 +1165,7 @@ export class BackendCore {
   get host(): HostInfo {
     const host = this.options.host ?? FULL_HOST;
     // plan 22: website icons where there is a way to fetch them; plan 328: contacts' photos where a source is installed
-    return { ...host, capabilities: { ...host.capabilities, siteIcons: !!this.options.iconTransport, contactPhotos: this.photos.available } };
+    return { ...host, capabilities: { ...host.capabilities, ...(this.options.providers.smtp && { nativeSmtp: true }), siteIcons: !!this.options.iconTransport, contactPhotos: this.photos.available } };
   }
 
   private async init(): Promise<void> {
@@ -2136,6 +2147,7 @@ export class BackendCore {
   async stop(): Promise<void> {
     this.stopped = true;
     // plan 293: what's folded of the access record is written now
+    this.nativeSenders.stop();
     this.secrets.flush();
     this.originals.stop();
     for (const timer of this.backfillTimers.values()) clearTimeout(timer);
@@ -2294,7 +2306,12 @@ export class BackendCore {
   async assertGmailSendable(accountId: number, attachments: ComposeSendParams["attachments"], sendAs?: string): Promise<void> {
     if (sendAs) {
       const account = await this.store.accounts.get(accountId);
-      if (account?.kind !== "gmail" || !account.sendAs?.some((a) => sameSender(a.email, sendAs))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+      if (!account) throw new RpcError("NOT_FOUND", L("errors.accountGone"));
+      senderOf(account, sendAs);
+      if (isNativeRef(sendAs)) {
+        if (!this.options.providers.smtp) throw new RpcError("UNAVAILABLE", L("smtpSender.gone"));
+        return;
+      }
     }
     return assertGmailSendable(this.store, accountId, attachments, () => this.yieldTurn());
   }
@@ -2303,7 +2320,7 @@ export class BackendCore {
     // plan 392: somebody in To, Cc or Bcc (the schema says so too; a scheduled row is parsed again at its time)
     if (!hasRecipient(p)) throw new RpcError("BAD_REQUEST", L("compose.noRecipient"));
     // plan 293 (CASA 5.2.1): never queue for Gmail what Gmail won't send (a send now, Undo Send's fallback, a scheduled send's turn)
-    await this.assertGmailSendable(p.accountId, p.attachments);
+    await this.assertGmailSendable(p.accountId, p.attachments, p.sendAs);
     const { opId, threadId, messageId, deltas, read } = await this.store.compose.queueSend({
       accountId: p.accountId,
       sendAs: p.sendAs,
@@ -4348,14 +4365,21 @@ export class BackendCore {
     // before the provider and the account: a sign-in after this point makes whatever they say stale (Codex code review #1)
     const credentials = this.credentialsOf(op.account_id);
     const life = this.lifetime(op.account_id);
-    const opening = this.provider(op.account_id);
-    const provider = await opening;
+    const sending = op.kind === "send";
+    let target = JSON.parse(op.target_json) as { messageIds?: number[]; recoveryParentId?: string; smtpSender?: string };
+    const route = sending ? target.smtpSender : undefined;
+    const native = route !== undefined;
+    const opening = native ? undefined : this.provider(op.account_id);
+    const deliveryChanged = () => !native && (this.providers.get(op.account_id) !== opening || credentials !== this.credentialsOf(op.account_id));
+    const provider: Pick<MailProvider, "execute" | "flagSnapshots"> | null = route !== undefined
+      ? { execute: (request) => this.nativeSenders.deliver(op.account_id, route, request, () => this.current(life) && !hold()) }
+      : await opening ?? null;
     const account = await this.store.accounts.get(op.account_id);
     if (hold()) return void (this.undispatched.delete(op.id), await this.store.ops.release(op.id, this.now()));
     if (!this.current(life)) return this.parkClosedOp(op);
     if (op.kind === "send") this.undispatched.delete(op.id);
     // plan 25: the account waits for a sign-in: so does the op, without knocking with the refused credentials
-    if (account && (await this.accountStatus(op.account_id)).holds(op.kind)) {
+    if (!native && account && (await this.accountStatus(op.account_id)).holds(op.kind)) {
       await this.store.ops.awaitAuth(op.id, encodeText(L("errors.waitingForSignIn")), this.now());
       await this.parkedAcrossSignIn(op.account_id, credentials);
       const after = await this.store.ops.get(op.id);
@@ -4363,15 +4387,14 @@ export class BackendCore {
       return;
     }
     // A send owns its drain slot while its immutable attachments are prepared.
-    const sending = op.kind === "send";
     if (sending) this.sendsInFlight.add(op.id);
-    let target = JSON.parse(op.target_json) as { messageIds?: number[]; recoveryParentId?: string };
     // plan 321 §5: a forward's send names its forward
     const forward = sending && forwardOfTarget(op.target_json) !== null;
     const started = performance.now();
     let accepted = false, transportStarted = false, remoteDispatched = false, submissionDispatched = false;
     let sendAccepted: import("@terno/store").AcceptedRecipientEvidence | undefined;
     try {
+      if (native && (typeof route !== "string" || !isNativeRef(route))) throw new ProviderError(L("smtpSender.gone"), false);
       if (!provider) throw new ProviderError(L("errors.accountGone"), false);
       // plan 321 §5: a forward's send goes only from its account's home, within its hour
       if (forward && !(await this.forwardHomes.mayForward(op.account_id))) throw new HomeHeld();
@@ -4382,7 +4405,7 @@ export class BackendCore {
         if (!current || current.state !== "running") return void this.undispatched.delete(op.id);
         op = current;
         target = JSON.parse(op.target_json) as { messageIds?: number[]; recoveryParentId?: string };
-        if (hold() || this.providers.get(op.account_id) !== opening || credentials !== this.credentialsOf(op.account_id)) {
+        if (hold() || deliveryChanged()) {
           this.undispatched.delete(op.id);
           await this.store.ops.release(op.id, this.now());
           return;
@@ -4392,6 +4415,7 @@ export class BackendCore {
       let recovery: import("@terno/mail").ProviderOp["recovery"];
       try {
         payload = JSON.parse(op.payload_json);
+        if (sending && (payload as { smtpSender?: unknown })?.smtpSender !== route) throw new ProviderError(L("smtpSender.gone"), false);
         if (sending) delete (payload as { aliasDraft?: unknown }).aliasDraft;
         if (sending && target.recoveryParentId) {
           const parentId = target.recoveryParentId;
@@ -4405,6 +4429,7 @@ export class BackendCore {
           if (!owner || owner.account_id !== op.account_id) throw new ProviderError(L("errors.recipientReceipt.unavailable"), false);
           const raw = await readCopyWire(this.store, ownerId, () => this.platform.yield(), () => this.assertCurrent(life));
           payload = JSON.parse(owner.payload_json);
+          if ((payload as { smtpSender?: unknown })?.smtpSender !== route) throw new ProviderError(L("errors.recipientReceipt.unavailable"), false);
           const original = payload as SendPayload;
           if (!original || typeof original !== "object" || typeof original.from?.email !== "string" || !original.from.email || typeof original.messageId !== "string") throw new ProviderError(L("errors.recipientReceipt.unavailable"), false);
           recovery = { raw, envelope: { from: asciiEmail(original.from.email), to } };
@@ -4417,7 +4442,7 @@ export class BackendCore {
         throw error;
       }
       if (!this.current(life)) return this.parkClosedOp(op);
-      if (sending && (hold() || this.providers.get(op.account_id) !== opening || credentials !== this.credentialsOf(op.account_id))) {
+      if (sending && (hold() || deliveryChanged())) {
         await this.store.ops.release(op.id, this.now());
         return;
       }
@@ -4427,9 +4452,10 @@ export class BackendCore {
       const receipt = sending ? await this.store.sendCopies.get(op.id) : null;
       const currentSend = sending ? await this.store.ops.sendSubmission(op.id) : null;
       if (receipt?.submission === "accepted" || currentSend?.accepted) throw new ProviderError(L("errors.send.alreadyAccepted"), false, true);
+      if (native && !target.recoveryParentId && !receipt) throw new ProviderError(L("errors.sentCopy.unavailable"), false);
       if (sending && (!currentSend || currentSend.state !== "running")) return;
-      if (!this.current(life) || hold() || credentials !== this.credentialsOf(op.account_id) || this.providers.get(op.account_id) !== opening) { await this.store.ops.release(op.id, this.now()); return; }
-      if (this.statuses.get(op.account_id)?.holds(op.kind)) throw new StatusHeld();
+      if (!this.current(life) || hold() || deliveryChanged()) { await this.store.ops.release(op.id, this.now()); return; }
+      if (!native && this.statuses.get(op.account_id)?.holds(op.kind)) throw new StatusHeld();
       if (forward && !(await this.forwardHomes.mayForward(op.account_id))) throw new HomeHeld();
       const execution = await provider.execute({ id: op.id, kind: op.kind, target, payload,
         requestRun: { markDispatched: () => { remoteDispatched = true; }, markSubmissionDispatched: () => { submissionDispatched = true; } },
@@ -4450,13 +4476,13 @@ export class BackendCore {
           if (copy?.submission === "accepted" || current?.accepted) throw new ProviderError(L("errors.send.alreadyAccepted"), false, true);
           if (!current || current.state !== "running") throw new ProviderError(L("errors.sentCopy.unavailable"), false);
           this.assertCurrent(life);
-          if (this.statuses.get(op.account_id)?.holds(op.kind)) throw new StatusHeld();
+          if (!native && this.statuses.get(op.account_id)?.holds(op.kind)) throw new StatusHeld();
           // plan 321 §5: the last moment, on every provider (another device may have taken the home meanwhile)
           if (forward && !(await this.forwardHomes.mayForward(op.account_id))) throw new HomeHeld();
-          if (hold() || credentials !== this.credentialsOf(op.account_id) || this.providers.get(op.account_id) !== opening) throw new ProviderError(L("errors.sentCopy.unavailable"), true);
+          if (hold() || deliveryChanged()) throw new ProviderError(L("errors.sentCopy.unavailable"), true);
         } }),
         ...(receipt && { sentCopyRequested: receipt.copyRequested, sentCopy: {
-          prepare: (raw) => this.accountWrite(life, () => prepareCopyWire(this.store, op.id, raw, () => this.platform.yield(), () => { this.assertCurrent(life); if (hold() || credentials !== this.credentialsOf(op.account_id) || this.providers.get(op.account_id) !== opening) throw new ProviderError(L("errors.sentCopy.unavailable"), true); })),
+          prepare: (raw) => this.accountWrite(life, () => prepareCopyWire(this.store, op.id, raw, () => this.platform.yield(), () => { this.assertCurrent(life); if (hold() || deliveryChanged()) throw new ProviderError(L("errors.sentCopy.unavailable"), true); })),
           accepted: (warning) => { sendAccepted = { ...sendAccepted, warning: warning ? encodeText(warning) : null }; return this.accountWrite(life, () => this.store.sendCopies.accepted(op.id, sendAccepted!.warning)); },
           record: (copy, identity) => this.accountWrite(life, () => this.recordSentCopy(op.id, op.account_id, copy, identity)),
         } }),
@@ -4541,7 +4567,7 @@ export class BackendCore {
         }
         // A permanently failed send answered nobody: recomputed lists and counts follow. So do a folder move's (plan 127).
         if (state === "failed" && (sending || isFolderOp(op.kind))) this.notifyChanged([]);
-        if (state === "failed" && sending && pe?.i18n?.key === "errors.gmail.sendAs") this.server.emit("drafts", { reason: "sender" });
+        if (state === "failed" && sending && (native || pe?.i18n?.key === "errors.gmail.sendAs")) this.server.emit("drafts", { reason: "sender" });
       };
       await recovery.record();
     }
@@ -4629,6 +4655,7 @@ export class BackendCore {
   async sentAlready(opId: string): Promise<boolean> {
     const op = await this.store.ops.get(opId);
     if (!op || op.kind !== "send" || op.state !== "unknown") return false;
+    if (JSON.parse(op.target_json).smtpSender !== undefined) throw new RpcError("BAD_REQUEST", L("smtpSender.unknown"));
     // the store's own refusals come first (accepted, a recovery's send): the check never widens what may be retried
     if ((await this.store.ops.sendSubmission(opId))?.accepted || (await this.store.sendCopies.get(opId))?.submission === "accepted") return false;
     if (typeof (JSON.parse(op.target_json) as { recoveryParentId?: unknown }).recoveryParentId === "string") return false;
@@ -4785,6 +4812,7 @@ export class BackendCore {
     const lastError = { lastError: stored?.message ?? null, ...(stored?.i18n ? { lastErrorI18n: stored.i18n } : {}) };
     return {
       id: op.id,
+      ...(op.kind === "send" && JSON.parse(op.target_json).smtpSender !== undefined && { nativeSmtp: true }),
       ...(op.sent_copy && { sentCopy: op.sent_copy }),
       ...(op.kind === "send" && { partialRecipients: op.send_partial ?? false, recipientOutcomeUnknown: op.send_recipient_unknown ?? false }),
       accountId: op.account_id,

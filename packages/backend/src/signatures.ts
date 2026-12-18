@@ -1,3 +1,4 @@
+import { senderChoices } from "@terno/core";
 import {
   sameSender,
   ATTACHMENT_CHUNK,
@@ -142,7 +143,7 @@ export class SignatureBook {
   }
 
   async save(p: SignatureFields & SaveItem, now: number, o: { restore?: boolean; forAccount?: number; forAlias?: string } = {}): Promise<Signature> {
-    if (o.forAlias && (!o.forAccount || !(await this.store.accounts.get(o.forAccount))?.sendAs?.some((a) => sameSender(a.email, o.forAlias)))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+    if (o.forAlias && (!o.forAccount || !senderChoices(await this.store.accounts.get(o.forAccount) ?? {}).some((a) => sameSender(a.ref, o.forAlias)))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
     const missing = await this.missingImages(p.html);
     if (missing) throw new RpcError("BAD_REQUEST", L("signatures.error.imageMissing"));
     const r = await list.save(this.store, p, now, this.sync());

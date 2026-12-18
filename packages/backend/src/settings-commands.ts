@@ -1,3 +1,4 @@
+import { senderChoices } from "@terno/core";
 import { RpcError, type AppSettings, type SettingsPatch } from "@terno/core/rpc";
 import { sameSender, messageOf, PEOPLE_PINNED_MAX, type Account, type AccountPatch, type PeoplePinEdit, type PersonPin } from "@terno/core";
 import { L } from "@terno/i18n";
@@ -148,8 +149,8 @@ export async function updateAccountSettings(b: Backend, id: number, patch: Accou
   // plan 351: a default names a signature there is (one deleted meanwhile resolves to none anyway). Another device's may
   // name one that hasn't arrived yet: kept, it resolves to none until it does
   if (!o.remote) for (const sig of [patch.signatureNew, patch.signatureReply, patch.aliasSignature?.id]) if (sig !== undefined && !(await b.signatures.exists(sig))) throw new RpcError("BAD_REQUEST", L("signatures.error.gone"));
-  if (patch.defaultSender && (current.kind !== "gmail" || (!sameSender(current.email, patch.defaultSender) && !current.sendAs?.some((a) => sameSender(a.email, patch.defaultSender))))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
-  if (patch.aliasSignature && !current.sendAs?.some((a) => sameSender(a.email, patch.aliasSignature?.email))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+  if (patch.defaultSender && !sameSender(current.email, patch.defaultSender) && !senderChoices(current).some((a) => sameSender(a.ref, patch.defaultSender))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
+  if (patch.aliasSignature && !senderChoices(current).some((a) => sameSender(a.ref, patch.aliasSignature?.email))) throw new RpcError("BAD_REQUEST", L("errors.gmail.sendAs"));
   const before = patch.syncWindowDays !== undefined ? current : null;
   const change = o.remote ? null : await b.personal.writes.change(accountEdits(current, patch));
   // plan 211: a switch turned off records when (the store keeps the first moment while it stays off)

@@ -393,6 +393,7 @@ export interface OwnerIdentity {
 
 /** What the host running the backend can do (the renderer gates features on it). */
 export interface HostCapabilities {
+  nativeSmtp?: boolean;
   /** IMAP/SMTP accounts (raw TCP sockets) */
   imap: boolean;
   /** the MCP server for Claude Code / Codex (a local socket) */
@@ -569,6 +570,7 @@ export interface AddThreadsResult {
 }
 
 export interface OpInfo {
+  nativeSmtp?: boolean;
   sentCopy?: import("../send-copy").SentCopyState;
   partialRecipients?: boolean;
   recipientOutcomeUnknown?: boolean;
@@ -1575,6 +1577,15 @@ export const contract = {
    * With `accountId` (plan 25: signing that account in again) the token must be that account's, else nothing changes.
    */
   "accounts.connectGmailToken": m<Account>()(z.object({ accessToken: z.string().min(1).max(4096), expiresIn: z.number().int().min(60).max(86_400), accountId: id.optional(), syncWindowDays: syncWindow.optional() }), { timeoutMs: 60_000 }),
+  "accounts.testSender": m<{ challenge: string }>()(z.object({
+    id, email: address.shape.email, name: z.string().trim().max(200).regex(/^[^\p{Cc}\p{Cf}]*$/u),
+    host: z.string().trim().min(1).max(253).regex(/^[\w.-]+$/),
+    port: imapServer.shape.port, secure: z.boolean(),
+    user: z.string().trim().min(1).max(320).regex(/^[^\p{Cc}]+$/u), password: z.string().min(1).max(1000).regex(/^[^\0\r\n]+$/),
+  }).strict(), { timeoutMs: 120_000 }),
+  "accounts.confirmSender": m<{ ok: true }>()(z.object({ id, challenge: z.string().uuid(), code: z.string().trim().min(1).max(16) }).strict()),
+  "accounts.cancelSender": m<{ ok: true }>()(z.object({ id, challenge: z.string().uuid() }).strict()),
+  "accounts.removeSender": m<{ ok: true }>()(z.object({ id, senderId: z.string().uuid() }).strict()),
   "accounts.refreshSendAs": m<{ ok: true }>()(z.object({ id }).strict(), { timeoutMs: 120_000 }),
   "accounts.update": m<Account>()(
     z.object({
