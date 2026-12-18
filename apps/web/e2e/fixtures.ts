@@ -92,7 +92,7 @@ async function smtpRegistry(): Promise<{ registry: import("@terno/mail").Provide
   const registry: import("@terno/mail").ProviderRegistry = {
     ...demoRegistry,
     smtp: (config, payload, hooks) => {
-      if (config.host !== "smtp.example.test" || config.password !== "synthetic-password") throw new Error("Unexpected test server");
+      if (!["smtp.example.test", "mail.smtp2go.com"].includes(config.host) || config.password !== "synthetic-password") throw new Error("Unexpected test server");
       return sendViaSmtp({ ...config, host: "127.0.0.1", port, secure: false, allowInsecure: true }, payload, hooks);
     },
     create(ctx) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { sameSender, validSenderAddress, type Account, type NativeSender } from "@terno/core";
+import { connectionMembers, sameSender, senderConnection, SMTP_PRESETS, validSenderAddress, type Account, type NativeSender, type SmtpPreset } from "@terno/core";
 import { serversFor, smtpImplicitTls } from "@terno/mail/mail-servers";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -10,18 +10,42 @@ import { NumberField } from "@terno/ui/components/number-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { client } from "~/rpc/connection";
 
-export function SenderSetup({ account, describedBy }: { account: Account; describedBy?: string }) {
+export function providerName(preset?: SmtpPreset) {
+  return t(preset === "cloudflare" ? "smtpSender.cloudflare" : preset === "smtp2go" ? "smtpSender.smtp2go" : "smtpSender.custom");
+}
+
+interface SenderSetupProps {
+  account: Account;
+  describedBy?: string;
+  existing?: NativeSender;
+}
+
+export function SenderSetup({ account, describedBy, existing }: SenderSetupProps) {
   const [open, setOpen] = useState(false);
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger render={<Button variant="link-secondary" aria-describedby={describedBy} data-testid="smtp-add" />}>{t("smtpSender.add")}</DialogTrigger>
+    <DialogTrigger render={<Button variant="link-secondary" aria-describedby={describedBy} aria-label={existing && t("smtpSender.addFor", { email: existing.email })} data-testid={existing ? "smtp-add-alias" : "smtp-add"} />}>
+      {t(existing ? "smtpSender.addAlias" : "smtpSender.add")}
+    </DialogTrigger>
     <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" data-testid="smtp-setup">
-      {open && <SenderForm account={account} close={() => setOpen(false)} />}
+      {open && <SenderForm account={account} existing={existing} close={() => setOpen(false)} />}
     </DialogContent>
   </Dialog>;
 }
 
-function SenderForm({ account, close }: { account: Account; close(): void }) {
+function SenderForm({ account, existing, close }: SenderSetupProps & { close(): void }) {
   const id = account.id;
+  const [provider, setProvider] = useState(existing ? senderConnection(existing) : "custom");
+  const preset = provider === "cloudflare" || provider === "smtp2go" ? provider : undefined;
+  const saved = !preset && provider !== "custom";
+  const providers = (account.nativeSenders ?? []).filter((s, i, all) =>
+    all.findIndex((other) => senderConnection(other) === senderConnection(s)) === i,
+  ).map((s) => ({ value: senderConnection(s), label: t("smtpSender.saved", { provider: providerName(s.preset), email: s.email }) }));
+  const missing = saved && !providers.some((p) => p.value === provider);
+  providers.push(
+    { value: "custom", label: providerName() },
+    { value: "smtp2go", label: providerName("smtp2go") },
+    { value: "cloudflare", label: providerName("cloudflare") },
+  );
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
@@ -48,14 +72,23 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
   }, [id]);
   useEffect(() => { if (challenge) field.current?.focus(); }, [challenge]);
 
+  function changeProvider(value: string) {
+    if (value === provider) return;
+    setProvider(value);
+    setError("");
+    setPassword("");
+    setUser(value === "custom" ? address : "");
+  }
   function changePort(value: number | null) {
+    if (port !== value) setPassword("");
     setPort(value);
     if (value === 465 || value === 587) setSecure(smtpImplicitTls(value));
   }
   function changeEmail(value: string) {
-    if (!user || user === address) setUser(value.trim());
-    if (!custom.current) {
+    if (provider === "custom" && (!user || user === address)) setUser(value.trim());
+    if (provider === "custom" && !custom.current) {
       const server = serversFor(value.trim())?.servers.smtp;
+      if ((server?.host ?? "") !== host) setPassword("");
       setHost(server?.host ?? "");
       changePort(server?.port ?? 465);
     }
@@ -71,7 +104,7 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
   }
 
   async function submit() {
-    if (!port || busy) return;
+    if (busy || missing) return;
     setBusy(true);
     setError("");
     try {
@@ -81,7 +114,13 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
         if (alive.current) close();
       } else {
         pending.current = crypto.randomUUID();
-        const result = await client.call("accounts.testSender", { id, requestId: pending.current, name, email: address, user, host, password, port, secure });
+        const common = { id, requestId: pending.current, name, email: address };
+        const result = await client.call("accounts.testSender",
+          saved ? { ...common, connectionId: provider }
+            : preset === "cloudflare" ? { ...common, preset, password }
+            : preset === "smtp2go" ? { ...common, preset, user, password }
+            : { ...common, user, host, password, port: port!, secure },
+        );
         if (!alive.current) return;
         setPassword("");
         setChallenge(result.challenge);
@@ -90,18 +129,33 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
       setError(e instanceof Error ? e.message : t("smtpSender.temporary"));
     } finally { setBusy(false); }
   }
-  const ready = challenge ? !!code.trim() : validSenderAddress(address) && !same && host.trim() && user.trim() && port && password;
+  const loginReady = saved || (!!password && (preset === "cloudflare" || (!!user.trim() && (!!preset || (!!host.trim() && !!port)))));
+  const ready = !missing && (challenge ? !!code.trim() : validSenderAddress(address) && !same && loginReady);
   const connections = [{ value: "tls", label: t("smtpSender.implicit") }, { value: "starttls", label: t("smtpSender.starttls") }];
   return <>
     <DialogHeader>
-      <DialogTitle className="wrap-anywhere">{challenge ? t("smtpSender.check", { email: address }) : t("smtpSender.add")}</DialogTitle>
-      <DialogDescription>{t(challenge ? "smtpSender.sent" : "smtpSender.intro")}</DialogDescription>
+      <DialogTitle className="wrap-anywhere">{challenge ? t("smtpSender.check", { email: address }) : t(saved ? "smtpSender.addAlias" : "smtpSender.add")}</DialogTitle>
+      <DialogDescription>{t(challenge ? "smtpSender.sent" : saved ? "smtpSender.aliasIntro" : "smtpSender.intro")}</DialogDescription>
     </DialogHeader>
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); if (ready) void submit(); }}>
       {challenge ? <div className="space-y-1">
         <Label htmlFor="sending-code">{t("smtpSender.code")}</Label>
         <Input id="sending-code" ref={field} autoComplete="one-time-code" maxLength={16} value={code} disabled={busy} onChange={(e) => setCode(e.target.value)} />
       </div> : <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-3">
+        <div className="col-span-2 space-y-1">
+          <Label htmlFor="sending-provider">{t("smtpSender.provider")}</Label>
+          <Select items={providers} disabled={busy} value={provider} onValueChange={(value) => { if (value) changeProvider(value); }}>
+            <SelectTrigger id="sending-provider" className="w-full min-w-0">
+              <SelectValue className="min-w-0"><span className="truncate">{providers.find((p) => p.value === provider)?.label}</span></SelectValue>
+            </SelectTrigger>
+            <SelectContent className="w-(--anchor-width)">
+              {providers.map((p) => <SelectItem key={p.value} value={p.value} className="[&>span]:min-w-0 [&>span]:shrink">
+                <span className="truncate" title={p.label}>{p.label}</span>
+              </SelectItem>)}
+            </SelectContent>
+          </Select>
+          {preset && <p className="text-xs text-muted-foreground">{t("smtpSender.endpoint", { host: SMTP_PRESETS[preset].host, port: SMTP_PRESETS[preset].port })}</p>}
+        </div>
         <div className="col-span-2 space-y-1">
           <Label htmlFor="sending-address">{t("account.email")}</Label>
           <Input id="sending-address" type="email" autoComplete="off" required maxLength={320} value={email} onChange={(e) => changeEmail(e.target.value)} />
@@ -110,28 +164,29 @@ function SenderForm({ account, close }: { account: Account; close(): void }) {
           <Label htmlFor="sending-name">{t("account.yourName")}</Label>
           <Input id="sending-name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
-        <div className="col-span-2 space-y-1">
+        {provider === "custom" && <div className="col-span-2 space-y-1">
           <Label htmlFor="sending-host">{t("account.smtpServer")}</Label>
           <div className="flex gap-2">
-            <Input id="sending-host" required autoComplete="off" maxLength={253} value={host} onChange={(e) => { custom.current = true; setHost(e.target.value); }} />
+            <Input id="sending-host" required autoComplete="off" maxLength={253} value={host} onChange={(e) => { custom.current = true; setPassword(""); setHost(e.target.value); }} />
             <NumberField className="w-16 shrink-0" aria-label={t("account.smtpPort")} format={{ useGrouping: false }} steppers={false} min={1} max={65535} value={port} onValueChange={(v) => { custom.current = true; changePort(v); }} />
-            <Select items={connections} disabled={busy} value={secure ? "tls" : "starttls"} onValueChange={(v) => { custom.current = true; setSecure(v === "tls"); if (port === 465 || port === 587) setPort(v === "tls" ? 465 : 587); }}>
+            <Select items={connections} disabled={busy} value={secure ? "tls" : "starttls"} onValueChange={(v) => { custom.current = true; setPassword(""); setSecure(v === "tls"); if (port === 465 || port === 587) setPort(v === "tls" ? 465 : 587); }}>
               <SelectTrigger aria-label={t("smtpSender.tls")} className="w-auto shrink-0"><SelectValue /></SelectTrigger>
               <SelectContent>{connections.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-        </div>
-        <div className="space-y-1">
+        </div>}
+        {!saved && preset !== "cloudflare" && <div className="space-y-1">
           <Label htmlFor="sending-user">{t("smtpSender.username")}</Label>
           <Input id="sending-user" required autoComplete="off" maxLength={320} value={user} onChange={(e) => setUser(e.target.value)} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="sending-pass">{t("smtpSender.password")}</Label>
+        </div>}
+        {!saved && <div className={preset === "cloudflare" ? "col-span-2 space-y-1" : "space-y-1"}>
+          <Label htmlFor="sending-pass">{t(preset === "cloudflare" ? "smtpSender.token" : "smtpSender.password")}</Label>
           <Input id="sending-pass" required type="password" autoComplete="new-password" maxLength={1000} value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        {host && validSenderAddress(address) && !same && <p className="col-span-2 text-xs wrap-anywhere text-muted-foreground">{t("smtpSender.login", { host, email: address })}</p>}
+        </div>}
+        {preset && <p className="col-span-2 text-xs text-muted-foreground">{t(preset === "cloudflare" ? "smtpSender.cloudflareHelp" : "smtpSender.smtp2goHelp")}</p>}
+        {provider === "custom" && host && validSenderAddress(address) && !same && <p className="col-span-2 text-xs wrap-anywhere text-muted-foreground">{t("smtpSender.login", { host, email: address })}</p>}
       </fieldset>}
-      {(error || same) && <p role="alert" className="text-sm text-destructive-ink">{same ? t("smtpSender.same") : error}</p>}
+      {(error || same || missing) && <p role="alert" className="text-sm text-destructive-ink">{missing ? t("smtpSender.changed") : same ? t("smtpSender.same") : error}</p>}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {challenge && <Button type="button" variant="link-secondary" className="mr-auto" disabled={busy} onClick={editDetails}>{t("smtpSender.edit")}</Button>}
         <Button type="button" variant="ghost" onClick={close}>{t("common.cancel")}</Button>
@@ -155,7 +210,7 @@ export function RemoveSender({ account, sender }: { account: Account; sender: Na
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger render={<Button variant="link-secondary" aria-label={title} />}>{t("common.remove")}</DialogTrigger>
     <DialogContent className="sm:max-w-sm">
-      <DialogHeader><DialogTitle className="wrap-anywhere">{title}</DialogTitle><DialogDescription>{t("smtpSender.removeHint")}</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle className="wrap-anywhere">{title}</DialogTitle><DialogDescription>{t(connectionMembers(account, senderConnection(sender)).length > 1 ? "smtpSender.removeAliasHint" : "smtpSender.removeHint")}</DialogDescription></DialogHeader>
       {error && <p role="alert" className="text-sm text-destructive-ink">{error}</p>}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</Button>

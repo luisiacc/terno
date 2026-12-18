@@ -1,5 +1,5 @@
-import { nativeRef, senderEmail, senderChoices, isNativeRef } from "@terno/core";
-import { SenderSetup, RemoveSender } from "./native-sender";
+import { senderConnection, nativeRef, senderEmail, senderChoices, isNativeRef } from "@terno/core";
+import { providerName, SenderSetup, RemoveSender } from "./native-sender";
 import { SentCopies } from "./sent-copies";
 import { AccountRoutes } from "./account-routes";
 import { RecipientReceipts } from "./recipient-receipts";
@@ -197,6 +197,13 @@ function EditSignaturesLink() {
 function SendingAddresses({ account, native }: { account: Account; native: boolean }) {
   const gmail = account.kind === "gmail";
   const senders = senderChoices(account);
+  const groups = new Map<string, typeof senders>();
+  for (const choice of senders) {
+    const sender = account.nativeSenders?.find((s) => nativeRef(s) === choice.ref);
+    const key = sender ? senderConnection(sender) : "gmail";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(choice);
+  }
   const labelFor = (ref: string) => isNativeRef(ref) ? t("smtpSender.route", { email: senderEmail(ref) }) : ref;
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string | null>>({});
@@ -241,18 +248,27 @@ function SendingAddresses({ account, native }: { account: Account; native: boole
         )}
       </SettingsRow>
     )}
-    {senders.map(({ ref: email, isDefault }) => {
-      const local = account.nativeSenders?.find((s) => nativeRef(s) === email);
-      return <div key={email} role="group" aria-label={labelFor(email)}>
-        <div className="flex items-center justify-between gap-2 pt-2">
-          <span className="text-sm font-medium wrap-anywhere">{labelFor(email)}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</span>
-          {local && <RemoveSender account={account} sender={local} />}
-        </div>
-        {(["new", "reply"] as const).map((mode) => (
-          <SettingsRow key={mode} find={false} error={errors[email + mode]} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
-            {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => run(email + mode, () => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } }))} />}
-          </SettingsRow>
-        ))}
+    {Array.from(groups, ([key, choices]) => {
+      const provider = account.nativeSenders?.find((s) => senderConnection(s) === key);
+      return <div key={key}>
+        {provider && <div className="flex items-center justify-between gap-2 pt-3">
+          <span className="text-sm font-medium">{providerName(provider.preset)}</span>
+          {native && <SenderSetup account={account} existing={provider} />}
+        </div>}
+        {choices.map(({ ref: email, isDefault }) => {
+          const local = account.nativeSenders?.find((s) => nativeRef(s) === email);
+          return <div key={email} role="group" aria-label={labelFor(email)}>
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <span className="text-sm font-medium wrap-anywhere">{local?.email ?? labelFor(email)}{isDefault && <span className="ml-2 text-xs text-muted-foreground">{t("account.sendAs.default")}</span>}</span>
+              {local && <RemoveSender account={account} sender={local} />}
+            </div>
+            {(["new", "reply"] as const).map((mode) => (
+              <SettingsRow key={mode} find={false} error={errors[email + mode]} label={mode === "new" ? t("account.signatureNew") : t("account.signatureReply")}>
+                {(a) => <SignatureSelect a11y={a} testId={"alias-signature-" + mode} value={account.aliasSignatures?.find((s) => sameSender(s.email, email) && s.mode === mode)?.id ?? null} onChange={(id) => run(email + mode, () => client.call("accounts.update", { id: account.id, aliasSignature: { email, mode, id } }))} />}
+              </SettingsRow>
+            ))}
+          </div>;
+        })}
       </div>;
     })}
   </>;
