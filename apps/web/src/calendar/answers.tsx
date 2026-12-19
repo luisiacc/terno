@@ -4,10 +4,13 @@ import { normalizeText } from "@terno/core";
 import { t } from "@terno/i18n";
 import { CommandDescription, CommandGroup, CommandItem } from "@terno/ui/components/command";
 import { CalendarDays, Clock } from "@terno/ui/icons";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { handBackKeysNow } from "~/lib/palette-open";
 import { findEvents } from "./event-search";
-import { eventKey, openInstance, useCalendar, useScopedCalendars, weekStart } from "./state";
+import { client } from "~/rpc/connection";
+import { snack } from "~/lib/snack";
+import type { CalendarHistory } from "@terno/core";
+import { calendar, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, weekStart } from "./state";
 
 // Only mounted on the Calendar page. The grid's range can still belong to the previous view during a read.
 export function CalendarAnswers({ query, onFree, close }: { query: string; onFree(): void; close(): void }) {
@@ -18,6 +21,14 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
   const today = dayStart(Date.now());
   const visible = useMemo(() => new Map(calendars.filter((c) => c.visible).map((c) => [c.id, c.label])), [calendars]);
   const results = ready ? findEvents(instances, visible, range.days, today, query) : [];
+  const [history, setHistory] = useState<{ key: string; data?: CalendarHistory; failed?: boolean }>();
+  const key = JSON.stringify([query, [...visible.keys()]]);
+  const found = history?.key === key ? history : null;
+  const search = () => {
+    setHistory({ key });
+    const finish = (next: typeof history) => setHistory((last) => last?.key === key ? next : last);
+    void client.call("calendar.history", { ids: [...visible.keys()], query }).then((data) => finish({ key, data }), () => finish({ key, failed: true }));
+  };
   const question = normalizeText(t("calendar.ask.free"));
   const free = normalizeText(query).split(/\s+/).every((word) => question.includes(word));
   const empty = !ready ? t(loading ? "palette.freeTimes.reading" : "palette.freeTimes.failed")
@@ -31,7 +42,32 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
           <CommandDescription>{t("palette.group.freeTimes")}</CommandDescription>
         </CommandItem>
       )}
-      <CommandGroup value="calendar-events" heading={rangeTitle("list", range.days, anchor)}>
+      {query.trim() && query.length <= 256 && !!visible.size && !found?.data && (
+        <CommandItem value="calendar-history" data-testid="calendar-history" onSelect={search} disabled={!!found && !found.failed}>
+          <CalendarDays />{t(found && !found.failed ? "palette.freeTimes.reading" : "calendar.history")}
+          {found?.failed && <CommandDescription>{t("palette.freeTimes.failed")}</CommandDescription>}
+        </CommandItem>
+      )}
+      {found?.data ? <CommandGroup value="synced-events" heading={found.data.first === null ? t("calendar.history") :
+        t("calendar.historyRange", { first: dayLong(found.data.first), last: dayLong(found.data.last!) })}>
+        {found.data.matches.map((m) => <CommandItem key={m.eventId} value={"history-" + m.eventId} data-testid="history-hit" onSelect={() => {
+          close();
+          handBackKeysNow();
+          const day = m.allDay ? dateDay(m.startMs) : m.startMs;
+          void leaveEditing().then(async () => {
+            if (useEditing.getState().editing) return;
+            calendar.goTo(day, "day");
+            await openInstance({ ...m, recurring: false, occurrenceKey: "" }, { keyboard: true });
+            snack(rangeTitle("list", range.days, anchor), { action: { label: t("calendar.historyBack"), onClick: () => {
+              void leaveEditing().then(() => { if (!useEditing.getState().editing) calendar.goTo(anchor, view); });
+            } } });
+          });
+        }}>
+          <CalendarDays /><span className="truncate">{m.title || t("calendar.untitled")}</span>
+          <CommandDescription>{visible.get(m.calendarId)} · {dayLong(m.allDay ? dateDay(m.startMs) : m.startMs)}</CommandDescription>
+        </CommandItem>)}
+        {(!found.data.matches.length || found.data.more) && <div role="status" className="px-3 py-4 text-sm text-muted-foreground">{t(found.data.more ? "calendar.historyMore" : "calendar.historyEmpty")}</div>}
+      </CommandGroup> : <CommandGroup value="calendar-events" heading={rangeTitle("list", range.days, anchor)}>
         {results.map((i) => (
           <CommandItem key={eventKey(i)} value={eventKey(i)} data-testid="calendar-ask-event" onSelect={() => {
             close();
@@ -44,7 +80,7 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
           </CommandItem>
         ))}
         {!results.length && <div role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{empty}</div>}
-      </CommandGroup>
+      </CommandGroup>}
     </>
   );
 }

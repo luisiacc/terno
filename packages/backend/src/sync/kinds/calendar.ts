@@ -397,6 +397,7 @@ export class CalendarSync implements DevicesCalendar {
       ...inner,
       eventsByUid: (calendarId, uid) => store().eventsByUid(calendarId, uid),
       eventByRemote: (calendarId, remoteId) => store().eventByRemote(calendarId, remoteId),
+      scanEvents: (calendarId) => store().scanEvents(calendarId),
       eventKeys: (calendarId) => store().eventKeys(calendarId),
       extendInstances: (eventId, instances, expandedTo) => store().extendInstances(eventId, instances, expandedTo),
       range: (fromMs, toMs, calendarIds) => store().range(fromMs, toMs, calendarIds),

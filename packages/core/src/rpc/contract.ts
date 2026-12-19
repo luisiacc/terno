@@ -1361,6 +1361,8 @@ export const contract = {
   /** plan 475: a message's calendar file added to the account's own calendar (else the first that takes events) */
   "calendar.importFile": m<{ added: number; skipped: number; calendar: string }>()(assetRequest, { timeoutMs: 60_000 }),
   /** plan 475: an event as an .ics file */
+  "calendar.history": m<import("../calendar").CalendarHistory>()(z.object({ ids: z.array(id).min(1).max(512), query: z.string().trim().min(1).max(256) }), { timeoutMs: 60_000 }),
+  "calendar.exportCalendar": m<{ filename: string; ics: string }>()(z.object({ id }), { timeoutMs: 60_000 }),
   "calendar.export": m<{ filename: string; ics: string }>()(z.object({ id })),
   /**
    * plan 475 stages 2–3: shows a Google or Outlook account's calendars: one consent for its mail and calendar (the

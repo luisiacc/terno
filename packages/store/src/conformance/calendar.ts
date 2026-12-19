@@ -86,6 +86,9 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       expect(await store.calendar.eventByRemote(cal.id, "abc")).toMatchObject({ id: master.id, uid: "s@google.com", recurrenceId: "" });
       expect((await store.calendar.eventByRemote(cal.id, "abc_20270302T080000Z"))?.id).toBe(moved.id);
       expect(await store.calendar.eventByRemote(cal.id, "nope")).toBeNull();
+      const scanned: string[] = [];
+      for await (const page of store.calendar.scanEvents(cal.id)) scanned.push(...page.map((e) => e.uid));
+      expect(scanned.sort()).toEqual(["local", "s@google.com", "s@google.com"]);
       expect((await store.calendar.eventKeys(cal.id)).map((k) => [k.uid, k.recurrenceId, k.remoteId])).toEqual([["s@google.com", "", "abc"], ["s@google.com", "20270302T080000Z", "abc_20270302T080000Z"], ["local", "", null]]);
     });
 

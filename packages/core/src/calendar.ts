@@ -6,6 +6,13 @@ export type CalendarTime = { kind: "zoned"; local: string; zone: string } | { ki
 
 export type CalendarSourceKind = "local" | "google" | "graph" | "unknown";
 
+export interface CalendarHistory {
+  matches: { eventId: number; calendarId: number; title: string; startMs: number; allDay: boolean }[];
+  first: number | null;
+  last: number | null;
+  more: boolean;
+}
+
 export interface CalendarInfo {
   id: number;
   /** the account it belongs to (null: the Terno calendar of no account) */
