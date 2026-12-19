@@ -153,3 +153,5 @@ export const afterMinutes = (start: CalendarTime, end: CalendarTime, minutes: nu
   const result = zonedAt(instantOfTime(start, device) + minutes * 60_000, end.kind === "zoned" ? end.zone : device);
   return end.kind === "floating" && result.kind === "zoned" ? { kind: "floating", local: result.local } : result;
 };
+
+export { instantOfTime };
