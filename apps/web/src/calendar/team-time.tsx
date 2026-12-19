@@ -1,4 +1,4 @@
-import { instantOfTime } from "@terno/calendar/zoned";
+import { instantOfTime } from "@terno/client/calendar/draft";
 import { isValidEmail, type CalendarEventView, type CalendarSchedules } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";

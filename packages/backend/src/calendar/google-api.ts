@@ -204,7 +204,7 @@ export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens
       return call<GoogleEvent>("POST", `${cal(calendarId)}/events`, { query: { sendUpdates }, body: named, signal });
     },
     patch(calendarId, eventId, body, etag, sendUpdates, signal) {
-      return call<GoogleEvent>("PATCH", ev(calendarId, eventId), { query: { sendUpdates, ...(body.conferenceData && { conferenceDataVersion: "1" }) }, body, etag, signal });
+      return call<GoogleEvent>("PATCH", ev(calendarId, eventId), { query: { sendUpdates, ...(!!body.conferenceData && { conferenceDataVersion: "1" }) }, body, etag, signal });
     },
     async remove(calendarId, eventId, etag, sendUpdates, signal) {
       await call<void>("DELETE", ev(calendarId, eventId), { query: { sendUpdates }, etag, signal, empty: true });
