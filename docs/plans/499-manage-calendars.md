@@ -30,3 +30,5 @@ Check both outboxes and reserve an Outlook calendar through reconciliation. Seri
 ## Verification
 
 Inspected light and dark captures of the plus button, context actions, account picker, name field and confirmation. All 53 Calendar Playwright cases across six designs passed on a two-worker rerun. The first broader run timed out in the grouped-calendar scenario under high load. All 248 tests in 21 targeted unit files passed, including the RPC and architecture checks that timed out on the first concurrent run. Lint and type checks for core, client, backend, i18n and web passed. Provider tests used synthetic accounts and local HTTP servers. No live calendars were changed.
+
+The Calendar rating ran on aeccd6bb8, before the final provider and device-sync fixes. All ten reports across five styles completed. The gate failed with 627 scores below 9 and no missing or malformed reports. The reports cover the broader Calendar screens. None identified a specific problem with adding or deleting a calendar.
