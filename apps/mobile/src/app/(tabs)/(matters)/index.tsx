@@ -31,7 +31,7 @@ const ASK = { held: [], history: { through: null } };
 
 /**
  * What matters on the phone (plan 375 §4): the desktop's calm list (plan 324) under a large title. Its lead says the
- * numbers ("1 missed and 3 to do today. 5 waiting on you."); then one list with no headings, in the desktop's order
+ * numbers ("1 missed and 3 for today. 5 waiting on you."); then one list with no headings, in the desktop's order
  * (`feedRows`), the newsletters' row after the open part, and the pills: Earlier and N coming up, each opening its rows
  * below them. Earlier is the desktop's: the "Show finished items" setting (`today.finished`, off by default), which is
  * what has the backend send the finished rows at all; Coming up is this screen's own. Asked again whenever What matters changes (`todayChanged`), never polled. A row acted

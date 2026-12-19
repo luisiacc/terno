@@ -862,7 +862,7 @@ test("plan 210 (iteration 3), as plan 324's list: the lead says missed, today an
 
   await scenario("the lead's three numbers, disjoint; the badge their sum", async () => {
     // (the demo mailbox's own conversations waiting on you are among the waiting)
-    await expect(page.getByTestId("today-due")).toHaveText("1 missed and 1 to do today.");
+    await expect(page.getByTestId("today-due")).toHaveText("1 missed and 1 for today.");
     await expect(page.getByTestId("today-waiting")).toHaveText(/^\d+ waiting on you\.$/);
     const waiting = Number(/(\d+) waiting/.exec(await page.getByTestId("today-waiting").innerText())![1]);
     expect(waiting).toBeGreaterThanOrEqual(3);
@@ -951,7 +951,7 @@ async function promised(server: DevServerFixture, key: string, who: { name: stri
 
 const LONG = "Send Megan Cole the revised logo files with the ligature version and both mockups (the coaster and the shop window), the color guide for the printer, and the signage drafts for both branches";
 
-test("plan 210 (iteration 4): 'to do today'; a broken promise first in Waiting on you; Coming up's pill, its rows out of j/k while closed; the sentence keeps its width beside the reader; the palette with nothing selected; the menu's More", async ({ app: page, server }) => {
+test("plan 210 (iteration 4): 'for today'; a broken promise first in Waiting on you; Coming up's pill, its rows out of j/k while closed; the sentence keeps its width beside the reader; the palette with nothing selected; the menu's More", async ({ app: page, server }) => {
   await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true }, followups: { enabled: true } }, dev);
   await dated(server, "water", "City Water", { kind: "pay", text: "Pay the water bill", days: -2 });
   await item(server, "payroll", "Wire payroll", null);
@@ -971,9 +971,9 @@ test("plan 210 (iteration 4): 'to do today'; a broken promise first in Waiting o
   await expect(line(page, "Wire payroll")).toBeVisible({ timeout: 15_000 });
   const script = "You said you'd send Jess the full Railyard integration script for brand and legal review.";
 
-  await scenario("the lead says what it counts: to do today, apart from what's waiting; the badge their sum", async () => {
+  await scenario("the lead says what it counts: for today, apart from what's waiting; the badge their sum", async () => {
     // (iteration 5, revision 6: the broken promise needed ahead is one of those waiting, said so, never added again)
-    await expect(page.getByTestId("today-due")).toHaveText("1 missed and 1 to do today.");
+    await expect(page.getByTestId("today-due")).toHaveText("1 missed and 1 for today.");
     await expect(page.getByTestId("today-waiting")).toHaveText(/^\d+ waiting on you, 1 overdue\.$/);
     const waiting = Number(/(\d+) waiting/.exec(await page.getByTestId("today-waiting").innerText())![1]);
     await expect(page.locator("#today-count-help")).toContainText(`${2 + waiting} need`);
@@ -1206,8 +1206,8 @@ test("plan 210 (iteration 5): Today's own by one key, a broken promise needed to
   await expect(line(page, "Wire payroll")).toBeVisible({ timeout: 15_000 });
   const slip = "You said you'd send Ms. Ruiz the signed slip.";
 
-  await scenario("the lead: the slip is to do today; the script is one of those waiting, overdue; the badge their sum", async () => {
-    await expect(page.getByTestId("today-due")).toHaveText("3 to do today.");
+  await scenario("the lead: the slip is for today; the script is one of those waiting, overdue; the badge their sum", async () => {
+    await expect(page.getByTestId("today-due")).toHaveText("3 for today.");
     await expect(page.getByTestId("today-waiting")).toHaveText(/^\d+ waiting on you, 1 overdue\.$/);
     const waiting = Number(/(\d+) waiting/.exec(await page.getByTestId("today-waiting").innerText())![1]);
     await expect(page.locator("#today-count-help")).toContainText(`${3 + waiting} need`);

@@ -2,7 +2,7 @@ import type { TodayCounts } from "@terno/core";
 import { todayLead } from "@terno/client/feed";
 import { useToday } from "~/state/today";
 
-/** The lead under What matters' title (plan 324), in place of plan 210's "1 missed · 3 to do today · 5 waiting". */
+/** The lead under What matters' title (plan 324), in place of plan 210's "1 missed · 3 for today · 5 waiting". */
 export function TodayLine() {
   return <TodayLineView counts={useToday((s) => s.counts)} />;
 }

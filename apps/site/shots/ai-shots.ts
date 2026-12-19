@@ -577,12 +577,12 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
     let wmGood = lines >= 3 && mixed;
     console.log(`  what matters: ${lines} lines, ${mixed ? "mixed" : "one kind"}, digest ${digestGood && digestInView ? "in view" : "not in view"}`);
     await say("what matters", page.getByTestId("wm-feed"));
-    // the thirteenth round: each item once, and the rows what the lead counts (missed, to do today, waiting); the line
+    // the thirteenth round: each item once, and the rows what the lead counts (missed, for today, waiting); the line
     // opened, someone waiting on you (a request arrives, you open it, you mark it Done)
     const firsts = texts.map((t) => t.trim().split("\n")[0]!.trim());
     const once = new Set(firsts).size === firsts.length;
     const lead = await page.getByTestId("today-line").innerText().catch(() => "");
-    const counted = (lead.match(/\d+(?= (missed|to do today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
+    const counted = (lead.match(/\d+(?= (missed|for today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
     console.log(`  what matters: lead "${lead}" counts ${counted} of ${lines} lines; ${once ? "each line once" : "a line twice"}`);
     wmGood = wmGood && once && counted === lines;
     // the list alone, nothing open (the owner's follow-up: "cleaner to just show the list without clicking an item"): the
@@ -594,7 +594,7 @@ async function shoot(page: Page, backend: Awaited<ReturnType<typeof startDevServ
       const now = await items.allInnerTexts();
       const nowFirsts = now.map((t) => t.trim().split("\n")[0]!.trim());
       const nowLead = await page.getByTestId("today-line").innerText().catch(() => "");
-      const nowCounted = (nowLead.match(/\d+(?= (missed|to do today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
+      const nowCounted = (nowLead.match(/\d+(?= (missed|for today|waiting))/g) ?? []).map(Number).reduce((a, b) => a + b, 0);
       const digestLeft = (await digestRow.count()) && !live(await digestRow.innerText());
       console.log(`  what matters, as taken: "${nowLead}" counts ${nowCounted} of ${now.length} lines${digestLeft ? ", a stale digest row" : ""}`);
       // (Codex review) the whole bar again on the rows as taken, nothing open, and a promise of yours never quoting a

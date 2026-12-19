@@ -708,7 +708,7 @@ const COUNTED_GROUPS: ReadonlySet<TodayGroupKind> = new Set(["missed", "today"])
  * row in Missed or Today, unless its own item is a Plan's kind (an event or a delivery: something happening to you,
  * wherever it sits). `why` is the row's: its kind, and its own item's (a promise or a waiting row has none). A day ahead,
  * Ahead and Coming up never count (plan 210, iteration 3: "this week" went with the header's third part). Plan 210
- * (iteration 4, revision 8): your reminder due today counts, a thing to do drawn under Today ("3 to do today" says what it
+ * (iteration 4, revision 8): your reminder due today counts, a thing to do drawn under Today ("3 for today" says what it
  * counts).
  */
 export const todayCounted = (group: TodayGroupKind, why: { kind: string; item?: { kind: DatedKind } }): boolean => COUNTED_GROUPS.has(group) && (why.item === undefined || datedGroup(why.item.kind) !== "plans");

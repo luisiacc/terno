@@ -191,10 +191,10 @@ test.describe("What matters and its digest (plan 145)", () => {
     // plan 166: an item leads with its own words: no "Your turn: they replied ·" before them
     await expect(item(page, "Can you make the 19th")).not.toContainText("Your turn");
     // pass 3: never a second total to read against the Inbox's; plan 210 (iteration 3): by when and who; plan 324: said as
-    // the lead's sentences ("1 missed and 3 to do today." / "5 waiting on you."), and the sidebar's badge is their sum
+    // the lead's sentences ("1 missed and 3 for today." / "5 waiting on you."), and the sidebar's badge is their sum
     await expect(page.getByTestId("today-waiting")).toHaveText(/^\d+ waiting on you\.$/);
     const sidebar = (await page.getByTestId("nav-today").innerText()).match(/\d+/)?.[0];
-    const said = [...(await page.getByTestId("today-line").innerText()).matchAll(/(\d+) (?:missed|to do today|waiting)/g)].reduce((n, m) => n + Number(m[1]), 0);
+    const said = [...(await page.getByTestId("today-line").innerText()).matchAll(/(\d+) (?:missed|for today|waiting)/g)].reduce((n, m) => n + Number(m[1]), 0);
     expect(said).toBeGreaterThan(0);
     if (sidebar) expect(Number(sidebar)).toBe(said);
     await expect(page.getByTestId("today-line")).not.toContainText(/this week|\d+ to reply/);

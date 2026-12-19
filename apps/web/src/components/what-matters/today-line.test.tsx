@@ -33,7 +33,7 @@ async function show(today: number, o: { missed?: number; waiting?: number; overd
 
 it("plan 324: what's due, then who is waiting; each unsaid at zero; no cap, never the Inbox's count nor the badge's sum", async () => {
   await show(3, { missed: 1, waiting: 5 });
-  expect(part("today-due")!.textContent).toBe("1 missed and 3 to do today.");
+  expect(part("today-due")!.textContent).toBe("1 missed and 3 for today.");
   expect(part("today-waiting")!.textContent).toBe("5 waiting on you.");
   // the second sentence is the quieter one
   // the rows' calmer ink (the owner), the second quieter still
@@ -43,7 +43,7 @@ it("plan 324: what's due, then who is waiting; each unsaid at zero; no cap, neve
   expect(toggle()).toBeNull();
   await show(6, { waiting: 8 });
   // one line (the owner): the sentences run on, never stacked
-  expect(line()).toBe("6 to do today. 8 waiting on you.");
+  expect(line()).toBe("6 for today. 8 waiting on you.");
   expect(part("today-due")!.className).not.toContain("block");
   expect(part("today-waiting")!.className).not.toContain("block");
   await show(0, { missed: 2 });
@@ -73,7 +73,7 @@ it("in Spanish too", async () => {
   setLocale("es", es);
   try {
     await show(3, { missed: 1, waiting: 5 });
-    expect(part("today-due")!.textContent).toBe("1 se te pasó y 3 por hacer hoy.");
+    expect(part("today-due")!.textContent).toBe("1 se te pasó y 3 para hoy.");
     expect(part("today-waiting")!.textContent).toBe("5 te esperan.");
     await show(0, { waiting: 1 });
     expect(line()).toBe("1 te espera.");
@@ -86,8 +86,8 @@ it("in Spanish too", async () => {
 
 it("plan 210 (iteration 4, revision 9): Coming up isn't said in the lead (it's a pill under the rows), open or shut", async () => {
   await show(2, { comingUp: 4 });
-  expect(line()).toBe("2 to do today.");
+  expect(line()).toBe("2 for today.");
   expect(toggle()).toBeNull();
   await show(2, { comingUp: 4, open: true });
-  expect(line()).toBe("2 to do today.");
+  expect(line()).toBe("2 for today.");
 });
