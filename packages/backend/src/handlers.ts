@@ -1194,6 +1194,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.subscribe": (p) => b.calendar.subscribe(p),
     "calendar.refreshFeed": ({ id }) => b.calendar.refreshFeed(id),
     "calendar.schedules": (p) => b.calendar.schedules(p),
+    "calendar.protect": (p) => b.calendar.protect(p),
     "calendar.organize": (p) => b.calendar.organize(p),
     "calendar.history": ({ ids, query, continuation }) => b.calendar.history(ids, query, continuation),
     "calendar.exportCalendar": ({ id, roster }) => b.calendar.exportCalendar(id, roster),

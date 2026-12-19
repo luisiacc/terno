@@ -326,7 +326,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
 }
 
 /** Google's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
-import { googleChanges, googleSchedules } from "./provider-actions";
+import { googleBlock, googleChanges, googleSchedules } from "./provider-actions";
 export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapter {
   return {
     provider: "google",
@@ -338,6 +338,12 @@ export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapt
       if (c.kind === "check") {
         const response = await api.schedules({ timeMin: new Date(c.startMs).toISOString(), timeMax: new Date(c.endMs).toISOString(), items: c.addresses.map((id) => ({ id })) }, signal);
         return googleSchedules(c, response);
+      }
+      if (c.kind === "protect") {
+        const block = googleBlock(c);
+        await beforeWrite?.();
+        await api.insert(c.calendar, block, "none", signal);
+        return [];
       }
       const original = await api.event(c.calendar, c.remoteId, signal);
       const changes = googleChanges(c, original);

@@ -9,7 +9,22 @@ export type Intent = {
   kind: "organize"; calendar: string; remoteId: string; revision: string; email: string; conference: boolean;
   moveTo?: number; guests: string[]; room?: string; requestId: string;
 };
-export type ProviderAction = Lookup | Intent;
+export type Protection = {
+  kind: "protect"; calendar: string; revision: string; requestId: string; title: string;
+  startMs: number; endMs: number; status: "focus" | "away"; decline: boolean;
+};
+export type ProviderAction = Lookup | Intent | Protection;
+
+export function googleBlock(c: Protection) {
+  const eventType = c.status === "focus" ? "focusTime" : "outOfOffice";
+  const autoDeclineMode = c.decline ? "declineOnlyNewConflictingInvitations" : "declineNone";
+  return {
+    id: c.requestId.replaceAll("-", "").toLowerCase(),
+    summary: c.title, eventType, transparency: "opaque", visibility: "private",
+    start: { dateTime: new Date(c.startMs).toISOString() }, end: { dateTime: new Date(c.endMs).toISOString() },
+    [eventType + "Properties"]: { autoDeclineMode },
+  };
+}
 export type GoogleBusy = { calendars?: Record<string, { errors?: unknown[]; busy?: { start: string; end: string }[] }> };
 export type GraphBusy = { value?: { scheduleId: string; error?: unknown; availabilityView?: string }[] };
 export const staleMeeting = () => new RpcError("STALE", L("calendar.scheduleStale"));
@@ -71,13 +86,13 @@ export function googleChanges(c: Intent, current: GoogleEvent): GoogleEvent {
 
 // Serialize explicit organizer commands separately from the private event outbox. A transport
 // failure after dispatch is ambiguous. Never replay that revision, including after restart.
-type Job = { key: string; command: Intent; state: "queued" | "dispatching" | "accepted"; at: number };
+type Job = { key: string; command: Intent | Protection; state: "queued" | "dispatching" | "accepted"; at: number };
 const KEY = "calendar.organizerJobs";
 export class OrganizerQueue {
   private tail = Promise.resolve();
   constructor(private readonly settings: MailStore["settings"], private readonly now: () => number) {}
 
-  run(key: string, command: Intent, dispatch: (intent: Intent, beforeWrite: () => Promise<void>) => Promise<void>) {
+  run<T extends Intent | Protection>(key: string, command: T, dispatch: (intent: T, beforeWrite: () => Promise<void>) => Promise<void>) {
     const work = this.tail.then(async () => {
       const saved = await this.settings.get<Job[]>(KEY, []);
       const jobs = Array.isArray(saved) ? saved.filter((j) => j?.command && j.at > this.now() - 7 * 86400000) : [];
@@ -91,7 +106,7 @@ export class OrganizerQueue {
         await this.settings.set(KEY, next);
       });
       job.state = "accepted";
-      job.command = { ...command, guests: [], room: undefined, email: "" };
+      if (command.kind === "organize") job.command = { ...command, guests: [], room: undefined, email: "" };
       await this.settings.set(KEY, next);
     });
     this.tail = work.catch(() => {});

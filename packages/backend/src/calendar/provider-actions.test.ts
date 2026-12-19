@@ -47,3 +47,20 @@ it("does not replay an uncertain organizer write on restart", async () => {
   await expect(queue().run("one", command, send)).rejects.toMatchObject({ code: "STALE" });
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("creates a private Google block and limits opted-in declines to new invitations", async () => {
+  const bodies: unknown[] = [];
+  const adapter = googleAdapter(async (url, init) => {
+    const req = new Request(url, init);
+    expect(req.method).toBe("POST");
+    expect(new URL(req.url).searchParams.get("sendUpdates")).toBe("none");
+    bodies.push(await req.json());
+    return Response.json({ id: "test" });
+  });
+  for (const decline of [false, true]) {
+    await adapter.schedule!(tokens, { kind: "protect", status: decline ? "focus" : "away", decline,
+      startMs: 1000, endMs: 2000, requestId: "abcd-01234", calendar: "test", title: "Block", revision: "1" }, new AbortController().signal);
+  }
+  expect(bodies[0]).toMatchObject({ id: "abcd01234", visibility: "private", outOfOfficeProperties: { autoDeclineMode: "declineNone" } });
+  expect(bodies[1]).toMatchObject({ eventType: "focusTime", focusTimeProperties: { autoDeclineMode: "declineOnlyNewConflictingInvitations" } });
+});

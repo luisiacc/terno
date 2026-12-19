@@ -1923,6 +1923,28 @@ export class CalendarService {
     return this.remote.schedule(cal, { ...p, addresses: [...new Set(p.addresses.map((s) => s.toLowerCase()))], kind: "check" });
   }
 
+  async protect(p: ParamsOf<"calendar.protect">): Promise<{ ok: true }> {
+    await this.on();
+    const destination = await this.writableCalendar(p.calendarId);
+    if (destination.source !== "google" || destination.access !== "owner" || !destination.remoteId || !destination.primary)
+      throw staleMeeting();
+    const { locale, catalog } = await mailLocale(this.host);
+    const title = tIn(locale, catalog, p.status === "focus" ? "calendar.field.focus" : "calendar.field.away");
+    const revision = JSON.stringify([p.startMs, p.endMs]);
+    await this.organizers.run("block:" + destination.syncId + ":" + p.id, {
+      kind: "protect", calendar: destination.remoteId, requestId: this.host.uuid(), title,
+      startMs: p.startMs, endMs: p.endMs, status: p.status, decline: p.decline, revision,
+    }, async (command, beforeWrite) => {
+      const row = await this.cal.event(p.id);
+      if (!row || row.rrule || row.recurrenceId || row.allDay || !row.busy || row.status === "cancelled" ||
+          row.firstMs !== p.startMs || instantOf(row.end) !== p.endMs || p.endMs <= Math.max(p.startMs, this.host.now()) ||
+          calendarProtection(row.detail.protection)?.kind !== p.status) throw staleMeeting();
+      await this.writableCalendar(row.calendarId, true);
+      await this.remote.schedule(destination, command, beforeWrite);
+    });
+    return { ok: true };
+  }
+
   async organize(p: ParamsOf<"calendar.organize">): Promise<{ ok: true }> {
     await this.on();
     const row = await this.cal.event(p.id);
