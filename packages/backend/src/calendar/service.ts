@@ -1027,7 +1027,7 @@ export class CalendarService {
       organizer: e.organizer,
       attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer, ...(g.optional && { optional: true }) })) : providerGuests(e.detail.attendees ?? head.detail.attendees),
       invites: state ? { state, sentTo: sent?.to ?? [], from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
-      ...(cal.source !== "local" && cal.access === "owner" && e.remoteId && e.etag && !e.recurrenceId && !e.rrule &&
+      ...(cal.source === "google" && e.detail.selfOrganizer === true && cal.access === "owner" && this.remote.canWrite(cal) && e.remoteId && e.etag && !e.recurrenceId && !e.rrule &&
         { organizerRevision: e.etag }),
       canSplit: writable(cal) && splittable(rule, family),
       canInvite: ours && writable(cal),
@@ -1902,16 +1902,16 @@ export class CalendarService {
     if (!row?.remoteId || !row.etag || row.etag !== p.revision || row.rrule || row.recurrenceId) throw staleMeeting();
     const cal = await this.writableCalendar(row.calendarId);
     const account = (await this.host.store.accounts.list()).find((a) => a.id === cal.accountId);
-    if (!account || !cal.remoteId || cal.access !== "owner" || (cal.source !== "google" && cal.source !== "graph")) throw staleMeeting();
+    if (!account || !cal.remoteId || cal.access !== "owner" || cal.source !== "google" || row.detail.selfOrganizer !== true) throw staleMeeting();
     const guests = [...new Set(p.guests.map((s) => s.toLowerCase()))];
     const room = p.room?.toLowerCase();
     if (room && guests.includes(room)) throw staleMeeting();
     await this.organizers.run(row.syncId, { kind: "organize", calendar: cal.remoteId, remoteId: row.remoteId, revision: row.etag,
-      email: account.email, guests, room, conference: p.conference, requestId: this.host.uuid() }, async (intent) => {
+      email: account.email, guests, room, moveTo: p.moveTo, conference: p.conference, requestId: this.host.uuid() }, async (intent, beforeWrite) => {
       const current = await this.cal.event(row.id);
       if (!current || current.updatedAt !== row.updatedAt || current.etag !== intent.revision || current.syncId !== row.syncId ||
         await this.outbox.holds([row], cal.id, row.remoteId)) throw staleMeeting();
-      await this.remote.schedule(cal, intent);
+      await this.remote.schedule(cal, intent, beforeWrite);
     });
     return { ok: true };
   }

@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { MailStore } from "@terno/store";
 import { googleAdapter } from "./google-sync";
 import { graphAdapter } from "./graph-sync";
-import { googleChanges, graphChanges, OrganizerQueue, type Intent, type Lookup } from "./provider-actions";
+import { googleChanges, OrganizerQueue, type Intent, type Lookup } from "./provider-actions";
 
 const tokens = { token: async () => "synthetic", invalidate: vi.fn() };
 const command: Intent = { kind: "organize", calendar: "cal", revision: "v1", remoteId: "event", requestId: "unique", email: "me@example.org", room: "room@example.org", guests: ["guest@example.org"], conference: true };
@@ -30,8 +30,10 @@ it("keeps existing attendees, requests a conference and sends only the explicit 
   expect(new URL(sent[1]!.url).searchParams.get("conferenceDataVersion")).toBe("1");
   expect(new URL(sent[1]!.url).searchParams.get("sendUpdates")).toBe("all");
   expect(await sent[1]!.json()).toMatchObject({ attendees: [existing, { email: "guest@example.org" }, { resource: true }], conferenceData: { createRequest: { requestId: "unique" } } });
-  expect(graphChanges(command, { isOrganizer: true, type: "singleInstance", changeKey: "v1" })).toMatchObject({ onlineMeetingProvider: "teamsForBusiness", attendees: [{ type: "required" }, { type: "resource" }] });
-  expect(() => graphChanges(command, { isOrganizer: false, changeKey: "v1" })).toThrow();
+  await expect(graphAdapter(async () => { throw new Error("unexpected request"); }).schedule!(tokens, command, new AbortController().signal)).rejects.toMatchObject({ code: "STALE" });
+  const moved = googleChanges({ ...command, guests: [], conference: false, room: undefined, moveTo: 3600000 },
+    { organizer: { self: true }, etag: "v1", start: { dateTime: "1970-01-01T00:00:00Z" }, end: { dateTime: "1970-01-01T00:15:00Z" } });
+  expect(moved).toEqual({ start: { dateTime: "1970-01-01T01:00:00.000Z" }, end: { dateTime: "1970-01-01T01:15:00.000Z" } });
   expect(() => googleChanges(command, { organizer: { self: true }, etag: "v2" })).toThrow();
 });
 
@@ -39,7 +41,8 @@ it("does not replay an uncertain organizer write on restart", async () => {
   const state = new Map<string, unknown>();
   const settings = { get: (key: string) => state.get(key), set: (key: string, jobs: unknown) => state.set(key, structuredClone(jobs)) } as unknown as MailStore["settings"];
   const queue = () => new OrganizerQueue(settings, () => 100);
-  const send = vi.fn(async () => { throw new Error("disconnected"); });
+  await expect(queue().run("one", command, async () => { throw new Error("preflight"); })).rejects.toThrow("preflight");
+  const send = vi.fn(async (_: Intent, beforeWrite: () => Promise<void>) => { await beforeWrite(); throw new Error("disconnected"); });
   await expect(queue().run("one", command, send)).rejects.toThrow("disconnected");
   await expect(queue().run("one", command, send)).rejects.toMatchObject({ code: "STALE" });
   expect(send).toHaveBeenCalledTimes(1);

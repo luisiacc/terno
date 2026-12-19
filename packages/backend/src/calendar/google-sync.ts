@@ -131,6 +131,7 @@ function inputOf(e: CalendarEvent, g: GoogleEvent, cal: CalendarRecord, zone: st
     myAnswer: answer ? (ANSWER[answer] ?? null) : null,
     detail: {
       ...input.detail,
+      ...(g.organizer?.self && !g.attendeesOmitted && { selfOrganizer: true }),
       ...(e.attendees.length && { attendees: e.attendees.map((a) => ({ email: a.email, name: a.name, answer: a.answer, role: a.role })) }),
       ...(Object.keys(e.extra).length && { google: e.extra }),
       // the reminders as read: an edit that leaves them alone leaves Google's own as they are (google-push.ts)
@@ -332,14 +333,16 @@ export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapt
     accountKind: "gmail",
     // Google's refresh grants every scope the account consented to: nothing to name
     refreshScopes: [],
-    async schedule(tokens, c, signal) {
+    async schedule(tokens, c, signal, beforeWrite) {
       const api = googleCalendarApi({ fetch: request, tokens, root });
       if (c.kind === "check") {
         const response = await api.schedules({ timeMin: new Date(c.startMs).toISOString(), timeMax: new Date(c.endMs).toISOString(), items: c.addresses.map((id) => ({ id })) }, signal);
         return googleSchedules(c, response);
       }
       const original = await api.event(c.calendar, c.remoteId, signal);
-      await api.patch(c.calendar, c.remoteId, googleChanges(c, original), c.revision, "all", signal);
+      const changes = googleChanges(c, original);
+      await beforeWrite?.();
+      await api.patch(c.calendar, c.remoteId, changes, c.revision, "all", signal);
       return [];
     },
     async sync(host, accountId, tokens, signal) {
