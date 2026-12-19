@@ -5718,6 +5718,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.feedRemove": "Removes only this subscription and its copy on this device.",
   "calendar.feedLimit": "Already subscribed or the limit of 20 subscriptions was reached.",
   "calendar.feedUnavailable": "Couldn’t read the complete calendar. Check the HTTPS address and try again.",
+  "calendar.moveTeam": "Reschedule this meeting",
+  "calendar.moveDuration": "Keeps the same duration",
   "calendar.noCalendar": "There’s no calendar to add events to. Turn Calendar off and on again in Settings → Calendar.",
   "calendar.added": "Added “{title}”",
   "calendar.saved": "Saved “{title}”",

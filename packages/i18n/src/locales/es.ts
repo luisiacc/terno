@@ -5647,6 +5647,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.feedRemove": "Solo se elimina esta suscripción y su copia en este dispositivo.",
   "calendar.feedLimit": "Ya existe la suscripción o se alcanzó el límite de 20.",
   "calendar.feedUnavailable": "No se pudo leer todo el calendario. Revisa la dirección HTTPS e inténtalo de nuevo.",
+  "calendar.moveTeam": "Reprogramar esta reunión",
+  "calendar.moveDuration": "Conserva la duración",
   "calendar.noCalendar": "No hay ningún calendario donde añadir eventos. Desactiva y vuelve a activar el calendario en Ajustes → Calendario.",
   "calendar.added": "Se añadió «{title}»",
   "calendar.saved": "Se guardó «{title}»",

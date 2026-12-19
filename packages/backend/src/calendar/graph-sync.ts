@@ -371,7 +371,7 @@ export async function graphSeriesOf(store: Pick<CalendarSyncHost["store"], "sett
 }
 
 /** Outlook's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
-import { graphChanges, graphSchedules } from "./provider-actions";
+import { staleMeeting, graphSchedules } from "./provider-actions";
 export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapter {
   return {
     provider: "outlook",
@@ -385,9 +385,8 @@ export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapte
         const data = await api.schedules({ startTime: time(c.startMs), endTime: time(c.endMs), schedules: c.addresses, availabilityViewInterval: 5 }, signal);
         return graphSchedules(c, data);
       }
-      const original = await api.event(c.remoteId, signal);
-      await api.update(c.remoteId, graphChanges(c, original), signal);
-      return [];
+      // Graph's event PATCH has no documented conditional update for the attendee list.
+      throw staleMeeting();
     },
     async manage(host, account, tokens, c, action, name, signal, committed) {
       const api = graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() });

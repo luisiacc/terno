@@ -386,7 +386,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         )}
         {draft.notes && active !== "notes" && <DocumentLinks notes={draft.notes} />}
         {event && (graph || google) && !home?.simulated && !scopeAsk && !invalid && <TeamTime
-          key={JSON.stringify([event.id, event.organizerRevision, event.start, event.end])} event={event} google={google} />}
+          key={JSON.stringify([event.id, event.organizerRevision, event.start, event.end])} event={event} google={google}
+          renderStart={(time, onChange, complete, onCompleteChange, disabled) => <When
+            id="team-start" testId="calendar-team-start" label={t("calendar.field.starts")}
+            {...{ time, onChange, complete, onCompleteChange, disabled }} />} />}
         {event && sender !== null && !scopeAsk && !invalidGuest && <AttendeeMail
           accountId={sender} subject={draft.title} guests={draft.guests ?? event.attendees} />}
         {event?.sourceThreadId != null && (

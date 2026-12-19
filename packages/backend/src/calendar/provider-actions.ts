@@ -3,12 +3,11 @@ import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import type { GoogleEvent } from "@terno/calendar/google";
-import type { GraphEvent } from "@terno/calendar/graph";
 
 export type Lookup = { kind: "check"; addresses: string[]; startMs: number; endMs: number };
 export type Intent = {
   kind: "organize"; calendar: string; remoteId: string; revision: string; email: string; conference: boolean;
-  guests: string[]; room?: string; requestId: string;
+  moveTo?: number; guests: string[]; room?: string; requestId: string;
 };
 export type ProviderAction = Lookup | Intent;
 export type GoogleBusy = { calendars?: Record<string, { errors?: unknown[]; busy?: { start: string; end: string }[] }> };
@@ -52,22 +51,21 @@ export function googleChanges(c: Intent, current: GoogleEvent): GoogleEvent {
       current.recurrence || current.recurringEventId || (c.conference && current.conferenceData)) throw staleMeeting();
   const before = current.attendees ?? [];
   const add = additions(c, before.map((a) => a.email));
-  if (!add.length && !c.conference) throw staleMeeting();
+  if (!add.length && !c.conference && c.moveTo === undefined) throw staleMeeting();
+  let move: GoogleEvent = {};
+  if (c.moveTo !== undefined) {
+    const start = Date.parse(current.start?.dateTime ?? "");
+    const duration = Date.parse(current.end?.dateTime ?? "") - start;
+    if (!(duration > 0) || c.moveTo === start || !Number.isFinite(new Date(c.moveTo + duration).valueOf())) throw staleMeeting();
+    move = {
+      start: { ...current.start, dateTime: new Date(c.moveTo).toISOString() },
+      end: { ...current.end, dateTime: new Date(c.moveTo + duration).toISOString() },
+    };
+  }
   return {
+    ...move,
     ...(add.length && { attendees: [...before, ...add.map((email) => ({ email, resource: email === c.room }))] }),
     ...(c.conference && { conferenceData: { createRequest: { requestId: c.requestId, conferenceSolutionKey: { type: "hangoutsMeet" } } } }),
-  };
-}
-
-export function graphChanges(c: Intent, current: GraphEvent): GraphEvent {
-  if (current.changeKey !== c.revision || current.isCancelled || !current.isOrganizer || current.type !== "singleInstance" ||
-      (c.conference && current.isOnlineMeeting)) throw staleMeeting();
-  const before = current.attendees ?? [];
-  const add = additions(c, before.map((a) => a.emailAddress?.address));
-  if (!add.length && !c.conference) throw staleMeeting();
-  return {
-    ...(add.length && { attendees: [...before, ...add.map((address) => ({ emailAddress: { address }, type: address === c.room ? "resource" : "required" }))] }),
-    ...(c.conference && { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" }),
   };
 }
 
@@ -79,7 +77,7 @@ export class OrganizerQueue {
   private tail = Promise.resolve();
   constructor(private readonly settings: MailStore["settings"], private readonly now: () => number) {}
 
-  run(key: string, command: Intent, dispatch: (intent: Intent) => Promise<void>) {
+  run(key: string, command: Intent, dispatch: (intent: Intent, beforeWrite: () => Promise<void>) => Promise<void>) {
     const work = this.tail.then(async () => {
       const saved = await this.settings.get<Job[]>(KEY, []);
       const jobs = Array.isArray(saved) ? saved.filter((j) => j?.command && j.at > this.now() - 7 * 86400000) : [];
@@ -88,9 +86,10 @@ export class OrganizerQueue {
       const job: Job = { key, command, state: "queued", at: this.now() };
       const next = [...jobs.filter((j) => j.key !== key), job].slice(-64);
       await this.settings.set(KEY, next);
-      job.state = "dispatching";
-      await this.settings.set(KEY, next);
-      await dispatch(command);
+      await dispatch(command, async () => {
+        job.state = "dispatching";
+        await this.settings.set(KEY, next);
+      });
       job.state = "accepted";
       job.command = { ...command, guests: [], room: undefined, email: "" };
       await this.settings.set(KEY, next);

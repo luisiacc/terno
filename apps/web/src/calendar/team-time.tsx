@@ -1,5 +1,5 @@
 import { instantOfTime } from "@terno/client/calendar/draft";
-import { isValidEmail, type CalendarEventView, type CalendarSchedules } from "@terno/core";
+import { isValidEmail, type CalendarTime, type CalendarEventView, type CalendarSchedules } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Checkbox } from "@terno/ui/components/checkbox";
@@ -10,7 +10,13 @@ import { useState } from "react";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
 
-export function TeamTime({ event, google }: { event: CalendarEventView; google: boolean }) {
+export function TeamTime({ event, google, renderStart }: {
+  event: CalendarEventView; google: boolean;
+  renderStart: (time: CalendarTime, change: (time: CalendarTime) => void, complete: boolean, setComplete: (value: boolean) => void, pending: boolean) => React.ReactNode;
+}) {
+  const [reschedule, setReschedule] = useState(false);
+  const [start, setStart] = useState(event.start);
+  const [complete, setComplete] = useState(true);
   const [open, show] = useState(false);
   const [text, setText] = useState("");
   const [room, setRoom] = useState("");
@@ -22,16 +28,19 @@ export function TeamTime({ event, google }: { event: CalendarEventView; google: 
   const resource = room.trim().toLowerCase();
   const targets = [...guests, ...(resource ? [resource] : [])];
   const addresses = [...new Set([...targets, ...event.attendees.map((a) => a.email.toLowerCase())])];
-  const valid = guests.length <= 19 && !guests.includes(resource) && targets.every((a) => isValidEmail(a));
+  const valid = (!reschedule || complete) && guests.length <= 19 && !guests.includes(resource) && targets.every((a) => isValidEmail(a));
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const startMs = instantOfTime(event.start, zone), endMs = instantOfTime(event.end, zone);
+  const original = instantOfTime(event.start, zone);
+  const startMs = reschedule ? instantOfTime(start, zone) : original;
+  const endMs = startMs + (instantOfTime(event.end, zone) - original);
+  const moveTo = startMs !== original ? startMs : undefined;
   const revision = event.organizerRevision;
   const run = async (send: boolean) => {
     if (pending || !valid) return;
     wait(true);
     try {
       if (send && revision) {
-        await client.call("calendar.organize", { id: event.id, revision, guests, room: resource || undefined, conference });
+        await client.call("calendar.organize", { id: event.id, revision, guests, moveTo, room: resource || undefined, conference });
         sent(true);
         show(false);
         snack.success(t("calendar.providerAccepted"));
@@ -55,6 +64,15 @@ export function TeamTime({ event, google }: { event: CalendarEventView; google: 
         onChange={(e) => { setText(e.target.value); display(undefined); }} />
       <Input disabled={pending} value={room} aria-label={t("calendar.room")} placeholder={t("calendar.room")}
         onChange={(e) => { setRoom(e.target.value); display(undefined); }} />
+      {revision && !event.allDay && <label className="flex items-center gap-2">
+        <Checkbox checked={reschedule} disabled={pending} onCheckedChange={(on) => {
+          setReschedule(on); setComplete(true); display(undefined);
+        }} />{t("calendar.moveTeam")}
+      </label>}
+      {reschedule && <>
+        {renderStart(start, (time) => { setStart(time); display(undefined); }, complete, setComplete, pending)}
+        <span className="text-xs text-muted-foreground">{start.kind === "zoned" ? start.zone : zone} · {t("calendar.moveDuration")}</span>
+      </>}
       <p className="text-xs text-muted-foreground">{t("calendar.teamPrivacy", { provider: t(google ? "calendar.provider.google" : "calendar.provider.outlook") })}</p>
       <Button size="sm" variant="outline" disabled={pending || !valid || !addresses.length || addresses.length > 20 || !(startMs < endMs) || endMs - startMs > 7 * 86400000} onClick={() => void run(false)}>
         {t("calendar.checkSchedules")}
@@ -68,7 +86,7 @@ export function TeamTime({ event, google }: { event: CalendarEventView; google: 
           <Checkbox checked={conference} disabled={pending} onCheckedChange={addVideo} />{t(google ? "calendar.createMeet" : "calendar.createTeams")}
         </label>}
         <p className="text-xs text-muted-foreground">{t("calendar.notifyTeam")}</p>
-        <Button size="sm" disabled={!valid || pending || (!conference && !targets.length)} onClick={() => void run(true)}>{t("calendar.sendTeam")}</Button>
+        <Button size="sm" disabled={!valid || pending || (!conference && !targets.length && moveTo === undefined)} onClick={() => void run(true)}>{t("calendar.sendTeam")}</Button>
       </>}
     </PopoverContent>
   </Popover>;
