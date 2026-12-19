@@ -143,8 +143,8 @@ test.describe("calendar", () => {
       expect.soft(await focusedOnMount.evaluate((read) => read())).toBe(true);
       await expect(title).toBeFocused();
       await expect(title).toHaveValue("Design review");
-      await expect(title).toHaveAccessibleDescription("Enter or click away to save");
-      await expect(page.getByText("Enter or click away to save")).toBeVisible();
+      await expect(title).toHaveAccessibleDescription("Enter or close to save");
+      await expect(page.getByText("Enter or close to save")).toBeVisible();
       await shot(page, "new-event");
       await title.press("Enter");
       await expect(page.getByTestId("calendar-detail-title")).toHaveText("Design review");
@@ -1748,6 +1748,8 @@ test.describe("Google Calendar demo", () => {
     await expect(team).toBeChecked();
     await expect(projectEvent).toBeVisible();
     await expect(projectEvent).toHaveAccessibleDescription("Projects · Acme Studio");
+    const positions = (id: string) => grid.getByTestId(id).evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().left)));
+    expect(await positions("calendar-day-head")).toEqual(await positions("calendar-day-column"));
     await expect(sharedEvent).toBeVisible();
     await shot(page, "accounts");
     const seeAll = sidebar.getByRole("button", { name: "See all", exact: true });
@@ -2396,7 +2398,10 @@ test("quick entry, comparison clock, saved sets and search across dates", async 
   await page.getByRole("button", { name: "All work", exact: true }).click();
   await page.getByTestId("calendar-new").click();
   await page.getByTestId("calendar-title").fill("Storyboard tomorrow 2pm-3pm at Blue Bottle");
-  await page.locator("[data-quick-entry]").click();
+  await expect(page.locator("[data-quick-entry]")).toBeVisible();
+  await shot(page, "quick-time");
+  await page.getByTestId("calendar-title").press("Enter");
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Storyboard");
   await expect(page.getByTestId("calendar-section-place")).toContainText("Blue Bottle");
   await page.getByTestId("calendar-inspector-close").click();
   await page.getByRole("button", { name: "Ask your calendar" }).click();

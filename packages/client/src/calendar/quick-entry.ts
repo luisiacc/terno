@@ -17,9 +17,9 @@ function minutes(raw: string, inherit?: string) {
 
 // Require both a named day and a clock. Never consume ordinary numbers in the title.
 export function quickEntry(text: string, now: number, zone: string): Pick<CalendarEventDraft, "title" | "start" | "end" | "allDay" | "location"> | null {
-  const match = /^(.+?)\s+(\p{L}+)\s+(?:(?:at|a las)\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)(?:\s*[-–]\s*(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)|\s+(\d{1,3})\s*(?:min(?:utes|utos)?|m|h(?:ours?|oras?)?))?(?:\s+(?:at|en)\s+(.+))?$/iu.exec(text.trim());
+  const match = /^(.+?)\s+(\p{L}+)\s+(?:(?:at|a las)\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)(?:\s*[-–]\s*(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)|\s+(\d{1,3})\s*(min(?:utes|utos)?|m|h(?:ours?|oras?)?))?(?:\s+(?:at|en)\s+(.+))?$/iu.exec(text.trim());
   if (!match) return null;
-  const [, title, day, from, to, duration, location] = match;
+  const [, title, day, from, to, duration, unit, location] = match;
   const token = day!.toLowerCase();
   const weekday = weekdays.findIndex((a) => a.includes(token));
   const offset = ["today", "hoy"].includes(token) ? 0 : ["tomorrow", "mañana"].includes(token) ? 1 :
@@ -27,7 +27,7 @@ export function quickEntry(text: string, now: number, zone: string): Pick<Calend
   if (offset < 0) return null;
   const begin = minutes(from!.toLowerCase(), to?.toLowerCase().match(/[ap]m$/)?.[0]);
   if (begin === null) return null;
-  const end = to ? minutes(to.toLowerCase()) : begin + (duration ? Number(duration) * (/\d\s*h(?:ours?|oras?)?(?:\s|$)/i.test(match[0]) ? 60 : 1) : 60);
+  const end = to ? minutes(to.toLowerCase()) : begin + (duration ? Number(duration) * (/^h/i.test(unit!) ? 60 : 1) : 60);
   if (end === null || end <= begin || end > begin + 1440) return null;
   const time = (n: number) => withParts({ kind: "zoned", local: "", zone }, dayDate(addDays(now, offset + Math.floor(n / 1440))), n % 1440);
   return { title: title!.trim(), start: time(begin), end: time(end), allDay: false, ...(location && { location }) };
