@@ -4,7 +4,7 @@
 
 import { CALENDAR_RANGE_MAX_MS, type CalendarInfo, type CalendarEventDraft } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
-import { busyStretches, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
+import { hasCoverage, busyStretches, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
 
 export type { Stretch };
 import { DAY_MS, HOUR_MS, MINUTE_MS, splitWall } from "@terno/calendar/wall";
@@ -41,12 +41,7 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
   const r = o.request ?? DEFAULT_SLOTS;
   const calendars = state.calendars.filter((c) => inScope(c, o.scope) && !r.exclude.includes(c.id));
   // The provider adapters skip hidden calendars. A stale mirror cannot establish availability.
-  if (calendars.some((c) => {
-    if (c.source === "local") return false;
-    if (c.source === "feed") return !c.feedCheckedAt || o.now - c.feedCheckedAt > HOUR_MS;
-    const connection = state.connections.find((x) => x.accountId === c.accountId);
-    return !c.visible || connection?.grant !== "granted" || connection.trouble || connection.checkedAt === null;
-  })) return { kind: "incomplete" };
+  if (calendars.some((c) => !hasCoverage(state, c, o.now))) return { kind: "incomplete" };
   const calendarIds = calendars.map((c) => c.id);
   if (!calendarIds.length) return { kind: "noCalendars" };
   const tl = zoneTimeline(o.zone) ?? zoneTimeline("UTC")!;

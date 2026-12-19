@@ -37,6 +37,7 @@ export interface CalendarInfo {
   source: CalendarSourceKind;
   simulated?: boolean;
   feedCheckedAt?: number;
+  mirrorReady?: boolean;
   /** A non-primary calendar the provider lists with non-owner access. Shared writers may still edit. */
   shared?: boolean;
   name: string;

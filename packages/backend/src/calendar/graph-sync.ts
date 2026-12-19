@@ -215,7 +215,7 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   const { anchor, window } = windowAt(host.now());
   const sameWindow = state.anchor === anchor;
   // another calendar read whole a moment ago: nothing to do yet
-  if (!o.isDefault && sameWindow && typeof state.readAt === "number" && host.now() - state.readAt < VIEW_EVERY_MS) return { changed: 0, full: false, more: false };
+  if (!o.isDefault && cal.sync.mirrorReady !== false && sameWindow && typeof state.readAt === "number" && host.now() - state.readAt < VIEW_EVERY_MS) return { changed: 0, full: false, more: false };
   const carried = resumesOf(host.store).get(cal.id);
   const resume = carried && carried.anchor === anchor ? carried : null;
   resumesOf(host.store).delete(cal.id);
@@ -326,7 +326,7 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
     const fresh = await store.calendar(cal.id);
     // a family skipped keeps the delta link where it was: what it skipped is read again next time
     const next: GraphSyncState = o.isDefault ? { anchor, deltaLink: skipped && sameWindow ? (state.deltaLink ?? null) : skipped ? null : deltaLink } : { anchor, readAt: skipped ? null : host.now() };
-    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, ...next }, now: host.now() });
+    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, ...next, mirrorReady: fresh.visible && !skipped }, now: host.now() });
     return gone.length;
   });
   return { changed, full, more: false };

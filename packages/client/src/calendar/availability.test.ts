@@ -52,6 +52,20 @@ describe("availability while replying (plan 475 §6.3)", () => {
     expect(hidden.asked).toHaveLength(1);
   });
 
+  it("requires the newly shown mirror, while offline demo calendars are complete", async () => {
+    const calendar: CalendarInfo = { ...cal(1, 7), source: "google" };
+    const state: CalendarState = { enabled: true, calendars: [calendar], revision: 1, connections: [
+      { accountId: 7, provider: "google", grant: "granted", checkedAt: at(1, 9), trouble: null },
+    ] };
+    const check = async () => (await freeTimes(rpc(state, []).rpc, { now: at(1, 9), zone: MADRID })).kind;
+    expect(await check()).toBe("incomplete");
+    calendar.mirrorReady = true;
+    expect(await check()).toBe("free");
+    state.connections = [];
+    calendar.simulated = true;
+    expect(await check()).toBe("free");
+  });
+
   it("withholds suggestions when a provider mirror is hidden or disconnected", async () => {
     for (const visible of [true, false]) {
       const state: CalendarState = { enabled: true, revision: 1, connections: [], calendars: [{ ...cal(1, 7, visible), source: "graph" }] };
