@@ -5546,6 +5546,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.manage.confirm": "¿Eliminar «{name}» de {account}?",
   "calendar.manage.warning": "Se eliminarán permanentemente el calendario y todos sus eventos. Esta acción no se puede deshacer.",
   "calendar.manage.pending": "Hay cambios o invitaciones pendientes. Termina de sincronizarlos o enviarlos primero.",
+  "calendar.manage.wait": "Outlook está limitando las solicitudes. Espera un poco antes de volver a intentarlo.",
   "calendar.manage.failure": "Revisa tus calendarios en Outlook antes de volver a intentarlo. Terno no pudo confirmar el cambio.",
   "calendar.manage.refresh": "Outlook guardó el cambio. Actualiza Calendario para verlo.",
   "calendar.manage.editing": "Termina de editar el evento antes de eliminar este calendario.",

@@ -19,3 +19,14 @@ Use RPC, device sync and mock provider tests for permissions, stale targets, res
 ## Revisions after the Codex review
 
 Check both outboxes and reserve an Outlook calendar through reconciliation. Serialize account mutations with list sync and check live Graph fields, independent of sharing permissions. Report a stale list separately from a failed write. Identify targets by stable ID and confirmed name. Check draft state and Space changes. Use a distinct namespace for secondary calendars, track removals durably, prefer deletion over simultaneous property changes and guard primary binding and invitation routing.
+
+## Code review and revisions
+
+- The review found that checking just the current editor missed other windows. Windows now report the calendar IDs of open and suspended edits when those IDs change. The backend clears them on disconnect and checks them before deletion.
+- Deleting a custom calendar now retires its synced event families, including after an offline restart. Receiving devices defer deletion while an invitation is in flight or an editor is open. The calendar is removed only after the events have settled, so a concurrent event edit can still be resolved.
+- A confirmed Outlook deletion drops the exact mirror through the normal outbox cleanup path. It no longer depends on an immediately consistent list. A known successful write with an incomplete local update is reported separately. Bound the provider operation within the RPC deadline and honor throttling without retrying the write.
+- Look up incoming organizer changes by UID and organizer across siblings and continue past an imported copy when processing a guest reply. Added regression coverage for a moved invitation, a duplicate UID, queued invitations, another window, a blocked remote request, stale permissions, throttling and offline deletion.
+
+## Verification
+
+Inspected light and dark captures of the plus button, context actions, account picker, name field and confirmation. All 53 Calendar Playwright cases across six designs passed on a two-worker rerun. The first broader run timed out in the grouped-calendar scenario under high load. All 248 tests in 21 targeted unit files passed, including the RPC and architecture checks that timed out on the first concurrent run. Lint and type checks for core, client, backend, i18n and web passed. Provider tests used synthetic accounts and local HTTP servers. No live calendars were changed.

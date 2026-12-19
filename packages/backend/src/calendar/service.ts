@@ -280,7 +280,7 @@ export class CalendarService {
    * to, whose account is connected and whose provider takes changes from Terno (stages 2–3).
    */
   private editable(c: CalendarRecord): boolean {
-    if (this.removing.has(c.id)) return false;
+    if (this.removing.has(c.syncId)) return false;
     if (c.source === "local") return writable(c);
     return (c.access === "owner" || c.access === "writer") && this.remote.canWrite(c);
   }
@@ -539,14 +539,14 @@ export class CalendarService {
     let made = false;
     for (const a of accounts) {
       if (a.kind !== "imap") continue;
+      const syncId = ternoCalendarId(a.email);
       for (const child of local) {
-        if (child.accountId === null && isExtraCalendar(child.syncId) && ternoCalendarEmail(child.syncId) === ternoCalendarEmail(ternoCalendarId(a.email))) {
+        if (child.accountId === null && isExtraCalendar(child.syncId) && ternoCalendarEmail(child.syncId) === ternoCalendarEmail(syncId)) {
           await this.cal.updateCalendar(child.id, { accountId: a.id, now });
           made = true;
         }
       }
       if (local.some((c) => c.primary && c.accountId === a.id)) continue;
-      const syncId = ternoCalendarId(a.email);
       const unbound = local.find((c) => c.accountId === null && c.syncId === syncId);
       if (unbound) await this.cal.updateCalendar(unbound.id, { accountId: a.id, now });
       else await this.cal.createCalendar({ syncId, accountId: a.id, source: "local", name: a.displayName.trim() || a.email, primary: true, zone: deviceZone(), position: local.length, now });
@@ -747,7 +747,10 @@ export class CalendarService {
     const rows = new Set((await Promise.all(going.map((c) => store.eventKeys(c.id)))).flat().map((k) => k.id));
     const left = (list: number[]) => list.filter((id) => !rows.has(id));
     await this.outbox.update((x) => ({ saves: left(x.saves), conflicts: left(x.conflicts), forced: left(x.forced), theirs: left(x.theirs), tried: x.tried.filter((t) => !rows.has(t.id)), deletes: x.deletes.filter((d) => !ids.has(d.calendarId)), unmade: x.unmade.filter((u) => !ids.has(u.calendarId)) }));
-    for (const c of going) await store.removeCalendar(c.id);
+    for (const c of going) {
+      await store.removeCalendar(c.id);
+      this.removing.delete(c.syncId);
+    }
     return kept;
   }
 
@@ -784,7 +787,7 @@ export class CalendarService {
   /** The Terno calendar changes kept from a provider's go to: the account's, else the default one, else one made now. */
   private async keepingCalendar(accountId: number | null): Promise<CalendarRecord> {
     const local = (await this.cal.calendars()).filter((c) => c.source === "local" && c.primary);
-    const found = local.find((c) => accountId !== null && c.accountId === accountId) ?? local.find((c) => c.accountId === null && c.primary) ?? local[0];
+    const found = local.find((c) => accountId !== null && c.accountId === accountId) ?? local.find((c) => c.accountId === null) ?? local[0];
     if (found) return found;
     const { locale, catalog } = await mailLocale(this.host);
     // stage 5: the calendar of no account, the same one on every device (Astra's review, 10)
@@ -802,10 +805,10 @@ export class CalendarService {
     return [...this.editors.values()].some((ids) => ids.has(id));
   }
 
-  private readonly removing = new Set<number>();
+  private readonly removing = new Set<string>();
 
   private management(c: CalendarRecord, account?: Account): Pick<CalendarInfo, "createKey" | "deleteKey"> {
-    if (c.access !== "owner" || this.removing.has(c.id)) return {};
+    if (c.access !== "owner" || this.removing.has(c.syncId)) return {};
     if (c.source === "local") {
       if (c.primary && c.syncId === ternoCalendarId(account?.email ?? null)) return { createKey: c.syncId };
       if (!c.primary && (isExtraCalendar(c.syncId) || this.simulated.has(c.id))) return { deleteKey: c.syncId };
@@ -815,6 +818,14 @@ export class CalendarService {
       if (c.sync.canDelete === true) return { deleteKey: c.syncId };
     }
     return {};
+  }
+
+  async pendingInvitation(row: EventRecord): Promise<boolean> {
+    const sent = sentOf(row.detail);
+    if (!sent) return false;
+    const parts = [...sent.parts, ...Object.values(sent.told ?? {})];
+    const delivery = await this.deliveries(parts);
+    return parts.some((p) => delivery(p) === "sending" || delivery(p) === "uncertain");
   }
 
   private async pendingCalendarWork(c: CalendarRecord): Promise<boolean> {
@@ -828,12 +839,9 @@ export class CalendarService {
     }
     for (const [i, key] of (await this.cal.eventKeys(c.id)).entries()) {
       if (i % 50 === 49) await this.host.yieldTurn();
+      if (await this.host.sync?.conflictOf(c, key.uid)) return true;
       const row = await this.cal.event(key.id);
-      const sent = row && sentOf(row.detail);
-      if (!sent) continue;
-      const parts = [...sent.parts, ...Object.values(sent.told ?? {})];
-      const delivery = await this.deliveries(parts);
-      if (parts.some((p) => delivery(p) === "sending" || delivery(p) === "uncertain")) return true;
+      if (row && await this.pendingInvitation(row)) return true;
     }
     return false;
   }
@@ -849,7 +857,7 @@ export class CalendarService {
       if (action === "delete" && await this.pendingCalendarWork(c)) throw new RpcError("FORBIDDEN", L("calendar.manage.pending"));
       if (action === "delete" && this.calendarOpen(c.id)) throw new RpcError("FORBIDDEN", L("calendar.manage.editing"));
       if (c.source !== "local") {
-        if (action === "delete") this.removing.add(c.id);
+        if (action === "delete") this.removing.add(c.syncId);
         return c;
       }
       if (action === "create") {
@@ -868,10 +876,13 @@ export class CalendarService {
       await this.changed();
       return { refreshed: true };
     }
+    let awaitingRemoval = false;
     try {
-      return { refreshed: await this.remote.manage(remote, action, p.name) };
+      const refreshed = await this.remote.manage(remote, action, p.name);
+      awaitingRemoval = action === "delete" && !refreshed;
+      return { refreshed };
     } finally {
-      if (action === "delete") this.removing.delete(remote.id);
+      if (action === "delete" && !awaitingRemoval) this.removing.delete(remote.syncId);
       await this.changed();
     }
   }
@@ -916,7 +927,7 @@ export class CalendarService {
     await this.changed();
     // a provider's calendar shown again is read now (hidden ones aren't kept up to date)
     if (patch.visible && c.source !== "local" && c.accountId !== null) void this.remote.sync(c.accountId, true);
-    return this.info(c, c.accountId === null || c.source === "local" ? undefined : await this.host.store.accounts.get(c.accountId) ?? undefined);
+    return this.info(c, c.accountId === null ? undefined : await this.host.store.accounts.get(c.accountId) ?? undefined);
   }
 
   // ───────────────────────────── reading ─────────────────────────────

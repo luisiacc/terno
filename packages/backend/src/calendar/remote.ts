@@ -51,7 +51,7 @@ export interface RemoteAdapter {
   readonly refreshScopes: readonly string[];
   /** brings the account's calendars up to date; `more`: pages left for another pass */
   sync(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, signal: AbortSignal): Promise<{ changed: boolean; more: boolean }>;
-  manage?(host: GoogleSyncHost, account: Account, tokens: GoogleTokens, c: CalendarRecord, action: "create" | "delete", name: string, signal: AbortSignal): Promise<boolean>;
+  manage?(host: GoogleSyncHost, account: Account, tokens: GoogleTokens, c: CalendarRecord, action: "create" | "delete", name: string, signal: AbortSignal, committed: () => void): Promise<boolean>;
   /** sends the changes made here that wait for this account (before its calendars are read); absent: read-only */
   push?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, outbox: CalendarOutbox, signal: AbortSignal): Promise<boolean>;
   /** answers an invitation in the account's own calendar (plan 475 §6.1); absent: its invitations aren't answered here */
@@ -197,30 +197,44 @@ export class RemoteCalendars {
 
   async manage(c: CalendarRecord, action: "create" | "delete", name: string): Promise<boolean> {
     const id = c.accountId!;
-    while (this.running.has(id)) await this.running.get(id);
-    const { signal, done } = this.signalFor(id);
+    const flight = this.signalFor(id);
+    const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(90_000)]);
+    let stop!: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+      stop = () => reject(new RpcError("TIMEOUT", L("calendar.manage.failure")));
+    });
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      while (this.running.has(id)) await Promise.race([this.running.get(id), stopped]);
+      if ((this.coolUntil.get(id) ?? 0) > this.host.now()) throw new RpcError("FORBIDDEN", L("calendar.manage.wait"));
+      const work = this.manageNow(id, c, action, name, signal);
+      this.trackRun(id, work.then(() => {}, () => {}));
+      return await Promise.race([work, stopped]);
+    } finally {
+      signal.removeEventListener("abort", stop);
+      flight.done();
+    }
+  }
+
+  private async manageNow(id: number, c: CalendarRecord, action: "create" | "delete", name: string, signal: AbortSignal): Promise<boolean> {
     const generation = this.generation;
     const live = () => generation === this.generation && !signal.aborted && this.grantOf(id) === "granted";
-    const run = async () => {
-      const account = (await this.host.accounts()).find((a) => a.id === id);
-      const adapter = account && this.adapterFor(account);
-      const current = await this.host.store.calendar.calendar(c.id);
-      const tokens = await this.host.tokens(id);
-      if (!account || !adapter?.manage || !tokens || !current || current.syncId !== c.syncId || !this.canManage(current, account) ||
-          !(await this.host.enabled()) || !live()) throw new RpcError("FORBIDDEN", L("calendar.refused.readonly"));
-      try {
-        return await adapter.manage(this.hostFor(live), account, tokens, current, action, name, signal);
-      } catch (error) {
-        // A refusal on one calendar says nothing about the account's grant.
-        throw new RpcError("FORBIDDEN", L(adapter.failure(error).kind === "refused" ? "calendar.refused.readonly" : "calendar.manage.failure"));
-      }
-    };
-    const result = run().finally(done);
-    this.trackRun(id, result.then(() => {}, () => {}));
+    const account = (await this.host.accounts()).find((a) => a.id === id);
+    const adapter = account && this.adapterFor(account);
+    const current = await this.host.store.calendar.calendar(c.id);
+    const tokens = await this.host.tokens(id);
+    if (!account || !adapter?.manage || !tokens || !current || current.syncId !== c.syncId || !this.canManage(current, account) ||
+        !(await this.host.enabled()) || !live()) throw new RpcError("FORBIDDEN", L("calendar.refused.readonly"));
+    let committed = false;
     try {
-      return await result;
-    } finally {
-      void this.sync(id, true);
+      return await adapter.manage(this.hostFor(live), account, tokens, current, action, name, signal, () => { committed = true; });
+    } catch (error) {
+      const failure = adapter.failure(error);
+      if (failure.kind === "quota") this.coolUntil.set(id, this.host.now() + (failure.retryAfterMs ?? QUOTA_WAIT_MS));
+      if (committed) return false;
+      // A refusal on one calendar says nothing about the account's grant.
+      if (failure.kind === "quota") throw new RpcError("FORBIDDEN", L("calendar.manage.wait"));
+      throw new RpcError("FORBIDDEN", L(failure.kind === "refused" ? "calendar.refused.readonly" : "calendar.manage.failure"));
     }
   }
 

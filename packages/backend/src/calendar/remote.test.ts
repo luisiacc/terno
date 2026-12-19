@@ -1,5 +1,5 @@
 import type { Account } from "@terno/core";
-import type { MailStore } from "@terno/store";
+import type { CalendarRecord, MailStore } from "@terno/store";
 import { describe, expect, it, vi } from "vitest";
 import { CalendarOutbox } from "./outbox";
 import { RemoteCalendars, type RemoteAdapter, type RemoteHost } from "./remote";
@@ -86,6 +86,22 @@ describe("connected calendars (plan 475 stages 2–3)", () => {
     await later();
     expect(t.syncs).toHaveLength(2);
     expect(t.changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("abandons a queued calendar mutation when its deadline passes before sync finishes", async () => {
+    const t = setup();
+    await t.remote.setGrant(2, "granted");
+    const read = t.remote.sync(2, true);
+    await later();
+    const deadline = new AbortController();
+    const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+    const pending = t.remote.manage({ accountId: 2 } as CalendarRecord, "create", "Trips");
+    timer.mockRestore();
+    deadline.abort();
+    await expect(pending).rejects.toMatchObject({ code: "TIMEOUT" });
+    t.syncs[0]!.release();
+    await read;
+    expect(t.tokens).toHaveBeenCalledTimes(1);
   });
 
   it("the tick reads every time while Calendar shows (within the quiet wait), and about every 15 minutes otherwise", async () => {
