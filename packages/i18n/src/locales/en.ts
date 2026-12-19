@@ -501,7 +501,7 @@ const en = {
   "settings.appearance.density.compact": "Compact",
   "settings.appearance.preview": "Preview",
   "settings.appearance.preview.hint": "How much of each message shows under its subject.",
-  "settings.appearance.preview.compactHint": "Compact rows are one line, so they show no preview of their own.",
+  "settings.appearance.preview.compactHint": "Compact rows are one line, with no preview.",
   "settings.appearance.preview.none": "None",
   "settings.appearance.preview.one": "1 line",
   "settings.appearance.preview.two": "2 lines",

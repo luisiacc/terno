@@ -5,16 +5,17 @@ import { RadioCard, RadioDot } from "@terno/ui/components/radio-group";
 import { t } from "@terno/i18n";
 import { SceneSwatch } from "../sidebar-scene";
 
+/** a custom theme's full token map, set through React's style (CSSOM), never as CSS text; a built-in's is its [data-theme] */
+const ownTokens = (theme: Theme) => (theme.id.startsWith(CUSTOM_PREFIX) ? (Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) as React.CSSProperties) : undefined);
+
 /**
  * A live mini-mock of the app in a theme, as wide as its card: sidebar, three rows (one
  * unread), the selected row with its rail and a primary pill. Tokens only,
  * inside its own [data-theme], so any theme renders next to any other.
  */
 export function ThemePreview({ theme, base }: { theme: Theme; base: string }) {
-  // custom themes: their full token map, set through React's style (CSSOM), never as CSS text
-  const style = theme.id.startsWith(CUSTOM_PREFIX) ? (Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) as React.CSSProperties) : undefined;
   return (
-    <div data-theme={base} style={style} className="flex h-[84px] w-full overflow-hidden rounded-md border border-border bg-background font-sans text-foreground" aria-hidden>
+    <div data-theme={base} style={ownTokens(theme)} className="flex h-[84px] w-full overflow-hidden rounded-md border border-border bg-background font-sans text-foreground" aria-hidden>
       <div className="flex w-[24%] shrink-0 flex-col gap-1 border-r border-sidebar-border bg-sidebar p-1.5">
         <span className="h-2 rounded-sm bg-primary" />
         <span className="h-1 w-4/5 rounded-full bg-muted-foreground" />
@@ -64,11 +65,11 @@ export function ThemeCard({ theme, base, value, note, name, testId }: { theme: T
  * A palette in setup's narrow column, seven to a row so a mode's are all in view at once: its sidebar, its page, a line of
  * text and its accent. Its name is read out and on hover; the chosen one's is written above them (first-run.tsx).
  */
-export function ThemeSwatch({ theme, value, name, testId }: { theme: Theme; value: string; name?: string; testId?: string }) {
+export function ThemeSwatch({ theme, base, value, name, testId }: { theme: Theme; base: string; value: string; name?: string; testId?: string }) {
   const label = name ?? themeName(theme);
   return (
     <RadioCard value={value} aria-label={label} title={label} data-testid={testId ?? `theme-card-${theme.id}`} className="min-w-0 rounded-lg p-0.5">
-      <span aria-hidden data-theme={theme.id} className="flex h-7 w-full overflow-hidden rounded-md bg-pane">
+      <span aria-hidden data-theme={base} style={ownTokens(theme)} className="flex h-7 w-full overflow-hidden rounded-md bg-pane">
         <span className="w-[30%] shrink-0 border-r border-sidebar-border bg-sidebar" />
         <span className="flex min-w-0 flex-1 flex-col items-start justify-center gap-1 px-1">
           <span className="h-0.5 w-full rounded-full bg-foreground" />

@@ -7,7 +7,7 @@ import { Switch } from "@terno/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { DESIGNS, designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
-import { builtinTheme, CHRISTMAS_THEMES, everydayThemes, themeName } from "@terno/ui/themes/registry";
+import { builtinTheme, CHRISTMAS_THEMES, everydayThemes, resolveCustomTheme, themeName } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
@@ -213,7 +213,11 @@ export function FirstRun() {
   const ownColors = builtinTheme(design.palette[systemMode])!;
   // plan 465: no Christmas palettes in any month; a new user meets them through the sidebar's card and its snowfall. One
   // already chosen (in Settings, during setup) stays, last, so what's set is still shown (Codex)
-  const palettes = [...everydayThemes(systemMode), ...(CHRISTMAS_THEMES.includes(palette) ? [theme] : [])];
+  const palettes = [
+    ...everydayThemes(systemMode),
+    ...settings.customThemes.filter((c) => c.mode === systemMode).map(resolveCustomTheme),
+    ...(CHRISTMAS_THEMES.includes(palette) ? [theme] : []),
+  ];
   const colors = t(systemMode === "light" ? "settings.appearance.lightTheme" : "settings.appearance.darkTheme");
   const pickColors = (id: unknown) => pick({ [slot]: id as string });
   /** the preview under a subject is Split's, and a Compact row has no room for one (plan 187) */
@@ -334,9 +338,10 @@ export function FirstRun() {
             <span>{colors}</span>
             <span className="min-w-0 truncate text-foreground" data-testid="first-run-palette-name">{palette === DESIGN_PALETTE ? t("settings.appearance.styleColors") : themeName(theme)}</span>
           </p>
-          <RadioGroup aria-label={colors} value={palette} onValueChange={pickColors} onReselect={pickColors} className="grid grid-cols-7 gap-1.5" data-testid={`first-run-palettes-${systemMode}`}>
-            <ThemeSwatch theme={ownColors} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${systemMode}`} value={DESIGN_PALETTE} />
-            {palettes.map((p) => <ThemeSwatch key={p.id} theme={p} value={p.id} />)}
+          {/* keyed: a group whose choice changed from outside keeps Tab on the one it had (Codex) */}
+          <RadioGroup key={`${systemMode} ${settings.design}`} aria-label={colors} value={palette} onValueChange={pickColors} onReselect={pickColors} className="grid grid-cols-7 gap-1.5" data-testid={`first-run-palettes-${systemMode}`}>
+            <ThemeSwatch theme={ownColors} base={ownColors.id} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${systemMode}`} value={DESIGN_PALETTE} />
+            {palettes.map((p) => <ThemeSwatch key={p.id} theme={p} base={baseId(p, settings)} value={p.id} />)}
           </RadioGroup>
         </section>
         {/* plan 501 (the owner): the interface's taps, felt on the picture beside it */}

@@ -168,6 +168,11 @@ This reverses design point 3's "palettes and preview lines leave setup". Both ar
   kept on going back to System. So nothing scrolls inside the step, and plan 498's "whose list comes first" is gone.
 - **No Christmas palettes**, in any month (plan 465); one already chosen in Settings still shows, last.
 
+Codex's review (2026-12-19) found five things, fixed: rows had lost the mark that lets an avatar glide with its row (taken out with the
+lines' move); a custom palette showed by name with no swatch; Tab went to the swatch chosen before a mode or style change; the Compact
+hint took two lines, so Split to List moved what's below (shortened, en and es, in Settings too); the two pictures predated the last
+copy. Left: in a narrow window List's rows do show the preview under the subject, so its hint isn't exact there.
+
 ## TypeSafe AI's data terms (read 2026-12-18)
 
 Their [customer agreement](https://typesafe.ai/legal/mca) includes their [data processing addendum](https://typesafe.ai/legal/data-processing)

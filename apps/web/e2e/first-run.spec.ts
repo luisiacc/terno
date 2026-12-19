@@ -167,6 +167,7 @@ test.describe("first-run setup", () => {
     await page.reload();
     await expect(page.getByTestId("first-run-preview-0")).toBeDisabled();
     await expect(lines).toContainText("Compact rows are one line");
+    expect(await below()).toBe(at);
   });
 
   // the owner, 2026-12-19: the palettes are chosen here
@@ -202,6 +203,14 @@ test.describe("first-run setup", () => {
     await page.getByTestId("theme-card-dracula").click();
     await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
     await expect(name).toHaveText("Dracula");
+    // Tab goes to the chosen one, after a mode or a style that changed which it is (Codex)
+    for (const [id, to] of [["first-run-look-light", "theme-card-github-light"], ["first-run-look-dark", "theme-card-dracula"]] as const) {
+      await page.getByTestId(id).click();
+      await expect(page.getByTestId(to)).toHaveAttribute("aria-checked", "true");
+      await page.getByTestId("first-run-look-dark").focus();
+      await page.keyboard.press("Tab");
+      await expect(page.getByTestId(to)).toBeFocused();
+    }
     // the system again, in a light window: light's, as they were left; the Mac turning dark brings dark's
     await page.getByTestId("first-run-look-system").click();
     await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
@@ -1264,6 +1273,8 @@ test.describe("first-run setup: its moves (plan 306)", () => {
       await page.getByTestId(`first-run-preview-${n}`).click();
       await expect.poll(async () => Object.entries((await moved(page)).pseudo).filter(([k]) => k.startsWith("::view-transition-group(setup-row-")).map(([, v]) => v)).toEqual(Array(drawn).fill(240));
       expect((await moved(page)).marked).toEqual(["lines"]);
+      // each avatar and subject glides with its row, as one picture
+      expect(Object.keys((await moved(page)).pseudo).filter((k) => /^::view-transition-group\(setup-(avatar|subject)-/.test(k))).toHaveLength(drawn * 2);
       await expect.poll(() => settled(page)).toBe(0);
       await expect(rows).toHaveCount(drawn);
     }

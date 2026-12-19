@@ -492,7 +492,7 @@ const es = {
   "settings.appearance.density.compact": "Compacta",
   "settings.appearance.preview": "Vista previa",
   "settings.appearance.preview.hint": "Cuánto de cada mensaje se ve bajo su asunto.",
-  "settings.appearance.preview.compactHint": "Las filas compactas ocupan una línea, así que no tienen vista previa propia.",
+  "settings.appearance.preview.compactHint": "Las filas compactas son de una línea, sin vista previa.",
   "settings.appearance.preview.none": "Ninguna",
   "settings.appearance.preview.one": "1 línea",
   "settings.appearance.preview.two": "2 líneas",

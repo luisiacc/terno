@@ -74,6 +74,15 @@ const { moveSetup } = await import("~/lib/first-run");
 const { setApp } = await import("~/state/app");
 
 describe("first run", () => {
+  it("a custom palette (made in Settings, while setup waits) is among the colors, chosen or not (Codex)", async () => {
+    const custom = { id: "mine", name: "Mine", mode: "light", extends: "github-light", tokens: {} } as unknown as AppSettings["customThemes"][number];
+    const el = await look({ theme: "light", customThemes: [custom], lightTheme: "custom:mine" });
+    expect(el("theme-card-custom\\:mine").getAttribute("aria-checked")).toBe("true");
+    expect(el("first-run-palette-name").textContent).toBe("Mine");
+    await act(async () => setApp({ settings: { ...SETTINGS, theme: "light", customThemes: [custom], lightTheme: "design" } as AppSettings }));
+    expect(el("theme-card-custom\\:mine").getAttribute("aria-checked")).toBe("false");
+  });
+
   async function look(settings: Partial<AppSettings>) {
     // the setup reads its step from its store (plan 297), filled from storage once at start
     moveSetup("look");
