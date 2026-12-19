@@ -11,5 +11,7 @@ it("suggests a slot and an optional place in English and Spanish, without guessi
   expect(parse("Lunch today 12-1pm")?.start).toMatchObject({ local: "2027-01-04T12:00" });
   expect(parse("Event today 25:30")).toBeNull();
   expect(parse("Project 22")).toBeNull();
+  expect(parse("Launch Mar 15")).toBeNull();
+  expect(parse("Agenda mar 15:00")?.start).toMatchObject({ local: "2027-01-05T15:00" });
   expect(parse("2 hours of planning tomorrow 9am 15 min")?.end).toMatchObject({ local: "2027-01-05T09:15" });
 });
