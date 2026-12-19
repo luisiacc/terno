@@ -78,7 +78,7 @@ export interface CalendarEditing {
   defaultCalendarId(): number | null;
   /** (`startMs`: where it was shown, so one a stale list had as no occurrence opens as the occurrence there) */
   openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring"> & { startMs?: number }, how?: { keyboard?: boolean }): Promise<void>;
-  newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId">): Promise<boolean>;
+  newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId">, accountId?: number, calendarId?: number): Promise<boolean>;
   /** the draft changed (a field typed): nothing saved yet */
   edit(patch: Partial<CalendarEventDraft>): void;
   saveEditing(scope?: CalendarScope): Promise<boolean>;
@@ -198,9 +198,15 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
   const now = () => host.now?.() ?? Date.now();
 
-  const defaultCalendarId = (): number | null => {
+  const defaultCalendarId = (accountId?: number): number | null => {
     const scope = host.scope?.();
     const calendars = host.shown.get().state.calendars.filter((c) => c.writable && inScope(c, scope));
+    if (accountId !== undefined) {
+      const own = calendars.filter((c) => c.accountId === accountId);
+      const primary = own.find((c) => c.primary);
+      if (!primary && own.length !== 1) throw new Error(t("calendar.chooseSource"));
+      return (primary ?? own[0]!).id;
+    }
     return (calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0])?.id ?? null;
   };
 
@@ -585,10 +591,15 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       });
     },
 
-    newEvent(span, fields = {}) {
+    newEvent(span, fields = {}, accountId, targetId) {
       return replace(null, async () => {
         await calendarsRead();
-        const id = defaultCalendarId();
+        if (targetId !== undefined) {
+          const selected = host.shown.get().state.calendars.find((c) => c.id === targetId);
+          if (!selected?.writable || !inScope(selected, host.scope?.())) throw new Error(t("calendar.chooseSource"));
+          return selected.id;
+        }
+        const id = defaultCalendarId(accountId);
         if (id === null) throw new Error(t("calendar.noCalendar"));
         return id;
       }, (calendarId, opening) => {

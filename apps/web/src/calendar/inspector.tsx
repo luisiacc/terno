@@ -32,6 +32,7 @@ import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
 import { answerScope, answerTell, cancelScope, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
+import { AttendeeMail, DocumentLinks } from "./event-actions";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -356,6 +357,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
           </p>
         )}
+        {draft.notes && active !== "notes" && <DocumentLinks notes={draft.notes} />}
+        {event && sender !== null && !scopeAsk && !invalidGuest && <AttendeeMail
+          accountId={sender} subject={draft.title} guests={draft.guests ?? event.attendees} />}
         {event?.sourceThreadId != null && (
           <button type="button" className="flex items-center gap-2 self-start rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => openThreadFromCalendar(event.sourceThreadId!)} data-testid="calendar-source">
             <Mail aria-hidden className="size-[1.15em]" />

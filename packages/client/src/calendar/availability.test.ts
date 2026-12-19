@@ -74,3 +74,12 @@ it("warns about a hidden sibling, ignoring the moved instance, adjacent and decl
   rows.push({ ...own, occurrenceKey: "two" });
   expect(await check()).toBe(true);
 });
+
+it("fits exact durations and buffers, with only explicit exclusions", async () => {
+  const state = { enabled: true, revision: 1, connections: [], calendars: [cal(1, 7, false), cal(2, 7)] };
+  const r = rpc(state, [inst(at(1, 10), at(1, 11))]);
+  const found = await freeTimes(r.rpc, { now: at(1, 8), zone: MADRID,
+    request: { days: 1, startHour: 9, endHour: 12, minutes: 45, buffer: 15, offset: 0, weekends: false, exclude: [2] } });
+  expect(r.asked[1]?.params.calendarIds).toEqual([1]);
+  expect(found).toEqual({ kind: "free", slots: [{ startMs: at(1, 9), endMs: at(1, 9, 45) }, { startMs: at(1, 11, 15), endMs: at(1, 12) }] });
+});

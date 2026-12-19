@@ -633,3 +633,14 @@ it("keeps a role-only edit through the series scope question", async () => {
   await f.edit.answerScope("all");
   expect(f.calls.find(([m]) => m === "calendar.save")?.[1]).toMatchObject({ scope: "all", draft: { guests: [{ ...guest, optional: true }] } });
 });
+
+it("prefers the originating account even when another calendar is visible and refuses a missing source", async () => {
+  const calendars = [STATE.calendars[0]!, { ...STATE.calendars[0]!, id: 2, accountId: 8, visible: false }];
+  const f = fixture({ "calendar.state": () => ({ ...STATE, calendars }) });
+  f.shown.set({ ...f.shown.get(), state: { ...STATE, calendars } });
+  expect(await f.edit.newEvent(undefined, { title: "Job" }, 8)).toBe(true);
+  expect(f.editing.get().editing?.draft.calendarId).toBe(2);
+  f.edit.closeEditing();
+  expect(await f.edit.newEvent(undefined, {}, 9)).toBe(false);
+  expect(f.editing.get().editing).toBeNull();
+});
