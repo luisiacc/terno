@@ -1349,8 +1349,8 @@ export const contract = {
   "calendar.tellGuests": m<{ sent: number }>()(z.object({ id, cancel: z.boolean().optional(), revision: z.string().max(64).optional() })),
   /** plan 475: a save or delete taken back exactly (the event and its occurrences as they were); false: too old to take back */
   "calendar.undo": m<boolean>()(z.object({ token: z.string().min(1).max(64) })),
-  /** Plan 496: show just one of the listed calendars, or all of them when only is null. */
-  "calendar.setVisibility": m<{ ok: true }>()(z.object({ ids: z.array(id).min(1), only: id.nullable() })),
+  /** Show one calendar, one account, or all of the listed calendars when only is null. */
+  "calendar.setVisibility": m<{ ok: true }>()(z.object({ ids: z.array(id).min(1), only: z.union([id, z.object({ accountId: id })]).nullable() })),
   /** plan 475: a calendar's name, color or whether it shows */
   "calendar.updateCalendar": m<import("../calendar").CalendarInfo>()(z.object({ id, name: z.string().trim().min(1).max(200).optional(), color: z.string().max(32).nullable().optional(), visible: z.boolean().optional() })),
   /** plan 475: an .ics file's events added to a calendar (bounded); what was added and skipped */

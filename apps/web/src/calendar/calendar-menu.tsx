@@ -14,10 +14,10 @@ import { spaceKey } from "~/lib/spaces";
 import { setApp, useApp } from "~/state/app";
 import { calendarPaint } from "./calendar-colors";
 import type { DisplayCalendar } from "./calendar-groups";
-import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
+import { setCalendarVisibility, updateCalendar, type CalendarSelection } from "./calendar-preferences";
 import { sharingLink } from "./sharing-link";
 
-const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id]") : null;
+const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id], [data-calendar-group]") : null;
 
 // Base UI moves one menu item at a time. Inside the palette, follow the six visible columns.
 function moveInPalette(e: KeyboardEvent<HTMLElement>) {
@@ -37,33 +37,37 @@ function moveInPalette(e: KeyboardEvent<HTMLElement>) {
 export function CalendarMenu({ calendars, accounts, children }: {
   calendars: readonly DisplayCalendar[]; accounts: readonly Account[]; children: ReactNode;
 }) {
-  const [id, setId] = useState<number | null>(null);
+  const [selection, setSelection] = useState<CalendarSelection>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const target = id === null ? undefined : calendars.find((c) => c.id === id);
+  const target = typeof selection === "number" ? calendars.find((c) => c.id === selection) : undefined;
+  const group = selection && typeof selection === "object" ? calendars.filter((c) => c.accountId === selection.accountId) : [];
+  const label = target?.label ?? (group.length > 1 ? group[0]!.accountName : undefined);
+  const open = label !== undefined;
   const account = target?.sharing && accounts.find((a) => a.id === target.accountId);
   const sharing = target?.sharing && account && !account.syncState.authRequired && sharingLink(target.sharing, account.email);
   useEffect(() => {
-    if (!target) {
-      if (id !== null) setId(null);
+    if (!open) {
+      if (selection !== null) setSelection(null);
       return;
     }
     setApp({ menuOpen: true });
     const unsubscribe = useApp.subscribe((s, prev) => {
-      if (s.spaceId !== prev.spaceId || spaceKey(s) !== spaceKey(prev)) setId(null);
+      if (s.spaceId !== prev.spaceId || spaceKey(s) !== spaceKey(prev)) setSelection(null);
     });
     return () => {
       unsubscribe();
       setApp({ menuOpen: false });
     };
-  }, [id, target]);
+  }, [open, selection]);
 
   return (
-    <ContextMenu open={!!target} onOpenChange={(open, details) => {
-      if (!open) return setId(null);
+    <ContextMenu open={open} onOpenChange={(open, details) => {
+      if (!open) return setSelection(null);
       const row = rowOf(details.event?.target ?? null);
       if (!row) return details.cancel();
-      opener.current = row.querySelector("[role=checkbox]");
-      setId(Number(row.dataset.calendarId));
+      const groupId = row.dataset.calendarGroup;
+      opener.current = groupId ? row : row.querySelector("[role=checkbox]");
+      setSelection(groupId ? { accountId: Number(groupId) } : Number(row.dataset.calendarId));
     }}>
       <ContextMenuTrigger render={<section />} aria-labelledby="calendar-list-heading" className="flex flex-col gap-0.5"
         onKeyDown={(e) => {
@@ -76,15 +80,15 @@ export function CalendarMenu({ calendars, accounts, children }: {
         }}>
         {children}
       </ContextMenuTrigger>
-      <ContextMenuContent data-testid="calendar-row-menu" aria-label={target?.label} className="w-60"
+      <ContextMenuContent data-testid="calendar-row-menu" aria-label={label} className={target ? "w-60" : undefined}
         finalFocus={() => opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>("[data-testid=calendar-today]")}>
+        {open && <ContextMenuItem onClick={() => setCalendarVisibility(calendars, selection)}>
+          <Eye />{target ? t("calendar.only") : t("calendar.onlyGroup")}
+        </ContextMenuItem>}
+        {open && calendars.some((c) => !c.visible) && <ContextMenuItem onClick={() => setCalendarVisibility(calendars, null)}>
+          <Layers />{t("calendar.showAll")}
+        </ContextMenuItem>}
         {target && <>
-          <ContextMenuItem onClick={() => setCalendarVisibility(calendars, target.id)}>
-            <Eye />{t("calendar.only")}
-          </ContextMenuItem>
-          {calendars.some((c) => !c.visible) && <ContextMenuItem onClick={() => setCalendarVisibility(calendars, null)}>
-            <Layers />{t("calendar.showAll")}
-          </ContextMenuItem>}
           {sharing && <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => openLink(sharing)}>
             <ExternalLink />{target.source === "google" ? t("calendar.sharingGoogle") : t("calendar.sharingOutlook")}
           </ContextMenuItem>}

@@ -109,10 +109,12 @@ function CalendarPicker() {
         </div>
         {groups.map(({ id, name, calendars: rows }) => {
           if (!name) return rows.map((c) => row(c, false));
+          const menuId = rows.length > 1 ? id : null;
           const shared = rows.filter((c) => c.shared);
           return (
             <CalendarDisclosure key={id} defaultOpen className="mb-1" data-testid="calendar-account">
-              <CollapsibleTrigger className="h-8 gap-2 rounded-md px-2 text-sm font-medium transition-colors pointer-fine:hover:bg-sidebar-accent" title={name}>
+              <CollapsibleTrigger data-calendar-group={menuId} aria-haspopup={menuId !== null ? "menu" : undefined}
+                className="h-8 gap-2 rounded-md px-2 text-sm font-medium transition-colors pointer-fine:hover:bg-sidebar-accent" title={name}>
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate">{name}</span>
                   {rows.some((c) => c.simulated) && <DemoLabel />}

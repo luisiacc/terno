@@ -73,6 +73,34 @@ describe("Calendar on and off (plan 475)", () => {
     expect((await read()).calendars.map((c) => c.visible)).toEqual([true, true, true]);
   });
 
+  it("shows a whole account within the listed calendars before hiding others", async () => {
+    const t = await setup({ kinds: ["imap", "imap", "imap"] });
+    const store = t.backend.store.calendar;
+    const [first, second, outside] = await store.calendars();
+    const accountId = second!.accountId!;
+    const shared = await store.createCalendar({ syncId: "shared", accountId, source: "google", remoteId: "team", name: "Team", access: "reader", visible: false, now: NOW });
+    await store.updateCalendar(second!.id, { visible: false, now: NOW });
+    const ids = [first!.id, second!.id, shared.id];
+    const read = () => t.client.call("calendar.state", {});
+    const select = (id: number) => t.client.call("calendar.setVisibility", { ids, only: { accountId: id } });
+    const before = await read();
+    await expect(select(outside!.accountId!)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await read()).toEqual(before);
+
+    const update = store.updateCalendar.bind(store);
+    const writes = vi.spyOn(store, "updateCalendar").mockImplementationOnce(update).mockRejectedValueOnce(new Error("write failed"));
+    await expect(select(accountId)).rejects.toThrow();
+    writes.mockRestore();
+    const partial = await read();
+    expect(partial.revision).toBe(before.revision + 1);
+    expect(partial.calendars.find((c) => c.id === first!.id)?.visible).toBe(true);
+
+    await select(accountId);
+    const after = await read();
+    expect(after.revision).toBe(partial.revision + 1);
+    expect(after.calendars.filter((c) => c.visible).map((c) => c.id).sort()).toEqual([second!.id, shared.id, outside!.id].sort());
+  });
+
   it("handles a full provider list and reads the calendars a bounded number of times", async () => {
     const t = await setup({ kinds: Array(12).fill("imap") });
     const only = await t.calendarId();

@@ -5762,6 +5762,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.list.empty": "Nada en las próximas seis semanas.",
   "calendar.dayList": "Eventos de este día",
   "calendar.dayEmpty": "Nada este día.",
+  "calendar.onlyGroup": "Mostrar solo este grupo",
   "calendar.only": "Mostrar solo este calendario",
   "calendar.sharingGoogle": "Configuración y uso compartido en Google Calendar",
   "calendar.sharingOutlook": "Configuración de uso compartido en Outlook",

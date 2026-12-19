@@ -5835,6 +5835,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.list.empty": "Nothing in the next six weeks.",
   "calendar.dayList": "Events on this day",
   "calendar.dayEmpty": "Nothing on this day.",
+  "calendar.onlyGroup": "Only see this group",
   "calendar.only": "Only see this calendar",
   "calendar.sharingGoogle": "Settings and sharing in Google Calendar",
   "calendar.sharingOutlook": "Sharing settings in Outlook",

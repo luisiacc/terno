@@ -1,4 +1,5 @@
 import type { CalendarInfo } from "@terno/core";
+import type { ParamsOf } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
@@ -9,6 +10,8 @@ export function updateCalendar(id: number, patch: { color?: string; visible?: bo
   void client.call("calendar.updateCalendar", { id, ...patch }).catch(failed);
 }
 
-export function setCalendarVisibility(calendars: readonly CalendarInfo[], only: number | null) {
+export type CalendarSelection = ParamsOf<"calendar.setVisibility">["only"];
+
+export function setCalendarVisibility(calendars: readonly CalendarInfo[], only: CalendarSelection) {
   void client.call("calendar.setVisibility", { ids: calendars.map((c) => c.id), only }).catch(failed);
 }
