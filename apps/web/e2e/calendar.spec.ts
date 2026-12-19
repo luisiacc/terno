@@ -1859,7 +1859,13 @@ test.describe("Google Calendar demo", () => {
       const row = studio.getByRole("checkbox", { name: /Milestones/ });
       await expect(row).toBeChecked();
       await row.press("ContextMenu");
+      await menu.getByText("Export calendar").hover();
+      const exports = page.getByTestId("calendar-exports");
+      await expect(exports.getByText(/Public titles and times/)).toBeVisible();
+      await expect(exports.getByText(/Busy times only/)).toBeVisible();
       await shot(page, "calendar-actions");
+      await page.keyboard.press("Escape");
+      await expect(exports).toHaveCount(0);
       await menu.getByText("Delete calendar").click();
       const confirm = page.getByTestId("calendar-delete-dialog");
       await expect(confirm).toContainText("Milestones");

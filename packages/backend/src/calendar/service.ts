@@ -8,6 +8,7 @@ import { eventVisibility, meetingOf, outlookConference, providerGuests } from ".
 import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError, type ParamsOf } from "@terno/core/rpc";
 import { parseDate } from "@terno/calendar/wall";
+import { zoneTimeline } from "@terno/calendar/zone-time";
 import { formatSpan } from "@terno/calendar/span";
 import { L, tIn } from "@terno/i18n";
 import type { CalendarRecord, CalendarStore, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
@@ -2020,7 +2021,7 @@ export class CalendarService {
     yield sorted();
   }
 
-  async exportCalendar(id: number, roster = false) {
+  async exportCalendar(id: number, roster: boolean | "public" = false) {
     await this.on();
     return this.serial(async () => {
       const cal = await this.cal.calendar(id);
@@ -2036,19 +2037,41 @@ export class CalendarService {
         await this.extend(range.endMs);
         const hits = await this.cal.range(range.startMs, range.endMs, [id]);
         const utc = (ms: number) => ({ kind: "zoned" as const, local: new Date(ms).toISOString().slice(0, 19), zone: "UTC" });
-        for (const span of busyStretches(hits, zone)) {
-          const start = Math.max(now, span.startMs), end = Math.min(until, span.endMs);
+        const date = (ms: number) => ({ kind: "date" as const, date: new Date(ms).toISOString().slice(0, 10) });
+        const publicIds = new Set<number>();
+        if (roster === "public") {
+          if (!writable(cal)) throw gone();
+          // A private override of a public series has its own event ID. Never inherit the master's permission here.
+          const requested = new Set(hits.map((h) => h.eventId));
+          for await (const page of this.cal.scanEvents(id)) {
+            for (const e of page) {
+              if (requested.delete(e.id) && e.detail.visibility === "public") publicIds.add(e.id);
+            }
+            if (!requested.size) break;
+            await this.host.yieldTurn();
+          }
+        }
+        const today = Math.floor(zoneTimeline(zone)!.wallAt(now) / DAY_MS) * DAY_MS;
+        type RosterSpan = Pick<CalendarInstance, "startMs" | "endMs"> & Partial<Pick<CalendarInstance, "title" | "allDay" | "busy" | "status">>;
+        const spans: RosterSpan[] = roster === "public"
+          ? hits.filter((h) => publicIds.has(h.eventId) && h.myAnswer !== "declined")
+          : busyStretches(hits, zone);
+        for (const span of spans) {
+          const start = Math.max(span.allDay ? today : now, span.startMs);
+          const end = Math.min(span.allDay ? today + 90 * DAY_MS : until, span.endMs);
           if (end <= start) continue;
           if (events.length >= 5000) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
           const uid = this.host.uuid() + "@terno";
           events.push({
-            id: uid, calendarId: "", uid, title, start: utc(start), end: utc(end),
-            recurrence: null, recurrenceId: null, busy: true, status: "confirmed", description: null, location: null,
+            id: uid, calendarId: "", uid, title: span.title ?? title,
+            start: span.allDay ? date(start) : utc(start),
+            end: span.allDay ? date(end) : utc(end),
+            recurrence: null, recurrenceId: null, busy: span.busy ?? true, status: span.status === "tentative" ? "tentative" : "confirmed", description: null, location: null,
             organizer: null, attendees: [], alerts: [], sequence: 0, stampMs: null, remoteId: null, etag: null, extra: {},
           });
           if (events.length % 64 === 0) await this.host.yieldTurn();
         }
-        const ics = exportIcs(events, title, now);
+        const ics = exportIcs(events, roster === "public" ? tIn(locale, catalog, "calendar.defaultName") : title, now);
         if (new TextEncoder().encode(ics).length > 1024 * 1024) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
         return { ics, filename: "availability.ics" };
       }

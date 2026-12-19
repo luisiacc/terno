@@ -4,7 +4,7 @@ import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup,
-  ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger,
+  ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
 import { importFeedback } from "@terno/client/calendar/format";
 import { saveBlob } from "~/lib/attachments";
@@ -25,10 +25,10 @@ import { sharingLink } from "./sharing-link";
 const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id], [data-calendar-group]") : null;
 
 // Base UI moves one menu item at a time. Inside the palette, follow the six visible columns.
-async function saveCalendar(id: number, roster = false) {
+async function saveCalendar(id: number, roster: boolean | "public" = false) {
   try {
     const { filename, ics } = await client.call("calendar.exportCalendar", { id, roster });
-    if (roster) return saveBlob(new Blob([JSON.stringify({ kind: "roster", ics })], { type: "application/json" }), "availability.terno.json");
+    if (roster) return saveBlob(new Blob([JSON.stringify({ kind: "roster", ics })], { type: "application/json" }), roster === "public" ? "schedule.terno.json" : "availability.terno.json");
     saveBlob(new Blob([ics], { type: "text/calendar;charset=utf-8" }), filename);
   } catch (e) {
     snack.error(e instanceof Error ? e.message : t("calendar.exportFailed"));
@@ -125,8 +125,16 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
         {parent && <ContextMenuItem onClick={() => manage({ action: "add", calendar: parent })}>
           <Plus />{t("calendar.manage.add")}
         </ContextMenuItem>}
-        {target && <ContextMenuItem onClick={() => void saveCalendar(target.id)}><FileDown />{t("calendar.exportCalendar")}</ContextMenuItem>}
-        {target && <ContextMenuItem onClick={() => void saveCalendar(target.id, true)}><FileDown />{t("calendar.exportRoster")}</ContextMenuItem>}
+        {target && <ContextMenuSub>
+          <ContextMenuSubTrigger><FileDown />{t("calendar.exportCalendar")}</ContextMenuSubTrigger>
+          <ContextMenuSubContent className="w-72" data-testid="calendar-exports">
+            <ContextMenuItem onClick={() => void saveCalendar(target.id)}>{t("calendar.exportFile")}</ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => void saveCalendar(target.id, true)}>{t("calendar.exportRoster")}</ContextMenuItem>
+            {target.writable && (target.source === "local" || target.simulated) &&
+              <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => void saveCalendar(target.id, "public")}>{t("calendar.exportPublic")}</ContextMenuItem>}
+          </ContextMenuSubContent>
+        </ContextMenuSub>}
         {target?.writable && target.source === "local" && <ContextMenuItem onClick={() => importFile(target)}>{t("settings.calendar.importButton")}</ContextMenuItem>}
         {target?.source === "feed" && <ContextMenuItem onClick={() => void client.call("calendar.refreshFeed", { id: target.id }).then(
           () => snack.success(t("calendar.feedRefreshed")), () => snack.error(t("calendar.feedUnavailable")))}>{t("calendar.refreshFeed")}</ContextMenuItem>}
