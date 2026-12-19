@@ -5,7 +5,7 @@ import { instantOfTime } from "@terno/calendar/zoned";
 import type { Account } from "@terno/core";
 import { readCalendarEnabled } from "./settings";
 import type { BackendCore } from "./core";
-import { ternoCalendarId, withInstances } from "./calendar/family";
+import { isExtraCalendar, ternoCalendarId, withInstances } from "./calendar/family";
 import { emailLeads } from "./calendar/event-options";
 import { importInput } from "./calendar/transfer";
 import { deviceZone } from "./calendar/times";
@@ -117,6 +117,9 @@ export async function seedGoogleExamples(b: BackendCore, accounts: readonly Acco
     await register(studio, "team", "Team calendar", "rose");
   }
   // Restore the offline routing even when Calendar was turned off after the last launch.
+  for (const c of calendars) {
+    if (c.source === "local" && isExtraCalendar(c.syncId) && group.some((a) => a?.id === c.accountId)) ids.push(c.id);
+  }
   calendar.simulateGoogleCalendars(ids);
   if (upgrade) await store.settings.set(KEY, { today: clock.today, zone: clock.zone, complete: true, grouped: true });
 }

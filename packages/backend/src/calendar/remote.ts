@@ -8,6 +8,7 @@
 // - in the background, every ~15 minutes on the same tick, so an alert set elsewhere still fires;
 // - and nothing at all while Calendar is off or no account is connected.
 
+import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 import type { AttendeeAnswer } from "@terno/calendar/model";
 import type { Account, CalendarConnection, CalendarInfo, CalendarProviderKind } from "@terno/core";
@@ -50,6 +51,7 @@ export interface RemoteAdapter {
   readonly refreshScopes: readonly string[];
   /** brings the account's calendars up to date; `more`: pages left for another pass */
   sync(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, signal: AbortSignal): Promise<{ changed: boolean; more: boolean }>;
+  manage?(host: GoogleSyncHost, account: Account, tokens: GoogleTokens, c: CalendarRecord, action: "create" | "delete", name: string, signal: AbortSignal): Promise<boolean>;
   /** sends the changes made here that wait for this account (before its calendars are read); absent: read-only */
   push?(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, outbox: CalendarOutbox, signal: AbortSignal): Promise<boolean>;
   /** answers an invitation in the account's own calendar (plan 475 §6.1); absent: its invitations aren't answered here */
@@ -186,6 +188,40 @@ export class RemoteCalendars {
     if (c.accountId === null || this.grantOf(c.accountId) !== "granted") return false;
     const provider = c.source === "graph" ? "outlook" : c.source;
     return this.adapters.some((a) => a.provider === provider && a.push !== undefined);
+  }
+
+  canManage(c: CalendarRecord, account: Account): boolean {
+    return c.source === "graph" && !!c.remoteId && c.accountId === account.id && !account.syncState.authRequired &&
+      this.checked.has(account.id) && this.canWrite(c) && !!this.adapterFor(account)?.manage;
+  }
+
+  async manage(c: CalendarRecord, action: "create" | "delete", name: string): Promise<boolean> {
+    const id = c.accountId!;
+    while (this.running.has(id)) await this.running.get(id);
+    const { signal, done } = this.signalFor(id);
+    const generation = this.generation;
+    const live = () => generation === this.generation && !signal.aborted && this.grantOf(id) === "granted";
+    const run = async () => {
+      const account = (await this.host.accounts()).find((a) => a.id === id);
+      const adapter = account && this.adapterFor(account);
+      const current = await this.host.store.calendar.calendar(c.id);
+      const tokens = await this.host.tokens(id);
+      if (!account || !adapter?.manage || !tokens || !current || current.syncId !== c.syncId || !this.canManage(current, account) ||
+          !(await this.host.enabled()) || !live()) throw new RpcError("FORBIDDEN", L("calendar.refused.readonly"));
+      try {
+        return await adapter.manage(this.hostFor(live), account, tokens, current, action, name, signal);
+      } catch (error) {
+        // A refusal on one calendar says nothing about the account's grant.
+        throw new RpcError("FORBIDDEN", L(adapter.failure(error).kind === "refused" ? "calendar.refused.readonly" : "calendar.manage.failure"));
+      }
+    };
+    const result = run().finally(done);
+    this.trackRun(id, result.then(() => {}, () => {}));
+    try {
+      return await result;
+    } finally {
+      void this.sync(id, true);
+    }
   }
 
   /** A cached owner role alone cannot authorize a sharing shortcut after a disconnect. */
@@ -341,7 +377,11 @@ export class RemoteCalendars {
     }
     if ((this.coolUntil.get(accountId) ?? 0) > now) return Promise.resolve();
     if (!force && now - (this.checked.get(accountId)?.at ?? -Infinity) < QUIET_MS) return Promise.resolve();
-    const run = this.syncNow(accountId).finally(() => {
+    return this.trackRun(accountId, this.syncNow(accountId));
+  }
+
+  private trackRun(accountId: number, work: Promise<void>): Promise<void> {
+    const run = work.finally(() => {
       this.running.delete(accountId);
       if (this.again.delete(accountId)) void this.sync(accountId, true);
     });

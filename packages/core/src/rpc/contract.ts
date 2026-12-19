@@ -1349,6 +1349,8 @@ export const contract = {
   "calendar.tellGuests": m<{ sent: number }>()(z.object({ id, cancel: z.boolean().optional(), revision: z.string().max(64).optional() })),
   /** plan 475: a save or delete taken back exactly (the event and its occurrences as they were); false: too old to take back */
   "calendar.undo": m<boolean>()(z.object({ token: z.string().min(1).max(64) })),
+  "calendar.createCalendar": m<{ refreshed: boolean }>()(z.object({ id, key: z.string().min(1), name: z.string().trim().min(1).max(200) })),
+  "calendar.deleteCalendar": m<{ refreshed: boolean }>()(z.object({ id, key: z.string().min(1), name: z.string().min(1) })),
   /** Show one calendar, one account, or all of the listed calendars when only is null. */
   "calendar.setVisibility": m<{ ok: true }>()(z.object({ ids: z.array(id).min(1), only: z.union([id, z.object({ accountId: id })]).nullable() })),
   /** plan 475: a calendar's name, color or whether it shows */

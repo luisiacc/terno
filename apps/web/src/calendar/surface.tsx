@@ -13,6 +13,7 @@ import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { calendarPaint } from "./calendar-colors";
+import { CalendarManagement, canAdd, type CalendarAction } from "./calendar-management";
 import { CalendarMenu } from "./calendar-menu";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -70,6 +71,10 @@ function CalendarPicker() {
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const groups = useMemo(() => calendarGroups(calendars), [calendars]);
+  const [request, setRequest] = useState<CalendarAction | null>(null);
+  const parents = calendars.filter((c) => canAdd(c, accounts));
+  const active = calendars.find((c) => c.visible);
+  const parent = parents.find((c) => c.accountId === active?.accountId) ?? parents[0];
   const hidden = calendars.some((c) => !c.visible);
   const seeAll = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -98,14 +103,16 @@ function CalendarPicker() {
           className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
         />
       </div>
-      <CalendarMenu calendars={calendars} accounts={accounts}>
-        <div className="flex items-center justify-between gap-3 px-2 pb-1">
-          <h2 id="calendar-list-heading" className="text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
+      <CalendarMenu calendars={calendars} accounts={accounts} parents={parents} manage={setRequest}>
+        <div className="flex items-center gap-1 px-2 pb-1">
+          <h2 id="calendar-list-heading" className="me-auto text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
           <Button ref={seeAll} variant="link" surface="sidebar" size="xs"
-            className={cn("-mx-2 -my-1 px-2 py-1", !hidden && "invisible")}
+            className={cn("-my-1 px-1 py-1", !hidden && "invisible")}
             onClick={() => setCalendarVisibility(calendars, null)}>
             {t("calendar.seeAll")}
           </Button>
+          {parent && <IconButton data-testid="calendar-add" label={t("calendar.manage.add")} surface="sidebar" size="icon-xs" className="-me-1 -my-1"
+            onClick={() => setRequest({ action: "add", calendar: parent })}><Plus /></IconButton>}
         </div>
         {groups.map(({ id, name, calendars: rows }) => {
           if (!name) return rows.map((c) => row(c, false));
@@ -131,6 +138,7 @@ function CalendarPicker() {
           );
         })}
       </CalendarMenu>
+      {request && <CalendarManagement request={request} parents={parents} close={() => setRequest(null)} />}
     </div>
   );
 }

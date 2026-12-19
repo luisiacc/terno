@@ -145,6 +145,10 @@ export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, c
 
 // Keep a question or unsaved draft for its own space. Other spaces can open their own events meanwhile.
 const suspended: EditingState[] = [];
+export function editingCalendar(id: number) {
+  return [useEditing.getState(), ...suspended].some(({ editing }) => editing?.draft.calendarId === id || editing?.event?.calendarId === id);
+}
+
 function outsideSpace({ editing: e }: EditingState): boolean {
   if (!e) return false;
   const scope = windowAccounts();

@@ -95,5 +95,10 @@ export async function writeSeries(store: CalendarStore, master: EventInput | nul
 
 /** Stage 5: a Terno calendar's id, the same on every device: one per IMAP account address, and the one of no account. */
 export const ternoCalendarId = (email: string | null): string => `terno:${email === null ? "" : normalizeAddress(email)}`;
-/** the address a Terno calendar's id is for (null: the one of no account, or an id from before stage 5) */
-export const ternoCalendarEmail = (syncId: string): string | null => (syncId.startsWith("terno:") && syncId.length > 6 ? syncId.slice(6) : null);
+const EXTRA = /^extra:[^:]+:terno:/;
+export const isExtraCalendar = (id: string): boolean => EXTRA.test(id);
+export const extraCalendarId = (parent: string, uuid: string): string => `extra:${uuid}:${parent}`;
+export const ternoCalendarEmail = (syncId: string): string | null => {
+  const base = syncId.replace(EXTRA, "terno:");
+  return base.startsWith("terno:") && base.length > 6 ? base.slice(6) : null;
+};
