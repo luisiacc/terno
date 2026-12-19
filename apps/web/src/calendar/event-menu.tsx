@@ -3,8 +3,9 @@ import { eventDetails } from "@terno/client/calendar/format";
 import type { CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@terno/ui/components/context-menu";
-import { CalendarDays, Copy, Layers, Trash2 } from "@terno/ui/icons";
+import { CalendarDays, Copy, FileDown, Layers, Trash2 } from "@terno/ui/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { saveBlob } from "~/lib/attachments";
 import { replayMenu } from "~/lib/menu-origin";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
@@ -19,6 +20,15 @@ export const eventMenuProps = (i: CalendarInstance) => ({
 });
 
 const eventButton = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLButtonElement>("[data-calendar-instance]") : null;
+
+async function exportEvent(id: number) {
+  try {
+    const { filename, ics } = await client.call("calendar.export", { id });
+    saveBlob(new Blob([ics], { type: "text/calendar;charset=utf-8" }), filename);
+  } catch {
+    snack.error(t("calendar.exportFailed"));
+  }
+}
 
 async function copyDetails(i: CalendarInstance) {
   try {
@@ -95,6 +105,7 @@ function Actions({ instance: i, onAction }: { instance: CalendarInstance; onActi
       <ContextMenuItem disabled={asking} onClick={() => act("open")}><CalendarDays />{t("calendar.menu.open")}</ContextMenuItem>
       <ContextMenuItem disabled={asking || !writable} onClick={() => act("duplicate")}><Layers />{t("calendar.menu.duplicate")}</ContextMenuItem>
       <ContextMenuItem onClick={() => void copyDetails(i)}><Copy />{t("calendar.menu.copy")}</ContextMenuItem>
+      <ContextMenuItem disabled={asking} onClick={() => void exportEvent(i.eventId)}><FileDown />{t(i.recurring ? "calendar.exportSeries" : "calendar.exportEvent")}</ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem variant="destructive" disabled={asking || !writable} onClick={() => act("delete")}><Trash2 />{t("calendar.delete")}</ContextMenuItem>
     </>

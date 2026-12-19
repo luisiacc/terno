@@ -18,16 +18,28 @@ export const AVAILABILITY = { days: 7, minutes: 30, dayStart: 9 * HOUR_MS, dayEn
 /** Why nothing is offered: Calendar is off, or no calendar is available (so nothing says when the user is busy). */
 export type FreeTimes = { kind: "free"; slots: Stretch[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete" };
 
-const HALF_HOUR = 30 * MINUTE_MS;
+export interface SlotRequest {
+  startHour: number;
+  endHour: number;
+  offset: number;
+  days: number;
+  minutes: number;
+  buffer: number;
+  weekends: boolean;
+  exclude: readonly number[];
+}
+
+export const DEFAULT_SLOTS: SlotRequest = { startHour: 9, endHour: 18, offset: 0, days: 7, minutes: 30, buffer: 0, weekends: false, exclude: [] };
 
 /**
  * The user's free stretches from `now` to the end of the seventh day (today the first), in their zone, between the events of
  * the calendars in `scope` (a space's accounts; undefined: every one).
  */
-export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[] }): Promise<FreeTimes> {
+export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; request?: SlotRequest }): Promise<FreeTimes> {
   const state = await rpc.call("calendar.state", {});
   if (!state.enabled) return { kind: "off" };
-  const calendars = state.calendars.filter((c) => inScope(c, o.scope));
+  const r = o.request ?? DEFAULT_SLOTS;
+  const calendars = state.calendars.filter((c) => inScope(c, o.scope) && !r.exclude.includes(c.id));
   // The provider adapters skip hidden calendars. A stale mirror cannot establish availability.
   if (calendars.some((c) => {
     if (c.source === "local") return false;
@@ -38,13 +50,24 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
   if (!calendarIds.length) return { kind: "noCalendars" };
   const tl = zoneTimeline(o.zone) ?? zoneTimeline("UTC")!;
   // the first stretch starts on the next half hour of the user's clock: "free from 10:07" reads as a mistake
-  const fromMs = Math.max(o.now, tl.instantOf(Math.ceil(tl.wallAt(o.now) / HALF_HOUR) * HALF_HOUR));
+  const step = (o.request ? 15 : 30) * MINUTE_MS;
   const today = splitWall(tl.wallAt(o.now)).days;
-  const toMs = tl.instantOf((today + AVAILABILITY.days) * DAY_MS);
+  const first = today + r.offset;
+  const fromMs = Math.max(o.now, tl.instantOf(Math.max(first * DAY_MS, Math.ceil(tl.wallAt(o.now) / step) * step)));
+  const toMs = tl.instantOf((first + r.days) * DAY_MS);
   const read = paddedRange(fromMs, toMs);
   const hits = await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds });
-  const busy = busyStretches(within(hits, fromMs, toMs, o.zone), o.zone);
-  const slots = freeSlots({ fromMs, toMs, busy, minutes: AVAILABILITY.minutes, dayStart: AVAILABILITY.dayStart, dayEnd: AVAILABILITY.dayEnd, weekends: false, zone: o.zone, max: AVAILABILITY.max });
+  const pad = r.buffer * MINUTE_MS;
+  const busy = busyStretches(hits, o.zone).map((b) => ({ startMs: b.startMs - pad, endMs: b.endMs + pad }));
+  const stretches = freeSlots({ fromMs, toMs, busy, minutes: r.minutes, dayStart: r.startHour * HOUR_MS, dayEnd: r.endHour * HOUR_MS, weekends: r.weekends, zone: o.zone, max: o.request ? 128 : AVAILABILITY.max });
+  if (!o.request) return { kind: "free", slots: stretches };
+  const slots: Stretch[] = [];
+  const duration = r.minutes * MINUTE_MS;
+  for (const stretch of stretches) {
+    for (let startMs = stretch.startMs; startMs + duration <= stretch.endMs; startMs += duration + pad) {
+      slots.push({ startMs, endMs: startMs + duration });
+    }
+  }
   return { kind: "free", slots };
 }
 

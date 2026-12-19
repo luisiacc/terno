@@ -1,5 +1,6 @@
 import { senderEmail, isNativeRef } from "@terno/core";
 import { AiProgress } from "./composer/ai-draft";
+import { FindTime } from "~/calendar/find-time";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
 import { accountLabels } from "~/lib/account-labels";
@@ -744,6 +745,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
                 <AiDraftButton draftKey={d.key} disabled={d.sending} testId="compose-ai" />
                 <FormatToggle controls={formatId} />
                 <AttachButton d={d} />
+                {!recovering && <FindTime draftKey={d.key} disabled={d.sending} />}
                 <LinkButton draftKey={d.key} disabled={d.sending} />
                 <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
                 {/* plan 162 (after ai162-r05): a narrow foot keeps one line (the bin wrapped under Send at

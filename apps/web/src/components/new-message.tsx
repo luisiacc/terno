@@ -1,3 +1,4 @@
+import { FindTime } from "~/calendar/find-time";
 import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
 import { useComposerDrop } from "./composer-drop";
@@ -167,6 +168,7 @@ export function NewMessage() {
                   <AiDraftButton draftKey={key} disabled={d.sending} testId="compose-ai" />
                   <FormatToggle controls={formatId} />
                   <AttachButton d={d} />
+                  <FindTime draftKey={key} disabled={d.sending} />
                   <LinkButton draftKey={key} disabled={d.sending} />
                   <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
                   {/* as the inline composer's (plan 162, after ai162-r05): a narrow foot keeps one line, the plain "Saved" said

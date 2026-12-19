@@ -78,7 +78,7 @@ import { useFolderRows } from "~/lib/account-folders";
 import { moveToFolder } from "~/lib/folder-move";
 import { factsOf, listingFolder } from "~/lib/folder-rules";
 import { getApp, inSeparateTab, setApp, useApp, type ScopeSelection } from "~/state/app";
-import { addItemToCalendar, calendarItemOf } from "~/calendar/from-mail";
+import { addItemToCalendar, calendarItemOf, newEventFromMail } from "~/calendar/from-mail";
 import { shownDraftKey, useDrafts } from "~/lib/drafts";
 import { listKey, useList } from "~/state/list";
 import { actionView, placeActions } from "~/lib/places";
@@ -917,11 +917,13 @@ function MenuItems() {
       )}
     </>
   );
+  const canSchedule = useApp((s) => s.settings?.calendarEnabled === true);
   const replyItem = single && <Item icon={<Reply />} label={t("actions.reply")} command="compose.reply" onClick={() => reply("reply")} testId="menu-reply" />;
   const replyRest = single && (
     <>
       {replyAllOffered && <Item icon={<ReplyAll />} label={t("actions.replyAll")} command="compose.replyAll" onClick={() => reply("replyAll")} testId="menu-reply-all" />}
       <Item icon={<Forward />} label={t("actions.forward")} command="compose.forward" onClick={() => reply("forward")} testId="menu-forward" />
+      {canSchedule && <Item icon={<CalendarClock />} label={t("calendar.fromMail.new")} onClick={() => void newEventFromMail(single.id)} testId="menu-new-event" />}
     </>
   );
 

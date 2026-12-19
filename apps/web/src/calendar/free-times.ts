@@ -2,7 +2,7 @@
 // week (`@terno/client/calendar/availability`), and a pick goes into the draft at the caret as plain text: the user's to
 // edit, never sent by itself. Read each time the page opens, so it's never an old answer.
 
-import { freeTimes, type FreeTimes, type Stretch } from "@terno/client/calendar/availability";
+import { freeTimes, type FreeTimes, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
 import { useEffect, useState } from "react";
 import { controllerFor } from "~/components/composer/controller";
 import { useDrafts } from "~/lib/drafts";
@@ -21,7 +21,7 @@ export type FreeTimesShown = (FreeTimes & { refreshing?: boolean }) | { kind: "f
  * here or in another window, a calendar hidden, Calendar off) or the window's space does, so a row is never an old answer
  * (Astra's review #4). Null until the read is back.
  */
-export function useFreeTimes(active: boolean): FreeTimesShown | null {
+export function useFreeTimes(active: boolean, request?: SlotRequest): FreeTimesShown | null {
   const [found, setFound] = useState<FreeTimesShown | null>(null);
   const space = useApp((s) => active ? spaceKey(s) : null);
   useEffect(() => {
@@ -32,7 +32,7 @@ export function useFreeTimes(active: boolean): FreeTimesShown | null {
       // Preserve cmdk's highlighted slot through a same-space refresh, but don't act on it until confirmed.
       if (ask === 1) setFound(null);
       else setFound((last) => last?.kind === "free" ? { ...last, refreshing: true } : null);
-      freeTimes(client, { now: Date.now(), zone: zone(), scope: windowAccounts() }).then(
+      freeTimes(client, { now: Date.now(), zone: zone(), scope: windowAccounts(), request }).then(
         (r) => ask === asked && setFound(r),
         () => ask === asked && setFound({ kind: "failed" }),
       );
@@ -43,7 +43,7 @@ export function useFreeTimes(active: boolean): FreeTimesShown | null {
       asked = -1;
       off();
     };
-  }, [active, space]);
+  }, [active, space, request]);
   return found;
 }
 
@@ -51,11 +51,11 @@ export function useFreeTimes(active: boolean): FreeTimesShown | null {
 export const freeTimesText = (slots: readonly Stretch[]): string => slots.map(freeTimeText).join("\n");
 
 /** Puts the stretches into a draft on screen at its caret. False when it can't take them now (gone, sending, no editor). */
-export function insertFreeTimes(key: string, slots: readonly Stretch[]): boolean {
+export function insertFreeTimes(key: string, slots: readonly Stretch[], zoneLabel?: string): boolean {
   // Calendar turned off while the page was open: its rows no longer say anything (Astra's review #4)
   if (getApp().settings?.calendarEnabled !== true) return false;
   const d = useDrafts.getState().drafts[key];
   const c = controllerFor(key);
   if (!d || d.sending || !c || !slots.length) return false;
-  return c.insertSnippet("", freeTimesText(slots), {}) !== null;
+  return c.insertSnippet("", (zoneLabel ? zoneLabel + "\n" : "") + freeTimesText(slots), {}) !== null;
 }

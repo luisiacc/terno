@@ -1,3 +1,4 @@
+import { newEventFromMail } from "~/calendar/from-mail";
 import { DIGEST_ROW_ID, messageParts } from "@terno/core";
 import { backToDigest, useToday } from "~/state/today";
 import { digestMorph } from "~/lib/morph";
@@ -21,7 +22,7 @@ import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { useReplies } from "~/lib/replies";
-import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, FileDown, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
+import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, CalendarDays, FileDown, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
 import { memo, type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { reminderShort, useReminders, useRemindPopover } from "~/lib/reminders";
@@ -177,6 +178,7 @@ function PinButton({ threadId }: { threadId: number }) {
 
 /** What's done to a whole conversation less often than triage: mark as unread, print, export, copy. Their keys and the palette still reach them. */
 function ToolbarMore({ threadId }: { threadId: number }) {
+  const calendarOn = useApp((s) => s.settings?.calendarEnabled === true);
   return (
     <DropdownMenu onOpenChange={(open) => setApp({ menuOpen: open })}>
       <Tooltip>
@@ -198,6 +200,9 @@ function ToolbarMore({ threadId }: { threadId: number }) {
           <DropdownMenuShortcut><Shortcut keys="mod+shift+u" /></DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        {calendarOn && <DropdownMenuItem data-testid="action-new-event" onClick={() => void newEventFromMail(threadId)}>
+          <CalendarDays />{t("calendar.fromMail.new")}
+        </DropdownMenuItem>}
         <DropdownMenuItem data-testid="action-print" onClick={() => openPrint({ threadId, messageId: null, intent: "print" })}>
           <Printer />
           <span className="flex-1">{t("palette.print")}</span>

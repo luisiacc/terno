@@ -14,6 +14,8 @@ import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { calendarPaint } from "./calendar-colors";
 import { CalendarManagement, canAdd, type CalendarAction } from "./calendar-management";
+import { MailDestination } from "./mail-destination";
+import { FindTime } from "./find-time";
 import { CalendarMenu } from "./calendar-menu";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -49,6 +51,7 @@ export function CalendarSurface() {
       <div aria-hidden className="shell-drag" />
       <CalendarSidebar />
       <CalendarMain />
+      <MailDestination />
       {open && <Inspector restored={restored} origin={origin} />}
     </div>
   );
@@ -235,6 +238,7 @@ function CalendarMain() {
                 <Columns2 aria-hidden />
               </IconButton>
             )}
+            <FindTime />
             <ViewPicker view={view} />
             <Tooltip>
               <TooltipTrigger render={
