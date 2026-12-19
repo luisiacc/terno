@@ -35,9 +35,11 @@ it would in their window (`askReachable`).
 
 ## Tests
 
-- `first-run.spec.ts`, in Atelier, Lumen and macOS: the sidebar, the list's header, the toolbar and the reply bar of the picture,
-  read as glyphs (drawing, size, ink) and words (size, ink), equal the real window's after setup, with the picture's own mailbox
-  in it. Counts are held to the app's rules this way too. This is what stops the next drift.
+- `first-run.spec.ts`, Atelier, Lumen, macOS and Relief in Split, Lumen and macOS in List: the picture's sidebar, list header, a
+  row, toolbar and conversation, read as glyphs (drawing, size, ink), colored marks and words (size, ink) and where each stands,
+  equal the real window's after setup, at the picture's size and with its own mailbox in it. Counts are held to the app's rules
+  this way too. This is what stops the next drift.
+- A light picture in a dark window, and a short one.
 - Baselines: first run's, and `add-account-imap` (plan 498's app password note, missed then).
 - Existing specs of the reader, reply bar, filters and sidebar, as their parts moved files.
 
@@ -48,3 +50,19 @@ No new work in the window: the same elements from other files. The picture mount
 ## Out of scope
 
 The pictures of Pro's step, and setup's redesign (its own plan, waiting on the owner).
+
+## Revisions after the Codex code review (2026-12-18)
+
+It found twelve things; eleven were fixed. Most were places where the picture still differed from the window:
+
+- `dark:` styles reached a light picture inside a dark window: the variant leaves out what's inside `.light`, which
+  `PreviewSurface` sets.
+- The designs' `--list-max` still followed the window (`32vw`): it divides `--shell-w` too, set by `PreviewSurface` from its width.
+- The account's line over or under the subject was missing (`ThreadAccount`, shared); the account takes the color a first one
+  gets (`nextColor`).
+- List: the header is one line in every design, and rows with no avatar keep the checkbox's slot. A short picture drops the
+  counts, as a short window does. Rows measure their own pane (`@container/rows`), and both reader panes keep the scrollbar's gutter.
+- `fitWords`' tolerance is in the row's scale, and a stale comment about Category went.
+- The guard read words a narrow toolbar hides as shown, and saw no colored marks: it now reads what's drawn and where.
+
+Not changed: the picture's parts carry the window's test ids. It is inert and only in setup, and specs scope to it.

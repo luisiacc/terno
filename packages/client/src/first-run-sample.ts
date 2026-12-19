@@ -1,4 +1,4 @@
-import type { Category, CategoryColor, ThreadSummary } from "@terno/core";
+import { nextColor, type Category, type CategoryColor, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 
 /**
@@ -11,7 +11,7 @@ export interface SampleMailbox {
   threads: ThreadSummary[];
   categories: Category[];
   /** the one account a new person has (plan 500) */
-  account: { name: string; color: CategoryColor };
+  account: { displayName: string; email: string; color: CategoryColor };
   /** the open conversation: the first thread's newest message */
   open: { thread: ThreadSummary; to: string; body: string };
 }
@@ -60,5 +60,5 @@ export function sampleMailbox(now = Date.now()): SampleMailbox {
     inInbox: true,
   }));
   const categories: Category[] = CATEGORIES.map((c, i) => ({ id: c.id, name: t(c.key), color: c.color, position: i, autoApply: false, showInInbox: true }));
-  return { threads, categories, account: { name: t("firstRun.sample.account"), color: "emerald" }, open: { thread: threads[0]!, to: t("firstRun.sample.to"), body: t("firstRun.sample.1.body") } };
+  return { threads, categories, account: { displayName: t("firstRun.sample.account"), email: "you@example.com", color: nextColor([]) }, open: { thread: threads[0]!, to: t("firstRun.sample.to"), body: t("firstRun.sample.1.body") } };
 }

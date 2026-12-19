@@ -22,7 +22,8 @@
 @source "../../../../apps/web/src";
 @source "../components";
 
-@custom-variant dark (&:is(.dark *));
+/* (.light: a picture of the app in light, inside a dark window; plan 500. :where, so the variant weighs what it did) */
+@custom-variant dark (&:is(.dark *):not(:where(.light *)));
 /* plan 54: focus rings only while the user moves with Tab (lib/focus-ring.ts sets the flag); a text field keeps its ring */
 /* a control that only appears with keyboard focus (opacity-0 until focused) must stay visible however focus came: ungated */
 @custom-variant focus-reveal (&:focus-visible);

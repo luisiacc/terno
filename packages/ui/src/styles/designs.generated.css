@@ -123,7 +123,7 @@
   --icon-nav: 16px;
   --sidebar-w: 240px;
   --list-min: 340px;
-  --list-max: min(390px, 32vw);
+  --list-max: min(390px, 0.32 * var(--shell-w, 100vw));
   --reader-min: 380px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -298,7 +298,7 @@
   --icon-nav: 16px;
   --sidebar-w: 248px;
   --list-min: 340px;
-  --list-max: min(400px, 32vw);
+  --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
   --reader-min: 380px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -473,7 +473,7 @@
   --icon-nav: 14px;
   --sidebar-w: 216px;
   --list-min: 340px;
-  --list-max: min(400px, 32vw);
+  --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
   --reader-min: 348px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -648,7 +648,7 @@
   --icon-nav: 14px;
   --sidebar-w: 216px;
   --list-min: 340px;
-  --list-max: min(400px, 32vw);
+  --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
   --reader-min: 348px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -823,7 +823,7 @@
   --icon-nav: 16px;
   --sidebar-w: 240px;
   --list-min: 340px;
-  --list-max: min(400px, 32vw);
+  --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
   --reader-min: 360px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -998,7 +998,7 @@
   --icon-nav: 16px;
   --sidebar-w: 232px;
   --list-min: 340px;
-  --list-max: min(400px, 32vw);
+  --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
   --reader-min: 348px;
   --reader-max: 696px;
   --reader-pad-x: 1.75rem;

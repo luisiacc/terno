@@ -39,7 +39,7 @@ export const macos: DesignDefinition = {
     compose: { family: "sans", size: "0.8125rem", leading: "1.125rem", weight: 500, strong: 600, tracking: "0em", style: "normal" },
   },
   icon: { stroke: 1.5, toolbar: 1.5, nav: 16 },
-  layout: { sidebar: "232px", listMin: "340px", listMax: "min(400px, 32vw)", readerMin: 348, readerMax: "696px", readerPadX: "1.75rem", rowRadius: "0.375rem", navRadius: "0.375rem", navHeight: "1.75rem", sidebarPad: "0.5rem", navSectionGap: "1rem", navSectionHeight: "1.25rem", cardRadius: "calc(var(--ds-radius-lg) + 2px)", commandRadius: "var(--ds-radius-xl)" },
+  layout: { sidebar: "232px", listMin: "340px", listMax: "min(400px, 0.32 * var(--shell-w, 100vw))", readerMin: 348, readerMax: "696px", readerPadX: "1.75rem", rowRadius: "0.375rem", navRadius: "0.375rem", navHeight: "1.75rem", sidebarPad: "0.5rem", navSectionGap: "1rem", navSectionHeight: "1.25rem", cardRadius: "calc(var(--ds-radius-lg) + 2px)", commandRadius: "var(--ds-radius-xl)" },
   rows: { comfortable: 64, compact: 32, wide: 36, results: 64 },
   avatar: { row: 0, rowCompact: 0, rowWide: 0, message: 28, collapsed: 28, senderCard: 0 },
   surfaces: { draft: "outline", inboxCount: "muted", cta: "control", card: "tint", depth: "flat", readRow: "ink" },

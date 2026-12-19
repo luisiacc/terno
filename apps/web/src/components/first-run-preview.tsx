@@ -24,6 +24,7 @@ import { OpenHead, Recipients } from "./message-head";
 import { PreviewSurface } from "./preview-surface";
 import { ForwardFace, forwardItem, ReplyFace, replyGroup, replyItem, tool, ToolbarDivider, useToolbarWords } from "./reader-toolbar-parts";
 import { DRAFT_SURFACE, REPLY_BAR_EDGE, ReplyBar } from "./reply-bar";
+import { ThreadAccount } from "./reader";
 import { SenderAvatar } from "./sender-avatar";
 import { ADD_ACCOUNT_ROW, AddAccountFace, ComposeOutline, ComposePill, ComposeRow, MORE_ROW, MoreFace, NavItem, SectionTitle } from "./sidebar";
 import { ChipStrip } from "./thread-list";
@@ -71,7 +72,7 @@ export function FirstRunPreview({ design, theme, base, mode, layout, density, pr
   const shown = { ...sample, threads };
   return (
     <PreviewSurface width={CANVAS_W} height={CANVAS_H} design={design} theme={theme} base={base} mode={mode} className="overflow-hidden rounded-2xl bg-background shadow-modal" data={{ "data-testid": "first-run-preview", "data-layout": layout }}>
-      <div ref={scope} data-setup-scope className={cn("app-panes-carded grid h-full", split ? "app-panes" : "app-panes-list")} style={{ "--shell-w": `${CANVAS_W}px` } as React.CSSProperties}>
+      <div ref={scope} data-setup-scope className={cn("app-panes-carded grid h-full [container:shell/size]", split ? "app-panes" : "app-panes-list")}>
         <Sidebar design={design} sample={shown} ask={ask} />
         <List design={design} sample={shown} wide={!split} compact={density === "compact"} lines={previewLines} selected={open} />
         {split && <Reader design={design} sample={sample} />}
@@ -97,7 +98,7 @@ function Sidebar({ design, sample, ask }: { design: DesignDefinition; sample: Sa
         <SectionTitle>{t("sidebar.categories")}</SectionTitle>
         {sample.categories.map((c) => <NavItem key={c.id} active={false} onClick={nothing} icon={<CategoryDot color={c.color} />} label={c.name} count={sample.threads.filter((x) => x.unread && x.categoryIds.includes(c.id)).length || undefined} />)}
         <SectionTitle>{t("sidebar.accounts")}</SectionTitle>
-        <NavItem active={false} onClick={nothing} icon={<AccountMark color={sample.account.color} />} label={sample.account.name} />
+        <NavItem active={false} onClick={nothing} icon={<AccountMark color={sample.account.color} />} label={sample.account.displayName} />
         <div className={ADD_ACCOUNT_ROW}><AddAccountFace /></div>
       </nav>
       <div data-testid="preview-foot" className="flex shrink-0 items-center gap-1 py-2 pr-(--sidebar-pad) pl-2">
@@ -155,8 +156,8 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
     </p>
   );
   const title = (grow: string) => <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])}>{viewLabel("inbox")}</h1>;
-  // List's full-width list keeps its chrome on one line where the design's filters are a menu (thread-list.tsx's Header)
-  const oneRow = wide && quick === "menu";
+  // List's full-width list keeps its chrome on one line (thread-list.tsx's Header)
+  const oneRow = wide;
   return (
     <section data-setup-morph="list" className="pane-card relative min-h-0">
       <div className="pane-card-clip relative flex h-full min-h-0 flex-col bg-pane">
@@ -184,7 +185,7 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
                 {filters}
                 <div className="flex shrink-0 items-center gap-0.5 empty:hidden">{actions}</div>
               </div>
-              <div className="-mt-1.5 pb-2 pl-3">{subtitle}</div>
+              <div className="-mt-1.5 pb-2 pl-3 [@container_shell_(max-height:760px)]:hidden">{subtitle}</div>
             </>
           )}
           {!oneRow && field}
@@ -194,7 +195,7 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
             </div>
           )}
         </div>
-        <div data-setup-morph="rows" className="relative min-h-0 flex-1 overflow-hidden">
+        <div data-setup-morph="rows" className="@container/rows relative min-h-0 flex-1 overflow-hidden">
           {sample.threads.map((thread, i) => (
             <ThreadRowView
               key={thread.id}
@@ -218,6 +219,7 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
               reminder={undefined}
               remindersList={false}
               interactive={false}
+              pick={wide}
             />
           ))}
         </div>
@@ -230,19 +232,22 @@ const NO_ARCHIVED = { offered: false, on: false };
 /** The toolbar's controls in the reader's order, its groups apart (what Pro adds isn't here) */
 const TOOLS = [[Archive, Trash2, OctagonAlert], [Star, PinTop, AlarmClock], [Ellipsis]] as const;
 
+const CHIPS = "flex items-center text-xs text-muted-foreground";
+
 function Reader({ design, sample }: { design: DesignDefinition; sample: SampleMailbox }) {
   const { thread, body } = sample.open;
   const from = { name: thread.fromName, email: thread.fromEmail };
   const to = [{ name: sample.open.to, email: "" }];
   const pill = design.variants.replyAction === "pill";
   const card = design.variants.readerHeader === "sender-card";
+  const over = design.variants.readerHeader === "chips-display";
   const toolbar = useRef<HTMLDivElement>(null);
   useToolbarWords(toolbar, design.id);
   const date = <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular">{messageDate(thread.lastDate)}</span>;
   return (
     <section data-setup-morph="reader" className="pane-card relative min-h-0">
       <div className="pane-card-clip @container relative flex h-full min-h-0 flex-col bg-background">
-        <div className="shrink-0 overflow-hidden">
+        <div className="shrink-0 overflow-hidden [scrollbar-gutter:stable]">
           <div ref={toolbar} data-testid="preview-toolbar" className={cn(READING_COLUMN, "group/tb relative flex h-(--pane-bar) items-center gap-2 @max-[420px]:gap-1 [&>*]:shrink-0 [&>:first-child]:-ml-2 @max-[560px]:[&>:first-child]:-ml-1.5")}>
             {TOOLS.flatMap((group, i) => [
               i > 0 && <ToolbarDivider key={`d${i}`} />,
@@ -256,12 +261,13 @@ function Reader({ design, sample }: { design: DesignDefinition; sample: SampleMa
             </ButtonGroup>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <div className={cn(READING_COLUMN, PANE_TITLE_GAP)}>
+        <div className="min-h-0 flex-1 overflow-hidden [scrollbar-gutter:stable]">
+          <div data-testid="preview-conversation" className={cn(READING_COLUMN, PANE_TITLE_GAP)}>
             <div className={PANE_TITLE_AFTER}>
-              {/* its chips' line, empty here, keeps its height (reader.tsx's ReaderHeader) */}
-              {design.variants.readerHeader === "chips-display" && <div className="mb-1 min-h-5" />}
+              {/* the account's line, over the subject or under it (reader.tsx's ReaderHeader) */}
+              {over && <div className={cn(CHIPS, "mb-1 min-h-5")}><ThreadAccount account={sample.account} /></div>}
               <h2 className={PANE_TITLE}>{thread.subject}</h2>
+              {!over && <div className={cn(CHIPS, "mt-1.5")}><ThreadAccount account={sample.account} /></div>}
               {card && (
                 <div className="mt-1.5 flex items-start gap-2.5">
                   <SenderAvatar name={from.name} email={from.email} className="size-(--avatar-sender) text-xs" />

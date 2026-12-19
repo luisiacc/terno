@@ -670,10 +670,11 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   // With no avatar, List's rows keep a slot of Lumen's wide avatar's size where one would be, at rest too, so nothing
   // moves for the box: the unread dot sits in it, and over a hovered row or while a selection is made the full box
   // takes its place (one mark per slot)
-  const slot = picking && classic && (
+  // (a picture's rows keep it too: plan 500)
+  const slot = pick && included === undefined && classic && (
     <span data-testid="row-pick-slot" className={cn("relative flex w-6 shrink-0 items-center justify-center", line ? "self-stretch" : "h-(--type-row-from-leading) self-start")}>
       {thread.unread && <span data-testid="row-unread-dot" className={cn("size-2 rounded-full bg-unread", FADE, "group-hover/row:invisible group-hover/row:opacity-0 group-data-many/list:invisible group-data-many/list:opacity-0")} />}
-      {pickBox("absolute inset-0 m-auto group-hover/row:visible group-hover/row:opacity-100", PICK_FADE)}
+      {picking && pickBox("absolute inset-0 m-auto group-hover/row:visible group-hover/row:opacity-100", PICK_FADE)}
     </span>
   );
   /** the marks' column, or the slot that holds them */

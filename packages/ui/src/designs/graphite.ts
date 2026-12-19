@@ -58,7 +58,7 @@ export const graphite: DesignDefinition = {
   tracking: { tight: TRACKING, display: TRACKING, base: TRACKING, wide: TRACKING },
   type: TYPE,
   icon: { stroke: 1.5, toolbar: 1.5, nav: 14 },
-  layout: { sidebar: "216px", listMin: "340px", listMax: "min(400px, 32vw)", readerMin: 348, readerMax: "704px", readerPadX: "2rem", rowRadius: "0.5rem", navRadius: "0.5rem", navHeight: "1.75rem", sidebarPad: "0.75rem", navSectionGap: "1.25rem", navSectionHeight: "1.625rem", cardRadius: "1rem", commandRadius: "0.5rem" },
+  layout: { sidebar: "216px", listMin: "340px", listMax: "min(400px, 0.32 * var(--shell-w, 100vw))", readerMin: 348, readerMax: "704px", readerPadX: "2rem", rowRadius: "0.5rem", navRadius: "0.5rem", navHeight: "1.75rem", sidebarPad: "0.75rem", navSectionGap: "1.25rem", navSectionHeight: "1.625rem", cardRadius: "1rem", commandRadius: "0.5rem" },
   // plan 174: room around the three lines (12 px above and below), as Mail and Search Browser's sidebar have; compact stays the dense choice
   rows: { comfortable: 84, compact: 32, wide: 40, results: 76 },
   avatar: { row: 0, rowCompact: 0, rowWide: 0, message: 28, collapsed: 28, senderCard: 0 },

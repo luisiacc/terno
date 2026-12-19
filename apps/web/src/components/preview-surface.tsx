@@ -22,7 +22,7 @@ interface Props {
 /**
  * Plans 98 and 297: a picture of the app drawn at its real sizes, in an appearance of its own ([data-design], [data-theme],
  * its own light or dark, a custom palette's tokens), so it can show a choice the window isn't in, scaled down to fit its
- * panel. Inert and hidden from assistive tech: what it shows is said in words beside it.
+ * panel. Its panes divide its own width, not the window's (--shell-w). Inert and hidden from assistive tech: what it shows is said in words beside it.
  */
 export function PreviewSurface({ width, height, design, theme, base, mode, className, data, children }: Props) {
   const frame = useRef<HTMLDivElement>(null);
@@ -49,8 +49,8 @@ export function PreviewSurface({ width, height, design, theme, base, mode, class
         data-font={fontPaint(design)["data-font"]}
         data-theme={base}
         data-mode={mode}
-        className={cn("absolute top-1/2 left-1/2 font-sans text-foreground", mode === "dark" && "dark", className)}
-        style={{ ...custom, ...fontPaint(design).style, colorScheme: mode, width, height: fit.h, transform: `translate(-50%, -50%) scale(${fit.scale || 1})`, visibility: fit.scale ? undefined : "hidden" } as React.CSSProperties}
+        className={cn("absolute top-1/2 left-1/2 font-sans text-foreground", mode, className)}
+        style={{ ...custom, ...fontPaint(design).style, colorScheme: mode, "--shell-w": `${width}px`, width, height: fit.h, transform: `translate(-50%, -50%) scale(${fit.scale || 1})`, visibility: fit.scale ? undefined : "hidden" } as React.CSSProperties}
       >
         {children}
       </div>

@@ -54,7 +54,7 @@ export const relief: DesignDefinition = {
   tracking: { tight: TRACKING, display: TRACKING, base: TRACKING, wide: TRACKING },
   type: TYPE,
   icon: { stroke: 1.5, toolbar: 1.5, nav: 14 },
-  layout: { sidebar: "216px", listMin: "340px", listMax: "min(400px, 32vw)", readerMin: 348, readerMax: "704px", readerPadX: "2rem", rowRadius: "0.625rem", navRadius: "9999px", navHeight: "1.75rem", sidebarPad: "0.75rem", navSectionGap: "1.25rem", navSectionHeight: "1.625rem", cardRadius: "1.125rem", commandRadius: "0.625rem" },
+  layout: { sidebar: "216px", listMin: "340px", listMax: "min(400px, 0.32 * var(--shell-w, 100vw))", readerMin: 348, readerMax: "704px", readerPadX: "2rem", rowRadius: "0.625rem", navRadius: "9999px", navHeight: "1.75rem", sidebarPad: "0.75rem", navSectionGap: "1.25rem", navSectionHeight: "1.625rem", cardRadius: "1.125rem", commandRadius: "0.625rem" },
   rows: { comfortable: 84, compact: 32, wide: 40, results: 76 },
   avatar: { row: 0, rowCompact: 0, rowWide: 0, message: 28, collapsed: 28, senderCard: 0 },
   surfaces: { draft: "card", inboxCount: "muted", cta: "pill", card: "raised", depth: "relief", readRow: "soft" },

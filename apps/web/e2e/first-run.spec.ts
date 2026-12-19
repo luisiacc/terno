@@ -235,56 +235,78 @@ test.describe("first-run setup", () => {
     for (const id of ["first-snow-light", "glass-bauble-light"]) await expect(page.getByTestId(`theme-card-${id}`)).toHaveCount(0);
   });
 
-  for (const design of ["atelier", "lumen", "macos"] as const) {
-    test(`plan 500: the picture is the app (${design}): the sidebar, the list's header, the toolbar and the reply bar are the ones the window has`, async ({ app: page, server }) => {
+  // plan 500: every structural variant the parts have (chips line, pill, sender card; rows, chips, filters), and both layouts
+  for (const [design, layout] of [["atelier", "split"], ["lumen", "split"], ["macos", "split"], ["relief", "split"], ["lumen", "list"], ["macos", "list"]] as const) {
+    test(`plan 500: the picture is the app (${design}, ${layout}): its parts are the ones the window has, where the window has them`, async ({ app: page, server }) => {
       // the picture's own width, so what depends on room (the toolbar's words, the chips) is compared like for like
       await page.setViewportSize({ width: 1280, height: 860 });
       await open(page);
+      await page.getByTestId(`first-run-layout-${layout}`).click();
       await page.getByTestId("first-run-continue").click();
       await page.getByTestId(`first-run-design-${design}`).click();
       await expect(preview(page)).toHaveAttribute("data-design", design);
-      /** each part as its glyphs (their drawing and size) and words in order, each with its ink; what Pro adds, the mailbox's own names and numbers, and the hover-only marks aside */
+      const sample = sampleMailbox(E2E_NOW);
+      /** each part as what's seen in it, in order: glyphs (their drawing and size), colored marks and words, with their ink, and where they stand. What Pro adds and what shows only on hover aside */
       const parts = (root: string, at: Record<string, string>) =>
-        page.evaluate(([root, at]) => {
+        page.evaluate(([root, at, plain]) => {
           const read = (selector: string) => {
-            const el = document.querySelector(`${root} ${selector}`);
-            if (!el) return [`no ${selector}`];
-            const out: string[] = [];
-            const skip = "[data-testid=nav-today], [data-testid=nav-people], [data-testid=new-category], [data-testid=action-summarize], [data-testid=quick-ai], [data-testid=quick-reply-all], [aria-live], .sr-only";
+            const all = [...document.querySelectorAll<HTMLElement>(`${root} ${selector}`)];
+            // of the rows, one with nothing but its words
+            const el = selector.includes("thread-row") ? all.find((x) => x.textContent!.includes(plain)) : all[0];
+            if (!el) return [{ what: `no ${selector}`, x: 0, y: 0 }];
+            const box = el.getBoundingClientRect();
+            const scale = box.width / el.offsetWidth;
+            const out: { what: string; x: number; y: number }[] = [];
+            const skip = "[data-testid=nav-today], [data-testid=nav-people], [data-testid=new-category], [data-testid=action-summarize], [data-testid=quick-ai], [data-testid=quick-reply-all], [data-testid=row-pick], [data-testid=sync-status], [aria-live]";
+            const add = (n: Element | Range, what: string) => {
+              const r = n.getBoundingClientRect();
+              out.push({ what, x: (r.left - box.left) / scale, y: (r.top - box.top) / scale });
+            };
             const walk = (n: Element) => {
-              if (n.matches(skip) || n.hasAttribute("inert") || getComputedStyle(n).visibility === "hidden" || getComputedStyle(n).opacity === "0" || getComputedStyle(n).display === "none" || (n as HTMLElement).hidden) return;
-              const color = getComputedStyle(n).color;
-              if (n instanceof SVGElement) return void out.push(`${n.innerHTML.length}:${n.innerHTML.slice(0, 60)} ${getComputedStyle(n).width} ${color}`);
-              if (n instanceof HTMLInputElement) return void out.push(`input ${n.placeholder} ${n.offsetHeight}`);
+              const css = getComputedStyle(n);
+              const r = n.getBoundingClientRect();
+              // not drawn: hidden, or there only for screen readers (a toolbar word that doesn't fit)
+              if (n.matches(skip) || css.visibility === "hidden" || css.opacity === "0" || css.display === "none" || (css.position === "absolute" && r.width / scale <= 1.5)) return;
+              if (n instanceof SVGElement) return add(n, `${n.innerHTML.length}:${n.innerHTML.slice(0, 60)} ${css.width} ${css.color}`);
+              if (n instanceof HTMLInputElement) return add(n, `input ${n.placeholder} ${n.offsetHeight}`);
+              if (!n.childNodes.length && css.backgroundColor !== "rgba(0, 0, 0, 0)" && r.width) return add(n, `mark ${css.width} ${css.backgroundColor}`);
               for (const c of n.childNodes) {
                 if (c instanceof Element) walk(c);
-                else if (c.textContent?.trim()) out.push(`${c.textContent.trim()} ${getComputedStyle(n).fontSize} ${color}`);
+                else if (c.textContent?.trim()) {
+                  const range = document.createRange();
+                  range.selectNodeContents(c);
+                  add(range, `${c.textContent.trim()} ${css.fontSize} ${css.color}`);
+                }
               }
             };
             walk(el);
             return out;
           };
           return Object.fromEntries(Object.entries(at).map(([k, v]) => [k, read(v)]));
-        }, [root, at] as const);
-      const drawn = await parts("[data-testid=first-run-preview]", { sidebar: "aside", header: "[data-testid=preview-list-header]", toolbar: "[data-testid=preview-toolbar]", reply: "[data-testid=reply-bar]" });
+        }, [root, at, sample.threads[5]!.subject] as const);
+      const split = layout === "split";
+      const drawn = await parts("[data-testid=first-run-preview]", { sidebar: "aside", header: "[data-testid=preview-list-header]", row: "[data-testid=thread-row]", ...(split && { toolbar: "[data-testid=preview-toolbar]", conversation: "[data-testid=preview-conversation]" }) });
+      const height = await preview(page).evaluate((el) => (el as HTMLElement).offsetHeight);
       for (let i = 0; i < 2 && (await step(page).getAttribute("data-step")) !== "account"; i++) await page.getByTestId("first-run-continue").click();
       await imapForm(step(page));
-      await page.getByTestId("imap-email").fill("ana@icloud.com");
+      await page.getByTestId("imap-email").fill(sample.account.email);
       await page.getByTestId("imap-password").fill("app-password");
+      await page.getByTestId("imap-host").fill("imap.example.com");
+      await page.getByTestId("smtp-host").fill("smtp.example.com");
       await page.getByTestId("imap-submit").click();
       await expect(step(page)).toHaveCount(0);
       // the picture's own mailbox, so its counts are held to the app's rules too
-      const sample = sampleMailbox(E2E_NOW);
       const invoke = server.backend.server.invoke.bind(server.backend.server);
       const account = (await server.backend.store.accounts.list())[0]!;
-      await invoke("accounts.update", { id: account.id, displayName: sample.account.name }, ctx);
+      await invoke("accounts.update", { id: account.id, displayName: sample.account.displayName }, ctx);
       const filed = new Map<number, number>();
       for (const c of sample.categories) filed.set(c.id, ((await invoke("categories.create", { name: c.name, color: c.color, showInInbox: true }, ctx)) as { id: number }).id);
-      const emails = sample.threads.map(
-        (x) =>
-          ({ accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: "Ana", email: "ana@icloud.com" }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText: x.snippet, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: !x.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 }) as unknown as IncomingMessage,
-      );
+      const emails = sample.threads.map((x, i) => {
+        const bodyText = i === 0 ? sample.open.body : x.snippet;
+        return { accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: sample.open.to, email: sample.account.email }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: !x.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 } as unknown as IncomingMessage;
+      });
       await server.backend.store.sync.ingest(emails, { applyFilters: false, now: E2E_NOW, classifier: null });
+      await page.setViewportSize({ width: 1280, height });
       await page.reload();
       const rows = page.getByTestId("thread-row");
       await expect(rows).toHaveCount(sample.threads.length);
@@ -292,14 +314,42 @@ test.describe("first-run setup", () => {
         const id = Number(await rows.filter({ hasText: x.subject }).getAttribute("data-thread-id"));
         for (const c of x.categoryIds) await invoke("categories.addThreads", { categoryId: filed.get(c)!, threadIds: [id] }, ctx);
       }
-      await rows.first().click();
-      await expect(page.getByTestId("reply-bar")).toBeVisible();
-      await expect(page.getByTestId("nav-inbox")).toContainText("1");
-      await page.mouse.move(1270, 850);
-      const real = await parts("#root", { sidebar: "[data-testid=sidebar]", header: "[data-testid=list-header]", toolbar: "[data-reader-toolbar]", reply: "[data-testid=reply-bar]" });
-      expect(drawn).toEqual(real);
+      if (split) {
+        await rows.first().click();
+        await expect(page.getByTestId("reply-bar")).toBeVisible();
+      }
+      await expect(page.getByTestId("nav-inbox")).toContainText(split ? "1" : "2");
+      await page.mouse.move(1270, height - 10);
+      const at = { sidebar: "[data-testid=sidebar]", header: "[data-testid=list-header]", row: "[data-testid=thread-row]", ...(split && { toolbar: "[data-reader-toolbar]", conversation: "[data-reader-column]" }) };
+      const real = await parts("#root", at);
+      const whats = (p: typeof real) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.map((i) => i.what)]));
+      expect(whats(drawn)).toEqual(whats(real));
+      const moved = Object.entries(real).flatMap(([k, v]) => v.flatMap((r, i) => { const d = drawn[k]![i]!; return Math.abs(d.x - r.x) > 1.5 || Math.abs(d.y - r.y) > 1.5 ? [`${k}: ${r.what} at ${Math.round(d.x)},${Math.round(d.y)}, in the window ${Math.round(r.x)},${Math.round(r.y)}`] : []; }));
+      expect(moved).toEqual([]);
     });
   }
+
+  test("plan 500 (Codex): a light picture in a dark window is all light, and a short one drops its counts as a short window does", async ({ app: page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await open(page);
+    await page.getByTestId("first-run-continue").click();
+    await page.getByTestId("first-run-palettes-light").locator("[data-testid^=theme-card-]").first().click();
+    await expect(preview(page)).toHaveAttribute("data-mode", "light");
+    const inks = () =>
+      preview(page).evaluate((el) => [...el.querySelectorAll("[data-testid=preview-list-header] *")].map((n) => { const c = getComputedStyle(n); return `${n.tagName} ${c.color} ${c.backgroundColor} ${c.boxShadow}`; }));
+    await expect.poll(async () => (await inks()).length).toBeGreaterThan(5);
+    const inDark = await inks();
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    await expect.poll(inks).toEqual(inDark);
+
+    const counts = page.getByTestId("preview-list-header").getByText("1 unread", { exact: true });
+    await expect(counts).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await expect.poll(() => preview(page).evaluate((el) => (el as HTMLElement).offsetHeight)).toBeLessThanOrEqual(760);
+    await expect(counts).toBeHidden();
+  });
 
   test("the preview is a picture: nothing in it is focusable, announced or fetched", async ({ app: page }) => {
     await open(page);

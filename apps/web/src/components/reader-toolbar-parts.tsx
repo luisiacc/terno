@@ -61,15 +61,14 @@ export function fitWords(row: HTMLElement): number {
   const last = row.lastElementChild as HTMLElement | null;
   const fits = () => {
     if (!last) return true;
-    return last.getBoundingClientRect().right + (parseFloat(getComputedStyle(last).marginRight) || 0) * scale <= end + 0.5;
+    return last.getBoundingClientRect().right + (parseFloat(getComputedStyle(last).marginRight) || 0) * scale <= end + 0.5 * scale;
   };
   for (let level = TIERS; level > 0; level--) {
     row.dataset.words = String(level);
     if (fits()) return level;
   }
   row.dataset.words = "0";
-  // still too wide (the narrowest reader): Category and Remind me give their place; l, h, the row menu
-  // and the palette still reach them
+  // still too wide (the narrowest reader): Remind me gives its place; h, the row menu and the palette still reach it
   if (!fits()) row.dataset.tight = "";
   // plan 366: on Windows the window buttons take a narrow reader's end too: Spam, Star, Pin and the dividers give their
   // place as well (!, s, p and the row menu still reach them; Codex code review #1). Nowhere else steps this far

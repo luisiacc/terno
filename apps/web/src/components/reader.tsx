@@ -932,7 +932,7 @@ function Welcome() {
 }
 
 /** The account a conversation is in, as the sidebar marks it: its diamond and its name. Information, so no chip (those can be removed). */
-function ThreadAccount({ account }: { account: Account }) {
+export function ThreadAccount({ account }: { account: Pick<Account, "color" | "displayName" | "email"> }) {
   const label = t("reader.account", { name: account.displayName || account.email, email: account.email });
   return (
     <span data-testid="reader-account" title={label} className="inline-flex min-w-0 items-center gap-1.5">
