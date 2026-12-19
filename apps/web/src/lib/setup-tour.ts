@@ -65,13 +65,14 @@ export function tourHint(tour: Tour, { ai, answers }: { ai: boolean; answers: bo
 
 /**
  * The control drawn at a point of a picture that takes no presses itself (it's inert, and scaled): the deepest element whose
- * box holds it. `within`: only what's in an inert part (a live picture's own controls answer for themselves).
+ * box holds it. `within`: only what's in an inert part (a live picture's own controls answer for themselves). Never a copy
+ * fading out over it (lib/setup-motion.ts).
  */
 export function drawnAt(root: ParentNode, x: number, y: number, within = "*"): Element | null {
   let found: Element | null = null;
   for (const el of root.querySelectorAll(within)) {
     const r = el.getBoundingClientRect();
-    if (r.width && r.height && x >= r.left && x < r.right && y >= r.top && y < r.bottom) found = el;
+    if (!el.closest("[data-setup-ghost]") && r.width && r.height && x >= r.left && x < r.right && y >= r.top && y < r.bottom) found = el;
   }
   return found;
 }

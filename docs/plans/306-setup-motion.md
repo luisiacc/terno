@@ -134,3 +134,28 @@ Eleven points: eight taken, one taken in part, two declined.
 11. **The tests:** taken. They assert each row's, subject's and avatar's group at 240 ms, the reader leaving and coming back, both layout ends, the Pro example shown, and the final lines with motion off.
 
 Tests: `setup-motion.test.ts` (7, the skipped-move test failing without its guard) and `first-run.spec.ts` (21, including the Look-step remount test, which fails with the old key back).
+
+## The picture stops jumping (the owner, 2026-12-19)
+
+> when changing the 'preview' lines the actual preview on the right kind of jumps and it looks super weird, like the entire screen jumps
+
+**Cause.** A view transition draws its whole scope as images while it runs, the parts that don't change too. Setup's picture is the app scaled down (about 0.73), so those images were softer than the real thing and up to a pixel off. The sidebar, the toolbar and the open email all shifted when a move started and snapped back when it ended. Measured in a 1440 × 900 window: thousands of their pixels changed during the move, none after it.
+
+**Change.** The three moves are Web Animations on the picture's own rows and panes (`lib/setup-motion.ts`); what a choice doesn't change is never touched. The 240 ms, the curve and the gates are as before. This replaces everything above about names, groups and pseudo-elements, and their CSS is gone.
+
+- **Lines:** each row slides from where it was. Its new line is uncovered as it grows, or a copy of the line that goes closes and fades. The selection's fill and the hairline keep to the row's foot; a centred avatar and the subject glide.
+- **Split and List:** copies of the old panes fade over the new ones. The list opens from its old width, or its copy closes to the new one; the rows and the reader come in at 25%.
+- **Pro's examples:** a copy of the old one fades and the new one rises.
+- **Copies** are inert, hidden from assistive tech, without ids or field names, and gone when their fade ends.
+
+**Codex code review** (seven points, all taken):
+
+1. Pro's copy sat 24 px off: its box had no positioning of its own.
+2. List then Split at once snapped the list open: it now closes from as far as it had opened.
+3. A second number of lines at once dropped the words that were going: copies now finish their own fade.
+4. Two quick Pro choices flashed the one between: a copy starts at the opacity its original had.
+5. The click-sound trial could hear a copy: `drawnAt` skips them.
+6. The layout test lost one of the old list's two moves.
+7. The rows' shapes weren't covered: Lumen's avatar and macOS's hairline are.
+
+**Tests:** the sidebar, the list's header and the open email are compared pixel for pixel, mid-move and after, at each number of lines (`first-run.spec.ts`); `setup-motion.test.ts` covers the gates, the copies and interruption.

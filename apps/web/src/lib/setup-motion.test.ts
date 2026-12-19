@@ -5,158 +5,114 @@ let motion = 75;
 vi.mock("~/lib/appearance", () => ({ motionMs: () => motion }));
 const { setupMove } = await import("./setup-motion");
 
-/** Plan 306: setup's moves are element-scoped view transitions, named inside the picture only, and leave nothing behind. */
-interface Fake {
-  update: () => void;
+/** Plan 306: setup's moves play on the picture's own parts (never a picture of it whole), and leave nothing behind. (Where
+ * things land, and that what doesn't move stays the same pixels, is e2e's: jsdom lays nothing out.) */
+interface Played {
+  el: HTMLElement;
+  id: string;
+  cancelled: boolean;
   finish: () => void;
-  skipped: number;
 }
-let started: Fake[];
+let played: Played[];
 
-/** a setup picture: the list, its rows and the reader; and an app element beside it */
+/** a setup picture in Split: the list, its rows and the reader */
 function picture() {
   document.body.innerHTML = `
-    <div id="app"><div data-morph="row-1" data-thread-id="1"></div></div>
-    <div id="scope" data-setup-scope>
-      <section data-setup-morph="list"><div data-setup-morph="rows">
-        <div data-thread-id="1"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
-        <div data-thread-id="2"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
-      </div></section>
-      <section data-setup-morph="reader"></section>
+    <div id="scope">
+      <section data-setup-morph="list"><div data-setup-morph="rows"><div data-thread-id="1" id="thread-1"></div></div></section>
+      <section data-setup-morph="reader"><input type="radio" name="kept" checked></section>
     </div>`;
-  const scope = document.getElementById("scope")!;
-  (scope as unknown as { startViewTransition: (u: () => void) => unknown }).startViewTransition = (update: () => void) => {
-    let done!: () => void;
-    const finished = new Promise<void>((r) => (done = r));
-    const fake: Fake = { update, finish: done, skipped: 0 };
-    started.push(fake);
-    return { finished, skipTransition: () => fake.skipped++ };
-  };
-  return scope;
+  return document.getElementById("scope")!;
 }
-const named = () =>
-  [...document.querySelectorAll<HTMLElement>("*")]
-    .filter((el) => el.style.getPropertyValue("view-transition-name"))
-    .map((el) => [el.style.getPropertyValue("view-transition-name"), el.style.getPropertyValue("view-transition-class"), el.style.getPropertyValue("view-transition-group")].filter(Boolean));
+const ghosts = () => [...document.querySelectorAll<HTMLElement>("[data-setup-ghost]")];
+const toList = () => document.querySelector("[data-setup-morph=reader]:not([data-setup-ghost])")?.remove();
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   motion = 75;
-  started = [];
+  played = [];
   document.documentElement.removeAttribute("data-motion");
   document.documentElement.classList.remove("motion-paused");
+  HTMLElement.prototype.animate = function (this: HTMLElement, _frames: unknown, options: KeyframeAnimationOptions) {
+    let done!: () => void;
+    let fail!: (e: Error) => void;
+    const finished = new Promise<void>((r, j) => ([done, fail] = [r, j]));
+    const one: Played = { el: this, id: options.id!, cancelled: false, finish: done };
+    played.push(one);
+    return { id: options.id, finished, cancel: () => ((one.cancelled = true), fail(new Error("cancelled"))) } as unknown as Animation;
+  } as typeof HTMLElement.prototype.animate;
 });
 
-test("motion off, reduced (data-motion off) or paused, no scope, or no element-scoped API: the choice applies at once, nothing named", () => {
+test("motion off, reduced (data-motion off) or paused, no picture, or one not shown (the narrow window's hidden panel): the choice applies at once, nothing plays", () => {
   for (const off of [() => (motion = 0), () => (document.documentElement.dataset.motion = "off"), () => document.documentElement.classList.add("motion-paused")]) {
     const scope = picture();
     off();
     const update = vi.fn();
     setupMove(scope, "layout", update);
     expect(update).toHaveBeenCalledOnce();
-    expect(started).toEqual([]);
-    expect(named()).toEqual([]);
     motion = 75;
     document.documentElement.removeAttribute("data-motion");
     document.documentElement.classList.remove("motion-paused");
   }
   const update = vi.fn();
   setupMove(null, "layout", update);
-  expect(update).toHaveBeenCalledOnce();
-  const bare = picture();
-  delete (bare as unknown as { startViewTransition?: unknown }).startViewTransition;
-  setupMove(bare, "layout", update);
+  const hidden = picture();
+  hidden.checkVisibility = () => false;
+  setupMove(hidden, "layout", update);
   expect(update).toHaveBeenCalledTimes(2);
+  expect(played).toEqual([]);
+  expect(ghosts()).toEqual([]);
 });
 
-test("lines: each row cropped, its avatar and subject gliding, nested in the rows' clipping group, in the picture only; nothing left after", async () => {
+test("layout: the choice is in at once; the old panes are still copies (inert, unsaid, no ids or field names), gone with the move", async () => {
   const scope = picture();
-  setupMove(scope, "lines", () => {});
-  const names = [
-    ["setup-rows", "setup-clip"],
-    ["setup-row-1", "setup-crop", "setup-rows"],
-    ["setup-avatar-1", "setup-glide", "setup-rows"],
-    ["setup-subject-1", "setup-glide", "setup-rows"],
-    ["setup-row-2", "setup-crop", "setup-rows"],
-    ["setup-avatar-2", "setup-glide", "setup-rows"],
-    ["setup-subject-2", "setup-glide", "setup-rows"],
-  ];
-  expect(named()).toEqual(names);
-  expect(scope.dataset.setupMove).toBe("lines");
-  started[0]!.update();
-  expect(named()).toEqual(names);
-  started[0]!.finish();
+  setupMove(scope, "layout", toList);
+  expect(ghosts().map((g) => g.dataset.setupMorph)).toEqual(["reader", "list"]);
+  for (const g of ghosts()) {
+    expect(g.getAttribute("aria-hidden")).toBe("true");
+    expect(g.inert).toBe(true);
+    expect(g.querySelector("[id], [name]")).toBeNull();
+  }
+  expect(document.querySelectorAll("#thread-1")).toHaveLength(1);
+  expect(new Set(played.map((p) => p.id))).toEqual(new Set(["setup-layout"]));
+  for (const p of played) p.finish();
   await settle();
-  expect(document.querySelectorAll("[style*=view-transition]")).toHaveLength(0);
+  expect(ghosts()).toEqual([]);
 });
 
-test("layout: the list cropped, its rows fading through, the reader named only once the change is in (a leaving one had Chromium drop the move), in the picture only (never the app's elements), marked while it runs", async () => {
+test("the pane that comes plays, never the copy of the one that goes", () => {
   const scope = picture();
-  const update = vi.fn();
-  setupMove(scope, "layout", update);
-  const names = [
-    ["setup-list", "setup-crop"],
-    ["setup-rows", "setup-crop setup-through"],
-  ];
-  expect(named()).toEqual(names);
-  expect(scope.dataset.setupMove).toBe("layout");
-  // the update runs inside the transition, and what it drew is named after it
-  started[0]!.update();
-  expect(update).toHaveBeenCalledOnce();
-  expect(named()).toEqual([...names, ["setup-reader", "setup-side"]]);
-  started[0]!.finish();
-  await settle();
-  expect(named()).toEqual([]);
-  expect(scope.dataset.setupMove).toBeUndefined();
-});
-
-test("pro: the example's own picture moves (nothing inside it is named)", () => {
-  const scope = picture();
-  setupMove(scope, "pro", () => {});
-  expect(named()).toEqual([]);
-  expect(scope.dataset.setupMove).toBe("pro");
-});
-
-test("a second choice meanwhile ends the first where it lands; the first's update and end never touch the second's names", async () => {
-  const scope = picture();
-  const first = vi.fn();
-  setupMove(scope, "pro", first);
   setupMove(scope, "layout", () => {});
-  expect(started[0]!.skipped).toBe(1);
-  // only the second move's names: the first's were cleared, not left to collide
-  expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows"]);
-  // Codex code review #2: the skipped move's update still runs (its choice stands) before the second's first picture,
-  // and leaves the second's names alone
-  started[0]!.update();
-  expect(first).toHaveBeenCalledOnce();
-  expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows"]);
-  started[0]!.finish();
-  await settle();
-  expect(named()).toHaveLength(2);
-  expect(scope.dataset.setupMove).toBe("layout");
-  started[1]!.finish();
-  await settle();
-  expect(named()).toEqual([]);
-  expect(scope.dataset.setupMove).toBeUndefined();
+  const reader = played.filter((p) => p.el.dataset.setupMorph === "reader");
+  expect(reader.map((p) => "setupGhost" in p.el.dataset)).toEqual([true, false]);
 });
 
-test("a picture not shown (the narrow window's hidden panel) moves nothing: the choice applies at once", () => {
+test("a second choice meanwhile takes over the picture's own parts; the first's copies fade to their end, and are never copied or moved by the second", async () => {
   const scope = picture();
-  scope.checkVisibility = () => false;
-  const update = vi.fn();
-  setupMove(scope, "layout", update);
-  expect(update).toHaveBeenCalledOnce();
-  expect(started).toEqual([]);
+  setupMove(scope, "layout", () => {});
+  const first = [...played];
+  const own = (p: Played) => !p.el.closest("[data-setup-ghost]");
+  setupMove(scope, "layout", () => {});
+  const second = played.slice(first.length);
+  expect(first.map((p) => p.cancelled)).toEqual(first.map(own));
+  expect(ghosts()).toHaveLength(4);
+  expect(ghosts().some((g) => g.querySelector("[data-setup-ghost]"))).toBe(false);
+  for (const p of first) p.finish();
+  await settle();
+  expect(ghosts()).toHaveLength(2);
+  expect(second.some((p) => p.cancelled)).toBe(false);
+  for (const p of second) p.finish();
+  await settle();
+  expect(ghosts()).toEqual([]);
 });
 
-test("a transition refused at the start still applies the choice", () => {
+test("new lines leave a layout's move under way to finish", () => {
   const scope = picture();
-  (scope as unknown as { startViewTransition: () => never }).startViewTransition = () => {
-    throw new Error("refused");
-  };
-  const update = vi.fn();
-  setupMove(scope, "layout", update);
-  expect(update).toHaveBeenCalledOnce();
-  expect(named()).toEqual([]);
-  expect(scope.dataset.setupMove).toBeUndefined();
+  setupMove(scope, "layout", () => {});
+  setupMove(scope, "lines", () => {});
+  expect(played.some((p) => p.cancelled)).toBe(false);
+  // and a layout chosen after ends both
+  const before = [...played];
+  setupMove(scope, "layout", () => {});
+  expect(before.filter((p) => !p.el.closest("[data-setup-ghost]")).every((p) => p.cancelled)).toBe(true);
 });

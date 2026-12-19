@@ -93,7 +93,7 @@ export function FirstRunPreview({ design, theme, base, mode, layout, density, pr
   const opened = split ? threads.find((x) => x.id === open) : undefined;
   return (
     <PreviewSurface live={!!tour} width={CANVAS_W} height={CANVAS_H} design={design} theme={theme} base={base} mode={mode} className="overflow-hidden rounded-2xl bg-background shadow-modal [container:shell/size]" data={{ "data-testid": "first-run-preview", "data-layout": layout }}>
-      <div ref={scope} data-setup-scope className={cn("app-panes-carded grid h-full", split ? "app-panes" : "app-panes-list")}>
+      <div ref={scope} className={cn("app-panes-carded relative grid h-full", split ? "app-panes" : "app-panes-list")}>
         <Sidebar design={design} sample={shown} ask={ask} tour={tour} />
         {tour && matters ? (
           // as app.tsx: the feed alone takes both panes; an email open, it's the column beside it
@@ -290,9 +290,8 @@ function Row({ design, threads, categories, height, wide, compact, lines, select
 const ROWS = "@container/rows relative min-h-0 flex-1 outline-none";
 
 /**
- * The morning's rows in a picture that stays still: the ones that fit, and nothing that measures. (The virtualizer's
- * observer answered in the middle of the layout's move, which Chromium then dropped: the list jumped, some of the time.)
- * As many at any number of preview lines: a row that left or came as the lines changed would have the move dropped too.
+ * The morning's rows in a picture that stays still: the ones that fit, and nothing that measures. As many at any number of
+ * preview lines, so a row that comes into view as the lines go slides in from below it (lib/setup-motion.ts).
  */
 function StillRows(props: RowsProps) {
   const { threads, design, compact, wide } = props;

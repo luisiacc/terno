@@ -378,7 +378,7 @@ export function FirstRun() {
         {!wide && (
           <div className="mt-3 h-112 shrink-0 rounded-xl bg-tint p-3" data-testid="first-run-pro-narrow">
             {/* the example moves, not its card (Codex code review #9) */}
-            <div ref={proScope} data-setup-scope className="size-full">
+            <div ref={proScope} className="relative size-full">
               <ProPreview feature={feature} {...look} caption={t("firstRun.pro.sampleNote")} />
             </div>
           </div>
@@ -462,7 +462,7 @@ export function FirstRun() {
           {step === "pro" ? (
             wide && (
               <div key="pro" className="size-full animate-in fade-in-0 duration-base ease-motion">
-                <div ref={proScope} data-setup-scope className="size-full">
+                <div ref={proScope} className="relative size-full">
                   <ProPreview feature={feature} {...look} caption={t("firstRun.pro.sampleNote")} />
                 </div>
               </div>
