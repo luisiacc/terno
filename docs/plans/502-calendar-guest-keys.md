@@ -11,3 +11,7 @@ Run Calendar e2e, typecheck and lint. Reuse plan 501’s team on the fixed check
 ## Revisions after the Codex review
 
 Test M directly on the expanded trigger before the checkbox gets focus. Verify Week remains selected, Space can change attendance, Escape restores focus and the shortcut works again after dismissal. Keep the guard local to the open picker. The existing control marker alone does not prevent character shortcuts.
+
+## Verification
+
+The regression failed on the original code when M switched to Month during the focus handoff. All 55 Calendar scenarios passed after the change. A separate demo capture pressed M immediately after clicking Optional guests and verified Week stayed selected. Typecheck and lint passed. The read-only Codex review found no actionable issues. The guard changes keyboard handling only in the open guest picker. Light and dark captures were checked, with no visual changes.
