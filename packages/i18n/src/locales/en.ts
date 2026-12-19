@@ -5959,6 +5959,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.quickKeys": "Enter uses this time. Shift+Enter keeps the original title and time.",
   "calendar.exportPublic": "Public titles and times (90 days)…",
   "calendar.exportFile": "Full calendar (.ics)…",
+  "calendar.addSender": "Add sender · {email}",
   "calendar.noCalendar": "There’s no calendar to add events to. Turn Calendar off and on again in Settings → Calendar.",
   "calendar.added": "Added “{title}”",
   "calendar.saved": "Saved “{title}”",

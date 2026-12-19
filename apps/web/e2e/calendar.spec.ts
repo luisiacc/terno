@@ -2360,6 +2360,12 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await expect(title).not.toHaveValue("");
   await title.fill("Campaign review");
   await page.getByTestId("calendar-section-guests").click();
+  const sender = page.getByTestId("calendar-add-sender");
+  await expect(sender).toBeVisible();
+  await shot(page, "sender-guest");
+  const email = await sender.getAttribute("title");
+  await sender.click();
+  await expect(sender).toHaveCount(0);
   await page.getByTestId("calendar-guests-input").click();
   await page.keyboard.type("reviewer@example.org,");
   await page.getByTestId("calendar-section-notes").click();
@@ -2369,6 +2375,7 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await expect(page.getByTestId("calendar-source")).toBeVisible();
   await page.getByTestId("calendar-email-guests").click();
   await expect(page.getByTestId("composer")).toContainText("reviewer@example.org");
+  await expect(page.getByTestId("composer").locator(`[title*="${email}"]`).first()).toBeVisible();
   await page.getByTestId("composer").getByTestId("find-time").click();
   const slots = page.getByTestId("time-option");
   await slots.nth(0).click();
