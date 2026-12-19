@@ -299,7 +299,8 @@ export function registerCalendarTools(server: McpServer, session: Session): void
         const start = hours(dayStart, "dayStart");
         const end = hours(dayEnd, "dayEnd");
         if (end <= start) throw new AgentMistake("dayEnd must be after dayStart.");
-        const hits = await instancesIn(range, ids, zone);
+        const read = paddedRange(range.fromMs, range.toMs);
+        const hits = await app.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds: ids ?? (await calendars()).map((c) => c.id) });
         // (an all-day one that keeps the user busy: their whole day, in their zone)
         const busy = busyStretches(hits, zone);
         const slots = freeSlots({ ...range, busy, minutes, dayStart: start, dayEnd: end, weekends, zone, max: SLOTS_MAX });

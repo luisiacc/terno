@@ -83,3 +83,18 @@ it("fits exact durations and buffers, with only explicit exclusions", async () =
   expect(r.asked[1]?.params.calendarIds).toEqual([1]);
   expect(found).toEqual({ kind: "free", slots: [{ startMs: at(1, 9), endMs: at(1, 9, 45) }, { startMs: at(1, 11, 15), endMs: at(1, 12) }] });
 });
+
+it("includes both private margins in conflict checks, with a half-open end", async () => {
+  const from = Date.parse("2027-01-05T09:00:00Z");
+  const calendars = [cal(1, 7)];
+  const provider = rpc({ enabled: true, revision: 1, calendars, connections: [] }, [
+    inst(from, from + 3600000, { protection: { before: 30, after: 15, kind: "busy", departure: false } }),
+  ]);
+  const busy = (start: string, end: string) => overlapsBusy(provider.rpc, calendars, "UTC", {
+    title: "Review", calendarId: 1, allDay: false, start: { kind: "zoned", zone: "UTC", local: "2027-01-05T" + start },
+    end: { kind: "zoned", zone: "UTC", local: "2027-01-05T" + end },
+  });
+  expect(await busy("08:15", "08:31")).toBe(true);
+  expect(await busy("10:00", "10:15")).toBe(true);
+  expect(await busy("10:15", "10:30")).toBe(false);
+});

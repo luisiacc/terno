@@ -119,6 +119,7 @@ export const draftOf = (e: CalendarEventView): CalendarEventDraft => ({
   ...(e.emailAlerts && { emailAlerts: e.emailAlerts }),
   ...(e.visibility && { visibility: e.visibility }),
   busy: e.busy,
+  ...(e.protection && { protection: e.protection }),
   // stage 6: an event of the user's own, its guests as kept (someone else's invitation keeps its own: never sent)
   ...(e.canInvite && { guests: e.attendees.map((a) => ({ email: a.email, name: a.name, ...(a.optional && { optional: true }) })) }),
 });

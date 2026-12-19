@@ -72,7 +72,7 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
   const [selection, setSelection] = useState<CalendarSelection>(null);
   const opener = useRef<HTMLElement | null>(null);
   const target = typeof selection === "number" ? calendars.find((c) => c.id === selection) : undefined;
-  const group = selection && typeof selection === "object" ? calendars.filter((c) => c.accountId === selection.accountId) : [];
+  const group = selection && typeof selection === "object" && "accountId" in selection ? calendars.filter((c) => c.accountId === selection.accountId) : [];
   const label = target?.label ?? (group.length > 1 ? group[0]!.accountName : undefined);
   const open = label !== undefined;
   const parent = parents.find((c) => c.accountId === (target ? target.accountId : group[0]?.accountId));

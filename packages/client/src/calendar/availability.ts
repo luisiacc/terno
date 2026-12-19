@@ -4,7 +4,7 @@
 
 import { CALENDAR_RANGE_MAX_MS, type CalendarInfo, type CalendarEventDraft } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
-import { busyStretches, freeSlots, paddedRange, within, type Stretch } from "@terno/calendar/free";
+import { busyStretches, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
 
 export type { Stretch };
 import { DAY_MS, HOUR_MS, MINUTE_MS, splitWall } from "@terno/calendar/wall";
@@ -75,12 +75,12 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
 export async function overlapsBusy(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
   draft: CalendarEventDraft, eventId?: number, key?: string | null): Promise<boolean> {
   if (draft.busy === false || !calendars.length) return false;
-  const start = instantOfTime(draft.start, zone);
-  const end = instantOfTime(draft.end, zone);
+  const start = instantOfTime(draft.start, zone) - (draft.allDay ? 0 : draft.protection?.before ?? 0) * MINUTE_MS;
+  const end = instantOfTime(draft.end, zone) + (draft.allDay ? 0 : draft.protection?.after ?? 0) * MINUTE_MS;
   if (!(start < end)) return false;
   const { startMs: fromMs, endMs: toMs } = paddedRange(start, end);
   if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return false;
   const hits = await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) });
   const others = hits.filter((i) => i.eventId !== eventId || (key != null && i.occurrenceKey !== key));
-  return busyStretches(within(others, start, end, zone), zone).some((b) => b.endMs > start);
+  return busyStretches(others, zone).some((b) => b.startMs < end && b.endMs > start);
 }

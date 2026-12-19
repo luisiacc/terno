@@ -22,8 +22,8 @@ export const localDays = (i: Pick<CalendarInstance, "startMs" | "endMs">, zone: 
  * What keeps the user busy: events not marked free, not declined, not cancelled. An all-day one blocks its whole days in
  * the user's zone (its dates are dates, not instants).
  */
-export function busyStretches(instances: readonly Pick<CalendarInstance, "startMs" | "endMs" | "allDay" | "busy" | "status" | "myAnswer">[], zone: string): Stretch[] {
-  return instances.filter((h) => h.busy && h.status !== "cancelled" && h.myAnswer !== "declined").map((h) => (h.allDay ? localDays(h, zone) : { startMs: h.startMs, endMs: h.endMs }));
+export function busyStretches(instances: readonly Pick<CalendarInstance, "startMs" | "endMs" | "allDay" | "busy" | "status" | "myAnswer" | "protection">[], zone: string): Stretch[] {
+  return instances.filter((h) => h.busy && h.status !== "cancelled" && h.myAnswer !== "declined").map((h) => (h.allDay ? localDays(h, zone) : { startMs: h.startMs - (h.protection?.before ?? 0) * MINUTE_MS, endMs: h.endMs + (h.protection?.after ?? 0) * MINUTE_MS }));
 }
 
 /**

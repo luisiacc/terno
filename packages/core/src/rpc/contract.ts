@@ -116,6 +116,7 @@ const calendarDraftSchema = z.object({
   emailAlerts: z.array(z.number().int().min(0).max(40_320)).max(CALENDAR_ALERTS_MAX).optional(),
   alerts: z.array(z.number().int().min(0).max(40_320)).max(CALENDAR_ALERTS_MAX).optional(),
   busy: z.boolean().optional(),
+  protection: z.object({ before: z.number().int().min(0).max(240), after: z.number().int().min(0).max(240), departure: z.boolean(), kind: z.enum(["busy", "focus", "away"]) }).nullable().optional(),
   sourceMessageId: id.nullable().optional(),
   guests: z.array(z.object({ optional: z.boolean().optional(), email: z.string().trim().min(3).max(320), name: z.string().max(200).nullable() })).max(CALENDAR_GUESTS_MAX).optional(),
 }).refine((d) => (d.alerts?.length ?? 0) + (d.emailAlerts?.length ?? 0) <= CALENDAR_ALERTS_MAX);
